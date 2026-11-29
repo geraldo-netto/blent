@@ -1867,7 +1867,7 @@ mod tests {
         assert_eq!(app.saved_cfg.fps, 30, "{}", app.message);
     }
 
-    fn wait_for_work(app: &mut App) {
+    pub(super) fn wait_for_work(app: &mut App) {
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         while app.busy() && std::time::Instant::now() < deadline {
             app.poll_action();

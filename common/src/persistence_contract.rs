@@ -7,6 +7,12 @@ use std::sync::atomic::AtomicBool;
 pub type Edit<'a> = Box<dyn FnOnce(&mut FileConfig) -> PersistenceResult<()> + Send + 'a>;
 pub type Publication<'a> = Box<dyn FnOnce(&FileConfig) + Send + 'a>;
 
+/// A complete snapshot is visible. Its crash durability can still be uncertain.
+pub struct SettingsCommit {
+    pub config: FileConfig,
+    pub durability_warning: Option<String>,
+}
+
 pub trait Snapshots: Send + Sync {
     /// Best-effort sanitized snapshot; unavailable/malformed storage uses the
     /// same domain defaults as a missing configuration. This does not authorize
@@ -25,15 +31,15 @@ pub trait Transactions: Send + Sync {
 
 pub trait SettingsEdits: Send + Sync {
     /// Merge changed fields over the latest stored snapshot. Publication runs
-    /// exactly once after a successful commit, under the same serialization
-    /// boundary. Publication failure cannot undo that commit. The caller owns
-    /// any restart and must perform it only after this method returns success.
+    /// exactly once after the complete snapshot becomes visible, under the same
+    /// serialization boundary. A failure to confirm durability is reported with
+    /// that snapshot. The caller owns any restart after publication.
     fn merge_and_publish(
         &self,
         edited: &FileConfig,
         baseline: &FileConfig,
         publish: Publication<'_>,
-    ) -> PersistenceResult<FileConfig>;
+    ) -> PersistenceResult<SettingsCommit>;
 }
 
 pub trait ObservedSnapshots: Send + Sync {

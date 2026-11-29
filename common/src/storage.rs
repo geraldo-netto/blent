@@ -1,5 +1,6 @@
 //! Filesystem adapter for transactional configuration persistence.
 use crate::model::FileConfig;
+use crate::persistence_contract::SettingsCommit;
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 mod diff;
@@ -100,8 +101,8 @@ impl ConfigStore {
     }
 
     pub fn save_edits(&self, edited: &FileConfig, baseline: &FileConfig) -> Result<FileConfig> {
-        self.save_edits_then(edited, baseline, |_| ())
-            .map(|(config, ())| config)
+        let (commit, ()) = self.save_edits_then(edited, baseline, |_| ())?;
+        require_durability(commit)
     }
 
     /// Keep the cross-process lock through publication; release it before any
@@ -111,15 +112,25 @@ impl ConfigStore {
         edited: &FileConfig,
         baseline: &FileConfig,
         publish: impl FnOnce(&FileConfig) -> T,
-    ) -> Result<(FileConfig, T)> {
+    ) -> Result<(SettingsCommit, T)> {
+        self.save_edits_synced(edited, baseline, sync_directory, publish)
+    }
+
+    fn save_edits_synced<T>(
+        &self,
+        edited: &FileConfig,
+        baseline: &FileConfig,
+        sync: impl FnOnce(&Path) -> Result<()>,
+        publish: impl FnOnce(&FileConfig) -> T,
+    ) -> Result<(SettingsCommit, T)> {
         let path = self.path()?;
         let _lock = lock_at(path)?;
-        let config = update_locked_at(path, |latest| {
+        let commit = update_locked_synced(path, sync, |latest| {
             *latest = edited.merge_edits(baseline, latest.clone())?;
             Ok(())
         })?;
-        let result = publish(&config);
-        Ok((config, result))
+        let result = publish(&commit.config);
+        Ok((commit, result))
     }
 
     /// Read and act on the current persisted snapshot under the same lock used
@@ -150,9 +161,9 @@ impl crate::persistence_contract::SettingsEdits for ConfigStore {
         edited: &FileConfig,
         baseline: &FileConfig,
         publish: crate::persistence_contract::Publication<'_>,
-    ) -> Result<FileConfig> {
+    ) -> Result<SettingsCommit> {
         self.save_edits_then(edited, baseline, publish)
-            .map(|(config, ())| config)
+            .map(|(commit, ())| commit)
     }
 }
 
@@ -204,6 +215,21 @@ fn update_locked_at(
     path: &Path,
     edit: impl FnOnce(&mut FileConfig) -> Result<()>,
 ) -> Result<FileConfig> {
+    require_durability(update_locked_synced(path, sync_directory, edit)?)
+}
+
+fn require_durability(commit: SettingsCommit) -> Result<FileConfig> {
+    if let Some(warning) = commit.durability_warning {
+        anyhow::bail!("Configuration published but durability is unconfirmed: {warning}");
+    }
+    Ok(commit.config)
+}
+
+fn update_locked_synced(
+    path: &Path,
+    sync: impl FnOnce(&Path) -> Result<()>,
+    edit: impl FnOnce(&mut FileConfig) -> Result<()>,
+) -> Result<SettingsCommit> {
     // A partial edit must never replace unreadable preferences with defaults.
     // Only a genuinely absent file starts a new configuration.
     let mut config: FileConfig = match observe::read_snapshot(path) {
@@ -214,19 +240,18 @@ fn update_locked_at(
     config.sanitize();
     edit(&mut config)?;
     config.sanitize_requested();
-    write_at(&config, path)?;
-    Ok(config)
-}
-
-fn write_at(config: &FileConfig, path: &Path) -> Result<()> {
-    write_with_sync(config, path, sync_directory)
+    let durability_warning = write_with_sync(&config, path, sync)?;
+    Ok(SettingsCommit {
+        config,
+        durability_warning,
+    })
 }
 
 fn write_with_sync(
     config: &FileConfig,
     path: &Path,
     sync: impl FnOnce(&Path) -> Result<()>,
-) -> Result<()> {
+) -> Result<Option<String>> {
     config.validate()?;
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -243,12 +268,14 @@ fn write_with_sync(
         .context("write config file")?;
     tmp.as_file().sync_all()?;
     tmp.persist(path).context("replace config file")?;
-    sync(path.parent().context("config directory")?)
-        .context("sync config directory after publication")?;
+    if let Err(error) = sync(path.parent().context("config directory")?) {
+        tracing::warn!("Configuration published but directory sync failed: {error:#}");
+        return Ok(Some(format!("{error:#}")));
+    }
     if !changed.is_empty() {
         tracing::info!("Config written: {}", changed.join(", "));
     }
-    Ok(())
+    Ok(None)
 }
 
 fn sync_directory(path: &Path) -> Result<()> {

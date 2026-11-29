@@ -122,7 +122,6 @@
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T1965 | open | medium | small | A directory sync failure after tmp.persist leaves the new configuration visible on disk but returns a generic save failure (common/src/storage.rs::write_with_sync, gui/src/settings.rs::PendingSave). The GUI keeps its old baseline and skips live pipe publication even though the file changed. Report published-but-durability-unconfirmed separately and reconcile the actual snapshot and apply results. Inject a post-rename sync failure and verify disk, GUI baseline and live-effect status. |
 
 ## Installation and distribution
 

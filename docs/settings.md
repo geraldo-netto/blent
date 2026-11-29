@@ -77,6 +77,8 @@ the exact selected tablet without rewriting saved target preferences. Explicit
 Start in a camera/audio editor uses its target fields. Stop preserves the original
 resource owner until native cleanup completes; selection changes cannot retarget
 queued or retiring work. Global display-service controls remain in **Settings**.
+If the new settings file is already visible but syncing its directory fails,
+Blent uses the new preferences and reports that disk durability is unconfirmed.
 Discard restores saved live camera adjustments on the active camera, including
 when a different settings page is open. If a camera/audio run has already ended and you start it on another tablet,
 Blent retains that request until the original worker finishes cleanup. This also

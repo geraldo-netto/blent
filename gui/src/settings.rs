@@ -19,13 +19,17 @@ pub fn apply_label(running: bool, edited: &FileConfig, previous: &FileConfig) ->
 
 pub struct Saved {
     pub config: FileConfig,
+    pub durability_warning: Option<String>,
     pub restart: Option<Result<(), String>>,
     pub pipe: Option<Result<(), String>>,
 }
 
 impl Saved {
     pub fn message(&self) -> String {
-        let mut message = String::from("Settings saved");
+        let mut message = match &self.durability_warning {
+            Some(error) => format!("Settings applied. Disk durability is unconfirmed: {error}"),
+            None => String::from("Settings saved"),
+        };
         match &self.pipe {
             None => {}
             Some(Ok(())) => message
@@ -79,7 +83,7 @@ impl PendingSave {
         let pipe_edited = edited.pipe_capacity_mib != baseline.pipe_capacity_mib;
         let worker = std::thread::spawn(move || {
             let mut pipe = None;
-            let config = store
+            let commit = store
                 .merge_and_publish(
                     &edited,
                     &baseline,
@@ -93,7 +97,8 @@ impl PendingSave {
             // Exactly one restart, only after the transaction has committed.
             let restart = restart.map(|action| action());
             Ok(Saved {
-                config,
+                config: commit.config,
+                durability_warning: commit.durability_warning,
                 restart,
                 pipe,
             })
@@ -151,6 +156,7 @@ mod tests {
     fn t1929_accepted_restart_message_does_not_claim_readiness() {
         let saved = Saved {
             config: FileConfig::default(),
+            durability_warning: None,
             restart: Some(Ok(())),
             pipe: None,
         };
@@ -163,6 +169,7 @@ mod tests {
         for (pipe, restart) in [(true, false), (false, true), (true, true)] {
             let saved = Saved {
                 config: FileConfig::default(),
+                durability_warning: None,
                 pipe: pipe.then(|| Err("pipe fixture".into())),
                 restart: restart.then(|| Err("restart fixture".into())),
             };
@@ -175,8 +182,10 @@ mod tests {
 
     #[test]
     fn t824_save_accepts_independent_adapter_and_restarts_only_after_commit() {
+        use blent_config::persistence_contract::SettingsCommit;
         struct Memory {
             failed: bool,
+            durability_warning: Option<String>,
             events: std::sync::Arc<std::sync::Mutex<Vec<&'static str>>>,
         }
         impl SettingsEdits for Memory {
@@ -185,26 +194,34 @@ mod tests {
                 edited: &FileConfig,
                 _: &FileConfig,
                 publish: blent_config::persistence_contract::Publication<'_>,
-            ) -> blent_config::persistence_contract::PersistenceResult<FileConfig> {
+            ) -> blent_config::persistence_contract::PersistenceResult<SettingsCommit> {
                 if self.failed {
                     return Err(std::io::Error::other("fixture rejected").into());
                 }
                 self.events.lock().unwrap().push("commit");
                 publish(edited);
                 self.events.lock().unwrap().push("unlock");
-                Ok(edited.clone())
+                Ok(SettingsCommit {
+                    config: edited.clone(),
+                    durability_warning: self.durability_warning.clone(),
+                })
             }
         }
-        for failed in [false, true] {
+        for (failed, warning) in [
+            (false, None),
+            (true, None),
+            (false, Some("directory sync fixture")),
+        ] {
             let events = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
             let restart = events.clone();
             let pipe = events.clone();
             let initial = FileConfig::default();
             let mut edited = initial.clone();
             edited.pipe_capacity_mib = 8;
-            let outcome = PendingSave::start_with_pipe(
+            let pending = PendingSave::start_with_pipe(
                 Memory {
                     failed,
+                    durability_warning: warning.map(String::from),
                     events: events.clone(),
                 },
                 edited,
@@ -217,19 +234,47 @@ mod tests {
                     pipe.lock().unwrap().push("publish");
                     Ok(())
                 }),
-            )
-            .finish();
+            );
+            if warning.is_some() {
+                assert_gui_adopts_published_settings(pending);
+                assert_eq!(
+                    *events.lock().unwrap(),
+                    ["commit", "publish", "unlock", "restart"]
+                );
+                continue;
+            }
+            let outcome = pending.finish();
             if failed {
                 assert!(outcome.is_err());
                 assert!(events.lock().unwrap().is_empty());
             } else {
-                assert!(outcome.is_ok());
+                let saved = outcome.expect("visible settings must be acknowledged");
+                assert_eq!(saved.config.pipe_capacity_mib, 8);
+                assert_eq!(
+                    saved.message().contains("Disk durability is unconfirmed"),
+                    warning.is_some()
+                );
                 assert_eq!(
                     *events.lock().unwrap(),
                     ["commit", "publish", "unlock", "restart"]
                 );
             }
         }
+    }
+
+    fn assert_gui_adopts_published_settings(pending: PendingSave) {
+        use crate::tests::{settings_test_app, wait_for_work};
+        let (_root, mut app) = settings_test_app(crate::Tab::Settings);
+        app.cfg = pending.submitted.clone();
+        app.save = Some(pending);
+        wait_for_work(&mut app);
+        assert_eq!(app.saved_cfg.pipe_capacity_mib, 8);
+        assert!(app.cfg == app.saved_cfg);
+        assert!(app
+            .message
+            .contains("Disk durability is unconfirmed: directory sync fixture"));
+        assert!(app.message.contains("pipe size requested"));
+        assert!(app.message.contains("daemon restart requested"));
     }
 
     #[test]

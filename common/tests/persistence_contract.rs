@@ -30,12 +30,15 @@ impl SettingsEdits for Memory {
         edited: &FileConfig,
         baseline: &FileConfig,
         publish: Publication<'_>,
-    ) -> anyhow::Result<FileConfig> {
+    ) -> anyhow::Result<SettingsCommit> {
         let mut stored = self.0.lock().unwrap();
         let next = edited.merge_edits(baseline, stored.clone())?;
         *stored = next.clone();
         publish(&next);
-        Ok(next)
+        Ok(SettingsCommit {
+            config: next,
+            durability_warning: None,
+        })
     }
 }
 
@@ -101,10 +104,11 @@ fn exercise(read: &dyn Snapshots, transactions: &dyn Transactions, edits: &dyn S
             Box::new(|config| published = Some(config.clone())),
         )
         .unwrap();
-    assert_eq!(merged.fps, 30);
-    assert_eq!(merged.bitrate, 12_000);
-    assert_eq!(published, Some(merged.clone()));
-    assert_eq!(read.snapshot(), merged);
+    assert!(merged.durability_warning.is_none());
+    assert_eq!(merged.config.fps, 30);
+    assert_eq!(merged.config.bitrate, 12_000);
+    assert_eq!(published, Some(merged.config.clone()));
+    assert_eq!(read.snapshot(), merged.config);
 }
 #[test]
 fn t824_memory_adapter_preserves_cancellation_atomic_rejection_and_merge_contract() {

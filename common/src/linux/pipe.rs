@@ -129,8 +129,8 @@ mod tests {
             })
             .unwrap();
         assert!(publication.is_err());
-        assert_eq!(saved.pipe_capacity_mib, 2);
-        assert_eq!(store.load(), saved);
+        assert_eq!(saved.config.pipe_capacity_mib, 2);
+        assert_eq!(store.load(), saved.config);
         std::fs::create_dir(request.parent().unwrap()).unwrap();
         publish_current_at(&store, &request).unwrap();
         assert_eq!(std::fs::read_to_string(request).unwrap(), "2\n");
