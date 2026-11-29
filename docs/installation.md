@@ -220,7 +220,7 @@ unchanged; choose `auto` or a supported encoder in Linux settings.
 
 ## Capture pipe capacity
 
-Linux **Video → Capture pipe buffer** offers 1, 2, 4 and 8 MiB; default: 1 MiB.
+Linux **Settings → Video → Advanced video settings → Capture pipe buffer** offers 1, 2, 4 and 8 MiB; default: 1 MiB.
 Changing only this setting does not restart the display. The GUI shows actual
 capacity and copyable commands for raising the kernel limit. See
 [pipe configuration](pipe-buffer.md) for tradeoffs, commands and rollback.

@@ -1,6 +1,6 @@
 # Linux capture pipe buffer
 
-Open **Blent → Video → Capture pipe buffer** on Linux. Choose **1, 2, 4 or
+Open **Settings → Video → Advanced video settings → Capture pipe buffer** on Linux. Choose **1, 2, 4 or
 8 MiB** and click **Save**. This is the raw-video buffer between the Linux
 capture helper and FFmpeg, not Android memory or a total application RAM limit.
 The setting has one owner and is deliberately absent from Android settings.
