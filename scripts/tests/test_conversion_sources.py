@@ -1,9 +1,8 @@
-"""T576: exact-revision conversion builds run outside the source tree."""
+"""T576: isolated conversion builds measure exact current source bytes."""
 import hashlib
 import contextlib
 import io
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -16,18 +15,25 @@ import damage_regions
 
 
 class ConversionSourcesTests(unittest.TestCase):
-    def test_t576_current_and_pre_header_revisions_compile_in_clean_directories(self):
-        for revision in [None, 'HEAD', 'd1de64a']:
-            with self.subTest(revision=revision), tempfile.TemporaryDirectory() as directory:
-                folder = Path(directory) / 'build'
-                binary, sources = conversion.build(folder, revision)
-                self.assertTrue(binary.is_file())
-                for relative, digest in sources.items():
-                    data = (subprocess.check_output(['git', 'show', f'{revision}:{relative}'], cwd=ROOT)
-                            if revision else (ROOT / relative).read_bytes())
-                    self.assertEqual((folder / Path(relative).name).read_bytes(), data)
-                    self.assertEqual(digest, hashlib.sha256(data).hexdigest())
-                self.assertEqual((folder / 'pixel_span.h').exists(), revision != 'd1de64a')
+    def test_t576_conversion_build_hashes_exact_current_sources(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory) / 'build'
+            binary, sources = conversion.build(folder)
+            self.assertTrue(binary.is_file())
+            self.assertIn('host/evdi/pixel_span.h', sources)
+            for relative, digest in sources.items():
+                data = (ROOT / relative).read_bytes()
+                self.assertEqual((folder / Path(relative).name).read_bytes(), data)
+                self.assertEqual(digest, hashlib.sha256(data).hexdigest())
+
+    def test_t1840_conversion_rejects_historical_cli_without_starting_replay(self):
+        with tempfile.TemporaryDirectory() as directory:
+            args = ['conversion', '--baseline', 'missing', '--output', directory + '/output.json']
+            with patch.object(sys, 'argv', args), patch.object(conversion, 'run') as run:
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit) as failure:
+                    conversion.main()
+                self.assertEqual(failure.exception.code, 2)
+                run.assert_not_called()
 
     def test_t576_current_damage_replays_match_pixels_for_rows_and_spans(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -1,20 +1,13 @@
 #ifndef BLENT_REPLAY_EXCHANGE_H
 #define BLENT_REPLAY_EXCHANGE_H
-#if __has_include("frame_exchange_private.h")
 #include "frame_exchange_private.h"
-#else
-#include "frame_exchange.h"
-#endif
 #include <assert.h>
 
-/* Adapt only the harness; production files retain exact revision bytes. */
-static inline void replay_publish(frame_exchange_t *frames) {
-#ifdef BLENT_EXCHANGE_GENERATION
+/* One replay producer owns the original generation through publication. */
+static inline void replay_publish(frame_exchange_t *frames)
+{
     unsigned generation;
     assert(frame_exchange_begin(frames, &generation));
     frame_exchange_publish(frames, 0, generation);
-#else
-    frame_exchange_publish(frames, 0);
-#endif
 }
 #endif

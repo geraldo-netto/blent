@@ -7,8 +7,6 @@ from pathlib import Path
 import platform
 import subprocess
 
-from conversion_sources import build_flags
-
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -16,7 +14,7 @@ def build(directory):
     sources = ROOT / 'host/evdi'
     for variant, flags in [('row', ['-DBLENT_REPLAY_ROWS']), ('span', [])]:
         subprocess.run(['cc', '-std=c11', '-O3', '-pthread', '-Wall', '-Wextra', '-Werror',
-                        *flags, *build_flags(sources), '-I', str(sources), str(ROOT / 'scripts/benchmarks/damage_regions.c'),
+                        *flags, '-I', str(sources), str(ROOT / 'scripts/benchmarks/damage_regions.c'),
                         str(sources / 'conversion.c'), str(sources / 'frame_exchange.c'),
                         '-o', str(directory / variant)], check=True)
 

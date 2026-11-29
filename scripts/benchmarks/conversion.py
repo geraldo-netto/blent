@@ -10,15 +10,15 @@ import platform
 import subprocess
 import tempfile
 
-from conversion_sources import build_flags, copy_sources
+from conversion_sources import copy_sources
 
 ROOT = Path(__file__).resolve().parents[2]
 DAMAGE = ['empty', 'sparse', 'overlap', 'full']
 
 
-def build(folder, reference, scalar=False, dimensions=None):
+def build(folder, *, scalar=False, dimensions=None):
     folder.mkdir()
-    sources = copy_sources(ROOT, folder, reference)
+    sources = copy_sources(ROOT, folder)
     binary = folder / 'conversion'
     extra = ['-fno-tree-vectorize', '-fno-tree-slp-vectorize'] if scalar else []
     if dimensions is not None:
@@ -26,10 +26,6 @@ def build(folder, reference, scalar=False, dimensions=None):
         if not all(2 <= size <= 8192 and size % 2 == 0 for size in dimensions):
             raise ValueError('conversion dimensions must be even and within 2..8192')
         extra += [f'-DWIDTH={width}', f'-DHEIGHT={height}']
-    extra += build_flags(folder)
-    owner = folder / 'conversion_private.h'
-    if 'last_jobs' in (owner if owner.exists() else folder / 'conversion.h').read_text():
-        extra.append('-DBLENT_ADAPTIVE_POOL')
     subprocess.run(['cc', *extra, '-std=c11', '-O3', '-Wall', '-Wextra', '-Werror', '-pthread', '-I', str(folder),
                     str(ROOT / 'scripts/benchmarks/conversion.c'), str(folder / 'conversion.c'),
                     str(folder / 'frame_exchange.c'), '-o', str(binary)], check=True)
@@ -66,14 +62,12 @@ def verify_checksums(trials):
 
 
 def run(args, temporary):
-    variants = {'candidate': build(temporary / 'candidate', None)}
-    if args.baseline:
-        variants['baseline'] = build(temporary / 'baseline', args.baseline)
+    variants = {'candidate': build(temporary / 'candidate')}
     if args.scalar:
-        variants['scalar'] = build(temporary / 'scalar', None, True)
+        variants['scalar'] = build(temporary / 'scalar', scalar=True)
     affinity = sorted(os.sched_getaffinity(0))
     result = dict(platform=platform.platform(), compiler=subprocess.check_output(['cc', '--version'], text=True).splitlines()[0],
-                  parent=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(), baseline=args.baseline,
+                  parent=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
                   harness_sha256=hashlib.sha256((ROOT / 'scripts/benchmarks/conversion.c').read_bytes()).hexdigest(),
                   sources={name: value[1] for name, value in variants.items()}, trials=[])
     for number, case in enumerate(cases(affinity, args.quick, args.large, args.native)):
@@ -91,7 +85,6 @@ def run(args, temporary):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--baseline')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--samples', type=int, default=24)
     parser.add_argument('--trials', type=int, default=3)

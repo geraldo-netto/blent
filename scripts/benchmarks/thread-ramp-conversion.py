@@ -12,7 +12,7 @@ def build(folder, dimensions):
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     # Keep the normal harness and production source byte-for-byte.
-    binary, sources = module.build(folder, None, dimensions=dimensions)
+    binary, sources = module.build(folder, dimensions=dimensions)
     return module, binary, sources
 
 
