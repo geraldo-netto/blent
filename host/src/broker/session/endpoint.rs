@@ -28,8 +28,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Contract for Endpoint<'_, S> {
     fn offer(&mut self, bytes: Vec<u8>) -> std::result::Result<(), Vec<u8>> {
         self.session.offer(self.lease, self.channel, bytes)
     }
-    fn read(&mut self, out: &mut [u8]) -> Result<Option<Read>> {
-        self.session.read(self.lease, self.channel, out)
+    fn read(&mut self, limit: usize) -> Result<Option<Read>> {
+        self.session.read(self.lease, self.channel, limit)
+    }
+    fn segment(&self, read: Read, offset: usize) -> Result<&[u8]> {
+        self.session.segment(self.lease, self.channel, read, offset)
     }
     fn consumed(&mut self, read: Read) -> Result<()> {
         self.session.consumed(self.lease, self.channel, read)

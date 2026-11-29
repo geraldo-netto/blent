@@ -219,15 +219,19 @@ async fn t872_display_and_camera_have_independent_bounded_consumers() {
     rig.peer.offer(Channel::Display, vec![3; 4096]).unwrap();
     rig.peer.offer(Channel::Camera, vec![8; 100]).unwrap();
     rig.pump(3).unwrap();
-    let mut bytes = [0; 128];
     let borrow = rig
         .host
-        .read(&camera, Channel::Camera, &mut bytes)
+        .read(&camera, Channel::Camera, 128)
         .unwrap()
         .unwrap();
     assert_eq!(borrow.count, 100);
-    assert_eq!(&bytes[..100], &[8; 100]);
-    assert!(rig.host.read(&camera, Channel::Camera, &mut bytes).is_err());
+    assert_eq!(
+        rig.host
+            .segment(&camera, Channel::Camera, borrow, 0)
+            .unwrap(),
+        &[8; 100]
+    );
+    assert!(rig.host.read(&camera, Channel::Camera, 128).is_err());
     assert!(rig
         .host
         .consumed(
@@ -246,16 +250,13 @@ async fn t872_display_and_camera_have_independent_bounded_consumers() {
     rig.pump(4).unwrap();
     assert_eq!(
         rig.host
-            .read(&display, Channel::Display, &mut bytes)
+            .read(&display, Channel::Display, 128)
             .unwrap()
             .unwrap()
             .count,
         128
     );
-    assert!(rig
-        .host
-        .read(&display, Channel::Camera, &mut bytes)
-        .is_err());
+    assert!(rig.host.read(&display, Channel::Camera, 128).is_err());
     assert!(rig.host.offer(&display, Channel::Camera, vec![1]).is_err());
     assert!(rig
         .host

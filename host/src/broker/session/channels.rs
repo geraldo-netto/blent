@@ -64,29 +64,24 @@ impl Channels {
         let capacity = self.capacity;
         let buffer = self.buffer(channel)?;
         ensure!(
-            bytes.len() <= capacity - buffer.bytes.len() - buffer.borrowed,
+            bytes.len() <= capacity - buffer.bytes.len(),
             "consumer window exceeded"
         );
         buffer.bytes.extend(bytes);
         Ok(())
     }
-    pub fn read(&mut self, channel: Channel, out: &mut [u8]) -> Result<Option<Read>> {
+    pub fn read(&mut self, channel: Channel, limit: usize) -> Result<Option<Read>> {
         ensure!(
-            !out.is_empty() && out.len() <= MAX_PAYLOAD as usize,
+            (1..=MAX_PAYLOAD as usize).contains(&limit),
             "invalid consumer buffer"
         );
         let buffer = self.buffer(channel)?;
         ensure!(buffer.borrowed == 0, "consumer still owns bytes");
-        let count = out.len().min(buffer.bytes.len());
+        let count = limit.min(buffer.bytes.len());
         if count == 0 {
             return Ok(None);
         }
         ensure!(buffer.revision < MAX_COUNTER, "consumer borrow exhausted");
-        let (first, second) = buffer.bytes.as_slices();
-        let first_count = count.min(first.len());
-        out[..first_count].copy_from_slice(&first[..first_count]);
-        out[first_count..count].copy_from_slice(&second[..count - first_count]);
-        buffer.bytes.drain(..count);
         buffer.borrowed = count;
         buffer.revision += 1;
         Ok(Some(Read {
@@ -94,12 +89,30 @@ impl Channels {
             count,
         }))
     }
+    pub fn segment(&self, channel: Channel, read: Read, offset: usize) -> Result<&[u8]> {
+        let buffer = self
+            .buffers
+            .get(channel as usize - 1)
+            .and_then(Option::as_ref)
+            .ok_or_else(|| anyhow::anyhow!("consumer not installed"))?;
+        ensure!(
+            offset < read.count && read.count == buffer.borrowed && read.id == buffer.revision,
+            "invalid consumer segment"
+        );
+        let (first, second) = buffer.bytes.as_slices();
+        if offset < first.len() {
+            Ok(&first[offset..first.len().min(read.count)])
+        } else {
+            Ok(&second[offset - first.len()..read.count - first.len()])
+        }
+    }
     pub fn consumed(&mut self, channel: Channel, read: Read) -> Result<()> {
         let buffer = self.buffer(channel)?;
         ensure!(
             read.count > 0 && buffer.borrowed == read.count && read.id == buffer.revision,
             "stale consumer completion"
         );
+        buffer.bytes.drain(..read.count);
         buffer.borrowed = 0;
         Ok(())
     }
@@ -129,30 +142,30 @@ mod tests {
         assert!(channels.push(Channel::Management, b"x").is_err());
         channels.push(Channel::Camera, &[1; 128]).unwrap();
         assert!(channels.push(Channel::Camera, b"x").is_err());
-        let first = channels
-            .read(Channel::Camera, &mut [0; 100])
-            .unwrap()
-            .unwrap();
+        let first = channels.read(Channel::Camera, 100).unwrap().unwrap();
         assert!(channels.push(Channel::Camera, b"x").is_err());
         channels.consumed(Channel::Camera, first).unwrap();
         channels.push(Channel::Camera, &[2; 100]).unwrap();
-        let mut bytes = [0; 128];
-        let read = channels.read(Channel::Camera, &mut bytes).unwrap().unwrap();
-        assert_eq!(&bytes[..28], &[1; 28]);
-        assert_eq!(&bytes[28..], &[2; 100]);
+
+        let read = channels.read(Channel::Camera, 128).unwrap().unwrap();
+        assert_eq!(
+            channels.segment(Channel::Camera, read, 0).unwrap(),
+            &[1; 28]
+        );
+        assert_eq!(
+            channels.segment(Channel::Camera, read, 28).unwrap(),
+            &[2; 100]
+        );
+        assert!(channels.segment(Channel::Camera, read, 128).is_err());
+        assert!(channels.segment(Channel::Management, read, 0).is_err());
         channels.consumed(Channel::Camera, read).unwrap();
-        assert!(channels
-            .read(Channel::Camera, &mut bytes)
-            .unwrap()
-            .is_none());
+        assert!(channels.read(Channel::Camera, 128).unwrap().is_none());
         for length in [0, MAX_PAYLOAD as usize + 1] {
-            assert!(channels
-                .read(Channel::Camera, &mut vec![0; length])
-                .is_err());
+            assert!(channels.read(Channel::Camera, length).is_err());
         }
         channels.buffer(Channel::Camera).unwrap().revision = MAX_COUNTER;
         channels.push(Channel::Camera, b"x").unwrap();
-        assert!(channels.read(Channel::Camera, &mut [0]).is_err());
+        assert!(channels.read(Channel::Camera, 1).is_err());
         channels.retire(Resource::Camera);
         assert!(!channels.readable(Channel::Camera));
     }

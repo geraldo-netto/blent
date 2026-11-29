@@ -133,8 +133,8 @@ async fn t872_stock_mutual_tls_carries_admitted_duplex_control() {
                     match event.unwrap() {
                         Event::State(_,State::Admitted) => { admitted = true; session.offer(&lease,Channel::Control,b"host control".to_vec()).unwrap(); },
                         Event::Readable(_,Channel::Control) => {
-                            let mut bytes = [0;32]; let read = session.read(&lease,Channel::Control,&mut bytes).unwrap().unwrap();
-                            assert!(admitted); assert_eq!(&bytes[..read.count],b"tablet control");
+                            let read = session.read(&lease,Channel::Control,32).unwrap().unwrap();
+                            assert!(admitted); assert_eq!(session.segment(&lease,Channel::Control,read,0).unwrap(),b"tablet control");
                             session.consumed(&lease,Channel::Control,read).unwrap(); received = true;
                         },
                         _ => {},

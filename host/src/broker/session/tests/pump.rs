@@ -58,9 +58,8 @@ async fn t878_session_adapter_keeps_exact_consumer_and_channel_authority() {
     rig.peer.offer(Channel::Camera, b"input".to_vec()).unwrap();
     rig.pump(1).unwrap();
     let mut endpoint = rig.host.endpoint(&lease, Channel::Camera);
-    let mut bytes = [0; 16];
-    let read = endpoint.read(&mut bytes).unwrap().unwrap();
-    assert_eq!(&bytes[..read.count], b"input");
+    let read = endpoint.read(16).unwrap().unwrap();
+    assert_eq!(endpoint.segment(read, 0).unwrap(), b"input");
     endpoint.consumed(read).unwrap();
     assert!(endpoint.consumed(read).is_err());
     rig.host.cancel(&lease, Reason::Requested).unwrap();

@@ -4,7 +4,7 @@ use blent_config::connection::endpoint::Read;
 use std::pin::Pin;
 
 pub(super) struct Receive {
-    pub(super) bytes: Vec<u8>,
+    block: usize,
     read: Option<Read>,
     written: usize,
     deadline: Deadline,
@@ -13,7 +13,7 @@ pub(super) struct Receive {
 impl Receive {
     pub fn new(block: usize, timeout: Duration) -> Self {
         Self {
-            bytes: vec![0; block],
+            block,
             read: None,
             written: 0,
             deadline: Deadline::default(),
@@ -27,11 +27,11 @@ impl Receive {
         endpoint: &mut dyn Endpoint,
     ) -> Poll<Result<()>> {
         if self.read.is_none() {
-            let Some(read) = endpoint.read(&mut self.bytes)? else {
+            let Some(read) = endpoint.read(self.block)? else {
                 return Poll::Pending;
             };
             require(
-                read.id > 0 && read.count > 0 && read.count <= self.bytes.len(),
+                read.id > 0 && read.count > 0 && read.count <= self.block,
                 "invalid bridge consumer extent",
             )?;
             self.read = Some(read);
@@ -49,11 +49,14 @@ impl Receive {
     ) -> Poll<Result<()>> {
         let read = self.read.expect("consumer owns bytes");
         if self.written < read.count {
-            let count = std::task::ready!(
-                Pin::new(&mut *stream).poll_write(cx, &self.bytes[self.written..read.count])
-            )?;
+            let segment = endpoint.segment(read, self.written)?;
             require(
-                count > 0 && count <= read.count - self.written,
+                !segment.is_empty() && segment.len() <= read.count - self.written,
+                "invalid consumer segment",
+            )?;
+            let count = std::task::ready!(Pin::new(&mut *stream).poll_write(cx, segment))?;
+            require(
+                count > 0 && count <= segment.len(),
                 "invalid local write progress",
             )?;
             self.written += count;

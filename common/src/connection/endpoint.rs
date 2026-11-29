@@ -19,7 +19,10 @@ pub trait Endpoint {
     /// On backpressure return the same allocation, without consuming bytes.
     fn offer(&mut self, bytes: Vec<u8>) -> std::result::Result<(), Vec<u8>>;
     /// At most one outstanding borrow. Credit remains charged until consumed.
-    fn read(&mut self, out: &mut [u8]) -> Result<Option<Read>>;
+    fn read(&mut self, limit: usize) -> Result<Option<Read>>;
+    /// Contiguous original bytes starting at offset within this exact borrow.
+    /// The slice ends at the extent or a ring boundary; it cannot outlive this call's borrow.
+    fn segment(&self, read: Read, offset: usize) -> Result<&[u8]>;
     /// Caller has completed the entire local write and flush for this borrow.
     fn consumed(&mut self, read: Read) -> Result<()>;
 }

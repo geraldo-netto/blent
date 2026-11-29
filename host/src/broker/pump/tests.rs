@@ -72,18 +72,16 @@ impl Endpoint for Channel {
             Ok(())
         }
     }
-    fn read(&mut self, out: &mut [u8]) -> Result<Option<Read>> {
+    fn read(&mut self, limit: usize) -> Result<Option<Read>> {
         if self.bad.is_some() {
             return Ok(self.bad);
         }
         assert!(self.borrowed.is_none());
-        let count = out.len().min(self.incoming.len());
+        let count = limit.min(self.incoming.len());
         if count == 0 {
             return Ok(None);
         }
-        for byte in &mut out[..count] {
-            *byte = self.incoming.pop_front().unwrap();
-        }
+
         let read = Read {
             id: self.next,
             count,
@@ -92,14 +90,25 @@ impl Endpoint for Channel {
         self.borrowed = Some(read);
         Ok(Some(read))
     }
+    fn segment(&self, read: Read, offset: usize) -> Result<&[u8]> {
+        assert_eq!(self.borrowed, Some(read));
+        let (first, second) = self.incoming.as_slices();
+        if offset < first.len() {
+            Ok(&first[offset..read.count.min(first.len())])
+        } else {
+            Ok(&second[offset - first.len()..read.count - first.len()])
+        }
+    }
     fn consumed(&mut self, read: Read) -> Result<()> {
         assert_eq!(self.borrowed.take(), Some(read));
+        self.incoming.drain(..read.count);
         self.completed += read.count;
         Ok(())
     }
 }
 #[derive(Default)]
 struct Io {
+    first_write: Option<usize>,
     input: VecDeque<u8>,
     output: Vec<u8>,
     flush_blocked: bool,
@@ -136,6 +145,7 @@ impl AsyncWrite for Script {
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
         let mut io = self.0.lock().unwrap();
+        io.first_write.get_or_insert(bytes.as_ptr() as usize);
         if io.failure {
             return Poll::Ready(Err(io::Error::other("fixture failure")));
         }
@@ -198,12 +208,12 @@ async fn t878_partial_duplex_keeps_credit_until_flush_and_reuses_buffers() {
     assert_eq!(channel.completed, 0);
     assert_eq!(io.lock().unwrap().output, b"remote message s");
     assert_eq!(channel.outgoing.concat(), b"local message spanning blocks");
-    let allocation = pump.receive.bytes.as_ptr();
+    let allocation = channel.incoming.capacity();
     io.lock().unwrap().flush_blocked = false;
     drive(&mut pump, &mut channel);
     assert_eq!(channel.completed, 30);
     assert_eq!(io.lock().unwrap().output, b"remote message spanning blocks");
-    assert_eq!(pump.receive.bytes.as_ptr(), allocation);
+    assert_eq!(channel.incoming.capacity(), allocation);
     assert!(poll(&mut pump, &mut channel).is_pending());
 }
 
@@ -426,4 +436,20 @@ async fn t1821_display_frame_capacity_matches_short_reads() {
     });
     println!("T1821 4096 x 1024-byte display frames, {retained} cumulative offered capacity, {} allocations, {} requested bytes, {:?} elapsed", counts.allocations, counts.requested_bytes, start.elapsed());
     assert_eq!(retained, 4096 * input.len());
+}
+
+#[tokio::test]
+async fn t1822_local_writer_borrows_original_channel_storage_until_flush() {
+    let (mut pump, io, mut channel) = rig();
+    channel.incoming.extend(b"one full receipt");
+    let address = channel.incoming.as_slices().0.as_ptr() as usize;
+    io.lock().unwrap().flush_blocked = true;
+    drive(&mut pump, &mut channel);
+    assert_eq!(io.lock().unwrap().first_write, Some(address));
+    assert_eq!(channel.completed, 0);
+    assert!(channel.borrowed.is_some());
+    io.lock().unwrap().flush_blocked = false;
+    drive(&mut pump, &mut channel);
+    assert_eq!(channel.completed, 16);
+    assert_eq!(io.lock().unwrap().output, b"one full receipt");
 }

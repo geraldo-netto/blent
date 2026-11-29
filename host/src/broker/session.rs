@@ -171,19 +171,27 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
             None => Err(bytes),
         }
     }
-    /// One bounded consumer borrow per channel. Credit returns only on consumed,
-    /// after actual native output completion, not after copying into its buffer.
-    pub fn read(
-        &mut self,
+    /// One original ring extent per channel. Return credit only after the local flush.
+    pub fn read(&mut self, lease: &Lease, channel: Channel, limit: usize) -> Result<Option<Read>> {
+        self.require_consumer(lease, channel)?;
+        self.channels.read(channel, limit)
+    }
+    pub fn segment(
+        &self,
         lease: &Lease,
         channel: Channel,
-        out: &mut [u8],
-    ) -> Result<Option<Read>> {
+        read: Read,
+        offset: usize,
+    ) -> Result<&[u8]> {
+        self.require_consumer(lease, channel)?;
+        self.channels.segment(channel, read, offset)
+    }
+    fn require_consumer(&self, lease: &Lease, channel: Channel) -> Result<()> {
         ensure!(
             self.current(lease) && channels::belongs(lease.key.resource, channel),
             "inactive consumer"
         );
-        self.channels.read(channel, out)
+        Ok(())
     }
     pub fn consumed(&mut self, lease: &Lease, channel: Channel, read: Read) -> Result<()> {
         self.binding(lease)?;

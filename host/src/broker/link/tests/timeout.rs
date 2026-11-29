@@ -34,14 +34,14 @@ fn independent_camera(rig: &mut Rig, camera: &Lease, now: i64) {
     assert!(rig.host.current(camera));
     rig.peer.offer(Channel::Camera, vec![11; 16]).unwrap();
     rig.pump(now).unwrap();
-    let mut bytes = [0; 16];
-    let received = rig
-        .host
-        .read(camera, Channel::Camera, &mut bytes)
-        .unwrap()
-        .unwrap();
+    let received = rig.host.read(camera, Channel::Camera, 16).unwrap().unwrap();
     assert_eq!(received.count, 16);
-    assert_eq!(bytes, [11; 16]);
+    assert_eq!(
+        rig.host
+            .segment(camera, Channel::Camera, received, 0)
+            .unwrap(),
+        &[11; 16]
+    );
     rig.host
         .consumed(camera, Channel::Camera, received)
         .unwrap();

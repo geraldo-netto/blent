@@ -5,19 +5,12 @@ async fn t872_stale_equal_length_completion_cannot_release_new_borrow() {
     let lease = rig.admit(Resource::Camera);
     rig.peer.offer(Channel::Camera, vec![1; 32]).unwrap();
     rig.pump(3).unwrap();
-    let mut bytes = [0; 16];
-    let first = rig
-        .host
-        .read(&lease, Channel::Camera, &mut bytes)
-        .unwrap()
-        .unwrap();
+
+    let first = rig.host.read(&lease, Channel::Camera, 16).unwrap().unwrap();
     rig.host.consumed(&lease, Channel::Camera, first).unwrap();
-    let second = rig
-        .host
-        .read(&lease, Channel::Camera, &mut bytes)
-        .unwrap()
-        .unwrap();
+    let second = rig.host.read(&lease, Channel::Camera, 16).unwrap().unwrap();
     assert_ne!(first.id, second.id);
+    assert!(rig.host.segment(&lease, Channel::Camera, first, 0).is_err());
     assert_eq!(first.count, second.count);
     assert!(
         rig.host.consumed(&lease, Channel::Camera, first).is_err(),
@@ -31,12 +24,8 @@ async fn t872_consumer_completion_reannounces_buffered_remainder() {
     let lease = rig.admit(Resource::Camera);
     rig.peer.offer(Channel::Camera, vec![1; 32]).unwrap();
     rig.pump(3).unwrap();
-    let mut bytes = [0; 8];
-    let read = rig
-        .host
-        .read(&lease, Channel::Camera, &mut bytes)
-        .unwrap()
-        .unwrap();
+
+    let read = rig.host.read(&lease, Channel::Camera, 8).unwrap().unwrap();
     rig.host.consumed(&lease, Channel::Camera, read).unwrap();
     assert!(
         matches!(
@@ -53,11 +42,7 @@ async fn t872_readiness_memory_is_bounded_when_consumer_does_not_poll_events() {
     rig.peer.offer(Channel::Camera, vec![1; 128]).unwrap();
     rig.pump(3).unwrap();
     for _ in 0..127 {
-        let read = rig
-            .host
-            .read(&lease, Channel::Camera, &mut [0])
-            .unwrap()
-            .unwrap();
+        let read = rig.host.read(&lease, Channel::Camera, 1).unwrap().unwrap();
         rig.host.consumed(&lease, Channel::Camera, read).unwrap();
     }
     assert!(
@@ -101,11 +86,7 @@ async fn t872_audio_channels_and_peer_revoke_remain_independent() {
         (&microphone, Channel::Microphone, 10),
         (&speaker, Channel::Speaker, 7),
     ] {
-        let read = rig
-            .host
-            .read(lease, channel, &mut [0; 16])
-            .unwrap()
-            .unwrap();
+        let read = rig.host.read(lease, channel, 16).unwrap().unwrap();
         assert_eq!(read.count, count);
         rig.host.consumed(lease, channel, read).unwrap();
     }
@@ -122,11 +103,7 @@ async fn t872_tiny_consumption_does_not_starve_peer_revocation() {
     let lease = rig.admit(Resource::Camera);
     rig.peer.offer(Channel::Camera, vec![1; 4096]).unwrap();
     rig.pump(3).unwrap();
-    let read = rig
-        .host
-        .read(&lease, Channel::Camera, &mut [0])
-        .unwrap()
-        .unwrap();
+    let read = rig.host.read(&lease, Channel::Camera, 1).unwrap().unwrap();
     rig.host.consumed(&lease, Channel::Camera, read).unwrap();
     rig.message(Message::Revoke(lease.key, Reason::Requested));
     rig.send().unwrap();
@@ -136,11 +113,7 @@ async fn t872_tiny_consumption_does_not_starve_peer_revocation() {
         }
         if let Poll::Ready(result) = rig.poll(4) {
             if matches!(result.unwrap(), Event::Readable(_, Channel::Camera)) {
-                let read = rig
-                    .host
-                    .read(&lease, Channel::Camera, &mut [0])
-                    .unwrap()
-                    .unwrap();
+                let read = rig.host.read(&lease, Channel::Camera, 1).unwrap().unwrap();
                 rig.host.consumed(&lease, Channel::Camera, read).unwrap();
             }
         }
