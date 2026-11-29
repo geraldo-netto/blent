@@ -11,11 +11,10 @@ import os
 from pathlib import Path
 import re
 import sys
-import time
 import xml.etree.ElementTree as ET
 
 import isolation
-from process import execute
+from monitor import supervise
 from run import ROOT, environment, fingerprint, positive, snapshot, unchanged, write_json
 
 
@@ -56,11 +55,8 @@ def invocation(command, source, output):
     return [argument.format_map(substitutions) for argument in command]
 
 
-def phase(command, source, output, env, log, timeout, deadline):
-    remaining = min(timeout, deadline - time.monotonic())
-    if remaining <= 0:
-        return dict(status='timeout', command=command, reason='campaign deadline')
-    return execute(isolation.command(command, output), source, env, output / log, remaining)
+def phase(command, source, output, env, log, interval):
+    return supervise(isolation.command(command, output), source, env, output / log, interval)
 
 
 def passed(result):
@@ -121,11 +117,11 @@ def clear_reports(source, selected):
 def phases(source, output, env, selected, limits, label):
     build = invocation(selected['build'], source, output)
     test = invocation(selected['test'], source, output)
-    built = phase(build, source, output, env, label + '-build.log', limits.build_timeout, limits.deadline)
+    built = phase(build, source, output, env, label + '-build.log', limits.checkpoint)
     if not passed(built):
         return built, {}, dict(executed=0, failures=[])
     clear_reports(source, selected)
-    tested = phase(test, source, output, env, label + '-test.log', limits.test_timeout, limits.deadline)
+    tested = phase(test, source, output, env, label + '-test.log', limits.checkpoint)
     evidence = test_evidence(source, selected, output / (label + '-test.log')) if tested['status'] == 'completed' else dict(executed=0, failures=[])
     retain_reports(source, output / (label + '-junit'), selected)
     return built, tested, evidence
@@ -154,15 +150,20 @@ def candidate(row, source, output, env, selected, limits):
         path.write_text(original, encoding='utf-8', newline='')
 
 
+def conclusive(rows):
+    return all(row['outcome'] in {'caught', 'survived', 'unviable'} for row in rows)
+
+
 def report(selected, rows, baseline, source, hashes):
     build, test, evidence = baseline
     valid = passed(build) and passed(test) and evidence['executed'] > 0 and not evidence['failures']
     intact = unchanged(source, hashes)
+    complete = valid and len(rows) == selected['candidate_count'] and intact and conclusive(rows)
     return dict(baseline=dict(build=build, test=test, evidence=evidence),
                 outcomes=dict(Counter(row['outcome'] for row in rows)), candidates=rows,
                 baseline_passed=valid, snapshot_restored=intact,
-                complete=valid and len(rows) == selected['candidate_count'] and intact,
-                passes=valid and intact and len(rows) == selected['candidate_count'] and all(row['outcome'] == 'caught' for row in rows),
+                complete=complete,
+                passes=complete and all(row['outcome'] == 'caught' for row in rows),
                 whole_project_mutation_score=None)
 
 
@@ -181,7 +182,6 @@ def campaign(args):
     env['CARGO_TARGET_DIR'] = str(output / 'target')
     env['CARGO_INCREMENTAL'] = '0'
     env = isolation.prepare(output, selected, env)
-    args.deadline = time.monotonic() + args.campaign_timeout
     manifest = dict(platform=sys.platform, profile=args.profile, sources=hashes,
                     catalog_sha256=fingerprint(args.catalog), selection=selected, inventory=candidates,
                     limits=vars(args) | {'catalog': str(args.catalog), 'output': str(output)})
@@ -214,9 +214,7 @@ def main():
     parser.add_argument('--profile', required=True)
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--build-jobs', type=positive, default=4)
-    parser.add_argument('--build-timeout', type=positive, default=600)
-    parser.add_argument('--test-timeout', type=positive, default=180)
-    parser.add_argument('--campaign-timeout', type=positive, default=3600)
+    parser.add_argument('--checkpoint', type=positive, default=30, help='seconds between progress observations')
     return campaign(parser.parse_args())
 
 

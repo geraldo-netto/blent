@@ -5,7 +5,6 @@ import os
 from pathlib import Path
 import sys
 import tempfile
-import time
 import unittest
 from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mutation'))
@@ -105,14 +104,25 @@ class BoundedEvidenceTest(unittest.TestCase):
             self.assertTrue(bounded.report(selected, caught, baseline, root, hashes)['passes'])
             self.assertFalse(bounded.report(selected, [], baseline, root, hashes)['passes'])
             self.assertFalse(bounded.report(selected, caught, (done(1), {}, {}), root, hashes)['passes'])
+            stalled = [dict(id='T652', outcome='stalled')]
+            self.assertFalse(bounded.report(selected, stalled, baseline, root, hashes)['complete'])
             file.write_text('modified by test')
             self.assertFalse(bounded.report(selected, caught, baseline, root, hashes)['passes'])
 
-    def test_t652_deadline_prevents_launch_and_argv_keeps_literal_paths(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.object(bounded, 'execute') as execute:
+    def test_t1719_progressing_phase_crosses_monitoring_checkpoints(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(isolation, 'command', side_effect=lambda cmd, _: cmd):
             output = Path(tmp)
-            result = bounded.phase(['missing'], output, output, {}, 'log', 1, time.monotonic()-1)
-            self.assertEqual(result['status'], 'timeout'); execute.assert_not_called()
+            code = 'import time;\nfor n in range(1,5): print("BLENT_PROGRESS",n,flush=True); time.sleep(.025)'
+            result = bounded.phase([sys.executable, '-c', code], output, output, {}, 'build.log', .01)
+            self.assertEqual(result['status'], 'completed')
+            self.assertEqual(result['progress']['completed'], 4)
+            self.assertGreater(result['checkpoints'], 1)
+
+    def test_t652_missing_launch_and_literal_arguments_remain_distinct(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(isolation, 'command', side_effect=lambda cmd, _: cmd):
+            output = Path(tmp)
+            result = bounded.phase(['missing-t652-command'], output, output, {}, 'log', 1)
+            self.assertEqual(result['status'], 'tool_error')
             self.assertEqual(bounded.invocation(['{source}/literal & spaces', '{python}'], output, output),
                              [str(output)+'/literal & spaces', sys.executable])
 

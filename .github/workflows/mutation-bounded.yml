@@ -15,7 +15,6 @@ permissions:
 jobs:
   bounded:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
     env:
       MUTATION_PROFILE: ${{ inputs.profile }}
     steps:

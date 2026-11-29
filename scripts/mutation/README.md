@@ -63,14 +63,18 @@ namespace and Windows ordinary-session mechanisms are explicit platform boundari
 
 ### Capacity and execution outcomes
 
-Defaults are four compiler jobs, 600 seconds per build, 180 seconds per test phase
-and a 3,600-second execution deadline. Adjust `--build-jobs`, `--build-timeout`,
-`--test-timeout` and `--campaign-timeout` for available hardware. Bounded candidates
-run sequentially; each campaign needs private source, dependency-cache and build
-space. Existing output directories are rejected. Process-tree cleanup is bounded;
-failed/missing launches, deadlines and incomplete tests remain visible. The
-manually dispatched `mutation-bounded.yml` runs the Linux profiles and retains
-artifacts. Native interactive Windows validation uses the same CLI separately.
+The reviewed inventory runs sequentially with four compiler jobs by default.
+`--build-jobs` controls compiler concurrency. `--checkpoint` sets the progress
+observation interval (30 seconds by default). A build or test can cross any
+number of checkpoints. The runner reports the latest recognized build/test stage
+and any explicit `BLENT_PROGRESS N` completed-unit count. Idle or unrecognized
+output stays visible. A finite worker can report a confirmed terminal stall with
+`BLENT_STALLED reason`. The runner retains that evidence, stops its owned tree
+and marks the campaign incomplete. Cancellation also stops the owned process
+tree. Missing launches and incomplete tests cannot count as caught mutations.
+Each run needs a new private output directory and sufficient build/cache space.
+The manual Linux workflow retains logs and partial results. Hosting service
+limits still apply to hosted jobs.
 
 Rust failure identity comes from both test status lines and final failure summaries;
 compiler stderr can interrupt a status line. Python requires an actual unittest
