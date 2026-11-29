@@ -11,6 +11,7 @@ absolute_base() {
 DATA_BASE=$(absolute_base "${XDG_DATA_HOME:-}" "$HOME/.local/share")
 CONFIG_BASE=$(absolute_base "${XDG_CONFIG_HOME:-}" "$HOME/.config")
 DEST="$DATA_BASE/blent/appimage"
+REGISTRATION="$DEST/.registration.in-progress"
 
 configure_application_directory() {
     local entry directory
@@ -23,6 +24,10 @@ configure_application_directory() {
     TOOLS="$APPDIR/usr/share/blent"
 }
 
+record_staging() {
+    if [[ -d $REGISTRATION ]]; then printf '%s\0' "$1" >> "$REGISTRATION/staging"; fi
+}
+
 # This subshell owns staging through renderer failure, interruption and rename.
 # -T protects the exact destination even if its type changes after inspection.
 publish_file() (
@@ -30,6 +35,7 @@ publish_file() (
     shift 2
     temporary=$(mktemp "${destination%/*}/.blent.XXXXXXXX") || exit
     trap 'rm -f -- "$temporary"' EXIT
+    record_staging "$temporary" || return
     "$@" > "$temporary" && chmod "$mode" "$temporary" &&
         [[ ! -d "$destination" ]] && mv -fT -- "$temporary" "$destination"
 )
@@ -54,25 +60,134 @@ lock_installation() {
     }
 }
 
+registration_paths() {
+    if [[ $1 = image ]]; then printf '%s\0' "$DEST/Blent.AppImage" "$DEST/blent"; fi
+    printf '%s\0' "$DEST/blent-gui" "$DEST/gui-launcher" \
+        "$HOME/.local/bin/blent" "$HOME/.local/bin/blent-gui" \
+        "$CONFIG_BASE/systemd/user/blent.service" "$CONFIG_BASE/autostart/blent.desktop" \
+        "$DATA_BASE/applications/blent.desktop" "$DATA_BASE/icons/hicolor/icon-theme.cache" \
+        "$DATA_BASE/icons/hicolor/scalable/apps/blent.svg" "$DATA_BASE/icons/hicolor/scalable/apps/blent-pen.svg"
+}
+
+checkpoint_file() {
+    local path=$1 backup=$2
+    if [[ -L $path || -f $path ]]; then
+        cp -a --reflink=auto -- "$path" "$backup"
+    elif [[ -e $path ]]; then
+        printf 'Invalid AppImage registration destination: %s\n' "$path" >&2
+        return 1
+    fi
+}
+
+checkpoint_registration() {
+    local mode=$1 path index=0
+    registration_paths "$mode" > "$REGISTRATION/paths" || return
+    while IFS= read -r -d '' path; do
+        checkpoint_file "$path" "$REGISTRATION/file.$index" || return
+        index=$((index + 1))
+    done < "$REGISTRATION/paths"
+    if [[ $mode = extracted ]]; then
+        touch "$REGISTRATION/extracted" || return
+        if [[ -e "$DEST/Blent.AppDir" || -L "$DEST/Blent.AppDir" ]]; then
+            touch "$REGISTRATION/had-appdir" || return
+        fi
+    fi
+    touch "$REGISTRATION/ready"
+}
+
+restore_file() (
+    local path=$1 previous=$2 temporary
+    if [[ ! -e $previous && ! -L $previous ]]; then
+        rm -f -- "$path"
+        return
+    fi
+    temporary=$(mktemp -d "${path%/*}/.blent-restore.XXXXXXXX") || return
+    trap 'rm -rf -- "$temporary"' EXIT
+    record_staging "$temporary" || return
+    cp -a --reflink=auto -- "$previous" "$temporary/file" && mv -fT -- "$temporary/file" "$path"
+)
+
+restore_appdir() {
+    local previous="$REGISTRATION/original-appdir" installed="$DEST/Blent.AppDir"
+    [[ -f "$REGISTRATION/extracted" ]] || return 0
+    if [[ -e $previous || -L $previous ]]; then
+        rm -rf -- "$installed" && mv -T -- "$previous" "$installed"
+    elif [[ ! -f "$REGISTRATION/had-appdir" ]]; then
+        rm -rf -- "$installed"
+    fi
+}
+
+restore_registration() {
+    local path index=0 status=0 backup
+    [[ -f "$REGISTRATION/paths" ]] || return 1
+    while IFS= read -r -d '' path; do
+        restore_file "$path" "$REGISTRATION/file.$index" || status=1
+        index=$((index + 1))
+    done < "$REGISTRATION/paths" || return
+    restore_appdir || status=1
+    if [[ -f "$REGISTRATION/gui-backup" ]]; then
+        IFS= read -r -d '' backup < "$REGISTRATION/gui-backup" && rm -rf -- "$backup" || status=1
+    fi
+    return "$status"
+}
+
+clean_registration_staging() {
+    local path staging="$REGISTRATION/staging"
+    [[ -f $staging ]] || return 0
+    while IFS= read -r -d '' path; do
+        rm -rf -- "$path" || return
+    done < "$staging" || return
+    rm -f -- "$staging"
+}
+
+settle_registration() {
+    if [[ -f "$REGISTRATION/ready" && ! -f "$REGISTRATION/committed" ]]; then
+        if ! clean_registration_staging || ! restore_registration; then
+            printf 'AppImage rollback incomplete. Retained recovery files in %s\n' "$REGISTRATION" >&2
+            return 1
+        fi
+    fi
+    clean_registration_staging || return
+    rm -rf -- "$REGISTRATION"
+}
+
+finish_registration() {
+    local result=$?
+    settle_registration || exit 1
+    exit "$result"
+}
+
+begin_registration() {
+    if [[ -e "$DEST/Blent.AppDir.previous" || -L "$DEST/Blent.AppDir.previous" ]]; then
+        echo 'Resolve the previous interrupted AppDir installation first.' >&2
+        return 1
+    fi
+    if [[ -e $REGISTRATION || -L $REGISTRATION ]]; then
+        [[ -d $REGISTRATION && ! -L $REGISTRATION ]] || return 1
+        settle_registration || return
+    fi
+    mkdir -- "$REGISTRATION" || return
+    trap finish_registration EXIT
+    trap 'exit 129' HUP
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    checkpoint_registration "$1"
+}
+
 install_image() {
     publish_file "$DEST/Blent.AppImage" 755 cat "$APPIMAGE" || return
     LAUNCHER="$DEST/Blent.AppImage"
 }
 
 install_extracted() {
-    local temporary previous="$DEST/Blent.AppDir.previous"
-    [[ ! -e "$previous" ]] || { echo 'Resolve the previous interrupted AppDir installation first.' >&2; return 1; }
-    temporary=$(mktemp -d "$DEST/.appdir.XXXXXXXX")
-    if ! cp -a -- "$APPDIR/." "$temporary/"; then rm -rf -- "$temporary"; return 1; fi
-    if [[ -e "$DEST/Blent.AppDir" ]]; then mv -T "$DEST/Blent.AppDir" "$previous"; fi
-    if mv -T "$temporary" "$DEST/Blent.AppDir"; then
-        rm -rf -- "$previous"
-    else
-        [[ ! -e "$previous" ]] || mv -T "$previous" "$DEST/Blent.AppDir"
-        rm -rf -- "$temporary"
-        return 1
+    local temporary="$REGISTRATION/.appdir.next" installed="$DEST/Blent.AppDir"
+    mkdir -- "$temporary" || return
+    cp -a -- "$APPDIR/." "$temporary/" || return
+    if [[ -f "$REGISTRATION/had-appdir" ]]; then
+        mv -T -- "$installed" "$REGISTRATION/original-appdir" || return
     fi
-    LAUNCHER="$DEST/Blent.AppDir/AppRun"
+    mv -T "$temporary" "$installed" || return
+    LAUNCHER="$installed/AppRun"
 }
 
 write_service() {
@@ -84,8 +199,7 @@ write_service() {
 
 install_service() {
     mkdir -p -- "$CONFIG_BASE/systemd/user" || return
-    publish_file "$CONFIG_BASE/systemd/user/blent.service" 600 write_service || return
-    systemctl --user daemon-reload 2>/dev/null || true
+    publish_file "$CONFIG_BASE/systemd/user/blent.service" 600 write_service
 }
 
 install_icons() {
@@ -111,21 +225,25 @@ install_desktop() {
 }
 
 backup_gui_entry() {
-    local entry="$1" backup
+    local entry=$1
     [[ -e "$entry" || -L "$entry" ]] || return 0
-    [[ -f "$entry" || -L "$entry" ]] || { echo 'GUI launcher destination is not a file or link.' >&2; return 1; }
-    backup=$(mktemp -d "$DEST/gui-backup.XXXXXXXX")
-    mv -T -- "$entry" "$backup/blent-gui"
-    printf '%s' "$backup/blent-gui"
+    mkdir -- "$REGISTRATION/legacy-gui" || return
+    mv -T -- "$entry" "$REGISTRATION/legacy-gui/blent-gui"
 }
 
 link_gui_entry() {
-    local entry="$HOME/.local/bin/blent-gui" backup
+    local entry="$HOME/.local/bin/blent-gui"
     if [[ -L "$entry" ]] && [[ $(readlink -- "$entry") = "$DEST/blent-gui" ]]; then return 0; fi
-    backup=$(backup_gui_entry "$entry") || return
-    if ln -sT -- "$DEST/blent-gui" "$entry"; then return 0; fi
-    if [[ -n "$backup" ]]; then mv -T -- "$backup" "$entry"; fi
-    return 1
+    backup_gui_entry "$entry" || return
+    ln -sT -- "$DEST/blent-gui" "$entry"
+}
+
+keep_gui_backup() {
+    [[ -d "$REGISTRATION/legacy-gui" ]] || return 0
+    local backup
+    backup=$(mktemp -d "$DEST/gui-backup.XXXXXXXX") || return
+    printf '%s\0' "$backup" > "$REGISTRATION/gui-backup" || { rmdir -- "$backup"; return 1; }
+    mv -T -- "$REGISTRATION/legacy-gui" "$backup"
 }
 
 write_gui_entry() {
@@ -187,9 +305,18 @@ check_destination
 lock_installation
 # State may have changed between the first check and acquiring the destination.
 check_stopped
-if [[ -n ${APPIMAGE:-} && -f $APPIMAGE ]]; then install_image; else install_extracted; fi
+if [[ -n ${APPIMAGE:-} && -f $APPIMAGE ]]; then
+    begin_registration image
+    install_image
+else
+    begin_registration extracted
+    install_extracted
+fi
 install_entry
 install_service
 install_desktop
 update_autostart
+keep_gui_backup
+touch "$REGISTRATION/committed"
+systemctl --user daemon-reload 2>/dev/null || true
 printf 'Installed at %s\nAutostart preference is unchanged; enable it in Blent settings.\n' "$LAUNCHER"

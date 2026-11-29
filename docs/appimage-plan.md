@@ -90,7 +90,11 @@ User installation holds a destination lock through bundle publication and launch
 registration. A concurrent installation for the same destination is rejected;
 retry after the first finishes. The lock file remains in the private installation
 directory; do not remove it to bypass an active installer. Extracted bundle
-renames target the exact directory and retain the previous bundle on failed publication.
+renames target the exact directory. Registration retains the previous bundle,
+service unit, launchers, and icons until every publication succeeds. A failed
+attempt restores the previous files. If the installer is killed, a later run
+first tries to restore the saved registration under the same lock. A failed
+restoration reports the location of the retained recovery files.
 
 Registration from a manually extracted directory copies it to
 `$XDG_DATA_HOME/blent/appimage/Blent.AppDir`. Registration from automatic

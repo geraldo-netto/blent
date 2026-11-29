@@ -187,6 +187,121 @@ print(icon.get_filename() if icon else 'missing')
         self.assertNotEqual(result.returncode, 0)
         self.assertEqual(subprocess.check_output([gui], text=True), 'previous GUI\n')
 
+    def t1961_registration(self):
+        data = Path(self.env['XDG_DATA_HOME'])
+        config = Path(self.env['XDG_CONFIG_HOME'])
+        local = Path(self.env['HOME']) / '.local/bin'
+        installed = data / 'blent/appimage'
+        theme = data / 'icons/hicolor'
+        return [installed / name for name in ('Blent.AppImage', 'Blent.AppDir/version', 'blent', 'blent-gui', 'gui-launcher')] + [
+            config / 'systemd/user/blent.service', config / 'autostart/blent.desktop',
+            data / 'applications/blent.desktop', local / 'blent', local / 'blent-gui',
+            theme / 'scalable/apps/blent.svg', theme / 'scalable/apps/blent-pen.svg', theme / 'icon-theme.cache']
+
+    @staticmethod
+    def t1961_snapshot(path):
+        if path.is_symlink():
+            return ('link', path.readlink())
+        if path.is_file():
+            return ('file', path.stat().st_mode, path.read_bytes())
+        return ('absent',)
+
+    def t1961_route_switch(self, from_image):
+        self.installer_fixture()
+        reloads = self.root / 'systemd-reload.log'
+        self.env['T1961_RELOAD_LOG'] = str(reloads)
+        self.write(self.app / 'usr/bin/systemctl', '''#!/bin/sh
+if [ "$*" = '--user daemon-reload' ]; then
+    printf 'reload\\n' >> "$T1961_RELOAD_LOG"
+fi
+''')
+        old_image = self.write(self.root / 'old.AppImage', '#!/bin/sh\nprintf "old image\\n"\n')
+        (self.app / 'version').write_text('old AppDir')
+        old_env = dict(self.env, APPIMAGE=str(old_image)) if from_image else self.env
+        result = self.invoke('--install-user', env=old_env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        paths = self.t1961_registration()
+        if from_image:
+            paths[1].parent.mkdir()
+            paths[1].write_text('previous dormant AppDir')
+        before = {path: self.t1961_snapshot(path) for path in paths}
+        new_image = self.write(self.root / 'new.AppImage', '#!/bin/sh\nprintf "candidate image\\n"\n')
+        (self.app / 'version').write_text('candidate AppDir')
+        candidate_env = self.env if from_image else dict(self.env, APPIMAGE=str(new_image))
+        script = '''#!/bin/bash
+if [[ ${@: -1} == "$XDG_CONFIG_HOME/autostart/blent.desktop" && ${@: -2:1} == */.blent.* ]]; then
+    echo 'T1961 late registration fault' >&2
+    exit 42
+fi
+exec /usr/bin/mv "$@"
+'''
+        self.write(self.app / 'usr/bin/mv', script)
+        failed = self.invoke('--install-user', env=candidate_env)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn('T1961 late registration fault', failed.stderr)
+        self.assertEqual({path: self.t1961_snapshot(path) for path in paths}, before)
+        self.assertEqual(reloads.read_text(), 'reload\n')
+        self.assertEqual(len(list((paths[0].parent).glob('gui-backup.*/blent-gui'))), 0)
+
+    def test_t1961_failed_image_switch_restores_appdir_registration(self):
+        self.t1961_route_switch(from_image=False)
+
+    def test_t1961_failed_appdir_switch_restores_image_registration(self):
+        self.t1961_route_switch(from_image=True)
+
+    def test_t1961_killed_registration_recovers_on_next_attempt(self):
+        self.installer_fixture()
+        outer = self.write(self.root / 'old.AppImage', '#!/bin/sh\nexit 0\n')
+        image_env = dict(self.env, APPIMAGE=str(outer))
+        self.assertEqual(self.invoke('--install-user', env=image_env).returncode, 0)
+        paths = self.t1961_registration()
+        before = {path: self.t1961_snapshot(path) for path in paths}
+        (self.app / 'version').write_text('candidate AppDir')
+        self.write(self.app / 'usr/bin/mv', '''#!/bin/bash
+if [[ ${@: -1} == "$XDG_CONFIG_HOME/autostart/blent.desktop" ]]; then
+    /usr/bin/kill -KILL 0
+fi
+exec /usr/bin/mv "$@"
+''')
+        killed = subprocess.run([str(self.app / 'AppRun'), '--install-user'], env=self.env,
+                                start_new_session=True, capture_output=True, timeout=20)
+        self.assertEqual(killed.returncode, -9)
+        self.assertNotEqual(self.t1961_snapshot(paths[5]), before[paths[5]])
+        (self.app / 'usr/bin/mv').unlink()
+        self.write(self.app / 'usr/bin/cat', '#!/bin/sh\necho "T1961 retry stops before image publication" >&2\nexit 42\n')
+        retry = self.invoke('--install-user', env=image_env)
+        self.assertNotEqual(retry.returncode, 0)
+        self.assertIn('T1961 retry stops before image publication', retry.stderr)
+        self.assertEqual({path: self.t1961_snapshot(path) for path in paths}, before)
+        self.assertFalse((paths[0].parent / '.registration.in-progress').exists())
+        self.assertEqual(list(self.root.rglob('.blent.*')), [])
+
+    def test_t1961_incomplete_rollback_keeps_exact_predecessors_for_retry(self):
+        self.installer_fixture()
+        self.assertEqual(self.invoke('--install-user').returncode, 0)
+        paths = self.t1961_registration()
+        before = {path: self.t1961_snapshot(path) for path in paths}
+        outer = self.write(self.root / 'candidate.AppImage', '#!/bin/sh\nexit 0\n')
+        image_env = dict(self.env, APPIMAGE=str(outer))
+        mover = self.write(self.app / 'usr/bin/mv', '''#!/bin/bash
+case "${@: -2:1}|${@: -1}" in
+    */.blent.*"|$XDG_CONFIG_HOME/autostart/blent.desktop") exit 42 ;;
+    */.blent-restore.*/file"|$XDG_CONFIG_HOME/systemd/user/blent.service") exit 43 ;;
+esac
+exec /usr/bin/mv "$@"
+''')
+        failed = self.invoke('--install-user', env=image_env)
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertIn('AppImage rollback incomplete', failed.stderr)
+        recovery = paths[0].parent / '.registration.in-progress'
+        self.assertTrue(recovery.is_dir())
+        self.assertNotEqual(self.t1961_snapshot(paths[5]), before[paths[5]])
+        mover.unlink()
+        self.write(self.app / 'usr/bin/cat', '#!/bin/sh\nexit 42\n')
+        self.assertNotEqual(self.invoke('--install-user', env=image_env).returncode, 0)
+        self.assertEqual({path: self.t1961_snapshot(path) for path in paths}, before)
+        self.assertFalse(recovery.exists())
+
     def test_t308_image_copy_survives_source_deletion_and_keeps_preferences(self):
         self.installer_fixture()
         outer = self.write(self.root / 'download.AppImage', '#!/bin/sh\nprintf "stable image\\n"\n')
