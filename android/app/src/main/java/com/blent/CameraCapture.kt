@@ -19,15 +19,8 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
     private val handler = Handler(Looper.getMainLooper())
 
     suspend fun run(endpoint: CameraEndpoint, lens: CameraLens, displayRotation: Int, resources: CameraResources): Nothing = withContext(Dispatchers.IO) {
-        val output = CameraSize(endpoint.width, endpoint.height)
-        if (CameraGeometry.mayScale(output)) {
-            cameraRenderLane { attempts(endpoint, lens, displayRotation, resources) }
-        } else attempts(endpoint, lens, displayRotation, resources)
-    }
-
-    private suspend fun attempts(endpoint: CameraEndpoint, lens: CameraLens, displayRotation: Int, resources: CameraResources): Nothing {
         val rate = CameraRate(endpoint.bitrate, endpoint.minBitrate, endpoint.adaptiveBitrate, endpoint.freshnessMs * 1000L)
-        return CameraRecovery.run(resources) { owned ->
+        CameraRecovery.run(resources) { owned ->
             try { stream(endpoint, lens, displayRotation, owned, rate) }
             catch (error: CameraTransportException) {
                 rate.congested(nowUs())
@@ -51,22 +44,24 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
         resources.own { try { if (started) codec.stop() } finally { codec.release() } }
         val geometry = CameraCaptureSizes.select(metadata, endpoint, codec)
         android.util.Log.i("BlentCamera", "capture=${geometry.capture.width}x${geometry.capture.height} output=${geometry.output.width}x${geometry.output.height}")
-        val sink = CameraWire.connect(endpoint, lens, rotation, resources, tuning.capabilities, geometry)
-        configureEncoder(codec, endpoint.copy(bitrate = rate.current))
-        val encodedSurface = codec.createInputSurface()
-        resources.own { encodedSurface.release() }
-        codec.start()
-        started = true
-        val scaler = CameraCaptureSizes.scaler(geometry, encodedSurface, handler, resources)
-        val surface = scaler?.input() ?: encodedSurface
-        val camera = withTimeout(5000) { open(id, resources) }
-        val session = withTimeout(5000) { session(camera, surface, resources) }
-        val fps = frameRate(metadata, endpoint.fps)
-        repeat(camera, session, surface, fps, tuning, CameraSensorTuning())
-        val live = CameraLiveTuning(tuning.capabilities,
-            { values -> repeat(camera, session, surface, fps, tuning, values) },
-            { command -> rate.configure(command.bitrate, command.floor, command.adaptive, nowUs()) { target -> updateBitrate(codec, target) }; Unit })
-        return drain(codec, sink, endpoint.freshnessMs, rate, resources, live, scaler)
+        return withCameraRenderResources(geometry, resources) { pipeline ->
+            val sink = CameraWire.connect(endpoint, lens, rotation, pipeline, tuning.capabilities, geometry)
+            configureEncoder(codec, endpoint.copy(bitrate = rate.current))
+            val encodedSurface = codec.createInputSurface()
+            pipeline.own { encodedSurface.release() }
+            codec.start()
+            started = true
+            val scaler = CameraCaptureSizes.scaler(geometry, encodedSurface, handler, pipeline)
+            val surface = scaler?.input() ?: encodedSurface
+            val camera = withTimeout(5000) { open(id, pipeline) }
+            val session = withTimeout(5000) { session(camera, surface, pipeline) }
+            val fps = frameRate(metadata, endpoint.fps)
+            repeat(camera, session, surface, fps, tuning, CameraSensorTuning())
+            val live = CameraLiveTuning(tuning.capabilities,
+                { values -> repeat(camera, session, surface, fps, tuning, values) },
+                { command -> rate.configure(command.bitrate, command.floor, command.adaptive, nowUs()) { target -> updateBitrate(codec, target) }; Unit })
+            drain(codec, sink, endpoint.freshnessMs, rate, pipeline, live, scaler)
+        }
     }
 
     private fun cameraId(lens: CameraLens): String {

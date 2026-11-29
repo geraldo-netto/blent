@@ -9,6 +9,26 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CameraRenderLaneTest {
+    @Test fun t1863ScaledFailureRetiresOnOriginalThreadAndKeepsRecoveryAvailable() = runBlocking {
+        val attempt = CameraResources()
+        lateinit var thread: Thread
+        var closed = 0
+        val plan = CameraGeometry(CameraSize(640, 360), CameraSize(800, 450))
+        val failure = runCatching {
+            withCameraRenderResources(plan, attempt) { pipeline ->
+                thread = Thread.currentThread()
+                pipeline.own { assertSame(thread, Thread.currentThread()); closed++ }
+                delay(1)
+                error("transport failed")
+            }
+        }
+        assertEquals("transport failed", failure.exceptionOrNull()?.message)
+        assertFalse(thread.isAlive)
+        attempt.checkActive()
+        attempt.close()
+        assertEquals(1, closed)
+    }
+
     @Test fun t1855SameThreadAcrossSuspensionAndOriginalThreadRetiresOnFailure() {
         lateinit var original: Thread
         val failure = runCatching {

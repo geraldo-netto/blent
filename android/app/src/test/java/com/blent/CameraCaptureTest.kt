@@ -28,7 +28,7 @@ import org.robolectric.shadows.*
 
 @Implements(MediaCodec::class)
 class CameraEncoderShadow : ShadowMediaCodec() {
-    companion object { var step = 0; var releases = 0; var afterPacket: () -> Unit = {}; var frames: List<Triple<Long, Long, Int>> = emptyList(); var nowUs = 0L; var syncRequests = 0; val bitrates = mutableListOf<Int>() }
+    companion object { var surfaceThread = ""; var step = 0; var releases = 0; var afterPacket: () -> Unit = {}; var frames: List<Triple<Long, Long, Int>> = emptyList(); var nowUs = 0L; var syncRequests = 0; val bitrates = mutableListOf<Int>() }
     @Implementation fun getCodecInfo(): MediaCodecInfo {
         val profile = MediaCodecInfo.CodecProfileLevel().apply {
             profile = MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline
@@ -41,7 +41,10 @@ class CameraEncoderShadow : ShadowMediaCodec() {
         return MediaCodecInfoBuilder.newBuilder().setName("fixture.camera.avc").setIsEncoder(true)
             .setIsHardwareAccelerated(true).setCapabilities(caps).build()
     }
-    @Implementation fun createInputSurface() = Surface(SurfaceTexture(0))
+    @Implementation fun createInputSurface(): Surface {
+        surfaceThread = Thread.currentThread().name
+        return Surface(SurfaceTexture(0))
+    }
     // T1072: native shadow signature; this fixture does not inspect every platform argument.
     @Suppress("UNUSED_PARAMETER")
     @Implementation fun dequeueOutputBuffer(info: MediaCodec.BufferInfo, timeout: Long): Int {
@@ -185,7 +188,8 @@ class CameraCaptureTest {
         org.robolectric.shadow.api.Shadow.extract<CameraManagerCaptureShadow>(manager).addCamera(id, metadata)
     }
 
-    private fun exercise(lens: CameraLens = CameraLens.REAR, cancelAt: String? = null, failFeedback: Boolean = false): Pair<Throwable?, List<ByteArray>> {
+    private fun exercise(lens: CameraLens = CameraLens.REAR, cancelAt: String? = null, failFeedback: Boolean = false,
+        size: Size = Size(1280, 720)): Pair<Throwable?, List<ByteArray>> {
         val executor = Executors.newFixedThreadPool(2)
         val packets = mutableListOf<ByteArray>()
         ServerSocket(0).use { server ->
@@ -218,7 +222,7 @@ class CameraCaptureTest {
                 runBlocking {
                     try {
                         withContext(captureJob) {
-                            capture.run(CameraEndpoint("a".repeat(64), server.localPort, 1280, 720, 30, 3000), lens, 1, resources)
+                            capture.run(CameraEndpoint("a".repeat(64), server.localPort, size.width, size.height, 30, 3000), lens, 1, resources)
                         }
                     } catch (error: Exception) { error } finally { resources.close() }
                 }
@@ -237,6 +241,15 @@ class CameraCaptureTest {
             Shadows.shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(5)
         }
+    }
+
+    @Test fun t1863NativeOutputUsesTheOrdinaryCaptureDispatcherEvenWhenScalingIsPossible() {
+        val size = Size(800, 450)
+        addCamera("rear", CameraCharacteristics.LENS_FACING_BACK, size)
+        CameraEncoderShadow.surfaceThread = ""
+        assertEquals("Camera encoder stopped", exercise(size = size).first?.message)
+        assertTrue(CameraEncoderShadow.surfaceThread.isNotEmpty())
+        assertNotEquals("Blent-camera-render", CameraEncoderShadow.surfaceThread.substringBefore(" @"))
     }
 
     @Test fun t805_codecLeaseEndsBeforeDelayedOrInvalidAcknowledgement() {

@@ -11,7 +11,7 @@ internal data class CameraGeometry(val capture: CameraSize, val output: CameraSi
         private val scaledSource = CameraSize(640, 360)
         private val qualifiedOutputs = setOf(CameraSize(320, 180), CameraSize(800, 450), CameraSize(960, 540))
 
-        fun mayScale(output: CameraSize) = output in qualifiedOutputs
+        private fun mayScale(output: CameraSize) = output in qualifiedOutputs
 
         fun select(output: CameraSize, fps: Int, direct: Set<CameraSize>, textures: Set<CameraSize>,
                    encoderAccepts: Boolean, hardwareEncoder: Boolean): CameraGeometry? {
