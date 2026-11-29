@@ -3,19 +3,24 @@
 use anyhow::{ensure, Result};
 use blent_config::camera::{
     adjustments::{Image, Status},
-    tuning::{Capabilities, Command, Encoding, Sensor},
-    CameraProfile,
+    tuning::{balance::Feedback, Capabilities, Command, Encoding, Sensor},
+    CameraProfile, ImageMode,
 };
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 pub(crate) struct Session {
     pub profile: CameraProfile,
     state: Mutex<State>,
+    started: Instant,
 }
 struct State {
     closed: bool,
     image: Image,
-    sensor: Sensor,
+    mode: ImageMode,
+    manual: Sensor,
+    effective: Sensor,
+    feedback: Feedback,
     encoding: Encoding,
     capabilities: Option<Capabilities>,
     received: u64,
@@ -27,10 +32,14 @@ struct State {
 impl Session {
     pub fn new(profile: CameraProfile) -> Arc<Self> {
         Arc::new(Self {
+            started: Instant::now(),
             state: Mutex::new(State {
                 closed: false,
                 image: Image::from_profile(&profile),
-                sensor: profile.sensor,
+                mode: profile.image_mode,
+                manual: profile.sensor,
+                effective: sensor_for_mode(&profile),
+                feedback: Feedback::default(),
                 encoding: Encoding::from_profile(&profile),
                 capabilities: None,
                 received: 0,
@@ -44,12 +53,6 @@ impl Session {
     }
     pub fn update(&self, profile: &CameraProfile) -> Result<Status> {
         profile.validate()?;
-        let image = Image::from_profile(profile);
-        let mut baseline = self.profile.clone();
-        image.write_profile(&mut baseline);
-        baseline.sensor = profile.sensor;
-        let encoding = Encoding::from_profile(profile);
-        encoding.write_profile(&mut baseline);
         let mut state = self.state.lock().unwrap();
         ensure!(!state.closed, "Camera session is stopping or stopped");
         // A different selected tablet must never alter the original tablet.
@@ -57,42 +60,45 @@ impl Session {
             profile.target()? == self.profile.target()?,
             "Stop camera before changing tablet"
         );
-        if let Some(capabilities) = state.capabilities {
-            if let Err(error) = capabilities.accepts(profile.sensor) {
-                let mut status = state.status();
-                status.error = Some(error.to_string());
-                return Ok(status);
-            }
+        let unsupported = state.manual_error(profile);
+        if unsupported.is_none() || state.mode != profile.image_mode {
+            state.update(profile, unsupported.is_some())?;
         }
-        if (image, profile.sensor, encoding) != (state.image, state.sensor, state.encoding) {
-            let revision = state
-                .revision
-                .checked_add(1)
-                .ok_or_else(|| anyhow::anyhow!("Camera update revisions exhausted"))?;
-            ensure!(
-                revision <= i64::MAX as u64,
-                "Camera update revisions exhausted"
-            );
-            state.image = image;
-            state.sensor = profile.sensor;
-            state.encoding = encoding;
-            state.revision = revision;
+        state.restart = restart_required(&self.profile, profile);
+        let mut status = state.status();
+        if unsupported.is_some() {
+            status.error = unsupported;
         }
-        state.restart = baseline != *profile;
-        Ok(state.status())
+        Ok(status)
     }
-    pub fn capabilities(&self, capabilities: Capabilities) {
+    pub fn capabilities(&self, capabilities: Capabilities) -> Result<()> {
         let mut state = self.state.lock().unwrap();
+        ensure!(!state.closed, "Camera session is stopping or stopped");
+        if state.mode == ImageMode::Auto && state.effective != Sensor::default() {
+            state.advance()?;
+            state.effective = Sensor::default();
+        }
+        state.feedback = Feedback::default();
         state.capabilities = Some(capabilities);
         state.received = 0;
         state.receipt_status = 0;
+        Ok(())
+    }
+    pub fn observe_frame(&self, frame: &[u8]) -> Result<(u64, Image)> {
+        self.observe_at(self.started.elapsed(), frame)
+    }
+    fn observe_at(&self, now: Duration, frame: &[u8]) -> Result<(u64, Image)> {
+        let mut state = self.state.lock().unwrap();
+        ensure!(!state.closed, "Camera session is stopping or stopped");
+        state.observe(now, frame, &self.profile)?;
+        Ok((state.revision, state.image))
     }
     pub fn command(&self) -> Result<Command> {
         let state = self.state.lock().unwrap();
         ensure!(!state.closed, "Camera session is stopping or stopped");
         Ok(Command {
             revision: state.revision,
-            sensor: state.sensor,
+            sensor: state.effective,
             encoding: state.encoding,
         })
     }
@@ -115,6 +121,7 @@ impl Session {
         state.receipt_status = status;
         Ok(())
     }
+    #[cfg(test)]
     pub fn snapshot(&self) -> (u64, Image) {
         let state = self.state.lock().unwrap();
         (state.revision, state.image)
@@ -133,7 +140,84 @@ impl Session {
         self.state.lock().unwrap().closed = true;
     }
 }
+fn sensor_for_mode(profile: &CameraProfile) -> Sensor {
+    match profile.image_mode {
+        ImageMode::Manual => profile.sensor,
+        ImageMode::Auto => Sensor::default(),
+    }
+}
+
+fn restart_required(original: &CameraProfile, requested: &CameraProfile) -> bool {
+    let mut baseline = original.clone();
+    Image::from_profile(requested).write_profile(&mut baseline);
+    baseline.sensor = requested.sensor;
+    baseline.image_mode = requested.image_mode;
+    Encoding::from_profile(requested).write_profile(&mut baseline);
+    baseline != *requested
+}
+
 impl State {
+    fn advance(&mut self) -> Result<()> {
+        ensure!(
+            self.revision < i64::MAX as u64,
+            "Camera update revisions exhausted"
+        );
+        self.revision += 1;
+        Ok(())
+    }
+    fn manual_error(&self, profile: &CameraProfile) -> Option<String> {
+        if profile.image_mode == ImageMode::Auto {
+            return None;
+        }
+        self.capabilities?
+            .accepts(profile.sensor)
+            .err()
+            .map(|e| e.to_string())
+    }
+    fn update(&mut self, profile: &CameraProfile, unsupported: bool) -> Result<()> {
+        let image = Image::from_profile(profile);
+        let encoding = Encoding::from_profile(profile);
+        if (image, encoding, profile.image_mode, profile.sensor)
+            == (self.image, self.encoding, self.mode, self.manual)
+        {
+            return Ok(());
+        }
+        self.advance()?;
+        if self.mode != profile.image_mode {
+            self.feedback = Feedback::default();
+            self.effective = sensor_for_mode(profile);
+        }
+        if profile.image_mode == ImageMode::Manual {
+            self.effective = if unsupported {
+                Sensor::default()
+            } else {
+                profile.sensor
+            };
+        }
+        self.mode = profile.image_mode;
+        self.manual = profile.sensor;
+        self.image = image;
+        self.encoding = encoding;
+        Ok(())
+    }
+    fn observe(&mut self, now: Duration, frame: &[u8], profile: &CameraProfile) -> Result<()> {
+        if self.mode != ImageMode::Auto
+            || self.received != self.revision
+            || self.receipt_status != 0
+        {
+            return Ok(());
+        }
+        if let Some(caps) = self.capabilities {
+            let next = self
+                .feedback
+                .observe(now, frame, profile, caps, self.effective)?;
+            if next != self.effective {
+                self.advance()?;
+                self.effective = next;
+            }
+        }
+        Ok(())
+    }
     fn error(&self) -> Option<String> {
         if self.received != self.revision {
             return None;

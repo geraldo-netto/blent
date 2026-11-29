@@ -66,16 +66,11 @@ fn command(ffmpeg: &Path, options: &CameraProfile) -> Result<Command> {
     Ok(command)
 }
 
-pub async fn connection(
-    mut socket: TcpStream,
-    token: &str,
-    ffmpeg: &Path,
+fn receive_capabilities(
+    header: protocol::Header,
     options: &CameraProfile,
-    outputs: &[Frames; 2],
-    status: crate::camera_control::Report,
-) -> Result<()> {
-    let header = tokio::time::timeout(Duration::from_secs(5), protocol::header(&mut socket, token))
-        .await??;
+    status: &crate::camera_control::Report,
+) -> Result<std::sync::Arc<crate::camera_live::Session>> {
     let selected = match options.lens {
         blent_config::camera::Lens::Front => 0,
         blent_config::camera::Lens::Rear => 1,
@@ -88,7 +83,21 @@ pub async fn connection(
         .live
         .clone()
         .unwrap_or_else(|| crate::camera_live::Session::new(options.clone()));
-    live.capabilities(header.capabilities);
+    live.capabilities(header.capabilities)?;
+    Ok(live)
+}
+
+pub async fn connection(
+    mut socket: TcpStream,
+    token: &str,
+    ffmpeg: &Path,
+    options: &CameraProfile,
+    outputs: &[Frames; 2],
+    status: crate::camera_control::Report,
+) -> Result<()> {
+    let header = tokio::time::timeout(Duration::from_secs(5), protocol::header(&mut socket, token))
+        .await??;
+    let live = receive_capabilities(header, options, &status)?;
     let mut command = command(ffmpeg, options)?;
     let original = status.reserve_native(crate::camera_control::NativeResource::Decoder)?;
     let mut decoder =

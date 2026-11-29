@@ -123,3 +123,55 @@ async fn created(path: &std::path::Path) {
         tokio::time::sleep(std::time::Duration::from_millis(1)).await;
     }
 }
+
+#[tokio::test]
+async fn t1846_closed_session_rejects_late_rear_capabilities_before_decoder_creation() {
+    let profile = CameraProfile {
+        lens: blent_config::camera::Lens::Rear,
+        image_mode: blent_config::camera::ImageMode::Auto,
+        ..Default::default()
+    };
+    let frames = [
+        tokio::sync::watch::channel(None).0,
+        tokio::sync::watch::channel(None).0,
+    ];
+    for closed in [false, true] {
+        let session = crate::camera_live::Session::new(profile.clone());
+        let mut report = new_report();
+        report.live = Some(session.clone());
+        if closed {
+            session.close();
+        }
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut client = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let (server, _) = listener.accept().await.unwrap();
+        let token = "a".repeat(64);
+        let header = [
+            protocol::MAGIC.as_slice(),
+            token.as_bytes(),
+            &[1, 0],
+            &protocol::tests::CAPS,
+        ]
+        .concat();
+        client.write_all(&header).await.unwrap();
+        let error = connection(
+            server,
+            &token,
+            Path::new("/missing-blent-test-ffmpeg"),
+            &profile,
+            &frames,
+            report,
+        )
+        .await
+        .unwrap_err()
+        .to_string();
+        let expected = if closed {
+            "stopping or stopped"
+        } else {
+            "start camera decoder"
+        };
+        assert!(error.contains(expected), "{error}");
+    }
+}

@@ -22,7 +22,7 @@ ADB operations remain available.
 
 The host **Cameras** tab controls camera sharing: Front/Rear, resolution, frame
 rate, bitrate, clockwise rotation (0°, 90°, 180° or 270°), mirroring and whether sharing continues while the tablet app is
-hidden or its screen is locked. Lens, resolution and shadow correction stay visible; the remaining
+hidden or its screen is locked. Lens, resolution, tablet image tuning and shadow correction stay visible; the remaining
 profile controls are under **Advanced camera settings**. Android shows status,
 its required camera permission prompt, and explicit **Start camera** / **Stop
 camera** actions; camera profile configuration stays on the computer.
@@ -35,6 +35,18 @@ requested. Pairing alone does not start capture. In Google Meet or another appli
 **Blent Front** or **Blent Rear**, matching the host selection. Both ordinary
 Linux webcams exist while sharing runs, but only the selected lens is live;
 the inactive endpoint is black. A browser's webcam picker does not switch lenses.
+
+**Tablet image tuning** can change while the camera is streaming. **Manual tuning**
+is the default. Open **Tablet image adjustments** to change exposure compensation,
+metering, noise reduction or anti-flicker when the selected camera supports them.
+**Auto tune** meters the received video before host shadow correction. It raises
+exposure in dim scenes, lowers it in bright scenes, and requests center metering
+for a dark subject against a bright background when available. It can also request
+fast noise reduction and automatic anti-flicker. Each adjustment needs two matching
+observations at least 750 ms apart and acknowledgement of the previous request.
+Automatic exposure compensation stays within the camera's range and ±2 EV.
+Returning to **Manual tuning** reapplies your saved manual values. The CLI
+option is `--image-mode manual|auto`. Both modes keep the selected bitrate policy.
 
 **Shadow correction** offers **Off**, **Auto** and **Manual**, with a 0–100% strength
 slider. Defaults are **Auto at 40%**. Auto meters the central half of each image

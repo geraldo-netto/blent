@@ -61,7 +61,7 @@ impl Pool {
             if let Some(bytes) = Arc::get_mut(slot) {
                 input.read_exact(bytes).await?;
                 if let Some(live) = &self.live {
-                    let (revision, image) = live.snapshot();
+                    let (revision, image) = live.observe_frame(bytes)?;
                     self.transform
                         .as_mut()
                         .unwrap()

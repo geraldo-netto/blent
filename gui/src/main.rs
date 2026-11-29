@@ -2515,6 +2515,26 @@ mod tests {
     }
 
     #[test]
+    fn t1846_tablet_tuning_selector_preserves_manual_profile_and_display_settings() {
+        use blent_config::camera::ImageMode;
+        let (_directory, mut app) = settings_test_app(Tab::Camera);
+        let ctx = egui::Context::default();
+        app.cfg.camera.options.sensor.exposure = 75;
+        let initial = app.cfg.clone();
+        for (label, mode) in [("Auto tune", ImageMode::Auto), ("Manual tuning", ImageMode::Manual)] {
+            click_settings_text(&mut app, &ctx, label, camera_test_frame);
+            assert_eq!(app.cfg.camera.options.image_mode, mode);
+            assert_eq!(app.cfg.camera.options.sensor.exposure, 75);
+            let labels = camera_test_frame(&mut app, &ctx, vec![]);
+            assert_eq!(labels.iter().any(|(text, _)| text == "Tablet image adjustments"), mode == ImageMode::Manual);
+            assert!(!app.cfg.requires_restart_from(&initial));
+            app.apply(true);
+            wait_for_work(&mut app);
+            assert_eq!(app.store.load().camera.options, app.cfg.camera.options);
+        }
+    }
+
+    #[test]
     fn t1229_low_camera_resolutions_save_without_start_or_display_changes() {
         let (_directory, mut app) = settings_test_app(Tab::Camera);
         app.cfg = app.saved_cfg.clone();

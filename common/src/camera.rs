@@ -24,6 +24,15 @@ pub enum Lens {
     Rear,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "platform", derive(ValueEnum))]
+#[serde(rename_all = "lowercase")]
+pub enum ImageMode {
+    #[default]
+    Manual,
+    Auto,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct CameraSettings {
@@ -34,6 +43,9 @@ pub struct CameraSettings {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct CameraProfile {
+    /// Select live tablet sensor tuning. Manual retains the user's sensor values.
+    #[cfg_attr(feature = "platform", arg(long, value_enum, default_value = "manual"))]
+    pub image_mode: ImageMode,
     #[cfg_attr(feature = "platform", command(flatten))]
     pub sensor: tuning::Sensor,
     /// Lens selected by the desktop; Android still requires camera permission.
@@ -120,6 +132,7 @@ pub trait CameraBackend {
 impl Default for CameraProfile {
     fn default() -> Self {
         Self {
+            image_mode: ImageMode::default(),
             sensor: Default::default(),
             lens: Lens::Front,
             background: false,
@@ -278,6 +291,17 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn t1846_camera_cli_selects_auto_or_manual_and_rejects_unknown_modes() {
+        for (input, mode) in [("auto", ImageMode::Auto), ("manual", ImageMode::Manual)] {
+            let cli = Cli::try_parse_from(["blent", "cameras", "--image-mode", input]).unwrap();
+            let Some(Commands::Cameras(options)) = cli.command else { panic!() };
+            assert_eq!(options.image_mode, mode);
+        }
+        assert!(Cli::try_parse_from(["blent", "cameras", "--image-mode", "guess"]).is_err());
+        assert_eq!(options().image_mode, ImageMode::Manual);
     }
 
     #[test]

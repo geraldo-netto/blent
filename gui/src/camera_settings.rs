@@ -87,6 +87,9 @@ impl Panel {
 
     fn image_controls(&mut self, ui: &mut egui::Ui, options: &mut CameraProfile) {
         super::settings_grid(ui, "camera-basic-grid", |ui| profile(ui, options));
+        if options.image_mode == blent_config::camera::ImageMode::Auto {
+            return;
+        }
         egui::CollapsingHeader::new("Tablet image adjustments")
             .id_salt("camera-sensor")
             .show(ui, |ui| {
@@ -371,6 +374,7 @@ fn profile(ui: &mut egui::Ui, options: &mut CameraProfile) {
     });
     ui.end_row();
     resolution(ui, options);
+    tuning::mode(ui, &mut options.image_mode);
     shadow_settings(ui, options);
 }
 

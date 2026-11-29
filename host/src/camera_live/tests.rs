@@ -51,7 +51,7 @@ fn tuning_caps() -> Capabilities {
 fn t1468_tablet_receipts_do_not_acknowledge_newer_or_replacement_controls() {
     let mut profile = CameraProfile::default();
     let session = Session::new(profile.clone());
-    session.capabilities(tuning_caps());
+    session.capabilities(tuning_caps()).unwrap();
     let first = session.command().unwrap();
     session.applied(first.revision);
     assert!(session.status().pending);
@@ -72,7 +72,7 @@ fn t1468_tablet_receipts_do_not_acknowledge_newer_or_replacement_controls() {
     session.receipt(next.revision, 2).unwrap();
     assert!(!session.status().pending);
     assert!(session.status().error.unwrap().contains("could not"));
-    session.capabilities(tuning_caps());
+    session.capabilities(tuning_caps()).unwrap();
     assert!(session.status().pending);
     session.receipt(next.revision, 1).unwrap();
     assert!(session.status().error.unwrap().contains("unsupported"));
@@ -85,7 +85,7 @@ fn t1468_tablet_receipts_do_not_acknowledge_newer_or_replacement_controls() {
 fn t1468_unsupported_and_invalid_receipts_preserve_admitted_state() {
     let mut profile = CameraProfile::default();
     let session = Session::new(profile.clone());
-    session.capabilities(tuning_caps());
+    session.capabilities(tuning_caps()).unwrap();
     profile.sensor.exposure = 250;
     let status = session.update(&profile).unwrap();
     assert!(status.error.is_some());
@@ -96,4 +96,104 @@ fn t1468_unsupported_and_invalid_receipts_preserve_admitted_state() {
     }
     session.receipt(1, 0).unwrap();
     assert!(session.receipt(0, 0).is_err());
+}
+
+#[test]
+fn t1846_manual_values_survive_auto_receipts_and_live_edits() {
+    let mut profile = CameraProfile::default();
+    profile.sensor.exposure = -100;
+    let live = Session::new(profile.clone());
+    live.capabilities(tuning_caps()).unwrap();
+    let frame = vec![30; profile.frame_bytes().unwrap()];
+    let initial = live.command().unwrap();
+    assert_eq!(initial.sensor.exposure, -100);
+    profile.image_mode = ImageMode::Auto;
+    assert!(!live.update(&profile).unwrap().restart_required);
+    let auto = live.command().unwrap();
+    assert_eq!(auto.sensor, Sensor::default());
+    for tick in 0..3 {
+        live.observe_at(Duration::from_secs(tick), &frame).unwrap();
+    }
+    assert_eq!(live.command().unwrap(), auto);
+    live.receipt(auto.revision, 0).unwrap();
+    for tick in 4..6 {
+        live.observe_at(Duration::from_secs(tick), &frame).unwrap();
+    }
+    let adjusted = live.command().unwrap();
+    assert_eq!(adjusted.sensor.exposure, 33);
+    live.update(&profile).unwrap();
+    assert_eq!(live.command().unwrap(), adjusted);
+    profile.bitrate = 2800;
+    live.update(&profile).unwrap();
+    assert_eq!(live.command().unwrap().sensor, adjusted.sensor);
+    profile.image_mode = ImageMode::Manual;
+    let manual = live.update(&profile).unwrap();
+    assert!(!manual.restart_required);
+    assert_eq!(live.command().unwrap().sensor.exposure, -100);
+    profile.sensor.exposure = 100;
+    live.update(&profile).unwrap();
+    let edited = live.command().unwrap();
+    live.receipt(edited.revision, 0).unwrap();
+    for tick in 8..11 {
+        live.observe_at(Duration::from_secs(tick), &frame).unwrap();
+    }
+    assert_eq!(live.command().unwrap(), edited);
+    assert_eq!(edited.encoding.ceiling, 2800);
+}
+
+#[test]
+fn t1846_reconnect_rejected_controls_and_stop_isolate_feedback() {
+    let profile = CameraProfile {
+        image_mode: ImageMode::Auto,
+        ..Default::default()
+    };
+    let live = Session::new(profile.clone());
+    let frame = vec![25; profile.frame_bytes().unwrap()];
+    let initial = live.command().unwrap();
+    live.observe_at(Duration::ZERO, &frame).unwrap();
+    live.capabilities(tuning_caps()).unwrap();
+    live.receipt(initial.revision, 1).unwrap();
+    for tick in 0..4 {
+        live.observe_at(Duration::from_secs(tick), &frame).unwrap();
+    }
+    assert_eq!(live.command().unwrap(), initial);
+    live.capabilities(tuning_caps()).unwrap();
+    live.receipt(initial.revision, 0).unwrap();
+    for tick in 5..7 {
+        live.observe_at(Duration::from_secs(tick), &frame).unwrap();
+    }
+    let changed = live.command().unwrap();
+    assert_ne!(changed.sensor, initial.sensor);
+    live.capabilities(tuning_caps()).unwrap();
+    assert_eq!(live.command().unwrap().sensor, Sensor::default());
+    assert!(live.command().unwrap().revision > changed.revision);
+    let replacement = Session::new(profile);
+    assert_eq!(replacement.command().unwrap(), initial);
+    live.close();
+    assert!(live.capabilities(tuning_caps()).is_err());
+    assert!(live.observe_at(Duration::from_secs(12), &frame).is_err());
+}
+
+#[test]
+fn t1846_unsupported_manual_preset_stops_auto_and_remains_editable() {
+    let mut profile = CameraProfile {
+        image_mode: ImageMode::Auto,
+        ..Default::default()
+    };
+    profile.sensor.exposure = 250;
+    let live = Session::new(profile.clone());
+    live.capabilities(tuning_caps()).unwrap();
+    profile.image_mode = ImageMode::Manual;
+    assert!(live.update(&profile).unwrap().error.is_some());
+    let safe = live.command().unwrap();
+    assert_eq!(safe.sensor, Sensor::default());
+    live.receipt(safe.revision, 0).unwrap();
+    let frame = vec![30; profile.frame_bytes().unwrap()];
+    for tick in 0..4 {
+        live.observe_at(Duration::from_secs(tick), &frame).unwrap();
+    }
+    assert_eq!(live.command().unwrap(), safe);
+    profile.sensor.exposure = 100;
+    assert!(live.update(&profile).unwrap().error.is_none());
+    assert_eq!(live.command().unwrap().sensor, profile.sensor);
 }
