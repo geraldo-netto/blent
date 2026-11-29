@@ -6,10 +6,12 @@ pub(super) fn mode(ui: &mut egui::Ui, mode: &mut blent_config::camera::ImageMode
     use blent_config::camera::ImageMode;
     ui.label("Tablet image tuning");
     ui.horizontal(|ui| {
-        ui.selectable_value(mode, ImageMode::Auto, "Auto tune").on_hover_text(
-            "Adjust tablet exposure and supported sensor controls as the lighting changes.");
-        ui.selectable_value(mode, ImageMode::Manual, "Manual tuning").on_hover_text(
-            "Restore your tablet sensor settings and adjust them live.");
+        ui.selectable_value(mode, ImageMode::Auto, "Auto tune")
+            .on_hover_text(
+                "Adjust tablet exposure and supported sensor controls as the lighting changes.",
+            );
+        ui.selectable_value(mode, ImageMode::Manual, "Manual tuning")
+            .on_hover_text("Restore your tablet sensor settings and adjust them live.");
     });
     ui.end_row();
 }

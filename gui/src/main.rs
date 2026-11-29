@@ -2521,12 +2521,20 @@ mod tests {
         let ctx = egui::Context::default();
         app.cfg.camera.options.sensor.exposure = 75;
         let initial = app.cfg.clone();
-        for (label, mode) in [("Auto tune", ImageMode::Auto), ("Manual tuning", ImageMode::Manual)] {
+        for (label, mode) in [
+            ("Auto tune", ImageMode::Auto),
+            ("Manual tuning", ImageMode::Manual),
+        ] {
             click_settings_text(&mut app, &ctx, label, camera_test_frame);
             assert_eq!(app.cfg.camera.options.image_mode, mode);
             assert_eq!(app.cfg.camera.options.sensor.exposure, 75);
             let labels = camera_test_frame(&mut app, &ctx, vec![]);
-            assert_eq!(labels.iter().any(|(text, _)| text == "Tablet image adjustments"), mode == ImageMode::Manual);
+            assert_eq!(
+                labels
+                    .iter()
+                    .any(|(text, _)| text == "Tablet image adjustments"),
+                mode == ImageMode::Manual
+            );
             assert!(!app.cfg.requires_restart_from(&initial));
             app.apply(true);
             wait_for_work(&mut app);

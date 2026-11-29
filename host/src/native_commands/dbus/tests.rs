@@ -75,7 +75,10 @@ fn t1640_lost_or_foreign_reply_is_not_a_settlement() {
         )
         .settled
     );
-    let reply = Message::method_return(&call().header()).unwrap().build(&()).unwrap();
+    let reply = Message::method_return(&call().header())
+        .unwrap()
+        .build(&())
+        .unwrap();
     assert!(!classify(Ok(reply), ":1.10").settled);
 }
 

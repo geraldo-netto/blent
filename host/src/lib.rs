@@ -100,8 +100,8 @@ pub mod wifi;
 mod command_output;
 pub mod update;
 
-pub mod encoder_worker_contract;
 pub mod encoded_read;
+pub mod encoder_worker_contract;
 mod process_retirement;
 pub mod runtime_owner;
 

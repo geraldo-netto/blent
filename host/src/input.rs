@@ -549,7 +549,9 @@ async fn send_settings_rejection(
     ownership: &mut watch::Receiver<u64>,
 ) -> Result<bool> {
     match settings.rejection_reply() {
-        Some(reply) => send_controller_message(sender, Message::Text(reply.into()), ownership).await,
+        Some(reply) => {
+            send_controller_message(sender, Message::Text(reply.into()), ownership).await
+        }
         None => Ok(true),
     }
 }
@@ -1709,7 +1711,10 @@ esac
             ))
             .await
             .unwrap();
-        clients[1].send(Message::Ping(vec![1].into())).await.unwrap();
+        clients[1]
+            .send(Message::Ping(vec![1].into()))
+            .await
+            .unwrap();
         assert!(matches!(
             clients[1].next().await,
             Some(Ok(Message::Pong(_)))
@@ -2607,7 +2612,9 @@ fi
             "height": greeting["video_height"], "fps": greeting["fps"], "codecs": [codec] });
         client
             .send(Message::Text(
-                serde_json::json!({"type":"decoders", "capabilities":caps}).to_string().into(),
+                serde_json::json!({"type":"decoders", "capabilities":caps})
+                    .to_string()
+                    .into(),
             ))
             .await
             .unwrap();

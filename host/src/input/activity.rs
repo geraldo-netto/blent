@@ -30,12 +30,13 @@ impl Observer {
     }
 }
 pub(super) fn message(signal: Signal) -> Result<Message> {
-    Ok(Message::Text(serde_json::to_string(
-        &super::wire::ActivityResponse {
+    Ok(Message::Text(
+        serde_json::to_string(&super::wire::ActivityResponse {
             status: "display_activity",
             display_activity: signal,
-        },
-    )?.into()))
+        })?
+        .into(),
+    ))
 }
 
 #[cfg(test)]

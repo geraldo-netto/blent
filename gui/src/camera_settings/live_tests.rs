@@ -59,9 +59,9 @@ fn t1467_live_render_updates_without_restart_and_surfaces_each_outcome() {
         });
         assert!(!output.shapes.is_empty());
         let nodes = output.platform_output.accesskit_update.unwrap().nodes;
-        let geometry = nodes.iter().any(|(_, node)| {
-            node.value() == Some("Tablet capture 640 × 360 → output 800 × 450")
-        });
+        let geometry = nodes
+            .iter()
+            .any(|(_, node)| node.value() == Some("Tablet capture 640 × 360 → output 800 × 450"));
         assert_eq!(geometry, value != 3, "T1830 admitted camera geometry");
     }
     assert_eq!(updates.get(), 3);

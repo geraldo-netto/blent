@@ -163,11 +163,8 @@ async fn receive_packets(
     let mut sequence = 0u64;
     let mut buffer = protocol::PacketBuffer::default();
     loop {
-        let packet = tokio::time::timeout(
-            Duration::from_secs(5),
-            buffer.received(socket, live),
-        )
-        .await??;
+        let packet =
+            tokio::time::timeout(Duration::from_secs(5), buffer.received(socket, live)).await??;
         let packet = super::source_color::normalize(packet)?;
         tokio::time::timeout(budget, write_access_unit(input, &packet))
             .await

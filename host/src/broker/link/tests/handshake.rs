@@ -389,5 +389,5 @@ async fn t853_link_command_capacity_returns_exact_unsubmitted_ticket() {
 
 mod deadline;
 
-mod ownership;
 mod idle;
+mod ownership;

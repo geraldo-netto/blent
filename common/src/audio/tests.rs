@@ -733,12 +733,7 @@ fn t717_fake_backend_obeys_owned_retirement_before_restart() {
     let mut session =
         AudioSession::with_entropy(Direction::Speakers, crate::credentials::tests::entropy);
     let grant = session
-        .start(
-            AudioProfile::new(Direction::Speakers),
-            caps(),
-            true,
-            0,
-        )
+        .start(AudioProfile::new(Direction::Speakers), caps(), true, 0)
         .unwrap();
     backend.start(grant.clone()).unwrap();
     assert!(backend.start(grant.clone()).is_err());

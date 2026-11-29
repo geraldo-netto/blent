@@ -438,7 +438,9 @@ async fn control(
         .unwrap();
     socket
         .send(tokio_tungstenite::tungstenite::Message::Text(
-            serde_json::json!({"type":"auth","token":token}).to_string().into(),
+            serde_json::json!({"type":"auth","token":token})
+                .to_string()
+                .into(),
         ))
         .await
         .unwrap();
