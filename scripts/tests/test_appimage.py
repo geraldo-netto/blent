@@ -93,6 +93,34 @@ class AppImageTest(unittest.TestCase):
         link.rmdir()
         self.assertEqual(self.invoke('--install-user').returncode, 0)
 
+    def assert_theme_icon(self, name):
+        icons = Path(self.env['XDG_DATA_HOME']) / 'icons'
+        lookup = """import gi, sys
+gi.require_version('Gtk', '3.0')
+from gi.repository import Gtk
+theme = Gtk.IconTheme.new()
+theme.set_search_path([sys.argv[1], '/usr/share/icons'])
+theme.set_custom_theme('hicolor')
+icon = theme.lookup_icon(sys.argv[2], 48, 0)
+print(icon.get_filename() if icon else 'missing')
+"""
+        found = subprocess.check_output(['/usr/bin/python3', '-c', lookup, str(icons), name],
+                                        text=True, env=self.env).strip()
+        expected = icons / 'hicolor/scalable/apps' / f'{name}.svg'
+        self.assertEqual(found, str(expected))
+        self.assertEqual(expected.read_bytes(), (REPO / 'packaging/icons' / expected.name).read_bytes())
+
+    def test_t1817_registration_refreshes_preexisting_taskbar_icon_cache(self):
+        self.installer_fixture()
+        theme = Path(self.env['XDG_DATA_HOME']) / 'icons/hicolor'
+        apps = theme / 'scalable/apps'
+        apps.mkdir(parents=True)
+        shutil.copyfile(REPO / 'packaging/icons/blent.svg', apps / 'unrelated.svg')
+        subprocess.run(['gtk-update-icon-cache', '-t', str(theme)], check=True, env=self.env)
+        result = self.invoke('--install-user')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_theme_icon('blent')
+
     def test_t308_registration_rejects_running_daemon_and_unknown_options(self):
         self.installer_fixture()
         running = self.invoke('--install-user', env=dict(self.env, BLENT_TEST_STATE='blent is running (PID: 123)'))
@@ -403,9 +431,12 @@ root.with_suffix('.gui').write_text(os.environ['APPDIR'])
         self.write(self.app / 'usr/bin/cp', '#!/bin/sh\nexit 17\n')
         self.assertNotEqual(self.invoke('--install-user').returncode, 0)
         self.assertEqual(sentinel.read_text(), 'previous installation')
+        (self.app / 'usr/bin/cp').unlink()
+        icon = self.app / 'usr/share/icons/hicolor/scalable/apps/blent.svg'
+        icon.unlink()
         outer = self.write(self.root / 'image', 'image fixture')
         self.assertNotEqual(self.invoke('--install-user', env=dict(self.env, APPIMAGE=str(outer))).returncode, 0)
-        (self.app / 'usr/bin/cp').unlink()
+        self.assert_theme_icon('blent')
         installed.with_suffix('.AppDir.previous').mkdir()
         result = self.invoke('--install-user')
         self.assertNotEqual(result.returncode, 0)

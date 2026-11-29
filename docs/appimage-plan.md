@@ -36,6 +36,9 @@ Stop any running Blent daemon before explicitly registering this distribution:
 ./blent-1.2.3-x86_64.AppImage --install-user
 ```
 
+User registration installs the Blent icon in the user's hicolor theme, rebuilds
+the GTK icon cache when available, and signals the theme change to running desktops.
+
 Registration installs these files:
 
 | Component | Location or behavior |

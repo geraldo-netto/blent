@@ -88,10 +88,22 @@ install_service() {
     systemctl --user daemon-reload 2>/dev/null || true
 }
 
+install_icons() {
+    local theme="$DATA_BASE/icons/hicolor"
+    mkdir -p -- "$theme/scalable/apps" || return
+    publish_file "$theme/scalable/apps/blent.svg" 644 cat "$APPDIR/usr/share/icons/hicolor/scalable/apps/blent.svg" || return
+    # A running desktop watches the theme root. Indexed GTK themes also need
+    # their cache rebuilt when icons are added to an existing subdirectory.
+    touch -- "$theme" || return
+    if command -v gtk-update-icon-cache >/dev/null; then
+        gtk-update-icon-cache -q -f -t "$theme" || return
+    fi
+}
+
 install_desktop() {
-    mkdir -p -- "$DATA_BASE/applications" "$DATA_BASE/icons/hicolor/scalable/apps" "$HOME/.local/bin" || return
+    mkdir -p -- "$DATA_BASE/applications" "$HOME/.local/bin" || return
+    install_icons || return
     publish_file "$DATA_BASE/applications/blent.desktop" 600 bash "$TOOLS/write-desktop-entry.sh" "$ENTRY" "$TOOLS/blent.desktop" --gui || return
-    cp -- "$APPDIR/usr/share/icons/hicolor/scalable/apps/blent.svg" "$DATA_BASE/icons/hicolor/scalable/apps/" || return
     ln -sfnT -- "$ENTRY" "$HOME/.local/bin/blent" || return
     install_gui_entry
 }

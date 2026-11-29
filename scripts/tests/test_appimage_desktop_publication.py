@@ -12,11 +12,8 @@ class AppImageDesktopPublicationTest(unittest.TestCase):
             root = Path(temporary)
             _, retained = destination(root, 'applications/blent.desktop', kind)
             (root / 'write-desktop-entry.sh').write_text(writer)
-            icon = root / 'usr/share/icons/hicolor/scalable/apps/blent.svg'
-            icon.parent.mkdir(parents=True)
-            icon.write_text('icon')
             result = execute(root, 'appimage', 'install_desktop',
-                'install_gui_entry() { :; }\n' + overrides)
+                'install_icons() { :; }\ninstall_gui_entry() { :; }\n' + overrides)
             self.assertEqual(staging(root), [])
             return result, retained.read_text()
 
