@@ -442,7 +442,7 @@ async fn serve_controller(
             biased;
             _ = ownership.changed() => break,
             incoming = inbox.next() => match incoming {
-                Some(m) => m,
+                Some(m) => Some(m),
                 None => break,
             },
             _ = notice => continue,
@@ -453,14 +453,7 @@ async fn serve_controller(
                 }
             } => {
                 if changed.is_err() { settings_rx = None; continue; }
-                let mut response = config.response("mode", *mode_rx.borrow(), &settings_tx);
-                response.direct_input = controllers.devices.direct_status();
-                if !send_controller_message(&mut ws_sender,
-                    Message::Text(serde_json::to_string(&response)?.into()), &mut ownership)
-                    .await.unwrap_or(false) {
-                    break;
-                }
-                continue;
+                None
             }
             // The mode changed — here, from the GUI, or from the command line.
             // Whoever changed it, the tablet has to hear about it: it decides
@@ -469,19 +462,20 @@ async fn serve_controller(
                 if changed.is_err() {
                     break;
                 }
-                let pen_only = *mode_rx.borrow();
-                let mut resp = config.response("mode", pen_only, &settings_tx);
-                resp.direct_input = controllers.devices.direct_status();
-                if !send_controller_message(&mut ws_sender,
-                    Message::Text(serde_json::to_string(&resp)?.into()), &mut ownership)
-                    .await.unwrap_or(false)
-                {
-                    break;
-                }
-                continue;
+                None
             }
         };
 
+        let Some(msg) = msg else {
+            let message = mode_message(&config, *mode_rx.borrow(), &settings_tx, &controllers)?;
+            if !send_controller_message(&mut ws_sender, message, &mut ownership)
+                .await
+                .unwrap_or(false)
+            {
+                break;
+            }
+            continue;
+        };
         if !handle_controller_message(
             msg,
             &dispatch,
@@ -497,6 +491,17 @@ async fn serve_controller(
     }
 
     Ok(())
+}
+
+fn mode_message(
+    config: &InputConfig,
+    pen_only: bool,
+    settings: &Option<watch::Sender<EncoderSettings>>,
+    controllers: &Controllers,
+) -> Result<Message> {
+    let mut response = config.response("mode", pen_only, settings);
+    response.direct_input = controllers.devices.direct_status();
+    Ok(Message::Text(serde_json::to_string(&response)?.into()))
 }
 
 async fn handle_controller_message(
@@ -2252,6 +2257,23 @@ fi
         client.close(None).await.unwrap();
         task.await.unwrap().unwrap();
         assert!(settings.borrow().decoders.is_none());
+    }
+
+    #[tokio::test]
+    async fn t1705_settings_and_mode_changes_publish_the_same_current_snapshot() {
+        let (mut client, settings, mode, task) = connection_with_controls("libx264", None).await;
+        assert_eq!(response(&mut client).await["status"], "connected");
+        settings.send_modify(|s| s.fps = 33);
+        let first = response(&mut client).await;
+        assert_eq!(first["status"], "mode");
+        assert_eq!(first["fps"], 33);
+        assert_eq!(first["pen_only"], false);
+        mode.send(true).unwrap();
+        let mut expected = first;
+        expected["pen_only"] = true.into();
+        assert_eq!(response(&mut client).await, expected);
+        client.close(None).await.unwrap();
+        task.await.unwrap().unwrap();
     }
 
     async fn response(
