@@ -55,3 +55,18 @@ fn t1264_audio_fixture_preserves_distinct_mapping_endpoints() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[cfg(all(target_os = "linux", feature = "native-audio"))]
+#[test]
+fn t1940_native_errors_reach_the_helper_exit_before_and_after_ready() {
+    let output = std::process::Command::new("python3")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/audio_exit.py"))
+        .arg(env!("CARGO_BIN_EXE_blent-audio"))
+        .output()
+        .expect("python3 and PipeWire test tools are required");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

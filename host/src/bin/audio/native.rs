@@ -3,7 +3,9 @@ use blent_config::audio::{AudioProfile, Direction, PcmQueue, BLOCK_FRAMES};
 use pipewire as pw;
 use pw::{properties::properties, spa};
 use std::{
+    cell::RefCell,
     io::{Read, Write},
+    rc::Rc,
     sync::{
         atomic::{AtomicBool, AtomicI32, Ordering},
         Arc, Mutex,
@@ -93,6 +95,30 @@ fn input(reader: &mut impl Read, producer: &mut handoff::Input, epoch: Instant) 
     }
 }
 
+#[derive(Clone)]
+struct LoopFailure {
+    mainloop: pw::main_loop::MainLoopRc,
+    first: Rc<RefCell<Option<anyhow::Error>>>,
+}
+
+impl LoopFailure {
+    fn new(mainloop: &pw::main_loop::MainLoopRc) -> Self {
+        Self {
+            mainloop: mainloop.clone(),
+            first: Rc::default(),
+        }
+    }
+
+    fn report(&self, error: anyhow::Error) {
+        self.first.borrow_mut().get_or_insert(error);
+        self.mainloop.quit();
+    }
+
+    fn result(&self) -> Result<()> {
+        self.first.borrow_mut().take().map_or(Ok(()), Err)
+    }
+}
+
 fn device(
     name: &str,
     direction: Direction,
@@ -104,13 +130,18 @@ fn device(
     let mainloop = pw::main_loop::MainLoopRc::new(None)?;
     let context = pw::context::ContextBox::new(mainloop.loop_(), None)?;
     let core = context.connect(None)?;
-    let loop_for_disconnect = mainloop.clone();
+    let failure = LoopFailure::new(&mainloop);
+    let core_failure = failure.clone();
     let _core_listener = core
         .add_listener_local()
-        .error(move |_, _, _, _| loop_for_disconnect.quit())
+        .error(move |id, _, code, message| {
+            core_failure.report(anyhow::anyhow!(
+                "PipeWire core object {id} ({code}): {message}"
+            ));
+        })
         .register();
     let stream = create_stream(&core, name, direction)?;
-    let _listener = stream_listener(&stream, &mainloop, io, ready)?;
+    let _listener = stream_listener(&stream, failure.clone(), io, ready)?;
     let format = format(direction)?;
     let mut params = [spa::pod::Pod::from_bytes(&format)
         .ok_or_else(|| anyhow::anyhow!("invalid audio format"))?];
@@ -137,7 +168,7 @@ fn device(
         )
         .into_result()?;
     mainloop.run();
-    Ok(())
+    failure.result()
 }
 
 fn create_stream<'core>(
@@ -163,17 +194,16 @@ fn create_stream<'core>(
 
 fn stream_listener(
     stream: &pw::stream::Stream,
-    mainloop: &pw::main_loop::MainLoopRc,
+    failure: LoopFailure,
     io: DeviceIo,
     ready: Arc<AtomicBool>,
 ) -> Result<pw::stream::StreamListener<DeviceIo>> {
-    let loop_for_error = mainloop.clone();
     let mut announced = false;
     Ok(stream
         .add_local_listener_with_user_data(io)
         .state_changed(move |_, _, _, state| {
-            if matches!(state, pw::stream::StreamState::Error(_)) {
-                loop_for_error.quit();
+            if let pw::stream::StreamState::Error(message) = &state {
+                failure.report(anyhow::anyhow!("PipeWire stream: {message}"));
             }
             if state == pw::stream::StreamState::Paused && !announced {
                 announced = true;
