@@ -34,7 +34,9 @@ impl Saved {
         }
         match &self.restart {
             None => {}
-            Some(Ok(())) => message.push_str(" — daemon restarted"),
+            Some(Ok(())) => {
+                message.push_str(" — daemon restart requested. Check the service status.")
+            }
             Some(Err(error)) => message.push_str(&format!(" — restart failed: {error}")),
         }
         message
@@ -143,6 +145,17 @@ mod tests {
             saved.config.camera.options.mirror,
             edited.camera.options.mirror
         );
+    }
+
+    #[test]
+    fn t1929_accepted_restart_message_does_not_claim_readiness() {
+        let saved = Saved {
+            config: FileConfig::default(),
+            restart: Some(Ok(())),
+            pipe: None,
+        };
+        assert!(saved.message().contains("restart requested"));
+        assert!(!saved.message().contains("daemon restarted"));
     }
 
     #[test]
