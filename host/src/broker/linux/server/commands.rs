@@ -122,7 +122,7 @@ impl Server {
             return self.controller.inventory_unavailable();
         }
         if self.inventory.is_none() && Instant::now() >= self.next_inventory {
-            self.next_inventory = Instant::now() + Duration::from_secs(2);
+            self.next_inventory = Instant::now() + self.settings.polling.inventory();
             let limits = accessory::discovery::Limits {
                 devices: self.settings.control.devices,
                 timeout: Duration::from_secs(5),

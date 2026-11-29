@@ -292,7 +292,7 @@ impl Server {
         Ok(())
     }
     fn tick(&mut self) -> Result<()> {
-        self.next_observation = Instant::now() + Duration::from_millis(100);
+        self.next_observation = Instant::now() + self.settings.polling.observation();
         self.controller.tick(link::now(self.origin)?)?;
         self.collect_clients();
         self.collect_links()?;

@@ -34,9 +34,7 @@ pub(crate) fn native<P: Clone + PartialEq + Send + Sync>(
 ) -> Result<Bridge<P>> {
     crate::media_request::validate_original(&request, token)?;
     let source = Discovery::new(
-        Box::new(presentation::Factory::new(presentation::Settings::new(
-            launch.clone(),
-        ))?),
+        Box::new(presentation::Factory::configured(launch.clone())?),
         Duration::from_secs(1),
         Instant::now(),
     )?;

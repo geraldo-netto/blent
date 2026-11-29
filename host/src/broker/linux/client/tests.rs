@@ -333,3 +333,35 @@ fn capacity_values(launcher: &Launch, name: &str, max: usize) {
     }
     std::env::remove_var(name);
 }
+
+#[test]
+fn t1775_launcher_passes_validated_intervals_to_manual_cli() {
+    use crate::broker::linux::entry::Options;
+    use clap::Parser;
+    if crate::test_logging::isolated(
+        "broker::linux::client::tests::t1775_launcher_passes_validated_intervals_to_manual_cli",
+    ) {
+        return;
+    }
+    let launcher = launch(std::path::Path::new("/private"), "/bin/false".into());
+    for (inventory, observation) in [(1, 60_000), (60_000, 1), (47, 89)] {
+        std::env::set_var("BLENT_USB_INVENTORY_MS", inventory.to_string());
+        std::env::set_var("BLENT_USB_OBSERVATION_MS", observation.to_string());
+        let command = launcher.command().unwrap();
+        let args = std::iter::once(command.get_program())
+            .chain(command.get_args())
+            .skip_while(|arg| *arg != launcher.executable.as_os_str());
+        let settings = Options::try_parse_from(args).unwrap().settings().unwrap();
+        assert_eq!(
+            settings.polling.inventory(),
+            Duration::from_millis(inventory)
+        );
+        assert_eq!(
+            settings.polling.observation(),
+            Duration::from_millis(observation)
+        );
+    }
+    for name in ["BLENT_USB_INVENTORY_MS", "BLENT_USB_OBSERVATION_MS"] {
+        capacity_values(&launcher, name, 60_000);
+    }
+}

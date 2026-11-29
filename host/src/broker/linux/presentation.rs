@@ -37,7 +37,7 @@ impl Settings {
             launch,
             startup: Duration::from_secs(10),
             transaction: Duration::from_secs(5),
-            poll: Duration::from_millis(500),
+            poll: Duration::from_millis(crate::broker::polling::PRESENTATION_MS as u64),
             queue: 8,
             limits: Limits::default(),
         }
@@ -69,6 +69,18 @@ impl blent_config::connection::control_client::Factory for Factory {
     }
 }
 impl Factory {
+    pub fn configured(launch: Launch) -> Result<Self> {
+        use crate::broker::polling;
+        let mut settings = Settings::new(launch);
+        let milliseconds = blent_config::retirement_limits::configured(
+            "BLENT_USB_PRESENTATION_MS",
+            polling::PRESENTATION_MS,
+            polling::MAX_MS,
+        )?;
+        settings.poll = polling::interval(milliseconds)?;
+        Self::new(settings)
+    }
+
     pub fn new(settings: Settings) -> Result<Self> {
         settings.validate()?;
         let connector = Arc::new(Connector::new(settings.launch.clone(), 1)?);

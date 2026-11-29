@@ -245,3 +245,21 @@ async fn t1774_refresh_only_elides_unchanged_snapshot_rows() {
     ] if *first > revision && first == last));
     fixture.finish().await;
 }
+
+#[tokio::test]
+async fn t1775_dispatcher_uses_the_configured_inventory_and_observation_intervals() {
+    let mut fixture = Fixture::new().await;
+    let (_client, _remote) = fixture.client().await;
+    let server = &mut fixture.server;
+    server.settings.polling = crate::broker::polling::ServerIntervals::new(701, 31).unwrap();
+    server.next_inventory = Instant::now();
+    let before = Instant::now();
+    server.tick().unwrap();
+    let after = Instant::now();
+    for (instant, milliseconds) in [(server.next_inventory, 701), (server.next_observation, 31)] {
+        let interval = Duration::from_millis(milliseconds);
+        assert!((before + interval..=after + interval).contains(&instant));
+    }
+    server.shutdown(Duration::from_secs(5)).await.unwrap();
+    fixture.finish().await;
+}

@@ -15,14 +15,11 @@ pub(super) fn create() -> Result<Box<dyn Source>, String> {
 #[cfg(target_os = "linux")]
 mod linux {
     use super::*;
-    use blent::broker::linux::{
-        client::Launch,
-        presentation::{Factory, Settings},
-    };
+    use blent::broker::linux::{client::Launch, presentation::Factory};
     pub(super) fn create() -> Result<Box<dyn Source>, String> {
         let launch = Launch::from_environment().map_err(|error| format!("{error:#}"))?;
         Ok(Box::new(
-            Factory::new(Settings::new(launch)).map_err(|error| error.to_string())?,
+            Factory::configured(launch).map_err(|error| error.to_string())?,
         ))
     }
 

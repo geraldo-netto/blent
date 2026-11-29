@@ -1,6 +1,6 @@
 //! CLI adapter for the local experimental broker, independent of media clients.
 use super::server::{Server, Settings};
-use crate::broker::capacity;
+use crate::broker::{capacity, polling};
 use anyhow::{Context, Result};
 use clap::Parser;
 use std::{ffi::OsString, path::PathBuf, time::Duration};
@@ -25,6 +25,12 @@ pub struct Options {
     confirm_reset: bool,
     #[arg(long, conflicts_with = "reset", default_value_t = capacity::DEFAULT_CLIENTS)]
     clients: usize,
+    /// USB inventory interval while discovery has demand.
+    #[arg(long, conflicts_with = "reset", default_value_t = polling::INVENTORY_MS)]
+    inventory_ms: usize,
+    /// Observation interval for outstanding native retirements.
+    #[arg(long, conflicts_with = "reset", default_value_t = polling::OBSERVATION_MS)]
+    observation_ms: usize,
     #[arg(long, conflicts_with = "reset", default_value_t = capacity::DEFAULT_LINKS)]
     links: usize,
     #[arg(long, conflicts_with = "reset", default_value_t = 64)]
@@ -63,6 +69,7 @@ impl Options {
             self.helper
                 .context("--helper is required to run the broker")?,
         );
+        settings.polling = polling::ServerIntervals::new(self.inventory_ms, self.observation_ms)?;
         settings.control.clients = self.clients;
         settings.control.links = self.links;
         settings.control.devices = self.devices;

@@ -45,9 +45,7 @@ impl Native {
         );
         let ports = config::slot_ports(config.ports.0, config.ports.1, config.extra.max_tablets)?;
         let source = Discovery::new(
-            Box::new(presentation::Factory::new(presentation::Settings::new(
-                launch.clone(),
-            ))?),
+            Box::new(presentation::Factory::configured(launch.clone())?),
             Duration::from_secs(5),
             Instant::now(),
         )?;

@@ -181,6 +181,16 @@ more retained client tasks, bounded message queues, links and route owners; lowe
 limits reduce that capacity. Leave client headroom above expected registrations
 for connection controls. Changing limits does not resize a running broker.
 
+Each interval below accepts 1–60,000 milliseconds. Longer intervals reduce
+idle work and can delay the corresponding update by up to one interval, plus
+the time required to perform it.
+
+| Environment setting | Default | Applies to |
+| --- | --- | --- |
+| `BLENT_USB_INVENTORY_MS` | 2000 | USB inventory while discovery has demand. Manual broker option `--inventory-ms`. |
+| `BLENT_USB_OBSERVATION_MS` | 100 | Rechecking pending native retirement. Manual broker option `--observation-ms`. The original completion still controls release. |
+| `BLENT_USB_PRESENTATION_MS` | 500 | Automatic snapshot refresh for each newly created desktop, display or media discovery client. User commands wake the client immediately. |
+
 A failed USB scan is shown as **USB inventory unavailable**. Existing links,
 pairing choices and saved tablets remain visible; Disconnect, pairing decisions
 and Forget remain available. New connections require successful discovery.

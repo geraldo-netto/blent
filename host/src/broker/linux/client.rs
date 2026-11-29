@@ -53,10 +53,22 @@ impl Launch {
     }
 }
 
-/// Copy validated capacity choices into this original launch's owned argv.
+/// Copy validated capacity and polling choices into this original launch's owned argv.
 fn capacity_arguments(command: &mut std::process::Command) -> Result<()> {
-    use crate::broker::capacity::*;
+    use crate::broker::{capacity::*, polling};
     for (option, name, default, maximum) in [
+        (
+            "--inventory-ms",
+            "BLENT_USB_INVENTORY_MS",
+            polling::INVENTORY_MS,
+            polling::MAX_MS,
+        ),
+        (
+            "--observation-ms",
+            "BLENT_USB_OBSERVATION_MS",
+            polling::OBSERVATION_MS,
+            polling::MAX_MS,
+        ),
         (
             "--clients",
             "BLENT_USB_CLIENTS",

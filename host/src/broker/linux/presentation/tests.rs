@@ -715,3 +715,35 @@ async fn t1774_mismatched_refresh_end_invalidates_cached_view() {
     assert_eq!(client.status().phase, Phase::Failed);
     assert!(client.status().view.is_none());
 }
+
+#[test]
+fn t1775_presentation_factory_honors_user_interval() {
+    if crate::test_logging::isolated(
+        "broker::linux::presentation::tests::t1775_presentation_factory_honors_user_interval",
+    ) {
+        return;
+    }
+    let launch = Launch {
+        executable: "/bin/false".into(),
+        runtime: "/private/runtime".into(),
+        state: "/private/state".into(),
+        helper: "/bin/false".into(),
+    };
+    let name = "BLENT_USB_PRESENTATION_MS";
+    std::env::remove_var(name);
+    assert_eq!(
+        Factory::configured(launch.clone()).unwrap().settings.poll,
+        Duration::from_millis(500)
+    );
+    for value in [1, 41, 60_000] {
+        std::env::set_var(name, value.to_string());
+        assert_eq!(
+            Factory::configured(launch.clone()).unwrap().settings.poll,
+            Duration::from_millis(value)
+        );
+    }
+    for invalid in ["0", "-1", "60001", "bad"] {
+        std::env::set_var(name, invalid);
+        assert!(Factory::configured(launch.clone()).is_err());
+    }
+}
