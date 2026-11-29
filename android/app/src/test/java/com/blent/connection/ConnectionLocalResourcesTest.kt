@@ -60,6 +60,35 @@ internal class ResourceRig(factory: ((Long) -> LocalEndpoint)? = null) {
 }
 
 class ConnectionLocalResourcesTest {
+    @Test fun t1883RevokedQueuedOfferOpensNoListenersAndWaitsForWrittenAcknowledgement() {
+        val rig = TabletSessionRig()
+        val offer = rig.invitation()
+        rig.send(offer)
+        rig.send(ConnectionManagement.Revoke(offer.key, ConnectionManagement.Reason.REQUESTED))
+        val events = ArrayList<ConnectionSessionEvent>()
+        val endpoints = object : ConnectionEndpoints by rig.tablet {
+            override fun nextEvent() = rig.tablet.nextEvent()?.also(events::add)
+        }
+        var nativeOpens = 0
+        val local = ConnectionLocalResources(endpoints, 4096, factory = {
+            nativeOpens++
+            PromptEndpoint(22000 + nativeOpens)
+        })
+        local.advance(0)
+        assertEquals(0, nativeOpens)
+        val closing = events.single() as ConnectionSessionEvent.State
+        assertEquals(offer.key, closing.lease.key)
+        assertEquals(ConnectionResourceState.CLOSING, closing.state)
+        rig.pump()
+        assertEquals(listOf(ConnectionManagement.ResultMessage(offer.key, ConnectionManagement.Outcome.REVOKED)),
+            rig.messages.filterIsInstance<ConnectionManagement.ResultMessage>())
+        local.advance(0)
+        assertEquals(ConnectionSessionEvent.State(closing.lease, ConnectionResourceState.RETIRED), events.last())
+        val next = rig.offered(request = 2)
+        assertNotEquals(closing.lease, next)
+        assertTrue(rig.tablet.owns(next, 0))
+    }
+
     @Test fun t1881DisconnectRetiresOnlyAnOfferStillOwnedByTheQueue() {
         val rig = TabletSessionRig()
         val claimed = rig.offered(ConnectionManagement.Resource.CAMERA)

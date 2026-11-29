@@ -197,6 +197,7 @@ internal class TabletSession(
                 if (mux.acceptsData(channel, lease.key.generation)) mux.close(channel, ConnectionWire.CLOSE)
             }
         }
+        retireUndispatchedOffer(binding)
         notice(lease, ConnectionResourceState.CLOSING)
     }
     override fun nextFrame(now: Long): ConnectionFrame? {
@@ -311,17 +312,20 @@ internal class TabletSession(
                 binding.closing = true
                 notice(binding.lease, ConnectionResourceState.CLOSING)
             }
+            retireUndispatchedOffer(binding)
         }
-        retireUndispatchedOffers()
     }
-    /** A matching queued offer has never reached a local endpoint. Historical
-     * queue entries may identify a retired owner of the same resource slot. */
-    private fun retireUndispatchedOffers() {
-        for (event in events) {
-            if (event !is ConnectionSessionEvent.Offered) continue
-            val binding = slots[event.lease.key.resource.ordinal] ?: continue
-            if (binding.lease == event.lease && !binding.nativeRetired) recordNativeRetirement(binding)
+    /** Only the exact queued invitation proves no endpoint has claimed this lease. */
+    private fun retireUndispatchedOffer(binding: Binding) {
+        if (binding.nativeRetired) return
+        if (events.any { it is ConnectionSessionEvent.Offered && it.lease == binding.lease }) {
+            recordNativeRetirement(binding)
         }
+    }
+    private fun deliverable(event: ConnectionSessionEvent): Boolean {
+        if (event !is ConnectionSessionEvent.Offered) return true
+        val binding = slots[event.lease.key.resource.ordinal] ?: return false
+        return binding.lease == event.lease && !binding.closing
     }
     override fun transportRetired() {
         check(!connected && !transportGone)
@@ -332,7 +336,7 @@ internal class TabletSession(
     override fun nextEvent(): ConnectionSessionEvent? {
         while (events.isNotEmpty()) {
             val event = events.removeFirst()
-            if (connected || event !is ConnectionSessionEvent.Offered) return event
+            if (deliverable(event)) return event
         }
         for (distance in readable.indices) {
             val index = (cursor + distance) % readable.size

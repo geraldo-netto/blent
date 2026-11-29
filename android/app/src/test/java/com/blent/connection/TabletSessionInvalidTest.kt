@@ -55,7 +55,10 @@ class TabletSessionInvalidTest {
         val tenth = ConnectionResourceLease(rig.ticket, rig.invitation(request = 10).key, 10)
         assertThrows(IllegalStateException::class.java) { rig.tablet.prepared(tenth, 0) }
         assertFalse(rig.tablet.current(tenth))
-        assertEquals(28, rig.events().size)
+        val events = rig.events()
+        // Nine withdrawn invitations still consumed physical queue capacity.
+        assertEquals(28, events.size + 9)
+        assertEquals(tenth, events.filterIsInstance<ConnectionSessionEvent.Offered>().single().lease)
         rig.tablet.prepared(tenth, 0); rig.pump()
         assertTrue(rig.messages.contains(Prepared(tenth.key)))
     }
@@ -84,8 +87,6 @@ class TabletSessionInvalidTest {
     private fun retireUninstalledWithoutConsumingEvents(rig: TabletSessionRig, request: Long) {
         val offer = rig.invitation(request = request)
         rig.send(offer)
-        val lease = ConnectionResourceLease(rig.ticket, offer.key, request)
-        rig.tablet.reject(lease, Outcome.BUSY); rig.tablet.nativeRetired(lease)
-        rig.send(Revoke(lease.key, Reason.REQUESTED)); rig.pump()
+        rig.send(Revoke(offer.key, Reason.REQUESTED)); rig.pump()
     }
 }
