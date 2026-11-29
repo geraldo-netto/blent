@@ -15,7 +15,11 @@ pub(super) async fn accept(
 ) -> Result<Accepted> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
     loop {
-        let (mut socket, _) = tokio::time::timeout_at(deadline, listener.accept()).await??;
+        let (mut socket, _) = tokio::time::timeout_at(
+            deadline,
+            crate::listener_retry::transient(|| listener.accept()),
+        )
+        .await??;
         socket.set_nodelay(true)?;
         let request_deadline = (tokio::time::Instant::now() + Duration::from_secs(2)).min(deadline);
         let result =
@@ -179,6 +183,45 @@ mod version_tests {
                 magic == b"BLAUREQ2"
             );
         }
+    }
+
+    #[tokio::test]
+    async fn t1920_audio_retries_native_accept_exhaustion_before_a_valid_peer() {
+        if crate::test_logging::isolated(
+            "audio::protocol::version_tests::t1920_audio_retries_native_accept_exhaustion_before_a_valid_peer",
+        ) {
+            return;
+        }
+        let token = "a".repeat(64);
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut peer = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        peer.write_all(&[b"BLAUREQ2", token.as_bytes(), &[7, 1, 1, 1]].concat())
+            .await
+            .unwrap();
+        let mut wait = Box::pin(accept(&listener, &token, Direction::Microphone));
+        assert!(
+            crate::listener_retry::fixtures::survives_exhausted_accept(&mut wait).await,
+            "T1920 a transient error ended the consent wait",
+        );
+        let accepted = tokio::time::timeout(Duration::from_secs(2), wait)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(accepted.0.peer_addr().unwrap(), peer.local_addr().unwrap());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn t1920_audio_consent_preserves_the_original_deadline() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let token = "a".repeat(64);
+        let start = tokio::time::Instant::now();
+        let error = accept(&listener, &token, Direction::Microphone)
+            .await
+            .unwrap_err();
+        assert!(error.is::<tokio::time::error::Elapsed>());
+        assert_eq!(start.elapsed(), Duration::from_secs(90));
     }
 
     #[test]
