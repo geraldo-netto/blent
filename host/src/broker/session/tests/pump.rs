@@ -65,3 +65,46 @@ async fn t878_session_adapter_keeps_exact_consumer_and_channel_authority() {
     rig.host.cancel(&lease, Reason::Requested).unwrap();
     assert!(!rig.host.endpoint(&lease, Channel::Camera).active());
 }
+
+#[tokio::test]
+async fn t1606_display_pump_transfers_both_directions_across_repeated_window_turnover() {
+    let mut rig = Rig::new();
+    rig.io.lock().unwrap().quantum = 4096;
+    let lease = rig.admit(Resource::DisplaySession);
+    let io = Arc::new(Mutex::new(Io {
+        quantum: 1024,
+        ..Default::default()
+    }));
+    let mut pump = Pump::new(
+        Script(io.clone()),
+        lease.clone(),
+        Channel::Display,
+        65536,
+        Duration::from_secs(1),
+    )
+    .unwrap();
+    for value in 0..16 {
+        let remote = vec![value; 1024];
+        let local = vec![value + 16; 1024];
+        rig.peer.offer(Channel::Display, remote.clone()).unwrap();
+        rig.pump(3).unwrap();
+        io.lock().unwrap().input.extend(&local);
+        let mut endpoint = rig.host.endpoint(&lease, Channel::Display);
+        let mut cx = Context::from_waker(std::task::Waker::noop());
+        for _ in 0..2 {
+            assert!(matches!(
+                pump.poll(&mut cx, &mut endpoint),
+                Poll::Ready(Ok(()))
+            ));
+        }
+        assert_eq!(std::mem::take(&mut io.lock().unwrap().output), remote);
+        rig.pump(3).unwrap();
+        let mut decoded = Vec::new();
+        for (channel, frame) in rig.received.drain(..) {
+            assert_eq!(channel, Channel::Display);
+            decoded.extend(frame);
+        }
+        assert_eq!(decoded, local);
+    }
+    assert!(rig.host.current(&lease));
+}
