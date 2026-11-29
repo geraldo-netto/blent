@@ -4,6 +4,7 @@
 #include <X11/Xutil.h>
 #include <X11/extensions/Xrender.h>
 #include <assert.h>
+#include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
 #include <sys/wait.h>
@@ -175,8 +176,10 @@ static void cadence(gpu_capture *c) {
     unsetenv("BLENT_GPU_CADENCE");
 }
 
-int main(void) {
+int main(void)
+{
     codec_error();
+    fputs("BLENT_PROGRESS 1\n", stderr);
     gpu_capture c = {.x=20, .y=20, .width=32, .height=24, .dma_fd=-1, .render_fd=-1};
     c.display = XOpenDisplay(NULL); assert(c.display);
     c.root = DefaultRootWindow(c.display);
@@ -195,6 +198,7 @@ int main(void) {
     changed_cursor(&c, shape);
     t791_offscreen_shape(&c, shape);
     t791_event_flood(&c);
+    fputs("BLENT_PROGRESS 2\n", stderr);
     XWarpPointer(c.display, None, c.root, 0, 0, 0, 0, 100, 100); XSync(c.display, False);
     fill(&c); gpu_cursor(&c); verify(&c, 0);
     cadence(&c);
@@ -204,5 +208,6 @@ int main(void) {
     fill(&c); gpu_cursor(&c);
     XFreeCursor(c.display, shape);
     gpu_capture_close(&c);
+    fputs("BLENT_PROGRESS 3\n", stderr);
     return 0;
 }

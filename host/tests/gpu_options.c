@@ -79,15 +79,18 @@ static void cursor_bounds(void) {
     assert(!gpu_cursor_intersects(0, 0, 8, -1, 0, 0, &shape));
 }
 
-int main(void) {
+int main(void)
+{
     char *args[] = {"gpu", "DVI-I-2", "/native/render", "1280", "800", "1", "30", "18", "60000", "0", "desktop"};
     gpu_options options = gpu_parse(11, args);
     assert(options.width == 1280 && options.height == 800 && !options.pattern && options.bitrate == 60000);
     args[10] = "pattern"; assert(gpu_parse(11, args).pattern);
     bounds(args);
+    fputs("BLENT_PROGRESS 1\n", stderr);
     edid();
     transforms();
     cursor_bounds();
+    fputs("BLENT_PROGRESS 2\n", stderr);
     /* T579: damage obeys maximum FPS; idle never starves the decoder. */
     for (unsigned fps = 1; fps <= 240; fps++) {
         uint64_t period = 1000000000 / fps;
@@ -106,5 +109,6 @@ int main(void) {
     assert(!gpu_refresh_due(1, 900000));
     assert(gpu_refresh_due(1, 900001));
     assert(gpu_now_ns() > 0);
+    fputs("BLENT_PROGRESS 3\n", stderr);
     return 0;
 }

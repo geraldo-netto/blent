@@ -5,6 +5,7 @@ Uses installed SDKs selected by pkg-config and optional GPU_CFLAGS/GPU_LIBS.
 Runs policy tests and isolated Xvfb tests only; never opens a render device.
 """
 import argparse
+from contextlib import nullcontext
 from dataclasses import asdict
 import json
 import os
@@ -13,7 +14,9 @@ from pathlib import Path
 import shlex
 import shutil
 import subprocess
+import sys
 
+from gpu_display import private_display
 from compiler import compile_with_profile, export_reports
 from inventory import owned_functions
 from model import fingerprint, result, verify_sources
@@ -21,6 +24,9 @@ from readers import gcov_json
 from report import summary
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'scripts/mutation'))
+from monitor import cancellation, supervise
+
 PACKAGES = 'libavcodec libavutil libva libdrm x11 x11-xcb xrandr xfixes xdamage xrender xext xcb-dri3'.split()
 
 
@@ -47,13 +53,26 @@ def exercise(output, compiler, name, sources, flags, expected):
     status = compile_with_profile(compiler, base + sources + flags + ['-o', str(binary)], output/'native', ROOT)
     if status:
         raise ValueError(f'{name}: compiler failed with {status}')
-    command = [str(binary)]
-    if name in {'native', 'lifecycle'}:
-        command = ['xvfb-run', '-a', '-s', '-screen 0 128x128x24', *command]
-    with (output/(name + '.log')).open('w') as log:
-        run = subprocess.run(command, stdout=log, stderr=subprocess.STDOUT, timeout=30)
-    if run.returncode != expected:
-        raise ValueError(f'{name}: expected exit {expected}, got {run.returncode}')
+    outcome = execute_case(output, binary, name)
+    if outcome['status'] != 'completed':
+        raise ValueError(f'{name}: {outcome}')
+    if outcome['code'] != expected:
+        raise ValueError(f"{name}: expected exit {expected}, got {outcome['code']}")
+    if name != 'main' and outcome['progress']['completed'] != 3:
+        raise ValueError(f'{name}: incomplete native test phases')
+
+
+def execute_case(output, binary, name):
+    display = private_display(output) if name in {'native', 'lifecycle'} else nullcontext(None)
+    record = output/(name + '.json')
+    try:
+        with cancellation(), display as environment:
+            outcome = supervise([str(binary)], ROOT, environment, output/(name + '.log'), 30)
+    except KeyboardInterrupt:
+        record.write_text(json.dumps({'status': 'cancelled', 'command': [str(binary)]}) + '\n')
+        raise
+    record.write_text(json.dumps(outcome, indent=2) + '\n')
+    return outcome
 
 
 def run(output):

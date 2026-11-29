@@ -3,6 +3,7 @@
 #define _POSIX_C_SOURCE 200809L
 #include "../gpu/gpu.h"
 #include <assert.h>
+#include <stdio.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -247,10 +248,13 @@ static void t773_transitions(void) {
 int main(void)
 {
     identity_case();
+    fputs("BLENT_PROGRESS 1\n", stderr);
     t773_transitions();
+    fputs("BLENT_PROGRESS 2\n", stderr);
     stream_case("pattern",0); stream_case("desktop",0); stream_case("desktop",1);
     rejected_export(11); /* T1283: retirement failure must terminate admission. */
     rejected_export(1); rejected_export(2);
     for (int error=4; error<=10; error++) rejected_export(error);
+    fputs("BLENT_PROGRESS 3\n", stderr);
     return 0;
 }
