@@ -1306,8 +1306,10 @@ ownership quarantined because partial native effects cannot be ruled out.
 
 A stable `ConnectionEndpoints` facade checks current approval and the retained
 connection ticket before new work. `prepared` and `permissionRequired` reject
-future/negative timestamps and use fresh runtime time rather than a stale callback
-time. Read/offer/current deny admission after revocation; reject also requires an
+future/negative timestamps and use the supervisor’s monotonic time. During a
+serialized local dispatch all endpoint operations share that turn’s time sample.
+Approval loss denies new work immediately. The supervisor stops the runner after
+the local operation returns. Read/offer/current deny admission after revocation; reject also requires an
 active session. Exact consumed receipts and native-retirement evidence remain
 valid cleanup after stop, with the same connection/lease validation. Cancel can
 reach an already-closing retained lease. This preserves `TabletSession`'s existing

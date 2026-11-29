@@ -14,6 +14,19 @@ internal class ConnectionRuntimeOwner(
     private var previous = 0L
     private var error: Exception? = null
     private val guarded = RuntimeEndpoints(this)
+    private var dispatching = false
+
+    private inline fun <T> dispatch(operation: () -> T): T {
+        val previousDispatch = dispatching
+        dispatching = true
+        return try { operation() } finally { dispatching = previousDispatch }
+    }
+
+    private fun endpointLive(): Boolean {
+        if (!dispatching) { time(); return live() }
+        if (stopped) return false
+        return approval?.let(setup::current) == true
+    }
 
     private fun time(): Long = try {
         clock().also { require(it in previous..Long.MAX_VALUE - 60000); previous = it }
@@ -26,7 +39,7 @@ internal class ConnectionRuntimeOwner(
     private fun stopAt(now: Long) {
         if (stopped) return
         stopped = true
-        try { runner?.stop(now) } catch (failure: Exception) { uncertain = true; if (error == null) error = failure }
+        try { runner?.let { dispatch { it.stop(now) } } } catch (failure: Exception) { uncertain = true; if (error == null) error = failure }
         try { setup.stop() } catch (failure: Exception) { uncertain = true; if (error == null) error = failure }
     }
     override fun advance() {
@@ -37,7 +50,7 @@ internal class ConnectionRuntimeOwner(
             if (setup.retired() || setup.terminationRequired()) stopAt(now)
             install()
             live()
-            runner?.advance(now)
+            runner?.let { dispatch { it.advance(now) } }
             runner?.failure()?.let { fail(it) }
             if (runner?.retired() == true) stopAt(now)
         } catch (failure: Exception) { fail(failure) }
@@ -53,7 +66,7 @@ internal class ConnectionRuntimeOwner(
         // Set uncertainty before entering user construction; only a returned
         // retained owner establishes where actual retirement can be observed.
         uncertain = true
-        runner = factory.create(ready)
+        runner = factory.create(ConnectionRunInput(ready, endpoints()))
         uncertain = false
     }
     private fun live(): Boolean {
@@ -64,11 +77,10 @@ internal class ConnectionRuntimeOwner(
         return false
     }
     internal fun admission(lease: ConnectionResourceLease): Boolean {
-        time()
-        return live() && approval?.ticket == lease.connection
+        return endpointLive() && approval?.ticket == lease.connection
     }
     internal fun endpointTime(now: Long): Long {
-        val current = time()
+        val current = if (dispatching) previous else time()
         require(now in 0..current) { "Endpoint timestamp is outside the runtime clock" }
         return current
     }
@@ -78,8 +90,8 @@ internal class ConnectionRuntimeOwner(
     }
     internal fun raw(): ConnectionEndpoints? = runner?.endpoints()
     internal fun endpointEvent(): ConnectionSessionEvent? {
-        time()
-        val allowed = live()
+        val allowed = endpointLive()
+        if (dispatching && !allowed && !stopped) return null
         val endpoints = raw() ?: return null
         repeat(36) {
             val event = endpoints.nextEvent() ?: return null
@@ -100,8 +112,8 @@ internal class ConnectionRuntimeOwner(
         val accepted = when (command) {
             is ConnectionWorkerCommand.Decide -> !stopped && setup.decide(command.ticket, command.approved, command.remember)
             is ConnectionWorkerCommand.Revoke -> setup.revoke(command.peer)
-            is ConnectionWorkerCommand.Camera -> cameraCommand(command)
-            is ConnectionWorkerCommand.Audio -> audioCommand(command)
+            is ConnectionWorkerCommand.Camera -> dispatch { cameraCommand(command) }
+            is ConnectionWorkerCommand.Audio -> dispatch { audioCommand(command) }
         }
         live()
         return accepted
@@ -134,12 +146,12 @@ internal class ConnectionRuntimeOwner(
     override fun audioOffered(resource: ConnectionManagement.Resource): LocalAudioOffer? {
         time()
         if (!live()) return null
-        return (runner as? LocalAudioProjection)?.audioOffered(resource)?.takeIf { it.lease.key.resource == resource && it.lease.connection == approval?.ticket }
+        return dispatch { (runner as? LocalAudioProjection)?.audioOffered(resource) }?.takeIf { it.lease.key.resource == resource && it.lease.connection == approval?.ticket }
     }
     override fun audio(resource: ConnectionManagement.Resource): LocalAudioRoute? {
         time()
         if (!live()) return null
-        val selected = (runner as? LocalAudioProjection)?.audio(resource) ?: return null
+        val selected = dispatch { (runner as? LocalAudioProjection)?.audio(resource) } ?: return null
         if (selected.lease.key.resource != resource || selected.lease.connection != approval?.ticket) return null
         return selected.takeIf { raw()?.current(it.lease) == true }
     }
@@ -151,12 +163,12 @@ internal class ConnectionRuntimeOwner(
     override fun offered(): LocalCameraOffer? {
         time()
         if (!live()) return null
-        return (runner as? LocalCameraProjection)?.offered()?.takeIf { it.lease.connection == approval?.ticket }
+        return dispatch { (runner as? LocalCameraProjection)?.offered() }?.takeIf { it.lease.connection == approval?.ticket }
     }
     override fun camera(): LocalCameraRoute? {
         time()
         if (!live()) return null
-        val selected = (runner as? LocalCameraProjection)?.camera() ?: return null
+        val selected = dispatch { (runner as? LocalCameraProjection)?.camera() } ?: return null
         if (selected.lease.connection != approval?.ticket) return null
         return selected.takeIf { raw()?.current(it.lease) == true }
     }
@@ -179,7 +191,7 @@ internal class ConnectionRuntimeOwner(
     override fun display(): LocalDisplayRoute? {
         time()
         if (!live()) return null
-        val selected = runner?.display() ?: return null
+        val selected = dispatch { runner?.display() } ?: return null
         if (selected.lease.connection != approval?.ticket) return null
         return selected.takeIf { raw()?.current(it.lease) == true }
     }

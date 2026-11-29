@@ -97,7 +97,7 @@ class ConnectionLocalWakeTest {
         val hints = ArrayBlockingQueue<Unit>(32)
         val setup = RuntimeSetup(); val io = RunnerIo()
         val run = tabletConnectionRun(ConnectionWorkerSpec("fixture"), ConnectionSetupReady(io, setup.approval, 4096),
-            { hints.offer(Unit); Unit })
+            { hints.offer(Unit); Unit }) { it }
         try {
             val session = run.endpoints() as TabletSession
             val grant = checkNotNull(session.nextFrame(0)); session.written(grant, 0)

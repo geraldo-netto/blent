@@ -12,10 +12,11 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 /** Authenticated setup supplies the ticket/window; media consent remains owned
  * by its resource controller. No media device opens during composition. */
-internal fun tabletConnectionRun(spec: ConnectionWorkerSpec, ready: ConnectionSetupReady, wake: () -> Unit): ConnectionRun {
+internal fun tabletConnectionRun(spec: ConnectionWorkerSpec, ready: ConnectionSetupReady, wake: () -> Unit,
+    localEndpoints: (TabletSession) -> ConnectionEndpoints): ConnectionRun {
     val session = TabletSession(ready.approval.ticket, spec.session.copy(capacity = ready.capacity), 15)
     return ConnectionLocalRun(ConnectionSessionRunner(session, ready.io, spec.io),
-        ConnectionLocalResources(session, ready.capacity, spec.io, cameraAuthority = session, audioAuthority = session, microphoneAuthority = session, wake = wake))
+        ConnectionLocalResources(localEndpoints(session), ready.capacity, spec.io, cameraAuthority = session, audioAuthority = session, microphoneAuthority = session, wake = wake))
 }
 
 /** One connection-process actor. Native opening, crypto and storage belong to
@@ -31,7 +32,9 @@ internal class AndroidConnectionWorker(
     private val stopping = AtomicBoolean()
     private val wake = Channel<Unit>(Channel.CONFLATED)
     private val waitLimits = spec.waitLimits()
-    private val runner = runner ?: ConnectionRunFactory { ready -> tabletConnectionRun(spec, ready, ::signal) }
+    private val runner = runner ?: ConnectionRunFactory { input ->
+        tabletConnectionRun(spec, input.ready, ::signal) { input.endpoints }
+    }
     private val commands = Channel<ConnectionWorkerCommand>(32)
     private val completed = CompletableDeferred<Unit>()
     private var displayed: LocalDisplayRoute? = null

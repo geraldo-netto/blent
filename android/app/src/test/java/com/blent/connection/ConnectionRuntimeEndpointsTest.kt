@@ -5,6 +5,63 @@ import org.junit.Test
 import java.util.ArrayDeque
 
 class ConnectionRuntimeEndpointsTest {
+    @Test fun t1523ResourceDispatchUsesOneClockAndNeverReentersStop() {
+        val setup = RuntimeSetup().apply { offer() }
+        var clocks = 0
+        var inside = false
+        var stopped = false
+        lateinit var owner: ConnectionRuntimeOwner
+        val run = object : ConnectionRun by RuntimeRun() {
+            override fun advance(now: Long) {
+                if (stopped) return
+                inside = true
+                val calls = clocks
+                val endpoints = owner.endpoints()
+                repeat(16) { assertNull(endpoints.nextEvent()) }
+                setup.live = false
+                assertNull(endpoints.nextEvent())
+                assertEquals(calls, clocks)
+                inside = false
+            }
+            override fun stop(now: Long) {
+                assertFalse("stop reentered local dispatch", inside)
+                stopped = true
+            }
+        }
+        owner = ConnectionRuntimeOwner(setup, ConnectionRunFactory { run }, { ++clocks; 0L })
+        owner.advance()
+        owner.advance()
+        assertTrue(stopped)
+    }
+
+    @Test fun t1523ProjectionChecksUseTheirTurnClockAndNeverReenterStop() {
+        val setup = RuntimeSetup().apply { offer() }
+        var clocks = 0
+        var inside = false
+        var stopped = false
+        lateinit var owner: ConnectionRuntimeOwner
+        val run = object : ConnectionRun by RuntimeRun() {
+            override fun display(): LocalDisplayRoute? {
+                inside = true
+                val expected = clocks
+                setup.live = false
+                assertNull(owner.endpoints().nextEvent())
+                assertEquals(expected, clocks)
+                inside = false
+                return null
+            }
+            override fun stop(now: Long) {
+                assertFalse("stop reentered projection", inside)
+                stopped = true
+            }
+        }
+        owner = ConnectionRuntimeOwner(setup, ConnectionRunFactory { run }, { ++clocks; 0L })
+        owner.advance()
+        assertNull(owner.display())
+        owner.advance()
+        assertTrue(stopped)
+    }
+
     @Test fun t888RealBorrowCleanupAndNativeRetirementRemainPossibleAfterRevoke() {
         val protocol = TabletSessionRig(); val lease = protocol.admit()
         assertTrue(protocol.host.offer(1, byteArrayOf(8, 9))); protocol.pump()

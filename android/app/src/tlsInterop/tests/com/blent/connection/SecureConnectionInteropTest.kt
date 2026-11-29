@@ -522,7 +522,7 @@ class SecureConnectionInteropTest {
         val setup = ConnectionSetupOwner(SocketConnectionSetup(socket, ::setupIdentity),
             { AndroidPeerTrustStore.open(directory) }, clock,
             ConnectionSetupLimits(4096, 5000, 3000, 2000), { wakes.offer(Unit); Unit })
-        val runtime = ConnectionRuntimeOwner(setup, ConnectionRunFactory { ready ->
+        val runtime = ConnectionRuntimeOwner(setup, ConnectionRunFactory { (ready, _) ->
             assertEquals(4096, ready.capacity)
             ConnectionSessionRunner(TabletSession(ready.approval.ticket,
                 ConnectionSessionLimits(ready.capacity, 64, 64, 3000), 15), ready.io, ConnectionRunLimits(3000, 1000))
