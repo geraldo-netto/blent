@@ -48,25 +48,18 @@ int fixture_lock(accessory_target target)
     return -1;
 }
 
-void accessory_open_selected(accessory_usb *usb, accessory_target target, accessory_selection selected)
+void accessory_open_selected(accessory_usb *usb, accessory_target target, accessory_selection selected, const accessory_identity *identity)
 {
+    assert(identity == &blent_accessory_identity);
     (void)target;
     assert(selected.address == 7 && selected.vendor == 6353 && selected.product == 201);
     usb->input = 128;
     usb->output_packet = 512;
 }
 
-void accessory_open(accessory_usb *usb, accessory_target target)
+void accessory_write(accessory_usb *usb, unsigned char *bytes, int length)
 {
     (void)usb;
-    (void)target;
-    abort();
-}
-
-void accessory_transfer(accessory_usb *usb, int receive, unsigned char *bytes, int length)
-{
-    (void)usb;
-    (void)receive;
     (void)bytes;
     (void)length;
     abort();

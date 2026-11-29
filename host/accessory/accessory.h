@@ -12,9 +12,13 @@ typedef struct { libusb_context *context; libusb_device_handle *handle; int inte
 accessory_target accessory_parse_target(const char *bus, const char *ports);
 accessory_selection accessory_parse_selection(const char *address,const char *vendor,const char *product);
 int accessory_lock(accessory_target target);
-void accessory_open(accessory_usb *usb, accessory_target target);
-void accessory_open_selected(accessory_usb *usb, accessory_target target, accessory_selection selected);
-void accessory_transfer(accessory_usb *usb, int receive, unsigned char *data, int length);
+typedef struct { const char *model, *description, *serial; } accessory_identity;
+extern const accessory_identity blent_accessory_identity;
+void accessory_open_selected(accessory_usb *usb, accessory_target target, accessory_selection selected,
+                             const accessory_identity *identity);
+int accessory_bulk_chunk(accessory_usb *usb, unsigned char endpoint, unsigned char *data,
+                         int remaining, uint64_t deadline);
+void accessory_write(accessory_usb *usb, unsigned char *data, int length);
 void accessory_close(accessory_usb *usb);
 /* Enter once on the main thread, before starting concurrent native I/O. */
 void accessory_stream_errors(void);

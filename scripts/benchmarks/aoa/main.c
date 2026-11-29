@@ -1,5 +1,5 @@
 #define _GNU_SOURCE
-#include "accessory.h"
+#include "probe.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <inttypes.h>
@@ -29,16 +29,17 @@ static void frame(FILE *output,uint64_t session,int sequence) {
     put32(header,0x42414f31); put64(header+4,session); put32(header+12,(uint32_t)sequence);
     put32(header+16,(uint32_t)length); put32(header+20,(uint32_t)crc32(0,payload,(uInt)length));
     uint64_t start=accessory_clock();
-    accessory_transfer(&usb,0,header,sizeof(header)); accessory_transfer(&usb,0,payload,length);
-    accessory_transfer(&usb,1,reply,sizeof(reply)); accessory_require(!memcmp(header,reply,sizeof(header)),"echo header mismatch");
-    accessory_transfer(&usb,1,payload,length); uint64_t elapsed=accessory_clock()-start;
+    accessory_write(&usb,header,sizeof(header)); accessory_write(&usb,payload,length);
+    probe_read(&usb,reply,sizeof(reply)); accessory_require(!memcmp(header,reply,sizeof(header)),"echo header mismatch");
+    probe_read(&usb,payload,length); uint64_t elapsed=accessory_clock()-start;
     for (int index=0;index<length;index++) accessory_require(payload[index]==(unsigned char)(index*31+sequence*17),"echo pixel pattern mismatch");
     accessory_require(fprintf(output,"%d,%d,%"PRIu64"\n",sequence,length,elapsed)>0,"result write");
 }
-static void exchange(accessory_target target,const char *path) {
+static void exchange(accessory_target target, accessory_selection selected, const char *path)
+{
     alarm(70); accessory_require(atexit(cleanup)==0,"cleanup registration");
     FILE *output=fopen(path,"wx"); accessory_require(output!=NULL,"result file already exists or cannot be created");
-    accessory_open(&usb,target);
+    accessory_open_selected(&usb, target, selected, &probe_identity);
     fprintf(stderr,"Starting in 10 seconds; approve accessory access and tap Start USB test if needed.\n");
     struct timespec ready={.tv_sec=10}; nanosleep(&ready,NULL);
     fputs("sequence,payload_bytes,echo_roundtrip_ns\n",output);
@@ -58,11 +59,14 @@ static int wait_child(pid_t pid,int seconds) {
     }
     return -1;
 }
-int main(int argc,char **argv) {
-    accessory_require(argc==4,"usage: aoa-probe BUS PORT.PATH NEW_RESULT.csv (changes target USB mode)");
-    accessory_target target=accessory_parse_target(argv[1],argv[2]); int lock=accessory_lock(target);
+int main(int argc, char **argv)
+{
+    accessory_require(argc==7,"usage: aoa-probe BUS PORT.PATH ADDRESS VENDOR PRODUCT NEW_RESULT.csv (changes target USB mode)");
+    accessory_target target=accessory_parse_target(argv[1],argv[2]);
+    accessory_selection selected = accessory_parse_selection(argv[3], argv[4], argv[5]);
+    int lock = accessory_lock(target);
     pid_t pid=fork(); accessory_require(pid>=0,"fork probe worker");
-    if (!pid) { exchange(target,argv[3]); exit(0); }
+    if (!pid) { exchange(target, selected, argv[6]); exit(0); }
     close(lock); int result=wait_child(pid,75);
     if (result>=0) return result;
     kill(pid,SIGKILL); result=wait_child(pid,2);

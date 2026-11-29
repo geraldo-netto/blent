@@ -14,6 +14,8 @@
  * Single-threaded probes retain their ordinary diagnostic exit handlers. */
 static int stream_errors;
 
+const accessory_identity blent_accessory_identity = {"Blent", "Blent USB connection", "blent-1"};
+
 void accessory_stream_errors(void)
 {
     stream_errors = 1;

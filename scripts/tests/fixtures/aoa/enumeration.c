@@ -1,6 +1,6 @@
 /* T846: run the real USB adapter against deterministic re-enumeration failures. */
 #define _POSIX_C_SOURCE 200809L
-#include "accessory.h"
+#include "../../../benchmarks/aoa/probe.h"
 #include <libusb.h>
 #include <assert.h>
 #include <stdio.h>
@@ -100,12 +100,10 @@ int main(int argc,char **argv) {
     if(argc==6) selection=atoi(argv[5]);
     assert(!atexit(report));
     accessory_usb usb={0}; accessory_target target={.bus=3,.ports={2},.count=1};
-    if(selection) {
-        accessory_selection selected={.address=7,.vendor=0x18d1,.product=0x4ee8};
-        if(selection==1) selected.address=6;
-        if(selection==2) selected.vendor=0x1234;
-        if(selection==3) selected.product=0x1234;
-        accessory_open_selected(&usb,target,selected);
-    } else accessory_open(&usb,target);
+    accessory_selection selected = {.address=7, .vendor=0x18d1, .product=0x4ee8};
+    if (selection == 1) selected.address = 6;
+    if (selection == 2) selected.vendor = 0x1234;
+    if (selection == 3) selected.product = 0x1234;
+    accessory_open_selected(&usb, target, selected, selection ? &blent_accessory_identity : &probe_identity);
     assert(usb.claimed); accessory_close(&usb); return 0;
 }

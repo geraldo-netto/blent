@@ -39,7 +39,7 @@ static void *receive_bytes(void *argument) {
 }
 static void send_usb(accessory_usb *usb,unsigned char *bytes,int length) {
     accessory_require(usb->output_packet>=8 && usb->output_packet<=1024 && !(usb->output_packet & (usb->output_packet-1)),"invalid output packet capacity");
-    accessory_transfer(usb,0,bytes,length);
+    accessory_write(usb, bytes, length);
     if (length % usb->output_packet) return;
     /* A full final USB packet does not finish a larger gadget read request.
      * Terminate this pipe chunk explicitly; its peer may await it before replying. */
@@ -62,20 +62,13 @@ int main(int argc, char **argv)
 {
     if (argc == 3 && !strcmp(argv[1], "--list"))
         return accessory_list(argv[2]);
-    int selected = argc == 7 && !strcmp(argv[1], "--selected");
-    accessory_require(argc == 3 || selected,
-                      "usage: blent-usb-io [--selected] BUS PORT.PATH [ADDRESS VENDOR PRODUCT]");
-    int offset = selected ? 2 : 1;
-    accessory_target target = accessory_parse_target(argv[offset], argv[offset + 1]);
-    accessory_selection expected = {0};
-    if (selected)
-        expected = accessory_parse_selection(argv[4], argv[5], argv[6]);
+    accessory_require(argc == 7 && !strcmp(argv[1], "--selected"),
+                      "usage: blent-usb-io --selected BUS PORT.PATH ADDRESS VENDOR PRODUCT");
+    accessory_target target = accessory_parse_target(argv[2], argv[3]);
+    accessory_selection expected = accessory_parse_selection(argv[4], argv[5], argv[6]);
     int lock = accessory_lock(target);
     accessory_usb usb = {0};
-    if (selected)
-        accessory_open_selected(&usb, target, expected);
-    else
-        accessory_open(&usb, target);
+    accessory_open_selected(&usb, target, expected, &blent_accessory_identity);
     accessory_stream_errors();
     pthread_t reader;
     accessory_require(pthread_create(&reader, NULL, receive_bytes, &usb) == 0,

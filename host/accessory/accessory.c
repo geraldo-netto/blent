@@ -43,19 +43,14 @@ static void check_reopen(int status)
     accessory_require(retryable, "cannot open re-enumerating target");
 }
 
-static void start_accessory(libusb_device_handle *handle, int production)
+static void start_accessory(libusb_device_handle *handle, const accessory_identity *identity)
 {
     accessory_require_available(handle);
     unsigned char version[2];
     int count = libusb_control_transfer(handle, 0xc0, 51, 0, 0, version, 2, 1000);
     accessory_require(count == 2 && (version[0] || version[1]), "AOA unsupported");
-    const char *strings[] = {"Blent",
-                             production ? "Blent" : "Blent USB Probe",
-                             production ? "Blent USB connection"
-                                        : "T846 synthetic USB integrity test",
-                             "1",
-                             "https://github.com/geraldo-netto/blent",
-                             production ? "blent-1" : "blent-probe-1"};
+    const char *strings[] = {"Blent", identity->model, identity->description, "1",
+                             "https://github.com/geraldo-netto/blent", identity->serial};
     for (int index = 0; index < 6; index++)
     {
         int length = (int)strlen(strings[index]) + 1;
@@ -167,18 +162,19 @@ static void claim_accessory(accessory_usb *usb)
                       "accessory interface busy or unavailable");
     usb->claimed = 1;
 }
-static void check_selection(libusb_device_handle *handle,const accessory_selection *selected) {
-    if(!selected) return;
+static void check_selection(libusb_device_handle *handle, accessory_selection selected)
+{
     libusb_device *device=libusb_get_device(handle);
     struct libusb_device_descriptor desc;
     accessory_require(libusb_get_device_descriptor(device,&desc)==0,"selected device descriptor");
-    accessory_require(libusb_get_device_address(device)==selected->address &&
-                      desc.idVendor==selected->vendor && desc.idProduct==selected->product,
+    accessory_require(libusb_get_device_address(device)==selected.address &&
+                      desc.idVendor==selected.vendor && desc.idProduct==selected.product,
                       "selected device changed; refresh inventory before retrying");
 }
-static void open_target(accessory_usb *usb, accessory_target target,
-                        const accessory_selection *selected)
+void accessory_open_selected(accessory_usb *usb, accessory_target target, accessory_selection selected,
+                             const accessory_identity *identity)
 {
+    accessory_require(selected.address > 0 && selected.address <= 127, "invalid selected USB address");
     int open_error = 0;
     usb->interface = -1;
     accessory_require(libusb_init(&usb->context) == 0, "libusb initialization");
@@ -193,7 +189,7 @@ static void open_target(accessory_usb *usb, accessory_target target,
     }
     if (!is_accessory(usb->handle))
     {
-        start_accessory(usb->handle, selected != NULL);
+        start_accessory(usb->handle, identity);
         libusb_close(usb->handle);
         usb->handle = NULL;
         wait_accessory(usb, target);
@@ -203,42 +199,39 @@ static void open_target(accessory_usb *usb, accessory_target target,
     accessory_require(libusb_get_device_descriptor(libusb_get_device(usb->handle), &desc) == 0,
                       "accessory identity");
     fprintf(stderr, "Accessory %04x:%04x interface %d; approve %s on tablet.\n", desc.idVendor,
-            desc.idProduct, usb->interface, selected ? "Blent" : "Blent USB Probe");
-    fprintf(stderr, "ADB interface advertised: %s\n", desc.idProduct == 0x2d01 ? "yes" : "no");
+            desc.idProduct, usb->interface, identity->model);
 }
-void accessory_open(accessory_usb *usb,accessory_target target) { open_target(usb,target,NULL); }
-void accessory_open_selected(accessory_usb *usb,accessory_target target,accessory_selection selected) {
-    accessory_require(selected.address>0 && selected.address<=127,"invalid selected USB address");
-    open_target(usb,target,&selected);
-}
-static void check_transfer(int status,int count,int remaining,int receive) {
-    int valid=status==0 && count>=0 && count<=remaining;
-    if (!valid) fprintf(stderr,"Bulk %s status=%d count=%d remaining=%d\n",
-                        receive?"read":"write",status,count,remaining);
-    accessory_require(valid,"bulk transfer failed, timed out or stalled");
-}
-static unsigned int transfer_timeout(uint64_t deadline) {
-    uint64_t now=accessory_clock();
-    accessory_require(now<deadline,"bulk transfer deadline expired");
-    return (unsigned int)((deadline-now+999999)/1000000);
-}
-static void check_progress(int count,int receive,int *empty) {
-    if (count) { *empty=0; return; }
-    accessory_require(receive && ++*empty<=8,"bulk transfer made no progress");
-}
-void accessory_transfer(accessory_usb *usb,int receive,unsigned char *data,int length) {
-    accessory_require(length>0 && length<=65536,"invalid transfer length");
-    int offset=0,empty=0;
-    uint64_t deadline=accessory_clock()+UINT64_C(5000000000);
-    while (offset<length) {
-        int count=0;
-        int status=libusb_bulk_transfer(usb->handle,receive?usb->input:usb->output,
-                                       data+offset,length-offset,&count,transfer_timeout(deadline));
-        check_transfer(status,count,length-offset,receive);
-        check_progress(count,receive,&empty);
-        offset+=count;
+
+int accessory_bulk_chunk(accessory_usb *usb, unsigned char endpoint, unsigned char *data,
+                         int remaining, uint64_t deadline)
+{
+    accessory_require(remaining > 0 && remaining <= 65536, "invalid transfer length");
+    uint64_t now = accessory_clock();
+    accessory_require(now < deadline, "bulk transfer deadline expired");
+    unsigned int timeout = (unsigned int)((deadline - now + 999999) / 1000000);
+    int count = 0;
+    int status = libusb_bulk_transfer(usb->handle, endpoint, data, remaining, &count, timeout);
+    if (status || count < 0 || count > remaining)
+    {
+        fprintf(stderr, "Bulk endpoint %02x status=%d count=%d remaining=%d\n",
+                endpoint, status, count, remaining);
+        accessory_require(0, "bulk transfer failed, timed out or stalled");
     }
+    return count;
 }
+
+void accessory_write(accessory_usb *usb, unsigned char *data, int length)
+{
+    uint64_t deadline = accessory_clock() + UINT64_C(5000000000);
+    int offset = 0;
+    do
+    {
+        int count = accessory_bulk_chunk(usb, usb->output, data + offset, length - offset, deadline);
+        accessory_require(count > 0, "bulk transfer made no progress");
+        offset += count;
+    } while (offset < length);
+}
+
 void accessory_close(accessory_usb *usb) {
     if (usb->handle) {
         if (usb->claimed) libusb_release_interface(usb->handle,usb->interface);

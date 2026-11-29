@@ -7,7 +7,7 @@ probe_headers=${BLENT_LIBUSB_INCLUDE:-/home/netto/.local/share/flatpak/runtime/o
 test -f "$probe_headers/libusb.h"
 mkdir -p "$probe_output"
 cc -std=c11 -O2 -g -Wall -Wextra -Werror -I"$probe_headers" -I"$probe_root/host/accessory" \
-    "$probe_root/scripts/benchmarks/aoa/main.c" \
+    "$probe_root/scripts/benchmarks/aoa/main.c" "$probe_root/scripts/benchmarks/aoa/read.c" \
     "$probe_root/host/accessory/accessory.c" \
     "$probe_root/host/accessory/availability.c" \
     "$probe_root/host/accessory/contract.c" \

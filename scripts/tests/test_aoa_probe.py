@@ -40,9 +40,11 @@ int main(int argc,char **argv) {
 #include <assert.h>
 static unsigned char saved_header[24],saved_payload[65536];
 static int phase,corrupt;
-void accessory_open(accessory_usb *value,accessory_target target) { (void)value;(void)target; }
+void accessory_open_selected(accessory_usb *value, accessory_target target,
+                             accessory_selection selected, const accessory_identity *identity)
+{ (void)value; (void)target; (void)selected; assert(identity == &probe_identity); }
 void accessory_close(accessory_usb *value) { (void)value; }
-void accessory_transfer(accessory_usb *value,int receive,unsigned char *data,int length) {
+static void transfer(accessory_usb *value,int receive,unsigned char *data,int length) {
     (void)value;
     assert(receive==(phase>=2));
     switch (phase) {
@@ -54,6 +56,10 @@ void accessory_transfer(accessory_usb *value,int receive,unsigned char *data,int
     }
     phase=(phase+1)%4;
 }
+void accessory_write(accessory_usb *value, unsigned char *data, int length)
+{ transfer(value, 0, data, length); }
+void probe_read(accessory_usb *value, unsigned char *data, int length)
+{ transfer(value, 1, data, length); }
 static void golden_vector(void) {
     unsigned char bytes[24],payload[]={1,2,3};
     const unsigned char expected[]={0x42,0x41,0x4f,0x31,1,0x23,0x45,0x67,0x89,0xab,0xcd,0xef,
@@ -122,10 +128,10 @@ class AoaProbeEnumerationTest(unittest.TestCase):
         binary = Path(self.directory.name) / 'bulk'
         subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',
                         '-fsanitize=address,undefined', '-I' + str(fixture), '-I' + str(adapter),
-                        str(fixture / 'bulk.c'), str(adapter / 'accessory.c'), str(adapter / 'availability.c'),
+                        str(fixture / 'bulk.c'), str(ROOT / 'scripts/benchmarks/aoa/read.c'), str(adapter / 'accessory.c'), str(adapter / 'availability.c'),
                         str(adapter / 'contract.c'), '-o', str(binary)], check=True)
         for mode, expected, calls in [(1, 0, 4), (2, 2, 9), (3, 2, 1),
-                                      (4, 2, 1), (5, 2, 1), (6, 2, 0), (7, 2, 0), (8, 2, 1)]:
+                                      (4, 2, 1), (5, 2, 1), (6, 2, 0), (7, 2, 0), (8, 2, 1), (9, 0, 2)]:
             result = subprocess.run([binary, str(mode)], capture_output=True, text=True, timeout=2)
             self.assertEqual(result.returncode, expected, result.stderr)
             self.assertIn(f'calls={calls}', result.stderr)
@@ -233,6 +239,14 @@ class AccessoryStreamTest(unittest.TestCase):
             self.assertEqual(result.returncode, 2, result.stderr)
             self.assertIn(b'USB probe failed:', result.stderr)
             self.assertNotIn(b'T1614_UNSAFE_EXIT_HANDLER', result.stderr)
+
+    def test_t1612_stream_rejects_unselected_target_before_locking(self):
+        with tempfile.TemporaryDirectory() as runtime:
+            result = subprocess.run([self.binary, '26'], capture_output=True,
+                                    env=dict(os.environ, BLENT_USB_RUNTIME_DIR=runtime))
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn(b'usage:', result.stderr)
+            self.assertEqual(list(Path(runtime).iterdir()), [])
 
     def test_t876_inventory_dispatch_does_not_enter_usb_streaming(self):
         result = subprocess.run([self.binary, '24'], capture_output=True, timeout=3,

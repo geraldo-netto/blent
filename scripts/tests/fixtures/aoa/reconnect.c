@@ -283,9 +283,9 @@ int main(int argc, char **argv)
         selected.vendor = 0x1234;
         selected.product = 0x5678;
     }
-    accessory_open_selected(&usb, target, selected);
+    accessory_open_selected(&usb, target, selected, &blent_accessory_identity);
     unsigned char bytes[8];
-    accessory_transfer(&usb, 1, bytes, sizeof(bytes));
+    assert(accessory_bulk_chunk(&usb, usb.input, bytes, sizeof(bytes), accessory_clock() + 5000000000ULL) == sizeof(bytes));
     const unsigned char expected[8] = {'B', 'L', 'P', 'R', 1, 1, 0, 0};
     assert(!memcmp(bytes, expected, sizeof(expected)) && "T1237 old connection bytes survived reopening");
     accessory_close(&usb);

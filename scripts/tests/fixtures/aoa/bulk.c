@@ -10,9 +10,20 @@ int clock_gettime(clockid_t clock,struct timespec *value) {
     assert(clock==CLOCK_MONOTONIC);
     value->tv_sec=mode==7 && reads++>0?6:1; value->tv_nsec=0; return 0;
 }
+static int partial_write(unsigned char endpoint, unsigned char *data, int length, int *transferred)
+{
+    int expected = calls == 0 ? 4 : 2;
+    assert(endpoint == 2 && length == expected);
+    assert(!memcmp(data, "test" + 4 - expected, (size_t)length));
+    calls++;
+    *transferred = 2;
+    return 0;
+}
+
 int libusb_bulk_transfer(libusb_device_handle *value,unsigned char endpoint,
     unsigned char *data,int length,int *transferred,unsigned int timeout) {
-    (void)value; (void)endpoint; (void)data;
+    (void)value;
+    if (mode == 9) return partial_write(endpoint, data, length, transferred);
     assert(timeout>0 && timeout<=5000); assert(++calls<=9);
     *transferred=0;
     if (mode==1) {
@@ -27,6 +38,8 @@ int libusb_bulk_transfer(libusb_device_handle *value,unsigned char endpoint,
 static void report_bulk(void) { fprintf(stderr,"calls=%d\n",calls); }
 int main(int argc,char **argv) {
     assert(argc==2); mode=atoi(argv[1]); assert(!atexit(report_bulk));
-    accessory_usb usb={0}; unsigned char data[4]={0};
-    accessory_transfer(&usb,mode!=3,data,mode==6?0:4); return 0;
+    accessory_usb usb={.output=2}; unsigned char data[4]="test";
+    if (mode == 3 || mode == 9) accessory_write(&usb, data, 4);
+    else probe_read(&usb, data, mode == 6 ? 0 : 4);
+    return 0;
 }

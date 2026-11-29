@@ -22,13 +22,20 @@ static int fake_thread(pthread_t *thread,const pthread_attr_t *attr,void *(*star
 #undef write
 #undef read
 int accessory_list(const char *limit) { assert(scenario==24 && !strcmp(limit,"64"));return 0; }
-void accessory_open(accessory_usb *usb,accessory_target target) { (void)target;usb->input=128;usb->output_packet=512; }
-void accessory_open_selected(accessory_usb *usb,accessory_target target,accessory_selection selected) {
-    assert(scenario==25 && selected.address==7 && selected.vendor==6353 && selected.product==201);
-    accessory_open(usb,target);
+void accessory_open_selected(accessory_usb *usb, accessory_target target,
+                             accessory_selection selected, const accessory_identity *identity)
+{
+    (void)target;
+    assert(identity == &blent_accessory_identity);
+    assert(selected.address == 7 && selected.vendor == 6353 && selected.product == 201);
+    usb->input = 128;
+    usb->output_packet = 512;
 }
-void accessory_transfer(accessory_usb *usb,int receive,unsigned char *bytes,int length) {
-    (void)usb;assert(!receive);transfers++;
+
+void accessory_write(accessory_usb *usb, unsigned char *bytes, int length)
+{
+    (void)usb;
+    transfers++;
     if(scenario>=15) {assert(length==(scenario==18?513:512));pending_packet=scenario!=18;return;}
     assert(length==4 && !memcmp(bytes,"test",4));
 }
@@ -83,7 +90,7 @@ static void send_scenario(accessory_usb *usb) {
     send_bytes(usb);assert(!pending_packet);
 }
 static int entry_scenario(void) {
-    if(scenario==25) {
+    if(scenario==25 || scenario==12 || scenario==13) {
         char *arguments[]={"fixture","--selected","254","255","7","6353","201",NULL};return adapter_main(7,arguments);
     }
     if(scenario==24) {
