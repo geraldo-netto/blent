@@ -57,7 +57,7 @@ fn t1299_dynamic_preserves_union_errors_and_recovers() {
         adb: false,
         daemon_binary: false,
         ffmpeg: false,
-        autostart: false,
+        autostart: Some(false),
         diagnostics: None,
     };
     let mut source = Platform::default();
@@ -228,7 +228,7 @@ fn t1574_native_capability_refresh_keeps_independent_evidence() {
     for _ in 0..2 {
         let capabilities = platform.capabilities();
         assert!(capabilities.adb && capabilities.ffmpeg);
-        assert!(!capabilities.autostart);
+        assert_eq!(capabilities.autostart, Some(false));
         assert!(capabilities.diagnostics.is_none());
         assert!(platform
             .gpus

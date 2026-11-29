@@ -8,8 +8,8 @@ use blent_config::{
 use std::{path::PathBuf, process::Command, time::Duration};
 
 /// Autostart can be a user service or an XDG desktop entry.
-pub(crate) fn autostart_enabled() -> bool {
-    blent_config::linux::autostart::enabled()
+pub(crate) fn autostart_enabled() -> Option<bool> {
+    blent_config::linux::autostart::enabled().ok()
 }
 
 /// Change future-login registration only; lifecycle controls own daemon actions.

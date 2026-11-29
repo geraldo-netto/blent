@@ -62,7 +62,7 @@ fn t516_dynamic_inventory_requires_success_and_recovers() {
         adb: true,
         daemon_binary: false,
         ffmpeg: false,
-        autostart: false,
+        autostart: Some(false),
     };
     let mut source = linux::Platform::default();
     for (code, connected) in [(17, false), (0, true), (1, false), (0, true)] {

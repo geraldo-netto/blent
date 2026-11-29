@@ -1,4 +1,5 @@
 use super::*;
+use blent_config::linux::autostart::desktop_at;
 use std::os::unix::fs::PermissionsExt;
 
 struct Case {
@@ -178,7 +179,7 @@ fn t1515_state_text_is_bounded_and_rejects_control_or_invalid_bytes() {
 fn t1515_desktop_observation_distinguishes_absence_disabled_and_unavailable() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("entry");
-    assert!(!autostart::desktop_at(&path).unwrap());
+    assert!(!desktop_at(&path).unwrap());
     for (text, enabled) in [
         ("", false),
         ("[Other]\nType=Application\nExec=blent\n", false),
@@ -192,14 +193,14 @@ fn t1515_desktop_observation_distinguishes_absence_disabled_and_unavailable() {
         ),
     ] {
         std::fs::write(&path, text).unwrap();
-        assert_eq!(autostart::desktop_at(&path).unwrap(), enabled);
+        assert_eq!(desktop_at(&path).unwrap(), enabled);
     }
     std::fs::write(&path, [0xff]).unwrap();
-    assert!(autostart::desktop_at(&path).is_err());
-    assert!(autostart::desktop_at(&path.join("nested")).is_err());
+    assert!(desktop_at(&path).is_err());
+    assert!(desktop_at(&path.join("nested")).is_err());
     std::fs::remove_file(&path).unwrap();
     std::fs::create_dir(&path).unwrap();
-    assert!(autostart::desktop_at(&path).is_err());
+    assert!(desktop_at(&path).is_err());
     let mut report = Report::new();
     report_autostart(&mut report, "loaded", None, None);
     assert_eq!(report.warnings, 2);
@@ -213,12 +214,12 @@ fn t1515_desktop_capacity_and_fifo_are_rejected_without_unbounded_reading() {
     let mut text = b"[Desktop Entry]\nType=Application\nExec=blent\n#".to_vec();
     text.resize(64 * 1024, b'a');
     std::fs::write(&path, &text).unwrap();
-    assert!(autostart::desktop_at(&path).unwrap());
+    assert!(desktop_at(&path).unwrap());
     text.push(b'a');
     std::fs::write(&path, &text).unwrap();
-    assert!(autostart::desktop_at(&path).is_err());
+    assert!(desktop_at(&path).is_err());
     std::fs::remove_file(&path).unwrap();
     let native = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
     assert_eq!(unsafe { libc::mkfifo(native.as_ptr(), 0o600) }, 0);
-    assert!(autostart::desktop_at(&path).is_err());
+    assert!(desktop_at(&path).is_err());
 }

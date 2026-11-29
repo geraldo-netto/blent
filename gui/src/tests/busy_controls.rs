@@ -45,6 +45,7 @@ fn disabled(nodes: &[egui::accesskit::Node], label: &str) -> bool {
 
 fn verify_controls(mode: u8, running: bool) {
     let (_root, mut app) = settings_test_app(Tab::Settings);
+    app.status.lock().unwrap().autostart = Some(false);
     let (sender, receiver) = std::sync::mpsc::channel();
     match mode {
         1 => {
@@ -84,6 +85,19 @@ fn t1555_daemon_setup_and_autostart_controls_follow_busy_state() {
             verify_controls(mode, running);
         }
     }
+}
+
+#[test]
+fn t1968_unavailable_autostart_is_distinct_from_disabled_preference() {
+    let (_root, mut app) = settings_test_app(Tab::Settings);
+    let nodes = controls(&mut app, false);
+    assert!(disabled(&nodes, "Start Blent with the desktop"));
+    assert_eq!(
+        nodes
+            .iter()
+            .any(|node| node.value() == Some("Login startup status unavailable")),
+        capabilities().autostart
+    );
 }
 
 #[test]

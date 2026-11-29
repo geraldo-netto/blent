@@ -11,7 +11,7 @@ impl Source for Platform {
             daemon_binary: crate::find_blent_bin().is_some(),
             ffmpeg: diagnostics.tools[1].verified(),
             adb: diagnostics.tools[0].verified(),
-            autostart: crate::autostart_enabled(),
+            autostart: Some(crate::autostart_enabled()),
             diagnostics: Some(diagnostics),
         }
     }
@@ -61,7 +61,7 @@ mod tests {
             daemon_binary: true,
             ffmpeg: false,
             adb: true,
-            autostart: false,
+            autostart: Some(false),
             diagnostics: None,
         };
         let root = tempfile::tempdir().unwrap();
@@ -91,7 +91,7 @@ mod tests {
         );
         assert!(status.adb_ok);
         assert!(!status.ffmpeg_ok);
-        assert!(!status.autostart);
+        assert_eq!(status.autostart, Some(false));
         session.shutdown().unwrap();
         assert!(dynamic_at(Some(&path), &caps).tablets.is_empty());
         // Real default runtime is observed only; never written by this test.

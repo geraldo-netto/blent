@@ -9,7 +9,7 @@ fn t653_probe_child() {
         return;
     };
     assert_eq!(autostart::systemd_available(), expected == "available");
-    assert_eq!(autostart::enabled(), expected == "enabled");
+    assert_eq!(autostart::enabled().unwrap(), expected == "enabled");
 }
 
 #[test]
@@ -151,7 +151,7 @@ fn t536_autostart_child() {
     let entry = autostart::desktop_path().unwrap();
     let binary = Path::new("/must-not-launch-a-direct-daemon/blent");
     autostart::set_enabled(true, binary).unwrap();
-    assert!(autostart::enabled());
+    assert!(autostart::enabled().unwrap());
     assert!(
         !state.join("launches").exists(),
         "T536: saving the preference launched a daemon"
@@ -171,7 +171,7 @@ fn t536_autostart_child() {
         "T536: repeated desktop/target startup created another daemon"
     );
     autostart::set_enabled(false, binary).unwrap();
-    assert!(!autostart::enabled());
+    assert!(!autostart::enabled().unwrap());
     assert!(!entry.exists());
     assert!(!state.join("enabled").exists());
     autostart::set_enabled(false, binary).unwrap();

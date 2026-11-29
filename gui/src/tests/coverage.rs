@@ -310,7 +310,7 @@ fn autostart_actions(app: &mut App, ctx: &egui::Context) {
         (false, "Autostart on — opens the app on a fresh attachment"),
         (true, "Autostart off"),
     ] {
-        app.status.lock().unwrap().autostart = enabled;
+        app.status.lock().unwrap().autostart = Some(enabled);
         click_settings_text(app, ctx, "Start Blent with the desktop", autostart_frame);
         wait_for_work(app);
         assert_eq!(

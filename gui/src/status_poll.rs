@@ -14,7 +14,7 @@ struct Capabilities {
     daemon_binary: bool,
     ffmpeg: bool,
     adb: bool,
-    autostart: bool,
+    autostart: Option<bool>,
     diagnostics: Option<std::sync::Arc<blent_config::diagnostics::Report>>,
 }
 
@@ -86,7 +86,7 @@ mod tests {
                 daemon_binary: self.installed,
                 ffmpeg: self.installed,
                 adb: self.installed,
-                autostart: self.installed,
+                autostart: Some(self.installed),
                 diagnostics: None,
             }
         }

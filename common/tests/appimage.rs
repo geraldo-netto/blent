@@ -79,14 +79,14 @@ fn t308_autostart_child() {
             assert!(!autostart::desktop_path().unwrap().exists());
         }
         "direct" => {
-            assert!(!autostart::enabled());
+            assert!(!autostart::enabled().unwrap());
             autostart::set_enabled(true, binary).unwrap();
-            assert!(autostart::enabled());
+            assert!(autostart::enabled().unwrap());
             assert!(std::fs::read_to_string(autostart::desktop_path().unwrap())
                 .unwrap()
                 .contains("/fixture/blent.AppImage"));
             autostart::set_enabled(false, binary).unwrap();
-            assert!(!autostart::enabled());
+            assert!(!autostart::enabled().unwrap());
         }
         "other" => assert!(autostart::set_enabled(true, binary)
             .unwrap_err()

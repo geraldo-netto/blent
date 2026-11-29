@@ -73,7 +73,7 @@ struct Status {
     evdi_count: i32,
     ffmpeg_ok: bool,
     adb_ok: bool,
-    autostart: bool,
+    autostart: Option<bool>,
     uinput_ok: bool,
     pipe_capacities: Vec<(u32, Option<u32>)>,
     pipe_ceiling: Option<u32>,
@@ -1162,32 +1162,44 @@ impl App {
                 &mut self.cfg.auto_launch_app,
                 "Open the app when a tablet attaches",
             );
-            let mut auto = status.autostart;
-            if ui
-                .add_enabled(
-                    capabilities().autostart && !self.busy(),
-                    egui::Checkbox::new(&mut auto, "Start Blent with the desktop"),
-                )
-                .changed()
-            {
-                self.run_action(
-                    FeedbackArea::Settings,
-                    "Change login startup preference",
-                    move || {
-                        set_autostart(auto)
-                            .map(|_| {
-                                if auto {
-                                    "Autostart on — opens the app on a fresh attachment".into()
-                                } else {
-                                    "Autostart off".into()
-                                }
-                            })
-                            .unwrap_or_else(|e| e)
-                    },
-                );
-            }
+            self.login_startup_control(ui, status.autostart);
         });
         ui.end_row();
+    }
+
+    fn login_startup_control(&mut self, ui: &mut egui::Ui, observed: Option<bool>) {
+        let mut auto = observed.unwrap_or(false);
+        let supported = capabilities().autostart;
+        if supported && observed.is_none() {
+            ui.small("Login startup status unavailable");
+        }
+        if ui
+            .add_enabled(
+                supported && observed.is_some() && !self.busy(),
+                egui::Checkbox::new(&mut auto, "Start Blent with the desktop"),
+            )
+            .changed()
+        {
+            self.change_login_startup(auto);
+        }
+    }
+
+    fn change_login_startup(&mut self, auto: bool) {
+        self.run_action(
+            FeedbackArea::Settings,
+            "Change login startup preference",
+            move || {
+                set_autostart(auto)
+                    .map(|_| {
+                        if auto {
+                            "Autostart on — opens the app on a fresh attachment".into()
+                        } else {
+                            "Autostart off".into()
+                        }
+                    })
+                    .unwrap_or_else(|e| e)
+            },
+        );
     }
 
     fn setting_calibration(&mut self, ui: &mut egui::Ui) {
@@ -2833,22 +2845,22 @@ mod tests {
                     set_autostart(false).is_err(),
                     "T231: unreachable enabled service was reported disabled"
                 );
-                assert!(autostart_enabled());
+                assert_eq!(autostart_enabled(), Some(true));
                 assert_eq!(std::fs::read(path).unwrap(), original);
                 return;
             }
             assert!(
-                autostart_enabled(),
+                autostart_enabled() == Some(true),
                 "T231: enabled desktop autostart was ignored"
             );
             set_autostart(false).unwrap();
             assert!(
-                !autostart_enabled(),
+                autostart_enabled() == Some(false),
                 "T231: disabling autostart did not persist"
             );
             set_autostart(true).unwrap();
             assert!(
-                autostart_enabled(),
+                autostart_enabled() == Some(true),
                 "T231: enabling autostart did not persist"
             );
             // T1554: login registration never changes the current daemon.

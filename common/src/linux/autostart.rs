@@ -2,10 +2,13 @@
 use crate::{commands::SyncCommandExt, storage::config_home};
 use anyhow::{Context, Result};
 use std::{
-    io::Write,
+    io::{self, Read, Write},
+    os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     process::Command,
 };
+
+const MAX_DESKTOP_BYTES: u64 = 64 * 1024;
 
 pub fn desktop_path() -> Result<PathBuf> {
     Ok(config_home()?.join("autostart/blent.desktop"))
@@ -35,16 +38,50 @@ fn systemd_enabled() -> bool {
         .is_ok_and(|out| out.status.success() && out.stdout.trim_ascii() == b"enabled")
 }
 
-pub fn enabled() -> bool {
-    systemd_enabled()
-        || desktop_path()
-            .ok()
-            .and_then(|path| std::fs::read_to_string(path).ok())
-            .is_some_and(|text| desktop_enabled(&text))
+pub fn enabled() -> Result<bool> {
+    if systemd_enabled() {
+        return Ok(true);
+    }
+    desktop_at(&desktop_path()?).context("observe desktop autostart")
 }
 
-/// Parse one XDG entry; observation adapters own I/O and input storage bounds.
-pub fn desktop_enabled(text: &str) -> bool {
+/// A missing entry is disabled. An unreadable, non-regular or oversized entry
+/// is unavailable, and never waits for a writer or exceeds the read budget.
+pub fn desktop_at(path: &Path) -> io::Result<bool> {
+    let file = match std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK)
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    };
+    let metadata = file.metadata()?;
+    if !metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "desktop entry must be a regular file",
+        ));
+    }
+    check_desktop_size(metadata.len())?;
+    let mut text = String::new();
+    file.take(MAX_DESKTOP_BYTES + 1).read_to_string(&mut text)?;
+    check_desktop_size(text.len() as u64)?;
+    Ok(desktop_enabled(&text))
+}
+
+fn check_desktop_size(bytes: u64) -> io::Result<()> {
+    if bytes > MAX_DESKTOP_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "desktop entry exceeds 64 KiB",
+        ));
+    }
+    Ok(())
+}
+
+fn desktop_enabled(text: &str) -> bool {
     let mut properties = std::collections::BTreeMap::new();
     let mut active = false;
     for line in text.lines().map(str::trim) {
@@ -220,5 +257,41 @@ mod tests {
             assert!(!desktop_enabled(&invalid));
         }
         assert!(desktop_enabled(&format!("{valid}[Other]\nHidden=true\n")));
+    }
+
+    #[test]
+    fn t1968_autostart_observation_rejects_oversized_desktop_entry() {
+        if let Ok(expected) = std::env::var("BLENT_T1968_CHILD") {
+            assert_eq!(enabled().ok(), (expected == "enabled").then_some(true));
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let systemctl = root.path().join("systemctl");
+        std::fs::write(
+            &systemctl,
+            "#!/bin/sh\n[ \"$BLENT_T1968_CHILD\" = enabled ] || exit 1\nprintf 'enabled\\n'\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&systemctl, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let autostart = root.path().join("autostart");
+        std::fs::create_dir(&autostart).unwrap();
+        let entry = "[Desktop Entry]\nType=Application\nExec=blent start\n";
+        let oversized = format!("{entry}{}", "#".repeat(65_536));
+        std::fs::write(autostart.join("blent.desktop"), oversized).unwrap();
+        for expected in ["unavailable", "enabled"] {
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "linux::autostart::tests::t1968_autostart_observation_rejects_oversized_desktop_entry", "--nocapture"])
+                .env("PATH", root.path())
+                .env("XDG_CONFIG_HOME", root.path())
+                .env("BLENT_T1968_CHILD", expected)
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+        }
     }
 }
