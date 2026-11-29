@@ -120,7 +120,7 @@ async fn t413_unknown_package_probe_preserves_assignment_and_geometry() {
 async fn t413_unknown_initial_probe_is_not_eligible_and_absence_is_confirmed() {
     let root = tempfile::tempdir().unwrap();
     let adb = package_adb(root.path());
-    let mut discovery = discovery::Discovery::new();
+    let mut discovery = discovery::Discovery::new(Duration::ZERO);
     std::fs::write(adb.with_extension("fail"), "").unwrap();
     discovery.refresh(vec!["OLD".into()], adb.to_str().unwrap());
     discovery.next().await.unwrap();
@@ -134,4 +134,37 @@ async fn t413_unknown_initial_probe_is_not_eligible_and_absence_is_confirmed() {
     discovery.next().await.unwrap();
     assert!(discovery.eligible().is_empty());
     discovery.stop().await;
+}
+
+#[tokio::test]
+async fn t1546_stable_usb_skips_only_redundant_package_probes() {
+    let dir = tempfile::tempdir().unwrap();
+    let adb = dir.path().join("adb");
+    std::fs::write(
+        &adb,
+        r#"#!/bin/sh
+echo "$4" >> "$0.calls"
+if [ "$4" = getprop ]; then cat "$0.id"; else echo package:/app/blent.apk; fi
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&adb, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut discovery = discovery::Discovery::new(Duration::from_secs(10));
+    for (serial, id) in [
+        ("USB", "original"),
+        ("USB", "original"),
+        ("USB", "replacement"),
+        ("remote:5555", "original"),
+        ("remote:5555", "original"),
+        ("USB", "original"),
+    ] {
+        std::fs::write(adb.with_extension("id"), id).unwrap();
+        discovery.refresh(vec![serial.into()], adb.to_str().unwrap());
+        assert_eq!(discovery.next().await.unwrap().1.as_deref(), Some(id));
+        assert_eq!(discovery.eligible(), [serial]);
+    }
+    discovery.stop().await;
+    let calls = std::fs::read_to_string(adb.with_extension("calls")).unwrap();
+    assert_eq!(calls.lines().filter(|line| *line == "getprop").count(), 6);
+    assert_eq!(calls.lines().filter(|line| *line == "pm").count(), 5);
 }

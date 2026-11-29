@@ -187,6 +187,7 @@ the time required to perform it.
 
 | Environment setting | Default | Applies to |
 | --- | --- | --- |
+| `BLENT_ADB_PACKAGE_MS` | 10000 | Positive app-presence lifetime for an unchanged USB tablet, 1–60000 ms. Shorter intervals detect removal sooner. Every discovery pass verifies physical identity. Network endpoints and uncertain observations receive fresh package probes. |
 | `BLENT_USB_INVENTORY_MS` | 2000 | USB inventory while discovery has demand. Manual broker option `--inventory-ms`. |
 | `BLENT_USB_OBSERVATION_MS` | 100 | Rechecking pending native retirement. Manual broker option `--observation-ms`. The original completion still controls release. |
 | `BLENT_USB_PRESENTATION_MS` | 500 | Automatic snapshot refresh for each newly created desktop, display or media discovery client. User commands wake the client immediately. |

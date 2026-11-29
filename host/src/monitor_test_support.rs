@@ -12,6 +12,7 @@ fn fixture(assigned: &[String], auto_launch: bool, token: Option<&str>, adb: &st
         relaunch: Default::default(),
         extra,
         adb: adb.into(),
+        package_interval: Duration::ZERO,
         #[cfg(feature = "accessory-transport")]
         usb: None,
     });

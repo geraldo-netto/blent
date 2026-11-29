@@ -29,6 +29,7 @@ pub(crate) struct Config {
     pub relaunch: Arc<tokio::sync::Notify>,
     pub extra: ExtraSessionTemplate,
     pub adb: String,
+    pub package_interval: Duration,
     #[cfg(feature = "accessory-transport")]
     pub usb: Option<usb_display::Native>,
 }
@@ -113,6 +114,7 @@ impl Monitor {
         Self {
             control: None,
             slots: Slots::new(config.extra.max_tablets).expect("validated display capacity"),
+            discovery: discovery::Discovery::new(config.package_interval),
             config,
             current: None,
             ready: HashSet::new(),
@@ -127,7 +129,6 @@ impl Monitor {
             retiring: JoinSet::new(),
             retiring_routes: HashMap::new(),
             routes: HashMap::new(),
-            discovery: discovery::Discovery::new(),
             mutations: device_tasks::DeviceTasks::new(4),
             inventory: JoinSet::new(),
             checked_adb: false,
@@ -776,6 +777,7 @@ mod tests {
             relaunch: Default::default(),
             extra,
             adb: "/missing-test-adb".into(),
+            package_interval: Duration::ZERO,
             #[cfg(feature = "accessory-transport")]
             usb: None,
         })

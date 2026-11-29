@@ -3,19 +3,33 @@
 use crate::device_tasks::DeviceTasks;
 use std::collections::HashMap;
 
+use std::time::Duration;
+use tokio::time::Instant;
+
+pub const DEFAULT_PACKAGE_MS: usize = 10_000;
+
+#[derive(Clone)]
+struct PackageCheck {
+    identity: String,
+    expires: Instant,
+}
+
 struct Observation {
+    installed: Option<PackageCheck>,
     epoch: u64,
     eligible: bool,
     probed: bool,
 }
 
 struct Probe {
+    installed: Option<PackageCheck>,
     epoch: u64,
     identity: Option<String>,
     eligible: Option<bool>,
 }
 
 pub(crate) struct Discovery {
+    package_interval: Duration,
     inventory: Vec<String>,
     observed: HashMap<String, Observation>,
     work: DeviceTasks<Probe>,
@@ -23,8 +37,9 @@ pub(crate) struct Discovery {
 }
 
 impl Discovery {
-    pub fn new() -> Self {
+    pub fn new(package_interval: Duration) -> Self {
         Self {
+            package_interval,
             inventory: Vec::new(),
             observed: HashMap::new(),
             work: DeviceTasks::new(4),
@@ -45,13 +60,23 @@ impl Discovery {
                 self.next_epoch += 1;
                 Observation {
                     epoch: self.next_epoch,
+                    installed: None,
                     eligible: false,
                     probed: false,
                 }
             });
+            if self.work.contains(serial) {
+                continue;
+            }
             self.work.schedule(
                 serial.clone(),
-                probe(serial.clone(), adb.to_owned(), observation.epoch),
+                probe(
+                    serial.clone(),
+                    adb.to_owned(),
+                    observation.epoch,
+                    observation.installed.clone(),
+                    self.package_interval,
+                ),
             );
         }
     }
@@ -90,6 +115,7 @@ impl Discovery {
             return None;
         }
         observation.probed = true;
+        observation.installed = result.installed;
         if let Some(eligible) = result.eligible {
             observation.eligible = eligible;
         }
@@ -101,15 +127,74 @@ impl Discovery {
     }
 }
 
-async fn probe(serial: String, adb: String, epoch: u64) -> Probe {
+async fn probe(
+    serial: String,
+    adb: String,
+    epoch: u64,
+    cached: Option<PackageCheck>,
+    interval: Duration,
+) -> Probe {
     // A stable endpoint string does not prove the same tablet still owns it.
     let identity = crate::probe_device_identity(&serial, &adb)
         .await
         .map(|(_, identity)| identity);
-    let eligible = crate::app_presence_with(&serial, &adb).await;
+    let (eligible, installed) =
+        package_observation(&serial, &adb, identity.as_deref(), cached, interval).await;
     Probe {
+        installed,
         epoch,
         identity,
         eligible,
+    }
+}
+
+/// Reuse only a positive package observation for this freshly verified USB identity.
+/// An uncertain query leaves no reusable proof. A hit never extends the deadline.
+async fn package_observation(
+    serial: &str,
+    adb: &str,
+    identity: Option<&str>,
+    cached: Option<PackageCheck>,
+    interval: Duration,
+) -> (Option<bool>, Option<PackageCheck>) {
+    let usb = blent_config::adb::transport_of(serial) == blent_config::adb::Transport::Usb;
+    let key = identity.filter(|_| usb);
+    if let Some(check) =
+        cached.filter(|p| Some(p.identity.as_str()) == key && Instant::now() < p.expires)
+    {
+        return (Some(true), Some(check));
+    }
+    let eligible = crate::app_presence_with(serial, adb).await;
+    let installed = key
+        .filter(|_| eligible == Some(true))
+        .map(|identity| PackageCheck {
+            identity: identity.to_owned(),
+            expires: Instant::now() + interval,
+        });
+    (eligible, installed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn t1546_hits_keep_the_original_deadline_and_expiry_requires_a_new_observation() {
+        let interval = Duration::from_secs(10);
+        let expires = Instant::now() + interval;
+        let cached = Some(PackageCheck {
+            identity: "id".into(),
+            expires,
+        });
+        tokio::time::advance(interval - Duration::from_millis(1)).await;
+        let (eligible, cached) =
+            package_observation("USB", "/absent-adb", Some("id"), cached, interval).await;
+        assert_eq!(eligible, Some(true));
+        assert_eq!(cached.as_ref().unwrap().expires, expires);
+        tokio::time::advance(Duration::from_millis(1)).await;
+        let (eligible, cached) =
+            package_observation("USB", "/absent-adb", Some("id"), cached, interval).await;
+        assert_eq!(eligible, None);
+        assert!(cached.is_none());
     }
 }

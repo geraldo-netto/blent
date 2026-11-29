@@ -1007,7 +1007,7 @@ printf '%s\n' "$2" >> "$0.log"
 
     // T1661: exercise the current incremental discovery owner, then its selector.
     async fn observed_devices(devices: &[String], adb: &str) -> Vec<String> {
-        let mut discovery = crate::discovery::Discovery::new();
+        let mut discovery = crate::discovery::Discovery::new(std::time::Duration::ZERO);
         discovery.refresh(devices.to_vec(), adb);
         while !discovery.initial_probes_finished() {
             discovery.next().await;
@@ -1719,6 +1719,11 @@ where
     let effective = effective_config(&cli, &file_cfg);
     effective.validate()?;
     let stop_budget = config::retirement_limits::daemon_drain_budget()?;
+    let package_ms = config::retirement_limits::configured(
+        "BLENT_ADB_PACKAGE_MS",
+        discovery::DEFAULT_PACKAGE_MS,
+        60_000,
+    )?;
     config::validate_encoder_for_build(capture::initial_encoder(
         &effective.encoder,
         &file_cfg.encoding_gpu,
@@ -1898,6 +1903,7 @@ where
             relaunch,
             extra,
             adb: "adb".into(),
+            package_interval: std::time::Duration::from_millis(package_ms as u64),
             #[cfg(feature = "accessory-transport")]
             usb: None,
         },
@@ -2310,6 +2316,7 @@ async fn adb_monitor_using(
             relaunch,
             extra,
             adb: adb.to_owned(),
+            package_interval: std::time::Duration::ZERO,
             #[cfg(feature = "accessory-transport")]
             usb: None,
         },

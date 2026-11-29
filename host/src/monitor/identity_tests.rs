@@ -74,7 +74,7 @@ async fn t1380_same_endpoint_replacement_retires_only_original_attachment() {
 async fn t1380_failed_revalidation_reports_unknown_then_recovers() {
     let root = tempfile::tempdir().unwrap();
     let adb = identity_adb(root.path());
-    let mut discovery = discovery::Discovery::new();
+    let mut discovery = discovery::Discovery::new(Duration::ZERO);
     for expected in [Some("original"), None, Some("replacement")] {
         std::fs::write(adb.with_extension("OLD"), expected.unwrap_or("unknown")).unwrap();
         discovery.refresh(vec!["OLD".into()], adb.to_str().unwrap());
