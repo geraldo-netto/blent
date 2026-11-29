@@ -10,9 +10,9 @@ authorized ADB requests can start media when Android permission is already grant
 · [Troubleshooting](docs/troubleshooting.md) · [FAQ](docs/faq.md)
 
 Use matching desktop and Android builds. Android **8.1/API 27** is the minimum;
-its decoder must support your selected video format. The fork was unreleased as
-of 2026-09-17 and source version remains **1.2.3**. Identify builds by commit as
-well as version; development is on `configurable-input-devices`.
+its decoder must support your selected video format. Identify builds by commit
+as well as version. Check [releases](https://github.com/geraldo-netto/blent/releases)
+for published artifacts, or build both programs from the same checkout.
 
 **Known desktop risk:** Cinnamon/Xorg has an unresolved restart during virtual-display
 attachment (T222). Read [current limitations](docs/compatibility.md#current-fork-limitations)

@@ -35,8 +35,8 @@ Track discoveries in `TODO.md`, with one verified commit per removal.
 
 These instructions target the Linux host. The [Windows preview](windows-port.md) has its own build instructions and
 explicitly incomplete runtime support. Use the fork checkout and
-record `git rev-parse HEAD` when sharing results; version 1.2.3 alone does not
-identify its unreleased changes. Builds may set `BLENT_BUILD_REVISION` to their
+record `git rev-parse HEAD` when sharing results, since different commits can
+carry the same version. Builds may set `BLENT_BUILD_REVISION` to their
 verified source revision (including a dirty-worktree qualifier when applicable).
 The GUI embeds this value in About's copyable version details; if omitted, it
 explicitly reports that the build revision was not recorded. This value is

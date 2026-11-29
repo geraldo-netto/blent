@@ -21,19 +21,21 @@ launch it from your desktop menu. Neither route installs the kernel driver.
 
 ## Launch and install for your user
 
-On Linux x86-64 with glibc 2.36 or newer:
+On Linux x86-64 with glibc 2.36 or newer, replace `X.Y.Z` with the version
+in your downloaded or built filename:
 
 ```bash
-chmod +x blent-1.2.3-x86_64.AppImage
-./blent-1.2.3-x86_64.AppImage               # GUI
-./blent-1.2.3-x86_64.AppImage status        # daemon CLI
-./blent-1.2.3-x86_64.AppImage --daemon --help
+image=./blent-X.Y.Z-x86_64.AppImage
+chmod +x "$image"
+"$image"                  # GUI
+"$image" status           # daemon CLI
+"$image" --daemon --help
 ```
 
 Stop any running Blent daemon before explicitly registering this distribution:
 
 ```bash
-./blent-1.2.3-x86_64.AppImage --install-user
+"$image" --install-user
 ```
 
 User registration installs the taskbar and tablet-mode tray icons in the user's
@@ -80,9 +82,9 @@ foreground daemon.
 The [runtime supports extraction](https://docs.appimage.org/user-guide/troubleshooting/fuse.html):
 
 ```bash
-./blent-1.2.3-x86_64.AppImage --appimage-extract-and-run
+"$image" --appimage-extract-and-run
 # Or retain an editable directory:
-./blent-1.2.3-x86_64.AppImage --appimage-extract
+"$image" --appimage-extract
 ./squashfs-root/AppRun --install-user
 ```
 
