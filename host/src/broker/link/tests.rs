@@ -25,6 +25,10 @@ fn resource() -> (Resource, tokio::io::DuplexStream) {
         peer,
     )
 }
+fn start_fixture(resource: Resource, settings: Settings) -> Result<Handle> {
+    Handle::start_factory(&Pool::new(1)?, move || Ok(resource), settings)
+}
+
 fn settings() -> Settings {
     Settings {
         resource_timeout: AdmissionTimeout::default(),
@@ -40,7 +44,7 @@ fn settings() -> Settings {
 #[tokio::test]
 async fn t853_cancelled_discovery_drops_task_and_native_resource() {
     let (resource, _peer) = resource();
-    let mut handle = Handle::start(resource, settings()).unwrap();
+    let mut handle = start_fixture(resource, settings()).unwrap();
     let native = handle.native_completion();
     let task = handle.task_completion();
     assert!(!native.is_complete());
@@ -67,7 +71,7 @@ async fn t853_invalid_setup_fails_without_native_leak() {
     let (resource, _peer) = resource();
     let mut options = settings();
     options.setup_timeout = Duration::ZERO;
-    let mut handle = Handle::start(resource, options).unwrap();
+    let mut handle = start_fixture(resource, options).unwrap();
     let native = handle.native_completion();
     assert!(tokio::time::timeout(
         Duration::from_secs(2),
@@ -90,7 +94,7 @@ async fn t853_repeated_link_next_after_task_completion_does_not_panic() {
     let (resource, _peer) = resource();
     let mut options = settings();
     options.setup_timeout = Duration::ZERO;
-    let mut handle = Handle::start(resource, options).unwrap();
+    let mut handle = start_fixture(resource, options).unwrap();
     let (_keep_open, receiver) = mpsc::channel(1);
     handle.events = receiver;
     assert!(tokio::time::timeout(

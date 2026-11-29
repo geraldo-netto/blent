@@ -58,10 +58,16 @@ fn attach(server: &mut Server, id: u64) -> tokio::io::DuplexStream {
     let (stream, peer) = tokio::io::duplex(8192);
     let resource = NativeResource {
         stream: Box::new(stream),
-        owner: Box::new(Native(server.link_pool.reserve().unwrap())),
+        owner: Box::new(Native(
+            blent_config::retirement::Pool::new(1)
+                .unwrap()
+                .reserve()
+                .unwrap(),
+        )),
     };
-    let handle = Handle::start(
-        resource,
+    let handle = Handle::start_factory(
+        &server.link_pool,
+        move || Ok(resource),
         link::Settings {
             resource_timeout: blent_config::connection::resources::AdmissionTimeout::new(
                 server.settings.resource_timeout_ms,

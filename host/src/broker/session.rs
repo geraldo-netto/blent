@@ -208,14 +208,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
         }
         Ok(())
     }
-    pub async fn next(&mut self, now: i64) -> Result<Event> {
-        let start = tokio::time::Instant::now();
-        std::future::poll_fn(|cx| {
-            let elapsed = i64::try_from(start.elapsed().as_millis()).unwrap_or(i64::MAX);
-            self.poll_event(cx, now.checked_add(elapsed).unwrap_or(-1))
-        })
-        .await
-    }
     /// `now` is the owner's monotonic clock in milliseconds. Call again with a
     /// fresh value after each event; tick drives idle offer deadlines separately.
     pub fn poll_event(&mut self, cx: &mut Context<'_>, now: i64) -> Poll<Result<Event>> {

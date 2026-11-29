@@ -376,7 +376,10 @@ async fn t872_awaited_event_uses_current_time_for_resource_deadline() {
     rig.message(Message::Prepared(lease.key));
     rig.send().unwrap();
     let bytes = std::mem::take(&mut rig.io.lock().unwrap().input);
-    let mut future = Box::pin(rig.host.next(1));
+    let origin = tokio::time::Instant::now() - Duration::from_millis(1);
+    let mut future = Box::pin(std::future::poll_fn(|cx| {
+        crate::broker::link::poll_session(&mut rig.host, cx, origin)
+    }));
     let mut cx = Context::from_waker(std::task::Waker::noop());
     assert!(future.as_mut().poll(&mut cx).is_pending());
     tokio::time::advance(Duration::from_millis(1001)).await;

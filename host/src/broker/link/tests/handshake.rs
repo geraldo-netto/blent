@@ -124,7 +124,7 @@ async fn verified() -> VerifiedLink {
     let host = options.identity.clone();
     let local = pin(&host);
     let (mut control, client, id) = controller(local.clone());
-    let mut handle = Handle::start(resource, options).unwrap();
+    let mut handle = start_fixture(resource, options).unwrap();
     control.attach(id, handle.native_completion()).unwrap();
     let tablet = Identity::load(IdentityRecord::generate().unwrap()).unwrap();
     tokio::time::timeout(
@@ -363,7 +363,7 @@ async fn t853_unexpected_setup_command_during_media_closes_native_owner() {
 #[tokio::test]
 async fn t853_link_command_capacity_returns_exact_unsubmitted_ticket() {
     let (resource, _remote) = resource();
-    let handle = Handle::start(resource, settings()).unwrap();
+    let handle = start_fixture(resource, settings()).unwrap();
     let peer = PeerId::parse("a".repeat(64)).unwrap();
     for epoch in 1..=8 {
         assert!(handle

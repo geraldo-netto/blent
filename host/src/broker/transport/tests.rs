@@ -166,11 +166,12 @@ async fn t873_cancellation_does_not_restart_partial_read_deadline() {
     initial(&mut driver);
     driver.stream.input.push_back(b'B');
     assert!(poll(&mut driver).is_pending());
-    assert!(
-        tokio::time::timeout(Duration::from_millis(20), driver.next())
-            .await
-            .is_err()
-    );
+    assert!(tokio::time::timeout(
+        Duration::from_millis(20),
+        std::future::poll_fn(|cx| driver.poll_event(cx))
+    )
+    .await
+    .is_err());
     driver.stream.input.push_back(b'L');
     assert!(poll(&mut driver).is_pending());
     tokio::time::advance(Duration::from_millis(31)).await;
@@ -202,12 +203,13 @@ async fn t873_writer_deadline_includes_flush_and_cancelled_waits() {
             assert!(poll(&mut driver).is_pending());
         }
         assert!(driver.mux.reserved().is_some());
-        assert!(
-            tokio::time::timeout(Duration::from_millis(51), driver.next())
-                .await
-                .unwrap()
-                .is_err()
-        );
+        assert!(tokio::time::timeout(
+            Duration::from_millis(51),
+            std::future::poll_fn(|cx| driver.poll_event(cx))
+        )
+        .await
+        .unwrap()
+        .is_err());
         assert!(driver.mux.reserved().is_none());
         assert!(driver
             .multiplexer()
@@ -297,9 +299,16 @@ async fn t873_real_duplex_handles_bidirectional_fragmentation() {
         remote.write_all(b"duplex").await.unwrap();
         remote
     });
-    assert!(matches!(driver.next().await.unwrap(), Event::Written(_)));
     assert!(matches!(
-        driver.next().await.unwrap(),
+        std::future::poll_fn(|cx| driver.poll_event(cx))
+            .await
+            .unwrap(),
+        Event::Written(_)
+    ));
+    assert!(matches!(
+        std::future::poll_fn(|cx| driver.poll_event(cx))
+            .await
+            .unwrap(),
         Event::Received { deliver: true, .. }
     ));
     assert_eq!(driver.payload(), b"duplex");
@@ -347,9 +356,17 @@ async fn t873_payload_is_unavailable_until_complete_frame_event() {
 
 #[tokio::test]
 async fn t873_stopping_transfers_stream_for_explicit_shutdown() {
-    let mut driver = driver();
-    initial(&mut driver);
-    let mut stream = driver.into_stream();
+    let mut stream = Script {
+        quantum: 3,
+        ..Default::default()
+    };
+    {
+        let mut driver = Transport::new(&mut stream, mux(), Duration::from_millis(50)).unwrap();
+        let event = std::future::poll_fn(|cx| driver.poll_event(cx))
+            .await
+            .unwrap();
+        assert_eq!(event, Event::Written(header(Kind::Credit, 0, 0, 128)));
+    }
     stream.shutdown().await.unwrap();
     assert_eq!(stream.output.len(), HEADER_BYTES);
 }

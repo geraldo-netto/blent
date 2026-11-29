@@ -61,12 +61,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Transport<S> {
             held: [None; 5],
         })
     }
-    /// Stop dispatch and transfer stream ownership for bounded TLS shutdown.
-    /// No native borrow survives poll return. Dropping/closing this stream does
-    /// not establish external helper/worker retirement; that owner stays separate.
-    pub fn into_stream(self) -> S {
-        self.stream
-    }
     /// Serialize lifecycle/credit/queue transitions between events. The caller
     /// must not call next/finish itself: this driver owns writer reservations.
     pub fn multiplexer(&mut self) -> &mut Multiplexer {
@@ -102,9 +96,6 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Transport<S> {
         Ok(())
     }
     /// Cancellation-safe: all partial offsets and absolute deadlines live here.
-    pub async fn next(&mut self) -> Result<Event> {
-        std::future::poll_fn(|cx| self.poll_event(cx)).await
-    }
     pub fn poll_event(&mut self, cx: &mut Context<'_>) -> Poll<Result<Event>> {
         if self.failed {
             return Poll::Ready(Err(anyhow::anyhow!("connection failed")));

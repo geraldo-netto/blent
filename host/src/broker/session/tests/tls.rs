@@ -34,9 +34,9 @@ fn command<S: AsyncRead + AsyncWrite + Unpin>(wire: &mut Transport<S>, message: 
         ),
     }
 }
-pub(crate) async fn tablet<S: AsyncRead + AsyncWrite + Unpin>(stream: S) -> S {
+pub(crate) async fn tablet<S: AsyncRead + AsyncWrite + Unpin>(mut stream: S) -> S {
     let mut wire = Transport::new(
-        stream,
+        &mut stream,
         Multiplexer::new(1, 1, 4096, 64, 64).unwrap(),
         Duration::from_secs(2),
     )
@@ -45,7 +45,10 @@ pub(crate) async fn tablet<S: AsyncRead + AsyncWrite + Unpin>(stream: S) -> S {
     let mut sent = false;
     let mut received = false;
     while !sent || !received {
-        match wire.next().await.unwrap() {
+        match std::future::poll_fn(|cx| wire.poll_event(cx))
+            .await
+            .unwrap()
+        {
             transport::Event::Written(header) => {
                 sent |= header.channel == Channel::Control && header.kind == Kind::Data;
             }
@@ -57,7 +60,7 @@ pub(crate) async fn tablet<S: AsyncRead + AsyncWrite + Unpin>(stream: S) -> S {
             }
         }
     }
-    wire.into_stream()
+    stream
 }
 fn payload<S: AsyncRead + AsyncWrite + Unpin>(
     wire: &mut Transport<S>,
@@ -123,13 +126,14 @@ async fn t872_stock_mutual_tls_carries_admitted_duplex_control() {
         )
         .unwrap();
     let (done, mut completion) = tokio::sync::oneshot::channel();
+    let origin = tokio::time::Instant::now();
     let exchange = async {
         let mut admitted = false;
         let mut received = false;
         loop {
             tokio::select! {
                 result = &mut completion, if received => { result.unwrap(); break; },
-                event = session.next(1) => {
+                event = std::future::poll_fn(|cx| crate::broker::link::poll_session(&mut session, cx, origin)) => {
                     match event.unwrap() {
                         Event::State(_,State::Admitted) => { admitted = true; session.offer(&lease,Channel::Control,b"host control".to_vec()).unwrap(); },
                         Event::Readable(_,Channel::Control) => {

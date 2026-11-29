@@ -293,7 +293,7 @@ impl Peer {
                 _=capture.tick()=>self.capture(),
                 ()=retirement(self.microphone.as_mut())=>self.microphone.as_mut().unwrap().confirm(&mut self.wire),
                 ()=retirement(self.speakers.as_mut())=>self.speakers.as_mut().unwrap().confirm(&mut self.wire),
-                event=self.wire.next()=>{
+                event=std::future::poll_fn(|cx| self.wire.poll_event(cx))=>{
                     if let WireEvent::Received{header,deliver}=event.unwrap() {
                         if deliver {self.payload(header.channel,header.length);}
                         self.wire.consume().unwrap();

@@ -102,20 +102,6 @@ impl Handle {
             native,
         })
     }
-    /// Resource is already admitted; caller attaches native Completion to its
-    /// controller before allowing discovery callbacks to change pairing state.
-    pub fn start(resource: Resource, settings: Settings) -> Result<Self> {
-        let native = resource.owner.completion();
-        let (commands, input) = mpsc::channel(8);
-        let (output, events) = mpsc::channel(32);
-        let task = Task::spawn(run(resource, settings, input, output))?;
-        Ok(Self {
-            commands,
-            events,
-            task,
-            native,
-        })
-    }
     pub fn submit(&self, command: Command) -> std::result::Result<(), Command> {
         self.commands
             .try_send(command)
@@ -235,7 +221,7 @@ fn poll_media(
 ) -> Poll<Result<MediaEvent>> {
     let session = connection.session();
     let progressed = bridges.poll(session, cx)?.is_ready();
-    match session.poll_event(cx, now(origin)?) {
+    match poll_session(session, cx, origin) {
         Poll::Ready(Ok(MediaEvent::State(lease, state))) => {
             bridges.state(session, &lease, state)?;
             Poll::Ready(Ok(MediaEvent::State(lease, state)))
@@ -244,6 +230,15 @@ fn poll_media(
         result => result,
     }
 }
+/// Re-sample the original link clock on every wake of a pending media poll.
+pub(super) fn poll_session<S: AsyncRead + AsyncWrite + Unpin>(
+    session: &mut super::session::Session<S>,
+    cx: &mut PollContext<'_>,
+    origin: Instant,
+) -> Poll<Result<MediaEvent>> {
+    session.poll_event(cx, now(origin)?)
+}
+
 pub fn now(origin: Instant) -> Result<i64> {
     let elapsed = origin.elapsed().as_millis();
     ensure!(

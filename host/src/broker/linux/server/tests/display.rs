@@ -91,8 +91,8 @@ async fn frames(mut context: CaptureContext) -> Result<()> {
 }
 type Payload = (Channel, Vec<u8>);
 type Clients = (DuplexStream, WebSocketStream<DuplexStream>);
-struct Remote {
-    wire: Transport<Box<dyn crate::accessory::Stream>>,
+struct Remote<'a> {
+    wire: Transport<&'a mut Box<dyn crate::accessory::Stream>>,
     decoder: Decoder,
     outputs: mpsc::Receiver<Payload>,
     sender: mpsc::Sender<Payload>,
@@ -102,8 +102,8 @@ struct Remote {
     clients: JoinSet<Clients>,
     pumps: JoinSet<()>,
 }
-impl Remote {
-    fn new(stream: Box<dyn crate::accessory::Stream>) -> Self {
+impl<'a> Remote<'a> {
+    fn new(stream: &'a mut Box<dyn crate::accessory::Stream>) -> Self {
         let (sender, outputs) = mpsc::channel(8);
         Self {
             wire: Transport::new(
@@ -190,18 +190,17 @@ impl Remote {
         }
         self.wire.multiplexer().release(channel, length).unwrap();
     }
-    async fn run(mut self, mut stop: oneshot::Receiver<()>) -> Box<dyn crate::accessory::Stream> {
+    async fn run(mut self, mut stop: oneshot::Receiver<()>) {
         loop {
             tokio::select! {
                 _=&mut stop=>break,
                 payload=self.outputs.recv()=>{let (channel,payload)=payload.unwrap();self.wire.multiplexer().offer(channel,payload).unwrap();},
-                event=self.wire.next()=>if let WireEvent::Received{header,deliver}=event.unwrap() {if deliver {self.received(header.channel,header.length).await;}self.wire.consume().unwrap();},
+                event=std::future::poll_fn(|cx| self.wire.poll_event(cx))=>if let WireEvent::Received{header,deliver}=event.unwrap() {if deliver {self.received(header.channel,header.length).await;}self.wire.consume().unwrap();},
             }
         }
         drop(self.clients.join_next().await.unwrap().unwrap());
         self.pumps.abort_all();
         while self.pumps.join_next().await.is_some() {}
-        self.wire.into_stream()
     }
 }
 async fn pump(
@@ -302,7 +301,11 @@ async fn t908_real_tls_exported_session_carries_config_frame_ack_and_touch_then_
         fixture
     });
     let (remote_stop, remote_done) = oneshot::channel();
-    let remote = tokio::spawn(Remote::new(auth.tablet).run(remote_done));
+    let remote = tokio::spawn(async move {
+        let mut stream = auth.tablet;
+        Remote::new(&mut stream).run(remote_done).await;
+        stream
+    });
     let touches = Arc::new(AtomicUsize::new(0));
     let (shutdown, shutdown_rx) = watch::channel(false);
     let (mode, _) = watch::channel(false);

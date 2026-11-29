@@ -152,7 +152,7 @@ impl Peer {
         loop {
             tokio::select! {
                 _ = &mut stopped => return,
-                event = self.wire.next() => {
+                event = std::future::poll_fn(|cx| self.wire.poll_event(cx)) => {
                     if let WireEvent::Received { header, deliver } = event.unwrap() {
                         if deliver { self.payload(header.channel, header.length).await; }
                         self.wire.consume().unwrap();

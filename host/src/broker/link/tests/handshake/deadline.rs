@@ -39,7 +39,7 @@ async fn selected_budget(ready_delay: Duration, tls_delay: Duration, expires: bo
         blent_config::connection::handshake::Timeout::new(Duration::from_millis(37)).unwrap();
     let host = options.identity.clone();
     let tablet = Identity::load(IdentityRecord::generate().unwrap()).unwrap();
-    let mut handle = Handle::start(resource, options).unwrap();
+    let mut handle = start_fixture(resource, options).unwrap();
     let native = handle.native_completion();
     let task = handle.task_completion();
     remote_hello(&mut remote, tablet.certificate()).await;
