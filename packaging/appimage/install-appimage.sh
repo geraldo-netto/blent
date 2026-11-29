@@ -89,9 +89,11 @@ install_service() {
 }
 
 install_icons() {
-    local theme="$DATA_BASE/icons/hicolor"
+    local theme="$DATA_BASE/icons/hicolor" icon
     mkdir -p -- "$theme/scalable/apps" || return
-    publish_file "$theme/scalable/apps/blent.svg" 644 cat "$APPDIR/usr/share/icons/hicolor/scalable/apps/blent.svg" || return
+    for icon in blent.svg blent-pen.svg; do
+        publish_file "$theme/scalable/apps/$icon" 644 cat "$APPDIR/usr/share/icons/hicolor/scalable/apps/$icon" || return
+    done
     # A running desktop watches the theme root. Indexed GTK themes also need
     # their cache rebuilt when icons are added to an existing subdirectory.
     touch -- "$theme" || return

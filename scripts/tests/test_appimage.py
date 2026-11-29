@@ -121,6 +121,12 @@ print(icon.get_filename() if icon else 'missing')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assert_theme_icon('blent')
 
+    def test_t1818_registered_tablet_mode_icon_matches_tray_asset(self):
+        self.installer_fixture()
+        result = self.invoke('--install-user')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assert_theme_icon('blent-pen')
+
     def test_t308_registration_rejects_running_daemon_and_unknown_options(self):
         self.installer_fixture()
         running = self.invoke('--install-user', env=dict(self.env, BLENT_TEST_STATE='blent is running (PID: 123)'))

@@ -79,9 +79,10 @@ def stage_metadata(repo, appdir):
     copy(repo / 'scripts/blent.desktop', share / 'blent.desktop')
     desktop = (repo / 'scripts/blent.desktop').read_text().replace('Exec=blent-gui', 'Exec=AppRun')
     (appdir / 'blent.desktop').write_text(desktop)
-    icon = repo / 'packaging/icons/blent.svg'
-    copy(icon, appdir / 'blent.svg')
-    copy(icon, appdir / 'usr/share/icons/hicolor/scalable/apps/blent.svg')
+    icons = repo / 'packaging/icons'
+    copy(icons / 'blent.svg', appdir / 'blent.svg')
+    for name in ('blent.svg', 'blent-pen.svg'):
+        copy(icons / name, appdir / 'usr/share/icons/hicolor/scalable/apps' / name)
     subprocess.run([str(repo / 'scripts/copy-distribution-docs.sh'), str(appdir / 'usr/share/doc/blent')],
                    cwd=repo, check=True)
 
