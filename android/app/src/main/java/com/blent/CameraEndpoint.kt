@@ -9,7 +9,6 @@ internal data class CameraEndpoint(val token: String, val port: Int, val width: 
 
     private fun validFreshness() = freshnessMs in 50..2000 && minBitrate in 256..20000
 
-    private fun validProfile(): Boolean = width in 160..1920 && height in 120..1080 &&
-        width % 2 == 0 && height % 2 == 0 && fps in 5..30 && bitrate in 256..20000
+    private fun validProfile(): Boolean = CameraSize(width, height).valid() && fps in 5..30 && bitrate in 256..20000
 
 }
