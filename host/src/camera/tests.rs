@@ -940,3 +940,56 @@ async fn t1450_real_decoder_exports_brightened_pixels_to_preview() {
 }
 
 mod color;
+
+#[tokio::test]
+async fn t1919_camera_retries_native_accept_exhaustion_before_a_valid_peer() {
+    if crate::test_logging::isolated(
+        "camera::tests::t1919_camera_retries_native_accept_exhaustion_before_a_valid_peer",
+    ) {
+        return;
+    }
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut client = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
+        .await
+        .unwrap();
+    let token = "ab".repeat(32);
+    client
+        .write_all(
+            &[
+                protocol::MAGIC.as_slice(),
+                token.as_bytes(),
+                &[0, 0],
+                &protocol::tests::CAPS,
+                &protocol::tests::SMALL,
+            ]
+            .concat(),
+        )
+        .await
+        .unwrap();
+    let temp = tempfile::tempdir().unwrap();
+    let decoder = script(
+        temp.path(),
+        "decoder",
+        "import sys\nsys.stdin.buffer.read()",
+    );
+    let frames = [watch::channel(None).0, watch::channel(None).0];
+    let status = new_report();
+    let options = options();
+    let mut session = Box::pin(sessions(
+        &listener, &token, &decoder, &options, &frames, &status,
+    ));
+    assert!(
+        crate::listener_retry::fixtures::survives_exhausted_accept(&mut session).await,
+        "T1919 native accept failure terminated an active invitation",
+    );
+    let mut acknowledgement = [0; 2];
+    tokio::select! {
+        result = &mut session => panic!("camera invitation exited: {result:?}"),
+        result = tokio::time::timeout(Duration::from_secs(3), client.read_exact(&mut acknowledgement)) => {
+            result.unwrap().unwrap();
+        }
+    }
+    assert_eq!(&acknowledgement, b"OK");
+    drop(session);
+    status.wait_native().await;
+}

@@ -289,7 +289,7 @@ async fn sessions(
     status: &Report,
 ) -> Result<()> {
     loop {
-        let (socket, _) = listener.accept().await?;
+        let (socket, _) = crate::listener_retry::transient(|| listener.accept()).await?;
         socket.set_nodelay(true)?;
         if let Err(error) = decoder::connection(
             socket,
