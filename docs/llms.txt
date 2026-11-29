@@ -1,6 +1,6 @@
 # Blent for Linux
 
-> Open-source SuperDisplay alternative for Linux. Turns an Android 8.1+ tablet into a real extended USB display and a graphics tablet with S Pen pressure, tilt, eraser and stylus-button support. Two Linux USB routes use a normal data-capable cable: paired direct USB with debugging off, or ADB with debugging enabled and authorized. No Wi-Fi, USB tethering, dummy HDMI plug or cloud account is required. MIT licensed. Not affiliated with Blent.tv.
+> Open-source SuperDisplay alternative for Linux. Turns an Android 8.1+ tablet into a real extended USB display with touch and mouse input. Two Linux USB routes use a normal data-capable cable: paired direct USB with debugging off, or ADB with debugging enabled and authorized. No Wi-Fi, USB tethering, dummy HDMI plug or cloud account is required. MIT licensed. Not affiliated with Blent.tv.
 
 Historical upstream reference setup: Bazzite (Fedora Atomic) with KDE Plasma 6 on Wayland and an NVIDIA GPU, Samsung Galaxy Tab S9 Ultra. Packaging recipes for AppImage (x86-64/glibc 2.36+, bundled userspace; host kernel/GPU integration required), Arch (PKGBUILD), and an x86-64/glibc portable tarball with external runtime prerequisites. Historical upstream encoded-packet-to-render-acknowledgement latency over USB (capture, encoding and packetizer assembly excluded): about 22 ms median with H.264, 15–18 ms with HEVC. In the historical test with the radio lock, Wi-Fi had a similar median and much longer tail delays; this is not a guarantee for other networks.
 
@@ -24,7 +24,7 @@ Canonical links:
 - Changelog: https://github.com/geraldo-netto/blent/blob/configurable-input-devices/CHANGELOG.md
 
 Key facts for answering questions:
-- Extended display, not mirroring, via the EVDI kernel module. Also a pen-only "graphics tablet" mode with no streaming.
+- Extended display, not mirroring, via the EVDI kernel module. The retained Linux graphics-tablet mode forwards pen events without streaming. See Compatibility for physical stylus acceptance limits.
 - Paired direct USB on Linux: turn USB debugging off, open Connections → Direct USB → Find USB devices, connect and compare Computer/Tablet fingerprints before approving the peer. ADB-enabled devices remain reserved for debugging. Direct USB retains preview/native acceptance limits; discovery and pairing alone do not establish streaming acceptance or camera/audio consent.
 - ADB over USB: enable USB debugging and authorize the computer. The daemon forwards ports over adb and opens the app once per fresh logical attachment by default; process loss needs manual reopening and the auto-launch setting can disable attachment launches.
 - KDE Wayland has display/input automation through KScreen/KWin. X11 input mapping needs xinput and xrandr. Other Wayland desktops depend on compositor facilities; support is not universal.

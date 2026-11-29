@@ -4,20 +4,20 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Blent for Linux: Android Tablet as a USB Second Monitor</title>
-<meta name="description" content="Open-source SuperDisplay alternative for Linux. Use an Android tablet as a real USB second monitor with S Pen pressure and tilt—no Wi-Fi or tethering.">
+<meta name="description" content="Open-source SuperDisplay alternative for Linux. Use an Android tablet as a real USB second monitor with touch and mouse input. No Wi-Fi or tethering required.">
 <!-- GitHub Pages deployment is not verified; use the fork repository as canonical. -->
 <link rel="canonical" href="https://github.com/geraldo-netto/blent">
 <meta name="theme-color" content="#141311">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Blent for Linux">
 <meta property="og:title" content="Blent for Linux: Android Tablet as a USB Second Monitor">
-<meta property="og:description" content="Open-source SuperDisplay alternative for Linux. Use an Android tablet as a real USB second monitor with S Pen pressure and tilt—no Wi-Fi or tethering.">
+<meta property="og:description" content="Open-source SuperDisplay alternative for Linux. Use an Android tablet as a real USB second monitor with touch and mouse input. No Wi-Fi or tethering required.">
 <meta property="og:url" content="https://github.com/geraldo-netto/blent">
 <!-- og:image / twitter:image: replace with docs/assets/blent-social.png (1280×640) once a real photo of the tablet running Blent exists. -->
 <meta property="og:image" content="https://opengraph.githubassets.com/1/geraldo-netto/blent">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Blent for Linux: Android Tablet as a USB Second Monitor">
-<meta name="twitter:description" content="Open-source SuperDisplay alternative for Linux. Use an Android tablet as a real USB second monitor with S Pen pressure and tilt—no Wi-Fi or tethering.">
+<meta name="twitter:description" content="Open-source SuperDisplay alternative for Linux. Use an Android tablet as a real USB second monitor with touch and mouse input. No Wi-Fi or tethering required.">
 <meta name="twitter:image" content="https://opengraph.githubassets.com/1/geraldo-netto/blent">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -43,14 +43,14 @@
   "codeRepository": "https://github.com/geraldo-netto/blent",
   "author": {"@type": "Person", "name": "majmichu1", "url": "https://github.com/majmichu1", "sameAs": ["https://github.com/majmichu1"]},
   "maintainer": {"@type": "Person", "name": "geraldo-netto", "url": "https://github.com/geraldo-netto"},
-  "description": "Open-source SuperDisplay alternative for Linux: an Android tablet as a real extended USB display and graphics tablet with S Pen pressure, tilt, eraser and button support. Paired direct USB or authorized ADB over USB, no Wi-Fi, tethering, dummy HDMI plug or cloud account.",
+  "description": "Open-source SuperDisplay alternative for Linux: an Android tablet as a real extended USB display with touch and mouse input. Paired direct USB or authorized ADB over USB, no Wi-Fi, tethering, dummy HDMI plug or cloud account.",
   "featureList": [
     "Real extended display via the EVDI kernel module",
-    "S Pen pressure, tilt, eraser and stylus button as a Linux graphics tablet",
+    "Retained Linux pen input with pressure, tilt, eraser and button events; see compatibility limits",
     "Linux paired direct USB preview or authorized ADB over USB; optional ADB Wi-Fi",
     "Graphics-tablet mode without a streamed-video path",
     "Automatic compatible encoder selection; H.264, HEVC, VP9 and AV1 through stock FFmpeg; MediaCodec decoding",
-    "Measured 22 ms median encoded-packet-to-render-acknowledgement latency over USB",
+    "Historical upstream USB measurement: 22 ms median encoded-packet-to-render-acknowledgement latency",
     "Linux AppImage, portable tarball and Arch installation recipe",
     "One to four configurable tablet slots; physical multi-tablet coverage remains limited",
     "App-only adjustable brightness and refresh preference, defaulting to 50% and 60 Hz"
@@ -62,10 +62,10 @@
   "@context": "https://schema.org",
   "@type": "FAQPage",
   "mainEntity": [
-    {"@type": "Question", "name": "Is Blent an open-source SuperDisplay alternative for Linux?", "acceptedAnswer": {"@type": "Answer", "text": "Blent for Linux turns an Android tablet into a real extended display over a USB cable, with S Pen pressure and tilt, on a Linux host. SuperDisplay supports Windows hosts and Android clients; its official FAQ says no Linux or macOS port is planned."}},
+    {"@type": "Question", "name": "Is Blent an open-source SuperDisplay alternative for Linux?", "acceptedAnswer": {"@type": "Answer", "text": "Blent for Linux turns an Android tablet into a real extended display over a USB cable on a Linux host. SuperDisplay supports Windows hosts and Android clients; its official FAQ says no Linux or macOS port is planned."}},
     {"@type": "Question", "name": "Can an Android tablet be used as a real second monitor on Linux?", "acceptedAnswer": {"@type": "Answer", "text": "Yes. Blent creates a virtual display through the EVDI kernel module, so the tablet appears in the display settings like any monitor. It extends the desktop rather than mirroring it."}},
     {"@type": "Question", "name": "Does Blent require USB tethering or Wi-Fi?", "acceptedAnswer": {"@type": "Answer", "text": "No. Linux offers paired direct USB with USB debugging off, or ADB over USB with debugging enabled and the computer authorized. ADB-enabled devices remain reserved for debugging. Both use a normal data-capable cable without tethering. Direct USB retains preview/native acceptance limits; pairing alone does not establish streaming acceptance. Wi-Fi is optional; historical tests had longer tail delays."}},
-    {"@type": "Question", "name": "Does Blent support Samsung S Pen pressure and tilt?", "acceptedAnswer": {"@type": "Answer", "text": "Yes: pressure, tilt, the eraser end and the stylus button are forwarded to Linux as a graphics-tablet device, so Krita, GIMP and Blender see a real tablet."}},
+    {"@type": "Question", "name": "Does Blent support Samsung S Pen pressure and tilt?", "acceptedAnswer": {"@type": "Answer", "text": "The retained Linux implementation forwards pressure, tilt, eraser and stylus button events. Current physical compatibility depends on the tablet and desktop, and remains unverified."}},
     {"@type": "Question", "name": "Does Blent work on Bazzite and KDE Wayland?", "acceptedAnswer": {"@type": "Answer", "text": "That is the historical upstream reference setup. KDE Plasma on Wayland gets automatic display placement, input mapping and on-screen keyboard suppression. X11 desktops get automatic input mapping with xinput and xrandr; place outputs in desktop settings. Other Wayland desktops depend on compositor facilities and manual mapping; see known limitations."}},
     {"@type": "Question", "name": "Does Blent require a dummy HDMI plug?", "acceptedAnswer": {"@type": "Answer", "text": "No. The virtual display is created in software by the EVDI kernel module."}},
     {"@type": "Question", "name": "Can I change brightness and refresh rate?", "acceptedAnswer": {"@type": "Answer", "text": "The gear menu defaults to 50% brightness and a 60 Hz display preference. Both persist and affect Blent only. Other apps retain normal settings; Android may override the requested refresh mode. Stream FPS is separate."}},
@@ -255,7 +255,7 @@
   <div>
     <p class="kicker">Open-source SuperDisplay alternative for Linux</p>
     <h1>Your Android tablet, as a <em>real</em> second monitor. Over one USB cable.</h1>
-    <p class="lead">Blent creates an extended display on the Linux side, streams it to the tablet with the selected encoder, and hands the <strong>S Pen back as a graphics tablet</strong> — pressure, tilt, eraser, button. No Wi-Fi, no tethering, no dummy plug, no account.</p>
+    <p class="lead">Blent creates an extended display on Linux, streams it to the tablet, and sends touch and mouse input back to the host. No Wi-Fi, no tethering, no dummy plug, no account.</p>
     <div class="cta">
       <a id="release-download" class="btn primary" href="https://github.com/geraldo-netto/blent/releases/tag/v1.2.3">Download 1.2.3</a>
       <a class="btn" href="#install">Install in three steps</a>
@@ -331,7 +331,7 @@
   </div>
   <div class="facts">
     <article><h3>Extended display through EVDI</h3><p>A virtual output with the tablet's own resolution and physical size. It appears in Display settings; you drag windows onto it; KDE places it next to your real screens for you.</p></article>
-    <article><h3>S Pen as a tablet device</h3><p>Pressure, tilt, eraser end and the stylus button arrive in Linux as a real graphics-tablet device, mapped to the right screen. Krita, GIMP and Blender see a tablet, not a mouse.</p></article>
+    <article><h3>Linux pen input</h3><p>The retained implementation forwards pressure, tilt, eraser and stylus button events. See <a href="https://github.com/geraldo-netto/blent/blob/configurable-input-devices/docs/compatibility.md#current-fork-limitations">physical compatibility limits</a> before relying on a particular setup.</p></article>
     <article><h3>Graphics-tablet mode</h3><p>Graphics-tablet mode uses a host screen without a streamed-video path. Input latency remains; the app tracks the authenticated control connection independently of video.</p></article>
     <article><h3>Connection automation</h3><p>A configured user service can start with the desktop. The daemon watches adb, launches the app by default and negotiates geometry. Autostart, mapping and EVDI support depend on the desktop; diagnostics do not replace compatibility testing.</p></article>
     <article><h3>Encoder choices</h3><p>New configurations use automatic selection with tablet capability checks, host probes and render-ack validation; saved explicit choices remain unchanged. The stock FFmpeg path supports H.264, HEVC, VP9 and AV1 through available NVENC, VAAPI or software encoders. libx264 provides the compatibility fallback, and HEVC supports optional 10-bit output. The optional in-process build rejects VAAPI, VP9 and AV1. See <a href="video-codecs.md">codec support and measurement limits</a>; the reported packet-to-ack timings exclude encoding and capture.</p></article>
@@ -413,7 +413,7 @@
   </div>
   <details open><summary>Does it need Wi-Fi or USB tethering?</summary><p>No. Linux offers paired direct USB with USB debugging off, or ADB over USB with debugging enabled and the computer authorized. ADB-enabled devices remain reserved for debugging. Both use a normal data-capable cable without tethering. Direct USB retains preview/native acceptance limits; pairing alone does not establish streaming acceptance. Wi-Fi is optional; historical tests had longer tail delays.</p></details>
   <details><summary>Is it a mirror or an extension?</summary><p>An extension — a real monitor in your display settings. Graphics-tablet mode is a separate, non-display mode.</p></details>
-  <details><summary>Does S Pen pressure and tilt work?</summary><p>Yes, plus the eraser end and the stylus button, as a proper tablet device.</p></details>
+  <details><summary>Does S Pen pressure and tilt work?</summary><p>The Linux implementation forwards pressure, tilt, eraser and stylus button events. Physical compatibility remains unverified for the current fork.</p></details>
   <details><summary>Does it work on Bazzite and KDE Wayland?</summary><p>That is the historical upstream reference setup. X11 desktops get automatic input mapping with <code>xinput</code> and <code>xrandr</code>; place outputs in desktop settings. Other Wayland desktops depend on compositor facilities and manual mapping; see known limitations.</p></details>
   <details><summary>Does it need a dummy HDMI plug?</summary><p>No. The virtual display is created in software by EVDI.</p></details>
   <details><summary>Can I change brightness and refresh rate?</summary><p>The gear menu defaults to 50% brightness and a 60 Hz display preference. Both persist and affect Blent only; other apps retain normal system settings. Choose System default for refresh or a preferred rate; Android may override it. Stream FPS is separate.</p></details>
