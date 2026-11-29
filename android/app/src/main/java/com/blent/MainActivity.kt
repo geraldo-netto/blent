@@ -100,27 +100,26 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun reportNativeResolution() {
-        // Report the real screen size (landscape-oriented) so the host can
-        // size the virtual display to match this tablet exactly.
         @Suppress("DEPRECATION")
-        val size = android.graphics.Point().also {
-            windowManager.defaultDisplay.getRealSize(it)
+        val metrics = android.util.DisplayMetrics().also {
+            windowManager.defaultDisplay.getRealMetrics(it)
         }
-        if (size.x > 0 && size.y > 0) {
-            val w = maxOf(size.x, size.y)
-            val h = minOf(size.x, size.y)
-            // Physical size too: the host puts it in the EDID, and the desktop
-            // derives its DPI — and therefore its default scale — from that.
-            // Paired long-edge-to-long-edge so it matches the w/h above
-            // regardless of the panel's natural orientation.
-            val dm = resources.displayMetrics
-            val mmA = if (dm.xdpi > 1f) size.x / dm.xdpi * 25.4f else 0f
-            val mmB = if (dm.ydpi > 1f) size.y / dm.ydpi * 25.4f else 0f
-            val wMm = maxOf(mmA, mmB).roundToInt()
-            val hMm = minOf(mmA, mmB).roundToInt()
-            session.nativeResolution(w, h, wMm, hMm)
-        }
+        val x = metrics.widthPixels
+        val y = metrics.heightPixels
+        if (x <= 0 || y <= 0) return
+        val xMm = millimetres(x, metrics.xdpi)
+        val yMm = millimetres(y, metrics.ydpi)
+        // Keep the physical dimensions on their corresponding pixel axes.
+        if (x >= y) session.nativeResolution(x, y, xMm, yMm)
+        else session.nativeResolution(y, x, yMm, xMm)
+    }
 
+    private fun millimetres(pixels: Int, dpi: Float): Int =
+        if (dpi.isFinite() && dpi > 1f) (pixels / dpi * 25.4f).roundToInt() else 0
+
+    override fun onConfigurationChanged(configuration: android.content.res.Configuration) {
+        super.onConfigurationChanged(configuration)
+        reportNativeResolution()
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -156,6 +155,7 @@ class MainActivity : ComponentActivity() {
             try { packageManager.getPackageInfo(packageName, 0).versionName ?: "0" } catch (_: Exception) { "0" }
         }
         displayRoutes.apply(connection.state.value)
+        reportNativeResolution()
         session.start()
         displayObservation?.cancel()
         displayObservation = lifecycleScope.launch { connection.state.collect { displayRoutes.apply(it) } }

@@ -7,7 +7,11 @@ import org.json.JSONObject
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.util.ReflectionHelpers.getField
+import org.robolectric.util.ReflectionHelpers.setField
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -49,6 +53,36 @@ class ControlBackpressureTest {
         }).apply { token = "a".repeat(64); setNativeResolution(100, 200) }
         fun connect(): Socket { capture.connect(); return sockets.last() }
         fun recover(): Socket = connect().also { it.open(); it.greet() }
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun t1933_configurationChangeRefreshesTheNextHandshake() {
+        val activity = Robolectric.buildActivity(MainActivity::class.java).create()
+        val screen = activity.get()
+        val display = shadowOf(screen.windowManager.defaultDisplay)
+        try {
+            val coordinator: SessionCoordinator = getField(screen, "session")
+            val capture: TouchCapture = getField(coordinator, "touchCapture")
+            display.setRealWidth(1280)
+            display.setRealHeight(800)
+            screen.onConfigurationChanged(screen.resources.configuration)
+            assertEquals(1280 to 800, panelResolution(capture))
+            display.setRealWidth(900)
+            display.setRealHeight(1600)
+            screen.onConfigurationChanged(screen.resources.configuration)
+            assertEquals(1600 to 900, panelResolution(capture))
+        } finally { activity.destroy() }
+    }
+
+    private fun panelResolution(capture: TouchCapture): Pair<Int, Int> {
+        val session = capture.control
+        val socket = Socket(getField(session, "wsListener"))
+        setField(session, "webSocket", socket)
+        try {
+            socket.open()
+            val resolution = socket.accepted.single { it.getString("type") == "resolution" }
+            return resolution.getInt("width") to resolution.getInt("height")
+        } finally { capture.disconnect() }
     }
 
     @Test fun t629_openAndReconnectPublishPhysicalSizeAfterAuthentication() {

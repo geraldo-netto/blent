@@ -122,21 +122,13 @@ internal class ControlSession(
     private var submittedSettings: StreamOverrides? = null
     @Volatile private var pendingMode: JSONObject? = null
 
-    /** Tablet's native landscape resolution, reported to the host on connect
-     *  so the virtual display can match it automatically. */
-    @Volatile private var nativeWidth = 0
-    @Volatile private var nativeHeight = 0
+    /** Physical panel pixels and millimetres from the same display observation. */
+    private data class PanelResolution(val width: Int, val height: Int, val widthMm: Int, val heightMm: Int)
 
-    /** Physical panel size in millimetres, so the host can build an EDID that
-     *  reports the true DPI and the desktop comes up at a sane scale. */
-    @Volatile private var nativeWidthMm = 0
-    @Volatile private var nativeHeightMm = 0
+    @Volatile private var panelResolution = PanelResolution(0, 0, 0, 0)
 
     fun setNativeResolution(width: Int, height: Int, widthMm: Int = 0, heightMm: Int = 0) {
-        nativeWidth = width
-        nativeHeight = height
-        nativeWidthMm = widthMm
-        nativeHeightMm = heightMm
+        panelResolution = PanelResolution(width, height, widthMm, heightMm)
     }
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -252,14 +244,15 @@ internal class ControlSession(
     }
 
     private fun sendResolution(): Boolean {
-        if (nativeWidth <= 0 || nativeHeight <= 0) return true
+        val panel = panelResolution
+        if (panel.width <= 0 || panel.height <= 0) return true
         return enqueue(JSONObject().apply {
             put("type", "resolution")
-            put("width", nativeWidth)
-            put("height", nativeHeight)
-            if (nativeWidthMm > 0 && nativeHeightMm > 0) {
-                put("width_mm", nativeWidthMm)
-                put("height_mm", nativeHeightMm)
+            put("width", panel.width)
+            put("height", panel.height)
+            if (panel.widthMm > 0 && panel.heightMm > 0) {
+                put("width_mm", panel.widthMm)
+                put("height_mm", panel.heightMm)
             }
         })
     }
