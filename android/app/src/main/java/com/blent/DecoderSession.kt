@@ -200,7 +200,8 @@ internal class DecoderSession(
             var rendered = 0L
             while (codecAlive && mediaCodec === codec) {
                 try {
-                    val index = outputOwner.use { codec.dequeueOutputBuffer(info, 10_000) } ?: break
+                    // Available frames wake the call immediately. Bound an empty wait during retirement.
+                    val index = outputOwner.use { codec.dequeueOutputBuffer(info, 50_000) } ?: break
                     if (mediaCodec !== codec || !codecAlive || outputOwner.retired) break
                     if (index >= 0) {
                         val seq = outputOwner.use {

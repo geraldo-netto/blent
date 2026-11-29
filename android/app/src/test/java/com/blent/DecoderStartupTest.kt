@@ -27,6 +27,7 @@ class StartupCodecShadow : ShadowMediaCodec() {
         var entered = CountDownLatch(1)
         var resume = CountDownLatch(1)
         var released = CountDownLatch(1)
+        var outputWait: ((Long) -> Unit)? = null
         var renderedListener: MediaCodec.OnFrameRenderedListener? = null
         fun gate(at: String) {
             if (stage != at) return
@@ -43,6 +44,7 @@ class StartupCodecShadow : ShadowMediaCodec() {
     @Implementation fun stop() {}
     @Implementation fun release() { released.countDown() }
     @Implementation fun dequeueOutputBuffer(info: MediaCodec.BufferInfo, timeoutUs: Long): Int {
+        outputWait?.invoke(timeoutUs)
         Thread.sleep(10)
         return -1
     }
@@ -52,6 +54,36 @@ class StartupCodecShadow : ShadowMediaCodec() {
 @Config(sdk = [27, 34], shadows = [StartupCodecShadow::class])
 class DecoderStartupTest {
     @org.junit.After fun awaitFixtureRetirement() = awaitDecoderRetirement()
+    @Test fun t1877IdleWaitRetainsOriginalCodecUntilDequeueReturns() {
+        val entered = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val timeout = java.util.concurrent.atomic.AtomicLong()
+        StartupCodecShadow.stage = ""
+        StartupCodecShadow.outputWait = { micros ->
+            timeout.set(micros)
+            entered.countDown()
+            check(resume.await(5, TimeUnit.SECONDS))
+        }
+        val surface = Surface(SurfaceTexture(1))
+        val receiver = VideoReceiver { error("T1877 no transport") }
+        receiver.decoder.createCodec = { MediaCodec.createDecoderByType(it.mimeType) }
+        org.robolectric.util.ReflectionHelpers.setField(receiver, "isRunning", true)
+        try {
+            assertTrue(receiver.decoder.setupCodec(surface, DecoderFormat("video/avc", 640, 360, 30)))
+            assertTrue(entered.await(5, TimeUnit.SECONDS))
+            receiver.decoder.releaseCodec()
+            assertFalse(receiver.decoder.awaitRetirement(1))
+            assertFalse(CodecLifetime.beginStartup())
+            assertEquals(50_000L, timeout.get())
+        } finally {
+            resume.countDown()
+            receiver.decoder.releaseCodec()
+            awaitDecoderRetirement(receiver.decoder)
+            StartupCodecShadow.outputWait = null
+            surface.release()
+        }
+    }
+
     @Test fun t1747StartupRetainsItsOriginalFormatFactory() {
         StartupCodecShadow.stage = ""
         val surface = Surface(SurfaceTexture(1))
