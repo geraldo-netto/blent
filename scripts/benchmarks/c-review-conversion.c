@@ -13,7 +13,7 @@ struct replay {
     conv_job_t job;
     unsigned char *source,*output,*expected;
     unsigned char dirty[(ROWS+7)/8];
-    pixel_span_t spans[ROWS];
+    pixel_row_t spans[ROWS];
     uint64_t tiles[ROWS];
     struct rectangle rectangles[64];
     int rectangles_count;
@@ -109,79 +109,64 @@ static void reset_output(struct replay *r) {
     memset(r->output,16,r->job.ow*r->job.oh);
     memset(r->job.uvdst,128,r->job.ow*r->job.oh/2);
 }
-static void convert_tiles(struct replay *r) {
+static void convert_tiles(struct replay *r)
+{
+    conv_kernel_t kernel = select_kernel(&r->job, measure_work(&r->job), CONV_SIMD_AUTO);
     conv_job_t job=r->job;
-    pixel_span_t spans[ROWS]; job.spans=spans; job.dirty=NULL;
+    pixel_row_t spans[ROWS]; job.spans=spans; job.dirty=NULL;
     for(int cy=0;cy<job.oh/2;cy++) {
         uint64_t bits=r->tiles[cy];
         while(bits) {
             int first=__builtin_ctzll(bits),end=first;
             while(end<job.ow/TILE && (bits&(UINT64_C(1)<<end))) end++;
-            spans[cy]=(pixel_span_t){first*TILE,end*TILE};
+            spans[cy]=(pixel_row_t){.begin=first*TILE,.end=end*TILE};
             bits&=~(((UINT64_C(1)<<end)-1)^((UINT64_C(1)<<first)-1));
-            job.cy0=cy;job.cy1=cy+1;convert_job(&job);
+            job.cy0=cy;job.cy1=cy+1;kernel(&job);
         }
     }
 }
-static size_t row_work(const conv_job_t *j,int row) {
-    if(!row_is_dirty(j->dirty,row)) return 0;
-    pixel_span_t span=row_span(j,row);return (size_t)(span.end-span.begin);
+
+static size_t source_pixels(const conv_job_t *job)
+{
+    return measure_work(job).width * 2 * job->scale * job->scale;
 }
-static int fused_count(const conv_pool_t *pool,const conv_job_t *j,size_t *width) {
-    int rows=0;*width=0;
-    for(int cy=j->cy0;cy<j->cy1;cy++) { size_t work=row_work(j,cy); rows+=!!work; *width+=work; }
-    size_t count=(*width*2*j->scale*j->scale+262143)/262144;
-    if(count>(size_t)rows) count=rows;
-    if(count>(size_t)pool->count) count=pool->count;
-    return (int)count;
-}
-/* Experimental contiguous weighted partition; same bounded jobs/owner contract. */
-static void weighted_jobs(conv_pool_t *pool,const conv_job_t *j,int count,size_t width) {
-    int begin=j->cy0,end=begin;size_t cumulative=0;
-    for(int i=0;i<count;i++) {
-        size_t target=(width*(i+1)+count-1)/count;
-        while(end<j->cy1 && cumulative<target) cumulative+=row_work(j,end++);
-        pool->jobs[i]=*j;pool->jobs[i].cy0=begin;
-        pool->jobs[i].cy1=i==count-1 ? j->cy1 : end;begin=end;
-    }
-}
-static int schedule(conv_pool_t *pool,const conv_job_t *j,int weighted) {
-    size_t width=0;
-    int count=weighted ? fused_count(pool,j,&width) : job_count(pool,j);
-    if(count<2) return count;
-    if(weighted) weighted_jobs(pool,j,count,width); else prepare_jobs(pool,j,count);
+
+static int schedule(conv_pool_t *pool, const conv_job_t *job)
+{
+    conv_work_t work = measure_work(job);
+    int count = job_count(pool, job, work);
+    if (count > 1)
+        prepare_jobs(pool, job, count, work);
     return count;
 }
-static void weighted_convert(conv_pool_t *pool,const conv_job_t *j) {
-    int count=schedule(pool,j,1);pool->last_jobs=count;
-    if(!count) return;
-    if(count==1) { convert_job(j);return; }
-    start_workers(pool,count);convert_job(&pool->jobs[0]);
-    pthread_mutex_lock(&pool->mutex);
-    while(pool->active>0) pthread_cond_wait(&pool->done,&pool->mutex);
-    pthread_mutex_unlock(&pool->mutex);
+
+static void execute(struct replay *r, conv_pool_t *pool, int variant)
+{
+    if (variant == 1)
+        convert_tiles(r);
+    else
+        conv_pool_convert(pool, &r->job);
 }
-static void execute(struct replay *r,conv_pool_t *pool,int variant) {
-    if(variant==1) convert_tiles(r);
-    else if(variant==2) weighted_convert(pool,&r->job);
-    else conv_pool_convert(pool,&r->job);
-}
-static void distribution(conv_pool_t *pool,const conv_job_t *j,int variant) {
-    int count=schedule(pool,j,variant==2);
+
+static void distribution(conv_pool_t *pool,const conv_job_t *j)
+{
+    int count = pool->last_jobs;
     printf(",\"job_source_pixels\":[");
     for(int i=0;i<count;i++) {
         const conv_job_t *part=count==1 ? j : &pool->jobs[i];
-        printf("%s%zu",i ? "," : "",dirty_source_pixels(part));
+        printf("%s%zu",i ? "," : "",source_pixels(part));
     }
     printf("]");
 }
-static size_t converted_pixels(const struct replay *r,int variant) {
-    if(variant!=1) return dirty_source_pixels(&r->job);
+static size_t converted_pixels(const struct replay *r,int variant)
+{
+    if(variant!=1) return source_pixels(&r->job);
     size_t width=0;
     for(int cy=0;cy<r->job.cy1;cy++) width+=(size_t)__builtin_popcountll(r->tiles[cy])*TILE;
     return width*2*r->job.scale*r->job.scale;
 }
-static void measure(struct replay *r,conv_pool_t *pool,int variant,int kind) {
+static void measure(struct replay *r,conv_pool_t *pool,int variant,int kind)
+{
     uint64_t samples[SAMPLES],marking[SAMPLES];
     reset_output(r);execute(r,pool,variant);
     assert(!memcmp(r->output,r->expected,r->job.ow*r->job.oh*3/2));
@@ -198,16 +183,17 @@ static void measure(struct replay *r,conv_pool_t *pool,int variant,int kind) {
     printf("{\"kind\":%d,\"scale\":%d,\"workers\":%d,\"variant\":%d,\"samples\":%d,\"convert_p50_ns\":%"PRIu64",\"convert_p95_ns\":%"PRIu64",\"mark_p50_ns\":%"PRIu64",\"cpu_ns_per_frame\":%"PRIu64,
         kind,r->job.scale,pool->count,variant,SAMPLES,samples[SAMPLES/2],samples[SAMPLES*95/100],marking[SAMPLES/2],cpu/SAMPLES);
     printf(",\"converted_source_pixels\":%zu",converted_pixels(r,variant));
-    if(variant!=1) distribution(pool,&r->job,variant);
+    if(variant!=1) distribution(pool,&r->job);
     puts("}");
 }
-static void measure_schedule(struct replay *r,conv_pool_t *pool,int kind,int variant) {
+static void measure_schedule(struct replay *r,conv_pool_t *pool,int kind,int variant)
+{
     uint64_t samples[SAMPLES];
     for(int i=0;i<SAMPLES;i++) {
         uint64_t start=now(CLOCK_MONOTONIC);
         for(int n=0;n<64;n++) {
             __asm__ volatile("" ::: "memory");
-            observed+=(size_t)schedule(pool,&r->job,variant==2);
+            observed+=(size_t)schedule(pool,&r->job);
         }
         samples[i]=(now(CLOCK_MONOTONIC)-start)/64;
     }
@@ -215,10 +201,11 @@ static void measure_schedule(struct replay *r,conv_pool_t *pool,int kind,int var
     printf("{\"kind\":%d,\"scale\":%d,\"workers\":%d,\"variant\":%d,\"schedule_p50_ns\":%"PRIu64"}\n",
         kind,r->job.scale,pool->count,variant,samples[SAMPLES/2]);
 }
-int main(int argc,char **argv) {
+int main(int argc,char **argv)
+{
     assert(argc==5);
     int scale=benchmark_number(argv[1],1,2),kind=benchmark_number(argv[2],0,5);
-    int workers=benchmark_number(argv[3],1,8),variant=benchmark_number(argv[4],0,2);
+    int workers=benchmark_number(argv[3],1,8),variant=benchmark_number(argv[4],0,1);
     assert(variant!=1 || workers==1);
     struct replay r={0};initialize(&r,scale,kind);
     conv_pool_t pool=CONV_POOL_INITIALIZER;conv_pool_start(&pool,workers);

@@ -10,8 +10,6 @@ import shlex
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-SOURCE = ROOT / 'scripts/benchmarks'
-BASELINE = 'a3c053e'
 
 
 def run(command, environment=None):
@@ -19,16 +17,16 @@ def run(command, environment=None):
 
 
 def snapshot(directory):
-    """The original experiment uses private conversion helpers; pin their ABI."""
-    paths = run(['git', 'ls-tree', '-r', '--name-only', BASELINE, 'host/evdi', 'host/gpu']).splitlines()
-    paths = [path for path in paths if path.endswith(('.c', '.h'))]
-    paths += ['scripts/benchmarks/' + name for name in
-              ('c-review-conversion.c', 'c-review-gpu.c', 'checked_arguments.h')]
-    target = directory / 'baseline'
+    """Freeze current tree bytes, including local edits, for every compiler variant."""
+    paths = [path for domain in ('evdi', 'gpu') for path in (ROOT/'host'/domain).iterdir()
+             if path.suffix in {'.h', '.c'}]
+    paths.extend(ROOT/'scripts/benchmarks'/name for name in
+                 ('c-review-conversion.c', 'c-review-gpu.c', 'checked_arguments.h'))
+    target = directory / 'sources'
     for path in paths:
-        destination = target / path
+        destination = target / path.relative_to(ROOT)
         destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(subprocess.check_output(['git', 'show', f'{BASELINE}:{path}'], cwd=ROOT))
+        destination.write_bytes(path.read_bytes())
     return target
 
 
@@ -40,7 +38,7 @@ def build(directory, snapshot_root):
     if not {'avx2', 'avx512f', 'avx512bw', 'avx512vl'} <= flags:
         raise RuntimeError('This local SIMD comparison requires AVX2 and AVX-512 F/BW/VL support')
     base = ['cc', '-std=c11', '-O3', '-pthread', '-Wall', '-Wextra', '-Werror']
-    variants = {'generic': [], 'scalar': ['-fno-tree-vectorize'], 'native': ['-march=native'],
+    variants = {'generic': [], 'no-autovec': ['-fno-tree-vectorize'], 'native': ['-march=native'],
                 'avx2': ['-mavx2'], 'avx512': ['-mavx512f', '-mavx512bw', '-mavx512vl', '-mprefer-vector-width=512']}
     commands = []
     for name, flags in variants.items():
@@ -50,11 +48,11 @@ def build(directory, snapshot_root):
         commands.append(command)
     packages = ['libavcodec', 'libavutil', 'libva', 'libdrm', 'x11', 'x11-xcb', 'xrandr', 'xcb-dri3']
     flags = shlex.split(run(['pkg-config', '--cflags', *packages]))
-    libraries = shlex.split(run(['pkg-config', '--libs', 'x11', 'x11-xcb', 'xrandr', 'xcb-dri3', 'xext']))
+    libraries = shlex.split(run(['pkg-config', '--libs', 'x11', 'x11-xcb', 'xrandr', 'xcb-dri3', 'xext', 'xfixes', 'xdamage']))
     command = base + ['-D_POSIX_C_SOURCE=200809L', '-ffunction-sections', '-fdata-sections',
-                      '-Wl,--gc-sections', *shlex.split(os.environ.get('GPU_CFLAGS', '')), *flags,
+                      '-Wl,--gc-sections', '-Wl,--wrap=XQueryPointer', *shlex.split(os.environ.get('GPU_CFLAGS', '')), *flags,
                       str(snapshot_root / 'scripts/benchmarks/c-review-gpu.c'), str(snapshot_root / 'host/gpu/options.c'),
-                      '-o', str(directory / 'gpu'), *libraries]
+                      str(snapshot_root / 'host/gpu/cadence.c'), '-o', str(directory / 'gpu'), *libraries]
     run(command)
     commands.append(command)
     return commands
@@ -64,20 +62,20 @@ def cases():
     # Counterbalanced comparisons; one process/session at a time.
     for scale in (1, 2):
         for kind in range(6):
-            yield 'tiles', scale, kind, 1, [('generic', 0), ('generic', 1)]
+            yield 'tiles', scale, kind, [('generic', 1, 0), ('generic', 1, 1)]
         for workers in (4, 8):
             for kind in range(5):
-                yield 'scheduling', scale, kind, workers, [('generic', 0), ('generic', 2)]
+                yield 'scheduling', scale, kind, [('generic', 1, 0), ('generic', workers, 0)]
         for kind in (1, 2, 4):
-            yield 'simd', scale, kind, 1, [(name, 0) for name in ('generic', 'scalar', 'native', 'avx2', 'avx512')]
+            yield 'simd', scale, kind, [(name, 1, 0) for name in ('generic', 'no-autovec', 'native', 'avx2', 'avx512')]
 
 
 def conversion_trial(directory, trial):
     results = []
-    for group, scale, kind, workers, variants in cases():
+    for group, scale, kind, variants in cases():
         if trial % 2:
             variants = list(reversed(variants))
-        for compiler, variant in variants:
+        for compiler, workers, variant in variants:
             raw = run([str(directory / compiler), str(scale), str(kind), str(workers), str(variant)])
             for line in raw.splitlines():
                 results.append(dict(json.loads(line), group=group, compiler=compiler, trial=trial))
@@ -89,7 +87,9 @@ def gpu_trial(directory, trial):
     for identity in (0, 1):
         command = ['xvfb-run', '-a', '-s', '-screen 0 128x128x24', str(directory / 'gpu'), str(identity)]
         environment = dict(os.environ, BLENT_C_REVIEW_ISOLATED='1')
-        results.append(dict(json.loads(run(command, environment)), group='metadata', trial=trial))
+        for line in run(command, environment).splitlines():
+            row = json.loads(line)
+            results.append(dict(row, group=row.get('kind', 'metadata'), identity=identity, trial=trial))
     return results
 
 
@@ -97,15 +97,15 @@ def metadata(commands, snapshot_root):
     sources = list(snapshot_root.rglob('*.c')) + list(snapshot_root.rglob('*.h'))
     cpu = next(line.split(':', 1)[1].strip() for line in Path('/proc/cpuinfo').read_text().splitlines()
                if line.startswith('model name'))
-    return dict(revision=run(['git', 'rev-parse', BASELINE]).strip(), kernel=platform.release(),
+    return dict(revision=run(['git', 'rev-parse', 'HEAD']).strip(), kernel=platform.release(),
                 cpu=cpu, affinity=sorted(os.sched_getaffinity(0)), compiler=run(['cc', '--version']).splitlines()[0],
                 load=os.getloadavg(), commands=commands,
                 source_sha256={str(p.relative_to(snapshot_root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources},
                 runner_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
                 limitations=['Single host synthetic workloads, not end-to-end latency or physical GPU acceptance.',
-                             'Tiles and weighted scheduling are unshipped hypotheses.',
+                             'Tile replay is experimental. Scheduling pairs compare current weighted dispatch at distinct worker counts.',
                              'Every conversion process checks an independent full-frame scalar pixel oracle.',
-                             'SIMD native binary is local-only, not portable release output.'])
+                             'ISA variants change compiler flags; the production SIMD dispatcher remains active.'])
 
 
 def main():

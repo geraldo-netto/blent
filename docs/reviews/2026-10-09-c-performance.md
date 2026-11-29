@@ -4,6 +4,9 @@ C conversion experiments supported weighted work, bounded damage spans and runti
 
 Historical record. Names, commands, support claims and TODO states below describe
 the recorded revision. Use the [review map](README.md) for current guidance.
+The current runner freezes the working tree inputs for each comparison and records
+their hashes. Its scheduling trials compare the production dispatcher at one,
+four and eight workers. The original measurements remain available below.
 
 <details>
 <summary>Original findings, requirements and verification</summary>
