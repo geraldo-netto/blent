@@ -1,0 +1,24 @@
+# Tablet camera scaling at 30 fps
+
+T1829, RugKing Pad 2 Pro, Android 16. Both front and rear cameras advertised 640×360. Neither listed 320×180, 800×450 or 960×540 as a native output. Both admitted these three sizes through a SurfaceTexture and GLES linear filter into the hardware H.264 encoder, c2.unisoc.avc.encoder. The 2560×1440 and 3840×2160 output candidates failed the encoder size/rate check at 30 fps. A camera advertising a capture size alone is insufficient.
+
+Each observation lasted ten seconds, with the existing Blent display active. Rates below use the first through last encoded output and exclude startup. CPU is whole trial-process CPU time in those ten seconds. Process PSS was sampled after the run, before closing handles. Thermal status stayed at zero in all 28 physical captures. Camera capture-result callbacks exceeded encoded outputs by one to three in normal runs, including pipeline startup/drain boundaries.
+
+| Capture → encoded | Trials | Sustained fps | p95 output gap ms | p95 extra queue age ms | CPU seconds | End PSS MiB |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 360p → 360p direct | 6 | 29.93–30.05 | 37.7–39.4 | 6.4–7.8 | 1.60–1.69 | 35–44 |
+| 360p → 180p | 4 | 30.02–30.11 | 36.5–36.7 | 32.6–33.6 | 2.13–2.25 | 45–54 |
+| 360p → 450p | 4 | 30.01–30.12 | 36.5–37.0 | 4.3–4.6 | 2.23–2.91 | 41–51 |
+| 360p → 540p | 4 | 30.01–30.11 | 36.7–36.9 | 4.3–5.2 | 2.24–2.34 | 49–59 |
+| 720p → 720p direct | 4 | 29.93–30.03 | 38.3–39.8 | 7.2–8.9 | 1.63–1.65 | 45–55 |
+| 720p → 1080p | 2 | 30.01–30.12 | 34.8–37.1 | 2.7–6.0 | 2.12–2.38 | 48–62 |
+| 1080p → 720p | 2 | 29.95–30.12 | 36.8–37.1 | 4.9–5.7 | 2.29–2.32 | 58–68 |
+| 360p → 180p, forced 45 ms/render delay | 2 | 20.06 | 52.0 | 34.4–35.2 | 1.82–2.06 | 48–55 |
+
+Both lenses report an unknown sensor clock domain. For each run, extra queue age subtracts the smallest observed host-on-tablet receipt minus encoder PTS from each such difference. This measures queue variation against the 150 ms budget. Absolute optical, network and virtual-camera latency remain unmeasured. Delay injection showed bounded latest-frame delivery with 98–101 fewer outputs than capture callbacks per run. CPU and PSS increase with GPU scaling under normal load.
+
+Six synthetic moving-target trials exercised the actual tablet GL and encoder with four asymmetric gray quadrants and one moving vertical stripe. FFmpeg verified all 180 of 180 decoded frames, including both axes, stripe position, size, and order. Physical camera measurements used the surroundings as found. The moving target was generated at the camera-input surface. T1830 owns product integration. Prefer direct output when the lens and hardware encoder both advertise it.
+
+The raw scalar observations cover 28 physical captures, 12 rejected profiles and six synthetic trials. No camera pictures were retained. The separate measurement package was removed after its service retired. [Raw measurements](artifacts/2026-11-29-camera-scale/observations.json.gz)
+
+To reproduce, use the scripts in `scripts/benchmarks/android-camera-scale/`. Build with `sh build.sh /absolute/new-directory` and an installed SDK in `ANDROID_HOME`. Install the resulting debug probe on the test tablet. Run `observe.py --serial SERIAL --camera ID --input 640x360 --output 800x450 --scaled --result run.json` with Python 3. Add `--pattern` for generated geometry or `--delay 45` for deliberate load. Run `check_pattern.py run.json` with Python 3 for a pattern result. Remove `com.blent.scaletrial` after the service retires.

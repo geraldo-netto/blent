@@ -1,0 +1,107 @@
+package com.blent.scaletrial;
+
+import android.app.*;
+import android.content.*;
+import android.hardware.camera2.*;
+import android.media.*;
+import android.os.*;
+import android.util.Size;
+import android.view.Surface;
+import java.io.*;
+import java.util.*;
+import org.json.*;
+
+// A separate camera-only foreground service. Sole worker owns one finite observation.
+public final class ScaleTrial extends Service {
+    private boolean active;
+    private int latestStart;
+
+    @Override public android.os.IBinder onBind(Intent request) { return null; }
+
+    @Override public int onStartCommand(Intent intent, int flags, int id) {
+        NotificationManager notifications = getSystemService(NotificationManager.class);
+        notifications.createNotificationChannel(new NotificationChannel("trial", "Camera measurements",
+            NotificationManager.IMPORTANCE_LOW));
+        startForeground(1, new Notification.Builder(this, "trial")
+            .setSmallIcon(android.R.drawable.ic_menu_camera).setContentTitle("Measuring camera scaling").build());
+        latestStart = id;
+        if (active) return START_NOT_STICKY;
+        active = true;
+        new Thread(() -> runCase(intent), "camera-scale-trial").start();
+        return START_NOT_STICKY;
+    }
+
+    private void runCase(Intent intent) {
+        JSONObject report = new JSONObject();
+        try {
+            measure(intent, report);
+        } catch (Exception e) {
+            try { report.put("error", android.util.Log.getStackTraceString(e)); }
+            catch (JSONException impossible) { throw new AssertionError(impossible); }
+        } finally {
+            try (FileOutputStream out = openFileOutput("result.tmp", MODE_PRIVATE)) {
+                out.write(report.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            } catch (IOException e) { android.util.Log.e("ScaleTrial", "write result", e); }
+            if (!new File(getFilesDir(), "result.tmp").renameTo(new File(getFilesDir(), "result.json")))
+                android.util.Log.e("ScaleTrial", "publish result failed");
+            new Handler(getMainLooper()).post(() -> { active = false; stopSelfResult(latestStart); });
+        }
+    }
+
+    private static void checkGeometry(Size input, Size output, boolean scale, CameraCharacteristics characteristics,
+                                      JSONObject report) throws JSONException {
+        android.hardware.camera2.params.StreamConfigurationMap map =
+            characteristics.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+        Class<?> type = scale ? android.graphics.SurfaceTexture.class : MediaCodec.class;
+        report.put("input", input).put("output", output).put("scale", scale)
+            .put("sensor_orientation", characteristics.get(CameraCharacteristics.SENSOR_ORIENTATION))
+            .put("clock_source", characteristics.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE));
+        JSONArray supported = new JSONArray();
+        for (Size candidate : map.getOutputSizes(type)) supported.put(candidate.toString());
+        report.put("camera_input_sizes", supported);
+        if (!Arrays.asList(map.getOutputSizes(type)).contains(input))
+            throw new IllegalArgumentException("Camera input size unavailable");
+        if (!scale && !input.equals(output)) throw new IllegalArgumentException("Direct sizes must match");
+        if ((long)input.getWidth() * output.getHeight() != (long)input.getHeight() * output.getWidth())
+            throw new IllegalArgumentException("Trial requires matching aspect ratios");
+    }
+
+    private void measure(Intent intent, JSONObject report) throws Exception {
+        report.put("case", intent.getStringExtra("case"));
+        String camera = intent.getStringExtra("camera");
+        Size input = Size.parseSize(intent.getStringExtra("input"));
+        Size output = Size.parseSize(intent.getStringExtra("output"));
+        boolean scale = intent.getBooleanExtra("scale", false);
+        int seconds = intent.getIntExtra("seconds", 8);
+        if (seconds < 2 || seconds > 60) throw new IllegalArgumentException("Duration must be 2..60 s");
+        CameraManager manager = getSystemService(CameraManager.class);
+        CameraCharacteristics characteristics = manager.getCameraCharacteristics(camera);
+        report.put("camera", camera);
+        checkGeometry(input, output, scale, characteristics, report);
+        report.put("thermal_start", getSystemService(PowerManager.class).getCurrentThermalStatus());
+        int delay = intent.getIntExtra("render_delay_ms", 0);
+        if (delay < 0 || delay > 100) throw new IllegalArgumentException("Invalid render delay");
+        report.put("render_delay_ms", delay);
+        try (TrialEncoder encoder = new TrialEncoder(output, report)) {
+            if (intent.getBooleanExtra("pattern", false)) {
+                report.put("pattern_frames", Pattern.write(encoder, input, output, getFilesDir()));
+                report.put("retired", true);
+                return;
+            }
+            observeCamera(manager, camera, input, output, scale, characteristics, encoder, seconds, delay, report);
+        }
+        report.put("thermal_end", getSystemService(PowerManager.class).getCurrentThermalStatus());
+        report.put("retired", true);
+    }
+    private static void observeCamera(CameraManager manager, String camera, Size input, Size output, boolean scale,
+                                      CameraCharacteristics characteristics, TrialEncoder encoder, int seconds,
+                                      int delay, JSONObject report) throws Exception {
+            try (CameraScale gl = scale ? new CameraScale(encoder.surface, input, output) : null;
+                 CameraRun run = new CameraRun(manager, camera, gl == null ? encoder.surface : gl.surface)) {
+                if (gl != null) gl.listen(run.handler);
+                run.start(characteristics);
+                encoder.observe(run, gl, seconds, delay, report);
+            }
+    }
+
+}

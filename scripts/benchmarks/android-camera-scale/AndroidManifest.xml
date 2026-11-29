@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.blent.scaletrial">
+    <uses-sdk android:minSdkVersion="30" android:targetSdkVersion="34" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <application android:label="Blent camera scale trial" android:debuggable="true">
+        <service android:name=".ScaleTrial" android:exported="true" android:permission="android.permission.DUMP"
+            android:foregroundServiceType="camera" />
+    </application>
+</manifest>
