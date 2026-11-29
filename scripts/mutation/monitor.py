@@ -17,6 +17,7 @@ class Progress:
         self.completed = 0
         self.stage = ''
         self.case_records = 0
+        self.mutant_records = 0
         self.stall = ''
         self.fragment = b''
         self.discard = False
@@ -29,6 +30,9 @@ class Progress:
             self.stall = line[14:][:256]
         elif re.match(r'^test(?: |_)\S.* \.\.\. (?:ok|FAILED|FAIL|ERROR)$', line):
             self.case_records += 1
+            self.stage = line[:256]
+        elif re.match(r'^(?:caught|MISSED|unviable|TIMEOUT)\s+.+\.rs:\d+:\d+: ', line, re.IGNORECASE):
+            self.mutant_records += 1
             self.stage = line[:256]
         elif re.match(r'^(?:> Task |Finished |Compiling |CC\s)', line):
             self.stage = line[:256]
@@ -52,7 +56,7 @@ class Progress:
             self.feed(stream.read(min(65536, end - stream.tell())))
 
     def snapshot(self):
-        return dict(completed=self.completed, test_records=self.case_records, stage=self.stage)
+        return dict(completed=self.completed, test_records=self.case_records, mutant_records=self.mutant_records, stage=self.stage)
 
 
 @contextmanager

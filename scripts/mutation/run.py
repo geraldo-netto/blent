@@ -10,7 +10,7 @@ import subprocess
 import sys
 
 from evidence import summarize
-from process import execute
+from monitor import supervise
 
 ROOT = Path(__file__).resolve().parents[2]
 VERSION = 'cargo-mutants 27.1.0'
@@ -61,7 +61,7 @@ def profile(name, platform):
 
 def command(selected, args, output):
     result = ['cargo', 'mutants', '--no-config', '--baseline=run', '--copy-target=false',
-              '--output', str(output), '--timeout', str(args.test_timeout),
+              '--output', str(output), '--caught', '--unviable', '--timeout', str(args.test_timeout),
               '--build-timeout', str(args.build_timeout), '--jobs', str(args.jobs),
               '--jobserver-tasks', str(args.build_jobs), '--cargo-arg=--locked', '--colors=never']
     for package in selected['packages']:
@@ -112,8 +112,8 @@ def run(args):
                     cwd=ROOT, text=True).strip(), sources=hashes, profile=args.profile,
                     selection=selected, platform=sys.platform, version=version, command=invocation)
     write_json(output / 'manifest.json', manifest)
-    process = execute(invocation, source, environment(output, args.build_jobs),
-                      output / 'run.log', args.campaign_timeout)
+    process = supervise(invocation, source, environment(output, args.build_jobs),
+                      output / 'run.log', args.checkpoint_interval)
     report = collect(output, process)
     report.update(process=process, profile=args.profile, platform=sys.platform,
                   snapshot_unchanged=unchanged(source, hashes),
@@ -139,7 +139,7 @@ def main():
     parser.add_argument('--build-jobs', type=positive, default=6)
     parser.add_argument('--test-timeout', type=positive, default=60)
     parser.add_argument('--build-timeout', type=positive, default=600)
-    parser.add_argument('--campaign-timeout', type=positive, default=7200)
+    parser.add_argument('--checkpoint-interval', type=positive, default=30)
     return run(parser.parse_args())
 
 

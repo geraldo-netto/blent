@@ -15,7 +15,6 @@ permissions:
 jobs:
   mutation:
     runs-on: ${{ inputs.profile == 'windows-autostart' && 'windows-2022' || 'ubuntu-latest' }}
-    timeout-minutes: 150
     steps:
       - run: git config --global core.autocrlf false
       - uses: actions/checkout@v4

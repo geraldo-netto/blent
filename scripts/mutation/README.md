@@ -100,11 +100,13 @@ Kotlin. These latter three generated campaigns have Linux evidence; their full
 Windows campaigns are unmeasured and are outside the accepted bounded requirement.
 
 Defaults: two workers, six compiler jobs, 60-second test timeout, 600-second build
-timeout and a two-hour campaign deadline. Adjust `--jobs`, `--build-jobs`,
-`--test-timeout`, `--build-timeout`, `--campaign-timeout`. More workers use more
+timeout. The campaign logs completed mutant records every 30 seconds while work continues. Adjust `--jobs`, `--build-jobs`,
+`--test-timeout`, `--build-timeout`, `--checkpoint-interval`. More workers use more
 memory/disk. The runner records hashes and commands before cargo-mutants works in
 further private copies; no mutation is applied to the live checkout. The manual
 `mutation.yml` workflow preserves this evidence separately from line coverage.
+
+T1832 reviewed the pinned engine. Each mutant test receives an elapsed timeout, even if the command omits both timeout options. The runner can collect its full candidate inventory and unified diffs independently with `--list --json --diff`. T1861 tracks executing these edits under the progress supervisor. Pending that change, an engine timeout remains an inconclusive result. GitHub-hosted jobs remain subject to the provider's execution limit. [Pinned timeout calculation](https://github.com/sourcefrog/cargo-mutants/blob/v27.1.0/src/timeouts.rs)
 
 T671: cargo-mutants 27.1.0's `--test-package` alone does not apply to the baseline.
 The runner supplies explicit Cargo package arguments too, and the importer rejects

@@ -12,6 +12,14 @@ from monitor import Progress, supervise
 
 
 class NativeProgressTest(unittest.TestCase):
+    def test_t1860_generated_campaign_counts_only_completed_mutant_records(self):
+        progress = Progress()
+        progress.feed(b'Found 5 mutants to test\n INFO tick\n')
+        for status in ('caught', 'MISSED', 'unviable', 'TIMEOUT'):
+            progress.feed(f'{status}   src/lib.rs:1:4: replace guard in 0s build + 1s test\n'.encode())
+        progress.feed(b'5 mutants tested in 7s: 2 caught\n')
+        self.assertEqual(progress.snapshot()['mutant_records'], 4)
+
     def test_t1719_only_complete_semantic_records_count(self):
         p = Progress()
         p.feed(b'tick\nBLENT_PRO')
@@ -19,7 +27,7 @@ class NativeProgressTest(unittest.TestCase):
         p.feed(b'GRESS 8\nBLENT_PROGRESS 3\nBLENT_PROGRESS 8\n')
         p.feed(b'x'*6000 + b'BLENT_STALLED false')
         p.feed(b' tail\nBLENT_STALLED \n')
-        self.assertEqual(p.snapshot(), dict(completed=8, test_records=0, stage=''))
+        self.assertEqual(p.snapshot(), dict(completed=8, test_records=0, mutant_records=0, stage=''))
         self.assertEqual(p.stall, '')
         p.feed(b'test policy ... ok\nBLENT_STALLED invariant failed\n')
         self.assertEqual(p.stage, 'test policy ... ok')
