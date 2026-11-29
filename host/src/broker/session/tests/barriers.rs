@@ -190,7 +190,7 @@ async fn t872_fragmented_capabilities_and_malformed_management_fail_closed() {
     rig.io.lock().unwrap().quantum = 1;
     rig.message(Message::Capabilities(15));
     rig.pump(1).unwrap();
-    assert_eq!(rig.host.capabilities(), Some(15));
+    assert_eq!(rig.host.supports(Resource::Speakers), Some(true));
     rig.message(Message::Capabilities(15));
     assert!(rig.pump(2).is_err());
     assert!(rig.host.transport.is_none());
@@ -253,5 +253,37 @@ async fn t872_invalid_runtime_bounds_are_rejected_before_admission() {
             queued_messages,
             ..Limits::default()
         });
+    }
+}
+
+#[tokio::test]
+async fn t1604_advertised_resource_bits_gate_offers_without_reserving_a_slot() {
+    let resources = [
+        Resource::DisplaySession,
+        Resource::Camera,
+        Resource::Microphone,
+        Resource::Speakers,
+    ];
+    for mask in 0..16 {
+        let mut rig = Rig::new();
+        rig.pump(0).unwrap();
+        rig.message(Message::Capabilities(mask));
+        rig.pump(0).unwrap();
+        for (bit, resource) in resources.into_iter().enumerate() {
+            let expected = mask & (1 << bit) != 0;
+            assert_eq!(
+                rig.try_register(resource).is_ok(),
+                expected,
+                "mask {mask}, {resource:?}"
+            );
+            assert_eq!(rig.host.slots[bit].is_some(), expected);
+        }
+        rig.pump(1).unwrap();
+        let offers = rig
+            .messages
+            .iter()
+            .filter(|message| matches!(message, Message::Offer(..)))
+            .count();
+        assert_eq!(offers, mask.count_ones() as usize);
     }
 }

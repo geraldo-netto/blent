@@ -81,7 +81,10 @@ async fn t872_failed_native_retirement_does_not_release_link_ownership() {
     .await
     .unwrap();
     connection.retire().await.unwrap();
-    assert!(connection.session().capabilities().is_none());
+    assert!(connection
+        .session()
+        .supports(blent_config::connection::management::Resource::DisplaySession)
+        .is_none());
 }
 #[tokio::test]
 async fn t872_verified_setup_rechecks_current_pairing_before_install() {

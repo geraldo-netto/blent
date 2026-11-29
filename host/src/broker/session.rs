@@ -127,8 +127,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
     pub fn current(&self, lease: &Lease) -> bool {
         self.resources.current(lease)
     }
-    pub fn capabilities(&self) -> Option<u8> {
+    pub(super) fn supports(&self, resource: Resource) -> Option<bool> {
         self.capabilities
+            .map(|mask| mask & (1 << (resource as u8 - 1)) != 0)
     }
     pub fn register(
         &mut self,
@@ -140,6 +141,11 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
         timeout: i64,
     ) -> Result<Lease> {
         self.transport()?;
+        // An offer already in flight before the advertisement is checked by the tablet.
+        ensure!(
+            self.supports(resource) != Some(false),
+            "resource unavailable on tablet"
+        );
         self.room()?;
         // Validate before reserving Resources or mutating local ownership.
         let mut profile_bytes = [0; 256];

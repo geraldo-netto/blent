@@ -166,6 +166,9 @@ impl Rig {
             .unwrap();
     }
     fn register(&mut self, resource: Resource) -> Lease {
+        self.try_register(resource).unwrap()
+    }
+    fn try_register(&mut self, resource: Resource) -> Result<Lease> {
         let profile = match resource {
             Resource::DisplaySession => Profile::Display,
             Resource::Camera => Profile::Camera(blent_config::connection::management::Camera {
@@ -185,16 +188,14 @@ impl Rig {
                 background: false,
             }),
         };
-        self.host
-            .register(
-                resource,
-                resource as u64,
-                Credential::new([1; 32]),
-                profile,
-                0,
-                1000,
-            )
-            .unwrap()
+        self.host.register(
+            resource,
+            resource as u64,
+            Credential::new([1; 32]),
+            profile,
+            0,
+            1000,
+        )
     }
     pub(crate) fn admit(&mut self, resource: Resource) -> Lease {
         let lease = self.register(resource);

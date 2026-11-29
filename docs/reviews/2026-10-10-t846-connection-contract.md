@@ -2387,3 +2387,12 @@ normal-suite checks, native individual counters and complexity. Real devices,
 production host services and physical acceptance remain untouched/postponed.
 
 </details>
+
+### November 29 broker resource offers
+
+Once the tablet advertises its capability mask, the broker rejects excluded
+resource registrations before allocating a local resource slot or sending an
+offer. Offers sent while the first advertisement is in flight follow the
+existing tablet-side check. The advertisement never replaces resource consent.
+T1604 exercises all 16 masks against all four resource types, including emitted
+offers, and the fragmented and duplicate advertisement tests remain in place.
