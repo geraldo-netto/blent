@@ -1,5 +1,34 @@
 use super::*;
 use std::{cell::Cell, rc::Rc};
+
+#[test]
+fn t1963_camera_stop_uses_red_only_while_available() {
+    let red = egui::Color32::from_rgb(145, 61, 61);
+    for theme in [egui::Theme::Light, egui::Theme::Dark] {
+        for (state, expected) in [
+            (CameraState::Streaming, true),
+            (CameraState::Starting, true),
+            (CameraState::Stopping, true),
+            (CameraState::Stopped, false),
+        ] {
+            let context = egui::Context::default();
+            context.set_theme(theme);
+            let output = context.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    Panel::default().buttons(ui, &CameraProfile::default(), &state);
+                });
+            });
+            assert_eq!(
+                output.shapes.iter().any(
+                    |shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == red)
+                ),
+                expected,
+                "{theme:?} {state:?}"
+            );
+        }
+    }
+}
+
 struct Backend {
     mode: Rc<Cell<u8>>,
     updates: Rc<Cell<usize>>,

@@ -205,10 +205,7 @@ impl Panel {
                 ui.ctx()
                     .request_repaint_after(std::time::Duration::from_millis(100));
             }
-            if ui
-                .add_enabled(active, egui::Button::new("Stop camera"))
-                .clicked()
-            {
+            if crate::workspace_style::resource_stop(ui, "Stop camera", active).clicked() {
                 self.stop();
             }
         });

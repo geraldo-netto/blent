@@ -124,6 +124,22 @@ pub(super) fn readable(requested: Color32, background: Color32) -> Color32 {
     }
 }
 
+pub(super) fn resource_stop(
+    ui: &mut egui::Ui,
+    label: impl Into<String>,
+    enabled: bool,
+) -> egui::Response {
+    let label = label.into();
+    let button = if enabled {
+        let fill = Color32::from_rgb(145, 61, 61);
+        let foreground = readable(ui.visuals().text_color(), fill);
+        egui::Button::new(egui::RichText::new(label).color(foreground)).fill(fill)
+    } else {
+        egui::Button::new(label)
+    };
+    ui.add_enabled(enabled, button)
+}
+
 pub(super) fn configure_desktop(context: &egui::Context) {
     #[cfg(target_os = "linux")]
     install_desktop(context, crate::platform::appearance::load());

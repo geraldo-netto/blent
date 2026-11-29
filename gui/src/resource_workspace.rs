@@ -474,15 +474,13 @@ fn buttons(
     };
     let available = enabled && (stopping || view.can_start());
     let label = format!("{verb} {}", title(resource).to_lowercase());
-    let button = if available && stopping {
-        let fill = egui::Color32::from_rgb(145, 61, 61);
-        let foreground = crate::workspace_style::readable(ui.visuals().text_color(), fill);
-        egui::Button::new(egui::RichText::new(label).color(foreground)).fill(fill)
+    let response = if stopping {
+        crate::workspace_style::resource_stop(ui, label, available)
     } else {
-        egui::Button::new(label).selected(available)
+        ui.add_enabled(available, egui::Button::new(label).selected(available))
     };
     let mut selected = None;
-    if ui.add_enabled(available, button).clicked() {
+    if response.clicked() {
         selected = Some(action);
     }
     if ui

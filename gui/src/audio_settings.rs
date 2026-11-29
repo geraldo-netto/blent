@@ -120,9 +120,7 @@ impl Panel {
             {
                 self.error = self.start(options.clone(), direction).err();
             }
-            if ui
-                .add_enabled(active, egui::Button::new(format!("Stop {label}")))
-                .clicked()
+            if crate::workspace_style::resource_stop(ui, format!("Stop {label}"), active).clicked()
             {
                 self.stop();
             }
@@ -312,6 +310,49 @@ mod tests {
     use super::*;
     mod identity;
     mod replacement;
+
+    #[test]
+    fn t1963_audio_stop_uses_red_only_while_available() {
+        for theme in [egui::Theme::Light, egui::Theme::Dark] {
+            assert_audio_stop_colors(theme);
+        }
+    }
+
+    fn assert_audio_stop_colors(theme: egui::Theme) {
+        let red = egui::Color32::from_rgb(145, 61, 61);
+        for (state, expected) in [
+            (AudioState::Streaming, 2),
+            (AudioState::Starting, 2),
+            (AudioState::Stopping, 2),
+            (AudioState::Stopped, 0),
+        ] {
+            let context = egui::Context::default();
+            context.set_theme(theme);
+            let output = context.run(Default::default(), |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    for direction in [Direction::Microphone, Direction::Speakers] {
+                        Panel::default().buttons(
+                            ui,
+                            &AudioOptions::new(direction),
+                            state,
+                            direction,
+                        );
+                    }
+                });
+            });
+            assert_eq!(
+                output
+                    .shapes
+                    .iter()
+                    .filter(
+                        |shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == red)
+                    )
+                    .count(),
+                expected,
+                "{theme:?} {state:?}"
+            );
+        }
+    }
 
     #[test]
     fn t1273_audio_states_preserve_pending_and_retiring_ownership() {
