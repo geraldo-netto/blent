@@ -167,3 +167,43 @@ fn t1466_modes_strength_and_invalid_updates_are_bounded() {
         .is_err());
     }
 }
+
+#[test]
+fn t1954_auto_shadows_lift_substantial_dark_center_and_protect_background() {
+    let profile = CameraProfile {
+        shadow_strength: 100,
+        ..profile()
+    };
+    let mut original = frame(&profile, 235);
+    for y in 30..90 {
+        original[y * 160 + 40..y * 160 + 65].fill(48);
+    }
+    let shadow = 60 * 160 + 50;
+    let mut adjustment = AutoBrightness::new(&profile).unwrap();
+    for _ in 0..60 {
+        let mut output = original.clone();
+        adjustment.apply(&mut output).unwrap();
+        assert_eq!(output[0], 235);
+        assert_eq!(&output[19200..], &original[19200..]);
+    }
+    let mut output = original.clone();
+    adjustment.apply(&mut output).unwrap();
+    assert!(
+        output[shadow] >= 72,
+        "shadow remained at {}",
+        output[shadow]
+    );
+}
+
+#[test]
+fn t1954_sparse_dark_samples_do_not_drive_shadow_lift() {
+    let profile = profile();
+    let mut original = frame(&profile, 200);
+    original[60 * 160 + 60] = 48;
+    let mut output = original.clone();
+    AutoBrightness::new(&profile)
+        .unwrap()
+        .apply(&mut output)
+        .unwrap();
+    assert_eq!(output, original);
+}

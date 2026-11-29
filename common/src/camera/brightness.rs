@@ -51,10 +51,12 @@ impl AutoBrightness {
             return Ok(());
         }
         let luma = &mut frame[..self.width * self.height];
-        let mean = self.center_mean(luma);
         let target = match self.mode {
             ShadowMode::Manual => 0.45,
-            _ => (0.5f32.ln() / mean.clamp(1.0 / 219.0, 0.5).ln()).clamp(0.45, 1.0),
+            _ => {
+                let level = self.center_luma(luma).clamp(1.0 / 219.0, 0.5);
+                (0.5f32.ln() / level.ln()).clamp(0.45, 1.0)
+            }
         };
         self.gamma += (target - self.gamma) * self.blend;
         let table = curve(self.gamma, self.strength);
@@ -64,15 +66,27 @@ impl AutoBrightness {
         Ok(())
     }
 
-    fn center_mean(&self, luma: &[u8]) -> f32 {
+    fn center_luma(&self, luma: &[u8]) -> f32 {
         let mut total = 0u32;
         let mut count = 0u32;
+        let mut dark_total = 0u32;
+        let mut dark_count = 0u32;
         // Central half of each axis; at most 64 x 64 samples, no face detection.
         for y in (self.height / 4..self.height * 3 / 4).step_by(self.height.div_ceil(128)) {
             for x in (self.width / 4..self.width * 3 / 4).step_by(self.width.div_ceil(128)) {
-                total += u32::from(luma[y * self.width + x].clamp(16, 235) - 16);
+                let value = u32::from(luma[y * self.width + x].clamp(16, 235) - 16);
+                total += value;
+                if value <= 61 {
+                    dark_total += value;
+                    dark_count += 1;
+                }
                 count += 1;
             }
+        }
+        // Ignore sparse shadows. A dark area covering at least a quarter of
+        // the center can drive the existing highlight-protected curve.
+        if dark_count * 4 >= count {
+            return dark_total as f32 / (dark_count as f32 * 219.0);
         }
         total as f32 / (count as f32 * 219.0)
     }

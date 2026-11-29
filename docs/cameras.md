@@ -55,8 +55,9 @@ option is `--image-mode manual|auto`. Both modes keep the selected bitrate polic
 
 **Shadow correction** offers **Off**, **Auto** and **Manual**, with a 0–100% strength
 slider. Defaults are **Auto at 40%**. Auto meters the central half of each image
-axis and smooths the correction over successive frames; Manual uses a fixed
-correction target. Both protect highlights, preserve black/white endpoints and
+axis and smooths the correction over successive frames. When at least a quarter
+of those samples are dark, their brightness sets the correction target. Manual
+uses a fixed correction target. Both protect highlights, preserve black/white endpoints and
 leave chroma unchanged. Zero strength is an exact bypass. This is image processing,
 not face detection or sensor exposure control; it cannot recover missing detail
 and can make captured noise more visible. The bounded luma pass owns only scalar
