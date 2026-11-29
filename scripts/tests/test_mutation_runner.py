@@ -10,7 +10,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mutation'))
 import evidence
-import process
+from monitor import supervise
 import run as mutation
 
 
@@ -125,14 +125,14 @@ class MutationEvidenceTest(unittest.TestCase):
 
 class MutationIsolationTest(unittest.TestCase):
     @unittest.skipUnless(sys.platform == 'linux', 'native Linux process ownership')
-    def test_t652_deadline_kills_descendants_with_separate_process_groups(self):
+    def test_t652_confirmed_stall_retires_descendants_with_separate_process_groups(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             script = ('import subprocess,sys,time,pathlib; '
                       'p=subprocess.Popen([sys.executable,"-c","import time; time.sleep(30)"],'
                       'start_new_session=True); pathlib.Path("child.pid").write_text(str(p.pid)); '
-                      'time.sleep(30)')
-            process.execute([sys.executable, '-c', script], root, dict(os.environ), root/'log', .5)
+                      'print("BLENT_STALLED fixture has no producer", flush=True); time.sleep(30)')
+            supervise([sys.executable, '-c', script], root, dict(os.environ), root/'log', .05)
             pid = int((root/'child.pid').read_text())
             status = Path(f'/proc/{pid}/status')
             try:
@@ -145,7 +145,7 @@ class MutationIsolationTest(unittest.TestCase):
                     pass
 
     @unittest.skipUnless(os.name == 'nt', 'native Windows process ownership')
-    def test_t652_windows_deadline_kills_separate_group_descendants(self):
+    def test_t652_windows_confirmed_stall_retires_separate_group_descendants(self):
         import ctypes
         kernel = ctypes.WinDLL('kernel32', use_last_error=True)
         kernel.OpenProcess.restype = ctypes.c_void_p
@@ -158,16 +158,16 @@ class MutationIsolationTest(unittest.TestCase):
             script = ('import subprocess,sys,time,pathlib; '
                       f'p=subprocess.Popen([sys.executable,"-c",{leaf!r}], '
                       'creationflags=subprocess.CREATE_NEW_PROCESS_GROUP); '
-                      'pathlib.Path("child.pid").write_text(str(p.pid)); time.sleep(30)')
-            result = process.execute([sys.executable, '-c', script], root, dict(os.environ),
+                      'pathlib.Path("child.pid").write_text(str(p.pid)); print("BLENT_STALLED fixture has no producer", flush=True); time.sleep(30)')
+            result = supervise([sys.executable, '-c', script], root, dict(os.environ),
                                      root/'log', 2)
             pid = int((root/'child.pid').read_text())
             handle = kernel.OpenProcess(0x100001, False, pid)
             try:
-                self.assertEqual(result['status'], 'timeout')
+                self.assertEqual(result['status'], 'stalled')
                 if handle:
                     self.assertEqual(kernel.WaitForSingleObject(handle, 5000), 0,
-                                     'T652: descendant survived the campaign deadline')
+                                     'T652: descendant survived original process retirement')
             finally:
                 if handle:
                     kernel.TerminateProcess(handle, 1)
@@ -218,13 +218,13 @@ class MutationIsolationTest(unittest.TestCase):
         for package in selected['test_packages']:
             self.assertIn('--cargo-arg=--package=' + package, command)
 
-    def test_t652_deadline_and_missing_executable_are_not_caught(self):
+    def test_t652_confirmed_stall_and_missing_executable_are_not_caught(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
-            command = [sys.executable, '-c', 'import time; time.sleep(30)']
-            result = process.execute(command, root, dict(os.environ), root/'timeout.log', .1)
-            self.assertEqual(result['status'], 'timeout')
-            result = process.execute([str(root/'missing')], root, dict(os.environ), root/'error.log', 1)
+            command = [sys.executable, '-c', 'print("BLENT_STALLED no remaining producer", flush=True)']
+            result = supervise(command, root, dict(os.environ), root/'stall.log', .1)
+            self.assertEqual(result['status'], 'stalled')
+            result = supervise([str(root/'missing')], root, dict(os.environ), root/'error.log', 1)
             self.assertEqual(result['status'], 'tool_error')
 
     def test_t652_positive_bounded_inputs_and_no_in_place_command(self):

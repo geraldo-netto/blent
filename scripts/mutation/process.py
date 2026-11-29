@@ -3,7 +3,6 @@ import os
 from pathlib import Path
 import signal
 import subprocess
-import time
 
 
 def linux_children(pid):
@@ -45,25 +44,3 @@ def terminate(child):
     else:
         terminate_linux(child)
     child.wait(timeout=30)
-
-
-def execute(command, directory, environment, log, timeout):
-    started = time.monotonic()
-    with log.open('wb') as output:
-        try:
-            child = subprocess.Popen(command, cwd=directory, env=environment,
-                                     stdout=output, stderr=subprocess.STDOUT,
-                                     start_new_session=os.name != 'nt')
-        except OSError as error:
-            output.write(str(error).encode())
-            return dict(status='tool_error', error=str(error), command=command)
-        try:
-            code = child.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            terminate(child)
-            return dict(status='timeout', command=command, seconds=time.monotonic()-started)
-        except BaseException:
-            terminate(child)
-            raise
-    return dict(status='completed', code=code, command=command,
-                seconds=time.monotonic()-started)
