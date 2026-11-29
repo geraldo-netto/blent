@@ -159,7 +159,7 @@ impl Server {
                 input = std::future::poll_fn(|cx| self.readiness.poll(&mut self.clients, &mut self.links, cx)) => self.input(input)?,
                 reply = self.authority.next() => self.authority_event(reply?)?,
                 inventory = inventory_next(&mut self.inventory) => self.inventory_result(inventory)?,
-                _ = schedule::wait(deadline) => self.tick()?,
+                _ = crate::broker::wait_deadline(deadline) => self.tick()?,
             }
             self.close_requested()?;
             self.authorize_next()?;

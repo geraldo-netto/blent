@@ -119,20 +119,13 @@ impl Worker {
         loop {
             let deadline = self.shared.deadline(admission, self.settings.cleanup);
             tokio::select! { biased;
-                _ = wait_deadline(deadline) => return Err(Failure::TimedOut),
+                _ = crate::broker::wait_deadline(deadline) => return Err(Failure::TimedOut),
                 result = &mut operation => return result.map(Some).map_err(|_| Failure::Native),
                 _ = self.shared.wake.notified() => { if interruptible { return Ok(None); } },
             }
         }
     }
 }
-async fn wait_deadline(deadline: Option<Instant>) {
-    match deadline {
-        Some(deadline) => tokio::time::sleep_until(deadline).await,
-        None => std::future::pending().await,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

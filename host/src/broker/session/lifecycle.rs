@@ -27,6 +27,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
         self.notice(lease, State::Closing);
         Ok(())
     }
+    pub fn admission_deadline(&self) -> Option<i64> {
+        self.resources.admission_deadline()
+    }
+
     pub fn tick(&mut self, now: i64) -> Result<()> {
         self.room()?;
         for lease in self.resources.expire(now)?.into_iter().flatten() {

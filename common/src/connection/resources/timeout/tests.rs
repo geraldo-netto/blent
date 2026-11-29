@@ -146,3 +146,27 @@ fn t1103_invalid_tablet_offers_reject_without_consuming_request_identity() {
     assert!(tablet.offer(key(), 0, 0, 37).is_err());
     assert!(tablet.offer(key(), 17, 0, 37).is_ok());
 }
+
+#[test]
+fn t1773_deadline_tracks_earliest_pending_original() {
+    let mut resources = resources();
+    assert_eq!(resources.admission_deadline(), None);
+    let display = resources
+        .begin(Resource::DisplaySession, 1, 10, 20)
+        .unwrap();
+    let camera = resources.begin(Resource::Camera, 2, 12, 3).unwrap();
+    assert_eq!(resources.admission_deadline(), Some(15));
+    assert!(resources.revoke(&camera).unwrap());
+    assert_eq!(resources.admission_deadline(), Some(30));
+    assert_eq!(resources.expire(29).unwrap(), [None, None, None, None]);
+    assert_eq!(
+        resources
+            .expire(30)
+            .unwrap()
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>(),
+        vec![display]
+    );
+    assert_eq!(resources.admission_deadline(), None);
+}

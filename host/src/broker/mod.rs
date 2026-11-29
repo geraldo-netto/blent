@@ -17,3 +17,10 @@ pub mod control;
 pub mod link;
 
 pub mod capacity;
+
+async fn wait_deadline(deadline: Option<tokio::time::Instant>) {
+    match deadline {
+        Some(deadline) => tokio::time::sleep_until(deadline).await,
+        None => std::future::pending().await,
+    }
+}

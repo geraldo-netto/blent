@@ -36,9 +36,3 @@ impl Server {
             || self.controller.retirement_pending()
     }
 }
-pub(super) async fn wait(deadline: Option<Instant>) {
-    match deadline {
-        Some(deadline) => tokio::time::sleep_until(deadline).await,
-        None => std::future::pending().await,
-    }
-}

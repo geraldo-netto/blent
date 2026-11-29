@@ -72,6 +72,9 @@ impl Slot {
             channels_retired: true,
         }
     }
+    fn admission_deadline(&self) -> Option<i64> {
+        (!self.closing && self.stage != Stage::Admitted).then_some(self.deadline)
+    }
     fn live(&self, now: i64) -> Result<()> {
         ensure!(
             !self.closing && now >= 0 && now < self.deadline,
@@ -184,12 +187,25 @@ impl Resources {
         slot.closing = true;
         Ok(changed)
     }
+    /// Earliest absolute admission deadline on the clock supplied to begin.
+    /// Admitted and retiring leases have no admission timer.
+    pub fn admission_deadline(&self) -> Option<i64> {
+        self.slots
+            .iter()
+            .flatten()
+            .filter_map(Slot::admission_deadline)
+            .min()
+    }
+
     pub fn expire(&mut self, now: i64) -> Result<[Option<Lease>; 4]> {
         ensure!(now >= 0, "invalid monotonic time");
         let mut expired = [None, None, None, None];
         for (index, slot) in self.slots.iter_mut().enumerate() {
             if let Some(slot) = slot {
-                if !slot.closing && slot.stage != Stage::Admitted && now >= slot.deadline {
+                if slot
+                    .admission_deadline()
+                    .is_some_and(|deadline| now >= deadline)
+                {
                     slot.closing = true;
                     expired[index] = Some(slot.lease.clone());
                 }

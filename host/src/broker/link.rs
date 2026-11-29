@@ -193,12 +193,14 @@ async fn media(
     origin: Instant,
     resource_timeout: AdmissionTimeout,
 ) -> Result<()> {
-    let mut clock = tokio::time::interval(Duration::from_millis(20));
-    clock.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
+        let deadline = connection
+            .session()
+            .admission_deadline()
+            .map(|ms| origin + Duration::from_millis(ms as u64));
         tokio::select! {
             command = input.recv() => dispatch(connection.session(), bridges, command.context("local link owner gone")?, output, now(origin)?, resource_timeout)?,
-            _ = clock.tick() => connection.session().tick(now(origin)?)?,
+            _ = super::wait_deadline(deadline) => connection.session().tick(now(origin)?)?,
             event = std::future::poll_fn(|cx| poll_media(connection, bridges, cx, origin)) => {
                 if let MediaEvent::State(lease, state) = event? { emit(output, Event::State(lease, state))?; }
             }
