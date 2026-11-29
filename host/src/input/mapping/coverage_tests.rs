@@ -25,7 +25,7 @@ case "$*" in
 esac
 "#;
 
-fn isolated() {
+fn isolated(test: &str) {
     let dir = tempfile::tempdir().unwrap();
     for (name, source) in [("kscreen-doctor", SCREEN), ("busctl", BUS)] {
         let path = dir.path().join(name);
@@ -33,7 +33,7 @@ fn isolated() {
         std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
     }
     let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", TEST, "--nocapture"])
+        .args(["--exact", test, "--nocapture"])
         .env("BLENT_T497_MAPPING", "1")
         .env("HOME", dir.path())
         .env("PATH", dir.path())
@@ -41,6 +41,7 @@ fn isolated() {
         .env("XDG_SESSION_TYPE", "wayland")
         .output()
         .unwrap();
+    print!("{}", String::from_utf8_lossy(&output.stdout));
     assert!(
         output.status.success(),
         "{}{}",
@@ -189,7 +190,8 @@ async fn device_contract(root: &Path, identity: &DeviceIdentity) {
             &crate::native_commands::AcknowledgedCommands,
             "event7",
             identity,
-            "fixture-physical"
+            "fixture-physical",
+            &mut HashSet::new()
         )
         .await
     );
@@ -199,7 +201,8 @@ async fn device_contract(root: &Path, identity: &DeviceIdentity) {
             &crate::native_commands::AcknowledgedCommands,
             "event7",
             identity,
-            "fixture-physical"
+            "fixture-physical",
+            &mut HashSet::new()
         )
         .await
     );
@@ -211,7 +214,8 @@ async fn device_contract(root: &Path, identity: &DeviceIdentity) {
             &crate::native_commands::AcknowledgedCommands,
             "event7",
             identity,
-            "fixture-physical"
+            "fixture-physical",
+            &mut HashSet::new()
         )
         .await
     );
@@ -222,7 +226,8 @@ async fn device_contract(root: &Path, identity: &DeviceIdentity) {
             &crate::native_commands::AcknowledgedCommands,
             "event7",
             identity,
-            "fixture-physical"
+            "fixture-physical",
+            &mut HashSet::new()
         )
         .await
     );
@@ -232,7 +237,8 @@ async fn device_contract(root: &Path, identity: &DeviceIdentity) {
             &crate::native_commands::AcknowledgedCommands,
             "event7",
             identity,
-            "fixture-physical"
+            "fixture-physical",
+            &mut HashSet::new()
         )
         .await
     );
@@ -343,7 +349,7 @@ async fn adapter_failures(root: &Path) {
 #[tokio::test]
 async fn t497_mapping_retries_verify_device_ownership_and_readback() {
     if std::env::var_os("BLENT_T497_MAPPING").is_none() {
-        isolated();
+        isolated(TEST);
         return;
     }
     crate::test_logging::enable();
@@ -353,4 +359,83 @@ async fn t497_mapping_retries_verify_device_ownership_and_readback() {
     device_contract(&root, &identity).await;
     mapping_contract(&root, &identity).await;
     adapter_failures(&root).await;
+}
+
+#[tokio::test]
+async fn t1507_delayed_device_limits_foreign_name_reads_and_verifies_the_mapping() {
+    if std::env::var_os("BLENT_T497_MAPPING").is_none() {
+        isolated("input::mapping::coverage_tests::t1507_delayed_device_limits_foreign_name_reads_and_verifies_the_mapping");
+        return;
+    }
+    let root = std::path::PathBuf::from(std::env::var_os("HOME").unwrap());
+    physical(&root);
+    let script = r#"#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/bus-calls"
+case "$*" in
+ *available*) echo 'b true';;
+ *devicesSysNames*)
+   echo x >> "$HOME/pass"
+   set -- event0 event1 event2 event3 event4 event5 event6 event7
+   [ "$(/usr/bin/wc -l < "$HOME/pass")" -lt 4 ] || set -- "$@" event8
+   printf 'as %s' "$#"; printf ' "%s"' "$@"; echo;;
+ *set-property*) exit 0;;
+ *outputName*) echo 's "fixture-physical"';;
+ *event8*name*) echo 's "Blent Touch"';;
+ *name*) echo 's "Other input"';;
+ *) exit 42;;
+esac
+"#;
+    std::fs::write(root.join("busctl"), script).unwrap();
+    let start = std::time::Instant::now();
+    map_devices_to_output(
+        &crate::native_commands::AcknowledgedCommands,
+        true,
+        &DeviceIdentity::for_instance(0).unwrap(),
+        None,
+        1,
+    )
+    .await;
+    let trace = std::fs::read_to_string(root.join("bus-calls")).unwrap();
+    let reads = trace.lines().filter(|l| l.ends_with(" name")).count();
+    let sets = trace.lines().filter(|l| l.contains("set-property")).count();
+    let verified = trace.lines().filter(|l| l.ends_with(" outputName")).count();
+    println!("T1507 {} busctl processes, {reads} name reads, {sets} writes, {verified} readbacks, {:?} to mapped", trace.lines().count(), start.elapsed());
+    assert_eq!((sets, verified), (1, 1));
+    assert_eq!(reads, 9);
+}
+
+#[tokio::test]
+async fn t1507_returning_sysname_gets_fresh_ownership_and_failed_reads_retry() {
+    if std::env::var_os("BLENT_T497_MAPPING").is_none() {
+        isolated("input::mapping::coverage_tests::t1507_returning_sysname_gets_fresh_ownership_and_failed_reads_retry");
+        return;
+    }
+    let root = std::path::PathBuf::from(std::env::var_os("HOME").unwrap());
+    let ident = DeviceIdentity::for_instance(0).unwrap();
+    let commands = &crate::native_commands::AcknowledgedCommands;
+    let mut foreign = HashSet::new();
+    let sysname = || vec!["event7".to_owned()];
+    assert_eq!(
+        map_kwin_pass(commands, sysname(), &ident, "screen", &mut foreign).await,
+        0
+    );
+    assert!(foreign.is_empty());
+    std::fs::write(root.join("name"), "s \"external\"").unwrap();
+    assert_eq!(
+        map_kwin_pass(commands, sysname(), &ident, "screen", &mut foreign).await,
+        0
+    );
+    assert!(foreign.contains("event7"));
+    assert_eq!(
+        map_kwin_pass(commands, vec![], &ident, "screen", &mut foreign).await,
+        0
+    );
+    assert!(foreign.is_empty());
+    std::fs::write(root.join("name"), format!("s \"{}\"", ident.touch)).unwrap();
+    std::fs::write(root.join("readback"), "s \"screen\"").unwrap();
+    assert_eq!(
+        map_kwin_pass(commands, sysname(), &ident, "screen", &mut foreign).await,
+        1
+    );
+    assert!(foreign.is_empty());
 }

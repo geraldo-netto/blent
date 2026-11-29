@@ -1,6 +1,7 @@
 //! Desktop-specific mapping adapters, independent of wire authentication.
 use super::linux::{DeviceIdentity, KWIN_INPUT_IFACE};
 use crate::native_commands::CommandPort;
+use std::collections::HashSet;
 use tracing::{info, warn};
 mod x11;
 mod x11_cache;
@@ -126,6 +127,7 @@ pub(super) async fn map_devices_using(
     // KWin registers a device slightly after uinput creates it, so retry
     // rather than racing it. The same loop also covers a mapping that KWin
     // accepted but did not keep, which is what the read-back below catches.
+    let mut foreign = HashSet::new();
     for attempt in 0..20 {
         if attempt > 0 {
             tokio::time::sleep(std::time::Duration::from_millis(250)).await;
@@ -143,12 +145,12 @@ pub(super) async fn map_devices_using(
             return;
         };
 
-        let mut mapped = 0;
-        for sysname in devices {
-            mapped += usize::from(map_kwin_device(commands, &sysname, ident, &output).await);
+        // Linux may reuse event numbers between listings. Forget negative evidence
+        // at least once per second and perform a fresh final pass before giving up.
+        if attempt % 4 == 0 || attempt == 19 {
+            foreign.clear();
         }
-
-        if mapped >= expected {
+        if map_kwin_pass(commands, devices, ident, &output, &mut foreign).await >= expected {
             return;
         }
     }
@@ -156,18 +158,49 @@ pub(super) async fn map_devices_using(
     warn!("Input devices did not appear in KWin within 5s — mapping skipped");
 }
 
+async fn map_kwin_pass(
+    commands: &dyn CommandPort,
+    devices: Vec<String>,
+    ident: &DeviceIdentity,
+    output: &str,
+    foreign: &mut HashSet<String>,
+) -> usize {
+    foreign.retain(|key| devices.contains(key));
+    let mut mapped = 0;
+    for sysname in devices {
+        mapped += usize::from(map_kwin_device(commands, &sysname, ident, output, foreign).await);
+    }
+    mapped
+}
+
 pub(super) async fn map_kwin_device(
     commands: &dyn CommandPort,
     sysname: &str,
     ident: &DeviceIdentity,
     output: &str,
+    foreign: &mut HashSet<String>,
 ) -> bool {
+    if foreign.contains(sysname) {
+        return false;
+    }
     let Some(name) = kwin_device_property(commands, sysname, "name").await else {
         return false;
     };
     if !ident.owns(&name) {
+        if foreign.len() < 256 && sysname.len() <= 255 {
+            foreign.insert(sysname.to_owned());
+        }
         return false;
     }
+    set_and_verify_output(commands, sysname, &name, output).await
+}
+
+async fn set_and_verify_output(
+    commands: &dyn CommandPort,
+    sysname: &str,
+    name: &str,
+    output: &str,
+) -> bool {
     let ok = crate::kwin::set_property_with(
         commands,
         &format!("/org/kde/KWin/InputDevice/{}", sysname),

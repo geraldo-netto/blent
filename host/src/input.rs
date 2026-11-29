@@ -828,7 +828,8 @@ mod tests {
                 &crate::native_commands::AcknowledgedCommands,
                 "event-fixture",
                 &super::DeviceIdentity::for_instance(0).unwrap(),
-                &selected
+                &selected,
+                &mut std::collections::HashSet::new(),
             )
             .await
         );
