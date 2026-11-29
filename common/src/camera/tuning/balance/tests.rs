@@ -179,3 +179,35 @@ fn t1845_balanced_light_holds_exposure_and_releases_dim_scene_controls() {
     assert_eq!(sensor.exposure, 33);
     assert_eq!(sensor.noise, Noise::Device);
 }
+
+#[test]
+fn t1953_bright_background_keeps_a_dark_center_subject_from_losing_exposure() {
+    let profile = profile();
+    let mut frame = vec![235; profile.frame_bytes().unwrap()];
+    for row in 0..16 {
+        for column in 0..16 {
+            if (4..12).contains(&row) && (4..12).contains(&column) {
+                let y = (2 * row + 1) * 120 / 32;
+                let x = (2 * column + 1) * 160 / 32;
+                frame[y * 160 + x] = if column < 8 { 48 } else { 180 };
+            }
+        }
+    }
+    let mut feedback = Feedback::default();
+    let initial = Sensor::default();
+    let sample = |feedback: &mut Feedback, seconds| {
+        feedback
+            .observe(
+                Duration::from_secs(seconds),
+                &frame,
+                &profile,
+                caps(),
+                initial,
+            )
+            .unwrap()
+    };
+    assert_eq!(sample(&mut feedback, 0), initial);
+    let result = sample(&mut feedback, 1);
+    assert_eq!(result.exposure, initial.exposure);
+    assert_eq!(result.metering, Metering::Center);
+}

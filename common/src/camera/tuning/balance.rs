@@ -15,6 +15,7 @@ enum Scene {
 
 fn observe_scene(frame: &[u8], width: usize, height: usize) -> Scene {
     let mut center = 0u32;
+    let mut center_shadows = 0u32;
     let mut highlights = 0u32;
     // Fixed 16×16 grid, with 64 metering samples in the central half.
     for row in 0..16 {
@@ -25,13 +26,20 @@ fn observe_scene(frame: &[u8], width: usize, height: usize) -> Scene {
             highlights += u32::from(sample >= 228);
             if (4..12).contains(&row) && (4..12).contains(&column) {
                 center += u32::from(sample);
+                center_shadows += u32::from(sample <= 77);
             }
         }
     }
-    match (center / 64, highlights) {
-        (0..=77, 16..) => Scene::Backlit,
-        (0..=77, _) => Scene::Dim,
-        (170.., _) | (_, 32..) => Scene::Bright,
+    classify(center / 64, center_shadows, highlights)
+}
+
+fn classify(center_mean: u32, center_shadows: u32, highlights: u32) -> Scene {
+    match (center_mean, center_shadows, highlights) {
+        // In a split-lit center, a quarter of its samples still represents
+        // a substantial subject. Bright surroundings must not lower exposure.
+        (0..=77, _, 16..) | (_, 16.., 16..) => Scene::Backlit,
+        (0..=77, _, _) => Scene::Dim,
+        (170.., _, _) | (_, _, 32..) => Scene::Bright,
         _ => Scene::Balanced,
     }
 }

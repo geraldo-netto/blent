@@ -44,7 +44,9 @@ a camera with 0.7 EV steps can reach ±2.8 EV within that limit when its hardwar
 range permits. The slider and numeric editor use the same steps.
 **Auto tune** meters the received video before host shadow correction. It raises
 exposure in dim scenes, lowers it in bright scenes, and requests center metering
-for a dark subject against a bright background when available. It can also request
+for a dark subject against a bright background when available. The metering grid
+checks both the central mean and the fraction of the center in shadow, so a
+bright background has less influence on a dark centered subject. It can also request
 fast noise reduction and automatic anti-flicker. Each adjustment needs two matching
 observations at least 750 ms apart and acknowledgement of the previous request.
 Automatic exposure compensation stays within the camera's range and ±2 EV.
