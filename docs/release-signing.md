@@ -96,8 +96,8 @@ publication verifies the staged APK before any release API writes.
 ## ADB-managed installation
 
 After verifying the signed APK, install with `adb -s SERIAL install -r -g blent.apk`.
-`-g` grants the runtime permissions declared by the APK (Camera and Microphone);
-it grants no new permission absent from the manifest and does not start capture.
+`-g` requests grants for declared runtime permissions: Camera, Microphone and,
+on Android 13 or later, Notifications. Capture still requires a sharing request.
 Normal permissions are handled by Android at installation. Special/signature
 permissions and USB authorization are separate platform controls. A manually
 installed APK still needs runtime permission prompts. Explicit camera/microphone Start/Stop and
@@ -105,13 +105,8 @@ foreground/background consent remain required regardless of installation route.
 
 ## Fresh Blent installation
 
-Install the signed Blent APK as `io.github.geraldo_netto.blent`. It has separate
-private data from the former UScreen packages and starts with fresh defaults.
-No settings migration or old-version compatibility is provided. Stop the old
-app before using Blent with the renamed host; old app data need not be deleted.
-The host targets only the new Blent package.
-
-An explicit launch uses the new application ID and class namespace:
+The signed Blent APK uses `io.github.geraldo_netto.blent` and starts with its own
+private settings. The host targets that package. Launch it explicitly with:
 
 ```bash
 adb shell am start -n io.github.geraldo_netto.blent/com.blent.MainActivity

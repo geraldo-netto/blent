@@ -128,7 +128,8 @@ adb install -r -g app/build/outputs/apk/debug/app-debug.apk
 ```
 
 `make android-install` uses the same `-r -g` flags: replace the matching-signed
-app and grant its declared runtime permissions: Camera and Microphone.
+app and request grants for its declared runtime permissions: Camera,
+Microphone and, on Android 13 or later, Notifications.
 These grants do not start capture. Android still controls special access, USB consent
 and signature permissions. Manual APK installation uses Android's normal
 permission prompts; revoked permissions remain subject to the app's checks.
@@ -572,7 +573,7 @@ are documented in [the packetizer replay](benchmarks.md#annex-b-packetizer-repla
 
 The fork's permanent release key has been provisioned. See
 [release signing](release-signing.md) for the public certificate, fingerprint
-and migration instructions. Builds use `io.github.geraldo_netto.blent` while
+and build instructions. Builds use `io.github.geraldo_netto.blent` while
 Kotlin classes retain the `com.blent` namespace. Official bundle/publication
 tooling rejects APKs whose package, launcher or signing certificate differs
 from the designated identity, and rejects debuggable APKs. Reuse the designated
