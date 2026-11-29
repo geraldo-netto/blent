@@ -517,8 +517,30 @@ static int configure_capture_control(const char *value)
     return 1;
 }
 
+/* Each protocol owns one endpoint. dup() aliases the same socket even if
+ * the integer descriptors differ. Check before either consumer adopts it. */
+static int capture_channels_distinct(const helper_options_t *options)
+{
+    if (!options->socket_fd || !options->activity_fd)
+        return 1;
+
+    int raw, activity;
+    struct stat raw_info, activity_info;
+    return inherited_descriptor(options->socket_fd, &raw) &&
+           inherited_descriptor(options->activity_fd, &activity) &&
+           fstat(raw, &raw_info) == 0 &&
+           fstat(activity, &activity_info) == 0 &&
+           (raw_info.st_dev != activity_info.st_dev ||
+            raw_info.st_ino != activity_info.st_ino);
+}
+
 static int configure_capture_channels(const helper_options_t *options)
 {
+    if (!capture_channels_distinct(options))
+    {
+        fprintf(stderr, "[evdi-helper] Capture sockets must be distinct and accessible\n");
+        return 0;
+    }
     if (!configure_raw_socket(options->socket_fd))
     {
         fprintf(stderr, "[evdi-helper] Invalid shared capture socket\n");
@@ -526,6 +548,11 @@ static int configure_capture_channels(const helper_options_t *options)
     }
     if (!configure_capture_control(options->activity_fd))
     {
+        if (g_capture.raw_ring)
+        {
+            raw_ring_close(g_capture.raw_ring);
+            g_capture.raw_ring = NULL;
+        }
         fprintf(stderr, "[evdi-helper] Invalid capture activity socket\n");
         return 0;
     }

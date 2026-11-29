@@ -138,6 +138,70 @@ static void test_t1915_invalid_startup_stays_disconnected(void)
     assert(mock_discovery_calls == 0 && mock_disconnect_calls == 0);
 }
 
+static void test_t1936_capture_channels_reject_aliases(void)
+{
+    int pair[2];
+    assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, pair) == 0);
+    int duplicate = dup(pair[0]);
+    assert(duplicate >= 3);
+    char raw[32], control[32];
+    snprintf(raw, sizeof(raw), "%d", pair[0]);
+    int aliases[] = {pair[0], duplicate};
+    for (size_t index = 0; index < sizeof(aliases) / sizeof(aliases[0]); index++)
+    {
+        snprintf(control, sizeof(control), "%03d", aliases[index]);
+        char *args[] = {"helper", "--edid", "/unused", "--capture-socket-fd", raw,
+                        "--capture-activity-fd", control};
+        assert(evdi_helper_main(7, args) == 1);
+        assert(!g_capture.raw_ring && !g_capture.control);
+    }
+    assert(mock_discovery_calls == 0 && mock_open_calls == 0);
+    assert(fcntl(pair[0], F_GETFL) >= 0 && fcntl(duplicate, F_GETFL) >= 0);
+    close(duplicate);
+    close(pair[0]);
+    close(pair[1]);
+}
+
+static void test_t1936_distinct_capture_channels_retire(void)
+{
+    int raw[2], control[2];
+    assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, raw) == 0);
+    assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, control) == 0);
+    char raw_text[32], control_text[32];
+    snprintf(raw_text, sizeof(raw_text), "%d", raw[0]);
+    snprintf(control_text, sizeof(control_text), "%d", control[0]);
+    helper_options_t options = {.socket_fd = raw_text, .activity_fd = control_text};
+    assert(configure_capture_channels(&options));
+    int placeholder = open("/dev/null", O_RDONLY);
+    assert(placeholder >= 0);
+    evdi_handle handle = malloc(sizeof(*handle));
+    assert(handle);
+    handle->fd = placeholder;
+    shutdown_capture(handle, 0);
+    assert(fcntl(raw[0], F_GETFD) == -1 && errno == EBADF);
+    assert(fcntl(control[0], F_GETFD) == -1 && errno == EBADF);
+    close(raw[1]);
+    close(control[1]);
+}
+
+static void test_t1936_failed_control_retires_raw_endpoint(void)
+{
+    int raw[2];
+    assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, raw) == 0);
+    int bad = open("/dev/null", O_RDONLY);
+    assert(bad >= 3);
+    char raw_text[32], control_text[32];
+    snprintf(raw_text, sizeof(raw_text), "%d", raw[0]);
+    snprintf(control_text, sizeof(control_text), "%d", bad);
+    helper_options_t options = {.socket_fd = raw_text, .activity_fd = control_text};
+    assert(!configure_capture_channels(&options));
+    assert(!g_capture.raw_ring && !g_capture.control);
+    assert(fcntl(raw[0], F_GETFD) == -1 && errno == EBADF);
+    assert(fcntl(bad, F_GETFD) >= 0);
+    close(raw[1]);
+    close(bad);
+}
+
 static void t497_mutate_capacities(void)
 {
     unsigned seed = 497;

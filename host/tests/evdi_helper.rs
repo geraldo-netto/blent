@@ -569,6 +569,14 @@ fn t1915_fifo_writer_start_failure_retires_capture_before_announcing_readiness()
 }
 
 #[test]
+fn t1936_capture_protocol_channels_require_distinct_sockets() {
+    let harness = Harness::build("T497");
+    for case in ["T1936-alias", "T1936-distinct", "T1936-bad-control"] {
+        harness.run(case);
+    }
+}
+
+#[test]
 fn t418_shared_capture_ownership_pacing_and_control_fuzz() {
     let harness = Harness::build("T418");
     for case in ["T418-ring", "T418-capture", "T418-startup"] {
