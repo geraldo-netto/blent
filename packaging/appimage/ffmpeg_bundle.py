@@ -4,6 +4,8 @@ Codec-internal libav libraries are linked statically, system driver libraries
 remain dynamic, and external codec libraries get a private runtime directory.
 This does not alter shared runtime codec selection or the in-process backend.
 """
+import fcntl
+import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -134,18 +136,62 @@ def retain_sources(prefix, trees, inputs, config):
     (prefix / 'build-manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
 
 
-def prepare(cache, jobs=2):
-    if not 1 <= jobs <= 128:
-        raise ValueError('FFmpeg build jobs must be between 1 and 128')
-    config = configuration()
+def build_key(config):
+    """Identify this recipe, its toolchain, distro SDK and compiler inputs."""
+    commands = ('cc', 'gcc', 'as', 'ld', 'ar', 'ranlib', 'strip', 'make', 'nasm', 'pkg-config')
+    native = {name: tools.digest(Path(path)) for name in commands if (path := shutil.which(name))}
+    packages = subprocess.check_output(['dpkg-query', '-W', '-f=${binary:Package}=${Version}\n']
+                                       ) if shutil.which('dpkg-query') else b''
+    options = ('PATH', 'CC', 'CFLAGS', 'CPPFLAGS', 'LDFLAGS', 'ASFLAGS', 'CPATH', 'C_INCLUDE_PATH',
+               'LIBRARY_PATH', 'LD_LIBRARY_PATH', 'PKG_CONFIG_LIBDIR', 'PKG_CONFIG_SYSROOT_DIR',
+               'SOURCE_DATE_EPOCH', 'AR', 'AS', 'LD', 'NM', 'RANLIB', 'STRIP', 'MAKEFLAGS')
+    inputs = dict(config=config, flags=FLAGS, recipe=tools.digest(Path(__file__)),
+                  machine=os.uname().machine, native=native, sdk=hashlib.sha256(packages).hexdigest(),
+                  environment={key: os.environ.get(key) for key in options})
+    return hashlib.sha256(json.dumps(inputs, sort_keys=True).encode()).hexdigest()
+
+
+def package_hashes(prefix):
+    files = [prefix / 'build-manifest.json']
+    for directory in ('sources', 'notices'):
+        files.extend((prefix / directory).glob('*'))
+    return {str(path.relative_to(prefix)): tools.digest(path) for path in files}
+
+
+def publish_prefix(cache, target, config, jobs):
     inputs = archives(config, cache / 'archives')
-    # Keep failed builds available for inspection; never overwrite another tree.
     work = Path(tempfile.mkdtemp(prefix='ffmpeg-build-', dir=cache)).resolve()
     trees = {name: extract(path, config['inputs'][name]['root'], work) for name, path in inputs.items()}
     prefix = compile_sources(trees, work, jobs)
     retain_sources(prefix, trees, inputs, config)
     verify(prefix, config)
-    return prefix
+    # Publish only the CLI, notices and sources consumed by the packager.
+    # Development archives and pkg-config files refer to the private work tree.
+    package = work / 'package'
+    package.mkdir()
+    for name in ('bin', 'sources', 'notices', 'build-manifest.json'):
+        (prefix / name).rename(package / name)
+    (package / 'cache-hashes.json').write_text(json.dumps(package_hashes(package), sort_keys=True))
+    package.rename(target)
+    shutil.rmtree(work)
+
+
+def prepare(cache, jobs=2):
+    if not 1 <= jobs <= 128:
+        raise ValueError('FFmpeg build jobs must be between 1 and 128')
+    config = configuration()
+    cache.mkdir(parents=True, exist_ok=True)
+    target = cache.resolve() / ('prefix-' + build_key(config))
+    # Retain the lock inode. Replacing it would admit two publishers for one key.
+    with (cache / 'prepare.lock').open('a+b') as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if target.exists():
+            if package_hashes(target) != json.loads((target / 'cache-hashes.json').read_text()):
+                raise ValueError('FFmpeg cached package inputs changed')
+            verify(target, config)
+        else:
+            publish_prefix(cache, target, config, jobs)
+    return target
 
 
 def isolate_codecs(appdir, dependencies):

@@ -199,8 +199,9 @@ class FFmpegBundleTests(unittest.TestCase):
             self.archive(archive, [(entry['root']+'/'+path, tarfile.REGTYPE, content) for path, content in contents])
             entry['sha256'] = codec.tools.digest(archive)
         with patch.object(codec, 'configuration', return_value=config), \
-                patch.object(codec, 'compile_sources', return_value=prefix) as compile:
-            self.assertEqual(codec.prepare(cache, 1), prefix)
+                patch.object(codec, 'compile_sources', side_effect=lambda _trees, work, _jobs:
+                             Path(shutil.copytree(prefix, work/'install'))) as compile:
+            prefix = codec.prepare(cache, 1)
             self.assertEqual(compile.call_args.args[2], 1)
             destination = self.root/'sources'; destination.mkdir()
             notices = self.root/'notices'; notices.mkdir()
@@ -215,6 +216,51 @@ class FFmpegBundleTests(unittest.TestCase):
             rejected = self.root/'rejected'; rejected.mkdir()
             with self.assertRaises(ValueError):
                 codec.corresponding_sources(prefix, rejected, notices)
+
+    def test_t1628_verified_prefix_reuse_and_failure_retention(self):
+        cache = self.root / 'cache'
+        cache.mkdir()
+        prefix, _ = self.prefix()
+        def build_fixture(_trees, work, _jobs):
+            installed = Path(shutil.copytree(prefix, work / 'install'))
+            (installed/'sources').mkdir()
+            (installed/'notices').mkdir()
+            return installed
+        with patch.object(codec, 'archives', return_value={}), \
+                patch.object(codec, 'compile_sources', side_effect=build_fixture) as compile, \
+                patch.object(codec, 'retain_sources'):
+            from concurrent.futures import ThreadPoolExecutor
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                first, concurrent = pool.map(lambda jobs: codec.prepare(cache, jobs), (1, 2))
+            self.assertEqual(concurrent, first)
+            self.assertEqual(codec.prepare(cache, 2), first)
+            self.assertEqual(compile.call_count, 1)
+            self.assertEqual(list(cache.glob('ffmpeg-build-*')), [])
+            injected = first / 'notices' / 'changed'
+            injected.write_text('unexpected')
+            with self.assertRaisesRegex(ValueError, 'package inputs changed'):
+                codec.prepare(cache)
+            injected.unlink()
+            (first / 'bin/ffmpeg').write_text('corrupt')
+            with self.assertRaises(ValueError):
+                codec.prepare(cache, 1)
+            self.assertEqual(compile.call_count, 1)
+        other = self.root / 'failed'
+        other.mkdir()
+        with patch.object(codec, 'archives', return_value={}), \
+                patch.object(codec, 'compile_sources', side_effect=RuntimeError('failed')):
+            with self.assertRaises(RuntimeError):
+                codec.prepare(other)
+        self.assertEqual(len(list(other.glob('ffmpeg-build-*'))), 1)
+
+    def test_t1628_cache_changes_with_recipe_and_toolchain_inputs(self):
+        config = codec.configuration()
+        key = codec.build_key(config)
+        self.assertNotEqual(key, codec.build_key(dict(config, version='6.1.0')))
+        with patch.dict(os.environ, CFLAGS='-Os -DT1628'):
+            self.assertNotEqual(key, codec.build_key(config))
+        with patch.object(codec, 'FLAGS', [*codec.FLAGS, '--new-setting']):
+            self.assertNotEqual(key, codec.build_key(config))
 
     def test_t563_builder_prepares_codec_unless_verified_prefix_is_supplied(self):
         from types import SimpleNamespace

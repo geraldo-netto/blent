@@ -164,7 +164,11 @@ glibc 2.36 ceiling. Missing libraries or corresponding sources fail packaging.
 version with two compiler jobs by default (`--ffmpeg-jobs 1..128`); a previously
 built prefix may be supplied with `--ffmpeg-prefix`, but its recipe, executable
 hashes, versions and encoder inventory must pass verification. Downloaded source
-archives are cached under `--ffmpeg-cache`; each build gets its own working tree.
+archives and verified CLI prefixes live under `--ffmpeg-cache`. Cache keys include
+the pinned recipe and archives, configure flags, native tool bytes, Debian package
+versions, architecture and compiler environment. A warm build verifies the prefix,
+sources and notices before reuse. Successful builds release the private source and
+object trees. Failed builds keep their private tree for diagnosis.
 
 ### What to distribute
 
