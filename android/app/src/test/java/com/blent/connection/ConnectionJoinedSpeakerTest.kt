@@ -156,14 +156,7 @@ class ConnectionJoinedSpeakerTest {
             rig.until { rig.link.payload(ConnectionWire.SPEAKER).size == 76 }
             val endpoint = rig.native.tasks.single().endpoint
             assertTrue(rig.link.feedback(grant(endpoint), ConnectionWire.SPEAKER))
-            for (sequence in 0L..3L) { assertTrue(rig.link.feedback(pcm(sequence), ConnectionWire.SPEAKER)); delay(10) }
-            withTimeout(4000) { rig.native.audible.await() }
-            val offer = checkNotNull(rig.policy.state.value.offer) {
-                "T1486 offer withdrawn: state=${rig.connection.state.value}; audio=${rig.binding.state.value}; " +
-                    "controls=${rig.link.controls}; cancellations=${rig.link.cancellations}; " +
-                    "endpoints=${rig.link.nativeEndpoints.map { it.failure() }}; events=${rig.link.events}"
-            }
-            assertTrue(rig.stop(offer))
+            stopWithActiveSpeakerInput(rig)
             rig.until { rig.native.exitRequested && rig.connection.speakersTarget.value == null }
             assertSame(display, rig.connection.state.value.display); assertTrue(rig.connection.state.value.authenticated)
             rig.native.release.complete(Unit); delay(50)
@@ -178,6 +171,31 @@ class ConnectionJoinedSpeakerTest {
             rig.until { rig.link.controls.contains(ConnectionWorkerCommand.AudioConsumerRetired(route.lease)) }
             assertNull(rig.connection.state.value.display)
         } finally { rig.close() }
+    }
+
+    /** Independent live input keeps the 250 ms socket deadline meaningful while the renderer is held. */
+    private suspend fun stopWithActiveSpeakerInput(rig: ConnectionJoinedSpeakerFixture) = coroutineScope {
+        val sender = launch(Dispatchers.Default) {
+            var sequence = 0L
+            while (isActive) {
+                assertTrue(rig.link.feedback(pcm(sequence++), ConnectionWire.SPEAKER))
+                delay(10)
+            }
+        }
+        try {
+            withTimeout(4000) { rig.native.audible.await() }
+            // T1486: the Stop caller may resume after multiple complete-frame deadlines.
+            delay(650)
+            val offer = checkNotNull(rig.policy.state.value.offer) {
+                "T1486 offer withdrawn: state=${rig.connection.state.value}; audio=${rig.binding.state.value}; " +
+                    "controls=${rig.link.controls}; cancellations=${rig.link.cancellations}; " +
+                    "endpoints=${rig.link.nativeEndpoints.map { it.failure() }}; events=${rig.link.events}"
+            }
+            withContext(rig.dispatcher) {
+                sender.cancel()
+                assertTrue(rig.stop(offer))
+            }
+        } finally { sender.cancelAndJoin() }
     }
 
 }
