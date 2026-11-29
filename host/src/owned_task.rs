@@ -11,6 +11,7 @@ use std::{
     task::{Context, Poll},
 };
 use tokio::task::{JoinError, JoinHandle};
+#[cfg(any(test, feature = "accessory-transport"))]
 mod notices;
 
 pub struct Task {

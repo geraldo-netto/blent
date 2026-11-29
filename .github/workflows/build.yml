@@ -63,6 +63,9 @@ jobs:
       - name: Enforce host and common Clippy warnings (T842)
         run: cargo clippy --locked --workspace --lib --bins --tests --features blent/accessory-transport -- -D warnings
 
+      - name: Check host library without accessory transport (T1823)
+        run: cargo clippy --locked -p blent --lib --no-default-features -- -D warnings
+
       - name: Build daemon and GUI
         run: cargo build --release --features blent/native-audio
 
