@@ -74,6 +74,7 @@ impl PendingSave {
         apply_pipe: PipeApply,
     ) -> Self {
         let edited = submitted.clone();
+        let pipe_edited = edited.pipe_capacity_mib != baseline.pipe_capacity_mib;
         let worker = std::thread::spawn(move || {
             let mut pipe = None;
             let config = store
@@ -81,7 +82,8 @@ impl PendingSave {
                     &edited,
                     &baseline,
                     Box::new(|config| {
-                        pipe = (config.pipe_capacity_mib != baseline.pipe_capacity_mib)
+                        pipe = (pipe_edited
+                            && config.pipe_capacity_mib != baseline.pipe_capacity_mib)
                             .then(|| apply_pipe(config.pipe_capacity_mib));
                     }),
                 )
@@ -112,6 +114,36 @@ impl PendingSave {
 mod tests {
     use super::*;
     use blent_config::storage::ConfigStore;
+
+    #[test]
+    fn t1944_external_pipe_change_does_not_turn_camera_edit_into_pipe_request() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(directory.path().join("config.toml"));
+        let baseline = store.load();
+        store
+            .update(|config| {
+                config.pipe_capacity_mib = 8;
+                Ok(())
+            })
+            .unwrap();
+        let mut edited = baseline.clone();
+        edited.camera.options.mirror = !baseline.camera.options.mirror;
+        let saved = PendingSave::start_with_pipe(
+            store,
+            edited.clone(),
+            baseline,
+            None,
+            Box::new(|_| Err("unrequested pipe publication".into())),
+        )
+        .finish()
+        .unwrap();
+        assert!(saved.pipe.is_none());
+        assert_eq!(saved.config.pipe_capacity_mib, 8);
+        assert_eq!(
+            saved.config.camera.options.mirror,
+            edited.camera.options.mirror
+        );
+    }
 
     #[test]
     fn t1926_settings_message_keeps_independent_operation_errors() {
