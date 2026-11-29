@@ -466,15 +466,22 @@ fn buttons(
     view: ResourceView,
     enabled: bool,
 ) -> Option<Action> {
-    let (verb, action, allowed) = if view.can_stop() {
-        ("Stop", Action::Stop, true)
+    let stopping = view.can_stop();
+    let (verb, action) = if stopping {
+        ("Stop", Action::Stop)
     } else {
-        ("Start", Action::Start, view.can_start())
+        ("Start", Action::Start)
+    };
+    let available = enabled && (stopping || view.can_start());
+    let label = format!("{verb} {}", title(resource).to_lowercase());
+    let button = if available && stopping {
+        let fill = egui::Color32::from_rgb(145, 61, 61);
+        let foreground = crate::workspace_style::readable(ui.visuals().text_color(), fill);
+        egui::Button::new(egui::RichText::new(label).color(foreground)).fill(fill)
+    } else {
+        egui::Button::new(label).selected(available)
     };
     let mut selected = None;
-    let available = enabled && allowed;
-    let button = egui::Button::new(format!("{verb} {}", title(resource).to_lowercase()))
-        .selected(available && !view.can_stop());
     if ui.add_enabled(available, button).clicked() {
         selected = Some(action);
     }

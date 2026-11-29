@@ -712,3 +712,29 @@ fn t1925_start_uses_the_active_selection_palette() {
         .iter()
         .any(|shape| { matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == accent) }));
 }
+
+#[test]
+fn t1952_stoppable_resources_show_red_only_when_the_action_is_enabled() {
+    let red = egui::Color32::from_rgb(145, 61, 61);
+    for enabled in [true, false] {
+        let ctx = egui::Context::default();
+        let output = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                for resource in [
+                    Resource::Display,
+                    Resource::Camera,
+                    Resource::Microphone,
+                    Resource::Speakers,
+                ] {
+                    buttons(ui, resource, ResourceView::Here(Activity::InUse), enabled);
+                }
+            });
+        });
+        let red_buttons = output
+            .shapes
+            .iter()
+            .filter(|shape| matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == red))
+            .count();
+        assert_eq!(red_buttons, if enabled { 4 } else { 0 });
+    }
+}
