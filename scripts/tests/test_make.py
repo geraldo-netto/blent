@@ -141,6 +141,18 @@ class MakeTest(unittest.TestCase):
                                  'T261: failed make install removed working binaries')
             self.assertEqual(list(installed.glob('.blent-*')), [])
 
+    def test_t1911_legacy_adb_target_cannot_touch_owned_routes(self):
+        with tempfile.TemporaryDirectory(prefix='blent-make-adb-') as tmp:
+            root = Path(tmp)
+            adb = root / 'mock-adb'
+            adb.write_text('#!/bin/sh\nprintf "%s\\n" "$*" >> commands\nexit 1\n')
+            adb.chmod(0o755)
+            result = subprocess.run(['make', '-f', str(REPO / 'Makefile'), 'adb', 'ADB=./mock-adb'],
+                                    cwd=root, env=self.make_environment(), capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse((root / 'commands').exists())
+            self.assertIn("No rule to make target 'adb'", result.stderr)
+
     def test_t619_android_install_grants_runtime_permissions_without_starting_camera(self):
         with tempfile.TemporaryDirectory(prefix='blent-android-install-') as tmp:
             root = Path(tmp)

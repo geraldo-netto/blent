@@ -1,4 +1,4 @@
-.PHONY: all build build-usb-helper build-helper build-gpu-helper test-gpu-helper install clean run android adb edid status stop list dist setup-system publish release-metadata
+.PHONY: all build build-usb-helper build-helper build-gpu-helper test-gpu-helper install clean run android edid status stop list dist setup-system publish release-metadata
 
 VERSION = 1.2.3
 
@@ -61,11 +61,6 @@ run: build
 	sudo sh scripts/setup-evdi.sh 2
 	sudo modprobe -q uinput || true
 	./target/release/blent start
-
-adb:
-	$(ADB) reverse tcp:8890 tcp:8890
-	$(ADB) reverse tcp:8891 tcp:8891
-	@echo "✓ ADB ports: 8890 (video), 8891 (input)"
 
 android:
 	cd android && ./gradlew assembleDebug --no-daemon
