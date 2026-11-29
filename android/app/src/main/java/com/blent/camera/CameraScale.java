@@ -8,13 +8,15 @@ import android.view.Surface;
 import java.nio.*;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 import static android.opengl.EGL14.*;
 import static android.opengl.GLES20.*;
 
 /** One capture worker owns every EGL operation until CameraDevice.onClosed. */
 public final class CameraScale implements AutoCloseable {
-    private final EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    private EGLDisplay display = EGL_NO_DISPLAY;
     private EGLContext context = EGL_NO_CONTEXT;
     private EGLSurface window = EGL_NO_SURFACE;
     private int texture, program;
@@ -27,21 +29,50 @@ public final class CameraScale implements AutoCloseable {
     private final Size output;
     private final FloatBuffer points = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer();
 
-    public CameraScale(Surface encoder, Size input, Size output) {
+    private boolean initialized, current, closed;
+    private RuntimeException retirementFailure;
+
+    private CameraScale(Size output) {
         this.output = output;
+    }
+
+    public CameraScale(Surface encoder, Size input, Size output) {
+        this(output);
         try {
-            initEgl(encoder);
-            initTexture(input);
-            initProgram();
-        } catch (RuntimeException error) { close(); throw error; }
+            initialize(encoder, input);
+        } catch (RuntimeException error) {
+            try {
+                close();
+            } catch (RuntimeException retirement) {
+                error.addSuppressed(retirement);
+            }
+            throw error;
+        }
+    }
+
+    /** Register retirement before opening any native surface or context. */
+    public static CameraScale openOwned(Surface encoder, Size input, Size output, Consumer<CameraScale> owner) {
+        CameraScale scaler = new CameraScale(output);
+        owner.accept(scaler);
+        scaler.initialize(encoder, input);
+        return scaler;
+    }
+
+    private void initialize(Surface encoder, Size input) {
+        initEgl(encoder);
+        initTexture(input);
+        initProgram();
     }
 
     private static void check(boolean ok) {
         if (!ok) throw new IllegalStateException("EGL/GL error " + eglGetError() + "/" + glGetError());
     }
     private void initEgl(Surface encoder) {
+        display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+        check(display != EGL_NO_DISPLAY);
         int[] count = new int[1];
         check(eglInitialize(display, count, 0, count, 0));
+        initialized = true;
         EGLConfig[] configs = new EGLConfig[1];
         int[] attributes = {EGL_RENDERABLE_TYPE, EGL_OPENGL_ES2_BIT, EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
             EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8, 0x3142, 1, EGL_NONE};
@@ -49,6 +80,7 @@ public final class CameraScale implements AutoCloseable {
         context = eglCreateContext(display, configs[0], EGL_NO_CONTEXT, new int[]{EGL_CONTEXT_CLIENT_VERSION, 2, EGL_NONE}, 0);
         window = eglCreateWindowSurface(display, configs[0], encoder, new int[]{EGL_NONE}, 0);
         check(eglMakeCurrent(display, window, window, context));
+        current = true;
     }
 
     private void initTexture(Size input) {
@@ -111,15 +143,51 @@ public final class CameraScale implements AutoCloseable {
         check(eglSwapBuffers(display, window));
     }
     @Override public void close() {
-        if (image != null) image.setOnFrameAvailableListener(null);
-        if (surface != null) surface.release();
-        if (image != null) image.release();
-        if (program != 0) glDeleteProgram(program);
-        if (texture != 0) glDeleteTextures(1, new int[]{texture}, 0);
-        eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        if (window != EGL_NO_SURFACE) eglDestroySurface(display, window);
-        if (context != EGL_NO_CONTEXT) eglDestroyContext(display, context);
-        eglTerminate(display);
-        eglReleaseThread();
+        if (retirementFailure != null) throw retirementFailure;
+        if (closed) return;
+        closed = true;
+        Retirement retirement = new Retirement();
+        releaseSurfaces(retirement);
+        releaseEgl(retirement);
+        retirementFailure = retirement.failure;
+        if (retirementFailure != null) throw retirementFailure;
+    }
+
+    private void releaseSurfaces(Retirement retirement) {
+        if (image != null) retirement.attempt(() -> image.setOnFrameAvailableListener(null));
+        if (surface != null) retirement.attempt(surface::release);
+        if (image != null) retirement.attempt(image::release);
+        if (program != 0) retirement.attempt(() -> glDeleteProgram(program));
+        if (texture != 0) retirement.attempt(() -> glDeleteTextures(1, new int[]{texture}, 0));
+    }
+
+    private void releaseEgl(Retirement retirement) {
+        if (current) retirement.egl("eglMakeCurrent",
+                () -> eglMakeCurrent(display, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT));
+        if (window != EGL_NO_SURFACE) retirement.egl("eglDestroySurface", () -> eglDestroySurface(display, window));
+        if (context != EGL_NO_CONTEXT) retirement.egl("eglDestroyContext", () -> eglDestroyContext(display, context));
+        if (initialized) retirement.egl("eglTerminate", () -> eglTerminate(display));
+        retirement.egl("eglReleaseThread", EGL14::eglReleaseThread);
+    }
+
+    private static final class Retirement {
+        RuntimeException failure;
+
+        void attempt(Runnable operation) {
+            try {
+                operation.run();
+            } catch (RuntimeException error) {
+                if (failure == null) failure = error;
+                else if (failure != error) failure.addSuppressed(error);
+            }
+        }
+
+        void egl(String name, BooleanSupplier operation) {
+            attempt(() -> {
+                if (!operation.getAsBoolean()) {
+                    throw new IllegalStateException(name + " failed: EGL error " + eglGetError());
+                }
+            });
+        }
     }
 }

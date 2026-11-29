@@ -38,8 +38,9 @@ internal object CameraCaptureSizes {
         if (plan.capture == plan.output) return null
         val input = Size(plan.capture.width, plan.capture.height)
         val output = Size(plan.output.width, plan.output.height)
-        val scale = CameraScale(surface, input, output)
-        resources.own(scale::close)
+        val scale = CameraScale.openOwned(surface, input, output) { owned ->
+            resources.own(owned::close)
+        }
         scale.listen(handler)
         return scale
     }

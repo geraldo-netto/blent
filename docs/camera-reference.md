@@ -105,7 +105,8 @@ Within the still-authorized foreground/background session, transport failure
 allows at most two retries with 250/500 ms backoff. Each retry first retires the
 old socket, camera and codec, then starts a fresh decoder/encoder generation.
 A refused connection or stalled greeting consumes one attempt. A desktop
-handshake rejection, Stop, permission changes and lifecycle cancellation are terminal. Retry exhaustion leaves sharing off with an error.
+handshake rejection, Stop, permission changes and lifecycle cancellation are terminal. Retry exhaustion leaves sharing off with an error. A failed EGL cleanup prevents
+retry and keeps retirement unresolved pending settlement of the original worker.
 
 ### Adaptive bitrate
 
