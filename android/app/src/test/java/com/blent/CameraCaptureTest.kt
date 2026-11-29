@@ -26,20 +26,26 @@ import org.robolectric.*
 import org.robolectric.annotation.*
 import org.robolectric.shadows.*
 
+internal fun cameraEncoderFixture(name: String, surface: Boolean): MediaCodecInfo {
+    val profile = MediaCodecInfo.CodecProfileLevel().apply {
+        profile = MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline
+        level = MediaCodecInfo.CodecProfileLevel.AVCLevel42
+    }
+    val color = if (surface) MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface
+                else MediaCodecInfo.CodecCapabilities.COLOR_FormatYUV420Flexible
+    val caps = MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder()
+        .setMediaFormat(MediaFormat.createVideoFormat("video/avc", 1920, 1080))
+        .setIsEncoder(true).setColorFormats(intArrayOf(color)).setProfileLevels(arrayOf(profile)).build()
+    return MediaCodecInfoBuilder.newBuilder().setName(name).setIsEncoder(true)
+        .setIsHardwareAccelerated(true).setCapabilities(caps).build()
+}
+
 @Implements(MediaCodec::class)
 class CameraEncoderShadow : ShadowMediaCodec() {
-    companion object { var surfaceThread = ""; var step = 0; var releases = 0; var afterPacket: () -> Unit = {}; var frames: List<Triple<Long, Long, Int>> = emptyList(); var nowUs = 0L; var syncRequests = 0; val bitrates = mutableListOf<Int>() }
-    @Implementation fun getCodecInfo(): MediaCodecInfo {
-        val profile = MediaCodecInfo.CodecProfileLevel().apply {
-            profile = MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline
-            level = MediaCodecInfo.CodecProfileLevel.AVCLevel42
-        }
-        val caps = MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder()
-            .setMediaFormat(MediaFormat.createVideoFormat("video/avc", 1920, 1080))
-            .setIsEncoder(true).setColorFormats(intArrayOf(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface))
-            .setProfileLevels(arrayOf(profile)).build()
-        return MediaCodecInfoBuilder.newBuilder().setName("fixture.camera.avc").setIsEncoder(true)
-            .setIsHardwareAccelerated(true).setCapabilities(caps).build()
+    companion object { val requestedNames = mutableListOf<String>(); var surfaceThread = ""; var step = 0; var releases = 0; var afterPacket: () -> Unit = {}; var frames: List<Triple<Long, Long, Int>> = emptyList(); var nowUs = 0L; var syncRequests = 0; val bitrates = mutableListOf<Int>() }
+    @Implementation public override fun __constructor__(name: String, nameIsType: Boolean, encoder: Boolean) {
+        requestedNames.add(name)
+        super.__constructor__(name, nameIsType, encoder)
     }
     @Implementation fun createInputSurface(): Surface {
         surfaceThread = Thread.currentThread().name
@@ -169,6 +175,9 @@ class CameraCaptureTest {
         Shadows.shadowOf(context).grantPermissions(android.Manifest.permission.CAMERA)
         manager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
         capture = CameraCapture(context)
+        CameraEncoderShadow.requestedNames.clear()
+        ShadowMediaCodecList.reset()
+        ShadowMediaCodecList.addCodec(cameraEncoderFixture("fixture.camera.avc", true))
         CameraEncoderShadow.step = 0; CameraEncoderShadow.releases = 0
         CameraEncoderShadow.afterPacket = {}
         CameraEncoderShadow.frames = emptyList(); CameraEncoderShadow.nowUs = 0; CameraEncoderShadow.syncRequests = 0; CameraEncoderShadow.bitrates.clear()
@@ -374,6 +383,25 @@ class CameraCaptureTest {
         val (failure, packets) = exercise(beforeCapture = { Thread.sleep(2200) })
         assertEquals("Camera encoder stopped", failure?.message)
         assertEquals(2, packets.size)
+    }
+
+    @Test fun t1932SelectsAndOpensTheFirstQualifiedSurfaceEncoder() {
+        addCamera("rear", CameraCharacteristics.LENS_FACING_BACK)
+        ShadowMediaCodecList.reset()
+        ShadowMediaCodecList.addCodec(cameraEncoderFixture("fixture.unsuitable", false))
+        ShadowMediaCodecList.addCodec(cameraEncoderFixture("fixture.usable", true))
+        val (failure, packets) = exercise()
+        assertEquals("Camera encoder stopped", failure?.message)
+        assertEquals(2, packets.size)
+        assertEquals(listOf("fixture.usable"), CameraEncoderShadow.requestedNames)
+    }
+
+    @Test fun t1932NoQualifiedEncoderDoesNotOpenAnyCodec() {
+        addCamera("rear", CameraCharacteristics.LENS_FACING_BACK)
+        ShadowMediaCodecList.reset()
+        ShadowMediaCodecList.addCodec(cameraEncoderFixture("fixture.unsuitable", false))
+        assertTrue(exercise().first?.message.orEmpty().contains("No qualified AVC encoder"))
+        assertTrue(CameraEncoderShadow.requestedNames.isEmpty())
     }
 
     @Test fun t539_frontCameraUsesFacingRatherThanNumericId() {

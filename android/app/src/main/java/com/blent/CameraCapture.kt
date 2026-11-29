@@ -4,7 +4,6 @@ import android.content.Context
 import com.blent.camera.CameraScale
 import android.hardware.camera2.*
 import android.media.MediaCodec
-import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.os.Handler
 import android.os.Looper
@@ -40,14 +39,16 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
         android.util.Log.i("BlentCamera", "timestampSource=${metadata.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE)} age=relative-encoder-queue")
         val tuning = CameraTuning(metadata)
         android.util.Log.i("BlentCamera", "controls=${tuning.capabilities}")
-        val codec = MediaCodec.createEncoderByType("video/avc")
+        val plan = CameraCaptureSizes.select(metadata, endpoint)
+        val codec = MediaCodec.createByCodecName(plan.codec)
         var started = false
         resources.own { try { if (started) codec.stop() } finally { codec.release() } }
-        val geometry = CameraCaptureSizes.select(metadata, endpoint, codec)
+        val geometry = plan.geometry
         android.util.Log.i("BlentCamera", "capture=${geometry.capture.width}x${geometry.capture.height} output=${geometry.output.width}x${geometry.output.height}")
         return withCameraRenderResources(geometry, resources) { pipeline ->
             val sink = CameraWire.connect(endpoint, lens, rotation, pipeline, tuning.capabilities, geometry)
-            configureEncoder(codec, endpoint.copy(bitrate = rate.current))
+            val format = CameraCaptureSizes.encoderFormat(endpoint.copy(bitrate = rate.current))
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             val encodedSurface = codec.createInputSurface()
             pipeline.own { encodedSurface.release() }
             codec.start()
@@ -76,18 +77,6 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
             ?: error("Camera does not advertise $fps FPS")
     }
 
-    private fun configureEncoder(codec: MediaCodec, endpoint: CameraEndpoint) {
-        val format = MediaFormat.createVideoFormat("video/avc", endpoint.width, endpoint.height).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, endpoint.bitrate * 1000)
-            setInteger(MediaFormat.KEY_FRAME_RATE, endpoint.fps)
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
-            setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
-        }
-        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-    }
-
-    @android.annotation.SuppressLint("MissingPermission")
     private suspend fun open(id: String, resources: CameraResources): CameraDevice = suspendCancellableCoroutine { continuation ->
         val startup = CameraDeviceStartup(resources, continuation)
         try { manager.openCamera(id, startup, handler) }

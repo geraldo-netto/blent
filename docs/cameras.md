@@ -221,7 +221,8 @@ tablet GPU. For non-native 720p it can downscale a 1080p input, and for non-nati
 The camera must advertise the input and the encoder must accept the output and
 frame rate. The tablet rejects camera sizes with a known frame duration too long
 for the requested rate. A camera that omits stream timing uses its camera-wide
-advertised frame-rate range as the available admission evidence. Android 10 or later is required for the scaled path. While streaming,
+advertised frame-rate range as the available admission evidence. The tablet
+selects an advertised surface AVC encoder that supports the output format. Android 10 or later is required for the scaled path. While streaming,
 the desktop shows the tablet capture and encoded output dimensions. Upscaling
 produces more output pixels from the same captured detail. On the tested tablet
 scaling used additional CPU and memory. 1440p (QHD) and 2160p (4K UHD) exceed

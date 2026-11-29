@@ -3,7 +3,6 @@ package com.blent
 import android.graphics.ImageFormat
 import android.hardware.camera2.CameraCharacteristics
 import android.hardware.camera2.params.StreamConfigurationMap
-import android.media.MediaCodec
 import android.util.Size
 import org.junit.Assert.*
 import org.junit.Test
@@ -14,6 +13,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowCameraCharacteristics
+import org.robolectric.shadows.ShadowMediaCodecList
 import org.robolectric.shadows.StreamConfigurationMapBuilder
 
 @Implements(StreamConfigurationMap::class)
@@ -26,7 +26,7 @@ class CameraTimingShadow {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], shadows = [CameraEncoderShadow::class, CameraTimingShadow::class])
+@Config(sdk = [34], shadows = [CameraTimingShadow::class])
 class CameraStreamTimingTest {
     private val hd = Size(1280, 720)
     private val full = Size(1920, 1080)
@@ -49,9 +49,10 @@ class CameraStreamTimingTest {
         val streams = StreamConfigurationMapBuilder.newBuilder()
             .addOutputSize(ImageFormat.PRIVATE, hd).addOutputSize(ImageFormat.PRIVATE, full).build()
         shadowOf(metadata).set(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP, streams)
-        val codec = MediaCodec.createEncoderByType("video/avc")
+        ShadowMediaCodecList.reset()
+        ShadowMediaCodecList.addCodec(cameraEncoderFixture("fixture.camera.avc", true))
         return try {
-            CameraCaptureSizes.select(metadata, CameraEndpoint("a".repeat(64), 12345, 1920, 1080, fps, 3000), codec)
-        } finally { codec.release() }
+            CameraCaptureSizes.select(metadata, CameraEndpoint("a".repeat(64), 12345, 1920, 1080, fps, 3000)).geometry
+        } finally { ShadowMediaCodecList.reset() }
     }
 }
