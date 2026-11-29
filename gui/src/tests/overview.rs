@@ -31,7 +31,7 @@ fn t1268_assignments_have_individual_rows_even_with_commas_in_names() {
         .collect();
     apply_tablet_sessions(
         &mut app.status.lock().unwrap(),
-        "TABLET0 device model:First,_Tablet\nTABLET1 device model:Second\n",
+        Some("TABLET0 device model:First,_Tablet\nTABLET1 device model:Second\n"),
         sessions,
     );
     let labels = sized_window_frame(

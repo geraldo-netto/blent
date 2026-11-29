@@ -172,6 +172,9 @@ mod tests {
         query_tablets(&mut failed, vec![session], true, || {
             Err(std::io::ErrorKind::TimedOut.into())
         });
-        assert!(failed.tablets.is_empty());
+        assert_eq!(
+            failed.tablets[0].presence(),
+            blent_config::workspace::Presence::Unknown
+        );
     }
 }

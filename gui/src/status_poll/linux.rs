@@ -81,8 +81,8 @@ impl Source for Platform {
             .collect();
         status.active_gpus =
             blent_config::linux::gpu::active(status.daemon_pid, &fifos, &self.gpus);
-        query_tablets(&mut status, sessions, capabilities.adb, adb_devices);
         status.inventory_error = self.inventory_error.clone();
+        query_tablets(&mut status, sessions, capabilities.adb, adb_devices);
         merge_inventory(&mut status, &self.inventory);
         if status.daemon_running {
             self.query_display(&mut status);
@@ -187,10 +187,13 @@ pub(super) fn query_tablets(
         && sessions
             .iter()
             .any(|session| session.identity.adb_serial().is_some());
-    let text = if needs_adb {
-        devices().unwrap_or_default()
+    let result = if needs_adb {
+        devices()
     } else {
-        String::new()
+        Ok(String::new())
     };
-    apply_tablet_sessions(status, &text, sessions);
+    if let Err(error) = &result {
+        status.inventory_error = Some(format!("Cannot refresh assigned tablets: {error}"));
+    }
+    apply_tablet_sessions(status, result.as_deref().ok(), sessions);
 }

@@ -70,7 +70,10 @@ fn t516_dynamic_inventory_requires_success_and_recovers() {
         source.refresh_devices();
         let status = source.dynamic(&capabilities);
         assert_eq!(
-            !status.tablets.is_empty(),
+            status
+                .tablets
+                .iter()
+                .any(|entry| entry.presence() == blent_config::workspace::Presence::Connected),
             connected,
             "T516 failed inventory must not supply live device evidence"
         );
@@ -81,8 +84,15 @@ fn t516_dynamic_inventory_requires_success_and_recovers() {
                 .map(|device| device.name())
                 .collect::<Vec<_>>()
                 .join(", "),
-            if connected { "Fixture Tablet" } else { "" }
+            if connected {
+                "Fixture Tablet"
+            } else {
+                "TABLET"
+            }
         );
+        assert_eq!(status.tablets.len(), 1);
+        assert!(status.tablets[0].display_assigned());
+        assert_eq!(status.inventory_error.is_none(), connected);
         assert_eq!(std::fs::read(&path).unwrap(), saved);
     }
 }

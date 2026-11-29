@@ -50,7 +50,7 @@ fn t922_failed_adb_inventory_preserves_independent_usb_status() {
             .map(|device| device.name())
             .collect::<Vec<_>>()
             .join(", "),
-        "USB tablet (abababababab)"
+        "USB tablet (abababababab), ADB"
     );
     linux::query_tablets(&mut status, vec![adb, native()], true, || {
         Ok("ADB device model:Tablet_Model\n".into())

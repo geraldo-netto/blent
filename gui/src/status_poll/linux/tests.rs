@@ -276,3 +276,34 @@ fn t1574_isolated_capabilities() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[test]
+fn t1922_failed_live_inventory_retains_assignment_without_claiming_reachability() {
+    let session = runtime::TabletSession {
+        identity: Identity::Adb("TABLET".into()),
+        instance: 0,
+        video_port: 8890,
+        input_port: 8891,
+    };
+    let mut status = Status::default();
+    query_tablets(&mut status, vec![session.clone()], true, || {
+        Err(std::io::Error::other("temporary inventory failure"))
+    });
+    assert_eq!(status.tablets.len(), 1);
+    let tablet = &status.tablets[0];
+    assert_eq!(tablet.identity(), &session.identity);
+    assert!(tablet.display_assigned());
+    assert_eq!(tablet.presence(), Presence::Unknown);
+    assert!(status
+        .inventory_error
+        .as_deref()
+        .unwrap()
+        .contains("temporary inventory failure"));
+    let mut status = Status::default();
+    query_tablets(&mut status, vec![session], true, || {
+        Ok("TABLET device model:Known_Model".into())
+    });
+    assert_eq!(status.tablets[0].presence(), Presence::Connected);
+    assert_eq!(status.tablets[0].name(), "Known Model");
+    assert!(status.inventory_error.is_none());
+}

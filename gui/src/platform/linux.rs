@@ -39,28 +39,36 @@ pub(crate) fn apply_tablet_status(
     let sessions = sessions_path
         .and_then(blent_config::runtime::load_sessions)
         .unwrap_or_default();
-    apply_tablet_sessions(s, text, sessions);
+    apply_tablet_sessions(s, Some(text), sessions);
 }
 
 pub(crate) fn apply_tablet_sessions(
     s: &mut Status,
-    text: &str,
+    text: Option<&str>,
     mut sessions: Vec<blent_config::runtime::TabletSession>,
 ) {
     sessions.sort_by_key(|session| session.instance);
     s.tablets = sessions
         .iter()
         .filter_map(|session| {
-            let name = tablet_label(&session.identity, text)?;
-            blent_config::workspace::Device::new(
-                session.identity.clone(),
-                name,
-                blent_config::workspace::Presence::Connected,
-                true,
-            )
-            .ok()
+            let (name, presence) = assigned_tablet(&session.identity, text)?;
+            blent_config::workspace::Device::new(session.identity.clone(), name, presence, true)
+                .ok()
         })
         .collect();
+}
+
+fn assigned_tablet(
+    identity: &blent_config::tablets::Identity,
+    text: Option<&str>,
+) -> Option<(String, blent_config::workspace::Presence)> {
+    use blent_config::workspace::Presence;
+    match text {
+        None if identity.adb_serial().is_some() => Some((identity.label(), Presence::Unknown)),
+        _ => {
+            tablet_label(identity, text.unwrap_or_default()).map(|name| (name, Presence::Connected))
+        }
+    }
 }
 
 fn tablet_label(identity: &blent_config::tablets::Identity, text: &str) -> Option<String> {
