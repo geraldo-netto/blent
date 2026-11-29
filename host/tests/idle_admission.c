@@ -51,16 +51,16 @@ static int t1120_wait(const struct timespec *deadline)
 static void t1120_writer_fixture(int publish_current, int unsafe_advice)
 {
     char path[PATH_MAX];
-    t1120_path(path, sizeof(path), "old-XXXXXX");
-    int file = mkstemp(path);
-    assert(file >= 0);
-    assert(close(file) == 0);
+    t1120_path(path, sizeof(path), "old");
+    idle_control_reader_t reader = IDLE_CONTROL_READER_INITIALIZER;
+    assert(idle_control_begin(&reader, path));
     int ends[2];
     assert(pipe(ends) == 0);
     g_fifo.fd = ends[1];
     g_writer.idle_control = path;
     t1119_request(path, ends[1], 2500, 500);
-    assert(idle_control_interval(path, ends[1], 1000) == 500);
+    assert(idle_control_reader_interval(&reader, path, ends[1], 1000) == 500);
+    idle_control_end(&reader);
     struct stat original;
     assert(stat(path, &original) == 0);
     if (unsafe_advice)

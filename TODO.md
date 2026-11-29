@@ -20,7 +20,6 @@
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T1834 | open | low | small | Part of T1612. Replace the test-only one-shot idle_control_interval API with the current reader lifecycle in idle-admission and exact-record tests. Verify native identity, invalid bytes and reader closure. |
 | T1835 | open | low | small | Part of T1612. Remove the unread conversion-worker generation field and increment. Verify concurrent joined conversion through the normal native conversion suite. |
 | T1836 | open | low | small | Part of T1612. Review the EVDI damage rectangle bounds against the pinned ABI and the actual caller-supplied array. Remove only unreachable branches; preserve safe counts and original native regression oracles. |
 | T1612 | open | low | small | Queue 2026-11-29 (22/26). After T1833–T1836, remove unselected accessory probe/transfer branches, retarget native accessory tests, and run the integrated current C helper checks. |

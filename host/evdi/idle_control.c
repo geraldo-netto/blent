@@ -79,11 +79,6 @@ static int read_interval(const char *path, int source, long long now_ms, int rej
     return idle_control_value(text, count, source, now_ms);
 }
 
-int idle_control_interval(const char *path, int source, long long now_ms)
-{
-    return read_interval(path, source, now_ms, -1);
-}
-
 static int initial_advice_valid(int file)
 {
     struct stat info;

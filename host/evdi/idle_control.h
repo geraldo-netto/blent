@@ -5,7 +5,7 @@
  * file. Five unsigned decimal fields: source device, inode, owner cookie,
  * CLOCK_MONOTONIC expiry in ms, cadence in ms. Only 500/1000 ms and expiry
  * strictly after now, at most 2000 ms ahead, are accepted. Zero means no advice;
- * each adapter retains its own compatibility fallback.
+ * each adapter supplies its normal idle interval.
  *
  * Caller owns and pins the ORIGINAL source descriptor through the read and all
  * uses of the result; a pathname or reused descriptor is not source authority.
@@ -15,10 +15,9 @@
  * fresh data/stop, and retain actual frame leases through every native access.
  *
  * path is an optional borrowed NUL-terminated name; source is a borrowed open
- * descriptor; now_ms is a representable nonnegative monotonic time. This call
+ * descriptor; now_ms is a representable nonnegative monotonic time. Each interval query
  * retains neither borrow, closes its own opened file on every path, and uses
  * only bounded stack storage. No global state or allocations. */
-int idle_control_interval(const char *path, int source, long long now_ms);
 
 /* One native reader owns at most one O_PATH descriptor for advice present
  * before its first source access. That ORIGINAL object is never admissible for
