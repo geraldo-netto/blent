@@ -23,7 +23,7 @@ class AndroidCompileGuardTest(unittest.TestCase):
 
     def seed(self, folder):
         self.gradle(folder, ':app:compileDebugUnitTestKotlin', 'original-caller')
-        original = folder / 'app/build/tmp/kotlin-classes/debugUnitTest/probe/UntouchedTest.class'
+        original, = (folder / 'app/build').rglob('probe/UntouchedTest.class')
         shutil.copy2(original, folder / 'stale-caller.class')
         shutil.copy2(folder / 'current/Api.kt', folder / 'app/src/main/java/probe/Api.kt')
         flag = folder / 'inject-stale-caller'

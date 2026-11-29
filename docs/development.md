@@ -111,8 +111,10 @@ Install, run, status, stop, list, local packaging and clean use that same output
 directory. Direct Cargo commands still honor their normal target-directory
 settings; the isolated CI scripts explicitly manage their own directory.
 
-The Android app needs JDK 17 or 21 and Android SDK platform 34 / build-tools
-34.0.0. Use the committed Gradle wrapper (8.5); set `ANDROID_HOME` to the SDK
+The Android app needs JDK 17 or 21, SDK platform 34 and Build Tools 36.0.0.
+The Gradle 9.4.1 wrapper runs Android Gradle Plugin 9.2.1 with built-in Kotlin.
+Run `./android/gradlew -p android :app:verifySdkMetadataReader` to check
+platform v4 and system-image v5 schema support. Set `ANDROID_HOME` to the SDK
 root or put `sdk.dir=/absolute/sdk/path` in ignored `android/local.properties`.
 SDK tools must have their licenses accepted. No connected device is needed
 for unit tests or APK builds.

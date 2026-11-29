@@ -24,13 +24,12 @@ MANIFEST = '''<manifest xmlns:android="http://schemas.android.com/apk/res/androi
  android:permission="android.permission.DUMP" android:screenOrientation="landscape" />
 </application></manifest>
 '''
-BUILD = '''plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+BUILD = '''plugins { id("com.android.application") }
 android {
  namespace = "com.blent.benchmark"
  compileSdk = 34
  defaultConfig { applicationId = "PACKAGE"; minSdk = 27; targetSdk = 34; versionCode = 1; versionName = "1" }
  compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
- kotlinOptions { jvmTarget = "17" }
 }
 dependencies { implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3") }
 '''

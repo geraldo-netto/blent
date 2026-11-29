@@ -3,7 +3,7 @@ import java.security.MessageDigest
 
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 // T1302: worker budgets belong to Test processes, independently of the daemon.
@@ -93,28 +93,28 @@ android {
         }
     }
 
-    sourceSets.getByName("profile").java.srcDir("../../scripts/benchmarks/android-allocations")
-    sourceSets.getByName("profile").java.srcDir("../../scripts/benchmarks/android-accessory")
-    sourceSets.getByName("profile").java.srcDir("../../scripts/benchmarks/android-accessory-contract")
-    sourceSets.getByName("testDebug").java.srcDir("../../scripts/benchmarks/android-accessory-contract")
-    sourceSets.getByName("testRelease").java.srcDir("../../scripts/benchmarks/android-accessory-contract")
+    sourceSets.getByName("profile").kotlin.directories.add("../../scripts/benchmarks/android-allocations")
+    sourceSets.getByName("profile").kotlin.directories.add("../../scripts/benchmarks/android-accessory")
+    sourceSets.getByName("profile").kotlin.directories.add("../../scripts/benchmarks/android-accessory-contract")
+    sourceSets.getByName("testDebug").kotlin.directories.add("../../scripts/benchmarks/android-accessory-contract")
+    sourceSets.getByName("testRelease").kotlin.directories.add("../../scripts/benchmarks/android-accessory-contract")
     sourceSets.getByName("optimized").apply {
         manifest.srcFile("src/profile/AndroidManifest.xml")
-        java.srcDir("../../scripts/benchmarks/android-allocations")
-        java.srcDir("../../scripts/benchmarks/android-accessory")
-        java.srcDir("../../scripts/benchmarks/android-accessory-contract")
-        res.srcDir("src/profile/res")
+        kotlin.directories.add("../../scripts/benchmarks/android-allocations")
+        kotlin.directories.add("../../scripts/benchmarks/android-accessory")
+        kotlin.directories.add("../../scripts/benchmarks/android-accessory-contract")
+        res.directories.add("src/profile/res")
     }
-    sourceSets.getByName("testProfile").java.srcDir("../../scripts/benchmarks/android-allocation-tests")
+    sourceSets.getByName("testProfile").kotlin.directories.add("../../scripts/benchmarks/android-allocation-tests")
     // T959: permanent compile regression for exact disposable worker fixtures.
     // These remain test-only; never ship the simulated native factory.
-    sourceSets.getByName("test").java.srcDir("../../scripts/benchmarks/android-worker-tests")
-    sourceSets.getByName("test").resources.srcDir("../../testdata")
+    sourceSets.getByName("test").kotlin.directories.add("../../scripts/benchmarks/android-worker-tests")
+    sourceSets.getByName("test").resources.directories.add("../../testdata")
     // Compiled with the normal test friend paths; executed only by tlsInteropTest.
-    sourceSets.getByName("testDebug").java.srcDir("src/tlsInterop/tests")
+    sourceSets.getByName("testDebug").kotlin.directories.add("src/tlsInterop/tests")
     // Exercise the isolated replay's transport lifetime in the normal suite.
-    sourceSets.getByName("test").java.srcDir("../../scripts/benchmarks/android-decoder/input")
-    sourceSets.getByName("test").java.srcDir("../../scripts/benchmarks/android-decoder/experiments")
+    sourceSets.getByName("test").kotlin.directories.add("../../scripts/benchmarks/android-decoder/input")
+    sourceSets.getByName("test").kotlin.directories.add("../../scripts/benchmarks/android-decoder/experiments")
 
     lint {
         // T258: a successful scan must not silently omit library checks.
@@ -129,18 +129,11 @@ android {
         compose = true
     }
 
-    composeOptions {
-        kotlinCompilerExtensionVersion = "1.5.5"
-    }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
 }
 
 // T846: Robolectric's ParcelFileDescriptor shadow accesses the JDK descriptor
@@ -176,22 +169,24 @@ afterEvaluate {
     }
 }
 
-// Per-variant generated Kotlin avoids conflating debug and release software.
-listOf("debug", "release", "profile", "optimized").forEach { variant ->
-    val title = variant.replaceFirstChar { it.uppercaseChar() }
-    val profileSource = layout.buildDirectory.dir("generated/source/profile/$variant")
-    val generateProfileIdentity = tasks.register("generate${title}ProfileIdentity") {
-        inputs.files(identityInputs + accessoryIdentityInputs)
-        inputs.property("variant", variant)
-        outputs.dir(profileSource)
-        doLast {
-            val output = profileSource.get().file("com/blent/ProfileBuild.kt").asFile
-            output.parentFile.mkdirs()
-            output.writeText("package com.blent\ninternal object ProfileBuild { const val SOURCE_ID = \"$sourceId:$variant\" }\n")
-        }
+// Each variant consumes the generated Kotlin from its original producer task.
+abstract class ProfileIdentityTask : DefaultTask() {
+    @get:Input abstract val identity: Property<String>
+    @get:OutputDirectory abstract val sources: DirectoryProperty
+
+    @TaskAction fun generate() {
+        val output = sources.file("com/blent/ProfileBuild.kt").get().asFile
+        output.parentFile.mkdirs()
+        output.writeText("package com.blent\ninternal object ProfileBuild { const val SOURCE_ID = \"${identity.get()}\" }\n")
     }
-    android.sourceSets.getByName(variant).java.srcDir(profileSource)
-    tasks.matching { it.name == "pre${title}Build" }.configureEach { dependsOn(generateProfileIdentity) }
+}
+
+androidComponents.onVariants { variant ->
+    val title = variant.name.replaceFirstChar { it.uppercaseChar() }
+    val generate = tasks.register<ProfileIdentityTask>("generate${title}ProfileIdentity") {
+        identity.set("$sourceId:${variant.name}")
+    }
+    variant.sources.kotlin?.addGeneratedSourceDirectory(generate, ProfileIdentityTask::sources)
 }
 
 dependencies {
@@ -212,7 +207,17 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    // Keep the selected runtime explicit instead of inheriting it from a benchmark library.
-    implementation("org.jetbrains.kotlin:kotlin-stdlib:1.9.21")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
+}
+
+// T1754: require the app plugin's reader to handle the selected SDK tool schemas.
+tasks.register("verifySdkMetadataReader") {
+    val reader = com.android.sdklib.SdkVersionInfo::class.java
+    doLast {
+        listOf("sdk-repository-04", "sdk-sys-img-05").forEach { schema ->
+            checkNotNull(reader.getResource("/xsd/${schema}.xsd")) {
+                "Android build SDK reader ${reader.protectionDomain.codeSource.location} lacks $schema"
+            }
+        }
+    }
 }

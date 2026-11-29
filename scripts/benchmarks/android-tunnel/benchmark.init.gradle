@@ -1,9 +1,13 @@
 allprojects { project ->
+    plugins.withId('com.android.application') {
+        androidComponents.finalizeDsl { dsl ->
+            dsl.sourceSets.getByName('test').kotlin.directories.add(new File(rootProject.projectDir.parentFile, 'scripts/benchmarks/android-hosted').path)
+            dsl.sourceSets.getByName('test').kotlin.directories.add(new File(rootProject.projectDir.parentFile, 'scripts/benchmarks/android-tunnel').path)
+        }
+    }
     project.afterEvaluate {
         if (plugins.hasPlugin('com.android.application')) {
-            android.sourceSets.getByName('test').java.srcDir(new File(rootProject.projectDir.parentFile, 'scripts/benchmarks/android-hosted'))
             dependencies.add('testImplementation', 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.2')
-            android.sourceSets.getByName('test').java.srcDir(new File(rootProject.projectDir.parentFile, 'scripts/benchmarks/android-tunnel'))
             tasks.withType(Test).configureEach {
                 if (providers.gradleProperty('blentRustReadFixture').isPresent()) {
                     systemProperty 'blent.rustReadFixture', providers.gradleProperty('blentRustReadFixture').get()

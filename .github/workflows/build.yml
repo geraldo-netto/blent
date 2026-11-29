@@ -159,7 +159,7 @@ jobs:
       - name: Setup Android SDK
         uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools
+          packages: 'platform-tools platforms;android-34 build-tools;36.0.0'
 
       - name: Install Android coverage reporting tools (T497)
         run: |
@@ -170,7 +170,7 @@ jobs:
 
       - name: Build debug APK and enforce Android method coverage (T497)
         run: |
-          ./android/gradlew -p android -I "$PWD/scripts/coverage/android.init.gradle" lintDebug profileCoverage assembleDebug
+          ./android/gradlew -p android -I "$PWD/scripts/coverage/android.init.gradle" verifySdkMetadataReader lintDebug profileCoverage assembleDebug
           cp android/app/build/reports/jacoco/profileCoverage/profileCoverage.xml '${{ runner.temp }}/blent-android-coverage/jacoco.xml'
           '${{ runner.temp }}/blent-coverage-venv/bin/python' scripts/coverage/report.py check \
             --manifest '${{ runner.temp }}/blent-android-coverage/manifest.json' \
