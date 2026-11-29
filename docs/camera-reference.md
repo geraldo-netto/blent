@@ -179,6 +179,15 @@ process completion; no host-side frame queue or publication slot is added.
 See the [measured synthetic comparison](reviews/2026-11-21-ffmpeg.md) for the
 latency/CPU tradeoff and its limits.
 
+On Linux, `BLENT_CAMERA_DECODER_PIPE_KIB` sets the requested maximum capacity
+of the FFmpeg decoded-output pipe for each new camera connection. It accepts
+1–1024 KiB. By default a decoded frame of at least 1 MiB requests a 1 MiB
+pipe. Smaller frames keep the kernel default. Set the value to 1 to keep the
+kernel default at any resolution. Blent never shrinks the pipe and limits
+growth to the decoded frame size and kernel ceiling, subject to Linux page
+rounding and per-user quotas. Larger pipes can reduce context switches and use
+additional kernel memory while data is queued.
+
 Each decoder connection owns a bounded pool of immutable YUV420 frame leases.
 `BLENT_CAMERA_FRAME_SLOTS` defaults to 3, accepts 2..16, and takes effect on the
 next connection. One additional fixed frame drains input when all leases are held;

@@ -59,3 +59,16 @@ The twelve 12-second runs produced 4,093 decoded frames and 132 tablet feedback 
 T1869 measured 128 host acknowledgements with the same release allocator counter. Assembling the sequence and live command previously allocated 128 times for 3,328 bytes. The fixed 26-byte reply allocated zero bytes in all 128 iterations. The Rust wire oracle checks all 26 bytes against independently specified values. Android continues to read the sequence and command from the same response.
 
 T1870 replayed 128 incoming camera packets, cycling 256, 1, 64 and 8 KiB in that order. The release allocator counter recorded 128 allocations and 10,780,672 cumulative allocated bytes before reuse. Connection-owned storage required one allocation of 262,144 bytes for the same packets. Each connection can retain up to 2 MiB until retirement. Growth uses powers of two and only the admitted payload is initialized and borrowed. Tests cover increasing and alternating lengths, truncation, cancellation and safe reuse. The 174 host camera cases passed with accessory transport enabled.
+
+## Linux decoder pipe
+
+T1590 compared the default 64 KiB FFmpeg output pipe with a 1 MiB pipe on the same physical rear camera. Both capacities used the same release executable. The observation wrapper read the kernel pipe capacity and executed FFmpeg. Two 12-second trials per capacity and output reversed test order. Context switches and CPU include the host probe and its children, including startup and cleanup. A pipe fill does not correspond to a fixed number of context switches.
+
+| Output | Context switches per decoded frame, 64 KiB → 1 MiB | CPU ms per decoded frame, 64 KiB → 1 MiB |
+| --- | --- | --- |
+| 720p | 16.66 → 15.03 | 8.67 → 8.04 |
+| 1080p | 19.12 → 15.95 | 15.85 → 14.59 |
+
+These trials used Linux 64 KiB default and 1 MiB maximum pipe capacities. A 1 MiB pipe can hold up to 960 KiB more kernel data per connection. The 720p and 1080p trials each used a decoded frame larger than 1 MiB. The new Linux default requests the larger pipe for those frames, keeps the kernel capacity for smaller frames, and accepts a user ceiling or a lower kernel grant. [Decoder pipe observations](artifacts/2026-11-29-camera-scale/decoder-pipe.json.gz)
+
+Four further 12-second captures exercised the production capacity setting. FFmpeg observed an actual 64 KiB pipe with a 1 KiB requested ceiling and 1 MiB with a 1,024 KiB ceiling at both 720p and 1080p. A 1 KiB request therefore preserved the existing larger kernel default. The 176 host camera cases passed. LLVM coverage recorded 11 of 12 executable lines for each of the Linux configuration and growth functions. Their measured cyclomatic complexities were 2 and 5.

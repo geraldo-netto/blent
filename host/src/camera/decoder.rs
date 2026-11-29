@@ -1,8 +1,10 @@
 use super::{outputs::Frames, protocol};
 use anyhow::{Context, Result};
 use blent_config::camera::CameraProfile;
-use std::{path::Path, process::Stdio, time::Duration};
+use std::{os::fd::AsFd, path::Path, process::Stdio, time::Duration};
 use tokio::{io::AsyncWriteExt, net::TcpStream, process::Command};
+
+mod pipe;
 
 #[cfg(test)]
 mod filter_tests;
@@ -137,6 +139,7 @@ async fn transfer(
         .stdout
         .take()
         .context("camera decoder stdout missing")?;
+    pipe::configure(output.as_fd(), options.frame_bytes()?)?;
     let mut pool = super::frame_pool::Pool::for_profile(options)?;
     pool.orient(rotation)?;
     pool.attach(live.clone());
