@@ -17,7 +17,7 @@ class RustSyntaxTest(unittest.TestCase):
     def test_t1221_real_osk_source_is_measured_without_rewriting_it(self):
         source = Path(__file__).resolve().parents[2] / 'host/src/osk.rs'
         rows = list(syntax_scores(source.read_text(), 'rust'))
-        self.assertIn('restore', [row[1] for row in rows])
+        self.assertIn('restore_from', [row[1] for row in rows], 'T1857 current OSK restore owner')
 
     def test_t1221_invalid_async_syntax_still_fails_closed(self):
         for source in ['fn f() { let c = async move || {',

@@ -91,7 +91,6 @@
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T1857 | open | low | small | The T1221 real-source complexity regression still expects the deleted host OSK restore wrapper. Running scripts/complexity/test_rust_syntax.py fails against current host/src/osk.rs. Retarget its real-source parser oracle to the maintained restoration function and keep its live syntax coverage. |
 | T1856 | open | medium | small | The Android coverage task reads Kotlin class files only, and the source inventory skips Java. T1855 introduced CameraScale.java. Include Java production methods and callbacks in the normal per-method gate, distinguish missing evidence from a pass, and check the same source against its native JaCoCo observations. |
 | T1849 | open | low | small | In the second T1754 full JaCoCo run, CodecReportTest and CodecVersionTest time out waiting for decoder inventory, after passing in the first full run. Reproduce the shared query lifecycle under suite load, isolate the responsible case or environment condition, and retain the original outcomes in both isolated and full runs. |
 | T1848 | open | low | small | T1754 validation: both T497 SurfaceCallbackContractTest cases time out in Compose idling in the full candidate Android test run. Determine the SDK and cause, retain original surface publication/destruction oracles with and without observers, and verify both configured API levels on the selected toolchain. |
