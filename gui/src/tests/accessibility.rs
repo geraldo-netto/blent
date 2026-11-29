@@ -81,6 +81,8 @@ fn t1787_camera_fields_retain_values_and_explain_disabled_controls() {
     let (_root, mut app) = settings_test_app(Tab::Camera);
     app.cfg.camera.options.shadow_mode = blent_config::camera::ShadowMode::Off;
     app.cfg.camera.options.adaptive_bitrate = false;
+    app.cfg.camera.options.width = 960;
+    app.cfg.camera.options.height = 540;
     let context = egui::Context::default();
     context.enable_accesskit();
     click_settings_text(&mut app, &context, "Advanced camera settings", tall_camera);
@@ -110,9 +112,15 @@ fn t1787_camera_fields_retain_values_and_explain_disabled_controls() {
     for name in ["Shadow strength", "Camera bitrate floor"] {
         assert!(named(&nodes, Role::Slider, name).1.is_disabled());
     }
-    for name in ["Camera resolution", "Rotate clockwise"] {
-        assert!(named(&nodes, Role::ComboBox, name).1.value().is_some());
-    }
+    assert_eq!(
+        named(&nodes, Role::ComboBox, "Camera resolution").1.value(),
+        Some("540p (960 × 540)"),
+        "T1828 custom resolution"
+    );
+    assert!(named(&nodes, Role::ComboBox, "Rotate clockwise")
+        .1
+        .value()
+        .is_some());
     assert!(app.camera.backend.is_none());
 }
 

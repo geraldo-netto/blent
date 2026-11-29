@@ -456,11 +456,15 @@ fn rotation(ui: &mut egui::Ui, rotation: &mut u16) {
     ui.end_row();
 }
 
+fn resolution_label(width: u32, height: u32) -> String {
+    format!("{height}p ({width} × {height})")
+}
+
 fn resolution(ui: &mut egui::Ui, options: &mut CameraProfile) {
     let label = ui.label("Camera resolution").id;
-    let value = format!("{} × {}", options.width, options.height);
+    let value = resolution_label(options.width, options.height);
     let response = egui::ComboBox::from_id_salt("camera-resolution")
-        .selected_text(format!("{} × {}", options.width, options.height))
+        .selected_text(&value)
         .show_ui(ui, |ui| {
             for (width, height) in [
                 (320, 180),
@@ -472,7 +476,7 @@ fn resolution(ui: &mut egui::Ui, options: &mut CameraProfile) {
                 if ui
                     .selectable_label(
                         (options.width, options.height) == (width, height),
-                        format!("{width} × {height}"),
+                        resolution_label(width, height),
                     )
                     .clicked()
                 {

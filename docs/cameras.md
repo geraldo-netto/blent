@@ -198,7 +198,8 @@ camera's center subject. These flags neither edit saved preferences nor adjust
 another running session. Use the GUI's live camera controls for an existing
 GUI-owned session; launching another CLI camera command is not a live update.
 
-The resolution chooser also offers **320×180 (180p)** and **640×360 (360p)**
+The resolution chooser lists 180p (320×180), 360p (640×360), 480p (640×480, 4:3),
+720p (1280×720), and 1080p (1920×1080). The two lowest presets are available
 for low-detail calls. These preserve the same explicit Start and Android consent.
 The 180p output deliberately uses native 640×360 capture and host downscaling;
 both presets therefore require the camera to advertise 640×360. Other profiles

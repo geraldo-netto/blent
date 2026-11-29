@@ -2527,16 +2527,22 @@ mod tests {
             "Advanced camera settings",
             camera_test_frame,
         );
-        for (width, height) in [(640, 360), (320, 180)] {
+        for (width, height) in [
+            (640, 360),
+            (320, 180),
+            (640, 480),
+            (1920, 1080),
+            (1280, 720),
+        ] {
             let current = format!(
-                "{} × {}",
+                "{1}p ({0} × {1})",
                 app.cfg.camera.options.width, app.cfg.camera.options.height
             );
             click_settings_text(&mut app, &ctx, &current, camera_test_frame);
             click_settings_text(
                 &mut app,
                 &ctx,
-                &format!("{width} × {height}"),
+                &format!("{height}p ({width} × {height})"),
                 camera_test_frame,
             );
             assert_eq!(
@@ -2615,8 +2621,8 @@ mod tests {
             camera_test_frame,
         );
         click_settings_text(&mut app, &ctx, "Flip video horizontally", camera_test_frame);
-        click_settings_text(&mut app, &ctx, "1280 × 720", camera_test_frame);
-        click_settings_text(&mut app, &ctx, "640 × 480", camera_test_frame);
+        click_settings_text(&mut app, &ctx, "720p (1280 × 720)", camera_test_frame);
+        click_settings_text(&mut app, &ctx, "480p (640 × 480)", camera_test_frame);
         click_settings_text(&mut app, &ctx, "Auto (one tablet)", camera_test_frame);
         camera_test_frame(
             &mut app,
