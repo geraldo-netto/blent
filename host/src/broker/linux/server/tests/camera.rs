@@ -227,8 +227,9 @@ async fn t933_private_tls_camera_registration_preserves_protocol_and_delayed_ret
     );
     assert_eq!(socket.read_u64().await.unwrap(), 0);
     assert_eq!(socket.read_u8().await.unwrap(), 0);
+    let mut buffer = protocol::PacketBuffer::default();
     assert_eq!(
-        bounded(protocol::packet(&mut socket)).await.unwrap(),
+        bounded(buffer.packet(&mut socket)).await.unwrap(),
         b"unit"
     );
     socket.write_all(b"OK").await.unwrap();

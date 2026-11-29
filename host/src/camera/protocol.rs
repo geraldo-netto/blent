@@ -36,25 +36,41 @@ pub async fn header(reader: &mut (impl AsyncRead + Unpin), token: &str) -> Resul
     })
 }
 
-pub async fn received_packet(
-    reader: &mut (impl AsyncRead + Unpin),
-    live: &crate::camera_live::Session,
-) -> Result<Vec<u8>> {
-    let revision = reader.read_u64().await?;
-    let status = reader.read_u8().await?;
-    live.receipt(revision, status)?;
-    packet(reader).await
+/// One connection owns the largest admitted payload until retirement. A decoder
+/// may borrow only a complete packet, and must release it before the next read.
+#[derive(Default)]
+pub(crate) struct PacketBuffer {
+    bytes: Vec<u8>,
 }
 
-pub async fn packet(reader: &mut (impl AsyncRead + Unpin)) -> Result<Vec<u8>> {
-    let length = reader.read_u32().await? as usize;
-    ensure!(
-        (1..=MAX_PACKET).contains(&length),
-        "invalid camera packet size"
-    );
-    let mut bytes = vec![0; length];
-    reader.read_exact(&mut bytes).await?;
-    Ok(bytes)
+impl PacketBuffer {
+    pub async fn received(
+        &mut self,
+        reader: &mut (impl AsyncRead + Unpin),
+        live: &crate::camera_live::Session,
+    ) -> Result<&[u8]> {
+        let revision = reader.read_u64().await?;
+        let status = reader.read_u8().await?;
+        live.receipt(revision, status)?;
+        self.packet(reader).await
+    }
+
+    pub async fn packet(&mut self, reader: &mut (impl AsyncRead + Unpin)) -> Result<&[u8]> {
+        let length = reader.read_u32().await? as usize;
+        ensure!(
+            (1..=MAX_PACKET).contains(&length),
+            "invalid camera packet size"
+        );
+        if length > self.bytes.len() {
+            // Geometric growth prevents repeated reallocations for slightly larger frames.
+            let capacity = length.next_power_of_two().min(MAX_PACKET);
+            self.bytes.reserve_exact(capacity - self.bytes.len());
+            self.bytes.resize(length, 0);
+        }
+        let payload = &mut self.bytes[..length];
+        reader.read_exact(payload).await?;
+        Ok(payload)
+    }
 }
 
 #[cfg(test)]
@@ -116,25 +132,35 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn t1468_receipts_are_bounded_and_checked_before_payload() {
         let live = crate::camera_live::Session::new(Default::default());
+        let mut storage = PacketBuffer::default();
         let bytes = [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 7];
         assert_eq!(
-            received_packet(&mut bytes.as_slice(), &live).await.unwrap(),
+            storage
+                .received(&mut bytes.as_slice(), &live)
+                .await
+                .unwrap(),
             vec![7]
         );
         for length in 0..bytes.len() {
-            assert!(received_packet(&mut &bytes[..length], &live).await.is_err());
+            assert!(storage
+                .received(&mut &bytes[..length], &live)
+                .await
+                .is_err());
         }
         let mut invalid = bytes;
         invalid[8] = 3;
-        assert!(received_packet(&mut invalid.as_slice(), &live)
+        assert!(storage
+            .received(&mut invalid.as_slice(), &live)
             .await
             .is_err());
     }
 
     #[tokio::test]
     async fn t539_packet_rejects_truncation_zero_and_oversize() {
+        let mut storage = PacketBuffer::default();
         for length in [0, MAX_PACKET + 1, u32::MAX as usize] {
-            assert!(packet(&mut &(length as u32).to_be_bytes()[..])
+            assert!(storage
+                .packet(&mut &(length as u32).to_be_bytes()[..])
                 .await
                 .is_err());
         }
@@ -142,11 +168,65 @@ pub(crate) mod tests {
             let mut bytes = length.to_be_bytes().to_vec();
             bytes.resize(length as usize + 4, 7);
             assert_eq!(
-                packet(&mut bytes.as_slice()).await.unwrap(),
+                storage.packet(&mut bytes.as_slice()).await.unwrap(),
                 vec![7; length as usize]
             );
             bytes.pop();
-            assert!(packet(&mut bytes.as_slice()).await.is_err());
+            assert!(storage.packet(&mut bytes.as_slice()).await.is_err());
         }
+    }
+    #[tokio::test]
+    async fn t1870_only_complete_initialized_packets_are_exposed_on_reuse() {
+        let mut storage = PacketBuffer::default();
+        for size in [MAX_PACKET, 1, 4096, 15, MAX_PACKET - 1] {
+            let mut bytes = (size as u32).to_be_bytes().to_vec();
+            let sample = (size % 251) as u8;
+            bytes.resize(4 + size, sample);
+            {
+                let packet = storage.packet(&mut bytes.as_slice()).await.unwrap();
+                assert_eq!(packet.len(), size);
+                assert!(packet.iter().all(|v| *v == sample));
+            }
+            assert_eq!(storage.bytes.len(), MAX_PACKET);
+            assert_eq!(storage.bytes.capacity(), MAX_PACKET);
+            bytes.pop();
+            assert!(storage.packet(&mut bytes.as_slice()).await.is_err());
+        }
+    }
+    #[tokio::test]
+    async fn t1870_gradual_growth_uses_bounded_capacity_steps() {
+        let mut storage = PacketBuffer::default();
+        let mut previous = 0;
+        let mut allocations = 0;
+        for length in 1..=1025u32 {
+            let mut bytes = length.to_be_bytes().to_vec();
+            bytes.resize(4 + length as usize, 8);
+            assert_eq!(
+                storage.packet(&mut bytes.as_slice()).await.unwrap().len(),
+                length as usize
+            );
+            let capacity = storage.bytes.capacity();
+            allocations += usize::from(capacity != previous);
+            previous = capacity;
+        }
+        assert!(allocations <= 12);
+    }
+    #[tokio::test]
+    async fn t1870_pending_read_cannot_publish_partial_bytes() {
+        use tokio::io::AsyncWriteExt;
+        let mut storage = PacketBuffer::default();
+        let (mut sender, mut input) = tokio::io::duplex(64);
+        sender.write_all(&[0, 0, 0, 8, 42, 42]).await.unwrap();
+        tokio::select! {
+            biased;
+            _ = storage.packet(&mut input) => panic!("partial packet was admitted"),
+            _ = std::future::ready(()) => {}
+        }
+        drop(input);
+        let next = [0, 0, 0, 3, 7, 8, 9];
+        assert_eq!(
+            storage.packet(&mut next.as_slice()).await.unwrap(),
+            [7, 8, 9]
+        );
     }
 }

@@ -158,13 +158,14 @@ async fn receive_packets(
     live: &crate::camera_live::Session,
 ) -> Result<()> {
     let mut sequence = 0u64;
+    let mut buffer = protocol::PacketBuffer::default();
     loop {
         let packet = tokio::time::timeout(
             Duration::from_secs(5),
-            protocol::received_packet(socket, live),
+            buffer.received(socket, live),
         )
         .await??;
-        let packet = super::source_color::normalize(&packet)?;
+        let packet = super::source_color::normalize(packet)?;
         tokio::time::timeout(budget, write_access_unit(input, &packet))
             .await
             .context("camera decoder input stalled")??;
