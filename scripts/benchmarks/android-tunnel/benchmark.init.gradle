@@ -12,15 +12,21 @@ allprojects { project ->
             }
             [tunnelHandoffBenchmark: 'TunnelHandoffBenchmarkKt', localHandoffBenchmark: 'LocalHandoffBenchmarkKt',
              tunnelReadBenchmark: 'TunnelReadBenchmarkKt', connectionAllocationBenchmark: 'MuxAllocationBenchmarkKt',
-             producerAllocationBenchmark: 'ProducerAllocationBenchmarkKt'].each { taskName, entryPoint ->
+             largeFrameControl: 'LargeFrameControlKt', producerAllocationBenchmark: 'ProducerAllocationBenchmarkKt'].each { taskName, entryPoint ->
                 tasks.register(taskName, JavaExec) {
                     dependsOn 'compileDebugUnitTestKotlin', 'compileDebugUnitTestJavaWithJavac',
                         'processDebugUnitTestJavaRes', 'generateDebugUnitTestConfig'
                     classpath = tasks.named('testDebugUnitTest', Test).get().classpath
                     mainClass = 'com.blent.connection.' + entryPoint
                     args providers.gradleProperty('blentTunnelOutput').get()
-                    if (taskName in ['tunnelHandoffBenchmark', 'tunnelReadBenchmark']) {
+                    if (taskName == 'largeFrameControl') {
+                        jvmArgs '-Xms256m', '-Xmx256m', '-Xbatch', '-XX:ActiveProcessorCount=4'
+                    }
+                    if (taskName in ['tunnelHandoffBenchmark', 'tunnelReadBenchmark', 'largeFrameControl']) {
                         args new File(rootProject.projectDir.parentFile, 'testdata/connection-tls').absolutePath
+                    }
+                    if (taskName == 'largeFrameControl') {
+                        args providers.gradleProperty('blentLargeSham').orElse('false').get()
                     }
                     if (taskName == 'tunnelReadBenchmark') {
                         args providers.gradleProperty('blentPeerGatherBytes').orElse('0').get()

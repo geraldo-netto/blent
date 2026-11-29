@@ -13,10 +13,13 @@ ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / 'scripts/benchmarks'))
 import profile_process
 
-TASKS = {'tls-write': 'tunnelHandoffBenchmark', 'local-write': 'localHandoffBenchmark',
+TASKS = {'tls-large-control': 'largeFrameControl', 'tls-large-sham': 'largeFrameControl',
+         'tls-write': 'tunnelHandoffBenchmark', 'local-write': 'localHandoffBenchmark',
          'tls-read': 'tunnelReadBenchmark', 'mux-allocation': 'connectionAllocationBenchmark',
          'producer-allocation': 'producerAllocationBenchmark'}
 SCOPES = {
+    'tls-large-sham': 'Hosted persistent TLS, both labels use the same disabled writer; block-order control',
+    'tls-large-control': 'Hosted persistent TLS connection, same retained writers, counterbalanced 64 KiB blocks; Android ART unmeasured',
     'tls-write': 'Hosted Linux JDK loopback TLS 1.3; production framing/native I/O; production gather limits 0/16384; not Android native or full reactor',
     'local-write': 'Hosted Linux JDK plaintext loopback TCP; production local consumer versus direct native transaction; not Android LocalSocket or full reactor',
     'tls-read': 'Hosted Linux JDK TLS receive; production exact framing versus benchmark 16-KiB read-ahead feeding the same reader; not Android native or full reactor',
@@ -26,6 +29,8 @@ SCOPES = {
 
 
 def domain(kind):
+    if kind in ('tls-large-control', 'tls-large-sham'):
+        return dict(warmup_trials=16, measured_trials=48, frames_per_trial=60, payload_bytes=[65536], rates=[0, 60])
     if kind == 'mux-allocation':
         return dict(warmup_trials=4, measured_trials=10, iterations_per_trial=200000, modes=['idle', 'data'])
     if kind == 'producer-allocation':
@@ -64,7 +69,8 @@ def main():
     command = [str(ROOT / 'android/gradlew'), '-p', str(ROOT / 'android'), '--offline', '--no-daemon',
                '-I', str(ROOT / 'scripts/benchmarks/android-tunnel/benchmark.init.gradle'),
                ':app:' + TASKS[args.kind], '-PblentTunnelOutput=' + str(output / 'results.json'),
-               '-PblentPeerGatherBytes=' + str(args.peer_gather_bytes)]
+               '-PblentPeerGatherBytes=' + str(args.peer_gather_bytes),
+               '-PblentLargeSham=' + str(args.kind == 'tls-large-sham').lower()]
     status = profile_process.logged(command, dict(os.environ), output / 'run.log', ROOT)
     if status != 0:
         raise RuntimeError(f'Benchmark failed ({status}); retained {output}/run.log')

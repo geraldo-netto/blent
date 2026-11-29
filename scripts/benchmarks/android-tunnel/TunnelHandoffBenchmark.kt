@@ -5,14 +5,14 @@ import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLSocket
 import kotlinx.serialization.json.*
 
-private fun framedWrite(io: MeasuredIo, writer: ConnectionFrameWriter, frame: ConnectionFrame) {
+internal fun framedWrite(io: MeasuredIo, writer: ConnectionFrameWriter, frame: ConnectionFrame) {
     writer.begin(frame, io.now())
     val loan = checkNotNull(writer.write(io.now()))
     val count = io.perform(ConnectionIoRequest.WriteFlushed(loan))
     check(writer.writeComplete(loan, count, io.now()) === frame)
 }
 
-private fun receiveMeasurementFrames(connection: SSLSocket, frames: Int, payloadBytes: Int) {
+internal fun receiveMeasurementFrames(connection: SSLSocket, frames: Int, payloadBytes: Int) {
     val input = connection.inputStream
     val headerBytes = ByteArray(ConnectionWire.HEADER_BYTES)
     repeat(frames) { sequence ->
