@@ -265,8 +265,9 @@ This replay measures that work in isolation, using synthetic data.
 <summary>Commands, before/after table and exact measurement method</summary>
 
 
-T384 profiles the default Rust packetizer independently of FFmpeg, EVDI,
-networking and Android. The [raw results](benchmarks/2026-09-17-packetizer.json)
+The 2026-09-17 T384 replay profiles Annex B access-unit assembly independently
+of FFmpeg, EVDI, networking and Android. It predates the current framecrc
+wrapper and does not measure that wrapper. The [raw results](benchmarks/2026-09-17-packetizer.json)
 record the source hashes, parent commit, Rust 1.90 toolchain, CPU, container
 image and all three samples per workload. These are instrumented synthetic
 microbenchmarks, not measured changes in tablet FPS or end-to-end latency.

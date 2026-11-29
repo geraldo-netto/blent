@@ -227,7 +227,7 @@ host/              Rust daemon
   src/linux_main.rs  Linux CLI orchestration, ADB monitor and per-tablet sessions
   src/windows_main.rs Windows preview entry and backend orchestration
   src/media.rs       Shared codec, frame-generation and live-settings contracts
-  src/annex_b.rs     Complete H.264/HEVC access-unit assembly; legacy replay tests
+  src/annex_b.rs     Bounded H.264/HEVC access-unit assembly
   src/framed_annex_b.rs  Bounded stock tee/framecrc packet framing
   src/ivf.rs         Bounded VP9/AV1 packet framing
   src/capture.rs     Capture supervision: settings, cancellation, retries
@@ -284,13 +284,15 @@ COMMANDS
   cameras         expose tablet front/rear Linux webcams (foreground command)
   audio           share tablet microphone or speakers (foreground command)
 
-OPTIONS (override ~/.config/blent/config.toml for this run only)
+OPTIONS (override saved settings for this run)
   --encoder <NAME>      auto or a registered NVENC/VAAPI/software codec profile
   --fps <N>             frame rate (10–90)
   --bitrate <KBPS>      rate-control limit (1000–60000; not enforced by VAAPI CQP)
   --width/--height <N>  capture size (auto_resolution off)
   --quality <Q>         constant-quality target, 12–32, lower is sharper
   --stream-scale <N>    stream-only integer downscale, 1–4; 2 halves both axes
+  --conversion-threads <N>  Linux conversion participants per helper: auto or 1–128
+  --encoder-workers <N>     libx264 workers: auto or 1–128
   --pen-only            graphics-tablet mode for this run
   --video-port/--input-port <PORT>
   --helper <PATH>, --edid <PATH>
