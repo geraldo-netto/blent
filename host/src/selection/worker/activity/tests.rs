@@ -524,7 +524,9 @@ impl Preparation {
         let directory = tempfile::tempdir().unwrap();
         let helper = directory.path().join("helper-fingerprint");
         std::fs::write(&helper, b"T1716 regular helper fingerprint").unwrap();
-        let fingerprint = super::super::cache::PreparationGate::new(helper.clone());
+        let executable = directory.path().join("fixture-daemon");
+        std::fs::copy("/bin/true", &executable).unwrap();
+        let fingerprint = super::super::cache::PreparationGate::new(helper.clone(), executable);
         let (mut snapshot, _) = super::super::cache::tests::setup();
         snapshot.decoder_epoch = 7;
         let (settings, _) = watch::channel(snapshot.clone());

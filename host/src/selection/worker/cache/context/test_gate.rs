@@ -7,6 +7,7 @@ use std::{
 };
 
 struct Held {
+    executable: PathBuf,
     entered: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     release: Mutex<mpsc::Receiver<()>>,
 }
@@ -33,10 +34,11 @@ pub(crate) struct Gate {
     release: Option<mpsc::Sender<()>>,
 }
 impl Gate {
-    pub(crate) fn new(path: PathBuf) -> Self {
+    pub(crate) fn new(path: PathBuf, executable: PathBuf) -> Self {
         let (started, entered) = tokio::sync::oneshot::channel();
         let (release, waiter) = mpsc::channel();
         let original = Arc::new(Held {
+            executable,
             entered: Mutex::new(Some(started)),
             release: Mutex::new(waiter),
         });
@@ -67,12 +69,16 @@ impl Drop for Gate {
         drop(self.release.take());
     }
 }
-pub(super) fn wait(path: &Path) {
+/// T1820: fingerprint the small, fixture-owned executable after releasing its
+/// barrier. Unregistered preparations still hash their actual process image.
+pub(super) fn executable(path: &Path, current: PathBuf) -> PathBuf {
     let original = gates().lock().unwrap().get(path).cloned();
-    if let Some(original) = original {
-        if let Some(entered) = original.entered.lock().unwrap().take() {
-            let _ = entered.send(());
-        }
-        let _ = original.release.lock().unwrap().recv();
+    let Some(original) = original else {
+        return current;
+    };
+    if let Some(entered) = original.entered.lock().unwrap().take() {
+        let _ = entered.send(());
     }
+    let _ = original.release.lock().unwrap().recv();
+    original.executable.clone()
 }

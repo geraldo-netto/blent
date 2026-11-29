@@ -83,11 +83,12 @@ pub(super) fn fingerprint(
 }
 
 fn host_stamp(base: &CaptureConfig, scope: &blent::native_scope::Scope) -> Option<String> {
+    let executable = std::env::current_exe().ok()?;
     #[cfg(test)]
-    test_gate::wait(&base.helper_path);
+    let executable = test_gate::executable(&base.helper_path, executable);
     let mut digest = Sha256::new();
     let ffmpeg = blent_config::linux::programs::find_in("ffmpeg", &std::env::var_os("PATH")?)?;
-    for path in [std::env::current_exe().ok()?, base.helper_path.clone()] {
+    for path in [executable, base.helper_path.clone()] {
         digest.update(runtime_identity::file_hash(&path)?);
     }
     digest.update(runtime_identity::fingerprint(&ffmpeg)?);
