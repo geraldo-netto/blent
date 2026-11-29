@@ -41,7 +41,9 @@ static void test_t752_bounds(void) {
     normalize_framebuffer(&g_capture,NULL,INT_MIN);
     normalize_framebuffer(&g_capture,NULL,0);
     t752_check_region((struct evdi_rect){0});
-    normalize_framebuffer(&g_capture,NULL,INT_MAX);
+    t752_grabs = 1;
+    t752_count = INT_MAX;
+    grab_now(&g_capture);
     t752_check_region((struct evdi_rect){0,0,6,6});
     t752_format_inputs();
     free(g_capture.framebuffer);free(g_capture.native_framebuffer);
@@ -65,9 +67,11 @@ static void test_t780_full_rect_capacity(void) {
     for (int y=0;y<6;y++) for (int x=0;x<6;x++)
         *(uint32_t *)(g_capture.native_framebuffer+y*g_capture.mode_stride+4*x)=0x7f145ac8;
     memset(g_capture.framebuffer,0x18,g_capture.fb_size);
-    struct evdi_rect rectangles[64];
-    for (unsigned i=0;i<64;i++) rectangles[i]=(struct evdi_rect){0,0,1,1};
-    normalize_framebuffer(&g_capture,rectangles,64);
+    t752_grabs = 1;
+    t752_count = 16; /* libevdi 1.15.0 returns at most 16 rectangles. */
+    for (int i = 0; i < t752_count; i++)
+        t752_rects[i] = (struct evdi_rect){0, 0, 1, 1};
+    grab_now(&g_capture);
     assert(*(uint32_t *)(g_capture.framebuffer+5*g_capture.mode_stride+20)==0x7fc85a14u
            && "T780: exact rectangle capacity requires full-frame normalization");
     t752_check_region((struct evdi_rect){0,0,6,6});

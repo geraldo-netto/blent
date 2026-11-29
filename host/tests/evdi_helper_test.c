@@ -274,7 +274,7 @@ bool evdi_request_update(evdi_handle handle, int buffer) {
 }
 static struct evdi_buffer t752_registered;
 static int t752_grabs, t752_count;
-static struct evdi_rect t752_rects[64];
+static struct evdi_rect t752_rects[16];
 void evdi_grab_pixels(evdi_handle handle, struct evdi_rect *rects, int *count)
 {
     (void)handle;
@@ -291,7 +291,6 @@ void evdi_grab_pixels(evdi_handle handle, struct evdi_rect *rects, int *count)
     }
     if (t497_capture_events)
     {
-        assert(*count == 64);
         rects[0] = (struct evdi_rect){.x1 = 0, .x2 = 8, .y1 = INT_MIN, .y2 = INT_MAX};
         *count = t497_rectangles;
         return;

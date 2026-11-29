@@ -25,7 +25,7 @@ static int t1185_poll(struct pollfd *fds, nfds_t count, int timeout)
 static void t1185_grab(evdi_handle handle, struct evdi_rect *rects, int *count)
 {
     (void)rects;
-    assert(handle == t1185_kernel.handle && *count == 64);
+    assert(handle == t1185_kernel.handle);
     assert(g_capture.framebuffer == t1185_kernel.native && g_capture.buffer_registered);
     assert(mock_monotonic_ms - t1185_kernel.last_grab >= 100);
     assert(g_running && "T1185: no native admission after stop cutoff");

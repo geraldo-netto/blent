@@ -17,8 +17,8 @@ static void test_t783_native_mode(void) {
     assert(g_capture.have_mode);
     t783_single_buffer();
     t783_red_frame();
-    t752_grabs = 1; t752_count = 64;
-    for (int i = 0; i < 64; i++) t752_rects[i] = (struct evdi_rect){0,0,1,1};
+    t752_grabs = 1; t752_count = 16;
+    for (int i = 0; i < t752_count; i++) t752_rects[i] = (struct evdi_rect){0,0,1,1};
     t779_normalized_pixels = 0; grab_now(&g_capture);
     unsigned char output[96]; capture_to_nv12(&g_capture, g_capture.framebuffer, output, NULL, NULL);
     assert(output[0] == 63 && output[63] == 63 && output[64] == 102 && output[65] == 240);

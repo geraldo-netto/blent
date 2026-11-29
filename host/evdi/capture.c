@@ -11,6 +11,10 @@
 #include <inttypes.h>
 #include <sys/mman.h>
 
+/* libevdi 1.15.0 requests at most 16 kernel damage rectangles. Its public
+ * num_rects parameter is output-only. A saturated report invalidates all pixels. */
+enum { EVDI_DAMAGE_CAPACITY = 16 };
+
 static long long capture_now_ns(void)
 {
     struct timespec ts;
@@ -322,7 +326,6 @@ static void normalize_framebuffer_rect(capture_context_t *capture, struct evdi_r
  * The native framebuffer retains unchanged pixels, so conservative copies are safe.
  * Subtract clipped areas from a budget to avoid accumulation overflow. */
 static int normalize_full_frame(const capture_context_t *capture, const struct evdi_rect *rects, int count) {
-    if (count >= 64) return 1;
     size_t remaining = (size_t)capture->mode_w * capture->mode_h;
     for (int i = 0; i < count; i++) {
         pixel_span_t x = pixel_span_clipped(rects[i].x1, rects[i].x2, capture->mode_w);
@@ -359,15 +362,16 @@ static void grab_snapshot(capture_context_t *capture, int full)
 {
     if (!capture_active(capture))
         return;
-    struct evdi_rect rects[64];
-    int num_rects = 64;
+    struct evdi_rect rects[EVDI_DAMAGE_CAPACITY];
+    int num_rects = 0;
     restore_cursor(capture);
     long long t0 = capture_now_us();
     evdi_grab_pixels(capture->handle, rects, &num_rects);
     long long grabbed_us = capture_now_us();
     capture->cadence.last_fallback_grab_ms = grabbed_us / 1000;
     capture->grab_sum_us += grabbed_us - t0;
-    normalize_snapshot(capture, rects, num_rects, full);
+    const int saturated = num_rects >= EVDI_DAMAGE_CAPACITY;
+    normalize_snapshot(capture, rects, num_rects, full || saturated);
     draw_cursor(capture);
     capture->grab_n++;
     if (num_rects <= 0)
@@ -379,9 +383,8 @@ static void grab_snapshot(capture_context_t *capture, int full)
         capture->grab_us = grabbed_us;
         /* Under the swap lock: the writer thread reassigns the mask pointers
            when it takes a frame, so touching them unlocked would race.
-           If the driver returned more rectangles than we gave it room for,
-           we cannot know what else changed — repaint everything. */
-        if (num_rects >= (int)(sizeof(rects) / sizeof(rects[0])))
+           A saturated or out-of-contract report never indexes the native array. */
+        if (saturated)
             mark_all_dirty(capture);
         else
             mark_damage(capture, rects, num_rects);
@@ -783,8 +786,8 @@ static void service_display_progress(capture_context_t *capture, evdi_handle han
         return;
     capture->cadence.last_fallback_grab_ms = now;
     restore_cursor(capture);
-    struct evdi_rect rects[64];
-    int count = 64;
+    struct evdi_rect rects[EVDI_DAMAGE_CAPACITY];
+    int count = 0;
     long long started = capture_now_us();
     int traced = trace_display_progress(capture, now);
     evdi_grab_pixels(handle, rects, &count);
