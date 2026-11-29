@@ -2,6 +2,11 @@
 //! retired target ID. The controller publishes a complete bounded replacement.
 use super::*;
 
+struct Replacement<K, T> {
+    devices: BTreeMap<u64, Device<K, T>>,
+    next: u64,
+}
+
 impl<K: Ord + Clone, T: Clone> Controller<K, T> {
     /// Read current authoritative demand without allocating a UI snapshot.
     /// Retiring links still count until their original ownership is settled.
@@ -26,15 +31,19 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
 
     pub fn replace_devices(&mut self, devices: Vec<Device<K, T>>) -> Result<()> {
         self.validate_inventory(&devices)?;
-        let (replacement, next) = self.replacement(devices)?;
-        if !self.inventory_available || self.inventory_changed(&replacement) {
+        let replacement = self.replacement(devices)?;
+        if !self.inventory_available || self.inventory_changed(&replacement.devices) {
             self.changed()?;
         }
-        self.automatic
-            .retain(|key, _| replacement.values().any(|device| &device.key == key));
+        self.automatic.retain(|key, _| {
+            replacement
+                .devices
+                .values()
+                .any(|device| &device.key == key)
+        });
         self.inventory_available = true;
-        self.devices = replacement;
-        self.next = next;
+        self.devices = replacement.devices;
+        self.next = replacement.next;
         Ok(())
     }
 
@@ -48,10 +57,7 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
         Ok(())
     }
 
-    fn replacement(
-        &self,
-        devices: Vec<Device<K, T>>,
-    ) -> Result<(BTreeMap<u64, Device<K, T>>, u64)> {
+    fn replacement(&self, devices: Vec<Device<K, T>>) -> Result<Replacement<K, T>> {
         let targets: BTreeMap<_, _> = self
             .devices
             .iter()
@@ -71,7 +77,10 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
             };
             replacement.insert(id, device);
         }
-        Ok((replacement, next))
+        Ok(Replacement {
+            devices: replacement,
+            next,
+        })
     }
 
     fn inventory_changed(&self, replacement: &BTreeMap<u64, Device<K, T>>) -> bool {
