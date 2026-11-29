@@ -435,6 +435,16 @@ Stop, transport loss or PipeWire server loss removes the owned sink and releases
 playback. Native counter correction follows the policy above. These limits bound
 application backlog; they do not establish measured acoustic latency.
 
+### Tablet speaker route polling
+
+On November 29, three runs on the RugKing Pad 2 Pro wrote synthetic silence
+through the default AudioTrack route, completing 600 blocks. Perfetto recorded
+zero synchronous Binder transactions from the speaker worker. A candidate that
+checked the route less frequently also recorded zero across 603 blocks in three
+runs. Attributed wakeups were about 301/s with the current code and 307/s with
+the candidate. The write path retains its per-attempt route check. These runs
+exercised the default route and left audio focus with its existing owner.
+
 ## Host staging and identity-rate rendering
 
 In the Linux microphone helper the PipeWire listener owns the render queue.
