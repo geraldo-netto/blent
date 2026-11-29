@@ -2,6 +2,7 @@
 //! Outputs timing/counts only; never stores camera pictures. Requests scoped capture stop after measurement.
 #![allow(dead_code)]
 use blent::camera::probe;
+mod feedback;
 #[path = "options.rs"]
 mod options;
 #[path = "ownership.rs"]
@@ -201,33 +202,7 @@ async fn proxy(listener: &TcpListener, target: std::net::SocketAddr, stall_ms: u
         let (mut host_in, mut host_out) = host.split();
         tokio::select! {
             _ = tokio::io::copy(&mut tablet_in, &mut host_out) => {},
-            _ = feedback(&mut host_in, &mut tablet_out, &mut stalled, started, stall_ms) => {},
+            _ = feedback::feedback(&mut host_in, &mut tablet_out, &mut stalled, started, stall_ms) => {},
         }
-    }
-}
-
-async fn feedback(
-    reader: &mut (impl tokio::io::AsyncRead + Unpin),
-    writer: &mut (impl tokio::io::AsyncWrite + Unpin),
-    stalled: &mut bool,
-    started: Instant,
-    stall_ms: u64,
-) -> Result<()> {
-    use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    let mut bytes = [0; 8];
-    loop {
-        let size = reader.read(&mut bytes).await?;
-        if size == 0 {
-            return Ok(());
-        }
-        if !*stalled && started.elapsed() >= Duration::from_secs(2) {
-            *stalled = true;
-            eprintln!(
-                "inject feedback stall at {} ms",
-                started.elapsed().as_millis()
-            );
-            tokio::time::sleep(Duration::from_millis(stall_ms)).await;
-        }
-        writer.write_all(&bytes[..size]).await?;
     }
 }
