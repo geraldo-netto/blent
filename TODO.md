@@ -88,7 +88,6 @@
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T1848 | open | low | small | T1754 validation: both T497 SurfaceCallbackContractTest cases time out in Compose idling in the full candidate Android test run. Determine the SDK and cause, retain original surface publication/destruction oracles with and without observers, and verify both configured API levels on the selected toolchain. |
 | T1651 | blocked | low | small | Native Android acceptance for T1563 prompt worker retirement. Hosted API-27/34 regressions prove generation-scoped terminal acknowledgement, original Binder/control-call fences and bounded mailbox behavior; simulated Stop-to-retired samples improved from about 512 ms to 6 ms, which does not measure physical replacement-to-connected time. Missing prerequisite: an idle device validation window with the matching APK or an isolated native instrumentation package. Measure display/camera/audio replacement-to-connected before and after, including held retirement, delayed control calls and process loss; verify no successor before original death and control settlement. Evidence: `docs/reviews/artifacts/2026-11-21-open-items/t1563.json`. Do not interrupt active sessions. Audio acceptance also requires that idle-device window. T1725 adds original asynchronous death-link callback settlement: hosted API-27/34 held-link regression passes; validate real callback/death/retirement ordering during the same idle-device window. |
 
 ## Tablet NFC sharing

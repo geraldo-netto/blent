@@ -3,10 +3,14 @@ package com.blent
 import android.view.SurfaceView
 import android.view.View
 import android.view.ViewGroup
+import androidx.test.espresso.IdlingRegistry
+import androidx.test.espresso.IdlingResource
+import java.util.concurrent.atomic.AtomicInteger
 import androidx.activity.ComponentActivity
-import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.Composable
+import org.robolectric.Robolectric
 import org.junit.Assert.*
-import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -18,14 +22,36 @@ import org.robolectric.shadows.ShadowSurfaceView.FakeSurfaceHolder
 @Config(sdk = [27, 34])
 @LooperMode(LooperMode.Mode.PAUSED)
 class SurfaceCallbackContractTest {
-    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+    private fun withSurface(content: @Composable () -> Unit, check: (SurfaceView, FakeSurfaceHolder) -> Unit) {
+        Robolectric.buildActivity(ComponentActivity::class.java).use { controller ->
+            val activity = controller.setup().get()
+            activity.setContent { BlentTheme { content() } }
+            val decor = activity.window.decorView
+            val size = View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY)
+            decor.measure(size, size)
+            decor.layout(0, 0, 800, 800)
+            val view = checkNotNull(surface(activity.findViewById(android.R.id.content)))
+            check(view, view.holder as FakeSurfaceHolder)
+        }
+    }
 
-    @Test fun t497_surfaceRetirementAllowsAnAbsentObserver() {
+    private fun independentSurfaceCheck(check: () -> Unit) {
+        val polls = AtomicInteger()
+        val unrelated = object : IdlingResource {
+            override fun getName() = "T1848 unrelated Espresso resource"
+            override fun isIdleNow(): Boolean { polls.incrementAndGet(); return true }
+            override fun registerIdleTransitionCallback(callback: IdlingResource.ResourceCallback) {}
+        }
+        IdlingRegistry.getInstance().register(unrelated)
+        try {
+            check()
+            assertEquals("T1848 surface callbacks waited on unrelated work", 0, polls.get())
+        } finally { IdlingRegistry.getInstance().unregister(unrelated) }
+    }
+
+    @Test fun t497_surfaceRetirementAllowsAnAbsentObserver() = independentSurfaceCheck {
         var ready: SurfaceView? = null
-        compose.setContent { BlentTheme { BlentMain(onSurfaceReady = { ready = it }) } }
-        compose.runOnIdle {
-            val view = surface(compose.activity.findViewById(android.R.id.content))!!
-            val holder = view.holder as FakeSurfaceHolder
+        withSurface({ BlentMain(onSurfaceReady = { ready = it }) }) { view, holder ->
             val callback = holder.callbacks.single()
             callback.surfaceCreated(holder)
             assertSame(view, ready)
@@ -44,12 +70,9 @@ class SurfaceCallbackContractTest {
     @Test fun t497_surfaceCallbacksPublishCurrentViewAndRetireOnDestruction() {
         val ready = mutableListOf<SurfaceView>()
         var destroyed = 0
-        compose.setContent { BlentTheme {
+        withSurface({
             BlentMain(onSurfaceReady = { ready.add(it) }, onSurfaceDestroyed = { destroyed++ })
-        } }
-        compose.runOnIdle {
-            val view = surface(compose.activity.findViewById(android.R.id.content))!!
-            val holder = view.holder as FakeSurfaceHolder
+        }) { view, holder ->
             val callbacks = holder.callbacks.toList()
             assertEquals(1, callbacks.size)
             ready.clear()
