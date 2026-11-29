@@ -27,8 +27,8 @@ fn t1468_command_has_independent_cross_language_byte_oracle() {
         },
     };
     assert_eq!(
-        command.encode(),
-        [0, 0, 0, 0, 0, 0, 0, 1, 255, 156, 1, 2, 2, 11, 184, 3, 232, 1]
+        command.feedback(0x0807_0605_0403_0201),
+        [8, 7, 6, 5, 4, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 1, 255, 156, 1, 2, 2, 11, 184, 3, 232, 1]
     );
     assert_eq!(
         Sensor::default(),

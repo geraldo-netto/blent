@@ -171,7 +171,7 @@ async fn receive_packets(
         sequence = sequence
             .checked_add(1)
             .context("camera sequence exhausted")?;
-        let feedback = [sequence.to_be_bytes().as_slice(), &live.command()?.encode()].concat();
+        let feedback = live.command()?.feedback(sequence);
         tokio::time::timeout(budget, socket.write_all(&feedback))
             .await
             .context("camera feedback stalled")??;

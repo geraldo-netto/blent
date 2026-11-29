@@ -84,17 +84,18 @@ pub struct Command {
     pub encoding: Encoding,
 }
 impl Command {
-    /// Exactly 18 bytes, following each connection-local packet ACK.
-    pub fn encode(self) -> [u8; 18] {
-        let mut out = [0; 18];
-        out[..8].copy_from_slice(&self.revision.to_be_bytes());
-        out[8..10].copy_from_slice(&self.sensor.exposure.to_be_bytes());
-        out[10] = self.sensor.metering as u8;
-        out[11] = self.sensor.noise as u8;
-        out[12] = self.sensor.flicker as u8;
-        out[13..15].copy_from_slice(&self.encoding.ceiling.to_be_bytes());
-        out[15..17].copy_from_slice(&self.encoding.floor.to_be_bytes());
-        out[17] = u8::from(self.encoding.adaptive);
+    /// One camera packet acknowledgement, including its pending control command.
+    pub fn feedback(self, sequence: u64) -> [u8; 26] {
+        let mut out = [0; 26];
+        out[..8].copy_from_slice(&sequence.to_be_bytes());
+        out[8..16].copy_from_slice(&self.revision.to_be_bytes());
+        out[16..18].copy_from_slice(&self.sensor.exposure.to_be_bytes());
+        out[18] = self.sensor.metering as u8;
+        out[19] = self.sensor.noise as u8;
+        out[20] = self.sensor.flicker as u8;
+        out[21..23].copy_from_slice(&self.encoding.ceiling.to_be_bytes());
+        out[23..25].copy_from_slice(&self.encoding.floor.to_be_bytes());
+        out[25] = u8::from(self.encoding.adaptive);
         out
     }
 }
