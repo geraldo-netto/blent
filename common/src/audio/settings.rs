@@ -22,7 +22,7 @@ impl AudioOptions {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[serde(deny_unknown_fields)]
 pub struct AudioSettings {
     pub microphone: AudioOptions,
     pub speakers: AudioOptions,

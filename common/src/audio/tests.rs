@@ -797,13 +797,24 @@ fn t718_native_pcm_bounds_and_saved_preferences_are_passive() {
 }
 
 #[test]
-fn t719_speaker_defaults_upgrade_old_settings_without_starting() {
-    let old = "[microphone.profile]\ndirection = 'microphone'\nprocessing = 'speech'\nbuffer_ms = 40\nbackground = false\n";
-    let settings: AudioSettings = toml::from_str(old).unwrap();
-    assert_eq!(settings.speakers, AudioOptions::new(Direction::Speakers));
+fn t719_t1867_explicit_audio_requires_both_directions_and_new_settings_are_passive() {
+    let defaults = AudioSettings::default();
     assert_eq!(
-        settings.microphone,
+        defaults.microphone,
         AudioOptions::new(Direction::Microphone)
+    );
+    assert_eq!(defaults.speakers, AudioOptions::new(Direction::Speakers));
+    let mut config = toml::Table::new();
+    for direction in ["microphone", "speakers"] {
+        let mut audio = toml::Value::try_from(&defaults).unwrap();
+        audio.as_table_mut().unwrap().remove(direction);
+        config.insert("audio".into(), audio);
+        assert!(toml::from_str::<crate::FileConfig>(&toml::to_string(&config).unwrap()).is_err());
+    }
+    assert!(toml::from_str::<crate::FileConfig>("[audio]").is_err());
+    assert_eq!(
+        toml::from_str::<crate::FileConfig>("").unwrap().audio,
+        defaults
     );
 }
 

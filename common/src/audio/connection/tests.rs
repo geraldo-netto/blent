@@ -120,11 +120,11 @@ fn projection_boundaries(direction: Direction, processing: Processing, backgroun
 }
 
 #[test]
-fn t977_saved_legacy_defaults_and_usb_roundtrips_are_passive() {
-    let defaults: AudioSettings = toml::from_str("").unwrap();
+fn t977_saved_adb_defaults_and_usb_roundtrips_are_passive() {
+    let defaults = toml::from_str::<crate::FileConfig>("").unwrap().audio;
     assert_eq!(defaults, AudioSettings::default());
-    let legacy = r#"{"profile":{"direction":"microphone","processing":"raw","buffer_ms":20,"background":true},"serial":"original"}"#;
-    let mut options: AudioOptions = serde_json::from_str(legacy).unwrap();
+    let adb = r#"{"profile":{"direction":"microphone","processing":"raw","buffer_ms":20,"background":true},"serial":"original"}"#;
+    let mut options: AudioOptions = serde_json::from_str(adb).unwrap();
     assert_eq!(options.usb_peer, None);
     assert_eq!(options.target().unwrap(), Target::Adb(Some("original")));
     assert!(!serde_json::to_string(&options)

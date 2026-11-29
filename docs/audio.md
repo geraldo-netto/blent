@@ -72,6 +72,10 @@ Additional CLI flags configure that new session:
 These flags do not edit saved preferences or update an existing session. Stop
 and start the affected audio direction to change its session settings.
 
+A new configuration uses independent default microphone and speaker preferences.
+An explicitly saved `[audio]` table must contain both direction profiles.
+Loading these preferences leaves both audio sessions stopped.
+
 ## Choose settings
 
 | Control | Meaning and tradeoff |
