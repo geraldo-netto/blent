@@ -610,12 +610,15 @@ int main(int argc, char *argv[])
     evdi_connect(handle, edid, (unsigned int)edid_size, 0);
     free(edid);
 
-    printf("EVDI_CONNECTED card%d\n", dev_idx);
-    fflush(stdout);
-
     pthread_t writer = 0;
     if (!start_capture_writer(fifo_path, &writer))
+    {
+        shutdown_capture(handle, 0);
         return 1;
+    }
+
+    printf("EVDI_CONNECTED card%d\n", dev_idx);
+    fflush(stdout);
 
     fprintf(stderr, "[evdi-helper] Connected. Capture at %d fps. Entering event loop.\n",
             g_capture.fps);

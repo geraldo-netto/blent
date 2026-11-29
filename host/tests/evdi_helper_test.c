@@ -1637,6 +1637,8 @@ int main(int argc, char **argv)
         {"T554", test_t554_regions},
         {"T497-callbacks", test_t497_callbacks},
         {"T497-main", test_t497_main},
+        {"T1915", test_t1915_writer_failure_retires_display},
+        {"T1915-invalid", test_t1915_invalid_startup_stays_disconnected},
         {"T497-bounds", test_t497_bounds},
         {"T474", test_t474_capacity},
         {"T415-open", test_t415_open},

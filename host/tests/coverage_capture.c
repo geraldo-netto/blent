@@ -98,6 +98,46 @@ static void test_t497_main(void) {
     rmdir(root);
 }
 
+static void test_t1915_writer_failure_retires_display(void)
+{
+    char root[] = "/tmp/blent-t1915-XXXXXX", edid[4096], path[4096];
+    assert(mkdtemp(root));
+    snprintf(mock_card_root, sizeof(mock_card_root), "%s", root);
+    make_test_card(root, 17);
+    snprintf(edid, sizeof(edid), "%s/edid", root);
+    FILE *file = fopen(edid, "wb");
+    assert(file);
+    unsigned char block[128] = {0};
+    assert(fwrite(block, 1, sizeof(block), file) == sizeof(block));
+    assert(fclose(file) == 0);
+    t497_capture_events = 1;
+    t497_fail_writer = 1;
+    char *args[] = {"helper", "--edid", edid, "--capture-fifo", "/unused-t1915-fifo"};
+    assert(evdi_helper_main(5, args) == 1);
+    assert(mock_disconnect_calls == 1 && g_capture.handle == EVDI_INVALID_HANDLE);
+    assert(t497_event_count == 0 && !g_running);
+    unlink(edid);
+    snprintf(path, sizeof(path), "%s/card17", root); unlink(path);
+    snprintf(path, sizeof(path), "%s/evdi.17/drm/card17", root); rmdir(path);
+    snprintf(path, sizeof(path), "%s/evdi.17/drm", root); rmdir(path);
+    snprintf(path, sizeof(path), "%s/evdi.17", root); rmdir(path);
+    assert(rmdir(root) == 0);
+}
+
+static void test_t1915_invalid_startup_stays_disconnected(void)
+{
+    char *args[] = {"helper", "--invalid"};
+    assert(setenv("BLENT_CAPTURE_FORMAT", "invalid", 1) == 0);
+    assert(evdi_helper_main(1, args) == 2);
+    assert(unsetenv("BLENT_CAPTURE_FORMAT") == 0);
+    assert(setenv("BLENT_CONVERSION_SIMD", "invalid", 1) == 0);
+    assert(evdi_helper_main(1, args) == 2);
+    assert(unsetenv("BLENT_CONVERSION_SIMD") == 0);
+    assert(evdi_helper_main(2, args) == 2);
+    assert(evdi_helper_main(1, args) == 1);
+    assert(mock_discovery_calls == 0 && mock_disconnect_calls == 0);
+}
+
 static void t497_mutate_capacities(void)
 {
     unsigned seed = 497;

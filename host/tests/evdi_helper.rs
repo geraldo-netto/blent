@@ -561,6 +561,14 @@ fn t497_capture_callbacks_startup_and_numeric_fuzz() {
 }
 
 #[test]
+fn t1915_fifo_writer_start_failure_retires_capture_before_announcing_readiness() {
+    let harness = Harness::build("T497");
+    for case in ["T1915", "T1915-invalid"] {
+        assert!(!harness.run(case).contains("EVDI_CONNECTED"));
+    }
+}
+
+#[test]
 fn t418_shared_capture_ownership_pacing_and_control_fuzz() {
     let harness = Harness::build("T418");
     for case in ["T418-ring", "T418-capture", "T418-startup"] {
