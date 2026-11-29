@@ -14,6 +14,21 @@ pub(crate) struct Session {
     state: Mutex<State>,
     started: Instant,
 }
+/// Holds the active peer slot until frame/transport work has stopped or been dropped.
+pub(crate) struct Peer(Arc<Session>);
+
+impl Peer {
+    pub fn session(&self) -> Arc<Session> {
+        self.0.clone()
+    }
+}
+
+impl Drop for Peer {
+    fn drop(&mut self) {
+        self.0.state.lock().unwrap().clear_peer();
+    }
+}
+
 struct State {
     closed: bool,
     image: Image,
@@ -73,13 +88,17 @@ impl Session {
         }
         Ok(status)
     }
-    pub fn capabilities(
-        &self,
+    pub fn begin_peer(
+        self: &Arc<Self>,
         capabilities: Capabilities,
         geometry: blent_config::camera::geometry::Geometry,
-    ) -> Result<()> {
+    ) -> Result<Peer> {
         let mut state = self.state.lock().unwrap();
         ensure!(!state.closed, "Camera session is stopping or stopped");
+        ensure!(
+            state.geometry.is_none(),
+            "Camera peer still owns its connection"
+        );
         ensure!(
             (u32::from(geometry.output.0), u32::from(geometry.output.1))
                 == (self.profile.width, self.profile.height),
@@ -89,12 +108,9 @@ impl Session {
             state.advance()?;
             state.effective = Sensor::default();
         }
-        state.feedback = Feedback::default();
         state.capabilities = Some(capabilities);
         state.geometry = Some(geometry);
-        state.received = 0;
-        state.receipt_status = 0;
-        Ok(())
+        Ok(Peer(self.clone()))
     }
     pub fn observe_frame(&self, frame: &[u8]) -> Result<(u64, Image)> {
         self.observe_at(self.started.elapsed(), frame)
@@ -169,6 +185,15 @@ fn restart_required(original: &CameraProfile, requested: &CameraProfile) -> bool
 }
 
 impl State {
+    fn clear_peer(&mut self) {
+        self.capabilities = None;
+        self.geometry = None;
+        self.received = 0;
+        self.receipt_status = 0;
+        self.applied = 0;
+        self.feedback = Feedback::default();
+    }
+
     fn advance(&mut self) -> Result<()> {
         ensure!(
             self.revision < i64::MAX as u64,

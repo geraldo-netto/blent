@@ -68,11 +68,11 @@ fn command(ffmpeg: &Path, options: &CameraProfile) -> Result<Command> {
     Ok(command)
 }
 
-fn receive_capabilities(
+fn admit_peer(
     header: protocol::Header,
     options: &CameraProfile,
     status: &crate::camera_control::Report,
-) -> Result<std::sync::Arc<crate::camera_live::Session>> {
+) -> Result<crate::camera_live::Peer> {
     let selected = match options.lens {
         blent_config::camera::Lens::Front => 0,
         blent_config::camera::Lens::Rear => 1,
@@ -85,8 +85,7 @@ fn receive_capabilities(
         .live
         .clone()
         .unwrap_or_else(|| crate::camera_live::Session::new(options.clone()));
-    live.capabilities(header.capabilities, header.geometry)?;
-    Ok(live)
+    live.begin_peer(header.capabilities, header.geometry)
 }
 
 pub async fn connection(
@@ -99,7 +98,7 @@ pub async fn connection(
 ) -> Result<()> {
     let header = tokio::time::timeout(Duration::from_secs(5), protocol::header(&mut socket, token))
         .await??;
-    let live = receive_capabilities(header, options, &status)?;
+    let peer = admit_peer(header, options, &status)?;
     let mut command = command(ffmpeg, options)?;
     let original = status.reserve_native(crate::camera_control::NativeResource::Decoder)?;
     let mut decoder =
@@ -110,11 +109,12 @@ pub async fn connection(
         &mut decoder,
         options,
         &outputs[header.lens],
-        live,
+        peer.session(),
         header.rotation,
     )
     .await;
     outputs[header.lens].send_replace(None);
+    drop(peer);
     let retired = retire(decoder).await;
     anyhow::ensure!(
         retired.completion.is_complete(),
