@@ -230,6 +230,27 @@ fn t1787_sensor_controls_expose_associated_names_and_values() {
         });
     });
     let nodes = output.platform_output.accesskit_update.unwrap().nodes;
+    let exposure_label = nodes
+        .iter()
+        .find(|(_, node)| {
+            node.role() == egui::accesskit::Role::Label
+                && node.value() == Some("Exposure compensation")
+        })
+        .unwrap()
+        .0;
+    for role in [
+        egui::accesskit::Role::Slider,
+        egui::accesskit::Role::SpinButton,
+    ] {
+        let (_, node) = nodes
+            .iter()
+            .find(|(_, node)| node.role() == role && node.labelled_by().contains(&exposure_label))
+            .unwrap_or_else(|| {
+                panic!("T1876 missing {role:?} with label {exposure_label:?}: {nodes:?}")
+            });
+        assert_eq!(node.numeric_value(), Some(0.0));
+        assert!(node.description().is_some());
+    }
     for name in [
         "Exposure compensation",
         "Exposure metering",

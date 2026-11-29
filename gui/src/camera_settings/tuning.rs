@@ -38,20 +38,47 @@ pub(super) fn show(ui: &mut egui::Ui, sensor: &mut Sensor, caps: Option<Capabili
 }
 fn exposure(ui: &mut egui::Ui, sensor: &mut Sensor, caps: Capabilities) {
     let (minimum, maximum, step) = caps.exposure_bounds();
-    let label = ui.label("Exposure compensation").id;
-    let response = ui.add_enabled(step > 0.0 && minimum < maximum,
-        egui::Slider::new(&mut sensor.exposure, (minimum*100.0).ceil() as i16..=(maximum*100.0).floor() as i16)
-            .clamping(egui::SliderClamping::Edits)
-            .step_by((step*100.0).max(1.0))
-            .custom_formatter(|value, _| format!("{:+.2} EV", value/100.0))
-            .custom_parser(parse_exposure))
-        .on_hover_text("Positive values ask the camera for a brighter exposure; highlights can clip and motion can blur.");
-    crate::accessibility::field(
-        response,
-        label,
-        "Disabled when the tablet reports no adjustable exposure range.",
-    );
+    let range = (minimum * 100.0).ceil() as i16..=(maximum * 100.0).floor() as i16;
+    let increment = (step * 100.0).max(1.0);
+    crate::accessibility::number_field(ui, "Exposure compensation",
+        "Disabled when the tablet reports no adjustable exposure range.", step > 0.0 && minimum < maximum,
+        |ui| {
+            let slider = ui.add(egui::Slider::new(&mut sensor.exposure, range.clone())
+                .clamping(egui::SliderClamping::Edits).step_by(increment).show_value(false));
+            let editor = exposure_editor(ui, &mut sensor.exposure, range, increment, slider.rect.width());
+            (slider, editor)
+        }).on_hover_text("Positive values ask the camera for a brighter exposure; highlights can clip and motion can blur.");
     ui.end_row();
+}
+fn exposure_editor(
+    ui: &mut egui::Ui,
+    exposure: &mut i16,
+    range: std::ops::RangeInclusive<i16>,
+    step: f64,
+    width: f32,
+) -> egui::Response {
+    let minimum = f64::from(*range.start());
+    let drag_speed = (f64::from(*range.end()) - minimum) / f64::from(width.max(1.0));
+    let speed = if ui.input(|input| {
+        input.key_pressed(egui::Key::ArrowUp) || input.key_pressed(egui::Key::ArrowDown)
+    }) {
+        step
+    } else {
+        drag_speed.max(1.0)
+    };
+    let mut value = f64::from(*exposure);
+    let response = ui.add(
+        egui::DragValue::new(&mut value)
+            .range(range)
+            .clamp_existing_to_range(false)
+            .speed(speed)
+            .custom_formatter(|value, _| format!("{:+.2} EV", value / 100.0))
+            .custom_parser(parse_exposure),
+    );
+    if response.changed() {
+        *exposure = (minimum + ((value - minimum) / step).round() * step).round() as i16;
+    }
+    response
 }
 fn parse_exposure(text: &str) -> Option<f64> {
     let text = text.trim().strip_suffix("EV").unwrap_or(text).trim();

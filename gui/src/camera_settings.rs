@@ -394,37 +394,66 @@ fn shadow_settings(ui: &mut egui::Ui, options: &mut CameraProfile) {
         }
     }).response.on_hover_text("Lift dark tones while protecting bright areas. Auto meters the image center; Manual uses fixed strength. May reveal noise.");
     ui.end_row();
-    let label = ui.label("Shadow strength").id;
-    let response = ui.add_enabled(
-        options.shadow_mode != ShadowMode::Off,
-        egui::Slider::new(&mut options.shadow_strength, 0..=100).suffix("%"),
-    );
-    crate::accessibility::field(
-        response,
-        label,
+    integer_field(
+        ui,
+        "Shadow strength",
         "Choose Auto or Manual shadow correction to adjust strength.",
+        options.shadow_mode != ShadowMode::Off,
+        &mut options.shadow_strength,
+        0..=100,
+        "%",
     );
     ui.end_row();
 }
 
+fn integer_field<T: egui::emath::Numeric>(
+    ui: &mut egui::Ui,
+    name: &str,
+    description: &str,
+    enabled: bool,
+    value: &mut T,
+    range: std::ops::RangeInclusive<T>,
+    suffix: &str,
+) -> egui::Response {
+    crate::accessibility::number_field(ui, name, description, enabled, |ui| {
+        let slider = ui.add(egui::Slider::new(value, range.clone()).show_value(false));
+        // Keep large bitrate ranges practical to drag and small integer ranges keyboard-editable.
+        let span = range.end().to_f64() - range.start().to_f64();
+        let speed = (span / f64::from(slider.rect.width().max(1.0))).max(1.0);
+        let editor = ui.add(
+            egui::DragValue::new(value)
+                .range(range)
+                .speed(speed)
+                .suffix(suffix),
+        );
+        (slider, editor)
+    })
+}
+
 fn advanced_profile(ui: &mut egui::Ui, options: &mut CameraProfile) {
     rotation(ui, &mut options.rotation);
-    let label = ui.label("Image processing threads").id;
-    crate::accessibility::field(ui.add(egui::Slider::new(&mut options.filter_threads, 1..=4)), label, "Requires Restart camera.")
+    integer_field(ui, "Image processing threads", "Requires Restart camera.", true,
+        &mut options.filter_threads, 1..=4, "")
         .on_hover_text("Default: 2. More threads can process frames faster but use more CPU and memory. Choose 1 to minimize worker resources. Requires Restart camera.");
     ui.end_row();
-    let label = ui.label("Frame rate").id;
-    crate::accessibility::field(
-        ui.add(egui::Slider::new(&mut options.fps, 5..=30).suffix(" FPS")),
-        label,
+    integer_field(
+        ui,
+        "Frame rate",
         "Camera frame rate",
+        true,
+        &mut options.fps,
+        5..=30,
+        " FPS",
     );
     ui.end_row();
-    let label = ui.label("Camera bitrate ceiling").id;
-    crate::accessibility::field(
-        ui.add(egui::Slider::new(&mut options.bitrate, 256..=20000).suffix(" kbit/s")),
-        label,
+    integer_field(
+        ui,
+        "Camera bitrate ceiling",
         "Maximum camera bitrate",
+        true,
+        &mut options.bitrate,
+        256..=20000,
+        " kbit/s",
     );
     ui.end_row();
     ui.label("Adaptive camera bitrate");
@@ -433,14 +462,22 @@ fn advanced_profile(ui: &mut egui::Ui, options: &mut CameraProfile) {
         "Reduce bitrate when the route falls behind",
     );
     ui.end_row();
-    let label = ui.label("Camera bitrate floor").id;
-    crate::accessibility::field(ui.add_enabled(options.adaptive_bitrate,
-        egui::Slider::new(&mut options.min_bitrate, 256..=20000).suffix(" kbit/s")), label, "Enable adaptive camera bitrate to adjust its floor.")
+    integer_field(ui, "Camera bitrate floor", "Enable adaptive camera bitrate to adjust its floor.",
+        options.adaptive_bitrate, &mut options.min_bitrate, 256..=20000, " kbit/s")
         .on_hover_text("Effective floor is capped by the requested ceiling. Lower rates may reduce picture quality.");
     ui.end_row();
-    let label = ui.label("Freshness budget").id;
-    crate::accessibility::field(ui.add(egui::Slider::new(&mut options.freshness_ms, 50..=2000).suffix(" ms")), label, "Discard frames exceeding this age; this is not total camera latency.")
-        .on_hover_text("Lower budgets discard backlog sooner, but may freeze more often on a slow route. This is not total camera latency.");
+    integer_field(
+        ui,
+        "Freshness budget",
+        "Discard frames exceeding this age; this is not total camera latency.",
+        true,
+        &mut options.freshness_ms,
+        50..=2000,
+        " ms",
+    )
+    .on_hover_text(
+        "Lower budgets discard backlog sooner, but may freeze more often on a slow route.",
+    );
     ui.end_row();
     ui.label("Mirror");
     ui.checkbox(&mut options.mirror, "Flip video horizontally");

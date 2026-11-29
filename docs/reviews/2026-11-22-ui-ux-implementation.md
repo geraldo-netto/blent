@@ -282,6 +282,26 @@ and 31/31 in `gpu_settings::choices`. Their project cyclomatic complexity scores
 descriptions for the frame. The changes introduce no native handles or new
 configuration state.
 
+## T1876 — camera numeric editor names, 2026-11-29
+
+Linux AT-SPI browsing exposed an empty name on all six numeric editors adjacent
+to the camera sliders. Egui's composite slider returns different widget IDs
+as focus moves. Blent now renders the slider and numeric editor separately,
+binds both to the same camera setting, and gives each the visible label and help.
+Dragging the numeric field scales with its range and the rail width. Integer
+fields permit at least one unit per arrow step. The sensor editor retains
+its EV formatter, parser and camera-step keyboard increment.
+
+The native regression failed with six unnamed editors on the T1796 baseline.
+The corrected GUI exposed names and values on all six pairs, retained their
+names while focused and after confirmation, accepted typed and arrow-key edits,
+and reported matching disabled reasons on both parts. The native process suite
+passed all three tests and the T1876 checks passed again in a fresh session.
+The camera-filtered GUI suite passed all 45 tests, including a capability
+fixture that checks both exposure controls. Of seven changed Rust functions,
+six hit every executable line and the exposure editor hit 26/27. Their
+cyclomatic complexity scores ranged from 2 to 6 (syn 2.0.119).
+
 ## T1797 — clean native idle fixture
 
 The final suite exposed an idle fixture inheriting an unrelated dirty draft. Its

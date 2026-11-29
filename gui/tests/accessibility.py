@@ -27,17 +27,17 @@ def walk(node):
 def wait_for(probe, description):
     # Startup, D-Bus and window-manager updates arrive asynchronously.
     deadline = time.monotonic() + 30
+    last_error = None
     while time.monotonic() < deadline:
         try:
             result = probe()
             if result:
                 return result
         except GLib.Error as error:
-            # Eframe can retire an old page's native object while enumerating its children.
-            if 'Unknown object' not in str(error):
-                raise
+            # Eframe can retire an object or miss a bus reply while changing pages.
+            last_error = error
         time.sleep(0.025)
-    raise AssertionError(f'T1796 timed out waiting for {description}')
+    raise AssertionError(f'T1796 timed out waiting for {description}') from last_error
 
 
 def application(pid):
@@ -106,7 +106,7 @@ def check_video(app, connection, log):
     print('T1796 Orca spoke all three Video labels and current choices; keyboard selected 30 fps.')
 
 
-def check_camera(app):
+def check_camera(app, connection):
     click(app, 'Cameras')
     click(app, 'Manual tuning')
     click(app, 'Tablet image adjustments')
@@ -120,16 +120,44 @@ def check_camera(app):
     for name in ('Settings', 'Cameras'):
         assert state(control(app, Atspi.Role.PUSH_BUTTON, name), Atspi.StateType.SELECTED)
     assert not state(control(app, Atspi.Role.PUSH_BUTTON, 'Tablets'), Atspi.StateType.SELECTED)
+    check_numeric_editors(app, connection)
     click(app, 'Off')
     click(app, 'Reduce bitrate when the route falls behind', Atspi.Role.CHECK_BOX)
     check_sliders(app)
     print('T1796 Camera exposed both choices, six slider values, both disabled reasons and Settings/Cameras selection.')
 
 
+def check_numeric_editors(app, connection):
+    # T1876: browsing a slider and its numeric editor must work before either gets focus.
+    rails = {n.get_name(): n for n in walk(app) if n.get_role() == Atspi.Role.SLIDER}
+    editors = {n.get_name(): n for n in walk(app) if n.get_role() == Atspi.Role.SPIN_BUTTON}
+    assert set(editors) == set(rails), f'T1876 numeric editor names {set(editors)!r} vs {set(rails)!r}'
+    for name, editor in editors.items():
+        assert editor.get_description() == rails[name].get_description(), name
+        assert editor.get_current_value() == rails[name].get_current_value(), name
+    editor = editors['Image processing threads']
+    assert editor.grab_focus()
+    wait_for(lambda: state(editor, Atspi.StateType.FOCUSED), 'T1876 numeric editing focus')
+    assert editor.get_name() == rails['Image processing threads'].get_name() == 'Image processing threads'
+    key(connection, 'Up')
+    wait_for(lambda: editor.get_current_value() == 3, 'T1876 increment')
+    key(connection, 'Down')
+    wait_for(lambda: editor.get_current_value() == 2, 'T1876 decrement')
+    modifier = connection.keysym_to_keycode(XK.string_to_keysym('Control_L'))
+    xtest.fake_input(connection, X.KeyPress, modifier)
+    key(connection, 'a')
+    xtest.fake_input(connection, X.KeyRelease, modifier)
+    key(connection, '3')
+    wait_for(lambda: rails['Image processing threads'].get_current_value() == 3, 'T1876 typed 3')
+    key(connection, 'Return')
+    wait_for(lambda: not state(editor, Atspi.StateType.FOCUSED), 'T1876 confirmed numeric edit')
+    assert editor.get_name() == 'Image processing threads' and editor.get_current_value() == 3
+
+
 def check_sliders(app):
     reasons = {'Shadow strength': 'Choose Auto or Manual shadow correction to adjust strength.',
                'Camera bitrate floor': 'Enable adaptive camera bitrate to adjust its floor.'}
-    expected = {'Shadow strength': 40, 'Image processing threads': 2, 'Frame rate': 30,
+    expected = {'Shadow strength': 40, 'Image processing threads': 3, 'Frame rate': 30,
                 'Camera bitrate ceiling': 3000, 'Camera bitrate floor': 1000, 'Freshness budget': 150}
     for name, value in expected.items():
         slider = control(app, Atspi.Role.SLIDER, name)
@@ -138,7 +166,9 @@ def check_sliders(app):
         wait_for(lambda: state(slider, Atspi.StateType.ENABLED) == enabled, name)
         assert state(slider, Atspi.StateType.SENSITIVE) == enabled, name
         if not enabled:
-            assert slider.get_description() == reasons[name], name
+            editor = control(app, Atspi.Role.SPIN_BUTTON, name)
+            assert not state(editor, Atspi.StateType.ENABLED), name
+            assert slider.get_description() == editor.get_description() == reasons[name], name
 
 
 def owned_process(stack, command, env):
@@ -187,7 +217,7 @@ def run(binary):
         connection = display.Display()
         stack.callback(connection.close)
         check_video(app, connection, log)
-        check_camera(app)
+        check_camera(app, connection)
 
 
 if __name__ == '__main__':

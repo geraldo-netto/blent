@@ -1,11 +1,27 @@
 //! Frame-local semantic adapters. egui owns nodes; no widget references escape.
 use eframe::egui;
 
-pub(super) fn field(
-    response: egui::Response,
-    label: egui::Id,
+/// Each editable setting has one value owner. Both focus targets borrow the same
+/// label and description while egui builds the current frame.
+pub(super) fn number_field(
+    ui: &mut egui::Ui,
+    name: &str,
     description: &str,
+    enabled: bool,
+    controls: impl FnOnce(&mut egui::Ui) -> (egui::Response, egui::Response),
 ) -> egui::Response {
+    let label = ui.label(name).id;
+    ui.horizontal(|ui| {
+        if !enabled {
+            ui.disable();
+        }
+        let (slider, editor) = controls(ui);
+        field(slider, label, description) | field(editor, label, description)
+    })
+    .inner
+}
+
+fn field(response: egui::Response, label: egui::Id, description: &str) -> egui::Response {
     response.ctx.accesskit_node_builder(response.id, |node| {
         node.set_description(description);
     });
