@@ -39,6 +39,10 @@ impl crate::App {
         {
             return;
         }
+        if *snapshot.config == self.saved_cfg {
+            self.config_observed_after = Some(snapshot.started);
+            return;
+        }
         if let Ok(edited) = self
             .cfg
             .merge_edits(&self.saved_cfg, (*snapshot.config).clone())

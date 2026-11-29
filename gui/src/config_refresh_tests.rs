@@ -71,3 +71,27 @@ fn t1552_repeated_observation_preserves_new_edits_and_discard_is_current() {
     click_settings_text(&mut app, &ctx, "Discard", window_test_frame);
     assert_eq!(app.cfg, external);
 }
+
+#[test]
+fn t1945_unchanged_observations_advance_cutoff_without_rebuilding_draft() {
+    let (_directory, mut app) = settings_test_app(Tab::Video);
+    let observed = Arc::new(app.saved_cfg.clone());
+    for draft in [
+        app.saved_cfg.clone(),
+        FileConfig {
+            fps: 1,
+            ..app.cfg.clone()
+        },
+    ] {
+        app.cfg = draft.clone();
+        for _ in 0..16 {
+            let snapshot = crate::config_refresh::Snapshot {
+                started: std::time::Instant::now(),
+                config: Arc::clone(&observed),
+            };
+            app.refresh_config(Some(&snapshot));
+            assert_eq!(app.config_observed_after, Some(snapshot.started));
+            assert_eq!(app.cfg, draft);
+        }
+    }
+}
