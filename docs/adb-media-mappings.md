@@ -69,9 +69,9 @@ An empty snapshot cannot settle an unacknowledged creator that might publish its
 single delegated effect later. An uncertain removal is not reissued while its
 first effect remains unknown. Under the exclusive endpoint contract, observing
 that original effect supplies the corresponding state transition. Native command
-completion is required separately. Read-only observation retries every 100 ms;
-errors preserve ownership. Successful settlement closes both owned listener descriptors,
-then joins the worker and releases admission. A worker panic leaves its original
+completion is required separately. Errors preserve ownership. Successful
+settlement closes both owned listener descriptors, then joins the worker and
+releases admission. A worker panic leaves its original
 reservation/admission quarantined instead of asserting cleanup.
 
 Retained cleanup first obtains a successful, UTF-8, validated ADB inventory of
