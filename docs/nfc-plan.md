@@ -1,11 +1,10 @@
 # NFC tag reading scope and implementation plan
 
 T546 research supports a read-only tag-to-computer feature using Android reader
-mode and the existing authenticated attachment. Blent does not implement NFC
-sharing yet. The remaining product choice is whether standard NDEF records meet
-the intended use case, or a specific non-NDEF tag/protocol is required. The historical T740 proposal
-recorded that decision; it is not an active implementation commitment. This page
-preserves the proposed first version. Resume only after the scope is selected.
+mode and the existing authenticated attachment. NFC sharing is unimplemented
+and paused pending explicit owner resumption. This page describes a proposed
+first version using standard NDEF records. The supported tag technologies and
+delivery interfaces still need a contract.
 
 ```mermaid
 flowchart LR
@@ -73,23 +72,12 @@ allocation guarantee. Native timeout/close behavior must be tested on the tablet
 
 ## Implementation dependencies and acceptance
 
-These IDs preserve the original work breakdown. They do not reopen retired
-tracking or authorize device trials; [TODO.md](../TODO.md) lists active work.
+The [Tablet NFC sharing backlog](../TODO.md#tablet-nfc-sharing) tracks the
+overall feature (T1665), the bounded reading contract (T1666), the Android
+reader (T1667), host delivery (T1668) and desktop controls (T1904). It records
+the dependencies and acceptance requirements for each step.
 
-1. **T740:** choose the proposed NDEF-to-GUI/CLI scope or name the required
-   non-NDEF technology and desktop consumer. The latter needs a revised protocol
-   contract before native operations are designed.
-2. **T741:** add shared bounded records, capabilities, authenticated generation and
-   sequence handling, explicit Start/Stop and queue policy behind native reader
-   and delivery interfaces. Keep UI, configuration and wire contracts independent
-   of Linux device paths. Retain malformed/truncated/oversized/property tests and
-   rejected-state atomicity before connecting native IO.
-3. **T742:** add the Android foreground reader and host GUI/CLI delivery using
-   T543 controls and T741 policy. Advertise unsupported backends explicitly. Test
-   absent/disabled adapters, permission/enablement failures, empty/unsupported
-   tags, tag loss, bounded IO, repeated replacement, Stop, pause and disconnect.
-   Require individual 80% function coverage and complexity no greater than nine.
-4. Physical acceptance needs identified NDEF fixtures and a brief host/tablet
-   window: compare all delivered records, remove a tag during reading, Stop and
-   reconnect, and verify reader retirement without writing or formatting a tag.
-   API compilation and synthetic fixtures alone cannot close native acceptance.
+Physical acceptance requires identified tag fixtures and an authorized
+host/tablet window. Compare the delivered records, remove a tag during
+reading, stop and reconnect, and verify reader retirement without writing
+or formatting a tag.
