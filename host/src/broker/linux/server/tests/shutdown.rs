@@ -91,6 +91,9 @@ async fn t853_shutdown_timeout_keeps_native_quarantine_until_actual_completion_a
     );
     assert!(server.shutdown(Duration::from_millis(20)).await.is_err());
     assert_eq!(server.controller.closing(), vec![id]);
+    assert!(server.controller.snapshot().iter().any(|notice| matches!(notice,
+        blent_config::connection::control::Notice::Link { connection, state: blent_config::connection::control::State::Quarantined, .. } if *connection == id
+    )), "T1873 shutdown timeout failed to publish the original quarantined link");
     assert!(!completion.is_complete());
     assert!(!server.authority.completion().is_complete());
     assert_eq!(server.link_pool.active(), 1);

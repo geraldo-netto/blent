@@ -10,7 +10,7 @@ impl Server {
     pub async fn shutdown(&mut self, budget: Duration) -> Result<()> {
         let budget = blent_config::retirement_limits::observation_budget(budget)?;
         self.request_stop()?;
-        tokio::time::timeout(budget, async {
+        let outcome = tokio::time::timeout(budget, async {
             self.drain().await?;
             self.authority.close();
             while !self.authority.completion().is_complete() {
@@ -18,8 +18,16 @@ impl Server {
             }
             Ok::<_, anyhow::Error>(())
         })
-        .await??;
-        Ok(())
+        .await;
+        match outcome {
+            Ok(result) => result,
+            Err(deadline) => {
+                for connection in self.controller.closing() {
+                    self.controller.quarantine(connection)?;
+                }
+                Err(deadline.into())
+            }
+        }
     }
     fn request_stop(&mut self) -> Result<()> {
         self.rejector.stop();
