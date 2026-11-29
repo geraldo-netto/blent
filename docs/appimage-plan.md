@@ -213,8 +213,8 @@ and nonregular notice files fail packaging. Existing output paths are not replac
 Notice discovery is filename-based; it does not establish legal completeness.
 
 Some published crates omit their workspace license texts. The repository's
-`packaging/appimage/supplemental-notices/manifest.json` pins recovered texts for
-18 exact crate versions. The collector verifies crate metadata, manifest bytes,
+`packaging/appimage/supplemental-notices/manifest.json` pins the recovered texts by
+exact crate version. The collector verifies crate metadata, manifest bytes,
 upstream revision and notice hashes, then adds them under `.blent-upstream-notices/`
 in an owned temporary source copy. Notice outputs and source archives preserve
 that namespace; the output manifest records supplemental provenance. Cargo's
