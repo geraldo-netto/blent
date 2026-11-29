@@ -103,6 +103,10 @@ static void measure(replay_t *r)
         cpu += now_ns(CLOCK_PROCESS_CPUTIME_ID) - cpu_start;
         hash_slot(r, slot);
         drain(r);
+        if ((step + 1) % 25 == 0)
+        {
+            fprintf(stderr, "BLENT_PROGRESS %u\n", step + 1);
+        }
     }
     qsort(latency, SAMPLES, sizeof(*latency), compare);
     printf("{\"scale\":%d,\"mode\":%d,\"samples\":%d,\"p50_us\":%.3f,\"p95_us\":%.3f,"

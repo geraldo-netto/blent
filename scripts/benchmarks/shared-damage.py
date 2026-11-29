@@ -6,6 +6,11 @@ import json
 from pathlib import Path
 import platform
 import subprocess
+import os
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mutation'))
+from monitor import supervise
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -28,13 +33,29 @@ def build(directory):
                         '-o', str(directory / variant)], check=True)
 
 
+def replay(directory, trial, scale, mode, variant):
+    evidence = directory / f'{trial}-{scale}-{mode}-{variant}'
+    with evidence.with_suffix('.out').open('w+b') as data:
+        result = supervise([str(directory / variant), str(scale), str(mode)], directory, dict(os.environ),
+                           evidence.with_suffix('.log'), 30, stdout=data)
+        evidence.with_suffix('.json').write_text(json.dumps(result) + '\n')
+        if result['status'] != 'completed' or result['code'] != 0:
+            raise ValueError(f'{variant} replay incomplete: {result}')
+        data.seek(0)
+        line = data.read(16385)
+    if len(line) > 16384 or result['progress']['completed'] != 400:
+        raise ValueError(f'{variant} replay lacks the complete 400-sample evidence')
+    row = json.loads(line)
+    if (row['scale'], row['mode'], row['samples']) != (scale, mode, 400):
+        raise ValueError(f'{variant} replay returned another sample set')
+    return row
+
+
 def pair(directory, trial, scale, mode):
     rows = []
     order = ['full', 'damage'] if trial % 2 == 0 else ['damage', 'full']
     for variant in order:
-        output = subprocess.check_output([str(directory / variant), str(scale), str(mode)],
-                                         stderr=subprocess.DEVNULL, timeout=30)
-        row = json.loads(output)
+        row = replay(directory, trial, scale, mode, variant)
         row.update(variant=variant, trial=trial)
         rows.append(row)
     if rows[0]['checksum'] != rows[1]['checksum']:
