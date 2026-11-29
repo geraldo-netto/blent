@@ -112,6 +112,16 @@ exit 0
             self.assertFalse((root/'dist/blent-1.2.3-PKGBUILD.tar.gz').exists())
             self.assertEqual(list(scratch.iterdir()), [], 'T1624: failed source download retained scratch')
 
+    def test_t1973_arch_source_budget_funds_current_archive_and_remains_bounded(self):
+        with tempfile.TemporaryDirectory(prefix='blent-arch-budget-') as tmp:
+            root = Path(tmp)
+            self.create_fixture(root)
+            env = dict(os.environ, PATH=f'{root}/bin:{os.environ["PATH"]}', BLENT_TEST_MODE='large-archive')
+            result = subprocess.run(['bash', 'packaging/build-packages.sh'], cwd=root, env=env,
+                                    capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue((root/'dist/blent-1.2.3-PKGBUILD.tar.gz').is_file())
+
     def test_t1217_supported_outputs_need_only_current_package_tools(self):
         with tempfile.TemporaryDirectory(prefix='blent-supported-packages-') as tmp:
             root = Path(tmp)

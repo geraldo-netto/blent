@@ -672,7 +672,8 @@ Before that, for a new version:
 `packaging/arch/PKGBUILD` is a release template. The package builder downloads
 that version's published tag over HTTPS, hashes the archive, and inserts its
 SHA-256 into the distributed recipe. The tag must therefore exist before running
-`packaging/build-packages.sh`; the source download has a 128 MiB bound. EVDI uses
+`packaging/build-packages.sh`. The complete tagged archive, including tracked
+development evidence, has a 1 GiB download and scratch-file bound. EVDI uses
 the same exact commit as the portable build and a committed archive SHA-256.
 When updating EVDI, update both pins and verify the new archive digest. Arch CI
 uses the generated recipe. Running `makepkg` directly on the unrendered template

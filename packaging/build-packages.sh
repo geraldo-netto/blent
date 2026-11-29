@@ -32,11 +32,12 @@ rm -f dist/.packages-ok
 # pkgver is rewritten like the other package versions so the archive can never
 # point at an older tag than the release it ships with.
 ARCH_TMP=$(mktemp -d); trap 'rm -rf "$ARCH_TMP"' EXIT
-# The published tag must exist first. Bound temporary source storage to 128 MiB;
-# the EXIT trap owns cleanup after both successful and failed downloads.
-( ulimit -f 131072
+# The published tag must exist first. Budget 1 GiB for the complete source tree,
+# including tracked development evidence. Curl and the kernel enforce the same cap.
+ARCH_SOURCE_LIMIT_KIB=1048576
+( ulimit -f "$ARCH_SOURCE_LIMIT_KIB"
   exec curl --fail --location --proto '=https' --proto-redir '=https' \
-    --max-filesize 134217728 --output "$ARCH_TMP/source.tar.gz" \
+    --max-filesize "$((ARCH_SOURCE_LIMIT_KIB * 1024))" --output "$ARCH_TMP/source.tar.gz" \
     "https://github.com/geraldo-netto/blent/archive/refs/tags/v$VERSION.tar.gz"
 )
 SOURCE_SHA256=$(sha256sum "$ARCH_TMP/source.tar.gz" | cut -d ' ' -f 1)
