@@ -397,8 +397,10 @@ Each speaker session owns one PipeWire `Audio/Sink`, leaving defaults and unrela
 application routes unchanged. Android reports actual route, native buffer/played
 frames and underruns separately from the application queue target. Native buffer
 minima can exceed that target. An observed route change requires explicit Start;
-a dead AudioTrack can be recreated within the same authorization, discarding the
-interrupted block. Speech requests communication playback; Raw requests media.
+a dead AudioTrack can be recreated and the interrupted block discarded. The
+current recreation path resets the route observer, so a different route can
+be accepted without a new Start. [T1970](../TODO.md#media-lifecycle) tracks
+enforcing the existing authorization rule across recreation. Speech requests communication playback; Raw requests media.
 Neither proves effective echo cancellation.
 
 Low-latency mode is opt-in and may be denied; diagnostics report the granted mode.
