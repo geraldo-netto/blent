@@ -74,6 +74,8 @@ public final class ScaleTrial extends Service {
         Size input = Size.parseSize(intent.getStringExtra("input"));
         Size output = Size.parseSize(intent.getStringExtra("output"));
         boolean scale = intent.getBooleanExtra("scale", false);
+        boolean pattern = intent.getBooleanExtra("pattern", false);
+        validatePatternTiming(intent, pattern);
         int seconds = intent.getIntExtra("seconds", 8);
         if (seconds < 2 || seconds > 60) throw new IllegalArgumentException("Duration must be 2..60 s");
         CameraManager manager = getSystemService(CameraManager.class);
@@ -83,9 +85,9 @@ public final class ScaleTrial extends Service {
         report.put("thermal_start", getSystemService(PowerManager.class).getCurrentThermalStatus());
         int delay = intent.getIntExtra("render_delay_ms", 0);
         if (delay < 0 || delay > 100) throw new IllegalArgumentException("Invalid render delay");
-        report.put("render_delay_ms", delay);
+        if (!pattern) report.put("render_delay_ms", delay);
         try (TrialEncoder encoder = new TrialEncoder(output, report)) {
-            if (intent.getBooleanExtra("pattern", false)) {
+            if (pattern) {
                 report.put("pattern_frames", Pattern.write(encoder, input, output, getFilesDir()));
                 report.put("retired", true);
                 return;
@@ -95,6 +97,12 @@ public final class ScaleTrial extends Service {
         report.put("thermal_end", getSystemService(PowerManager.class).getCurrentThermalStatus());
         report.put("retired", true);
     }
+
+    private static void validatePatternTiming(Intent intent, boolean pattern) {
+        if (pattern && (intent.hasExtra("seconds") || intent.hasExtra("render_delay_ms")))
+            throw new IllegalArgumentException("Use duration and render delay only for camera trials");
+    }
+
     private static void observeCamera(CameraManager manager, String camera, Size input, Size output, boolean scale,
                                       CameraCharacteristics characteristics, TrialEncoder encoder, int seconds,
                                       int delay, JSONObject report) throws Exception {

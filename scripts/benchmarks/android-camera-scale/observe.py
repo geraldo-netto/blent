@@ -31,16 +31,31 @@ def receive(serial, case):
         time.sleep(0.25)
 
 
-def main():
+def parse_options():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ["serial", "camera", "input", "output"]:
         parser.add_argument("--" + name, required=True)
     parser.add_argument("--result", type=Path, required=True)
     parser.add_argument("--scaled", action="store_true")
     parser.add_argument("--pattern", action="store_true")
-    parser.add_argument("--delay", type=int, default=0)
-    parser.add_argument("--seconds", type=int, default=10)
+    parser.add_argument("--delay", type=int, help="Camera render delay in milliseconds (default: 0)")
+    parser.add_argument("--seconds", type=int, help="Camera trial duration in seconds (default: 10)")
     args = parser.parse_args()
+    if args.pattern and (args.delay is not None or args.seconds is not None):
+        parser.error("--delay and --seconds are camera timing options. Use them only for camera trials.")
+    return args
+
+
+def timing_extras(args):
+    if args.pattern:
+        return []
+    delay = args.delay if args.delay is not None else 0
+    seconds = args.seconds if args.seconds is not None else 10
+    return ["--ei", "render_delay_ms", str(delay), "--ei", "seconds", str(seconds)]
+
+
+def main():
+    args = parse_options()
     if args.result.exists():
         raise FileExistsError(args.result)
     if active(args.serial):
@@ -52,8 +67,7 @@ def main():
     adb(args.serial, "shell", "am", "start-foreground-service", "-n", PACKAGE + "/.ScaleTrial",
         "--es", "case", case, "--es", "camera", args.camera, "--es", "input", args.input,
         "--es", "output", args.output, "--ez", "scale", str(args.scaled).lower(),
-        "--ez", "pattern", str(args.pattern).lower(), "--ei", "render_delay_ms", str(args.delay),
-        "--ei", "seconds", str(args.seconds))
+        "--ez", "pattern", str(args.pattern).lower(), *timing_extras(args))
     report = receive(args.serial, case)
     while active(args.serial):
         time.sleep(0.25)
