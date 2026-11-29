@@ -13,13 +13,14 @@ pub(super) struct Pool {
     brightness: Option<blent_config::camera::brightness::AutoBrightness>,
 }
 impl Pool {
-    pub(super) fn for_profile(profile: &blent_config::camera::CameraProfile) -> Result<Self> {
+    pub(super) fn for_session(live: Arc<crate::camera_live::Session>) -> Result<Self> {
+        let profile = &live.profile;
         let mut pool = Self::configured(profile.frame_bytes()?)?;
         pool.brightness = Some(blent_config::camera::brightness::AutoBrightness::new(
             profile,
         )?);
         pool.transform = Some(blent_config::camera::transform::Transform::new(profile)?);
-        pool.live = Some(crate::camera_live::Session::new(profile.clone()));
+        pool.live = Some(live);
         Ok(pool)
     }
 
@@ -27,9 +28,6 @@ impl Pool {
         ensure!(rotation <= 3, "Invalid camera sensor orientation");
         self.sensor_rotation = rotation;
         Ok(())
-    }
-    pub(super) fn attach(&mut self, live: Arc<crate::camera_live::Session>) {
-        self.live = Some(live);
     }
     pub(super) fn configured(bytes: usize) -> Result<Self> {
         let slots = blent_config::retirement_limits::configured("BLENT_CAMERA_FRAME_SLOTS", 3, 16)?;

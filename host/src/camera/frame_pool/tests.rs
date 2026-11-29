@@ -90,7 +90,7 @@ async fn t1450_brightness_precedes_publication_without_mutating_readers() {
         shadow_mode: blent_config::camera::ShadowMode::Auto,
         ..Default::default()
     };
-    let mut pool = Pool::for_profile(&profile).unwrap();
+    let mut pool = Pool::for_session(crate::camera_live::Session::new(profile.clone())).unwrap();
     let mut source = vec![128; profile.frame_bytes().unwrap()];
     source[..19200].fill(40);
     let first = pool.read(&mut source.as_slice()).await.unwrap().unwrap();
@@ -117,21 +117,42 @@ async fn t1450_disabled_adjustment_preserves_exact_bytes_and_rejects_invalid_pro
         height: 120,
         ..Default::default()
     };
-    let mut pool = Pool::for_profile(&profile).unwrap();
+    let mut pool = Pool::for_session(crate::camera_live::Session::new(profile.clone())).unwrap();
     let source = vec![40; profile.frame_bytes().unwrap()];
     let output = pool.read(&mut source.as_slice()).await.unwrap().unwrap();
     assert_eq!(*output, source);
-    assert!(Pool::for_profile(&blent_config::camera::CameraProfile {
-        width: 0,
-        ..profile.clone()
-    })
+    assert!(Pool::for_session(crate::camera_live::Session::new(
+        blent_config::camera::CameraProfile {
+            width: 0,
+            ..profile.clone()
+        }
+    ))
     .is_err());
-    assert!(Pool::for_profile(&blent_config::camera::CameraProfile {
-        shadow_mode: blent_config::camera::ShadowMode::Auto,
-        fps: 0,
-        ..profile
-    })
+    assert!(Pool::for_session(crate::camera_live::Session::new(
+        blent_config::camera::CameraProfile {
+            shadow_mode: blent_config::camera::ShadowMode::Auto,
+            fps: 0,
+            ..profile
+        }
+    ))
     .is_err());
+}
+
+#[tokio::test]
+async fn t1931_profile_pool_uses_the_admitted_live_owner_from_construction() {
+    let mut requested = blent_config::camera::CameraProfile {
+        width: 160,
+        height: 120,
+        ..Default::default()
+    };
+    let live = crate::camera_live::Session::new(requested.clone());
+    let mut pool = Pool::for_session(live.clone()).unwrap();
+    assert!(Arc::ptr_eq(pool.live.as_ref().unwrap(), &live));
+    requested.mirror = true;
+    assert!(live.update(&requested).unwrap().pending);
+    let bytes = vec![128; requested.frame_bytes().unwrap()];
+    assert!(pool.read(&mut bytes.as_slice()).await.unwrap().is_some());
+    assert!(!live.status().pending);
 }
 
 #[tokio::test]
@@ -143,8 +164,7 @@ async fn t1467_live_shadow_and_mirror_updates_preserve_reader_and_pool() {
         ..Default::default()
     };
     let live = crate::camera_live::Session::new(profile.clone());
-    let mut pool = Pool::for_profile(&profile).unwrap();
-    pool.attach(live.clone());
+    let mut pool = Pool::for_session(live.clone()).unwrap();
     let mut source = vec![128; profile.frame_bytes().unwrap()];
     source[..19200].fill(40);
     source[159] = 200;

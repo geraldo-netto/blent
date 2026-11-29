@@ -140,9 +140,8 @@ async fn transfer(
         .take()
         .context("camera decoder stdout missing")?;
     pipe::configure(output.as_fd(), options.frame_bytes()?)?;
-    let mut pool = super::frame_pool::Pool::for_profile(options)?;
+    let mut pool = super::frame_pool::Pool::for_session(live.clone())?;
     pool.orient(rotation)?;
-    pool.attach(live.clone());
     socket.write_all(b"OK").await?;
     let receive = receive_packets(
         socket,
