@@ -696,3 +696,19 @@ fn t1791_resource_recovery_keeps_diagnostics_expandable() {
         "Activity unconfirmed · open Configure to check status"
     );
 }
+
+#[test]
+fn t1925_start_uses_the_active_selection_palette() {
+    let context = egui::Context::default();
+    let accent = egui::Color32::from_rgb(85, 23, 110);
+    context.style_mut(|style| style.visuals.selection.bg_fill = accent);
+    let output = context.run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            buttons(ui, Resource::Camera, ResourceView::NotStarted, true);
+        });
+    });
+    assert!(output
+        .shapes
+        .iter()
+        .any(|shape| { matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == accent) }));
+}

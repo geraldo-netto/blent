@@ -472,22 +472,10 @@ fn buttons(
         ("Start", Action::Start, view.can_start())
     };
     let mut selected = None;
-    let color = if view.can_stop() {
-        egui::Color32::from_rgb(145, 61, 61)
-    } else {
-        egui::Color32::from_rgb(38, 92, 165)
-    };
-    if ui
-        .add_enabled(
-            enabled && allowed,
-            egui::Button::new(
-                egui::RichText::new(format!("{verb} {}", title(resource).to_lowercase()))
-                    .color(egui::Color32::WHITE),
-            )
-            .fill(color),
-        )
-        .clicked()
-    {
+    let available = enabled && allowed;
+    let button = egui::Button::new(format!("{verb} {}", title(resource).to_lowercase()))
+        .selected(available && !view.can_stop());
+    if ui.add_enabled(available, button).clicked() {
         selected = Some(action);
     }
     if ui
