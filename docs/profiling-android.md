@@ -5,34 +5,22 @@ The ordinary Android app keeps the stable package
 updates must use the same signing key as the installed app. Do not uninstall the
 production app to run a profiling experiment.
 
-`profile` and `optimized` are disposable, shell-only applications. Both use the
-profile manifest, with no launcher intent; profiling recipes start activities
-explicitly through ADB.
+`profile` and `optimized` are disposable applications. Both use the profile
+manifest, where `com.blent.AoaProbeActivity` is the **Blent USB Probe** launcher.
+The production `MainActivity` has no launcher intent in these variants.
 `profile` is debuggable for ART counters; `optimized` inherits release shrinking,
 is not debuggable, and uses the local debug key. Neither is a production update.
 
-Build and run an allocation experiment with automatic removal:
+Build the allocation and optimized APKs with:
 
 ```sh
-./android/gradlew -p android :app:assembleProfile
-python3 scripts/benchmarks/profile-session.py --serial DEVICE \
-  --package io.github.geraldo_netto.blent.profile \
-  --apk android/app/build/outputs/apk/profile/app-profile.apk -- \
-  python3 scripts/benchmarks/android-allocations.py --serial DEVICE --output /tmp/new-allocation-run
+./android/gradlew -p android :app:assembleProfile :app:assembleOptimized
 ```
 
-For camera chunk experiments, use `camera-chunks.py` as the workload. For a full
-optimized client, build `:app:assembleOptimized`, use package suffix `.optimized`
-and `android/app/build/outputs/apk/optimized/app-optimized.apk`, and pass the
-profiling recipe as the workload. Historical T598 recipes require their recorded
-measurement environment; the old APK with a launcher is deliberately rejected.
-
-The session runner verifies the APK identity and absence of a launcher before
-installation. It refuses an already installed test package, installs without
-replacement, waits for the workload, and uninstalls its test package on success,
-failure, Ctrl-C or SIGTERM. An interrupted workload is terminated and reaped before
-uninstallation. Production package data is never an installation/removal target.
-Test results must be copied to the host before the workload exits.
+The current `profile-session.py` runner refuses APKs reporting any launcher
+Activity. It rejects both disposable variants before installation because
+they contain the USB probe launcher. See [T1990 in the verification backlog](../TODO.md#engineering-verification)
+for reconciling the runner with the merged manifests.
 
 SIGKILL, host power loss or an unreachable tablet can prevent cleanup. Reconnect
 and explicitly remove only the named disposable package before retrying:
@@ -43,7 +31,7 @@ adb -s DEVICE uninstall io.github.geraldo_netto.blent.profile
 adb -s DEVICE uninstall io.github.geraldo_netto.blent.optimized
 ```
 
-Permanent T624 regressions check the merged production/profile/optimized launcher
-contracts and temporary-install success, failure, interrupted workload, package
-ownership and invalid APK rejection. Development helpers are outside the
+The T624 runner regressions cover temporary installation, workload failure
+and interruption, package ownership and invalid APK rejection. The merged
+disposable launcher expectation also needs updating under T1990. Development helpers are outside the
 production coverage gate; these regressions remain in normal Python discovery.
