@@ -212,8 +212,9 @@ GUI-owned session; launching another CLI camera command is not a live update.
 The resolution chooser lists 180p (320×180), 360p (640×360), 450p (800×450),
 480p (640×480, 4:3), 540p (960×540), 720p (1280×720) and 1080p (1920×1080).
 720p is the default. The tablet prefers a camera-native size at the requested frame rate.
-When 180p, 450p or 540p is unavailable natively, Blent can scale a 640×360 camera
-input on the tablet GPU and send the selected size through the hardware encoder.
+For a non-native 180p, 450p or 540p output, Blent can scale a 360p input on the
+tablet GPU. For non-native 720p it can downscale a 1080p input, and for non-native
+1080p it can upscale a 720p input.
 The camera must advertise the input and the encoder must accept the output and
 frame rate. Android 10 or later is required for the scaled path. While streaming,
 the desktop shows the tablet capture and encoded output dimensions. Upscaling

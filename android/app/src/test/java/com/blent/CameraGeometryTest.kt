@@ -24,6 +24,22 @@ class CameraGeometryTest {
         }
     }
 
+    @Test fun t1864MeasuredHdPairsPreserveNativePriorityAndRequireTheExactTexture() {
+        val hd = CameraSize(1280, 720)
+        val fullHd = CameraSize(1920, 1080)
+        for ((source, target) in listOf(hd to fullHd, fullHd to hd)) {
+            for (fps in 5..30) {
+                assertEquals(CameraGeometry(target, target),
+                    CameraGeometry.select(target, fps, setOf(target), setOf(source), true, true))
+                assertEquals(CameraGeometry(source, target),
+                    CameraGeometry.select(target, fps, emptySet(), setOf(source), true, true))
+            }
+            assertNull(CameraGeometry.select(target, 30, emptySet(), setOf(native), true, true))
+            assertNull(CameraGeometry.select(target, 30, emptySet(), setOf(source), true, false))
+            assertNull(CameraGeometry.select(target, 30, emptySet(), setOf(source), false, true))
+        }
+    }
+
     @Test fun t1854RejectsOutOfBoundsAndUnmeasuredPairs() {
         for (fps in listOf(Int.MIN_VALUE, 0, 4, 31, Int.MAX_VALUE)) {
             assertNull(CameraGeometry.select(native, fps, setOf(native), setOf(native), true, true))

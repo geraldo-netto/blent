@@ -32,3 +32,14 @@ T1830 verified the production geometry handshake on both lenses. In eight 12-sec
 The tablet lists two distinct AVC encoders, each also listed under an OMX alias. Both reject 2560×1440 (1440p, QHD) and 3840×2160 (2160p, 4K UHD) at every integer frame rate from 5 through 30. Both advertise 1920×1080 throughout that range. Higher output needs separate hardware qualification under T1831. [Host, virtual-camera and codec observations](artifacts/2026-11-29-camera-scale/exported-profiles.json.gz)
 
 T1856 ran the shared Android coverage gate against the scaler. The Java compiler contributes 11 method records including the frame callback. The hosted camera report had 0 of 11 at the threshold. The matching on-device instrumented build had 11 of 11 at 100% executable lines. The two builds have different class identities and their execution files were evaluated separately. The source complexity check measured 1–8 per method or callback.
+
+T1864 exercised both HD fallback directions on the front and rear cameras. Both lenses offer 720p and 1080p natively, so the isolated test adapter hid only the requested native output in four trials. In the four control trials it exposed the unchanged camera size list. Each run used the production selector, encoder, transport and host decoder. The receiver confirmed the source and encoded sizes in all eight trials, and each run acknowledged all three live image-control phases.
+
+| Capture → output | Lenses tested | Decoded frames in 12 s (front / rear) | Sustained fps (front / rear) | p95 inter-frame gap ms (front / rear) |
+| --- | --- | --- | --- | --- |
+| 720p → 720p direct | Both | 336 / 342 | 30.26 / 30.09 | 40 / 41 |
+| 1080p → 720p scaled | Both | 348 / 339 | 29.86 / 30.08 | 42 / 40 |
+| 1080p → 1080p direct | Both | 353 / 342 | 30.04 / 30.11 | 50 / 41 |
+| 720p → 1080p scaled | Both | 347 / 339 | 30.14 / 30.05 | 58 / 38 |
+
+FFmpeg also read 120 live I420 frames from the front virtual camera at 1920×1080 and 120 from the rear at 1280×720, both through the scaled path. The measurements qualify these source/output pairs on the tested tablet. The regular Android test independently checks native precedence and rejection of unavailable GPU inputs or encoder geometry/rate. [HD trials and virtual-camera observations](artifacts/2026-11-29-camera-scale/hd-fallbacks.json.gz)

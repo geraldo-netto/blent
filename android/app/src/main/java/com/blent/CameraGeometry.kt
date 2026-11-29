@@ -8,17 +8,24 @@ internal data class CameraSize(val width: Int, val height: Int) {
 /** A single geometry decision for a capture generation, independent of Camera2 and MediaCodec. */
 internal data class CameraGeometry(val capture: CameraSize, val output: CameraSize) {
     companion object {
-        private val scaledSource = CameraSize(640, 360)
-        private val qualifiedOutputs = setOf(CameraSize(320, 180), CameraSize(800, 450), CameraSize(960, 540))
-
-        private fun mayScale(output: CameraSize) = output in qualifiedOutputs
+        private val sd = CameraSize(640, 360)
+        private val hd = CameraSize(1280, 720)
+        private val fullHd = CameraSize(1920, 1080)
+        private val sourceForOutput = mapOf(
+            CameraSize(320, 180) to sd,
+            CameraSize(800, 450) to sd,
+            CameraSize(960, 540) to sd,
+            hd to fullHd,
+            fullHd to hd,
+        )
 
         fun select(output: CameraSize, fps: Int, direct: Set<CameraSize>, textures: Set<CameraSize>,
                    encoderAccepts: Boolean, hardwareEncoder: Boolean): CameraGeometry? {
             if (!output.valid() || fps !in 5..30 || !encoderAccepts) return null
             if (output in direct) return CameraGeometry(output, output)
-            if (!hardwareEncoder || !mayScale(output) || scaledSource !in textures) return null
-            return CameraGeometry(scaledSource, output)
+            val source = sourceForOutput[output] ?: return null
+            if (!hardwareEncoder || source !in textures) return null
+            return CameraGeometry(source, output)
         }
     }
 }
