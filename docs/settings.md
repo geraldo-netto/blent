@@ -359,6 +359,8 @@ On Linux with GTK3/PyGObject and fontconfig available, Blent reads the desktop's
 light palette, font, text scale and animation preference at GUI startup. It keeps
 readable text contrast, including selected controls. This themes egui controls;
 it does not replace them with native GTK widgets. General → Advanced app settings
-shows the appearance source or why standard light defaults were used. Theme
-changes apply at the next GUI start, not when a tray click reveals the same window.
+shows the appearance source or why standard light defaults were used. While
+Blent is running, the Linux appearance watcher applies supported desktop changes
+to the open application. If a refresh fails, Blent keeps the last applied
+appearance and shows that live updates are unavailable.
 On Debian/Ubuntu the optional packages are `python3-gi gir1.2-gtk-3.0 fontconfig`.
