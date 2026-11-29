@@ -73,14 +73,31 @@ def cancellation():
         signal.signal(signal.SIGTERM, old)
 
 
-def observe(child, reader, interval):
+def wait_for_checkpoint(child, delay, cancel):
+    try:
+        return child.wait(timeout=delay if cancel is None else min(0.2, delay))
+    except subprocess.TimeoutExpired:
+        return None
+
+
+def stop_running(child):
+    if child.poll() is None:
+        terminate(child)
+
+
+def observe(child, reader, interval, cancel=None):
     progress = Progress()
     checkpoints = 0
+    next_check = time.monotonic() + interval
     while True:
-        try:
-            code = child.wait(timeout=interval)
-        except subprocess.TimeoutExpired:
-            code = None
+        if cancel is not None and cancel.is_set():
+            stop_running(child)
+            return dict(status='cancelled', progress=progress.snapshot(), checkpoints=checkpoints)
+        delay = max(0, next_check - time.monotonic())
+        code = wait_for_checkpoint(child, delay, cancel)
+        if code is None and time.monotonic() < next_check:
+            continue
+        next_check = time.monotonic() + interval
         progress.read(reader)
         if progress.stall:
             if code is None:
@@ -92,7 +109,7 @@ def observe(child, reader, interval):
         print(f'Checkpoint {checkpoints}, {reader.name}: {progress.snapshot()}', file=sys.stderr, flush=True)
 
 
-def supervise(command, directory, environment, log, interval, stdout=None):
+def supervise(command, directory, environment, log, interval, stdout=None, cancel=None):
     """Retain original process/tree ownership through cancellation and settlement.
 
     Separate stdout may carry bounded machine data. The caller owns that stream.
@@ -111,7 +128,7 @@ def supervise(command, directory, environment, log, interval, stdout=None):
             return dict(status='tool_error', error=str(error), command=command)
         try:
             with cancellation():
-                outcome = observe(child, reader, interval)
+                outcome = observe(child, reader, interval, cancel)
         except BaseException:
             terminate(child)
             raise

@@ -24,11 +24,16 @@ jobs:
           python-version: '3.12'
       - name: Linux native dependencies
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libglib2.0-bin libssl-dev pkg-config
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap libglib2.0-bin libssl-dev pkg-config
+          sudo apparmor_parser -r testdata/ci-unshare.apparmor
       - name: Install pinned mutation engine
         run: cargo install cargo-mutants --version 27.1.0 --locked
+      - name: Cache locked Cargo sources for offline tests
+        run: cargo fetch --locked
       - name: Verify runner failure handling
-        run: python -m unittest discover -s scripts/tests -p test_mutation_runner.py
+        run: python -m unittest discover -s scripts/tests -p 'test_*mutation*.py'
       - name: Run isolated native campaign with baseline
         run: python scripts/mutation/run.py --profile '${{ inputs.profile }}' --output '${{ runner.temp }}/mutation'
       - uses: actions/upload-artifact@v4
@@ -38,5 +43,8 @@ jobs:
           path: |
             ${{ runner.temp }}/mutation/manifest.json
             ${{ runner.temp }}/mutation/report.json
-            ${{ runner.temp }}/mutation/run.log
-            ${{ runner.temp }}/mutation/mutants.out
+            ${{ runner.temp }}/mutation/discovery.log
+            ${{ runner.temp }}/mutation/inventory.json
+            ${{ runner.temp }}/mutation/baseline/*.log
+            ${{ runner.temp }}/mutation/case-*/*.log
+            ${{ runner.temp }}/mutation/partial.json

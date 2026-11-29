@@ -15,7 +15,8 @@ import xml.etree.ElementTree as ET
 
 import isolation
 from monitor import supervise
-from run import ROOT, environment, fingerprint, positive, snapshot, unchanged, write_json
+from run import ROOT, environment, positive
+from workspace import fingerprint, snapshot, unchanged, write_json
 
 
 def catalog(path, name, platform):

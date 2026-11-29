@@ -19,108 +19,70 @@ def mutant():
                                           'end': {'line': 1, 'column': 2}}, replacement='false')
 
 
-def outcome(summary='CaughtMutant', test=None):
-    return dict(scenario={'Mutant': mutant()}, summary=summary, log_path='mutant.log',
-                phase_results=[{'phase': 'Build', 'process_status': 'Success',
-                                'argv': ['cargo', 'test', '--package=producer', '--no-run']},
-                               {'phase': 'Test', 'process_status': test or {'Failure': 101},
-                                'argv': ['cargo', 'test', '--package=producer']}])
-
-
-def artifacts(directory, row=None):
-    baseline = dict(scenario='Baseline', summary='Success', log_path='baseline.log',
-                    phase_results=[{'phase': phase, 'process_status': 'Success',
-                                    'argv': ['cargo', 'test', '--package=producer'] +
-                                            (['--no-run'] if phase == 'Build' else [])}
-                                   for phase in ['Build', 'Test']])
-    mutation.write_json(directory / 'mutants.json', [mutant()])
-    mutation.write_json(directory / 'outcomes.json', {'outcomes': [baseline, row or outcome()]})
-    (directory / 'baseline.log').write_text('test result: ok. 2 passed; 0 failed\n')
-    (directory / 'mutant.log').write_text('test result: FAILED. 1 passed; 1 failed\n')
+def observation(outcome='caught'):
+    build = {'command': ['cargo', 'test', '--package=producer', '--no-run']}
+    test = {'command': ['cargo', 'test', '--package=producer']}
+    return dict(identity=evidence.identity(mutant()), outcome=outcome, phases={'Build': build, 'Test': test})
 
 
 class MutationEvidenceTest(unittest.TestCase):
     def test_t652_only_complete_baselined_caught_runs_pass(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            artifacts(root)
-            report = evidence.summarize(root, dict(status='completed', code=0))
-            self.assertTrue(report['passes'])
-            self.assertEqual(report['outcomes'], {'caught': 1})
-            self.assertIsNone(report['whole_project_mutation_score'])
+        result = evidence.collect([mutant()], observation('passed'), [observation()], True)
+        self.assertTrue(result['passes'])
+        self.assertIsNone(result['whole_project_mutation_score'])
+        self.assertEqual(result['outcomes'], {'caught': 1})
 
     def test_t652_zero_tests_and_missing_baselines_fail(self):
         with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            artifacts(root)
-            (root / 'baseline.log').write_text('test result: ok. 0 passed; 0 failed\n')
-            self.assertFalse(evidence.summarize(root, dict(status='completed', code=0))['passes'])
-            data = json.loads((root / 'outcomes.json').read_text())
-            data['outcomes'].pop(0)
-            mutation.write_json(root / 'outcomes.json', data)
-            self.assertFalse(evidence.summarize(root, dict(status='completed', code=0))['passes'])
+            log = Path(temp) / 'log'
+            log.write_text('test result: ok. 0 passed; 0 failed')
+            self.assertEqual(mutation.generated.classify('Test', dict(status='completed', code=0), log), 'tool_error')
+        for baseline in [{}, observation('tool_error')]:
+            self.assertFalse(evidence.collect([mutant()], baseline, [observation()], True)['passes'])
 
     def test_t652_incomplete_duplicate_empty_and_unknown_results_fail(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            for candidates in [[], [mutant(), mutant()], [dict(mutant(), replacement='true')]]:
-                artifacts(root)
-                mutation.write_json(root / 'mutants.json', candidates)
-                self.assertFalse(evidence.summarize(root, dict(status='completed', code=0))['passes'])
-            artifacts(root, outcome('Unexpected'))
-            self.assertEqual(evidence.summarize(root, dict(status='completed', code=0))['outcomes'],
-                             {'tool_error': 1})
+        for inventory in [[], [mutant(), mutant()], [dict(mutant(), replacement='true')]]:
+            self.assertFalse(evidence.collect(inventory, observation('passed'), [observation()], True)['passes'])
+        for outcome in ['tool_error', 'stalled', 'cancelled', 'unknown']:
+            self.assertFalse(evidence.collect([mutant()], observation('passed'), [observation(outcome)], True)['complete'])
 
     def test_t652_timeouts_unviable_survivors_and_tool_errors_remain_distinct(self):
-        cases = [('MissedMutant', 'Success', 'survived'),
-                 ('Unviable', {'Failure': 101}, 'unviable'),
-                 ('Timeout', 'Timeout', 'timeout')]
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            for summary, test, expected in cases:
-                artifacts(root, outcome(summary, test))
-                report = evidence.summarize(root, dict(status='completed', code=2))
-                self.assertFalse(report['passes'])
-                self.assertEqual(report['outcomes'], {expected: 1})
-            artifacts(root)
-            for status in [dict(status='timeout'), dict(status='tool_error'),
-                           dict(status='completed', code=70)]:
-                self.assertFalse(evidence.summarize(root, status)['passes'])
+        for outcome in ['unviable', 'survived', 'timeout', 'tool_error']:
+            result = evidence.collect([mutant()], observation('passed'), [observation(outcome)], True)
+            self.assertFalse(result['passes'])
+            self.assertEqual(result['outcomes'], {outcome: 1})
 
     def test_t652_caught_requires_real_failed_test_after_successful_build(self):
-        for invalid in ['Timeout', 'Success', {'Signal': 9}, {'Failure': 0}]:
-            self.assertEqual(evidence.classify(outcome(test=invalid)), 'tool_error')
-        row = outcome()
-        row['phase_results'][0]['process_status'] = {'Failure': 101}
-        self.assertEqual(evidence.classify(row), 'tool_error')
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp) / 'log'
+            log.write_text('test result: FAILED. 0 passed; 1 failed')
+            for status in ['timeout', 'stalled', 'tool_error']:
+                self.assertEqual(mutation.generated.classify('Test', dict(status=status), log), status)
+            for exit_code in [0, -9, 1]:
+                self.assertEqual(mutation.generated.classify('Test', dict(status='completed', code=exit_code), log), 'tool_error')
+            self.assertEqual(mutation.generated.classify('Test', dict(status='completed', code=101), log), 'caught')
+            self.assertEqual(mutation.generated.classify('Build', dict(status='completed', code=101), log), 'tool_error')
+            log.write_text('error[E0308]: wrong type\nerror: could not compile fixture')
+            self.assertEqual(mutation.generated.classify('Build', dict(status='completed', code=101), log), 'unviable')
 
     def test_t671_different_or_missing_baseline_commands_never_pass(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            for extra in ['--package=consumer', '--all-features', '--test=integration']:
-                changed = outcome()
-                changed['phase_results'][1]['argv'].append(extra)
-                artifacts(root, changed)
-                self.assertFalse(evidence.summarize(root, dict(status='completed', code=0))['passes'])
-            changed = outcome()
-            changed['phase_results'][0].pop('argv')
-            artifacts(root, changed)
-            self.assertFalse(evidence.summarize(root, dict(status='completed', code=0))['passes'])
+        for extra in ['--package=consumer', '--all-features', '--test=integration']:
+            changed = observation()
+            changed['phases']['Test']['command'].append(extra)
+            self.assertFalse(evidence.collect([mutant()], observation('passed'), [changed], True)['passes'])
+        changed = observation()
+        del changed['phases']['Build']
+        self.assertFalse(evidence.collect([mutant()], observation('passed'), [changed], True)['passes'])
 
-    def test_t671_package_order_versions_and_duplicates_are_equivalent(self):
-        with tempfile.TemporaryDirectory() as temp:
-            root = Path(temp)
-            changed = outcome()
-            changed['phase_results'][1]['argv'] = [
-                'cargo', 'test', '--package=producer@1.2.3', '--package=producer']
-            artifacts(root, changed)
-            self.assertTrue(evidence.summarize(root, dict(status='completed', code=0))['passes'])
+    def test_t671_different_package_versions_and_duplicate_arguments_fail(self):
+        changed = observation()
+        changed['phases']['Test']['command'] = ['cargo', 'test', '--package=producer@1.2.3', '--package=producer']
+        self.assertFalse(evidence.collect([mutant()], observation('passed'), [changed], True)['passes'])
 
     def test_t652_missing_artifacts_never_pass(self):
-        with tempfile.TemporaryDirectory() as temp:
-            report = mutation.collect(Path(temp), dict(status='completed', code=0))
-            self.assertFalse(report['passes'])
-            self.assertEqual(report['outcomes'], {'tool_error': 1})
+        result = evidence.collect([mutant()], observation('passed'), [], False)
+        self.assertFalse(result['passes'])
+        self.assertFalse(result['complete'])
 
 
 class MutationIsolationTest(unittest.TestCase):
@@ -198,25 +160,30 @@ class MutationIsolationTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             mutation.profile('linux-autostart', 'win32')
 
+    def test_t1861_generator_only_lists_edits_and_never_owns_test_execution(self):
+        selected = mutation.profile('usb', sys.platform)
+        actual = mutation.command(selected)
+        self.assertNotIn('--timeout', actual)
+        self.assertNotIn('--build-timeout', actual)
+        self.assertTrue({'--list', '--json', '--diff'}.issubset(actual))
+
     def test_t652_shared_video_includes_consumer_tests(self):
         selected = mutation.profile('shared-video', sys.platform)
-        args = argparse.Namespace(test_timeout=60, build_timeout=600, jobs=2, build_jobs=6)
-        command = mutation.command(selected, args, Path('/tmp/evidence'))
-        packages = [command[index + 1] for index, value in enumerate(command)
-                    if value == '--test-package']
-        self.assertEqual(packages, ['blent-config', 'blent'])
-        self.assertEqual(selected['packages'], packages, 'Baseline must include consumers')
-        self.assertIn('--cargo-arg=--bins', command)
-        self.assertIn('--cargo-test-arg=media::', command)
-        self.assertIn('--cargo-test-arg=t438_', command, 'T670: diagnostic consumers omitted')
+        phases = mutation.generated.commands(selected)
+        self.assertEqual(selected['test_packages'], ['blent-config', 'blent'])
+        for command in phases.values():
+            self.assertIn('--package=blent', command)
+            self.assertIn('--package=blent-config', command)
+            self.assertIn('--bins', command)
+        self.assertIn('media::', phases['Test'])
+        self.assertIn('t438_', phases['Test'])
 
     def test_t671_consumer_packages_are_explicit_baseline_arguments(self):
         selected = dict(packages=['producer'], test_packages=['producer', 'consumer'],
                         files=['source.rs'], cargo_args=['--lib'])
-        args = argparse.Namespace(test_timeout=60, build_timeout=600, jobs=2, build_jobs=6)
-        command = mutation.command(selected, args, Path('/tmp/evidence'))
-        for package in selected['test_packages']:
-            self.assertIn('--cargo-arg=--package=' + package, command)
+        for command in mutation.generated.commands(selected).values():
+            for package in selected['test_packages']:
+                self.assertIn('--package=' + package, command)
 
     def test_t652_confirmed_stall_and_missing_executable_are_not_caught(self):
         with tempfile.TemporaryDirectory() as temp:
@@ -232,12 +199,10 @@ class MutationIsolationTest(unittest.TestCase):
             with self.assertRaises(argparse.ArgumentTypeError):
                 mutation.positive(value)
         selected = mutation.profile('usb', sys.platform)
-        args = argparse.Namespace(test_timeout=60, build_timeout=600, jobs=2, build_jobs=6)
-        command = mutation.command(selected, args, Path('/tmp/evidence'))
-        self.assertIn('--baseline=run', command)
-        self.assertIn('--copy-target=false', command)
+        command = mutation.command(selected)
+        self.assertIn('--list', command)
         self.assertNotIn('--in-place', command)
-        self.assertIn('--cargo-arg=--locked', command)
+        self.assertIn('--locked', mutation.generated.commands(selected)['Test'])
 
 
 if __name__ == '__main__':

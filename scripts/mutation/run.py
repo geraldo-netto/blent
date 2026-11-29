@@ -1,54 +1,20 @@
 #!/usr/bin/env python3
 """T652: repeatable, bounded native Rust mutation campaigns in private copies."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 
-from evidence import summarize
+from evidence import collect
+import generated
+import isolation
 from monitor import supervise
+from workspace import snapshot, unchanged, write_json
 
 ROOT = Path(__file__).resolve().parents[2]
 VERSION = 'cargo-mutants 27.1.0'
-
-
-def write_json(path, value):
-    path.write_text(json.dumps(value, indent=2) + '\n')
-
-
-def tracked_paths(root):
-    output = subprocess.check_output(
-        ['git', 'ls-files', '-z', '--cached', '--others', '--exclude-standard'], cwd=root)
-    return sorted(set(Path(os.fsdecode(name)) for name in output.split(b'\0') if name))
-
-
-def fingerprint(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def snapshot(root, destination):
-    destination.mkdir()
-    hashes = {}
-    for relative in tracked_paths(root):
-        source = root / relative
-        if source.is_symlink():
-            raise ValueError(f'Source symlink requires explicit review: {relative}')
-        if not source.exists():
-            continue
-        target = destination / relative
-        target.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy2(source, target)
-        hashes[relative.as_posix()] = fingerprint(target)
-    return hashes
-
-
-def unchanged(root, hashes):
-    return all((root / name).is_file() and fingerprint(root / name) == value
-               for name, value in hashes.items())
 
 
 def profile(name, platform):
@@ -59,21 +25,12 @@ def profile(name, platform):
     return selected
 
 
-def command(selected, args, output):
-    result = ['cargo', 'mutants', '--no-config', '--baseline=run', '--copy-target=false',
-              '--output', str(output), '--caught', '--unviable', '--timeout', str(args.test_timeout),
-              '--build-timeout', str(args.build_timeout), '--jobs', str(args.jobs),
-              '--jobserver-tasks', str(args.build_jobs), '--cargo-arg=--locked', '--colors=never']
+def command(selected):
+    result = ['cargo', 'mutants', '--no-config', '--list', '--json', '--diff', '--colors=never']
     for package in selected['packages']:
         result.extend(['--package', package])
-    for package in selected.get('test_packages', []):
-        result.extend(['--test-package', package])
-        # 27.1.0 applies --test-package only to mutants, not the baseline.
-        result.append('--cargo-arg=--package=' + package)
     for path in selected['files']:
         result.extend(['--file', path])
-    result.extend('--cargo-arg=' + argument for argument in selected['cargo_args'])
-    result.extend('--cargo-test-arg=' + argument for argument in selected.get('test_args', []))
     return result
 
 
@@ -84,16 +41,17 @@ def environment(output, build_jobs):
     scratch = output / 'scratch'
     scratch.mkdir()
     value.update(TMPDIR=str(scratch), TMP=str(scratch), TEMP=str(scratch),
-                 CARGO_BUILD_JOBS=str(build_jobs), CARGO_TERM_COLOR='never')
+                 CARGO_BUILD_JOBS=str(build_jobs), CARGO_TERM_COLOR='never', CARGO_NET_OFFLINE='true')
     return value
 
 
-def collect(output, process):
-    try:
-        return summarize(output / 'mutants.out', process)
-    except (OSError, ValueError, KeyError, TypeError) as error:
-        return dict(passes=False, complete=False, error=str(error),
-                    outcomes={'tool_error': 1}, whole_project_mutation_score=None)
+def discover(source, output, env, selected, interval):
+    log = output / 'discovery.log'
+    with (output / 'inventory.json').open('wb') as inventory:
+        process = supervise(command(selected), source, env, log, interval, stdout=inventory)
+    if process.get('code') != 0 or process['status'] != 'completed':
+        raise ValueError(f'Candidate discovery failed: {process}')
+    return json.loads((output / 'inventory.json').read_text())
 
 
 def run(args):
@@ -107,18 +65,23 @@ def run(args):
         raise ValueError(f'Requires {VERSION}; got {version}')
     source = output / 'source'
     hashes = snapshot(ROOT, source)
-    invocation = command(selected, args, output)
-    manifest = dict(source_commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'],
-                    cwd=ROOT, text=True).strip(), sources=hashes, profile=args.profile,
-                    selection=selected, platform=sys.platform, version=version, command=invocation)
+    env = environment(output, args.build_jobs)
+    argv = generated.commands(selected)
+    env = isolation.prepare(output, {'build': argv['Build'], 'test': argv['Test']}, env)
+    env['CARGO_TARGET_DIR'] = str(output / 'baseline-target')
+    manifest = dict(source_commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT,
+                    text=True).strip(), sources=hashes, profile=args.profile, selection=selected,
+                    platform=sys.platform, version=version, discovery=command(selected), phases=argv,
+                    jobs=args.jobs, build_jobs=args.build_jobs)
     write_json(output / 'manifest.json', manifest)
-    process = supervise(invocation, source, environment(output, args.build_jobs),
-                      output / 'run.log', args.checkpoint_interval)
-    report = collect(output, process)
-    report.update(process=process, profile=args.profile, platform=sys.platform,
-                  snapshot_unchanged=unchanged(source, hashes),
-                  checkout_matches_snapshot=unchanged(ROOT, hashes))
-    report['passes'] = report['passes'] and report['snapshot_unchanged']
+    try:
+        inventory = discover(source, output, env, selected, args.checkpoint_interval)
+        baseline, rows, intact = generated.execute(output, source, hashes, inventory, env, argv, args)
+        report = collect(inventory, baseline, rows, intact and unchanged(source, hashes))
+    except (OSError, ValueError, KeyError, TypeError) as error:
+        report = dict(passes=False, complete=False, error=str(error), outcomes={'tool_error': 1},
+                      whole_project_mutation_score=None)
+    report.update(profile=args.profile, platform=sys.platform, checkout_matches_snapshot=unchanged(ROOT, hashes))
     write_json(output / 'report.json', report)
     print(json.dumps(report, indent=2))
     return int(not report['passes'])
@@ -137,8 +100,6 @@ def main():
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--jobs', type=positive, default=2)
     parser.add_argument('--build-jobs', type=positive, default=6)
-    parser.add_argument('--test-timeout', type=positive, default=60)
-    parser.add_argument('--build-timeout', type=positive, default=600)
     parser.add_argument('--checkpoint-interval', type=positive, default=30)
     return run(parser.parse_args())
 

@@ -86,10 +86,11 @@ name alone is not proof that the selected fault caused its failure.
 
 ## Generated Rust campaigns
 
-The existing `run.py` profiles retain cargo-mutants 27.1.0 discovery/execution:
+The existing `run.py` profiles use cargo-mutants 27.1.0 to list source edits:
 
 ```sh
 cargo install cargo-mutants --version 27.1.0 --locked
+cargo fetch --locked
 python3 scripts/mutation/run.py --profile usb --output /absolute/new/rust-evidence
 ```
 
@@ -99,19 +100,24 @@ portable policy and explicit host consumers. Rust Android commands do not measur
 Kotlin. These latter three generated campaigns have Linux evidence; their full
 Windows campaigns are unmeasured and are outside the accepted bounded requirement.
 
-Defaults: two workers, six compiler jobs, 60-second test timeout, 600-second build
-timeout. The campaign logs completed mutant records every 30 seconds while work continues. Adjust `--jobs`, `--build-jobs`,
-`--test-timeout`, `--build-timeout`, `--checkpoint-interval`. More workers use more
-memory/disk. The runner records hashes and commands before cargo-mutants works in
-further private copies; no mutation is applied to the live checkout. The manual
-`mutation.yml` workflow preserves this evidence separately from line coverage.
+The runner checks each discovered span and diff against the original source bytes.
+It builds and tests the baseline and candidates with identical offline Cargo
+commands, including every selected consumer package. Linux phases use bubblewrap
+and a private Cargo registry. Each worker has its own source copy and build
+directory. The runner restores each edited file and verifies the source hashes
+before the next candidate.
 
-T1832 reviewed the pinned engine. Each mutant test receives an elapsed timeout, even if the command omits both timeout options. The runner can collect its full candidate inventory and unified diffs independently with `--list --json --diff`. T1861 tracks executing these edits under the progress supervisor. Pending that change, an engine timeout remains an inconclusive result. GitHub-hosted jobs remain subject to the provider's execution limit. [Pinned timeout calculation](https://github.com/sourcefrog/cargo-mutants/blob/v27.1.0/src/timeouts.rs)
+Defaults are two workers, six compiler jobs per worker and a 30-second observation
+interval. Adjust `--jobs`, `--build-jobs` and `--checkpoint-interval` to fit
+available CPU, memory and disk. Progressing or silent processes stay under
+observation. An explicit stall with a reason or cancellation retires the owned
+process tree. A nonzero exit only counts as caught when the successful build
+is followed by a failed Rust test summary.
 
-T671: cargo-mutants 27.1.0's `--test-package` alone does not apply to the baseline.
-The runner supplies explicit Cargo package arguments too, and the importer rejects
-missing/different baseline and mutant commands. See the
-[permanent regression](../../docs/reviews/2026-09-27-mutation-baseline-scope.md).
+The manual workflow preserves the manifest, candidate inventory and diffs,
+discovery log, baseline and case logs, completed cases and final report.
+A cancelled campaign can leave partial evidence. Hosted jobs remain subject
+to the provider's execution limit.
 
 ## Complete scope listing and discovery limits
 

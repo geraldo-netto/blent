@@ -1,0 +1,61 @@
+"""T1861. Pin generated edits to their exact source, diff and lane lifetime."""
+import copy
+import hashlib
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mutation'))
+import generated
+from generated_edits import edit, MARKER
+from workspace import private_unchanged
+
+
+class GeneratedEditsTest(unittest.TestCase):
+    def setUp(self):
+        owner = tempfile.TemporaryDirectory()
+        self.addCleanup(owner.cleanup)
+        self.root = Path(owner.name)
+        self.source = self.root / 'source'
+        self.source.mkdir()
+        self.original = 'fn µ() { true }\n'
+        (self.source / 'lib.rs').write_bytes(self.original.encode())
+        self.hashes = {'lib.rs': hashlib.sha256(self.original.encode()).hexdigest()}
+        self.changed = self.original.replace('true', 'false' + MARKER)
+        self.row = dict(file='lib.rs', name='replace true', replacement='false',
+                        span={'start': {'line': 1, 'column': 10}, 'end': {'line': 1, 'column': 14}},
+                        diff='--- lib.rs\n+++ replace true\n@@ -1 +1 @@\n-' + self.original + '+' + self.changed)
+
+    def test_exact_unicode_span_and_signed_diff(self):
+        _, original, changed = edit(self.source, self.hashes, self.row)
+        self.assertEqual((original, changed), (self.original.encode(), self.changed.encode()))
+
+    def test_rejects_wrong_file_hash_coordinates_and_unrelated_edits(self):
+        invalid = [dict(file='../lib.rs'), dict(replacement='true'), dict(diff=self.row['diff'].replace('@@ -1', '@@ -0')),
+                   dict(diff=self.row['diff'].replace('-fn µ', '-fn x')), dict(diff=self.row['diff'] + '+extra\n')]
+        for change in invalid:
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                edit(self.source, self.hashes, dict(self.row, **change))
+        for column in [0, 9, 18, 100]:
+            row = copy.deepcopy(self.row)
+            row['span']['end']['column'] = column
+            with self.subTest(column=column), self.assertRaises(ValueError):
+                edit(self.source, self.hashes, row)
+        with self.assertRaises(ValueError):
+            edit(self.source, {'lib.rs': 'wrong'}, self.row)
+
+    def test_foreign_source_changes_stop_lane_before_second_candidate(self):
+        def corrupt(source, *_args):
+            (source / 'injected.rs').write_text('unexpected')
+            return dict(outcome='caught', phases={})
+        observed = []
+        with patch.object(generated, 'phases', side_effect=corrupt):
+            intact = generated.lane(self.root, self.source, self.hashes, [(0, self.row), (1, self.row)],
+                                    {}, {}, 1, threading.Event(), lambda i, row: observed.append((i, row)))
+        self.assertFalse(intact)
+        self.assertEqual([(i, r['outcome']) for i, r in observed], [(0, 'tool_error')])
+        self.assertTrue(private_unchanged(self.source, self.hashes))
+        self.assertEqual((self.root / 'lane-0/lib.rs').read_text(), self.original)
