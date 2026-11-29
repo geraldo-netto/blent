@@ -9,7 +9,7 @@ sdk=${ANDROID_HOME:?set ANDROID_HOME to the installed SDK}
 tools="$sdk/build-tools/${BLENT_BUILD_TOOLS:-36.0.0}"
 platform="$sdk/platforms/android-34/android.jar"
 src=$(dirname "$0")
-javac --release 8 -classpath "$platform" -d "$out/classes" "$src"/*.java
+javac --release 8 -classpath "$platform" -d "$out/classes" "$src"/*.java "$src/../../../android/app/src/main/java/com/blent/camera/CameraScale.java"
 jar cf "$out/classes.jar" -C "$out/classes" .
 "$tools/d8" --min-api 30 --lib "$platform" --output "$out/dex" "$out/classes.jar"
 "$tools/aapt2" link --manifest "$src/AndroidManifest.xml" -I "$platform" -o "$out/base.apk"

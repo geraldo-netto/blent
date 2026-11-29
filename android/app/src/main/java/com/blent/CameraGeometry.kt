@@ -11,11 +11,13 @@ internal data class CameraGeometry(val capture: CameraSize, val output: CameraSi
         private val scaledSource = CameraSize(640, 360)
         private val qualifiedOutputs = setOf(CameraSize(320, 180), CameraSize(800, 450), CameraSize(960, 540))
 
+        fun mayScale(output: CameraSize) = output in qualifiedOutputs
+
         fun select(output: CameraSize, fps: Int, direct: Set<CameraSize>, textures: Set<CameraSize>,
                    encoderAccepts: Boolean, hardwareEncoder: Boolean): CameraGeometry? {
             if (!output.valid() || fps !in 5..30 || !encoderAccepts) return null
             if (output in direct) return CameraGeometry(output, output)
-            if (!hardwareEncoder || output !in qualifiedOutputs || scaledSource !in textures) return null
+            if (!hardwareEncoder || !mayScale(output) || scaledSource !in textures) return null
             return CameraGeometry(scaledSource, output)
         }
     }

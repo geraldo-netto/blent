@@ -1,5 +1,7 @@
 package com.blent.scaletrial;
 
+import com.blent.camera.CameraScale;
+
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
@@ -32,9 +34,9 @@ final class Pattern {
              BufferedOutputStream stream = new BufferedOutputStream(new FileOutputStream(new File(directory, "pattern.h264")))) {
             gl.listen(new Handler(Looper.getMainLooper()));
             for (int frame = 0; frame < 30; frame++) {
-                Canvas canvas = gl.surface.lockCanvas(null);
+                Canvas canvas = gl.input().lockCanvas(null);
                 try { paint(canvas, frame); }
-                finally { gl.surface.unlockCanvasAndPost(canvas); }
+                finally { gl.input().unlockCanvasAndPost(canvas); }
                 gl.draw();
                 frames += encoder.writePattern(stream, false);
             }

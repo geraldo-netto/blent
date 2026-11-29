@@ -1,4 +1,4 @@
-package com.blent.scaletrial;
+package com.blent.camera;
 
 import android.graphics.SurfaceTexture;
 import android.opengl.*;
@@ -12,19 +12,22 @@ import java.util.concurrent.TimeUnit;
 import static android.opengl.EGL14.*;
 import static android.opengl.GLES20.*;
 
-final class CameraScale implements AutoCloseable {
+/** One capture worker owns every EGL operation until CameraDevice.onClosed. */
+public final class CameraScale implements AutoCloseable {
     private final EGLDisplay display = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     private EGLContext context = EGL_NO_CONTEXT;
     private EGLSurface window = EGL_NO_SURFACE;
     private int texture, program;
     private SurfaceTexture image;
-    Surface surface;
+    private Surface surface;
+
+    public Surface input() { return surface; }
     private final float[] transform = new float[16];
     private final Semaphore frames = new Semaphore(0);
     private final Size output;
     private final FloatBuffer points = ByteBuffer.allocateDirect(32).order(ByteOrder.nativeOrder()).asFloatBuffer();
 
-    CameraScale(Surface encoder, Size input, Size output) {
+    public CameraScale(Surface encoder, Size input, Size output) {
         this.output = output;
         try {
             initEgl(encoder);
@@ -93,12 +96,13 @@ final class CameraScale implements AutoCloseable {
         check(glGetError() == GL_NO_ERROR);
     }
 
-    void listen(Handler handler) {
-        image.setOnFrameAvailableListener(ignored -> frames.release(), handler);
+    public void listen(Handler handler) {
+        image.setOnFrameAvailableListener(ignored -> {
+            if (frames.availablePermits() == 0) frames.release();
+        }, handler);
     }
-    void draw() throws InterruptedException {
+    public void draw() throws InterruptedException {
         if (!frames.tryAcquire(100, TimeUnit.MILLISECONDS)) return;
-        frames.drainPermits();
         image.updateTexImage();
         image.getTransformMatrix(transform);
         glUniformMatrix4fv(glGetUniformLocation(program, "m"), 1, false, transform, 0);
@@ -107,6 +111,7 @@ final class CameraScale implements AutoCloseable {
         check(eglSwapBuffers(display, window));
     }
     @Override public void close() {
+        if (image != null) image.setOnFrameAvailableListener(null);
         if (surface != null) surface.release();
         if (image != null) image.release();
         if (program != 0) glDeleteProgram(program);

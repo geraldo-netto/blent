@@ -5,6 +5,7 @@ import android.graphics.ImageFormat
 import android.graphics.SurfaceTexture
 import android.hardware.camera2.*
 import android.media.MediaCodec
+import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.os.Handler
 import android.os.Looper
@@ -28,6 +29,18 @@ import org.robolectric.shadows.*
 @Implements(MediaCodec::class)
 class CameraEncoderShadow : ShadowMediaCodec() {
     companion object { var step = 0; var releases = 0; var afterPacket: () -> Unit = {}; var frames: List<Triple<Long, Long, Int>> = emptyList(); var nowUs = 0L; var syncRequests = 0; val bitrates = mutableListOf<Int>() }
+    @Implementation fun getCodecInfo(): MediaCodecInfo {
+        val profile = MediaCodecInfo.CodecProfileLevel().apply {
+            profile = MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline
+            level = MediaCodecInfo.CodecProfileLevel.AVCLevel42
+        }
+        val caps = MediaCodecInfoBuilder.CodecCapabilitiesBuilder.newBuilder()
+            .setMediaFormat(MediaFormat.createVideoFormat("video/avc", 1920, 1080))
+            .setIsEncoder(true).setColorFormats(intArrayOf(MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface))
+            .setProfileLevels(arrayOf(profile)).build()
+        return MediaCodecInfoBuilder.newBuilder().setName("fixture.camera.avc").setIsEncoder(true)
+            .setIsHardwareAccelerated(true).setCapabilities(caps).build()
+    }
     @Implementation fun createInputSurface() = Surface(SurfaceTexture(0))
     // T1072: native shadow signature; this fixture does not inspect every platform argument.
     @Suppress("UNUSED_PARAMETER")

@@ -1,5 +1,7 @@
 package com.blent.scaletrial;
 
+import com.blent.camera.CameraScale;
+
 import android.app.*;
 import android.content.*;
 import android.hardware.camera2.*;
@@ -97,7 +99,7 @@ public final class ScaleTrial extends Service {
                                       CameraCharacteristics characteristics, TrialEncoder encoder, int seconds,
                                       int delay, JSONObject report) throws Exception {
             try (CameraScale gl = scale ? new CameraScale(encoder.surface, input, output) : null;
-                 CameraRun run = new CameraRun(manager, camera, gl == null ? encoder.surface : gl.surface)) {
+                 CameraRun run = new CameraRun(manager, camera, gl == null ? encoder.surface : gl.input())) {
                 if (gl != null) gl.listen(run.handler);
                 run.start(characteristics);
                 encoder.observe(run, gl, seconds, delay, report);

@@ -1,6 +1,7 @@
 package com.blent
 
 import android.content.Context
+import com.blent.camera.CameraScale
 import android.hardware.camera2.*
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
@@ -8,7 +9,6 @@ import android.media.MediaFormat
 import android.os.Handler
 import android.os.Looper
 import android.util.Range
-import android.util.Size
 import android.view.Surface
 import kotlinx.coroutines.*
 
@@ -19,8 +19,15 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
     private val handler = Handler(Looper.getMainLooper())
 
     suspend fun run(endpoint: CameraEndpoint, lens: CameraLens, displayRotation: Int, resources: CameraResources): Nothing = withContext(Dispatchers.IO) {
+        val output = CameraSize(endpoint.width, endpoint.height)
+        if (CameraGeometry.mayScale(output)) {
+            cameraRenderLane { attempts(endpoint, lens, displayRotation, resources) }
+        } else attempts(endpoint, lens, displayRotation, resources)
+    }
+
+    private suspend fun attempts(endpoint: CameraEndpoint, lens: CameraLens, displayRotation: Int, resources: CameraResources): Nothing {
         val rate = CameraRate(endpoint.bitrate, endpoint.minBitrate, endpoint.adaptiveBitrate, endpoint.freshnessMs * 1000L)
-        CameraRecovery.run(resources) { owned ->
+        return CameraRecovery.run(resources) { owned ->
             try { stream(endpoint, lens, displayRotation, owned, rate) }
             catch (error: CameraTransportException) {
                 rate.congested(nowUs())
@@ -31,40 +38,41 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
     }
 
     private suspend fun stream(endpoint: CameraEndpoint, lens: CameraLens, displayRotation: Int,
-        resources: CameraResources, rate: CameraRate): Nothing =
-        withContext(Dispatchers.IO) {
-            val id = cameraId(lens)
-            val metadata = manager.getCameraCharacteristics(id)
-            validateSize(metadata, endpoint)
-            val sensor = metadata.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
-            val rotation = rotation(sensor, displayRotation, lens)
-            android.util.Log.i("BlentCamera", "timestampSource=${metadata.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE)} age=relative-encoder-queue")
-            val tuning = CameraTuning(metadata)
-            android.util.Log.i("BlentCamera", "controls=${tuning.capabilities}")
-            val sink = CameraWire.connect(endpoint, lens, rotation, resources, tuning.capabilities)
-            val codec = encoder(endpoint.copy(bitrate = rate.current), resources)
-            val surface = codec.createInputSurface()
-            resources.own { surface.release() }
-            codec.start()
-            val camera = withTimeout(5000) { open(id, resources) }
-            val session = withTimeout(5000) { session(camera, surface, resources) }
-            val fps = frameRate(metadata, endpoint.fps)
-            repeat(camera, session, surface, fps, tuning, CameraSensorTuning())
-            val live = CameraLiveTuning(tuning.capabilities,
-                { values -> repeat(camera, session, surface, fps, tuning, values) },
-                { command -> rate.configure(command.bitrate, command.floor, command.adaptive, nowUs()) { target -> updateBitrate(codec, target) }; Unit })
-            drain(codec, sink, endpoint.freshnessMs, rate, resources, live)
-        }
+        resources: CameraResources, rate: CameraRate): Nothing {
+        val id = cameraId(lens)
+        val metadata = manager.getCameraCharacteristics(id)
+        val sensor = metadata.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
+        val rotation = rotation(sensor, displayRotation, lens)
+        android.util.Log.i("BlentCamera", "timestampSource=${metadata.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE)} age=relative-encoder-queue")
+        val tuning = CameraTuning(metadata)
+        android.util.Log.i("BlentCamera", "controls=${tuning.capabilities}")
+        val codec = MediaCodec.createEncoderByType("video/avc")
+        var started = false
+        resources.own { try { if (started) codec.stop() } finally { codec.release() } }
+        val geometry = CameraCaptureSizes.select(metadata, endpoint, codec)
+        android.util.Log.i("BlentCamera", "capture=${geometry.capture.width}x${geometry.capture.height} output=${geometry.output.width}x${geometry.output.height}")
+        val sink = CameraWire.connect(endpoint, lens, rotation, resources, tuning.capabilities)
+        configureEncoder(codec, endpoint.copy(bitrate = rate.current))
+        val encodedSurface = codec.createInputSurface()
+        resources.own { encodedSurface.release() }
+        codec.start()
+        started = true
+        val scaler = CameraCaptureSizes.scaler(geometry, encodedSurface, handler, resources)
+        val surface = scaler?.input() ?: encodedSurface
+        val camera = withTimeout(5000) { open(id, resources) }
+        val session = withTimeout(5000) { session(camera, surface, resources) }
+        val fps = frameRate(metadata, endpoint.fps)
+        repeat(camera, session, surface, fps, tuning, CameraSensorTuning())
+        val live = CameraLiveTuning(tuning.capabilities,
+            { values -> repeat(camera, session, surface, fps, tuning, values) },
+            { command -> rate.configure(command.bitrate, command.floor, command.adaptive, nowUs()) { target -> updateBitrate(codec, target) }; Unit })
+        return drain(codec, sink, endpoint.freshnessMs, rate, resources, live, scaler)
+    }
 
     private fun cameraId(lens: CameraLens): String {
         val facing = if (lens == CameraLens.FRONT) CameraCharacteristics.LENS_FACING_FRONT else CameraCharacteristics.LENS_FACING_BACK
         return manager.cameraIdList.firstOrNull { manager.getCameraCharacteristics(it).get(CameraCharacteristics.LENS_FACING) == facing }
             ?: error("${lens.label} camera unavailable")
-    }
-
-    private fun validateSize(metadata: CameraCharacteristics, endpoint: CameraEndpoint) {
-        val sizes = metadata.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)?.getOutputSizes(MediaCodec::class.java)
-        require(sizes?.contains(Size(endpoint.width, endpoint.height)) == true) { "Camera does not advertise ${endpoint.width}x${endpoint.height}; choose another desktop camera profile" }
     }
 
     private fun frameRate(metadata: CameraCharacteristics, fps: Int): Range<Int> {
@@ -73,9 +81,7 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
             ?: error("Camera does not advertise $fps FPS")
     }
 
-    private fun encoder(endpoint: CameraEndpoint, resources: CameraResources): MediaCodec {
-        val codec = MediaCodec.createEncoderByType("video/avc")
-        resources.own { closeEncoder(codec) }
+    private fun configureEncoder(codec: MediaCodec, endpoint: CameraEndpoint) {
         val format = MediaFormat.createVideoFormat("video/avc", endpoint.width, endpoint.height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
             setInteger(MediaFormat.KEY_BIT_RATE, endpoint.bitrate * 1000)
@@ -84,11 +90,6 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
             setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline)
         }
         codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        return codec
-    }
-
-    private fun closeEncoder(codec: MediaCodec) {
-        try { codec.stop() } finally { codec.release() }
     }
 
     @android.annotation.SuppressLint("MissingPermission")
@@ -118,7 +119,7 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
         session.setRepeatingRequest(request, null, handler)
     }
 
-    private suspend fun drain(codec: MediaCodec, sink: CameraLink, freshnessMs: Int, rate: CameraRate, resources: CameraResources, live: CameraLiveTuning): Nothing {
+    private suspend fun drain(codec: MediaCodec, sink: CameraLink, freshnessMs: Int, rate: CameraRate, resources: CameraResources, live: CameraLiveTuning, scaler: CameraScale?): Nothing {
         val info = MediaCodec.BufferInfo()
         val clock = CameraFrameClock()
         val freshness = CameraFreshness(freshnessMs * 1000L)
@@ -126,7 +127,8 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
         while (true) {
             currentCoroutineContext().ensureActive()
             resources.checkActive()
-            val index = codec.dequeueOutputBuffer(info, 10_000)
+            scaler?.draw()
+            val index = codec.dequeueOutputBuffer(info, if (scaler == null) 10_000 else 0)
             when {
                 index >= 0 -> { sendBuffer(codec, sink, info, index, clock, freshness, rate); progress = android.os.SystemClock.elapsedRealtime() }
                 index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> sendConfiguration(codec.outputFormat, sink)

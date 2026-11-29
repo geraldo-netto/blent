@@ -1,5 +1,7 @@
 package com.blent.scaletrial;
 
+import com.blent.camera.CameraScale;
+
 import android.media.*;
 import android.os.*;
 import android.util.Size;
