@@ -83,7 +83,7 @@ impl crate::App {
                 self.close_intent = CloseIntent::Saving;
             }
             Choice::Discard => {
-                self.cfg = self.saved_cfg.clone();
+                self.discard_draft();
                 self.finish_window_close(context);
             }
         }

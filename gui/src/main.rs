@@ -377,6 +377,17 @@ impl App {
         self.action.is_some() || self.save.is_some()
     }
 
+    fn discard_draft(&mut self) {
+        let camera_changed = self.cfg.camera.options != self.saved_cfg.camera.options;
+        self.cfg = self.saved_cfg.clone();
+        if camera_changed {
+            if let Some(error) = self.camera.restore_adjustments(&self.cfg.camera.options) {
+                self.feedback_area = FeedbackArea::Settings;
+                self.message = format!("Camera settings could not be restored: {error}");
+            }
+        }
+    }
+
     fn poll_save(&mut self) {
         if !self.save.as_ref().is_some_and(|save| save.is_finished()) {
             return;
@@ -629,7 +640,7 @@ impl App {
                     .add_enabled(!self.busy(), egui::Button::new("Discard"))
                     .clicked()
             {
-                self.cfg = self.saved_cfg.clone();
+                self.discard_draft();
             }
             if let Some(page) = draft_scope::show(ui, &self.cfg, &self.saved_cfg) {
                 self.tab = page;

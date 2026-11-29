@@ -1,5 +1,8 @@
 use super::*;
-use std::{cell::Cell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 #[test]
 fn t1963_camera_stop_uses_red_only_while_available() {
@@ -32,6 +35,7 @@ fn t1963_camera_stop_uses_red_only_while_available() {
 struct Backend {
     mode: Rc<Cell<u8>>,
     updates: Rc<Cell<usize>>,
+    last: Rc<RefCell<Option<CameraProfile>>>,
 }
 impl CameraBackend for Backend {
     fn close(self: Box<Self>) -> blent_config::retirement::Fence {
@@ -52,6 +56,7 @@ impl CameraBackend for Backend {
     fn adjust(&self, profile: &CameraProfile) -> blent_config::camera::AdjustmentResult {
         profile.validate()?;
         self.updates.set(self.updates.get() + 1);
+        self.last.replace(Some(profile.clone()));
         Ok(blent_config::camera::adjustments::Status {
             capabilities: None,
             geometry: Some(blent_config::camera::geometry::Geometry {
@@ -72,6 +77,7 @@ fn t1467_live_render_updates_without_restart_and_surfaces_each_outcome() {
         backend: Some(Box::new(Backend {
             mode: mode.clone(),
             updates: updates.clone(),
+            last: Default::default(),
         })),
         ..Default::default()
     };
@@ -96,6 +102,46 @@ fn t1467_live_render_updates_without_restart_and_surfaces_each_outcome() {
     assert_eq!(updates.get(), 3);
     // Explicitly release fixture; no resource or native callback was admitted.
     panel.backend.take();
+}
+
+#[test]
+fn t1964_discard_restores_camera_while_its_tab_is_hidden() {
+    for mode in [1, 2] {
+        discard_hidden_camera(mode);
+    }
+}
+
+fn discard_hidden_camera(mode: u8) {
+    use crate::tests::{click_settings_text, settings_test_app, window_test_frame};
+    let (_root, mut app) = settings_test_app(crate::Tab::Camera);
+    let context = egui::Context::default();
+    let last = Rc::new(RefCell::new(None));
+    app.camera.backend = Some(Box::new(Backend {
+        mode: Rc::new(Cell::new(mode)),
+        updates: Default::default(),
+        last: last.clone(),
+    }));
+    let admitted = blent_config::tablets::Identity::Adb("admitted-camera".into());
+    app.camera.owner.admit(
+        Some(admitted.clone()),
+        blent_config::media_start::Start::acknowledged(),
+    );
+    let saved_mirror = app.saved_cfg.camera.options.mirror;
+    app.cfg.camera.options.mirror = !saved_mirror;
+    window_test_frame(&mut app, &context, Vec::new());
+    assert_eq!(last.borrow().as_ref().unwrap().mirror, !saved_mirror);
+    app.tab = crate::Tab::Video;
+    click_settings_text(&mut app, &context, "Discard", window_test_frame);
+    assert!(app.tab == crate::Tab::Video);
+    let restored = last.take().unwrap();
+    assert_eq!(restored.serial.as_deref(), Some("admitted-camera"));
+    assert_eq!(restored.mirror, saved_mirror);
+    assert_eq!(app.camera.target(), Some(&admitted));
+    assert_eq!(
+        app.message
+            .contains("Camera settings could not be restored: Unsupported control"),
+        mode == 2
+    );
 }
 
 fn target_controller() -> (

@@ -116,7 +116,7 @@ fn details(ui: &mut egui::Ui, changes: &[Change]) -> Option<Tab> {
                     ui.close();
                 }
             }
-            ui.small("Save and Discard affect all listed fields. Camera image adjustments preview live; discarding restores their saved values when the camera page is shown.");
+            ui.small("Save and Discard affect all listed fields. Discard restores saved live camera adjustments on the active tablet.");
         });
     });
     target

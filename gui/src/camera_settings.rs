@@ -100,17 +100,8 @@ impl Panel {
     }
 
     fn live_adjustments(&mut self, ui: &mut egui::Ui, options: &CameraProfile) {
-        if !self.native_state().is_active() {
-            self.capabilities = None;
-            return;
-        }
-        let Some(backend) = self.backend.as_ref() else {
-            return;
-        };
-        let options = self.admitted_profile(options);
-        match backend.adjust(&options) {
+        match self.adjust(options) {
             Ok(status) => {
-                self.capabilities = status.capabilities;
                 if let Some(geometry) = status.geometry {
                     let (w, h) = geometry.capture;
                     let (out_w, out_h) = geometry.output;
@@ -133,6 +124,26 @@ impl Panel {
             Err(error) => {
                 ui.colored_label(ui.visuals().error_fg_color, error.to_string());
             }
+        }
+    }
+
+    fn adjust(&mut self, options: &CameraProfile) -> blent_config::camera::AdjustmentResult {
+        if !self.native_state().is_active() {
+            self.capabilities = None;
+            return Ok(Default::default());
+        }
+        let Some(backend) = self.backend.as_ref() else {
+            return Ok(Default::default());
+        };
+        let status = backend.adjust(&self.admitted_profile(options))?;
+        self.capabilities = status.capabilities;
+        Ok(status)
+    }
+
+    pub(super) fn restore_adjustments(&mut self, saved: &CameraProfile) -> Option<String> {
+        match self.adjust(saved) {
+            Ok(status) => status.error,
+            Err(error) => Some(error.to_string()),
         }
     }
 
