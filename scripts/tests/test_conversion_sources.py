@@ -1,6 +1,8 @@
 """T576: isolated conversion builds measure exact current source bytes."""
 import hashlib
 import contextlib
+import json
+import subprocess
 import io
 from pathlib import Path
 import sys
@@ -20,6 +22,10 @@ class ConversionSourcesTests(unittest.TestCase):
             folder = Path(directory) / 'build'
             binary, sources = conversion.build(folder)
             self.assertTrue(binary.is_file())
+            raw = subprocess.check_output([binary, '1', '1', '1', '3', '3', '1'], text=True)
+            lane, = json.loads(raw)['lanes']
+            self.assertGreater(lane['damage_p50_ns'], 0)
+            self.assertNotIn('lock_wait_p99_ns', lane, 'T1844: separate lock wait is unmeasured')
             self.assertIn('host/evdi/pixel_span.h', sources)
             for relative, digest in sources.items():
                 data = (ROOT / relative).read_bytes()

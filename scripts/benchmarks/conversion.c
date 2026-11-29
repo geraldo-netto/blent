@@ -32,7 +32,7 @@ struct lane {
     frame_cursor_t cursor;
     unsigned char *source;
     int scale, damage, samples, stride, width, height;
-    uint64_t conversion[MAX_SAMPLES], marking[MAX_SAMPLES], locking[MAX_SAMPLES];
+    uint64_t conversion[MAX_SAMPLES], marking[MAX_SAMPLES];
     uint64_t logical_bytes;
     uint64_t checksum;
     pthread_barrier_t *start, *end;
@@ -104,7 +104,6 @@ static void *run_lane(void *arg) {
     for (int n = 0; n < lane->samples; n++) {
         uint64_t start = clock_ns(CLOCK_MONOTONIC);
         mark_work(lane);
-        lane->locking[n] = 0; /* mutex owned by transaction; total is marking */
         lane->marking[n] = clock_ns(CLOCK_MONOTONIC) - start;
         start = clock_ns(CLOCK_MONOTONIC);
         convert(lane);
@@ -135,13 +134,11 @@ static void print_lanes(struct lane *lanes, int sessions) {
         int n = lanes[i].samples;
         qsort(lanes[i].conversion, (size_t)n, sizeof(uint64_t), compare);
         qsort(lanes[i].marking, (size_t)n, sizeof(uint64_t), compare);
-        qsort(lanes[i].locking, (size_t)n, sizeof(uint64_t), compare);
-        printf("%s{\"convert_p50_ns\":%llu,\"convert_p99_ns\":%llu,\"damage_p50_ns\":%llu,\"checksum\":\"%016llx\",\"pool_capacity\":%d,\"last_jobs\":%d,\"lock_wait_p99_ns\":%llu,\"logical_bytes\":%llu}",
+        printf("%s{\"convert_p50_ns\":%llu,\"convert_p99_ns\":%llu,\"damage_p50_ns\":%llu,\"checksum\":\"%016llx\",\"pool_capacity\":%d,\"last_jobs\":%d,\"logical_bytes\":%llu}",
             i ? "," : "", (unsigned long long)lanes[i].conversion[(n - 1) / 2],
             (unsigned long long)lanes[i].conversion[n - 1 - n / 100],
             (unsigned long long)lanes[i].marking[(n - 1) / 2],
             (unsigned long long)lanes[i].checksum, lanes[i].pool.count, lanes[i].pool.last_jobs,
-            (unsigned long long)lanes[i].locking[n - 1 - n / 100],
             (unsigned long long)lanes[i].logical_bytes);
     }
 }
