@@ -45,25 +45,35 @@ class PortableLifecycleTest {
         } finally { binding.shutdown(); scope.cancel() }
     }
 
-    @Test fun t810_cameraPolicyRetainsRunUntilRetirementAndObservesRotationAtExecution() = runBlocking {
+    @Test fun t810_t1847_cameraRotationBelongsToTheOriginalRunUntilRetirement() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val invitations = MutableStateFlow<CameraEndpoint?>(null)
-        val run = Run()
+        val runs = mutableListOf<Run>()
+        val rotations = mutableListOf<() -> Int>()
         var rotation = 1
-        var readRotation: (() -> Int)? = null
-        val binding = CameraBinding({ rotation }, {}, { true }, { _, _, angle, _ -> readRotation = angle; run },
+        val binding = CameraBinding({ rotation }, {}, { true }, { _, _, angle, _ ->
+            rotations.add(angle)
+            Run().also(runs::add)
+        },
             invitations, scope, {})
         try {
             binding.start()
             invitations.value = CameraEndpoint("a".repeat(64), 1234, 640, 480, 30, 1000, CameraLens.FRONT)
             assertEquals(CameraLens.FRONT, binding.state.value.selected)
-            assertEquals(1, run.opened.get())
+            val original = runs.single()
+            assertEquals(1, original.opened.get())
             rotation = 2
-            assertEquals(2, readRotation!!())
+            assertEquals(1, rotations.single()())
+            binding.rotationChanged()
+            assertEquals(1, original.retired.get())
+            assertTrue(original.cancelled.get() > 0)
+            assertEquals(listOf(1, 2), rotations.map { it() })
+            val replacement = runs.last()
+            assertEquals(1, replacement.opened.get())
             binding.choose(null)
             assertNull(binding.state.value.selected)
-            withTimeout(2000) { while (run.retired.get() == 0) delay(1) }
-            assertTrue(run.cancelled.get() > 0)
+            withTimeout(2000) { while (replacement.retired.get() == 0) delay(1) }
+            assertTrue(replacement.cancelled.get() > 0)
         } finally { binding.shutdown(); scope.cancel() }
     }
 }
