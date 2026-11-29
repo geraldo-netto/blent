@@ -1,17 +1,9 @@
 /* T554: one-session changed-region replay. No EVDI, encoder or device access.
- * Build against pre-T554 modules with -DROW_BASELINE for paired comparisons. */
+ * Compare row-wide and bounded-span marking on the same current implementation. */
 #define _GNU_SOURCE
 #include "checked_arguments.h"
-#if __has_include("conversion_private.h")
 #include "conversion_private.h"
-#else
-#include "conversion.h"
-#endif
-#if __has_include("frame_exchange_private.h")
 #include "frame_exchange_private.h"
-#else
-#include "frame_exchange.h"
-#endif
 #include "conversion_exchange.h"
 #include <assert.h>
 #include <inttypes.h>
@@ -41,7 +33,7 @@ static void convert(struct replay *r) {
     conv_job_t job = {.src = r->source, .ydst = f->fill, .uvdst = f->fill + f->width * f->height,
         .w = WIDTH, .h = HEIGHT, .stride = WIDTH * 4, .ow = f->width, .oh = f->height,
         .scale = r->scale, .cy0 = 0, .cy1 = f->chroma_rows, .dirty = f->dirty_fill};
-#ifndef ROW_BASELINE
+#ifndef BLENT_REPLAY_ROWS
     job.spans = f->spans_fill;
 #endif
     conv_pool_convert(&r->pool, &job);
@@ -55,9 +47,10 @@ static void rotate(struct replay *r) {
     frame_exchange_release(&r->frames);
 }
 
-static void mark(struct replay *r, struct rect rect) {
-#ifdef ROW_BASELINE
-    frame_exchange_damage(&r->frames, rect.y0, rect.y1, r->scale);
+static void mark(struct replay *r, struct rect rect)
+{
+#ifdef BLENT_REPLAY_ROWS
+    frame_exchange_damage_rect(&r->frames, 0, rect.y0, WIDTH, rect.y1, r->scale);
 #else
     frame_exchange_damage_rect(&r->frames, rect.x0, rect.y0, rect.x1, rect.y1, r->scale);
 #endif

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T554: paired one-session replay against the pre-region conversion modules."""
+"""T554: paired current-source row-wide and span damage replay."""
 import argparse
 import hashlib
 import json
@@ -7,17 +7,14 @@ from pathlib import Path
 import platform
 import subprocess
 
-from conversion_sources import build_flags, copy_sources
+from conversion_sources import build_flags
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def build(directory, baseline):
-    old = directory / 'baseline'
-    old.mkdir()
-    copy_sources(ROOT, old, baseline)
-    variants = [('row', old, ['-DROW_BASELINE']), ('span', ROOT / 'host/evdi', [])]
-    for variant, sources, flags in variants:
+def build(directory):
+    sources = ROOT / 'host/evdi'
+    for variant, flags in [('row', ['-DBLENT_REPLAY_ROWS']), ('span', [])]:
         subprocess.run(['cc', '-std=c11', '-O3', '-pthread', '-Wall', '-Wextra', '-Werror',
                         *flags, *build_flags(sources), '-I', str(sources), str(ROOT / 'scripts/benchmarks/damage_regions.c'),
                         str(sources / 'conversion.c'), str(sources / 'frame_exchange.c'),
@@ -38,10 +35,10 @@ def run_pair(directory, trial, scale, case):
     return rows
 
 
-def metadata(baseline):
+def metadata():
     sources = list((ROOT / 'host/evdi').glob('*.[ch]'))
     sources += [Path(__file__).resolve(), ROOT / 'scripts/benchmarks/damage_regions.c']
-    return dict(baseline=subprocess.check_output(['git', 'rev-parse', baseline], cwd=ROOT, text=True).strip(),
+    return dict(revision=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
                 kernel=platform.release(), machine=platform.machine(),
                 compiler=subprocess.check_output(['cc', '--version'], text=True).splitlines()[0],
                 source_sha256={str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
@@ -50,14 +47,13 @@ def metadata(baseline):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('output', type=Path, help='new directory for binaries, baseline sources and raw results')
-    parser.add_argument('--baseline', default='d1de64a', help='pre-T554 revision')
+    parser.add_argument('output', type=Path, help='new directory for binaries and raw results')
     parser.add_argument('--trials', type=int, choices=range(1, 10), default=5)
     args = parser.parse_args()
     directory = args.output.resolve()
     directory.mkdir(parents=True)
-    build(directory, args.baseline)
-    (directory / 'metadata.json').write_text(json.dumps(metadata(args.baseline), indent=2) + '\n')
+    build(directory)
+    (directory / 'metadata.json').write_text(json.dumps(metadata(), indent=2) + '\n')
     rows = []
     for trial in range(args.trials):
         for scale in range(1, 5):

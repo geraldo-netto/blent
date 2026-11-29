@@ -1,11 +1,13 @@
 """T576: exact-revision conversion builds run outside the source tree."""
 import hashlib
-import importlib.util
+import contextlib
+import io
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/benchmarks'))
@@ -27,13 +29,21 @@ class ConversionSourcesTests(unittest.TestCase):
                     self.assertEqual(digest, hashlib.sha256(data).hexdigest())
                 self.assertEqual((folder / 'pixel_span.h').exists(), revision != 'd1de64a')
 
-    def test_t576_damage_replays_compile_with_current_and_pre_header_baselines(self):
-        for revision in ['HEAD', 'd1de64a']:
-            with self.subTest(revision=revision), tempfile.TemporaryDirectory() as directory:
-                folder = Path(directory)
-                damage_regions.build(folder, revision)
-                rows = damage_regions.run_pair(folder, 0, 1, 0)
-                self.assertEqual(rows[0]['checksum'], rows[1]['checksum'])
+    def test_t576_current_damage_replays_match_pixels_for_rows_and_spans(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            damage_regions.build(folder)
+            for scale in (1, 4):
+                for case in (0, 1, 4):
+                    rows = damage_regions.run_pair(folder, 0, scale, case)
+                    self.assertEqual(rows[0]['checksum'], rows[1]['checksum'])
+
+    def test_t1839_damage_replay_rejects_revision_selection(self):
+        with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stderr(io.StringIO()):
+            with patch.object(sys, 'argv', ['damage_regions', directory + '/out', '--baseline', 'not-a-revision']):
+                with self.assertRaises(SystemExit) as failure:
+                    damage_regions.main()
+                self.assertEqual(failure.exception.code, 2)
 
 
 if __name__ == '__main__':
