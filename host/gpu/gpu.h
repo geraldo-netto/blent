@@ -32,7 +32,7 @@ typedef struct {
     int dma_fd;
     int render_fd;
     uint32_t stride, bytes;
-    unsigned char edid[512];
+    unsigned char edid[EDID_MAX_BYTES];
     size_t edid_length;
 } gpu_capture;
 typedef struct {

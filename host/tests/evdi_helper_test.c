@@ -1642,6 +1642,7 @@ int main(int argc, char **argv)
         {"T1936-alias", test_t1936_capture_channels_reject_aliases},
         {"T1936-distinct", test_t1936_distinct_capture_channels_retire},
         {"T1936-bad-control", test_t1936_failed_control_retires_raw_endpoint},
+        {"T1947", test_t1947_reads_complete_extended_edid},
         {"T497-bounds", test_t497_bounds},
         {"T474", test_t474_capacity},
         {"T415-open", test_t415_open},

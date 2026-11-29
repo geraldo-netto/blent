@@ -22,6 +22,7 @@
    ddcci_data_handler member of evdi_event_context, so a struct one pointer
    too short was being handed to a library that reads that member. */
 #include "evdi_lib.h"
+#include "edid_extent.h"
 #include "conversion_private.h"
 #include "frame_exchange_private.h"
 #include "fifo_writer.h"
@@ -405,7 +406,7 @@ static unsigned char *read_edid_file(const char *edid_path, long *size) {
     }
     fseek(f, 0, SEEK_END);
     long edid_size = ftell(f);
-    if (edid_size <= 0 || edid_size > 32768) {
+    if (edid_size <= 0 || edid_size > EDID_MAX_BYTES) {
         fprintf(stderr, "[evdi-helper] Invalid EDID size: %ld\n", edid_size);
         fclose(f);
         return NULL;

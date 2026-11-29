@@ -53,7 +53,8 @@ XRRCrtcInfo *__wrap_XRRGetCrtcInfo(Display *d, XRRScreenResources *r, RRCrtc crt
     if (changed(9)) info->height-=2;
     return info;
 }
-static unsigned char identity[128] = {0,255,255,255,255,255,255,0};
+static size_t identity_length = 128;
+static unsigned char identity[32768] = {0,255,255,255,255,255,255,0};
 
 xcb_dri3_open_cookie_t __wrap_xcb_dri3_open(xcb_connection_t *c, xcb_drawable_t root, uint32_t provider) {
     (void)c; (void)root; (void)provider; return (xcb_dri3_open_cookie_t){1};
@@ -91,9 +92,15 @@ Status __wrap_XRRGetCrtcTransform(Display *display, RRCrtc crtc, XRRCrtcTransfor
 int __wrap_XRRGetOutputProperty(Display *d, RROutput output, Atom property, long offset, long length,
         Bool delete_value, Bool pending, Atom requested, Atom *type, int *format,
         unsigned long *count, unsigned long *remaining, unsigned char **bytes) {
-    (void)d; (void)output; (void)property; (void)offset; (void)length; (void)delete_value; (void)pending; (void)requested;
-    *type=XA_INTEGER; *format=8; *count=128; *remaining=0;
-    *bytes=malloc(128); assert(*bytes); memcpy(*bytes,identity,128);
+    (void)d; (void)output; (void)property; (void)offset; (void)delete_value; (void)pending; (void)requested;
+    size_t requested_bytes = (size_t)length * 4;
+    *type = XA_INTEGER;
+    *format = 8;
+    *count = requested_bytes < identity_length ? requested_bytes : identity_length;
+    *remaining = identity_length - *count;
+    *bytes = malloc(*count);
+    assert(*bytes);
+    memcpy(*bytes, identity, *count);
     if (fault==3 || changed(1)) (*bytes)[10]^=1;
     return Success;
 }
@@ -184,17 +191,32 @@ static void stream_case(const char *kind, int damage) {
     assert(fcntl(exported_fd,F_GETFD)==-1 && fcntl(producer_fd,F_GETFD)==-1);
 }
 
-static void identity_case(void) {
-    char path[]="/tmp/blent-t766-edid-XXXXXX";
-    int fd=mkstemp(path); assert(fd>=0); identity[127]=6;
-    assert(write(fd,identity,128)==128); close(fd);
-    gpu_capture capture={0}; gpu_options options={.connector=path};
-    gpu_identity_load(&capture,&options); assert(capture.edid_length==128);
-    capture.display=XOpenDisplay(NULL); assert(capture.display);
-    XInternAtom(capture.display,"EDID",False);
-    assert(gpu_output_matches(&capture,&options,1,"screen"));
-    fault=3; assert(!gpu_output_matches(&capture,&options,1,"screen")); fault=0;
-    XCloseDisplay(capture.display); unlink(path);
+static void identity_case(unsigned char extensions)
+{
+    char path[] = "/tmp/blent-t766-edid-XXXXXX";
+    int fd = mkstemp(path);
+    assert(fd >= 0);
+    identity[126] = extensions;
+    identity[127] = (unsigned char)(6 - extensions);
+    identity_length = (extensions + 1u) * 128;
+    assert(write(fd, identity, identity_length) == (ssize_t)identity_length);
+    assert(close(fd) == 0);
+    gpu_capture capture = {0};
+    gpu_options options = {.connector = path};
+    gpu_identity_load(&capture, &options);
+    assert(capture.edid_length == identity_length);
+    capture.display = XOpenDisplay(NULL);
+    assert(capture.display);
+    XInternAtom(capture.display, "EDID", False);
+    assert(gpu_output_matches(&capture, &options, 1, "screen"));
+    fault = 3;
+    assert(!gpu_output_matches(&capture, &options, 1, "screen"));
+    fault = 0;
+    XCloseDisplay(capture.display);
+    assert(unlink(path) == 0);
+    identity_length = 128;
+    identity[126] = 0;
+    identity[127] = 6;
 }
 
 static void rejected_export(int which) {
@@ -247,7 +269,8 @@ static void t773_transitions(void) {
 
 int main(void)
 {
-    identity_case();
+    identity_case(0);
+    identity_case(255);  /* T1947: complete native file and RandR read at the product bound. */
     fputs("BLENT_PROGRESS 1\n", stderr);
     t773_transitions();
     fputs("BLENT_PROGRESS 2\n", stderr);

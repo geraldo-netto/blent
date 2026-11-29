@@ -1,5 +1,9 @@
 //! One fixed-porch EDID encoder shared by runtime and development producers.
 //! Pure request-in/block-out contract: no filesystem, platform or native state.
+
+/// EDID's fixed block size and maximum extent with 255 extension blocks.
+pub const BLOCK_BYTES: usize = 128;
+pub const MAX_EDID_BYTES: usize = 256 * BLOCK_BYTES;
 use anyhow::{Context, Result};
 
 /// Geometry, physical panel size and current display-instance identity.

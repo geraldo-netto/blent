@@ -1,5 +1,6 @@
 //! Match DRM ownership to RandR EDID, never Xorg's provider-dependent names.
 use crate::vdisplay::EvdiConnector;
+use blent_config::edid::{BLOCK_BYTES, MAX_EDID_BYTES};
 
 pub(super) struct Output<'a> {
     pub name: &'a str,
@@ -8,12 +9,12 @@ pub(super) struct Output<'a> {
 }
 
 fn valid_edid(bytes: &[u8]) -> bool {
-    (128..=512).contains(&bytes.len())
-        && bytes.len().is_multiple_of(128)
+    (BLOCK_BYTES..=MAX_EDID_BYTES).contains(&bytes.len())
+        && bytes.len().is_multiple_of(BLOCK_BYTES)
         && bytes.starts_with(&[0, 255, 255, 255, 255, 255, 255, 0])
-        && (usize::from(bytes[126]) + 1) * 128 == bytes.len()
+        && (usize::from(bytes[126]) + 1) * BLOCK_BYTES == bytes.len()
         && bytes
-            .as_chunks::<128>()
+            .as_chunks::<BLOCK_BYTES>()
             .0
             .iter()
             .all(|block| block.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)) == 0)
@@ -25,7 +26,7 @@ fn property_edid(lines: &[&str]) -> Vec<u8> {
     let text: String = rows
         .map(|line| line.trim())
         .take_while(|line| line.len() == 32 && line.bytes().all(|byte| byte.is_ascii_hexdigit()))
-        .take(33)
+        .take(MAX_EDID_BYTES / 16 + 1)
         .collect();
     let bytes: Vec<_> = text
         .as_bytes()

@@ -2,6 +2,7 @@
 #define BLENT_GPU_OPTIONS_H
 #include <stdint.h>
 #include <stddef.h>
+#include "../evdi/edid_extent.h"
 typedef struct {
     const char *connector, *device;
     unsigned width, height, scale, fps, quality, bitrate, limit;

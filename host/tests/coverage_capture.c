@@ -202,6 +202,31 @@ static void test_t1936_failed_control_retires_raw_endpoint(void)
     close(bad);
 }
 
+static void test_t1947_reads_complete_extended_edid(void)
+{
+    char path[] = "/tmp/blent-t1947-edid-XXXXXX";
+    int fd = mkstemp(path);
+    assert(fd >= 0);
+    unsigned char bytes[32768] = {0, 255, 255, 255, 255, 255, 255, 0};
+    const unsigned char extensions[] = {3, 4, 255};
+    for (size_t index = 0; index < sizeof(extensions); index++)
+    {
+        bytes[126] = extensions[index];
+        bytes[127] = (unsigned char)(6 - extensions[index]);
+        long length = 128L * (extensions[index] + 1);
+        assert(pwrite(fd, bytes, (size_t)length, 0) == length);
+        long received = 0;
+        unsigned char *copy = read_edid_file(path, &received);
+        assert(copy && received == length && memcmp(copy, bytes, (size_t)received) == 0);
+        free(copy);
+    }
+    assert(ftruncate(fd, 32769) == 0);
+    long ignored;
+    assert(!read_edid_file(path, &ignored));
+    assert(close(fd) == 0);
+    assert(unlink(path) == 0);
+}
+
 static void t497_mutate_capacities(void)
 {
     unsigned seed = 497;

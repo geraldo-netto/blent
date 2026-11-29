@@ -136,6 +136,43 @@ fn t577_edid_parser_rejects_bounded_invalid_lengths_and_checksums() {
     }
 }
 
+fn extended_edid(blocks: u8) -> Vec<u8> {
+    let mut bytes = edid(1280);
+    bytes[126] = blocks;
+    bytes[127] = bytes[127].wrapping_sub(blocks);
+    bytes.resize(128 * (usize::from(blocks) + 1), 0);
+    bytes
+}
+
+#[test]
+fn t1947_randr_matches_extended_connector_identity_without_truncation() {
+    let mut connector = connector(1, "DVI-I-1", 1280);
+    for extensions in [3, 4, u8::MAX] {
+        connector.edid = extended_edid(extensions);
+        let text = output("DVI-I-2-1", false, &connector.edid);
+        let owner = std::slice::from_ref(&connector);
+        assert_eq!(
+            x11_target_output(false, &x11_active_outputs(&text), owner, Some(1)),
+            Some("DVI-I-2-1")
+        );
+        let mut corrupted = connector.edid.clone();
+        corrupted[129] ^= 1;
+        let invalid = [
+            output("DVI-I-2-1", false, &corrupted),
+            text.clone() + "\t\t00000000000000000000000000000000\n",
+        ];
+        for property in invalid {
+            assert!(
+                x11_target_output(false, &x11_active_outputs(&property), owner, Some(1)).is_none()
+            );
+        }
+        let ambiguous = text + &output("DVI-I-2-2", false, &connector.edid);
+        assert!(
+            x11_target_output(false, &x11_active_outputs(&ambiguous), owner, Some(1)).is_none()
+        );
+    }
+}
+
 fn tool(root: &std::path::Path, name: &str, body: &str) -> String {
     use std::os::unix::fs::PermissionsExt;
     let path = root.join(name);

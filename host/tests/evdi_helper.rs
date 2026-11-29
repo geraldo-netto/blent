@@ -577,6 +577,11 @@ fn t1936_capture_protocol_channels_require_distinct_sockets() {
 }
 
 #[test]
+fn t1947_reads_complete_extended_edid_before_rejecting_oversized_input() {
+    Harness::build("T497").run("T1947");
+}
+
+#[test]
 fn t418_shared_capture_ownership_pacing_and_control_fuzz() {
     let harness = Harness::build("T418");
     for case in ["T418-ring", "T418-capture", "T418-startup"] {

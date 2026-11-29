@@ -74,7 +74,9 @@ the relevant topic when implementing or diagnosing that part.
    EDID for the selected resolution and physical size. Generated serials and
    cache filenames include the display instance, so equal-geometry tablets remain
    distinguishable to X11 mapping and GPU capture. Explicit custom EDIDs retain
-   their supplied identity. The desktop compositor supplies frames. Automatic placement uses `kscreen-doctor` only in a KDE
+   their supplied identity. EVDI, RandR matching and optional GPU capture share
+   the same 32,768-byte limit. RandR and GPU identity checks validate extension
+   count and complete block checksums. The desktop compositor supplies frames. Automatic placement uses `kscreen-doctor` only in a KDE
    Wayland session; other desktops manage placement through their own settings.
 2. **Capture.** The helper requests updates, grabs BGRA pixels, converts damaged
    chroma-aligned regions to NV12 (BT.709, limited range) and sends raw frames

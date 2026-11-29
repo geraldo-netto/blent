@@ -3,6 +3,7 @@
 #include <X11/Xlib-xcb.h>
 #include <xcb/dri3.h>
 #include <fcntl.h>
+#include <errno.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -24,28 +25,51 @@ void gpu_render_device(gpu_capture *c, const gpu_options *options) {
                 "same render node required for implicit DRI3 layout");
 }
 
-void gpu_identity_load(gpu_capture *c, const gpu_options *options) {
+static size_t read_identity(int fd, unsigned char *bytes, size_t capacity)
+{
+    size_t total = 0;
+    while (total < capacity)
+    {
+        ssize_t count = read(fd, bytes + total, capacity - total);
+        if (count == 0)
+            break;
+        if (count < 0 && errno == EINTR)
+            continue;
+        if (count < 0)
+            return 0;
+        total += (size_t)count;
+    }
+    return total;
+}
+
+void gpu_identity_load(gpu_capture *c, const gpu_options *options)
+{
     /* Production passes the owned card's sysfs EDID. An explicit output name
      * is supported only for deliberate standalone prototype/benchmark use. */
-    if (options->connector[0] != '/') return;
+    if (options->connector[0] != '/')
+        return;
     int fd = open(options->connector, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
     gpu_require(fd >= 0, "owned connector EDID");
     struct stat info;
     gpu_require(fstat(fd, &info) == 0 && S_ISREG(info.st_mode), "regular EDID source");
-    unsigned char bytes[513];
-    ssize_t count = read(fd, bytes, sizeof(bytes)); close(fd);
-    gpu_require(count > 0 && gpu_edid_valid(bytes, count), "valid bounded EDID");
-    c->edid_length = count; memcpy(c->edid, bytes, count);
+    /* Sysfs may return one page at a time. The extra byte rejects oversized input. */
+    unsigned char bytes[EDID_MAX_BYTES + 1];
+    size_t count = read_identity(fd, bytes, sizeof(bytes));
+    close(fd);
+    gpu_require(gpu_edid_valid(bytes, count), "valid bounded EDID");
+    c->edid_length = count;
+    memcpy(c->edid, bytes, count);
 }
 
-int gpu_output_matches(gpu_capture *c, const gpu_options *options, RROutput output, const char *name) {
+int gpu_output_matches(gpu_capture *c, const gpu_options *options, RROutput output, const char *name)
+{
     if (!c->edid_length) return !strcmp(options->connector, name);
     Atom edid = XInternAtom(c->display, "EDID", True), type;
     if (edid == None) return 0;
     unsigned long count, remaining;
     int format;
     unsigned char *bytes = NULL;
-    int result = XRRGetOutputProperty(c->display, output, edid, 0, 128, False, False,
+    int result = XRRGetOutputProperty(c->display, output, edid, 0, EDID_MAX_BYTES / 4, False, False,
                                       AnyPropertyType, &type, &format, &count, &remaining, &bytes);
     int valid = result == Success && type == XA_INTEGER && format == 8 && remaining == 0;
     int matches = valid && count == c->edid_length;

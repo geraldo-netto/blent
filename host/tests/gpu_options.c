@@ -44,6 +44,24 @@ static void edid(void) {
     bytes[200] = 1; assert(!gpu_edid_valid(bytes, 256));
 }
 
+static void t1947_extended_edid(void)
+{
+    unsigned char bytes[32769] = {0, 255, 255, 255, 255, 255, 255, 0};
+    const unsigned char extensions[] = {3, 4, 255};
+    for (size_t index = 0; index < sizeof(extensions); index++)
+    {
+        bytes[126] = extensions[index];
+        bytes[127] = (unsigned char)(6 - extensions[index]);
+        size_t length = 128u * (extensions[index] + 1u);
+        assert(gpu_edid_valid(bytes, length));
+        assert(!gpu_edid_valid(bytes, length + 1));
+        assert(!gpu_edid_valid(bytes, length - 1));
+        bytes[129] = 1;
+        assert(!gpu_edid_valid(bytes, length));
+        bytes[129] = 0;
+    }
+}
+
 static void transforms(void) {
     int32_t matrix[9] = {65536, 0, 0, 0, 65536, 0, 0, 0, 65536};
     assert(gpu_identity_transform(matrix));
@@ -88,6 +106,7 @@ int main(void)
     bounds(args);
     fputs("BLENT_PROGRESS 1\n", stderr);
     edid();
+    t1947_extended_edid();
     transforms();
     cursor_bounds();
     fputs("BLENT_PROGRESS 2\n", stderr);
