@@ -78,7 +78,7 @@ static void leased_frame_history(void) {
     assert(lease.data == published && frames.dirty_write == history);
     assert(lease.size == 96 && lease.fresh && lease.grabbed_us == 123);
     assert(frames.writer_busy && history[0] == 0);
-    frame_exchange_damage(&frames, 2, 4, 1);
+    frame_exchange_damage_rect(&frames, 0, 2, 8, 4, 1);
     assert(history[0] == 2 && (frames.dirty_fill[0] & 2));
     memset(frames.fill, 0x22, frames.size);
     frame_exchange_publish(&frames, 456, frames.generation);

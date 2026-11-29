@@ -113,8 +113,8 @@ static void check_damage(int y0, int y1, int scale) {
     memcpy(expected, masks, sizeof(masks));
     frame_exchange_t frames = FRAME_EXCHANGE_INITIALIZER;
     frames.dirty_fill = masks[0] + 1; frames.dirty_latest = masks[1] + 1; frames.dirty_write = masks[2] + 1;
-    frames.chroma_rows = 65; frames.dirty_bytes = 9;
-    frame_exchange_damage(&frames, y0, y1, scale);
+    frames.width = 8; frames.chroma_rows = 65; frames.dirty_bytes = 9;
+    frame_exchange_damage_rect(&frames, 0, y0, frames.width * scale, y1, scale);
     for (int history = 0; history < 3; history++) expected_damage(expected[history] + 1, y0, y1, scale);
     assert(memcmp(masks, expected, sizeof(masks)) == 0 && "T383: dirty histories or guard bytes changed");
     pthread_mutex_destroy(&frames.mutex);
@@ -134,8 +134,8 @@ static void extreme_damage_case(int first, int end, int scale, int all) {
     if (all) { memset(expected + 1, 0xFF, 8); expected[9] = 1; }
     frame_exchange_t frames = FRAME_EXCHANGE_INITIALIZER;
     frames.dirty_fill = masks[0] + 1; frames.dirty_latest = masks[1] + 1; frames.dirty_write = masks[2] + 1;
-    frames.chroma_rows = 65; frames.dirty_bytes = 9;
-    frame_exchange_damage(&frames, first, end, scale);
+    frames.width = 8; frames.chroma_rows = 65; frames.dirty_bytes = 9;
+    frame_exchange_damage_rect(&frames, 0, first, frames.width * scale, end, scale);
     for (int i = 0; i < 3; i++)
         assert(memcmp(masks[i], expected, sizeof(expected)) == 0 && "T452/T454: clipped damage or canaries changed");
     pthread_mutex_destroy(&frames.mutex);

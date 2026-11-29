@@ -65,13 +65,11 @@ static void region_bounds(void) {
 static void invalid_region_scale(void) {
     frame_exchange_t f = FRAME_EXCHANGE_INITIALIZER;
     frame_exchange_damage_rect(&f, 0, 0, 8, 8, 1);
-    frame_exchange_damage(&f, 0, 8, 1);
     frame_exchange_resize(&f, 8, 8);
     const int scales[] = {INT_MIN, -1, 0, 5, INT_MAX};
     for (size_t i = 0; i < sizeof(scales) / sizeof(scales[0]); i++) {
         memset(f.dirty_fill, 0, f.dirty_bytes);
         frame_exchange_damage_rect(&f, 0, 0, 8, 8, scales[i]);
-        frame_exchange_damage(&f, 0, 8, scales[i]);
         assert(f.dirty_fill[0] == 0 && "T554: invalid scale must not divide or mark damage");
     }
     frame_exchange_free(&f);

@@ -81,12 +81,6 @@ static void mark_region(frame_exchange_t *frames, pixel_span_t rows, pixel_span_
     pixel_damage_region(frames->dirty_write, frames->spans_write, rows, x);
 }
 
-void frame_exchange_damage(frame_exchange_t *frames, int y0, int y1, int scale) {
-    if (!frames->dirty_fill || scale < 1 || scale > 4) return;
-    pixel_span_t rows = pixel_chroma_range(y0, y1, scale, frames->chroma_rows);
-    mark_region(frames, rows, (pixel_span_t){0, frames->width});
-}
-
 void frame_exchange_damage_rect(frame_exchange_t *frames, int x0, int y0, int x1, int y1, int scale) {
     if (!frames->dirty_fill || scale < 1 || scale > 4) return;
     pixel_span_t x = pixel_chroma_range(x0, x1, scale, frames->width / 2);
