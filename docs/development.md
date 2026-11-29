@@ -693,8 +693,8 @@ Update documentation branch links when the development work is merged.
 
 `packaging/ci/Dockerfile` supplies Rust 1.100 on Debian 12, the pinned EVDI
 userspace library, GUI libraries, sanitizers and the default workspace test
-tools. Optional-encoder FFmpeg/libclang development packages are installed
-by the separate build workflow, not this container.
+tools, including libclang for the native audio bindings. The separate
+optional-encoder workflow installs the FFmpeg development packages.
 The Docker base image is pinned by digest; Cargo uses `Cargo.lock`. Debian
 security package updates remain enabled. Build/test tools include `patchelf` and `squashfs-tools`.
 AppImage packaging downloads checksum-pinned appimagetool and builds its patched
@@ -707,15 +707,19 @@ From the checkout, reproduce the CI environment and suite with:
 
 ```bash
 docker build -t blent-ci packaging/ci
-docker run --rm --security-opt seccomp=unconfined \
+docker run --rm --cap-add SYS_ADMIN --security-opt seccomp=unconfined \
+  --security-opt apparmor=unconfined \
   -v "$PWD:/work" -v blent-cargo:/usr/local/cargo/registry \
   -v blent-target:/build -e CARGO_TARGET_DIR=/build \
+  -e BLENT_TEST_PRIVATE_PID_NAMESPACE=1 \
   blent-ci cargo test --locked --release --workspace
 ```
 
 The seccomp exception allows the existing ThreadSanitizer test's `setarch`
-fallback to disable ASLR for its own child process. It needs no host sysctl
-change, display socket, device mount or privileged container.
+fallback to disable ASLR for its own child process. The capability, AppArmor
+setting and environment variable allow the fake sysfs fixture to run in
+private mount and PID namespaces. The suite uses no host display sockets or
+device mounts.
 
 `.github/workflows/portability.yml` then builds real Linux packages and
 installs them in clean Debian 12 and Arch containers. Arch runs the production `package()` recipe over the portable
