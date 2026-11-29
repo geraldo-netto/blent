@@ -123,12 +123,28 @@ internal class ControlSession(
     @Volatile private var pendingMode: JSONObject? = null
 
     /** Physical panel pixels and millimetres from the same display observation. */
-    private data class PanelResolution(val width: Int, val height: Int, val widthMm: Int, val heightMm: Int)
+    private data class PanelResolution(val width: Int, val height: Int, val widthMm: Int, val heightMm: Int) {
+        fun message() = JSONObject().apply {
+            put("type", "resolution")
+            put("width", width)
+            put("height", height)
+            if (widthMm > 0 && heightMm > 0) {
+                put("width_mm", widthMm)
+                put("height_mm", heightMm)
+            }
+        }
+    }
 
-    @Volatile private var panelResolution = PanelResolution(0, 0, 0, 0)
+    // Keep the observation across reconnects. The last queued value belongs to the current socket.
+    private var panelResolution: PanelResolution? = null
+    private var queuedPanelResolution: PanelResolution? = null
 
-    fun setNativeResolution(width: Int, height: Int, widthMm: Int = 0, heightMm: Int = 0) {
-        panelResolution = PanelResolution(width, height, widthMm, heightMm)
+    fun setNativeResolution(width: Int, height: Int, widthMm: Int = 0, heightMm: Int = 0): Unit = synchronized(lock) {
+        if (width <= 0 || height <= 0) return@synchronized
+        val physicalSizeKnown = widthMm > 0 && heightMm > 0
+        panelResolution = PanelResolution(width, height,
+            if (physicalSizeKnown) widthMm else 0, if (physicalSizeKnown) heightMm else 0)
+        if (authenticatedControl.value) sendResolution()
     }
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -215,7 +231,7 @@ internal class ControlSession(
         applyDecoderGreeting(message)
         requestDecoderCapabilities(source, streamFormat)
         applyModeGreeting(message)
-        acceptGreeting(message)
+        acceptGreeting(source, message)
         // Fresh authentication can now admit otherwise eligible retained intent.
         if (activityChanged) notifyDisplayActivity()
     }
@@ -244,17 +260,11 @@ internal class ControlSession(
     }
 
     private fun sendResolution(): Boolean {
-        val panel = panelResolution
-        if (panel.width <= 0 || panel.height <= 0) return true
-        return enqueue(JSONObject().apply {
-            put("type", "resolution")
-            put("width", panel.width)
-            put("height", panel.height)
-            if (panel.widthMm > 0 && panel.heightMm > 0) {
-                put("width_mm", panel.widthMm)
-                put("height_mm", panel.heightMm)
-            }
-        })
+        val panel = panelResolution ?: return true
+        if (panel == queuedPanelResolution) return true
+        if (!enqueue(panel.message())) return false
+        queuedPanelResolution = panel
+        return true
     }
 
     private fun flushPendingMode() {
@@ -265,6 +275,7 @@ internal class ControlSession(
     }
 
     private fun resetGreeting() {
+        queuedPanelResolution = null
         observedSettings.value = null
         activity.close()
         activityHints.value = activity.update
@@ -281,8 +292,9 @@ internal class ControlSession(
         authenticatedControl.value = false
     }
 
-    private fun acceptGreeting(message: JSONObject) {
-        if (message.optString("status") != "connected") return
+    private fun acceptGreeting(source: WebSocket, message: JSONObject) {
+        if (source !== webSocket || !isConnected || message.optString("status") != "connected") return
+        if (!sendResolution()) return
         connection.value = ControlConnection(true, StreamTransport.from(message.optString("transport")))
         authenticatedControl.value = true
     }

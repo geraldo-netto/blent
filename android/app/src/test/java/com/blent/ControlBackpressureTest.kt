@@ -43,6 +43,7 @@ class ControlBackpressureTest {
         }
         fun greet() { listener.onMessage(this, """{"status":"connected"}""") }
         fun types() = accepted.map { it.getString("type") }
+        fun resolutions() = accepted.filter { it.getString("type") == "resolution" }
     }
 
     private class Connection {
@@ -82,6 +83,68 @@ class ControlBackpressureTest {
             socket.open()
             val resolution = socket.accepted.single { it.getString("type") == "resolution" }
             return resolution.getInt("width") to resolution.getInt("height")
+        } finally { capture.disconnect() }
+    }
+
+    @Test fun t1966_liveGeometryWaitsForGreetingAndDeduplicatesWireSnapshots() {
+        val connection = Connection()
+        val capture = connection.capture
+        try {
+            val socket = connection.connect().also { it.open() }
+            capture.setNativeResolution(1280, 800, 218, 136)
+            capture.setNativeResolution(1600, 900, 220, 140)
+            assertEquals(listOf(100), socket.resolutions().map { it.getInt("width") })
+            socket.greet()
+            assertEquals(listOf(100, 1600), socket.resolutions().map { it.getInt("width") })
+            capture.setNativeResolution(1600, 900, 220, 140)
+            capture.setNativeResolution(1600, 900, 240, 150)
+            capture.setNativeResolution(1920, 1080, 240, 150)
+            assertEquals(listOf(100, 1600, 1600, 1920), socket.resolutions().map { it.getInt("width") })
+            assertEquals(1080, socket.resolutions().last().getInt("height"))
+            assertEquals(240, socket.resolutions().last().getInt("width_mm"))
+            assertEquals(150, socket.resolutions().last().getInt("height_mm"))
+            capture.setNativeResolution(1920, 1080, 0, 150)
+            capture.setNativeResolution(1920, 1080, 240, 0)
+            capture.setNativeResolution(0, 1080)
+            assertEquals(5, socket.resolutions().size)
+            assertFalse(socket.resolutions().last().has("width_mm"))
+        } finally { capture.disconnect() }
+    }
+
+    @Test fun t1966_currentGeometryNeverPublishesThroughClosingOrReplacedSocket() {
+        val connection = Connection()
+        val capture = connection.capture
+        try {
+            val original = connection.recover()
+            original.listener.onClosing(original, 1000, "T1966")
+            capture.setNativeResolution(1280, 800)
+            original.greet()
+            assertFalse(capture.controlConnected.value)
+            capture.disconnect()
+            val replacement = connection.connect().also { it.open() }
+            capture.setNativeResolution(1600, 900)
+            original.open()
+            original.greet()
+            assertEquals(listOf(100), original.resolutions().map { it.getInt("width") })
+            assertEquals(listOf(1280), replacement.resolutions().map { it.getInt("width") })
+            replacement.greet()
+            assertEquals(listOf(1280, 1600), replacement.resolutions().map { it.getInt("width") })
+        } finally { capture.disconnect() }
+    }
+
+    @Test fun t1966_refusedLiveGeometryRetiresOriginalAndReplaysNewestAfterAuth() {
+        val connection = Connection()
+        val capture = connection.capture
+        try {
+            val original = connection.recover()
+            original.rejectType = "resolution"
+            capture.setNativeResolution(1280, 800)
+            assertTrue(original.cancelled)
+            capture.setNativeResolution(1920, 1080)
+            val replacement = connection.recover()
+            assertEquals(listOf("auth", "resolution"), replacement.types())
+            assertEquals(1920, replacement.resolutions().single().getInt("width"))
+            assertEquals(listOf(100), original.resolutions().map { it.getInt("width") })
         } finally { capture.disconnect() }
     }
 
