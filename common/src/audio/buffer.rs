@@ -113,22 +113,37 @@ impl PcmQueue {
     }
 
     pub fn push(&mut self, block: PcmBlock, now_ms: u64) -> Result<()> {
+        self.push_captured(block, now_ms, now_ms)
+    }
+
+    /// Preserve capture age when a native callback retries a delayed handoff.
+    pub fn push_captured(&mut self, block: PcmBlock, captured_ms: u64, now_ms: u64) -> Result<()> {
+        ensure!(
+            now_ms
+                .checked_sub(captured_ms)
+                .is_some_and(|age| age <= (block_limit(self.target) * 10) as u64),
+            "expired or future audio capture"
+        );
         ensure!(
             block.channels == self.channels,
             "audio queue channel mismatch"
+        );
+        ensure!(
+            self.blocks.back().is_none_or(|(at, _)| *at <= captured_ms),
+            "audio capture out of order"
         );
         self.advance_clock(now_ms)?;
         if block.discontinuity {
             self.clear();
         }
-        if self.drift.source.observe(block.clock, now_ms) {
+        if self.drift.source.observe(block.clock, captured_ms) {
             self.clear();
-            self.drift.source.observe(block.clock, now_ms);
+            self.drift.source.observe(block.clock, captured_ms);
         }
         if self.blocks.len() == block_limit(self.target) {
             self.drop_oldest();
         }
-        self.blocks.push_back((now_ms, block));
+        self.blocks.push_back((captured_ms, block));
         Ok(())
     }
 
@@ -255,6 +270,22 @@ impl PcmQueue {
 #[cfg(test)]
 mod identity_tests {
     use super::*;
+    #[test]
+    fn t1872_delayed_capture_keeps_original_age_and_rejects_bad_timestamps() {
+        let direction = super::super::Direction::Speakers;
+        let mut queue = PcmQueue::new(AudioProfile::new(direction)).unwrap();
+        let block = || PcmBlock::from_le_bytes(direction, &[1; 1920]).unwrap();
+        queue.pop(100).unwrap();
+        queue.push_captured(block(), 1, 100).unwrap();
+        for (captured, now) in [(0, 100), (101, 100), (1, 202), (5, 99)] {
+            assert!(queue.push_captured(block(), captured, now).is_err());
+        }
+        assert_eq!(queue.queued_frames(), BLOCK_FRAMES);
+        assert!(queue.pop(202).unwrap().is_none());
+        queue.push_captured(block(), 2, 202).unwrap();
+        assert!(queue.pop(202).unwrap().unwrap().discontinuity);
+    }
+
     fn fixture(channels: usize, offset: usize, phase: u64) -> PcmQueue {
         let direction = if channels == 1 {
             super::super::Direction::Microphone

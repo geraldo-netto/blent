@@ -17,6 +17,7 @@ pub(super) struct Capture {
     bytes: [u8; BYTES],
     filled: usize,
     staged_at: Instant,
+    pending: Option<(u64, PcmBlock)>,
     discontinuity: bool,
     clock: super::clock::Clock,
 }
@@ -28,6 +29,7 @@ impl Capture {
             bytes: [0; BYTES],
             filled: 0,
             staged_at: epoch,
+            pending: None,
             discontinuity: false,
             clock: Default::default(),
         }
@@ -74,6 +76,7 @@ impl Capture {
             self.filled = 0;
             self.discontinuity = true;
         }
+        self.retry_pending();
         while !bytes.is_empty() {
             if self.filled == 0 {
                 self.staged_at = Instant::now();
@@ -90,16 +93,20 @@ impl Capture {
     }
     fn publish(&mut self) {
         let mut block = PcmBlock::from_le_bytes(Direction::Speakers, &self.bytes).unwrap();
-        block.discontinuity = self.discontinuity;
+        block.discontinuity = std::mem::take(&mut self.discontinuity) || self.pending.is_some();
         block.clock = self.clock.sample();
-        self.discontinuity = true;
+        self.pending = Some((self.epoch.elapsed().as_millis() as u64, block));
+        self.retry_pending();
+    }
+
+    fn retry_pending(&mut self) {
+        if self.pending.is_none() {
+            return;
+        }
         if let Ok(mut queue) = self.queue.try_lock() {
-            if queue
-                .push(block, self.epoch.elapsed().as_millis() as u64)
-                .is_ok()
-            {
-                self.discontinuity = false;
-            }
+            let (captured, block) = self.pending.take().unwrap();
+            let now = self.epoch.elapsed().as_millis() as u64;
+            self.discontinuity |= queue.push_captured(block, captured, now).is_err();
         }
     }
 }
@@ -201,6 +208,69 @@ mod tests {
     }
 
     #[test]
+    fn t1872_one_contended_block_reaches_output_in_order() {
+        let queue = Arc::new(Mutex::new(
+            PcmQueue::new(AudioProfile::new(Direction::Speakers)).unwrap(),
+        ));
+        let epoch = Instant::now();
+        let mut capture = Capture::new(queue.clone(), epoch);
+        let held = queue.lock().unwrap();
+        capture.chunk(&[1; BYTES], 0, BYTES as u32, 4);
+        drop(held);
+        capture.chunk(&[2; BYTES], 0, BYTES as u32, 4);
+        let mut queue = queue.lock().unwrap();
+        for sample in [0x0101, 0x0202] {
+            let packet = queue
+                .pop(epoch.elapsed().as_millis() as u64)
+                .unwrap()
+                .unwrap();
+            assert_eq!(packet.samples()[0], sample);
+            assert!(!packet.discontinuity);
+        }
+    }
+
+    #[test]
+    fn t1872_repeated_contention_retains_the_latest_block_and_marks_the_gap() {
+        let queue = Arc::new(Mutex::new(
+            PcmQueue::new(AudioProfile::new(Direction::Speakers)).unwrap(),
+        ));
+        let epoch = Instant::now();
+        let mut capture = Capture::new(queue.clone(), epoch);
+        let held = queue.lock().unwrap();
+        for byte in [1, 2] {
+            capture.chunk(&[byte; BYTES], 0, BYTES as u32, 4);
+        }
+        drop(held);
+        capture.chunk(&[3; BYTES], 0, BYTES as u32, 4);
+        let mut queue = queue.lock().unwrap();
+        for (sample, gap) in [(0x0202, true), (0x0303, false)] {
+            let block = queue
+                .pop(epoch.elapsed().as_millis() as u64)
+                .unwrap()
+                .unwrap();
+            assert_eq!((block.samples()[0], block.discontinuity), (sample, gap));
+        }
+    }
+
+    #[test]
+    fn t1872_expired_pending_capture_cannot_reenter_the_queue() {
+        let queue = Arc::new(Mutex::new(
+            PcmQueue::new(AudioProfile::new(Direction::Speakers)).unwrap(),
+        ));
+        let mut capture = Capture::new(queue.clone(), Instant::now());
+        let held = queue.lock().unwrap();
+        capture.chunk(&[1; BYTES], 0, BYTES as u32, 4);
+        drop(held);
+        capture.epoch -= Duration::from_secs(1);
+        capture.chunk(&[2; BYTES], 0, BYTES as u32, 4);
+        let mut queue = queue.lock().unwrap();
+        let now = capture.epoch.elapsed().as_millis() as u64;
+        let block = queue.pop(now).unwrap().unwrap();
+        assert_eq!((block.samples()[0], block.discontinuity), (0x0202, true));
+        assert!(queue.pop(now).unwrap().is_none());
+    }
+
+    #[test]
     fn t719_partial_native_frames_expire_across_capture_stalls() {
         let queue = Arc::new(Mutex::new(
             PcmQueue::new(AudioProfile::new(Direction::Speakers)).unwrap(),
@@ -258,7 +328,7 @@ mod tests {
         let held = queue.lock().unwrap();
         capture.chunk(&bytes, 0, 1920, 0);
         drop(held);
-        assert!(capture.discontinuity);
+        assert!(capture.pending.as_ref().unwrap().1.discontinuity);
         for size in [1, 1919, 38401, u32::MAX] {
             capture.silence(size);
             assert_eq!(capture.filled, 0);

@@ -311,6 +311,21 @@ when the requested prefill is 200 ms. The Android output enforces the same age b
 it never repeats old speech. Stop clears pending samples immediately. Queue and
 render calls reject backwards clocks and incompatible sizes/channel layouts.
 
+The Linux speaker callback can retain one complete stereo block (1,920 PCM
+bytes) while the output worker holds the queue lock. The next callback retries
+that block before handing off new samples. Repeated contention keeps the newest
+complete block and flags the gap. Expiry uses the original capture time,
+including time spent waiting for handoff. The listener owns the pending samples
+until transfer or retirement.
+
+In a November 29 test, a private PipeWire graph played a constant stereo signal
+at 48 kHz into the helper with the default 40 ms queue. After a two-second
+warm-up, the original helper emitted 188 silent packets and 188 discontinuity
+flags out of 6,001 packets in 60 seconds. The updated helper emitted zero of
+each out of 6,001 packets under the same conditions. These are single runs on
+synthetic audio. The T1872 regression independently forces contention and
+checks both PCM order and gap flags.
+
 `adjust_drift` accepts native source/destination frame-counter deltas normalized
 to the same duration. Rust and Android form independent two-to-five-second native
 windows and compare `source_frames × destination_ns` against
