@@ -281,6 +281,12 @@ device before any mode switch, reset, or interface claim.
 
 ### Host activity pauses
 
+On Linux the daemon drains activity changes when the source signals new data or loss.
+The X11 DPMS helper starts at 250 ms and doubles its interval while the display
+state stays stable. Set `BLENT_DPMS_STABLE_MS` to 1–1000 ms (default 1000). A
+shorter interval detects display changes sooner and reads the X server more often.
+The native observation deadline also limits the heartbeat to half its duration.
+
 The desktop configuration accepts the following `[host_activity]` settings.
 They have no GUI controls; restart the daemon after editing them.
 

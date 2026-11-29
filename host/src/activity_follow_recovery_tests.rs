@@ -38,6 +38,7 @@ fn attempt(epoch: u64, caps: Capabilities) -> Attempt {
         epoch,
         ..running(1)
     });
+    state.changed.notify_one();
     Attempt {
         state,
         epoch,
@@ -74,6 +75,7 @@ async fn observed(following: &Following, epoch: u64) {
 }
 async fn lose(state: &State) {
     state.failure.store(1, Ordering::Release);
+    state.changed.notify_one();
     until(|| state.stop.load(Ordering::Acquire)).await;
 }
 async fn finish(following: Following, state: &State) {
@@ -106,6 +108,7 @@ async fn t1343_loss_replaces_only_after_original_native_fence_with_fresh_evidenc
     observed(&following, 8).await;
     assert_eq!(factory.calls.load(Ordering::Acquire), 2);
     original_state.events.lock().unwrap().push_back(running(99));
+    original_state.changed.notify_one();
     observed(&following, 8).await;
     finish(following, &replacement_state).await;
 }
@@ -209,6 +212,7 @@ async fn t1442_retryable_initial_creation_requires_original_completion() {
         epoch: 7,
         ..running(1)
     });
+    state.changed.notify_one();
     let factory = Arc::new(RetryInitial {
         held: Mutex::new(Some(held.completion())),
         calls: AtomicUsize::new(0),

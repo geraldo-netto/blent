@@ -34,6 +34,9 @@ struct Replenished {
     revision: u64,
 }
 impl blent_config::host_activity::Source for Replenished {
+    fn changed(&mut self) -> blent_config::host_activity::SourceChange<'_> {
+        Box::pin(std::future::ready(()))
+    }
     fn capabilities(&self) -> blent_config::host_activity::Capabilities {
         Default::default()
     }
@@ -69,6 +72,8 @@ use std::{
     time::Duration,
 };
 pub(super) struct State {
+    pub(super) changed: tokio::sync::Notify,
+    polls: std::sync::atomic::AtomicUsize,
     pub(super) events: Mutex<VecDeque<Event>>,
     pub(super) stop: AtomicBool,
     pub(super) released: AtomicBool,
@@ -84,10 +89,14 @@ pub(super) struct Input {
     pub(super) caps: Capabilities,
 }
 impl Source for Input {
+    fn changed(&mut self) -> blent_config::host_activity::SourceChange<'_> {
+        Box::pin(self.state.changed.notified())
+    }
     fn capabilities(&self) -> Capabilities {
         self.caps
     }
     fn poll(&mut self) -> anyhow::Result<Option<Event>> {
+        self.state.polls.fetch_add(1, Ordering::Relaxed);
         match self.state.failure.load(Ordering::Acquire) {
             1 => anyhow::bail!("T1018 input lost"),
             2 => panic!("T1018 input panic"),
@@ -122,6 +131,8 @@ impl SourceFactory for Ready {
 }
 pub(super) fn state() -> Arc<State> {
     Arc::new(State {
+        changed: Default::default(),
+        polls: Default::default(),
         events: Mutex::new(VecDeque::new()),
         stop: AtomicBool::new(false),
         released: AtomicBool::new(false),
@@ -181,6 +192,7 @@ async fn t1018_ordered_edges_survive_coalescing_and_stop_waits_for_actual_source
         },
         running(3),
     ]);
+    state.changed.notify_one();
     let following = Following::start(
         Arc::new(Ready {
             state: state.clone(),
@@ -203,6 +215,7 @@ async fn t1018_ordered_edges_survive_coalescing_and_stop_waits_for_actual_source
     until(|| state.stop.load(Ordering::Acquire)).await;
     assert!(!following.retired());
     state.events.lock().unwrap().push_back(running(4));
+    state.changed.notify_one();
     assert_eq!(*reader.borrow(), Publication::Stopped);
     state.released.store(true, Ordering::Release);
     until(|| following.retired()).await;
@@ -213,6 +226,7 @@ async fn t1018_source_loss_and_panics_fail_without_freeing_stuck_native_ownershi
     for failure in [1, 2] {
         let state = state();
         state.events.lock().unwrap().push_back(running(1));
+        state.changed.notify_one();
         let following = Following::start(
             Arc::new(Ready {
                 state: state.clone(),
@@ -226,6 +240,7 @@ async fn t1018_source_loss_and_panics_fail_without_freeing_stuck_native_ownershi
         let reader = following.subscribe();
         until(|| matches!(*reader.borrow(), Publication::Observed { .. })).await;
         state.failure.store(failure, Ordering::Release);
+        state.changed.notify_one();
         until(|| state.stop.load(Ordering::Acquire)).await;
         assert!(!following.retired());
         assert!(Following::start(Arc::new(Stalled), settings(), Default::default()).is_err());
@@ -412,4 +427,28 @@ fn t1018_identical_publications_and_late_updates_after_stop_do_not_wake_consumer
     assert_eq!(*reader.borrow_and_update(), Publication::Stopped);
     shared.publish(Publication::Failed);
     assert!(!reader.has_changed().unwrap());
+}
+
+#[tokio::test]
+async fn t1506_quiet_source_has_no_periodic_follower_polls() {
+    let state = state();
+    state.released.store(true, Ordering::Release);
+    let following = Following::start(
+        Arc::new(Ready {
+            state: state.clone(),
+            caps: caps(),
+            epoch: 7,
+        }),
+        Settings::default(),
+        Default::default(),
+    )
+    .unwrap();
+    until(|| state.polls.load(Ordering::Relaxed) > 0).await;
+    let initial = state.polls.load(Ordering::Relaxed);
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    let idle = state.polls.load(Ordering::Relaxed) - initial;
+    following.stop();
+    until(|| following.retired()).await;
+    println!("T1506 {idle} idle source polls in 500 ms");
+    assert_eq!(idle, 0);
 }

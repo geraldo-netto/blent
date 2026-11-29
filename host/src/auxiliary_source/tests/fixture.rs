@@ -22,6 +22,7 @@ pub(in crate::auxiliary_source) struct Original {
     pub stopped: AtomicBool,
     pub dropped: AtomicBool,
     pub completion: Mutex<Option<Completion>>,
+    changed: tokio::sync::Notify,
     events: Mutex<VecDeque<HostState>>,
 }
 impl Original {
@@ -32,6 +33,7 @@ impl Original {
             power: Some(power),
             ..Default::default()
         });
+        self.changed.notify_one();
     }
 }
 struct State {
@@ -96,6 +98,7 @@ fn original(state: &State) -> Arc<Original> {
         dropped: AtomicBool::new(false),
         completion: Mutex::new(None),
         events: Mutex::new(VecDeque::new()),
+        changed: Default::default(),
     });
     original.event(Power::Running);
     let mut all = state.originals.lock().unwrap();
@@ -177,6 +180,9 @@ struct Native {
     _task: Option<Task>,
 }
 impl Source for Native {
+    fn changed(&mut self) -> blent_config::host_activity::SourceChange<'_> {
+        Box::pin(self.original.changed.notified())
+    }
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             power: true,

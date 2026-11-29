@@ -16,9 +16,11 @@ pub(super) struct Program {
 impl Program {
     pub fn current(settings: Settings) -> Result<Self> {
         settings.validate()?;
-        let interval = (settings.deadline / 4)
+        let maximum =
+            blent_config::retirement_limits::configured("BLENT_DPMS_STABLE_MS", 1000, 1000)?;
+        let interval = (settings.deadline / 2)
             .max(Duration::from_nanos(1))
-            .min(Duration::from_millis(250));
+            .min(Duration::from_millis(maximum as u64));
         Ok(Self {
             executable: std::env::current_exe()?,
             arguments: vec![

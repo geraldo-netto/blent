@@ -50,6 +50,8 @@ fn run(options: Result<Options>) -> Result<()> {
 }
 fn produce(device: &Device, output: &mut impl Write, options: Options) -> Result<()> {
     let mut count = 0u32;
+    let mut previous = None;
+    let mut delay = Duration::ZERO;
     loop {
         let sample = device.sample()?;
         publish(output, sample)?;
@@ -59,7 +61,21 @@ fn produce(device: &Device, output: &mut impl Write, options: Options) -> Result
         if !sample.supported || (options.samples != 0 && count >= options.samples) {
             return Ok(());
         }
-        std::thread::sleep(options.interval);
+        delay = sample_delay(previous, sample, delay, options.interval);
+        previous = Some(sample);
+        std::thread::sleep(delay);
+    }
+}
+fn sample_delay(
+    previous: Option<DisplayObservation>,
+    current: DisplayObservation,
+    delay: Duration,
+    maximum: Duration,
+) -> Duration {
+    if previous == Some(current) {
+        (delay * 2).min(maximum)
+    } else {
+        Duration::from_millis(250).min(maximum)
     }
 }
 fn publish(output: &mut impl Write, observation: DisplayObservation) -> Result<()> {

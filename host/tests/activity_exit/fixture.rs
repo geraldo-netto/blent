@@ -17,6 +17,9 @@ struct SourceOwner {
     _lifetime: SourceLifetime,
 }
 impl Source for SourceOwner {
+    fn changed(&mut self) -> blent_config::host_activity::SourceChange<'_> {
+        Box::pin(std::future::pending())
+    }
     fn capabilities(&self) -> Capabilities {
         Capabilities::default()
     }

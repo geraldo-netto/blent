@@ -14,6 +14,7 @@ use std::{
 
 #[derive(Default)]
 struct State {
+    changed: tokio::sync::Notify,
     events: Mutex<VecDeque<Event>>,
     created: AtomicUsize,
     stopped: AtomicBool,
@@ -31,6 +32,9 @@ struct Input {
     _lifetime: SourceLifetime,
 }
 impl Source for Input {
+    fn changed(&mut self) -> blent_config::host_activity::SourceChange<'_> {
+        Box::pin(self.state.changed.notified())
+    }
     fn capabilities(&self) -> Capabilities {
         self.capabilities
     }
@@ -127,6 +131,7 @@ async fn t1027_daemon_owns_one_source_and_preserves_preferences_edges_and_native
     };
     let (factory, release) = fixture(capabilities);
     factory.state.events.lock().unwrap().push_back(running(1));
+    factory.state.changed.notify_one();
     let source = start(
         factory.clone(),
         Settings {
@@ -145,6 +150,7 @@ async fn t1027_daemon_owns_one_source_and_preserves_preferences_edges_and_native
         },
         ..running(2)
     });
+    factory.state.changed.notify_one();
     until(|| snapshot(&views[0]).demand.stamp.revision == 2).await;
     assert!(
         snapshot(&views[0]).demand.display,
@@ -160,6 +166,7 @@ async fn t1027_daemon_owns_one_source_and_preserves_preferences_edges_and_native
         },
         running(4),
     ]);
+    factory.state.changed.notify_one();
     until(|| snapshot(&views[0]).demand.stamp.revision == 4).await;
     for view in &views {
         assert!(view.same_channel(&views[0]));
@@ -199,6 +206,7 @@ async fn t1027_unsupported_capabilities_and_loss_remain_visible_without_recreati
             },
             ..running(1)
         });
+        factory.state.changed.notify_one();
         let source = start(factory.clone(), Default::default()).unwrap();
         let view = source.subscribe();
         until(|| matches!(*view.borrow(), Publication::Observed { .. })).await;
@@ -206,6 +214,7 @@ async fn t1027_unsupported_capabilities_and_loss_remain_visible_without_recreati
             matches!(*view.borrow(), Publication::Observed { capabilities: seen, .. } if seen == capabilities)
         );
         factory.state.lost.store(true, Ordering::Release);
+        factory.state.changed.notify_one();
         until(|| factory.state.stopped.load(Ordering::Acquire)).await;
         assert_eq!(snapshot(&view).demand.display, !power);
         assert_eq!(snapshot(&view).demand.auxiliary, !power);

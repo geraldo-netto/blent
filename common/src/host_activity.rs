@@ -128,9 +128,14 @@ pub struct Demand {
     pub unchanged: bool,
     pub reason: Option<Reason>,
 }
+/// Readiness from the original activity source; the future borrows that source.
+pub type SourceChange<'a> = std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send + 'a>>;
 /// Prompt OS adapter; poll must not perform blocking native I/O. Source lifetime
 /// and actual worker/backend retirement remain separately owned by the adapter.
 pub trait Source: Send {
+    /// Wake on queued observations or loss. A change between an empty poll and
+    /// this wait must be retained. One consumer drains the bounded source.
+    fn changed(&mut self) -> SourceChange<'_>;
     fn capabilities(&self) -> Capabilities;
     fn poll(&mut self) -> Result<Option<Event>>;
     fn stop(&mut self);

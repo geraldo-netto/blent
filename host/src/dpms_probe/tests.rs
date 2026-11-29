@@ -103,3 +103,25 @@ fn t1013_actual_xlib_private_server_and_missing_display_report_native_capability
         .unwrap()
         .is_err());
 }
+
+#[test]
+fn t1506_stable_heartbeat_backs_off_and_resets_on_change() {
+    let on = DisplayObservation {
+        supported: true,
+        on: Some(true),
+    };
+    let off = DisplayObservation {
+        supported: true,
+        on: Some(false),
+    };
+    for cap in [1, 50, 250, 600, 1000] {
+        let maximum = Duration::from_millis(cap);
+        let mut previous = None;
+        let mut delay = Duration::ZERO;
+        for (sample, ms) in [(on, 250), (on, 500), (on, 1000), (on, 1000), (off, 250)] {
+            delay = sample_delay(previous, sample, delay, maximum);
+            assert_eq!(delay, Duration::from_millis(ms.min(cap)));
+            previous = Some(sample);
+        }
+    }
+}

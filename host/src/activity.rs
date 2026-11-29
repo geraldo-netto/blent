@@ -81,6 +81,7 @@ impl Backend for native::Actor {
 }
 mod dpms;
 struct Shared {
+    changed: Notify,
     observations: Mutex<Observations>,
     stopped: AtomicBool,
     replacement: AtomicBool,
@@ -99,12 +100,16 @@ impl Shared {
         }
         let mut observations = self.state();
         let state = patch.apply(observations.current());
-        observations.publish(state)?;
-        Ok(())
+        let result = observations.publish(state);
+        if !matches!(result, Ok(false)) || self.replacement.load(Ordering::Acquire) {
+            self.changed.notify_one();
+        }
+        result.map(|_| ())
     }
     fn stop(&self) {
         self.stopped.store(true, Ordering::Release);
         self.state().stop();
+        self.changed.notify_one();
         self.wake.notify_waiters();
     }
 }
@@ -198,6 +203,7 @@ impl LinuxSource {
             stopped: AtomicBool::new(false),
             replacement: AtomicBool::new(false),
             wake: Notify::new(),
+            changed: Notify::new(),
             lifetime,
         });
         let mut source = Self {
@@ -259,6 +265,9 @@ impl blent_config::host_activity::SourceFactory for Factory {
     }
 }
 impl Source for LinuxSource {
+    fn changed(&mut self) -> blent_config::host_activity::SourceChange<'_> {
+        Box::pin(self.shared.changed.notified())
+    }
     fn capabilities(&self) -> Capabilities {
         self.capabilities
     }

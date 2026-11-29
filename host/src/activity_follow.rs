@@ -167,41 +167,46 @@ async fn observe(
 ) -> Result<bool> {
     let capabilities = binding.source.capabilities();
     let mut feed = Feed::new(binding.epoch, capabilities, preferences)?;
-    let mut timer = tokio::time::interval(settings.interval);
-    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
         if shared.stopped.load(Ordering::Acquire) {
             return Ok(false);
         }
-        if let Err(error) = drain(binding.source.as_mut(), &mut feed, settings.source.queue) {
-            feed.lost();
-            shared.publish(Publication::Observed {
-                capabilities,
-                snapshot: feed.snapshot(true, false),
-            });
-            tracing::warn!(%error, "original activity observation lost");
-            return Ok(true);
-        }
+        let full = match drain(binding.source.as_mut(), &mut feed, settings.source.queue) {
+            Ok(full) => full,
+            Err(error) => {
+                feed.lost();
+                shared.publish(Publication::Observed {
+                    capabilities,
+                    snapshot: feed.snapshot(true, false),
+                });
+                tracing::warn!(%error, "original activity observation lost");
+                return Ok(true);
+            }
+        };
         shared.publish(Publication::Observed {
             capabilities,
             snapshot: feed.snapshot(true, false),
         });
+        if full {
+            tokio::task::yield_now().await;
+            continue;
+        }
         tokio::select! { biased;
             _ = shared.stopped() => return Ok(false),
-            _ = timer.tick() => {},
+            _ = binding.source.changed() => {},
         }
     }
 }
-fn drain(source: &mut dyn Source, feed: &mut Feed, capacity: usize) -> Result<()> {
+fn drain(source: &mut dyn Source, feed: &mut Feed, capacity: usize) -> Result<bool> {
     for _ in 0..capacity {
         let Some(event) = source.poll()? else {
-            return Ok(());
+            return Ok(false);
         };
         feed.observe(event)?;
     }
     // A producer may refill while we consume. Capacity bounds one turn's work;
     // the source owns enforcement of its actual outstanding queue extent.
-    Ok(())
+    Ok(true)
 }
 #[cfg(test)]
 #[path = "activity_follow_tests.rs"]
