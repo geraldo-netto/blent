@@ -5,7 +5,10 @@ use blent_config::connection::{
     wire::{Channel, Header, Kind, CHANNELS, MAX_CREDIT},
 };
 fn mux() -> Multiplexer {
-    let mut owner = Multiplexer::new(7, 9, 64, 16, 4).unwrap();
+    configured_mux(64, 4)
+}
+fn configured_mux(capacity: u32, quantum: u32) -> Multiplexer {
+    let mut owner = Multiplexer::new(7, 9, capacity, 16, quantum).unwrap();
     for id in 1..CHANNELS {
         owner.activate(Channel::try_from(id).unwrap(), 9).unwrap();
     }
@@ -34,10 +37,10 @@ fn grant(left: &mut Multiplexer, right: &mut Multiplexer) {
 fn t846_mux_metadata_bootstraps_and_coalesces_consumer_credit() {
     let (mut left, mut right) = (mux(), mux());
     grant(&mut left, &mut right);
-    let bytes = vec![42; 8];
+    let bytes = vec![42; 16];
     let address = bytes.as_ptr();
     left.offer(Channel::Display, bytes).unwrap();
-    for offset in [0, 4] {
+    for offset in [0, 4, 8, 12] {
         let reserved = left.next_frame().unwrap().unwrap();
         assert_eq!(reserved.bytes.as_ptr(), address.wrapping_add(offset));
         let header = reserved.header;
@@ -48,8 +51,10 @@ fn t846_mux_metadata_bootstraps_and_coalesces_consumer_credit() {
     assert!(frame(&mut right).is_none());
     right.release(Channel::Display, 3).unwrap();
     right.release(Channel::Display, 5).unwrap();
+    assert!(frame(&mut right).is_none());
+    right.release(Channel::Display, 8).unwrap();
     let (header, _) = frame(&mut right).unwrap();
-    assert_eq!(header.credit, 8);
+    assert_eq!(header.credit, 16);
     assert_eq!(header.sequence, 1);
     assert!(!left.receive(header).unwrap());
     assert!(frame(&mut right).is_none());
@@ -304,4 +309,51 @@ fn t849_activation_rejects_stale_duplicate_closed_and_failed_without_mutation() 
     inactive.next_frame().unwrap().unwrap();
     inactive.finish(false).unwrap();
     assert!(inactive.activate(Channel::Display, 9).is_err());
+}
+
+#[test]
+fn t1526_display_stream_batches_credit_without_stalling_or_losing_bytes() {
+    let mut host = configured_mux(262144, 4096);
+    let mut tablet = configured_mux(262144, 4096);
+    grant(&mut host, &mut tablet);
+    let mut credits = 0;
+    let mut returned = 0;
+    for sequence in 0..240 {
+        let payload = vec![sequence as u8; 4096];
+        host.offer(Channel::Display, payload.clone()).unwrap();
+        let (data, bytes) = frame(&mut host).unwrap();
+        assert_eq!(data.kind, Kind::Data);
+        assert_eq!(payload, bytes);
+        assert!(tablet.receive(data).unwrap());
+        tablet.release(Channel::Display, data.length).unwrap();
+        if let Some((credit, _)) = frame(&mut tablet) {
+            assert_eq!(credit.kind, Kind::Credit);
+            assert!(!host.receive(credit).unwrap());
+            returned += credit.credit;
+            credits += 1;
+        }
+    }
+    assert_eq!(returned, 240 * 4096);
+    assert_eq!(credits, 15);
+}
+
+#[test]
+fn t1526_depleted_display_windows_return_each_released_byte_immediately() {
+    for capacity in 1..=16 {
+        let mut host = configured_mux(capacity, capacity);
+        let mut tablet = configured_mux(capacity, capacity);
+        grant(&mut host, &mut tablet);
+        host.offer(Channel::Display, vec![3; capacity as usize])
+            .unwrap();
+        let (data, _) = frame(&mut host).unwrap();
+        assert!(tablet.receive(data).unwrap());
+        tablet.release(Channel::Display, 1).unwrap();
+        let (credit, _) = frame(&mut tablet).unwrap();
+        assert_eq!((credit.kind, credit.credit), (Kind::Credit, 1));
+        host.receive(credit).unwrap();
+        host.offer(Channel::Display, vec![7]).unwrap();
+        let (data, bytes) = frame(&mut host).unwrap();
+        assert_eq!(bytes, [7]);
+        assert!(tablet.receive(data).unwrap());
+    }
 }

@@ -22,6 +22,14 @@ pub struct Flow {
     peer_terminal: bool,
 }
 impl Flow {
+    /// Initial credit and a nearly depleted peer window get prompt grants.
+    /// A well-funded display stream can collect released bytes for one quarter-window.
+    pub(super) fn grant_due(&self, pending: u32) -> bool {
+        pending > 0
+            && (self.channel != Channel::Display
+                || pending >= self.capacity.div_ceil(4)
+                || self.receive_credit <= self.capacity / 4)
+    }
     pub fn available(&self) -> u32 {
         if self.closed || self.send_sequence > super::wire::MAX_COUNTER {
             0

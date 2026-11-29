@@ -147,7 +147,7 @@ impl Multiplexer {
             let index = (self.metadata_cursor + distance) % CHANNELS as usize;
             let header = if let Some(header) = self.terminal[index].take() {
                 header
-            } else if self.credit[index] > 0 {
+            } else if self.flows[index].grant_due(self.credit[index]) {
                 let header = self.flows[index].send(Kind::Credit, 0, self.credit[index])?;
                 self.credit[index] = 0;
                 header

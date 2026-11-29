@@ -96,7 +96,7 @@ internal class ConnectionMux(private val session: Long, generation: Long, privat
 
     private fun takeMetadata(index: Int): ConnectionWire.Header? {
         terminal[index]?.let { terminal[index] = null; return it }
-        if (credit[index] == 0) return null
+        if (!flows[index].grantDue(credit[index])) return null
         return flows[index].send(ConnectionWire.CREDIT, 0, credit[index]).also { credit[index] = 0 }
     }
 

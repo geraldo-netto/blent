@@ -23,6 +23,9 @@ internal class ConnectionFlow(
         ConnectionWire.validate(ConnectionWire.Header(ConnectionWire.CLOSE, channel, session, generation, 0, 0, 0))
     }
 
+    fun grantDue(pending: Int): Boolean = pending > 0 &&
+        (channel != ConnectionWire.DISPLAY || pending >= (capacity + 3) / 4 || receiveCredit <= capacity / 4)
+
     fun available(): Int = if (closed || sendExhausted) 0 else sendCredit
 
     fun send(kind: Int, length: Int, credit: Int): ConnectionWire.Header {

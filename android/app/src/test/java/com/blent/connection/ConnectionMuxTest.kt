@@ -4,7 +4,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConnectionMuxTest {
-    private fun mux() = ConnectionMux(7, 9, 64, 16, 4).also { owner ->
+    private fun mux(capacity: Int = 64, quantum: Int = 4) = ConnectionMux(7, 9, capacity, 16, quantum).also { owner ->
         for (channel in 1 until ConnectionWire.CHANNELS) owner.activate(channel, 9)
     }
     private fun rejected(work: () -> Unit) { assertThrows(Exception::class.java) { work() } }
@@ -23,6 +23,48 @@ class ConnectionMuxTest {
         }
         assertNull(frame(left)); assertNull(frame(right))
     }
+    @Test fun t1526DisplayStreamReturnsEveryByteInBatchedCreditFrames() {
+        val host = mux(262144, 4096)
+        val tablet = mux(262144, 4096)
+        grant(host, tablet)
+        var credits = 0
+        var returned = 0
+        repeat(240) { sequence ->
+            val payload = ByteArray(4096) { sequence.toByte() }
+            assertTrue(host.offer(ConnectionWire.DISPLAY, payload))
+            val (data, bytes) = checkNotNull(frame(host))
+            assertArrayEquals(payload, bytes)
+            assertEquals(ConnectionWire.DATA, data.kind)
+            assertTrue(tablet.receive(data))
+            tablet.release(ConnectionWire.DISPLAY, data.length)
+            frame(tablet)?.first?.let { credit ->
+                assertEquals(ConnectionWire.CREDIT, credit.kind)
+                assertFalse(host.receive(credit))
+                returned += credit.credit
+                credits++
+            }
+        }
+        assertEquals(240 * 4096, returned)
+        assertEquals(15, credits)
+    }
+    @Test fun t1526DepletedDisplayWindowsReturnEveryReleasedByteImmediately() {
+        for (capacity in 1..16) {
+            val host = mux(capacity, capacity)
+            val tablet = mux(capacity, capacity)
+            grant(host, tablet)
+            assertTrue(host.offer(ConnectionWire.DISPLAY, ByteArray(capacity)))
+            assertTrue(tablet.receive(checkNotNull(frame(host)).first))
+            tablet.release(ConnectionWire.DISPLAY, 1)
+            val credit = checkNotNull(frame(tablet)).first
+            assertEquals(ConnectionWire.CREDIT, credit.kind)
+            assertEquals(1, credit.credit)
+            assertFalse(host.receive(credit))
+            assertTrue(host.offer(ConnectionWire.DISPLAY, byteArrayOf(7)))
+            val (data, bytes) = checkNotNull(frame(host))
+            assertArrayEquals(byteArrayOf(7), bytes)
+            assertTrue(tablet.receive(data))
+        }
+    }
     @Test fun t849UnleasedChannelsNeverGrantInitialCredit() {
         val owner = ConnectionMux(7, 9, 64, 16, 4)
         assertEquals(6, checkNotNull(frame(owner)).first.channel)
@@ -30,15 +72,16 @@ class ConnectionMuxTest {
     }
     @Test fun t846MetadataBootstrapsAndCoalescesCredit() {
         val left = mux(); val right = mux(); grant(left, right)
-        val bytes = ByteArray(8) { 42 }; assertTrue(left.offer(2, bytes))
-        for (offset in listOf(0, 4)) {
+        val bytes = ByteArray(16) { 42 }; assertTrue(left.offer(2, bytes))
+        for (offset in listOf(0, 4, 8, 12)) {
             val selected = checkNotNull(left.next())
             assertSame(bytes, selected.bytes); assertEquals(offset, selected.offset)
             assertNull(left.next()); assertTrue(right.receive(selected.header)); left.finish(true)
         }
         assertNull(frame(right)); right.release(2, 3); right.release(2, 5)
+        assertNull(frame(right)); right.release(2, 8)
         val header = checkNotNull(frame(right)).first
-        assertEquals(8, header.credit); assertEquals(1L, header.sequence)
+        assertEquals(16, header.credit); assertEquals(1L, header.sequence)
         assertFalse(left.receive(header)); assertNull(frame(right)); rejected { right.release(2, 1) }
     }
     @Test fun t846TerminalDrainsInflightWithoutStallingOthers() {
