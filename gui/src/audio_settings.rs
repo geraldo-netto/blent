@@ -639,11 +639,13 @@ mod close_tests {
 
     #[test]
     fn t1669_audio_close_retains_pending_start_and_original_retirement() {
-        let mut panel = Panel::default();
-        panel.pending = Some(Pending {
-            direction: Direction::Microphone,
-            options: AudioOptions::new(Direction::Microphone),
-        });
+        let mut panel = Panel {
+            pending: Some(Pending {
+                direction: Direction::Microphone,
+                options: AudioOptions::new(Direction::Microphone),
+            }),
+            ..Default::default()
+        };
         assert!(panel.is_sharing());
         panel.pending = None;
         let (start, acknowledgement) = blent_config::media_start::Start::pending();
