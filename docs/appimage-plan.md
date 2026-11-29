@@ -46,7 +46,7 @@ Registration installs these files:
 
 | Component | Location or behavior |
 | --- | --- |
-| Image copy | `$XDG_DATA_HOME/blent/appimage/Blent.AppImage`; default data directory: `~/.local/share` |
+| Bundle | `$XDG_DATA_HOME/blent/appimage/Blent.AppImage` or `Blent.AppDir`; default data directory: `~/.local/share` |
 | Command launchers | `~/.local/bin/blent` and `~/.local/bin/blent-gui`, both using this distribution |
 | Desktop launcher and user service | Point to the installed copy |
 | Previous GUI executable/link | Saved under `$XDG_DATA_HOME/blent/appimage/gui-backup.*/blent-gui` for rollback; its symlink target is unchanged |
@@ -74,6 +74,24 @@ Keep the installed image in place. A running portable GUI reports a missing
 launcher if its outer image moves. It uses systemd only when the service's
 installation marker matches this image path; otherwise it starts its own
 foreground daemon.
+
+### Remove a user registration
+
+First [stop Blent and its sharing sessions](../SECURITY.md#how-to-uninstall-completely).
+Remove the following entries if they belong to this AppImage registration.
+Use the default directories below unless you registered with absolute
+`XDG_DATA_HOME` or `XDG_CONFIG_HOME` values.
+
+| Location | Blent-owned entries |
+| --- | --- |
+| `~/.local/share/blent/appimage` | `Blent.AppImage` or `Blent.AppDir`, plus `blent`, `blent-gui` and `gui-launcher` wrappers or links. Inspect `gui-backup.*` separately. |
+| `~/.local/bin` | `blent` and `blent-gui` links pointing to the registered bundle or its wrappers |
+| `~/.local/share/applications` | `blent.desktop` |
+| `~/.local/share/icons/hicolor/scalable/apps` | `blent.svg` and `blent-pen.svg` |
+| `~/.config/systemd/user` and `~/.config/autostart` | `blent.service` and `blent.desktop`, respectively |
+
+After removing the user unit, run `systemctl --user daemon-reload` if a systemd
+user manager is available.
 
 ## Without FUSE; replacing libevdi
 
