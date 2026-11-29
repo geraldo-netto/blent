@@ -3,7 +3,7 @@ use crate::{attachment::Attachment, input, latency::LatencyTracker, media, strea
 use anyhow::Result;
 use std::{
     panic::{catch_unwind, AssertUnwindSafe},
-    sync::{atomic::AtomicBool, Arc},
+    sync::Arc,
 };
 use tokio::sync::{watch, Notify};
 use tokio::task::JoinHandle;
@@ -17,7 +17,7 @@ pub use crate::session_supervision::{SessionAdmission, Workers};
 #[derive(Clone, Default)]
 pub struct SessionResources {
     pub codec_config: media::CodecConfig,
-    pub idr_wanted: Arc<AtomicBool>,
+    pub idr_wanted: Arc<crate::media::KeyframeRequests>,
     pub latency: LatencyTracker,
 }
 

@@ -173,10 +173,11 @@ fn t820_codec_headers_and_refresh_use_independent_ports() {
     assert_eq!(native.current().unwrap().as_ptr(), address);
     headers.publish(None);
     assert!(headers.current().is_none());
-    let native = std::sync::atomic::AtomicBool::new(true);
+    let native = blent::media::KeyframeRequests::default();
+    native.request();
     let requests: &dyn RefreshRequests = &native;
     assert!(requests.take());
     assert!(!requests.take());
-    native.store(true, Ordering::Release);
+    native.request();
     assert!(requests.take());
 }

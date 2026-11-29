@@ -18,7 +18,7 @@ pub(crate) struct Output {
     pub video: blent::capture_contract::VideoOutput,
     pub headers: crate::media::CodecConfig,
     pub latency: crate::latency::LatencyTracker,
-    pub refresh: Arc<AtomicBool>,
+    pub refresh: Arc<crate::media::KeyframeRequests>,
 }
 pub(crate) fn nonce() -> Result<u64> {
     static NEXT: AtomicU64 = AtomicU64::new(1);
@@ -102,24 +102,27 @@ fn retain(
 
 async fn receive(
     job: Job,
-    mut input: tokio::process::ChildStdin,
+    input: tokio::process::ChildStdin,
     stdout: tokio::process::ChildStdout,
     output: Output,
 ) -> Result<()> {
     let refresh = output.refresh.clone();
-    let controls = async move {
-        loop {
-            if refresh.swap(false, Ordering::AcqRel) {
-                tokio::time::timeout(std::time::Duration::from_secs(1), input.write_all(b"I"))
-                    .await??;
-            }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
-        #[allow(unreachable_code)]
-        Ok::<(), anyhow::Error>(())
-    };
-    tokio::select! { result = packets(&job, stdout, output) => result, result = controls => result }
+    tokio::select! {
+        result = packets(&job, stdout, output) => result,
+        result = write_controls(input, &refresh) => result,
+    }
 }
+
+async fn write_controls(
+    mut input: impl tokio::io::AsyncWrite + Unpin,
+    refresh: &crate::media::KeyframeRequests,
+) -> Result<()> {
+    loop {
+        refresh.next().await;
+        tokio::time::timeout(std::time::Duration::from_secs(1), input.write_all(b"I")).await??;
+    }
+}
+
 async fn packets(
     job: &Job,
     mut input: impl tokio::io::AsyncRead + Unpin,
@@ -243,7 +246,7 @@ fn run(job: Job, fifo: &Path, socket: Option<crate::raw_socket::Socket>) -> Resu
         Default::default(),
         refresh,
         stop,
-        Default::default(),
+        None,
         socket,
         job.slots,
         job.workers,

@@ -62,14 +62,14 @@ pub struct StreamServer {
     codec_config: CodecConfig,
     /// Raised on attachment or viewer lag for the optional in-process encoder's next-frame
     /// keyframe request. The CLI uses its one-second wall-clock IDR schedule.
-    idr_wanted: Arc<AtomicBool>,
+    idr_wanted: Arc<crate::media::KeyframeRequests>,
 }
 
 impl StreamServer {
     pub fn new(
         config: StreamConfig,
         codec_config: CodecConfig,
-        idr_wanted: Arc<AtomicBool>,
+        idr_wanted: Arc<crate::media::KeyframeRequests>,
     ) -> Self {
         Self {
             config,
@@ -146,7 +146,7 @@ impl StreamServer {
         video: crate::video_queue::VideoSender,
         config: CodecConfig,
         fallback: Option<String>,
-        idr: Arc<AtomicBool>,
+        idr: Arc<crate::media::KeyframeRequests>,
         lease: Option<crate::attachment::Lease>,
     ) -> Result<()> {
         match lease {
@@ -165,7 +165,7 @@ impl StreamServer {
         video_tx: crate::video_queue::VideoSender,
         codec_config: CodecConfig,
         token: Option<String>,
-        idr_wanted: Arc<AtomicBool>,
+        idr_wanted: Arc<crate::media::KeyframeRequests>,
     ) -> Result<()> {
         // Disable Nagle's algorithm for lower latency
         socket.set_nodelay(true)?;
@@ -201,7 +201,7 @@ impl StreamServer {
         let rx = video_tx
             .subscribe(Some(Arc::new(capabilities.clone())))
             .context("Video viewer epochs exhausted")?;
-        idr_wanted.store(true, Ordering::SeqCst);
+        idr_wanted.request();
         let (mut reader, writer) = socket.into_split();
         tokio::select! {
             result = Self::stream_packets(writer, rx, codec_config, video_tx.budget(), liveness, capabilities, idr_wanted) => result,
@@ -217,7 +217,7 @@ impl StreamServer {
         budget: Arc<crate::media_storage::Budget>,
         liveness: blent_config::video::liveness::Interval,
         capabilities: presence::View,
-        idr_wanted: Arc<AtomicBool>,
+        idr_wanted: Arc<crate::media::KeyframeRequests>,
     ) -> Result<()> {
         let mut client = ClientPlayback {
             socket,
@@ -324,7 +324,7 @@ struct ClientPlayback {
     capabilities: presence::View,
     last_generation: Option<Arc<AtomicBool>>,
     wait_for_idr: bool,
-    idr_wanted: Arc<AtomicBool>,
+    idr_wanted: Arc<crate::media::KeyframeRequests>,
     dropped: u64,
     scratch: VecDeque<VideoPacket>,
 }
@@ -339,7 +339,7 @@ impl ClientPlayback {
     fn recover_lag(&mut self, lost: u64) {
         warn!("Client lagged {} frames, resuming at next IDR", lost);
         self.wait_for_idr = true;
-        self.idr_wanted.store(true, Ordering::Release);
+        self.idr_wanted.request();
     }
     async fn send_liveness(&mut self) -> Result<()> {
         use blent_config::video::liveness;
@@ -966,7 +966,7 @@ mod tests {
             0,
             "pending token subscribed to capture"
         );
-        assert!(!server.idr_wanted.load(Ordering::SeqCst));
+        assert!(!server.idr_wanted.take());
         client.write_all("b".repeat(64).as_bytes()).await.unwrap();
         assert_eq!(
             timeout(Duration::from_secs(1), client.read(&mut [0]))
@@ -976,7 +976,7 @@ mod tests {
             0
         );
         assert_eq!(tx.receiver_count(), 0);
-        assert!(!server.idr_wanted.load(Ordering::SeqCst));
+        assert!(!server.idr_wanted.take());
         let mut client = TcpStream::connect(address).await.unwrap();
         client.write_all("a".repeat(64).as_bytes()).await.unwrap();
         timeout(Duration::from_secs(1), client.read_exact(&mut [0; 12]))
@@ -984,7 +984,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(tx.receiver_count(), 1);
-        assert!(server.idr_wanted.load(Ordering::SeqCst));
+        assert!(server.idr_wanted.take());
         cancel.abort();
         task.await.unwrap().unwrap();
     }

@@ -84,7 +84,7 @@ async fn t1039_authentication_failure_never_processes_feature_ack_or_admits_view
     let (video, receiver) = crate::video_queue::channel(8, Default::default());
     drop(receiver);
     let watching = video.clone();
-    let idr = Arc::new(AtomicBool::new(false));
+    let idr = Arc::new(crate::media::KeyframeRequests::default());
     let requested = idr.clone();
     let server = tokio::spawn(StreamServer::handle_client(
         socket,
@@ -99,7 +99,7 @@ async fn t1039_authentication_failure_never_processes_feature_ack_or_admits_view
         .unwrap();
     server.await.unwrap().unwrap();
     assert_eq!(watching.receiver_count(), 0);
-    assert!(!requested.load(Ordering::Acquire));
+    assert!(!requested.take());
     let closed = client.read(&mut [0]).await;
     assert!(closed.is_err() || closed.unwrap() == 0);
 }

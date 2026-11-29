@@ -180,7 +180,7 @@ impl Fixture {
             mode,
             blent::session::SessionResources {
                 codec_config: headers.clone(),
-                idr_wanted: manager.idr_request_flag(),
+                idr_wanted: manager.keyframe_requests(),
                 latency: manager.latency_tracker(),
             },
             Box::new(Capture {

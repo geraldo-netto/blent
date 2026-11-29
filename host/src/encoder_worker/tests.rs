@@ -587,3 +587,6 @@ async fn t1495_worker_packet_reader_preserves_exact_payload_and_truncation() {
     let short = &frame[..frame.len() - 1];
     assert!(packets(&job, short, output).await.is_err());
 }
+
+#[path = "control_tests.rs"]
+mod control_tests;

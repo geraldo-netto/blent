@@ -58,8 +58,8 @@ impl HeaderPublication for crate::media::CodecConfig {
         crate::media::CodecConfig::current(self)
     }
 }
-impl RefreshRequests for std::sync::atomic::AtomicBool {
+impl RefreshRequests for crate::media::KeyframeRequests {
     fn take(&self) -> bool {
-        self.swap(false, Ordering::AcqRel)
+        crate::media::KeyframeRequests::take(self)
     }
 }

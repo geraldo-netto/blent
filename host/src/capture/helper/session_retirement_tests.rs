@@ -199,7 +199,7 @@ impl NativeCapture {
                     tx: context.video.clone(),
                     codec_config: manager.codec_config(),
                     latency: manager.latency_tracker(),
-                    idr_wanted: manager.idr_request_flag(),
+                    idr_wanted: manager.keyframe_requests(),
                 },
             )
             .await

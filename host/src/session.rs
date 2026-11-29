@@ -60,7 +60,7 @@ impl Spec {
             mode,
             SessionResources {
                 codec_config: manager.codec_config(),
-                idr_wanted: manager.idr_request_flag(),
+                idr_wanted: manager.keyframe_requests(),
                 latency: manager.latency_tracker(),
             },
             Box::new(LinuxCapture {

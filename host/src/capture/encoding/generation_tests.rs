@@ -259,7 +259,7 @@ fn output() -> EncoderOutput {
         tx: video.into(),
         codec_config: Default::default(),
         latency: crate::latency::LatencyTracker::new(),
-        idr_wanted: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        idr_wanted: Default::default(),
     }
 }
 #[cfg(feature = "inproc-encoder")]

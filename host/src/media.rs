@@ -441,3 +441,23 @@ mod codec_config_tests {
         assert_eq!(previous.as_ref(), &[1, 2, 3]);
     }
 }
+
+/// Session-owned, single-consumer demand for a keyframe. One pending permit
+/// survives a request before the encoder starts or while its wait is cancelled.
+#[derive(Default)]
+pub struct KeyframeRequests(tokio::sync::Notify);
+
+impl KeyframeRequests {
+    pub fn request(&self) {
+        self.0.notify_one();
+    }
+
+    pub async fn next(&self) {
+        self.0.notified().await;
+    }
+
+    pub fn take(&self) -> bool {
+        use futures_util::FutureExt;
+        self.next().now_or_never().is_some()
+    }
+}

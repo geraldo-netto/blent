@@ -251,7 +251,7 @@ pub fn run(
         codec_config,
         idr_wanted,
         stop,
-        latency,
+        Some(latency),
         raw_socket,
         raw_slots,
         workers,
@@ -273,7 +273,7 @@ pub fn run_with_nonce(
     codec_config: CodecConfig,
     idr_wanted: std::sync::Arc<std::sync::atomic::AtomicBool>,
     stop: std::sync::Arc<StopSignal>,
-    latency: crate::latency::LatencyTracker,
+    latency: Option<crate::latency::LatencyTracker>,
     raw_socket: Option<crate::raw_socket::Socket>,
     raw_slots: u32,
     workers: u32,
@@ -303,8 +303,11 @@ pub fn run_with_nonce(
     );
 
     let generation = crate::media::EncoderGeneration::new();
-    let evidence =
-        latency.encoder_started(encoder_name, (width, height, fps, bitrate_kbps, quality));
+    let timing = latency.map(|tracker| {
+        let evidence =
+            tracker.encoder_started(encoder_name, (width, height, fps, bitrate_kbps, quality));
+        (tracker, evidence)
+    });
 
     while !stop.requested() {
         match input.read(&mut enc.frame, &stop) {
@@ -318,21 +321,47 @@ pub fn run_with_nonce(
             if is_idr {
                 refresh_codec_config(&data, encoder_name, &codec_config);
             }
-            let seq = latency.next_sequence();
-            if tx.receiver_count() > 0 {
-                latency.on_encoded_for(seq, &evidence);
-                let _ = tx.send(crate::media::VideoPacket {
-                    data,
-                    is_idr,
-                    seq,
-                    codec_config: codec_config.current(),
-                    generation: generation.active.clone(),
-                });
-            }
+            send_encoded(
+                &tx,
+                &codec_config,
+                &generation,
+                timing.as_ref(),
+                data,
+                is_idr,
+            );
         }
-        latency.maybe_report();
+        if let Some((tracker, _)) = &timing {
+            tracker.maybe_report();
+        }
     }
     Ok(())
+}
+
+fn send_encoded(
+    output: &blent::capture_contract::VideoOutput,
+    headers: &CodecConfig,
+    generation: &crate::media::EncoderGeneration,
+    timing: Option<&(
+        crate::latency::LatencyTracker,
+        std::sync::Arc<crate::latency::EncoderEvidence>,
+    )>,
+    data: Bytes,
+    is_idr: bool,
+) {
+    let seq = timing.map_or(0, |(tracker, _)| tracker.next_sequence());
+    if output.receiver_count() == 0 {
+        return;
+    }
+    if let Some((tracker, evidence)) = timing {
+        tracker.on_encoded_for(seq, evidence);
+    }
+    let _ = output.send(crate::media::VideoPacket {
+        data,
+        is_idr,
+        seq,
+        codec_config: headers.current(),
+        generation: generation.active.clone(),
+    });
 }
 
 fn refresh_codec_config(data: &[u8], encoder_name: &str, codec_config: &CodecConfig) {

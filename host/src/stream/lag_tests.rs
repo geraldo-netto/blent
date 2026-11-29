@@ -48,7 +48,7 @@ async fn t1619_async_lag_requests_recovery_without_repeating_for_every_packet() 
             .seq,
         0
     );
-    assert!(!client.idr_wanted.load(Ordering::Acquire));
+    assert!(!client.idr_wanted.take());
     for seq in 1..=8 {
         tx.send(packet(seq)).ok().unwrap();
     }
@@ -63,7 +63,7 @@ async fn t1619_async_lag_requests_recovery_without_repeating_for_every_packet() 
     );
     assert!(client.wait_for_idr);
     assert!(
-        client.idr_wanted.swap(false, Ordering::AcqRel),
+        client.idr_wanted.take(),
         "T1619 async lag did not request an IDR"
     );
     assert_eq!(
@@ -75,7 +75,7 @@ async fn t1619_async_lag_requests_recovery_without_repeating_for_every_packet() 
             .seq,
         6
     );
-    assert!(!client.idr_wanted.load(Ordering::Acquire));
+    assert!(!client.idr_wanted.take());
     drop(tx);
     assert_eq!(
         client
@@ -115,7 +115,7 @@ async fn t1619_drain_lag_requests_recovery_and_discards_old_dependencies() {
     assert_eq!(batch.iter().map(|p| p.seq).collect::<Vec<_>>(), [7, 8]);
     assert!(client.wait_for_idr);
     assert!(
-        client.idr_wanted.swap(false, Ordering::AcqRel),
+        client.idr_wanted.take(),
         "T1619 drain lag did not request an IDR"
     );
     drop(batch);
@@ -123,7 +123,7 @@ async fn t1619_drain_lag_requests_recovery_and_discards_old_dependencies() {
     let first = rx.try_recv().unwrap();
     let batch = client.drain_batch(&mut rx, first);
     assert_eq!(batch.len(), 1);
-    assert!(!client.idr_wanted.load(Ordering::Acquire));
+    assert!(!client.idr_wanted.take());
     drop(batch);
     assert_eq!(tx.usage().0, 0);
 }

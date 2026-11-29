@@ -27,7 +27,7 @@ pub(super) struct EncoderOutput {
     pub(super) codec_config: CodecConfig,
     pub(super) latency: crate::latency::LatencyTracker,
     #[cfg_attr(not(feature = "inproc-encoder"), allow(dead_code))]
-    pub(super) idr_wanted: Arc<std::sync::atomic::AtomicBool>,
+    pub(super) idr_wanted: Arc<crate::media::KeyframeRequests>,
 }
 
 impl EncoderProcess {

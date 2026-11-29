@@ -181,7 +181,7 @@ async fn t1177_exhausted_socket_rejects_without_requesting_encoder_work() {
     let (video, raw) = crate::video_queue::channel(8, Default::default());
     drop(raw);
     video.viewer_epoch().store(u64::MAX, Ordering::Release);
-    let idr = Arc::new(AtomicBool::new(false));
+    let idr = Arc::new(crate::media::KeyframeRequests::default());
     drop(peer);
     let result = StreamServer::handle_client(
         socket,
@@ -191,14 +191,46 @@ async fn t1177_exhausted_socket_rejects_without_requesting_encoder_work() {
         idr.clone(),
     )
     .await;
-    assert!(
-        !idr.load(Ordering::Acquire),
-        "T1177: denied socket requested encoder work"
-    );
+    assert!(!idr.take(), "T1177: denied socket requested encoder work");
     assert!(result
         .unwrap_err()
         .to_string()
         .contains("viewer epochs exhausted"));
     assert_eq!(video.receiver_count(), 0);
     assert_eq!(video.viewer_epoch().load(Ordering::Acquire), u64::MAX);
+}
+
+#[tokio::test]
+async fn t1494_attached_viewer_wakes_encoder_and_retires_on_route_loss() {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut viewer = TcpStream::connect(listener.local_addr().unwrap())
+        .await
+        .unwrap();
+    let (socket, _) = listener.accept().await.unwrap();
+    let keyframes = Arc::new(crate::media::KeyframeRequests::default());
+    let (video, raw) = crate::video_queue::channel(8, keyframes.clone());
+    drop(raw);
+    let settings = tokio::sync::watch::channel(crate::display_test_support::settings()).0;
+    let token = "d".repeat(64);
+    let attachment = crate::attachment::Attachment::with_token(settings, Some(token.clone()));
+    let server = tokio::spawn(StreamServer::handle_attached_client(
+        socket,
+        video.clone(),
+        CodecConfig::default(),
+        None,
+        keyframes.clone(),
+        Some(attachment.lease()),
+    ));
+    viewer.write_all(token.as_bytes()).await.unwrap();
+    timeout(Duration::from_secs(5), keyframes.next())
+        .await
+        .unwrap();
+    assert_eq!(video.receiver_count(), 1);
+    attachment.retire();
+    timeout(Duration::from_secs(5), server)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(video.receiver_count(), 0);
 }

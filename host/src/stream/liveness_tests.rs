@@ -132,7 +132,7 @@ async fn t1038_ready_obsolete_packets_cannot_postpone_transport_liveness_or_revi
 }
 #[tokio::test(start_paused = true)]
 async fn t1567_authenticated_current_client_gets_liveness_without_ack_and_stop_releases_it() {
-    let idr = Arc::new(AtomicBool::new(false));
+    let idr = Arc::new(crate::media::KeyframeRequests::default());
     let server = Arc::new(StreamServer::new(
         StreamConfig {
             video_port: 0,
@@ -154,7 +154,7 @@ async fn t1567_authenticated_current_client_gets_liveness_without_ack_and_stop_r
     tokio::time::advance(Duration::from_secs(2)).await;
     let before = record(&viewer).await;
     assert_eq!(tx.receiver_count(), 0);
-    assert!(!idr.load(Ordering::Acquire));
+    assert!(!idr.take());
     viewer.write_all("a".repeat(64).as_bytes()).await.unwrap();
     viewer.read_exact(&mut [0; 8]).await.unwrap();
     tokio::time::advance(Duration::from_secs(12)).await;

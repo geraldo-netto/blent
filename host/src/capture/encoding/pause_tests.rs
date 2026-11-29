@@ -49,9 +49,7 @@ async fn t1046_quiescence_keeps_original_helper_and_retires_each_native_generati
             .publish(Some(crate::media_storage::MediaBytes::from_static(
                 b"old-csd",
             )));
-        manager
-            .idr_wanted
-            .store(false, std::sync::atomic::Ordering::Release);
+        manager.idr_wanted.take();
         manager.helper.set_capture_active(true).await.unwrap();
         let before = std::fs::metadata(&fifo).unwrap().ino();
         timeout(
@@ -72,9 +70,7 @@ async fn t1046_quiescence_keeps_original_helper_and_retires_each_native_generati
         assert!(reader.handle.completion().is_complete());
         assert!(manager.encoder.ensure_retired().is_ok());
         assert!(manager.codec_config.current().is_none());
-        assert!(manager
-            .idr_wanted
-            .load(std::sync::atomic::Ordering::Acquire));
+        assert!(manager.idr_wanted.take());
         assert_ne!(std::fs::metadata(&fifo).unwrap().ino(), before);
     }
     manager.shutdown().await;
@@ -254,9 +250,7 @@ async fn t1046_unstarted_pause_is_safe_and_uncontrolled_helper_remains_explicitl
     let mut manager = CaptureManager::new(config.clone());
     manager.quiesce_display(None).await.unwrap();
     assert!(manager.codec_config.current().is_none());
-    assert!(manager
-        .idr_wanted
-        .load(std::sync::atomic::Ordering::Acquire));
+    assert!(manager.idr_wanted.take());
     manager.helper.start(&config).await.unwrap();
     assert!(manager
         .quiesce_display(None)

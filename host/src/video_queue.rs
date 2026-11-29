@@ -1,7 +1,7 @@
 //! T391: count-bounded fanout with one backing-storage budget per session.
 use crate::media::VideoPacket;
 use crate::media_storage::Budget;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 mod viewers;
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
@@ -18,10 +18,13 @@ pub struct VideoSender {
     viewers: Arc<viewers::Registry>,
     budget: Arc<Budget>,
     needs_idr: Arc<Mutex<bool>>,
-    idr_wanted: Arc<AtomicBool>,
+    idr_wanted: Arc<crate::media::KeyframeRequests>,
 }
 
-pub fn channel(capacity: usize, idr_wanted: Arc<AtomicBool>) -> (VideoSender, VideoReceiver) {
+pub fn channel(
+    capacity: usize,
+    idr_wanted: Arc<crate::media::KeyframeRequests>,
+) -> (VideoSender, VideoReceiver) {
     let (sender, receiver) = broadcast::channel(capacity);
     let viewers = viewers::Registry::new();
     let receiver = VideoReceiver::new(receiver, viewers.clone(), None);
@@ -91,7 +94,7 @@ impl VideoSender {
                 tracing::warn!("Encoded storage or packet limit reached; resuming at an IDR");
             }
             *needs_idr = true;
-            self.idr_wanted.store(true, Ordering::Release);
+            self.idr_wanted.request();
             return Err(broadcast::error::SendError(packet));
         }
         *needs_idr = false;
@@ -152,13 +155,13 @@ mod tests {
             seq,
             is_idr,
             codec_config: Some(config.clone()),
-            generation: Arc::new(AtomicBool::new(true)),
+            generation: Arc::new(std::sync::atomic::AtomicBool::new(true)),
         }
     }
 
     #[tokio::test]
     async fn t391_budget_pressure_requires_idr_and_counts_shared_config_once() {
-        let wanted = Arc::new(AtomicBool::new(false));
+        let wanted = Arc::new(crate::media::KeyframeRequests::default());
         let (mut tx, mut rx) = channel(8, wanted.clone());
         tx.budget = Budget::new(3 * 1024);
         let budget = tx.budget.clone();
@@ -167,7 +170,7 @@ mod tests {
         tx.send(packet(1, false, &config)).ok().unwrap();
         assert_eq!(budget.usage().0, 2051);
         assert!(tx.send(packet(2, false, &config)).is_err());
-        assert!(wanted.load(Ordering::Acquire));
+        assert!(wanted.take());
         let first = rx.recv().await.unwrap();
         let last_slice = first.data.slice(0..1);
         drop(first);

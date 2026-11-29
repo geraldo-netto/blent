@@ -47,8 +47,7 @@ impl CaptureManager {
     }
     pub(super) fn reset_codec(&self) {
         self.codec_config.publish(None);
-        self.idr_wanted
-            .store(true, std::sync::atomic::Ordering::Release);
+        self.idr_wanted.request();
     }
 }
 async fn pause_helper(helper: &mut HelperProcess) -> anyhow::Result<()> {

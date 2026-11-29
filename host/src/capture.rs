@@ -52,7 +52,7 @@ pub struct CaptureManager {
     encoder: EncoderProcess,
     codec_config: CodecConfig,
     latency: crate::latency::LatencyTracker,
-    idr_wanted: Arc<std::sync::atomic::AtomicBool>,
+    idr_wanted: Arc<crate::media::KeyframeRequests>,
 }
 impl CaptureManager {
     pub fn new(config: CaptureConfig) -> Self {
@@ -66,7 +66,7 @@ impl CaptureManager {
             encoder: EncoderProcess::new(),
             codec_config: CodecConfig::default(),
             latency: crate::latency::LatencyTracker::new(),
-            idr_wanted: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+            idr_wanted: Default::default(),
         }
     }
     pub(crate) fn bind_activity(
@@ -140,7 +140,7 @@ impl CaptureManager {
     /// Shared with the stream server so a connecting client can ask for a
     /// keyframe rather than waiting for one.
     #[cfg_attr(not(feature = "inproc-encoder"), allow(dead_code))]
-    pub fn idr_request_flag(&self) -> Arc<std::sync::atomic::AtomicBool> {
+    pub fn keyframe_requests(&self) -> Arc<crate::media::KeyframeRequests> {
         self.idr_wanted.clone()
     }
 
