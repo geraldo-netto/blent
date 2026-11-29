@@ -1,8 +1,9 @@
 # CPU scheduling
 
 Blent requests **High** CPU scheduling priority by default. Existing TOML
-files inherit this preference when the field is absent. Select **Settings → CPU
-scheduling → Normal** to opt out, or set this top-level configuration field:
+files inherit this preference when the field is absent. Select **Settings →
+General → Advanced app settings → CPU scheduling → Normal** to opt out, or set
+this top-level configuration field:
 
 ```toml
 scheduling_priority = "normal" # default: "high"
@@ -21,10 +22,11 @@ It does not reserve a core, guarantee deadlines or multiply video speed. The
 share under synthetic contention, but no consistent live video-latency gain and
 no reproduction of the reported audio stutter.
 
-Linux uses systemd CPU groups. The normal daemon, capture/encoding children and
-audio/camera helpers share its group; GUI and already-running ADB can have separate
-scopes. A scope is a group of processes managed together. Custom ADB endpoints are
-not adopted. Windows has a separate priority adapter but remains a connection
+Linux uses systemd CPU groups. The daemon’s capture and encoding children
+share its group. The GUI owns its camera pipeline and starts its media
+children in the GUI’s systemd scope when one is available. An already-running
+default ADB server can have a separate scope. A scope is a group of processes
+managed together. Custom ADB endpoints are not adopted. Windows has a separate priority adapter but remains a connection
 preview; macOS application support is declined.
 
 <details>
@@ -32,7 +34,7 @@ preview; macOS application support is declined.
 
 | Backend | High request | Effective scope and limitations |
 | --- | --- | --- |
-| Linux | cgroup v2 `CPUWeight=1000`, versus Normal `100` | The daemon, EVDI userspace helper, FFmpeg, camera helper, all their threads and new children share the daemon's group. Manually launched daemon/GUI processes get private user scopes. Requires a working systemd user manager, CPU controller, `systemctl` and `busctl`; ordinary user permissions suffice on the tested host. |
+| Linux | cgroup v2 `CPUWeight=1000`, versus Normal `100` | EVDI capture and display FFmpeg children inherit the daemon’s CPU group. The GUI requests its own user scope and its camera decoder and audio children inherit that group. Requires a working systemd user manager, CPU controller, `systemctl` and `busctl`; ordinary user permissions suffice on the tested host. |
 | Windows | `HIGH_PRIORITY_CLASS`, versus `NORMAL_PRIORITY_CLASS` | Process threads, plus explicit creation flags for commands launched through the shared bounded-command and reaped-child adapters. Windows does **not** automatically inherit High for child processes. [Native High/Normal child propagation and denied-request tests pass](reviews/2026-09-26-windows-scheduling.md), repeated in the [ordinary-user Windows 11 suite](reviews/2026-09-27-windows-usb.md). Windows has a USB connection preview; physical display/input acceptance remains unavailable. |
 | macOS | process nice `-5`, versus `0` | Standalone adapter, inherited by new children. The OS can deny elevation without privilege; the adapter verifies or reports denial. Cross-compiled standalone adapter. Native validation and macOS application work remain declined under T584; reconsider only if the maintainer requests macOS support. |
 
@@ -71,19 +73,16 @@ Android and persists across service restarts:
 systemctl --user set-property blent.service CPUWeight=1000
 ```
 
-Use `CPUWeight=100` for the immediate rollback. With the updated application,
-also save `scheduling_priority = "normal"` so its next startup preserves that
-choice. The daemon's runtime preference overrides the packaged service default.
+Use `CPUWeight=100` for the immediate rollback. Save
+`scheduling_priority = "normal"` to preserve that choice on startup. The daemon's runtime preference overrides the packaged service default.
 Inspect `systemctl --user show blent.service -p CPUWeight -p ControlGroup`
 and the corresponding cgroup `cpu.weight` for effective state. Separate GUI/ADB
 scopes are named `blent-priority-<PID>.scope`; lower their CPUWeight to 100 to
 roll back a live experiment. Do not stop these scopes merely to reset priority:
 stopping a scope can terminate its processes.
 
-The recorded live experiment applied only scheduler settings to the installed binaries;
-it did not reinstall the application or restart the display. The new default,
-automatic GUI/ADB scope setup and UI control are available in builds containing
-T582. An old binary cannot apply the new TOML setting.
+The historical live experiment changed scheduler settings on its installed
+build without restarting the display. See the linked comparison for scope.
 
 Sources: [Linux CPU controller](https://www.kernel.org/doc/html/v6.12/admin-guide/cgroup-v2.html),
 [Windows priority inheritance](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities),
