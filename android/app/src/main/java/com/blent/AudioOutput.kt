@@ -31,7 +31,7 @@ internal interface SpeakerDevice : AutoCloseable {
 }
 
 /** Portable playback policy. Native operations and the monotonic clock are adapters. */
-internal class AudioOutput(private val open: () -> OutputTrack, private val focus: OutputFocus,
+internal class AudioOutput(private val budget: AudioBufferBudget, private val open: () -> OutputTrack, private val focus: OutputFocus,
     private val clock: () -> Long) : SpeakerDevice {
     private var track: OutputTrack? = null
     private var closed = false
@@ -62,7 +62,7 @@ internal class AudioOutput(private val open: () -> OutputTrack, private val focu
         if (synchronizeFocus()) return SpeakerWrite.Paused
         val now = clock()
         check(now >= chunk.at) { "Audio clock moved backwards." }
-        if (now - chunk.at > 200) { flush(); return SpeakerWrite.Reset }
+        if (now - chunk.at > budget.maxAgeMs) { flush(); return SpeakerWrite.Reset }
         if (chunk.discontinuity) flush()
         return transfer(chunk.samples)
     }

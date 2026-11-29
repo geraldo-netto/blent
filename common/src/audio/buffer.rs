@@ -3,7 +3,11 @@ use super::{AudioProfile, PcmBlock, BLOCK_FRAMES, MAX_DRIFT_PPM};
 use anyhow::{ensure, Result};
 use std::collections::VecDeque;
 
-const CAPACITY: usize = 20;
+// Preserve the normal 200 ms backlog bound and one jitter block at maximum prefill.
+fn block_limit(target: usize) -> usize {
+    20.max(target + 1)
+}
+
 const SCALE: u64 = 1_000_000;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,12 +33,13 @@ pub struct PcmQueue {
 impl PcmQueue {
     pub fn new(profile: AudioProfile) -> Result<Self> {
         profile.validate()?;
+        let target = profile.buffer_ms as usize / 10;
         Ok(Self {
-            blocks: VecDeque::with_capacity(CAPACITY),
+            blocks: VecDeque::with_capacity(block_limit(target)),
             drift: Default::default(),
             measured: false,
             channels: profile.direction.channels(),
-            target: profile.buffer_ms as usize / 10,
+            target,
             offset: 0,
             phase: 0,
             ppm: 0,
@@ -78,7 +83,12 @@ impl PcmQueue {
     fn advance_clock(&mut self, now_ms: u64) -> Result<()> {
         ensure!(now_ms >= self.last_time, "audio clock moved backwards");
         self.last_time = now_ms;
-        while self.blocks.front().is_some_and(|(at, _)| now_ms - at > 200) {
+        let max_age_ms = (block_limit(self.target) * 10) as u64;
+        while self
+            .blocks
+            .front()
+            .is_some_and(|(at, _)| now_ms - at > max_age_ms)
+        {
             self.drop_oldest();
             self.primed = false;
         }
@@ -115,7 +125,7 @@ impl PcmQueue {
             self.clear();
             self.drift.source.observe(block.clock, now_ms);
         }
-        if self.blocks.len() == CAPACITY {
+        if self.blocks.len() == block_limit(self.target) {
             self.drop_oldest();
         }
         self.blocks.push_back((now_ms, block));

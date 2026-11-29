@@ -292,16 +292,16 @@ buffering but tolerate less jitter. Higher values add lag. This budget does not
 include Android, PipeWire, device or transport buffering and is not a measured
 end-to-end latency promise.
 
-`PcmQueue` preallocates space for twenty complete 10 ms blocks, independent of the
-requested prefill target. Rendering waits for that target after Start/underflow.
+`PcmQueue` preallocates twenty complete 10 ms blocks for targets up to 190 ms,
+and twenty-one blocks for the 200 ms target. Rendering waits for that target after Start/underflow.
 Consumer recovery allows one extra 10 ms jitter block above target. A larger
 backlog is trimmed to the newest target-sized window before capture transfer or
 playback, reporting one discontinuity and resetting the partial sample offset
 and interpolation phase. This trades a short gap for removal of accumulated
 stall delay. Clock-rate correction remains independent of queue-depth recovery.
 Overflow drops the oldest block (including any unconsumed remainder), preserving
-channel alignment and reporting discontinuity. Blocks older than 200 ms on the
-receiver's local clock are discarded. Underflow returns an entire silent block;
+channel alignment and reporting discontinuity. The receiver discards blocks older than 200 ms on its local clock, or 210 ms
+when the requested prefill is 200 ms. The Android output enforces the same age before writing. Underflow returns an entire silent block;
 it never repeats old speech. Stop clears pending samples immediately. Queue and
 render calls reject backwards clocks and incompatible sizes/channel layouts.
 
@@ -403,7 +403,7 @@ silence, and honors SPA's modulo offsets and clamped sizes. Incomplete chunks
 expire after a 200 ms capture stall. A
 worker dequeues whole blocks without adding another prefill, emits silence on
 underflow, and paces transfer at 10 ms. Android validates each complete frame within
-one 250 ms deadline, keeps at most twenty blocks, and applies the requested prefill
+one 250 ms deadline, keeps up to twenty-one blocks at maximum prefill, and applies the requested prefill
 after Start/underflow. Gaps and overflow discard stale samples. AudioTrack short
 writes share one 250 ms complete-write budget; partial progress cannot renew it.
 Stop, transport loss or PipeWire server loss removes the owned sink and releases

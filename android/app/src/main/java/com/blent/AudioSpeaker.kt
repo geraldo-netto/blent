@@ -113,7 +113,7 @@ internal object AudioSpeaker {
             .setUsage(if (speech) AudioAttributes.USAGE_VOICE_COMMUNICATION else AudioAttributes.USAGE_MEDIA)
             .setContentType(if (speech) AudioAttributes.CONTENT_TYPE_SPEECH else AudioAttributes.CONTENT_TYPE_MUSIC).build()
         val manager = context.getSystemService(AudioManager::class.java)
-        return AudioOutput({ AndroidSpeakerTrack(context, attributes, preferences) },
+        return AudioOutput(AudioBufferBudget(endpoint.bufferMs), { AndroidSpeakerTrack(context, attributes, preferences) },
             AudioFocus(manager, attributes), SystemClock::elapsedRealtime)
     }
 }

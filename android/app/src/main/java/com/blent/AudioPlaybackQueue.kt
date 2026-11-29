@@ -2,8 +2,8 @@ package com.blent
 
 /** Bounded stereo interpolation; native counters and queue age use separate clocks. */
 internal class AudioPlaybackQueue(targetMs: Int, private val clock: () -> Long) {
-    private val target = targetMs / 10
-    private val blocks = java.util.ArrayDeque<PlaybackChunk>(20)
+    private val budget = AudioBufferBudget(targetMs)
+    private val blocks = java.util.ArrayDeque<PlaybackChunk>(budget.capacity)
     private val drift = AudioClockDrift()
     private var primed = false
     private var discontinuity = false
@@ -12,14 +12,13 @@ internal class AudioPlaybackQueue(targetMs: Int, private val clock: () -> Long) 
     private var phase = 0L
     private var ppm = 0
     private var measured: Int? = null
-    init { require(targetMs in 20..200 && targetMs % 10 == 0) }
     /** Transfers PCM ownership to the queue; callers must not mutate it. */
     @Synchronized fun offer(block: AudioBlock) {
         require(block.samples.size == 960)
         val now = advance()
         if (block.discontinuity) clear()
         if (drift.source.observe(block.clock, now)) { clear(); drift.source.observe(block.clock, now) }
-        if (blocks.size == 20) dropOldest()
+        if (blocks.size == budget.capacity) dropOldest()
         blocks.addLast(PlaybackChunk(block.samples, now, block.discontinuity))
     }
     @Synchronized fun nativeClock(sample: AudioClockSample?) {
@@ -33,7 +32,7 @@ internal class AudioPlaybackQueue(targetMs: Int, private val clock: () -> Long) 
     @Synchronized fun poll(): PlaybackChunk? {
         advance()
         trimSurplus()
-        if (!primed && blocks.size < target) return null
+        if (!primed && blocks.size < budget.target) return null
         primed = true
         val step = 1_000_000L + ppm
         val end = phase + 480 * step
@@ -53,7 +52,7 @@ internal class AudioPlaybackQueue(targetMs: Int, private val clock: () -> Long) 
 
     private fun interpolate(step: Long): ShortArray {
         val samples = ShortArray(960)
-        // Snapshot at most 20 references; the arrays remain queue-owned during this call.
+        // Snapshot at most 21 references; the arrays remain queue-owned during this call.
         val source = blocks.toTypedArray()
         for (frame in 0 until 480) {
             val position = phase + frame * step
@@ -81,8 +80,8 @@ internal class AudioPlaybackQueue(targetMs: Int, private val clock: () -> Long) 
     // One extra 10 ms block absorbs jitter; a larger backlog returns to target
     // at the next consumer call, with one discontinuity and no new allocation.
     private fun trimSurplus() {
-        if (blocks.size * 480 - offset > (target + 1) * 480) {
-            while (blocks.size > target) dropOldest()
+        if (blocks.size * 480 - offset > (budget.target + 1) * 480) {
+            while (blocks.size > budget.target) dropOldest()
         }
     }
     @Synchronized fun clear() {
@@ -93,7 +92,7 @@ internal class AudioPlaybackQueue(targetMs: Int, private val clock: () -> Long) 
         val now = clock()
         require(now >= lastTime) { "Audio clock moved backwards." }
         lastTime = now
-        while (blocks.peekFirst()?.let { now - it.at > 200 } == true) {
+        while (blocks.peekFirst()?.let { now - it.at > budget.maxAgeMs } == true) {
             dropOldest(); primed = false
         }
         return now

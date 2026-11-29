@@ -338,6 +338,24 @@ fn t1584_playback_returns_to_target_after_each_stall() {
 }
 
 #[test]
+fn t1575_maximum_prefill_retains_one_block_of_arrival_jitter() {
+    for delta in 0..=11 {
+        let mut profile = AudioProfile::new(Direction::Speakers);
+        profile.buffer_ms = 200;
+        let mut queue = PcmQueue::new(profile).unwrap();
+        for i in 0..20 {
+            queue
+                .push(block(Direction::Speakers, i + 1), i as u64 * 10)
+                .unwrap();
+        }
+        let mut output = [0; BLOCK_FRAMES * 2];
+        let result = queue.render(200 + delta, &mut output).unwrap();
+        assert_eq!(result.silence, delta > 10, "T1575 jitter {delta} ms");
+        assert_eq!(output[0], i16::from(delta <= 10));
+    }
+}
+
+#[test]
 fn t1584_all_targets_keep_one_jitter_block_and_bound_surplus() {
     for target in 2..=20usize {
         for count in 1..=25usize {
@@ -349,7 +367,7 @@ fn t1584_all_targets_keep_one_jitter_block_and_bound_surplus() {
                     .push(block(Direction::Speakers, index as i16), 0)
                     .unwrap();
             }
-            let capacity = count.min(20);
+            let capacity = count.min(20.max(target + 1));
             let retain = if capacity > target + 1 {
                 target
             } else {

@@ -53,7 +53,7 @@ pub enum Processing {
 pub struct AudioProfile {
     pub direction: Direction,
     pub processing: Processing,
-    /// Target queued PCM in 10 ms steps; hard capacity remains 200 ms.
+    /// Target queued PCM in 10 ms steps; the queue admits one extra jitter block at maximum prefill.
     pub buffer_ms: u16,
     pub background: bool,
 }
