@@ -66,6 +66,9 @@ jobs:
       - name: Check host library without accessory transport (T1823)
         run: cargo clippy --locked -p blent --lib --no-default-features -- -D warnings
 
+      - name: Test keyframe notifications in the base capture configuration (T1843)
+        run: cargo test --locked -p blent --no-default-features --bin blent t492_
+
       - name: Compile the broker session echo fixture (T1842)
         run: cargo check --locked -p blent --features accessory-transport --example secure_connection_fixture
 

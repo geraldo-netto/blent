@@ -439,7 +439,7 @@ async fn t492_completed_packets_retain_their_own_timing_before_broadcast() {
         vec![0, 0, 1, 0x41, 0x80],
     ];
     let stream = crate::framed_annex_b::tests::stream(Codec::H264, &pictures);
-    let (tx, mut rx) = crate::video_queue::channel(8, Arc::new(AtomicBool::new(false)));
+    let (tx, mut rx) = crate::video_queue::channel(8, Default::default());
     super::super::cli_encoder::read_loop_with_idle(
         stream.as_slice(),
         tx.into(),
@@ -468,7 +468,7 @@ async fn t492_new_viewer_invalidates_sparse_admission_even_without_missing_frame
     let dir = private_root();
     let tracker = LatencyTracker::new();
     let evidence = evidence(&tracker);
-    let (tx, _initial) = crate::video_queue::channel(8, Arc::new(AtomicBool::new(false)));
+    let (tx, _initial) = crate::video_queue::channel(8, Default::default());
     let handle = launch_with(
         lease(dir.path()),
         evidence,
