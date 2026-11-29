@@ -153,7 +153,7 @@ fn t1515_state_text_is_bounded_and_rejects_control_or_invalid_bytes() {
             Some(state)
         );
     }
-    assert_eq!(autostart::state_text(&vec![b'a'; 64]).unwrap().len(), 64);
+    assert_eq!(autostart::state_text(&[b'a'; 64]).unwrap().len(), 64);
     for bytes in [
         vec![],
         vec![b'a'; 65],
@@ -178,7 +178,7 @@ fn t1515_state_text_is_bounded_and_rejects_control_or_invalid_bytes() {
 fn t1515_desktop_observation_distinguishes_absence_disabled_and_unavailable() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("entry");
-    assert_eq!(autostart::desktop_at(&path).unwrap(), false);
+    assert!(!autostart::desktop_at(&path).unwrap());
     for (text, enabled) in [
         ("", false),
         ("[Other]\nType=Application\nExec=blent\n", false),

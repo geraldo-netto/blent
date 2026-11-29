@@ -118,7 +118,7 @@ fn t1676_paths_reject_escape_control_missing_and_nonregular_components() {
     }
     fixture.write(serde_json::json!({"schema":1,"files":["libexec/ffmpeg","x".repeat(257)]}));
     assert!(fingerprint(&fixture.program).is_none());
-    assert!(file_hash(&fixture.program.parent().unwrap()).is_none());
+    assert!(file_hash(fixture.program.parent().unwrap()).is_none());
     std::fs::remove_file(&fixture.metadata).unwrap();
     symlink(&fixture.native, &fixture.metadata).unwrap();
     assert!(fingerprint(&fixture.program).is_none());

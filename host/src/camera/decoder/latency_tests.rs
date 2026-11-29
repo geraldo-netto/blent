@@ -10,7 +10,7 @@ async fn t1585_only_complete_valid_picture_headers_receive_a_delimiter() {
             let mut output = Vec::new();
             write_access_unit(&mut output, &packet).await.unwrap();
             let picture = header < 128 && (1..=5).contains(&(header % 32));
-            assert_eq!(output.starts_with(&packet), true);
+            assert!(output.starts_with(&packet));
             assert_eq!(output.len(), packet.len() + if picture { 6 } else { 0 });
         }
         for end in 0..=prefix.len() {

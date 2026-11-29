@@ -75,7 +75,7 @@ fn t1491_startup_requires_exact_first_ack_and_resets_for_each_encoder_epoch() {
         assert_eq!(startup.observe(1, floor, &[first], started), Some(100_000));
         let later = sample(floor + 2, started + Duration::from_secs(5));
         assert_eq!(
-            startup.observe(1, floor, &[later.clone()], started),
+            startup.observe(1, floor, std::slice::from_ref(&later), started),
             Some(100_000)
         );
         assert_eq!(startup.observe(2, floor, &[later], started), None);
