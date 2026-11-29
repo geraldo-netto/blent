@@ -93,8 +93,9 @@ without enabling frame-threaded decoding. The CLI option is `--filter-threads`.
 
 **Save** persists preferences. Lens, dimensions, FPS, freshness budget, image processing threads, transport and background
 policy changes display **Restart required** and wait for **Restart camera**.
-When started from Overview, live adjustments and Restart use that camera's admitted
-tablet, even if the saved target is automatic or another Overview row is selected.
+When started from **Tablets**, live adjustments and Restart use that camera’s
+admitted tablet, even if the saved target is automatic or you select a different
+tablet.
 Stop the camera before starting it for another tablet; editing the saved target
 alone does not retarget a running session.
 
