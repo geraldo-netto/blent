@@ -8,9 +8,13 @@ import os
 from pathlib import Path
 import platform
 import subprocess
+import sys
 import tempfile
 
 from conversion_sources import copy_sources
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mutation'))
+from monitor import supervise
 
 ROOT = Path(__file__).resolve().parents[2]
 DAMAGE = ['empty', 'sparse', 'overlap', 'full']
@@ -35,8 +39,21 @@ def build(folder, *, scalar=False, dimensions=None):
 def measure(binary, cpus, sessions, workers, scale, damage, multiplier, samples):
     command = ['taskset', '-c', ','.join(map(str, cpus)), str(binary), str(sessions), str(workers),
                str(scale), str(damage), str(samples), str(multiplier)]
-    output = subprocess.run(command, check=True, capture_output=True, text=True, timeout=30)
-    result = json.loads(output.stdout)
+    with tempfile.TemporaryDirectory(prefix='blent-conversion-') as directory:
+        root = Path(directory)
+        with (root / 'result').open('w+b') as output:
+            outcome = supervise(command, Path.cwd(), dict(os.environ), root / 'progress', 30, stdout=output)
+            if outcome['status'] != 'completed' or outcome['code'] != 0:
+                raise ValueError(f'conversion failed: {outcome}')
+            completed = outcome['progress']['completed']
+            if completed != sessions * samples:
+                raise ValueError(f'conversion completed {completed} of {sessions * samples} lane samples')
+            output.seek(0)
+            raw = output.read(16385)
+            if len(raw) > 16384:
+                raise ValueError('conversion result exceeds its four-lane format')
+            result = json.loads(raw)
+    result['completed_samples'] = completed
     result.update(cpus=cpus, sessions=sessions, workers=workers, scale=scale, damage=DAMAGE[damage], samples=samples, multiplier=multiplier)
     return result
 

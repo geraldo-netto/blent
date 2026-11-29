@@ -4,6 +4,7 @@ import contextlib
 import json
 import subprocess
 import io
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -31,6 +32,21 @@ class ConversionSourcesTests(unittest.TestCase):
                 data = (ROOT / relative).read_bytes()
                 self.assertEqual((folder / Path(relative).name).read_bytes(), data)
                 self.assertEqual(digest, hashlib.sha256(data).hexdigest())
+
+    def test_t1841_conversion_measures_every_completed_lane_sample(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            binary, _ = conversion.build(Path(temporary) / 'build', dimensions=(128, 64))
+            row = conversion.measure(binary, [min(os.sched_getaffinity(0))], 2, 1, 1, 3, 1, 19)
+            self.assertEqual(row['completed_samples'], 38)
+            self.assertEqual(len(row['lanes']), 2)
+
+    def test_t1841_incomplete_replay_cannot_publish_a_result(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            binary = Path(temporary) / 'partial'
+            binary.write_text("#!/bin/sh\necho 'BLENT_PROGRESS 1' >&2\necho '{}'\n")
+            binary.chmod(0o700)
+            with self.assertRaisesRegex(ValueError, 'completed 1 of 2'):
+                conversion.measure(binary, [min(os.sched_getaffinity(0))], 1, 1, 1, 3, 1, 2)
 
     def test_t1840_conversion_rejects_historical_cli_without_starting_replay(self):
         with tempfile.TemporaryDirectory() as directory:

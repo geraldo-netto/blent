@@ -5,6 +5,7 @@
 #include "conversion_exchange.h"
 #include <assert.h>
 #include <stdint.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -27,6 +28,7 @@ static uint64_t clock_ns(clockid_t clock) {
 }
 
 struct lane {
+    atomic_int *completed;
     conv_pool_t pool;
     frame_exchange_t frames;
     frame_cursor_t cursor;
@@ -109,6 +111,13 @@ static void *run_lane(void *arg) {
         convert(lane);
         lane->conversion[n] = clock_ns(CLOCK_MONOTONIC) - start;
         rotate(lane);
+        int count = n + 1;
+        if (count % 16 == 0 || count == lane->samples)
+        {
+            int batch = n % 16 + 1;
+            int previous = atomic_fetch_add_explicit(lane->completed, batch, memory_order_relaxed);
+            fprintf(stderr, "BLENT_PROGRESS %d\n", previous + batch);
+        }
     }
     pthread_barrier_wait(lane->end);
     pthread_barrier_wait(lane->start); /* exclude checksum CPU from the timed phase */
@@ -180,13 +189,14 @@ int main(int argc, char **argv) {
     int sessions, workers, scale, damage, samples;
     assert(arguments(argc, argv, &sessions, &workers, &scale, &damage, &samples));
     assert(samples >= 1 && samples <= MAX_SAMPLES);
+    atomic_int completed = 0;
     struct lane lanes[MAX_SESSIONS];
     pthread_t threads[MAX_SESSIONS];
     pthread_barrier_t start, end;
     assert(pthread_barrier_init(&start, NULL, sessions + 1) == 0);
     assert(pthread_barrier_init(&end, NULL, sessions + 1) == 0);
     for (int i = 0; i < sessions; i++) {
-        lanes[i] = (struct lane){.pool = CONV_POOL_INITIALIZER, .frames = FRAME_EXCHANGE_INITIALIZER,
+        lanes[i] = (struct lane){.completed = &completed, .pool = CONV_POOL_INITIALIZER, .frames = FRAME_EXCHANGE_INITIALIZER,
             .scale = scale, .damage = damage, .samples = samples, .width = WIDTH * multiplier, .height = HEIGHT * multiplier, .start = &start, .end = &end};
         initialize(&lanes[i], i, workers);
         assert(pthread_create(&threads[i], NULL, run_lane, &lanes[i]) == 0);
