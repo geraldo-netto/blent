@@ -12,6 +12,25 @@ fn mode() -> Mode {
 }
 
 #[test]
+fn t1934_edid_name_accepts_only_printable_ascii_before_the_terminator() {
+    for value in (0..=127).chain([160, 255, 256, 0x1f601]) {
+        let character = char::from_u32(value).unwrap();
+        let edid = mode().encode(&format!("A{character}B")).unwrap();
+        let expected = if (32..=126).contains(&value) {
+            value as u8
+        } else {
+            b'?'
+        };
+        assert_eq!(
+            &edid[95..108],
+            &[b'A', expected, b'B', b'\n', b' ', b' ', b' ', b' ', b' ', b' ', b' ', b' ', b' ']
+        );
+    }
+    let edid = mode().encode("0123456789ABignored").unwrap();
+    assert_eq!(&edid[95..108], b"0123456789AB\n");
+}
+
+#[test]
 fn t1717_names_are_bounded_terminated_and_checksummed() {
     for (name, expected) in [
         ("Blent", b"Blent\n       ".as_slice()),

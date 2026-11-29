@@ -157,7 +157,7 @@ fn write_name(edid: &mut [u8; 128], name: &str) {
     target.fill(b' ');
     let mut end = 0;
     for (index, character) in name.chars().take(12).enumerate() {
-        target[index] = if character.is_ascii() {
+        target[index] = if character.is_ascii_graphic() || character == ' ' {
             character as u8
         } else {
             b'?'
