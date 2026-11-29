@@ -8,11 +8,9 @@ mod clock;
 pub mod connection;
 pub use clock::{ClockSample, CLOCK_BYTES};
 mod settings;
-pub use settings::{AudioController, AudioOptions, AudioSettings, AudioStatus};
-mod session;
+pub use settings::{AudioController, AudioOptions, AudioSettings, AudioState, AudioStatus};
 mod wire;
 pub use buffer::{PcmQueue, RenderResult};
-pub use session::{AudioSession, AudioState};
 pub use wire::{
     AudioGrant, FrameReader, FrameWriter, PcmBlock, PcmView, FRAME_HEADER_BYTES, HELLO_BYTES,
     REQUEST_MAGIC,

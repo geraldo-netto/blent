@@ -1,12 +1,8 @@
 use super::*;
 fn grant() -> AudioGrant {
-    AudioGrant::new(
-        AudioProfile::new(Direction::Speakers),
-        1,
-        crate::credentials::tests::entropy,
-    )
-    .unwrap()
+    super::tests::grant(Direction::Speakers)
 }
+
 #[test]
 fn t818_views_validate_before_commit_and_preserve_endian_and_clock() {
     for with_clock in [false, true] {
@@ -18,7 +14,7 @@ fn t818_views_validate_before_commit_and_preserve_endian_and_clock() {
             nanos: 1,
         });
         let packet = grant.encode_with_clock(0, 1, &samples, clock).unwrap();
-        let mut reader = grant.authenticate(&grant.hello()).unwrap();
+        let mut reader = grant.reader();
         for length in 0..packet.len() - FRAME_HEADER_BYTES {
             assert!(reader
                 .validate_parts(&packet[..28], &packet[28..28 + length])
@@ -47,7 +43,7 @@ fn t818_views_validate_before_commit_and_preserve_endian_and_clock() {
 #[test]
 fn t818_reusable_writer_is_atomic_on_invalid_input() {
     let grant = grant();
-    let mut writer = FrameWriter::new(grant.clone());
+    let mut writer = FrameWriter::new(self::grant());
     let mut bytes = vec![255; 28 + CLOCK_BYTES + MAX_SAMPLES * 2];
     let pointer = bytes.as_ptr();
     let mut block = PcmBlock::from_le_bytes(Direction::Speakers, &[1; MAX_SAMPLES * 2]).unwrap();

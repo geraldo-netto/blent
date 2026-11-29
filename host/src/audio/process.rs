@@ -52,11 +52,11 @@ pub(super) async fn retire(child: Child) -> blent_config::commands::Retirement {
     retired
 }
 
-pub(super) async fn ready(child: &mut Child) -> Result<()> {
+pub(super) async fn ready(child: &mut Child, deadline: tokio::time::Instant) -> Result<()> {
     use tokio::io::AsyncReadExt;
     let mut ready = [0; 6];
-    tokio::time::timeout(
-        Duration::from_secs(5),
+    tokio::time::timeout_at(
+        deadline,
         child
             .stdout
             .as_mut()

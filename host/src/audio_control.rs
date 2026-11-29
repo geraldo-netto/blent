@@ -379,6 +379,69 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
     }
+    type HeldAudio = (blent_config::retirement::Admission, watch::Receiver<bool>);
+
+    fn retained_audio() -> (Controller, std::sync::mpsc::Receiver<HeldAudio>) {
+        let (sent, received) = std::sync::mpsc::channel();
+        let native = blent_config::retirement::Pool::new(1).unwrap();
+        let controller = Controller::new(move |_, mut stop, report| {
+            let native = native.clone();
+            let sent = sent.clone();
+            async move {
+                let owner = native.reserve()?;
+                report.retain(owner.completion())?;
+                report.update(AudioState::Streaming, "streaming");
+                sent.send((owner, stop.clone())).unwrap();
+                crate::camera_control::cancelled(&mut stop).await;
+                Ok(())
+            }
+        })
+        .unwrap();
+        (controller, received)
+    }
+
+    #[test]
+    fn t717_t1576_duplex_stop_requires_original_retirement_before_restarting() {
+        let (microphone, mic_runs) = retained_audio();
+        let (speaker, speaker_runs) = retained_audio();
+        let options = AudioOptions::new(Direction::Microphone);
+        assert_eq!(microphone.status().state, AudioState::Stopped);
+        assert!(mic_runs.try_recv().is_err());
+        microphone.start(options.clone()).unwrap();
+        let (old_owner, old_stop) = mic_runs.recv_timeout(Duration::from_secs(3)).unwrap();
+        let old_proof = old_owner.completion();
+        speaker
+            .start(AudioOptions::new(Direction::Speakers))
+            .unwrap();
+        let (speaker_owner, speaker_stop) =
+            speaker_runs.recv_timeout(Duration::from_secs(3)).unwrap();
+
+        microphone.stop();
+        microphone.stop();
+        wait(&microphone, AudioState::Stopping);
+        assert!(microphone.start(options.clone()).is_err());
+        assert!(!old_proof.is_complete());
+        assert_eq!(speaker.status().state, AudioState::Streaming);
+        assert!(!*speaker_stop.borrow());
+        drop(old_owner);
+        wait(&microphone, AudioState::Stopped);
+
+        microphone.start(options).unwrap();
+        let (replacement, current_stop) = mic_runs.recv_timeout(Duration::from_secs(3)).unwrap();
+        assert!(old_proof.is_complete());
+        assert!(*old_stop.borrow());
+        assert!(!*current_stop.borrow());
+        assert!(!replacement.completion().is_complete());
+        assert_eq!(microphone.status().state, AudioState::Streaming);
+        speaker.stop();
+        drop(speaker_owner);
+        wait(&speaker, AudioState::Stopped);
+        assert_eq!(microphone.status().state, AudioState::Streaming);
+        microphone.stop();
+        drop(replacement);
+        wait(&microphone, AudioState::Stopped);
+    }
+
     #[test]
     fn t718_explicit_start_stop_failure_and_drop_retire() {
         let retired = Arc::new(AtomicUsize::new(0));

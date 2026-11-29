@@ -1,7 +1,8 @@
 //! Current bounded PCM framing on a session-authenticated connection, not encryption.
 use super::{AudioProfile, Direction, BLOCK_FRAMES, MAX_SAMPLES, SAMPLE_RATE};
-use crate::credentials::{random_token_using, token_matches, Entropy};
+use crate::credentials::{random_token_using, Entropy};
 use anyhow::{ensure, Result};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub const HELLO_BYTES: usize = 92;
 pub const FRAME_HEADER_BYTES: usize = 28;
@@ -9,7 +10,6 @@ pub const REQUEST_MAGIC: &[u8; 8] = b"BLAUREQ2";
 const MAGIC: &[u8; 8] = b"BLAUD002";
 
 /// Secret-bearing grant. Never log, serialize into configuration or reuse it.
-#[derive(Clone)]
 pub struct AudioGrant {
     pub(super) profile: AudioProfile,
     pub(super) generation: u64,
@@ -17,11 +17,35 @@ pub struct AudioGrant {
 }
 
 impl AudioGrant {
-    pub(super) fn new(profile: AudioProfile, generation: u64, entropy: Entropy) -> Result<Self> {
+    /// Issue only after the connection authenticated the invitation. Process-local
+    /// generations are never reused; every successful grant owns fresh entropy.
+    pub fn issue(profile: AudioProfile, capabilities: super::AudioCapabilities) -> Result<Self> {
+        static LAST_GENERATION: AtomicU64 = AtomicU64::new(0);
+        Self::issue_with(
+            profile,
+            capabilities,
+            &LAST_GENERATION,
+            crate::credentials::system_entropy,
+        )
+    }
+
+    pub(super) fn issue_with(
+        profile: AudioProfile,
+        capabilities: super::AudioCapabilities,
+        last_generation: &AtomicU64,
+        entropy: Entropy,
+    ) -> Result<Self> {
+        capabilities.validate(profile)?;
+        let token = random_token_using(entropy)?;
+        let previous = last_generation
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |value| {
+                value.checked_add(1)
+            })
+            .map_err(|_| anyhow::anyhow!("audio generation exhausted"))?;
         Ok(Self {
             profile,
-            generation,
-            token: random_token_using(entropy)?,
+            generation: previous + 1,
+            token,
         })
     }
 
@@ -48,24 +72,14 @@ impl AudioGrant {
         bytes
     }
 
-    /// Fixed-length negotiation before reading/allocating any PCM payload.
-    pub fn authenticate(&self, bytes: &[u8]) -> Result<FrameReader> {
-        ensure!(bytes.len() == HELLO_BYTES, "invalid audio handshake length");
-        let token = std::str::from_utf8(&bytes[8..72])?;
-        ensure!(
-            token_matches(&self.token, token),
-            "audio authentication failed"
-        );
-        let expected = self.hello();
-        ensure!(
-            bytes[..8] == expected[..8] && bytes[72..] == expected[72..],
-            "audio negotiation mismatch"
-        );
-        Ok(FrameReader {
+    /// Frame validation belongs to this already-admitted transport; no peer
+    /// sends an echo of the host's grant.
+    pub fn reader(&self) -> FrameReader {
+        FrameReader {
             generation: self.generation,
             direction: self.profile.direction,
             previous: None,
-        })
+        }
     }
 
     /// Sequence starts at zero and cannot wrap. Timestamp is sender monotonic µs.
@@ -301,14 +315,9 @@ mod writer_tests {
     use super::*;
     #[test]
     fn t719_sender_preserves_first_sequence_gaps_and_atomic_rejection() {
-        let grant = AudioGrant::new(
-            AudioProfile::new(Direction::Speakers),
-            1,
-            crate::credentials::tests::entropy,
-        )
-        .unwrap();
-        let mut reader = grant.authenticate(&grant.hello()).unwrap();
-        let mut writer = FrameWriter::new(grant.clone());
+        let grant = crate::audio::tests::grant(Direction::Speakers);
+        let mut reader = grant.reader();
+        let mut writer = FrameWriter::new(grant);
         let mut block = PcmBlock::from_le_bytes(Direction::Speakers, &[0; 1920]).unwrap();
         block.discontinuity = true;
         assert!(
@@ -340,7 +349,7 @@ mod writer_tests {
         assert!(writer.encode(&block, 14).is_err());
         block.discontinuity = true;
         assert!(writer.encode(&block, 14).is_err());
-        let mut final_clock = FrameWriter::new(grant);
+        let mut final_clock = FrameWriter::new(crate::audio::tests::grant(Direction::Speakers));
         assert!(final_clock.encode(&block, u64::MAX).is_ok());
         assert!(final_clock.encode(&block, u64::MAX).is_err());
     }

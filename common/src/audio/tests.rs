@@ -10,10 +10,11 @@ fn caps() -> AudioCapabilities {
     }
 }
 
-fn grant(direction: Direction) -> AudioGrant {
-    AudioGrant::new(
+pub(super) fn grant(direction: Direction) -> AudioGrant {
+    AudioGrant::issue_with(
         AudioProfile::new(direction),
-        1,
+        caps(),
+        &std::sync::atomic::AtomicU64::new(0),
         crate::credentials::tests::entropy,
     )
     .unwrap()
@@ -24,13 +25,10 @@ fn t1298_current_grants_reject_old_version_and_keep_absent_clock_prefix() {
     for direction in [Direction::Microphone, Direction::Speakers] {
         let grant = grant(direction);
         assert_eq!(&grant.hello()[..8], b"BLAUD002");
-        let mut obsolete = grant.hello();
-        obsolete[..8].copy_from_slice(b"BLAUD001");
-        assert!(grant.authenticate(&obsolete).is_err());
         let packet = grant.encode(0, 1, block(direction, 7).samples()).unwrap();
         assert_eq!(packet.len(), 52 + 960 * direction.channels());
         assert_eq!(&packet[28..52], &[0; 24]);
-        let mut reader = grant.authenticate(&grant.hello()).unwrap();
+        let mut reader = grant.reader();
         let mut old = packet[..28].to_vec();
         old[24..26].copy_from_slice(&(960u16 * direction.channels() as u16).to_be_bytes());
         old.extend_from_slice(&packet[52..]);
@@ -77,17 +75,6 @@ fn t719_capture_transfer_bounds_age_overflow_and_partial_rendering() {
     queue.clear();
     queue.adjust_drift(48001, 48000).unwrap();
     assert!(queue.pop(226).is_err());
-}
-
-fn streaming(direction: Direction) -> (AudioSession, AudioGrant) {
-    let mut session = AudioSession::with_entropy(direction, crate::credentials::tests::entropy);
-    let grant = session
-        .start(AudioProfile::new(direction), caps(), true, 0)
-        .unwrap();
-    session
-        .connected(grant.generation(), &grant.hello(), 0)
-        .unwrap();
-    (session, grant)
 }
 
 #[test]
@@ -146,20 +133,25 @@ fn t717_capabilities_fail_closed_per_direction_and_processing() {
 }
 
 #[test]
-fn t717_handshake_rejects_every_changed_byte_and_truncation() {
+fn t717_granted_reader_rejects_all_generation_mutations_and_short_headers() {
+    // The peer verifies the received grant. The Rust transport validates every
+    // PCM header against the generation and direction of that authorized socket.
     for direction in [Direction::Microphone, Direction::Speakers] {
         let grant = grant(direction);
-        let hello = grant.hello();
-        assert_eq!(grant.profile(), AudioProfile::new(direction));
-        assert!(grant.authenticate(&hello).is_ok());
-        for index in 0..HELLO_BYTES {
-            let mut changed = hello;
+        let packet = grant.encode(0, 0, block(direction, 1).samples()).unwrap();
+        let mut reader = grant.reader();
+        for index in 0..8 {
+            let mut changed = packet.clone();
             changed[index] ^= 0x80;
-            assert!(grant.authenticate(&changed).is_err(), "byte {index}");
-            assert!(grant.authenticate(&hello[..index]).is_err());
+            assert!(reader.decode(&changed).is_err(), "generation byte {index}");
         }
-        assert!(grant.authenticate(&[0; HELLO_BYTES + 1]).is_err());
-        assert!(grant.authenticate(&self::grant(direction).hello()).is_err());
+        for size in 0..packet.len() {
+            assert!(reader.decode(&packet[..size]).is_err(), "length {size}");
+        }
+        assert_eq!(
+            reader.decode(&packet).unwrap().samples(),
+            block(direction, 1).samples()
+        );
     }
 }
 
@@ -173,7 +165,7 @@ fn t717_pcm_roundtrip_preserves_signed_extremes_and_stereo_order() {
             .take(BLOCK_FRAMES * direction.channels())
             .collect();
         let packet = grant.encode(0, 123, &samples).unwrap();
-        let mut reader = grant.authenticate(&grant.hello()).unwrap();
+        let mut reader = grant.reader();
         assert_eq!(
             reader.payload_bytes(&packet[..FRAME_HEADER_BYTES]).unwrap(),
             samples.len() * 2 + CLOCK_BYTES
@@ -191,7 +183,7 @@ fn t717_pcm_roundtrip_preserves_signed_extremes_and_stereo_order() {
 fn t717_frame_truncation_and_size_errors_do_not_advance_sequence() {
     let grant = grant(Direction::Speakers);
     let packet = grant.encode(0, 10, &[1; MAX_SAMPLES]).unwrap();
-    let mut reader = grant.authenticate(&grant.hello()).unwrap();
+    let mut reader = grant.reader();
     for length in 0..packet.len() {
         assert!(reader.decode(&packet[..length]).is_err());
     }
@@ -215,7 +207,7 @@ fn t717_frame_truncation_and_size_errors_do_not_advance_sequence() {
 #[test]
 fn t717_sequence_gaps_reordering_and_wrap() {
     let grant = grant(Direction::Microphone);
-    let mut reader = grant.authenticate(&grant.hello()).unwrap();
+    let mut reader = grant.reader();
     assert!(reader
         .decode(&grant.encode(1, 0, &[0; BLOCK_FRAMES]).unwrap())
         .is_err());
@@ -254,7 +246,7 @@ fn t717_bounded_frame_mutations_never_escape_pcm_limits() {
         seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1);
         let mut bytes = packet.clone();
         bytes[(seed as usize) % packet.len()] ^= (seed >> 32) as u8;
-        let mut reader = grant.authenticate(&grant.hello()).unwrap();
+        let mut reader = grant.reader();
         if let Ok(decoded) = reader.decode(&bytes) {
             assert_eq!(decoded.samples().len(), MAX_SAMPLES);
             assert!(!decoded.discontinuity);
@@ -458,152 +450,90 @@ fn t717_resampling_preserves_channels_and_bounded_consumption() {
 }
 
 #[test]
-fn t717_session_rejects_implicit_unauthenticated_and_unsupported_start() {
-    let direction = Direction::Microphone;
-    let profile = AudioProfile::new(direction);
-    let mut session = AudioSession::with_entropy(direction, crate::credentials::tests::entropy);
-    assert_eq!(session.state(), AudioState::Stopped);
-    assert_eq!(session.stop(false), None);
-    assert_eq!(session.tick(u64::MAX), None);
-    assert!(!session.retired(0));
-    assert!(session.start(profile, caps(), false, 0).is_err());
-    assert!(session
-        .start(profile, AudioCapabilities::default(), true, 0)
+fn t717_grant_checks_current_capabilities_before_consuming_entropy_or_generation() {
+    let last = std::sync::atomic::AtomicU64::new(3);
+    for direction in [Direction::Microphone, Direction::Speakers] {
+        assert!(AudioGrant::issue_with(
+            AudioProfile::new(direction),
+            AudioCapabilities::default(),
+            &last,
+            |_| panic!("unauthorized entropy request")
+        )
         .is_err());
-    assert!(session
-        .start(AudioProfile::new(Direction::Speakers), caps(), true, 0)
-        .is_err());
-    assert!(session.start(profile, caps(), true, u64::MAX).is_err());
-    let grant = session.start(profile, caps(), true, 0).unwrap();
-    assert_eq!(session.state(), AudioState::Starting);
-    assert!(session.start(profile, caps(), true, 0).is_err());
-    assert!(session.connected(2, &grant.hello(), 0).is_err());
-    assert!(session.connected(1, &[0; HELLO_BYTES], 0).is_err());
-    assert_eq!(session.tick(4999), None);
-    assert_eq!(session.tick(5000), Some(1));
-    assert!(session.retired(1));
-    assert_eq!(session.state(), AudioState::Failed);
-}
-
-#[test]
-fn t717_both_directions_stop_and_retirement_are_independent() {
-    let (mut mic, mg) = streaming(Direction::Microphone);
-    let (mut speaker, sg) = streaming(Direction::Speakers);
-    assert_eq!(mic.stop(false), Some(mg.generation()));
-    assert_eq!(speaker.state(), AudioState::Streaming);
-    assert_eq!(mic.stop(false), Some(mg.generation()));
-    assert!(!mic.retired(9));
-    assert!(mic.start(mg.profile(), caps(), true, 0).is_err());
-    assert!(mic.retired(mg.generation()));
-    assert!(!mic.retired(mg.generation()));
-    let new = mic.start(mg.profile(), caps(), true, 0).unwrap();
-    assert_eq!(new.generation(), 2);
-    assert_ne!(new.hello(), mg.hello());
-    assert!(mic.connected(1, &mg.hello(), 0).is_err());
-    assert!(!mic.retired(1));
-    mic.connected(2, &new.hello(), 0).unwrap();
-    assert!(mic.receive(1, &[], 0).is_err());
-    assert_eq!(mic.state(), AudioState::Streaming);
-    speaker.stop(false);
-    speaker.retired(sg.generation());
-    assert_eq!(speaker.state(), AudioState::Stopped);
-    assert_eq!(mic.state(), AudioState::Streaming);
+        assert_eq!(last.load(std::sync::atomic::Ordering::Relaxed), 3);
+    }
 }
 
 #[test]
 fn t717_receive_render_disconnect_and_fresh_start() {
     for direction in [Direction::Microphone, Direction::Speakers] {
-        let (mut session, grant) = streaming(direction);
+        let profile = AudioProfile::new(direction);
+        let grant = grant(direction);
+        let mut first = grant.reader();
+        let mut queue = PcmQueue::new(profile).unwrap();
         let samples = vec![123; BLOCK_FRAMES * direction.channels()];
-        let mut output = samples.clone();
         for index in 0..4 {
-            session
-                .receive(
-                    1,
-                    &grant.encode(index, index, &samples).unwrap(),
-                    index * 10,
-                )
+            let wire = grant.encode(index, index, &samples).unwrap();
+            queue
+                .push(first.decode(&wire).unwrap(), index * 10)
                 .unwrap();
         }
-        assert!(!session.render(1, 30, &mut output).unwrap().silence);
+        let mut output = samples.clone();
+        assert!(!queue.render(30, &mut output).unwrap().silence);
         assert_eq!(output, samples);
-        assert_eq!(session.adjust_drift(1, 48000, 48000).unwrap(), 0);
-        assert!(session.adjust_drift(9, 1, 1).is_err());
-        session.stop(true);
-        assert!(session.receive(1, &[], 40).is_err());
-        assert!(session.render(1, 40, &mut output).is_err());
+        assert_eq!(queue.adjust_drift(48000, 48000).unwrap(), 0);
+        // Original helper retirement discards its own queue. A replacement
+        // native helper starts empty and cannot render old buffered speech.
+        drop(queue);
+        let mut fresh = PcmQueue::new(profile).unwrap();
+        assert!(fresh.render(100, &mut output).unwrap().silence);
         assert!(output.iter().all(|sample| *sample == 0));
-        assert!(session.adjust_drift(1, 1, 1).is_err());
-        assert!(session.retired(1));
-        assert_eq!(session.state(), AudioState::Failed);
-        let fresh = session.start(grant.profile(), caps(), true, 100).unwrap();
-        session.connected(2, &fresh.hello(), 100).unwrap();
-        assert!(session.render(2, 100, &mut output).unwrap().silence);
     }
 }
 
 #[test]
-fn t717_malformed_receive_closes_admission_and_deadline_cannot_be_extended() {
-    let (mut session, grant) = streaming(Direction::Microphone);
-    assert!(session.connected(1, &grant.hello(), 0).is_err());
-    assert!(session.receive(1, &[], 1).is_err());
-    assert_eq!(session.state(), AudioState::Stopping);
-    assert_eq!(session.tick(999), None);
-    session.retired(1);
-    let next = session.start(grant.profile(), caps(), true, 0).unwrap();
-    assert!(session.connected(2, &next.hello(), 5000).is_err());
-    session.connected(2, &next.hello(), 4999).unwrap();
-    assert_eq!(session.tick(5248), None);
-    assert_eq!(session.tick(5249), Some(2));
+fn t717_stale_frames_cannot_mutate_replacement_after_native_retirement() {
+    let last = std::sync::atomic::AtomicU64::new(0);
+    for direction in [Direction::Microphone, Direction::Speakers] {
+        let issue = || {
+            AudioGrant::issue_with(
+                AudioProfile::new(direction),
+                caps(),
+                &last,
+                crate::credentials::tests::entropy,
+            )
+            .unwrap()
+        };
+        let old = issue();
+        let current = issue();
+        assert_ne!(old.hello(), current.hello());
+        assert!(old.generation() < current.generation());
+        let pcm = vec![1; BLOCK_FRAMES * direction.channels()];
+        let mut reader = current.reader();
+        assert!(reader.decode(&old.encode(0, 0, &pcm).unwrap()).is_err());
+        assert_eq!(
+            reader
+                .decode(&current.encode(0, 0, &pcm).unwrap())
+                .unwrap()
+                .samples(),
+            pcm
+        );
+    }
 }
 
 #[test]
-fn t717_receive_and_render_enforce_deadline_without_poll() {
-    let (mut session, grant) = streaming(Direction::Microphone);
-    assert!(session
-        .receive(1, &grant.encode(0, 0, &[1; BLOCK_FRAMES]).unwrap(), 250)
-        .is_err());
-    assert_eq!(session.state(), AudioState::Stopping);
-    let (mut session, _) = streaming(Direction::Speakers);
-    let mut output = [99; MAX_SAMPLES];
-    assert!(session.render(1, 250, &mut output).is_err());
-    assert_eq!(session.state(), AudioState::Stopping);
-    assert_eq!(output, [0; MAX_SAMPLES]);
-}
-
-#[test]
-fn t717_stale_render_cannot_retire_replacement() {
-    let (mut session, grant) = streaming(Direction::Microphone);
-    session.stop(false);
-    session.retired(1);
-    let new = session.start(grant.profile(), caps(), true, 0).unwrap();
-    session.connected(2, &new.hello(), 0).unwrap();
-    assert!(session.render(1, 99999, &mut [1; BLOCK_FRAMES]).is_err());
-    assert_eq!(session.state(), AudioState::Streaming);
-}
-
-#[test]
-fn t717_handshake_cannot_move_clock_backwards() {
-    let mut session =
-        AudioSession::with_entropy(Direction::Microphone, crate::credentials::tests::entropy);
-    let grant = session
-        .start(AudioProfile::new(Direction::Microphone), caps(), true, 100)
-        .unwrap();
-    assert!(session.connected(1, &grant.hello(), 99).is_err());
-    session.connected(1, &grant.hello(), 100).unwrap();
-    assert!(session
-        .receive(1, &grant.encode(0, 0, &[0; BLOCK_FRAMES]).unwrap(), 99)
-        .is_err());
-}
-
-#[test]
-fn t717_poll_clock_must_not_regress_before_frame_arrives() {
-    let (mut session, grant) = streaming(Direction::Microphone);
-    assert_eq!(session.tick(200), None);
-    assert!(session
-        .receive(1, &grant.encode(0, 0, &[0; BLOCK_FRAMES]).unwrap(), 199)
-        .is_err());
-    assert_eq!(session.state(), AudioState::Stopping);
+fn t717_native_queue_rejects_clock_regression_and_expires_stale_pcm() {
+    let direction = Direction::Microphone;
+    let mut queue = PcmQueue::new(AudioProfile::new(direction)).unwrap();
+    let mut output = [99; BLOCK_FRAMES];
+    for _ in 0..4 {
+        queue.push(block(direction, 17), 100).unwrap();
+    }
+    assert!(queue.render(99, &mut output).is_err());
+    assert!(output.iter().all(|sample| *sample == 0));
+    assert!(queue.push(block(direction, 10), 99).is_err());
+    assert!(queue.render(350, &mut output).unwrap().silence);
+    assert!(output.iter().all(|sample| *sample == 0));
 }
 
 #[test]
@@ -655,9 +585,10 @@ fn t717_buffer_preferences_control_prefill_and_wire_golden_fields() {
         profile.buffer_ms = ms;
         profile.processing = Processing::Raw;
         profile.background = true;
-        let grant = AudioGrant::new(
+        let grant = AudioGrant::issue_with(
             profile,
-            0x0102030405060708,
+            caps(),
+            &std::sync::atomic::AtomicU64::new(0x0102030405060707),
             crate::credentials::tests::entropy,
         )
         .unwrap();
@@ -687,67 +618,6 @@ fn t717_buffer_preferences_control_prefill_and_wire_golden_fields() {
         assert_eq!(&frame[28..52], &[0; 24]);
         assert_eq!(&frame[52..54], &[0, 128]);
     }
-}
-
-#[test]
-fn t717_stale_failure_cannot_cancel_replacement_and_stop_cannot_restore_it() {
-    let (mut session, grant) = streaming(Direction::Microphone);
-    session.cancel(1, true);
-    session.retired(1);
-    assert_eq!(session.cancel(1, true), None);
-    let next = session.start(grant.profile(), caps(), true, 100).unwrap();
-    assert_eq!(session.cancel(1, true), None);
-    session.connected(2, &next.hello(), 100).unwrap();
-    assert_eq!(session.state(), AudioState::Streaming);
-    assert_eq!(session.cancel(2, false), Some(2));
-    session.retired(2);
-    assert_eq!(session.state(), AudioState::Stopped);
-    assert_eq!(session.tick(100000), None);
-    assert!(session.connected(2, &next.hello(), 100).is_err());
-}
-
-struct FakeBackend {
-    current: Option<AudioGrant>,
-}
-
-impl FakeBackend {
-    fn start(&mut self, grant: AudioGrant) -> anyhow::Result<()> {
-        anyhow::ensure!(self.current.is_none(), "native owner remains");
-        self.current = Some(grant);
-        Ok(())
-    }
-    fn stop(&mut self, generation: u64) {
-        if self
-            .current
-            .as_ref()
-            .is_some_and(|grant| grant.generation() == generation)
-        {
-            self.current = None;
-        }
-    }
-}
-
-#[test]
-fn t717_fake_backend_obeys_owned_retirement_before_restart() {
-    let mut backend = FakeBackend { current: None };
-    let mut session =
-        AudioSession::with_entropy(Direction::Speakers, crate::credentials::tests::entropy);
-    let grant = session
-        .start(AudioProfile::new(Direction::Speakers), caps(), true, 0)
-        .unwrap();
-    backend.start(grant.clone()).unwrap();
-    assert!(backend.start(grant.clone()).is_err());
-    backend.stop(99);
-    assert!(backend.current.is_some());
-    let generation = session.stop(false).unwrap();
-    assert!(session.start(grant.profile(), caps(), true, 0).is_err());
-    backend.stop(generation);
-    assert!(backend.current.is_none());
-    assert!(session.retired(generation));
-    let next = session.start(grant.profile(), caps(), true, 0).unwrap();
-    backend.start(next).unwrap();
-    backend.stop(generation);
-    assert_eq!(backend.current.as_ref().unwrap().generation(), 2);
 }
 
 #[test]
@@ -811,18 +681,92 @@ fn t719_t1867_explicit_audio_requires_both_directions_and_new_settings_are_passi
 }
 
 #[test]
-fn t736_failed_entropy_never_admits_or_advances_a_session() {
-    let direction = Direction::Microphone;
-    let mut session = AudioSession::with_entropy(direction, |_| anyhow::bail!("entropy offline"));
-    for time in 0..32 {
-        assert!(session
-            .start(AudioProfile::new(direction), caps(), true, time)
-            .is_err());
-        assert_eq!(session.state(), AudioState::Stopped);
-        assert!(session.stop(false).is_none());
+fn t736_failed_entropy_never_admits_or_advances_a_grant() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let last = AtomicU64::new(0);
+    let profile = AudioProfile::new(Direction::Microphone);
+    for _ in 0..32 {
+        assert!(
+            AudioGrant::issue_with(profile, caps(), &last, |_| anyhow::bail!("entropy offline"))
+                .is_err()
+        );
+        assert_eq!(last.load(Ordering::Relaxed), 0);
     }
+    let granted =
+        AudioGrant::issue_with(profile, caps(), &last, crate::credentials::tests::entropy).unwrap();
+    assert_eq!(granted.generation(), 1);
     #[cfg(not(feature = "native-entropy"))]
-    assert!(AudioSession::new(direction)
-        .start(AudioProfile::new(direction), caps(), true, 0)
-        .is_err());
+    assert!(AudioGrant::issue(profile, caps()).is_err());
+}
+
+#[test]
+fn t717_exhausted_grant_counter_never_reuses_a_wire_identity() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let last = AtomicU64::new(u64::MAX - 1);
+    let issue = || {
+        AudioGrant::issue_with(
+            AudioProfile::new(Direction::Microphone),
+            caps(),
+            &last,
+            crate::credentials::tests::entropy,
+        )
+    };
+    assert_eq!(issue().unwrap().generation(), u64::MAX);
+    assert!(issue().is_err());
+    assert_eq!(last.load(Ordering::Relaxed), u64::MAX);
+}
+
+#[test]
+fn t1576_concurrent_last_grants_have_unique_identities_and_exhaustion_sticks() {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    let last = AtomicU64::new(u64::MAX - 2);
+    let start = std::sync::Barrier::new(4);
+    let mut granted = std::thread::scope(|scope| {
+        let workers: Vec<_> = (0..4)
+            .map(|_| {
+                scope.spawn(|| {
+                    start.wait();
+                    AudioGrant::issue_with(
+                        AudioProfile::new(Direction::Microphone),
+                        caps(),
+                        &last,
+                        crate::credentials::tests::entropy,
+                    )
+                    .ok()
+                    .map(|grant| grant.generation())
+                })
+            })
+            .collect();
+        workers
+            .into_iter()
+            .filter_map(|worker| worker.join().unwrap())
+            .collect::<Vec<_>>()
+    });
+    granted.sort_unstable();
+    assert_eq!(granted, [u64::MAX - 1, u64::MAX]);
+    assert_eq!(last.load(Ordering::Relaxed), u64::MAX);
+}
+
+#[cfg(feature = "native-entropy")]
+#[test]
+fn t1576_public_issuance_keeps_fresh_credentials_and_process_wide_identity() {
+    let profile = AudioProfile::new(Direction::Microphone);
+    let first = AudioGrant::issue(profile, caps()).unwrap();
+    let second = AudioGrant::issue(profile, caps()).unwrap();
+    assert!(second.generation() > first.generation());
+    assert_ne!(&first.hello()[8..72], &second.hello()[8..72]);
+}
+
+#[test]
+fn t717_only_live_control_states_retain_stop() {
+    for state in [
+        AudioState::Starting,
+        AudioState::Paused,
+        AudioState::Streaming,
+        AudioState::Stopping,
+    ] {
+        assert!(state.is_active());
+    }
+    assert!(!AudioState::Stopped.is_active());
+    assert!(!AudioState::Failed.is_active());
 }

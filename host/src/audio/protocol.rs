@@ -103,9 +103,21 @@ pub(super) fn captured(bytes: &[u8]) -> Result<blent_config::audio::PcmBlock> {
     block.clock = blent_config::audio::ClockSample::decode(&bytes[1..pcm])?;
     Ok(block)
 }
-pub(super) async fn grant(socket: &mut TcpStream, ticket: &str, grant: &AudioGrant) -> Result<()> {
+pub(super) async fn grant(
+    socket: &mut (impl tokio::io::AsyncWrite + Unpin),
+    ticket: &str,
+    grant: &AudioGrant,
+    handshake_deadline: tokio::time::Instant,
+) -> Result<()> {
+    let now = tokio::time::Instant::now();
+    ensure!(now < handshake_deadline, "audio handshake deadline expired");
+    let deadline = handshake_deadline.min(now + Duration::from_secs(2));
     let bytes = [ticket.as_bytes(), grant.hello().as_slice()].concat();
-    tokio::time::timeout(Duration::from_secs(2), socket.write_all(&bytes)).await??;
+    tokio::time::timeout_at(deadline, socket.write_all(&bytes)).await??;
+    ensure!(
+        tokio::time::Instant::now() < deadline,
+        "audio grant write deadline expired"
+    );
     Ok(())
 }
 

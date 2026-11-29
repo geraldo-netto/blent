@@ -1,7 +1,5 @@
 use super::*;
-use crate::audio::{
-    AudioCapabilities, AudioProfile, AudioSession, Direction, FrameWriter, PcmBlock, PcmQueue,
-};
+use crate::audio::{AudioProfile, Direction, FrameWriter, PcmBlock, PcmQueue};
 fn sample(epoch: u64, frames: u64, nanos: u64) -> ClockSample {
     ClockSample {
         epoch,
@@ -15,21 +13,9 @@ fn block(clock: Option<ClockSample>) -> PcmBlock {
     block
 }
 fn grant() -> crate::audio::AudioGrant {
-    let mut session =
-        AudioSession::with_entropy(Direction::Microphone, crate::credentials::tests::entropy);
-    let caps = AudioCapabilities {
-        microphone: true,
-        speech: true,
-        ..Default::default()
-    };
-    let grant = session
-        .start(AudioProfile::new(Direction::Microphone), caps, true, 0)
-        .unwrap();
-    session
-        .connected(grant.generation(), &grant.hello(), 0)
-        .unwrap();
-    grant
+    crate::audio::tests::grant(Direction::Microphone)
 }
+
 #[test]
 fn t720_clock_encoding_has_fixed_bounds_and_explicit_unavailability() {
     assert_eq!(
@@ -71,8 +57,8 @@ fn t720_clocked_wire_is_negotiated_and_invalid_counters_do_not_advance_sequence(
     let clock = sample(9, 1234, 99999);
     let grant = grant();
     assert_eq!(&grant.hello()[..8], b"BLAUD002");
-    let mut reader = grant.authenticate(&grant.hello()).unwrap();
-    let mut writer = FrameWriter::new(grant.clone());
+    let mut reader = grant.reader();
+    let mut writer = FrameWriter::new(grant);
     assert!(writer.encode(&block(Some(sample(0, 1, 1))), 1).is_err());
     let packet = writer.encode(&block(Some(clock)), 1).unwrap();
     assert_eq!(packet.len(), 1012);
@@ -93,9 +79,6 @@ fn t720_clocked_wire_is_negotiated_and_invalid_counters_do_not_advance_sequence(
             .clock,
         None
     );
-    let mut old = grant.hello();
-    old[..8].copy_from_slice(b"BLAUD001");
-    assert!(grant.authenticate(&old).is_err());
 }
 #[test]
 fn t720_counter_windows_reject_resets_stalls_outliers_and_stale_measurements() {

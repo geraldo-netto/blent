@@ -1,4 +1,4 @@
-use super::{AudioProfile, AudioState, Direction};
+use super::{AudioProfile, Direction};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 
@@ -68,4 +68,23 @@ pub trait AudioController {
     fn start(&self, options: AudioOptions) -> Result<crate::media_start::Start>;
     fn stop(&self);
     fn status(&self) -> AudioStatus;
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AudioState {
+    #[default]
+    Stopped,
+    Starting,
+    /// Host manual intent retained; no native session is admitted while paused.
+    Paused,
+    Streaming,
+    Stopping,
+    Failed,
+}
+
+impl AudioState {
+    /// Host controls retain Stop until the manual intent actually ends.
+    pub fn is_active(self) -> bool {
+        !matches!(self, Self::Stopped | Self::Failed)
+    }
 }

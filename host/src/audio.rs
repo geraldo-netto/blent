@@ -2,7 +2,7 @@
 use crate::{audio_control::Report, camera_control::cancelled};
 use anyhow::{ensure, Context, Result};
 use blent_config::audio::connection::{Connection, Target};
-use blent_config::audio::{AudioOptions, AudioSession, AudioState, Direction};
+use blent_config::audio::{AudioGrant, AudioOptions, AudioState, Direction};
 use std::{
     path::{Path, PathBuf},
     time::Duration,
@@ -175,16 +175,14 @@ impl Session<'_> {
         spawn: &process::Start<'_>,
     ) -> Result<()> {
         let (mut socket, capabilities, mode, processing) = accepted;
-        let mut session = AudioSession::new(self.options.profile.direction);
         let mut profile = self.options.profile;
         profile.processing = mode;
-        let grant = session.start(profile, capabilities, true, 0)?;
+        let grant = AudioGrant::issue(profile, capabilities)?;
         let mut child = spawn(self.helper, self.options.profile, self.token)?;
         report.retain(child.completion())?;
         let stream = self.transfer(
             &mut socket,
             &mut child,
-            &mut session,
             NegotiatedStream { grant, processing },
             report,
         );
@@ -205,21 +203,16 @@ impl Session<'_> {
         &self,
         socket: &mut TcpStream,
         child: &mut blent_config::commands::OwnedChild,
-        session: &mut AudioSession,
         negotiated: NegotiatedStream,
         report: &Report,
     ) -> Result<()> {
         let NegotiatedStream { grant, processing } = negotiated;
-        let started = std::time::Instant::now();
-        process::ready(child)
+        // One deadline covers native readiness and the complete grant write.
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        process::ready(child, deadline)
             .await
             .context("PipeWire unavailable or virtual audio device setup failed")?;
-        protocol::grant(socket, self.token, &grant).await?;
-        session.connected(
-            grant.generation(),
-            &grant.hello(),
-            started.elapsed().as_millis() as u64,
-        )?;
+        protocol::grant(socket, self.token, &grant, deadline).await?;
         report.update(
             AudioState::Streaming,
             format!(
@@ -229,7 +222,7 @@ impl Session<'_> {
         );
         match self.options.profile.direction {
             Direction::Microphone => {
-                let mut reader = grant.authenticate(&grant.hello())?;
+                let mut reader = grant.reader();
                 microphone(socket, child, &mut reader).await
             }
             Direction::Speakers => speakers(socket, child, grant).await,

@@ -9,18 +9,15 @@ async fn sockets() -> (TcpStream, TcpStream) {
     (client.unwrap(), accepted.unwrap().0)
 }
 fn grant() -> blent_config::audio::AudioGrant {
-    AudioSession::new(Direction::Microphone)
-        .start(
-            AudioProfile::new(Direction::Microphone),
-            AudioCapabilities {
-                microphone: true,
-                speech: true,
-                ..Default::default()
-            },
-            true,
-            0,
-        )
-        .unwrap()
+    AudioGrant::issue(
+        AudioProfile::new(Direction::Microphone),
+        AudioCapabilities {
+            microphone: true,
+            speech: true,
+            ..Default::default()
+        },
+    )
+    .unwrap()
 }
 #[tokio::test]
 async fn t718_partial_frame_has_one_deadline() {
@@ -40,7 +37,7 @@ async fn t718_partial_frame_has_one_deadline() {
             .kill_on_drop(true),
     )
     .unwrap();
-    let mut reader = grant.authenticate(&grant.hello()).unwrap();
+    let mut reader = grant.reader();
     let result = tokio::time::timeout(
         Duration::from_millis(320),
         microphone(&mut server, &mut child, &mut reader),
@@ -95,10 +92,46 @@ async fn t718_bootstrap_rejects_bad_peers_and_authenticates_grant() {
     assert_eq!(mode, blent_config::audio::Processing::Speech);
     assert!(detail.contains("enabled"));
     let grant = grant();
-    protocol::grant(&mut socket, &token, &grant).await.unwrap();
+    protocol::grant(
+        &mut socket,
+        &token,
+        &grant,
+        tokio::time::Instant::now() + Duration::from_secs(5),
+    )
+    .await
+    .unwrap();
     let bytes = sender.await.unwrap();
     assert_eq!(&bytes[..64], token.as_bytes());
     assert_eq!(&bytes[64..], grant.hello());
+}
+
+#[tokio::test(start_paused = true)]
+async fn t717_t1576_readiness_and_partial_grant_share_one_original_deadline() {
+    use tokio::io::AsyncReadExt;
+    let grant = grant();
+    let ticket = "ab".repeat(32);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    tokio::time::advance(Duration::from_millis(4999)).await;
+    let (mut sending, mut peer) = tokio::io::duplex(1);
+    let write = protocol::grant(&mut sending, &ticket, &grant, deadline);
+    let observe = async {
+        assert_eq!(peer.read_u8().await.unwrap(), b'a');
+        tokio::time::advance(Duration::from_millis(1)).await;
+        peer
+    };
+    let (result, mut peer) = tokio::join!(write, observe);
+    assert!(result.is_err());
+    assert_eq!(tokio::time::Instant::now(), deadline);
+    drop(sending);
+    let mut remainder = Vec::new();
+    peer.read_to_end(&mut remainder).await.unwrap();
+    assert!(remainder.len() <= 1);
+
+    let mut late = Vec::new();
+    assert!(protocol::grant(&mut late, &ticket, &grant, deadline)
+        .await
+        .is_err());
+    assert!(late.is_empty());
 }
 
 #[tokio::test(start_paused = true)]
@@ -172,14 +205,14 @@ async fn t718_packet_bounds_native_retirement_and_readiness() {
     let grant = grant();
     let packet = grant.encode(0, 1, &[123; 480]).unwrap();
     for length in [0, 1, 27, 28, 500, 987] {
-        let mut reader = grant.authenticate(&grant.hello()).unwrap();
+        let mut reader = grant.reader();
         assert!(
             protocol::packet(&mut packet[..length].as_ref(), &mut reader)
                 .await
                 .is_err()
         );
     }
-    let mut reader = grant.authenticate(&grant.hello()).unwrap();
+    let mut reader = grant.reader();
     assert_eq!(
         protocol::packet(&mut packet.as_slice(), &mut reader)
             .await
@@ -204,7 +237,12 @@ async fn t718_packet_bounds_native_retirement_and_readiness() {
         .unwrap();
         if !body.starts_with("sleep") {
             assert_eq!(
-                process::ready(&mut child).await.is_ok(),
+                process::ready(
+                    &mut child,
+                    tokio::time::Instant::now() + Duration::from_secs(5)
+                )
+                .await
+                .is_ok(),
                 body.contains("READY")
             );
         }
@@ -223,7 +261,7 @@ async fn t718_packet_bounds_native_retirement_and_readiness() {
 #[tokio::test]
 async fn t718_sequence_gap_reaches_native_queue() {
     let grant = grant();
-    let mut reader = grant.authenticate(&grant.hello()).unwrap();
+    let mut reader = grant.reader();
     let first = grant.encode(0, 1, &[0; 480]).unwrap();
     protocol::packet(&mut first.as_slice(), &mut reader)
         .await
@@ -240,19 +278,16 @@ async fn t718_sequence_gap_reaches_native_queue() {
 async fn t719_speaker_transport_preserves_stereo_and_native_gaps() {
     use tokio::io::AsyncReadExt;
     let (mut client, mut server) = sockets().await;
-    let grant = AudioSession::new(Direction::Speakers)
-        .start(
-            AudioProfile::new(Direction::Speakers),
-            AudioCapabilities {
-                speakers: true,
-                speech: true,
-                ..Default::default()
-            },
-            true,
-            0,
-        )
-        .unwrap();
-    let mut reader = grant.authenticate(&grant.hello()).unwrap();
+    let grant = AudioGrant::issue(
+        AudioProfile::new(Direction::Speakers),
+        AudioCapabilities {
+            speakers: true,
+            speech: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut reader = grant.reader();
     let mut child = blent_config::commands::OwnedChild::spawn(
         Command::new("/bin/cat")
             .stdin(Stdio::piped())
@@ -320,9 +355,7 @@ async fn t720_native_clock_request_and_packet_transfer_are_explicit_and_atomic()
     let (_, caps, _, _) = protocol::accept(&listener, &token, Direction::Microphone)
         .await
         .unwrap();
-    let grant = AudioSession::new(Direction::Microphone)
-        .start(AudioProfile::new(Direction::Microphone), caps, true, 0)
-        .unwrap();
+    let grant = AudioGrant::issue(AudioProfile::new(Direction::Microphone), caps).unwrap();
     let clock = ClockSample {
         epoch: 3,
         frames: 96000,
@@ -331,7 +364,7 @@ async fn t720_native_clock_request_and_packet_transfer_are_explicit_and_atomic()
     let packet = grant
         .encode_with_clock(0, 1, &[123; 480], Some(clock))
         .unwrap();
-    let mut reader = grant.authenticate(&grant.hello()).unwrap();
+    let mut reader = grant.reader();
     let mut bad = packet.clone();
     bad[28..36].fill(0);
     assert!(protocol::packet(&mut bad.as_slice(), &mut reader)
@@ -366,19 +399,16 @@ async fn t720_clocked_speaker_transport_preserves_native_counter_and_stereo() {
     use blent_config::audio::ClockSample;
     use tokio::io::AsyncReadExt;
     let (mut client, mut server) = sockets().await;
-    let grant = AudioSession::new(Direction::Speakers)
-        .start(
-            AudioProfile::new(Direction::Speakers),
-            AudioCapabilities {
-                speakers: true,
-                speech: true,
-                ..Default::default()
-            },
-            true,
-            0,
-        )
-        .unwrap();
-    let mut reader = grant.authenticate(&grant.hello()).unwrap();
+    let grant = AudioGrant::issue(
+        AudioProfile::new(Direction::Speakers),
+        AudioCapabilities {
+            speakers: true,
+            speech: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    let mut reader = grant.reader();
     let clock = ClockSample {
         epoch: 1,
         frames: 480,
@@ -424,7 +454,7 @@ async fn t720_clocked_speaker_transport_preserves_native_counter_and_stereo() {
 #[tokio::test]
 async fn t818_staging_reuse_keeps_packet_bytes_and_sequence_atomic() {
     let grant = grant();
-    let mut reader = grant.authenticate(&grant.hello()).unwrap();
+    let mut reader = grant.reader();
     let mut staging = protocol::Staging::new();
     let first = grant.encode(0, 1, &[i16::MIN; 480]).unwrap();
     let packet = staging

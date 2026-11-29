@@ -54,9 +54,8 @@ transport acceptance, not native or remote retirement.
 
 Native Rust applications enable `native-entropy` (default and `platform`) and use
 system randomness. Policy-only builds can compile without OS randomness, including
-`wasm32-unknown-unknown`, but default Start fails closed. An injected
-`AudioSession::with_entropy` CSPRNG must fill the entire credential or fail without
-changing state/generation. Test adapters do not change production entropy.
+`wasm32-unknown-unknown`, but default Start fails closed. Grant issuance requires a CSPRNG to fill the entire credential. An entropy
+failure leaves the process-local generation counter unchanged.
 
 The selected product requirements are [microphone/shared audio](reviews/2026-09-29-audio-input.md)
 and [tablet speakers](reviews/2026-09-29-audio-output.md). Their planned native work
@@ -198,46 +197,37 @@ Start. A supported direction means its 48 kHz s16le channel layout is supported.
 Speech capability means processing can be requested, not that AEC works effectively.
 Raw and background support are separate capabilities; neither is silently assumed.
 
-The shared Rust session model exposes the following transitions. The host uses
-its grant and connection transitions. The host worker, helper and Android
-controller enforce streaming deadlines, native shutdown and replacement in the
-running applications.
+An explicit Start reserves the selected direction in the host audio controller.
+Settings changes and application launch leave both directions stopped. The
+worker invites the selected tablet and accepts a fixed request on its original
+connection. The host authenticates the invitation credential and checks the
+requested direction and advertised capabilities before issuing an `AudioGrant`.
+A grant owns a fresh 256-bit credential and a nonzero wire generation.
+Successful grants advance a process-local counter shared by both directions.
+Counter exhaustion fails closed.
 
-1. Explicit user Start calls `AudioSession::start` with validated profile, current
-   capabilities, authenticated-tablet status and local monotonic milliseconds.
-   It returns a fresh 256-bit CSPRNG credential and increasing generation in an
-   opaque `AudioGrant`. Failure leaves the session unchanged. Settings Apply,
-   application launch and reconnect must never call Start implicitly.
-2. Deliver `AudioGrant::hello()` only over the existing authenticated control path.
-   Start the adapter asynchronously; it owns devices, paths, permissions, task
-   cancellation and IO deadlines. The trait enqueues work rather than waiting on
-   UI/native callback threads. The native adapters are described below.
-3. A fixed handshake must match the grant before `connected` admits Streaming.
-   The startup deadline is 5 seconds. Failed negotiation cannot acquire ownership
-   or extend the deadline. Do not log grants/handshakes or persist credentials.
-4. Use one authenticated connection per direction. Validate the fixed frame header
-   with `FrameReader::payload_bytes` before allocating or reading its payload;
-   `decode`/`AudioSession::receive` validates the complete frame atomically. A native
-   reader may maintain its own FrameReader obtained from the grant alongside the
-   session's independent validator. Never reset it between packets.
-5. Poll `tick` from the owning worker even without incoming bytes. Streaming has a
-   250 ms complete-frame deadline, refreshed only by accepted frames. Deadline or
-   clock regression closes admission and clears PCM. It returns the generation
-   whose adapter must be stopped. Partial socket reads cannot keep a session alive.
-6. User Stop calls `stop`. Permission/focus loss, disconnect and asynchronous native
-   failure call generation-bound `cancel`; late callbacks cannot cancel replacements.
-   `receive` errors on the current generation also enter Stopping; the worker must
-   retire its adapter when observing this state. Native retirement completes off
-   the UI thread, followed by `retired(generation)`. Keep Stopping if retirement is
-   stuck; do not release the ownership barrier merely because a timer expires.
-7. Replacement Start is rejected until retirement completes. Reconnect does not
-   resume audio. Stale render calls emit silence and cannot stop a newer session.
-   Reset the whole owner only after all its native workers have retired.
+The host starts the PipeWire helper and retains its completion receipt. One
+five-second monotonic deadline covers native readiness and delivery of the
+ticket and grant. The socket write also has a two-second limit. Android
+verifies the echoed invitation and the format of the received grant before
+starting capture or playback. The host then uses the issued generation and
+profile for its single frame reader or writer. It has no audio queue during
+negotiation.
 
-IO workers must impose cancellable deadlines for handshake, header, payload and
-writes. Device callbacks must use adapter-owned rings, without socket IO or waiting.
-This domain layer performs no IO and cannot enforce an adapter's native shutdown.
-T718/T719 retain tests for partial reads/writes, cancellation and native retirement.
+The microphone reader validates the fixed header, full native-clock prefix,
+PCM length, sequence, sender timestamps and generation before passing the
+packet to the helper. Each complete frame and each native or transport write
+has a 250 ms deadline. Fragments cannot renew the current frame deadline.
+The native helper owns its queue, applies drift correction, expires stale
+samples and supplies silence on underflow. Android's speaker worker owns
+the tablet playback queue.
+
+Stop, loss of the original connection and device errors end the current run.
+The controller waits for the original native completion receipt before
+admitting a replacement. A pending native retirement keeps that direction
+occupied while its sibling can continue. Each replacement receives its own
+socket, grant, frame cursor and native queue. A retired stream cannot
+publish stale progress or transfer PCM to its replacement.
 
 ## Versioned wire format
 

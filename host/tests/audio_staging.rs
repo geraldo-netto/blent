@@ -10,20 +10,17 @@ use std::{sync::atomic::Ordering, time::Instant};
 use tokio::io::AsyncReadExt;
 
 fn grant(direction: Direction) -> AudioGrant {
-    AudioSession::new(direction)
-        .start(
-            AudioProfile::new(direction),
-            AudioCapabilities {
-                microphone: true,
-                speakers: true,
-                speech: true,
-                raw: true,
-                background: true,
-            },
-            true,
-            0,
-        )
-        .unwrap()
+    AudioGrant::issue(
+        AudioProfile::new(direction),
+        AudioCapabilities {
+            microphone: true,
+            speakers: true,
+            speech: true,
+            raw: true,
+            background: true,
+        },
+    )
+    .unwrap()
 }
 
 // Original adapter's two allocations and PCM materialization, retained as oracle.
@@ -71,7 +68,7 @@ async fn receive(direction: Direction, count: usize, reused: bool) {
     let packets: Vec<_> = (0..count)
         .map(|i| grant.encode(i as u64, i as u64 + 1, &samples).unwrap())
         .collect();
-    let mut reader = grant.authenticate(&grant.hello()).unwrap();
+    let mut reader = grant.reader();
     let mut staging = protocol::Staging::new();
     let mut times = Vec::with_capacity(count);
     start();
