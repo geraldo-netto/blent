@@ -452,6 +452,16 @@ updated helper produced zero out of 6,003. A prior run using the older bindings
 had six out of 6,007. The T1587 controlled test forces a worker collision
 during playback and verifies that the complete next block reaches the listener.
 
+The native PipeWire loop waits for a worker-exit notification from an owned
+socket pair. Closing the writer wakes the loop, including when a worker exits
+before the source is registered. The helper retains its existing native
+retirement and PCM cadence. In a private PipeWire graph with no connected
+streams, six three-second trials (three per direction) measured 300 main-loop
+thread context switches per trial with the old timer and zero with worker
+notification. The same thread accumulated 2.71–3.95 ms of CPU per old trial and
+zero in the new samples. Closing stdin retired both directions in all twelve
+trials. The measurement covers the helper loop thread in that idle workload.
+
 Each microphone connection retains one fixed native packet buffer; speaker capture
 and wire serialization reuse bounded storage. Validation still commits sequence
 state only after the complete packet and optional clock pass. Partial I/O keeps the

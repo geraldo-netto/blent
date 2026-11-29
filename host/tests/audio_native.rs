@@ -70,3 +70,18 @@ fn t1940_native_errors_reach_the_helper_exit_before_and_after_ready() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[cfg(all(target_os = "linux", feature = "native-audio"))]
+#[test]
+fn t1941_idle_main_loop_wakes_on_worker_completion() {
+    let output = std::process::Command::new("python3")
+        .arg(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/audio_idle.py"))
+        .arg(env!("CARGO_BIN_EXE_blent-audio"))
+        .output()
+        .expect("python3 and PipeWire test tools are required");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}

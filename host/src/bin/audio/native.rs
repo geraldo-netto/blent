@@ -5,12 +5,13 @@ use pw::{properties::properties, spa};
 use std::{
     cell::RefCell,
     io::{Read, Write},
+    os::unix::net::UnixStream,
     rc::Rc,
     sync::{
         atomic::{AtomicBool, AtomicI32, Ordering},
         Arc, Mutex,
     },
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 #[path = "clock.rs"]
@@ -19,6 +20,8 @@ mod clock;
 mod handoff;
 #[path = "ring.rs"]
 mod ring;
+#[path = "stop.rs"]
+mod stop;
 use ring::Render;
 #[path = "capture.rs"]
 mod capture;
@@ -52,32 +55,36 @@ pub fn run() -> Result<()> {
     );
     let queue = PcmQueue::new(profile)?;
     let drift = Arc::new(AtomicI32::new(i32::MIN));
-    let running = Arc::new(AtomicBool::new(true));
+    let (stop, stop_reader) = stop::channel()?;
     let ready = Arc::new(AtomicBool::new(false));
     let epoch = Instant::now();
     let io = match direction {
         Direction::Microphone => {
             let (producer, playback) = handoff::channel(&queue);
-            input_worker(producer, epoch, running.clone());
+            input_worker(producer, epoch, stop.clone());
             DeviceIo::Microphone(Box::new(Render::new(queue, playback, drift.clone(), epoch)))
         }
         Direction::Speakers => {
             let queue = Arc::new(Mutex::new(queue));
-            capture::workers(queue.clone(), epoch, running.clone(), ready.clone());
+            capture::workers(queue.clone(), epoch, stop.clone(), ready.clone());
             DeviceIo::Speakers(Box::new(Capture::new(queue.clone(), epoch)))
         }
     };
-    let monitor = clock::monitor(drift, running.clone(), direction == Direction::Microphone);
-    let result = device(&args[1], direction, io, running.clone(), ready);
-    running.store(false, Ordering::Release);
+    let monitor = clock::monitor(
+        drift,
+        stop.running.clone(),
+        direction == Direction::Microphone,
+    );
+    let result = device(&args[1], direction, io, stop_reader, ready);
+    stop.request();
     clock::retire_monitor(monitor);
     result
 }
 
-fn input_worker(mut producer: handoff::Input, epoch: Instant, running: Arc<AtomicBool>) {
+fn input_worker(mut producer: handoff::Input, epoch: Instant, stop: Arc<stop::Signal>) {
     std::thread::spawn(move || {
         let _ = input(&mut std::io::stdin().lock(), &mut producer, epoch);
-        running.store(false, Ordering::Release);
+        stop.request();
     });
 }
 
@@ -123,7 +130,7 @@ fn device(
     name: &str,
     direction: Direction,
     io: DeviceIo,
-    running: Arc<AtomicBool>,
+    stop_reader: UnixStream,
     ready: Arc<AtomicBool>,
 ) -> Result<()> {
     pw::init();
@@ -156,17 +163,11 @@ fn device(
         &mut params,
     )?;
     let loop_for_stop = mainloop.clone();
-    let timer = mainloop.loop_().add_timer(move |_| {
-        if !running.load(Ordering::Acquire) {
-            loop_for_stop.quit();
-        }
-    });
-    timer
-        .update_timer(
-            Some(Duration::from_millis(10)),
-            Some(Duration::from_millis(10)),
-        )
-        .into_result()?;
+    let _stop = mainloop.loop_().add_io(
+        stop_reader,
+        spa::support::system::IoFlags::IN | spa::support::system::IoFlags::HUP,
+        move |_| loop_for_stop.quit(),
+    );
     mainloop.run();
     failure.result()
 }

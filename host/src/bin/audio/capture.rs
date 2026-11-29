@@ -114,21 +114,21 @@ impl Capture {
 pub(super) fn workers(
     queue: Arc<Mutex<PcmQueue>>,
     epoch: Instant,
-    running: Arc<AtomicBool>,
+    stop: Arc<super::stop::Signal>,
     ready: Arc<AtomicBool>,
 ) {
-    let lifetime = running.clone();
+    let stdin_stop = stop.clone();
     std::thread::spawn(move || {
         let _ = std::io::stdin().read_exact(&mut [0; 1]);
-        lifetime.store(false, Ordering::Release);
+        stdin_stop.request();
     });
     std::thread::spawn(move || {
-        while running.load(Ordering::Acquire) && !ready.load(Ordering::Acquire) {
+        while stop.running.load(Ordering::Acquire) && !ready.load(Ordering::Acquire) {
             std::thread::sleep(Duration::from_millis(2));
         }
         // READY is written before this worker may lock stdout.
-        let _ = output(&mut std::io::stdout().lock(), &queue, epoch, &running);
-        running.store(false, Ordering::Release);
+        let _ = output(&mut std::io::stdout().lock(), &queue, epoch, &stop.running);
+        stop.request();
     });
 }
 
