@@ -237,7 +237,8 @@ calls and OS process/token cleanup eventually progress. Selected cached SDK 27/3
 framework bytecode shows local held-state changes after synchronous release calls;
 it does not prove unrestricted system-server/kernel cleanup timing. Robolectric
 checks real adapters against bounded independent fault models and joined local
-worker cleanup; physical process, device wake and battery acceptance remain T914.
+worker cleanup. Physical process behavior, device wake and battery impact still
+need native evidence. See the [current validation backlog](../TODO.md).
 
 
 ## Original source-view relevance
