@@ -4,3 +4,4 @@ resolver = "2"
 
 [workspace.dependencies]
 sha2 = "0.11"
+toml = "1.2"

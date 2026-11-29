@@ -7,7 +7,7 @@ description = "Settings and status GUI for the blent USB display server"
 [dependencies]
 blent-config = { path = "../common" }
 eframe = "0.32"
-toml = "0.8"
+toml.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ab_glyph = "0.2"

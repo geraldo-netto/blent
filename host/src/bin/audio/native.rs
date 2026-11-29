@@ -100,8 +100,8 @@ fn device(
     ready: Arc<AtomicBool>,
 ) -> Result<()> {
     pw::init();
-    let mainloop = pw::main_loop::MainLoop::new(None)?;
-    let context = pw::context::Context::new(&mainloop)?;
+    let mainloop = pw::main_loop::MainLoopRc::new(None)?;
+    let context = pw::context::ContextBox::new(mainloop.loop_(), None)?;
     let core = context.connect(None)?;
     let loop_for_disconnect = mainloop.clone();
     let _core_listener = core
@@ -139,16 +139,16 @@ fn device(
     Ok(())
 }
 
-fn create_stream(
-    core: &pw::core::Core,
+fn create_stream<'core>(
+    core: &'core pw::core::Core,
     name: &str,
     direction: Direction,
-) -> Result<pw::stream::Stream> {
+) -> Result<pw::stream::StreamBox<'core>> {
     let (label, category, class) = match direction {
         Direction::Microphone => ("Blent Microphone", "Playback", "Audio/Source"),
         Direction::Speakers => ("Blent Speakers", "Capture", "Audio/Sink"),
     };
-    Ok(pw::stream::Stream::new(
+    Ok(pw::stream::StreamBox::new(
         core,
         label,
         properties! {
@@ -162,7 +162,7 @@ fn create_stream(
 
 fn stream_listener(
     stream: &pw::stream::Stream,
-    mainloop: &pw::main_loop::MainLoop,
+    mainloop: &pw::main_loop::MainLoopRc,
     io: DeviceIo,
     ready: Arc<AtomicBool>,
 ) -> Result<pw::stream::StreamListener<DeviceIo>> {
@@ -211,7 +211,7 @@ fn format(direction: Direction) -> Result<Vec<u8>> {
     )
 }
 
-fn process(stream: &pw::stream::StreamRef, io: &mut DeviceIo) {
+fn process(stream: &pw::stream::Stream, io: &mut DeviceIo) {
     let Some(mut buffer) = stream.dequeue_buffer() else {
         return;
     };
@@ -277,8 +277,8 @@ mod tests {
     #[test]
     fn t719_native_callback_without_a_buffer_returns_without_capturing() {
         pw::init();
-        let mainloop = pw::main_loop::MainLoop::new(None).unwrap();
-        let context = pw::context::Context::new(&mainloop).unwrap();
+        let mainloop = pw::main_loop::MainLoopRc::new(None).unwrap();
+        let context = pw::context::ContextBox::new(mainloop.loop_(), None).unwrap();
         // An owned socket pair provides no graph and cannot reach host devices.
         let (client, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
         let core = context.connect_fd(client.into(), None).unwrap();

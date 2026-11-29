@@ -164,8 +164,8 @@ mod tests {
             let mut result = Vec::new();
             compare(
                 "",
-                Some(&edited.parse().unwrap()),
-                Some(&saved.parse().unwrap()),
+                Some(&toml::from_str(edited).unwrap()),
+                Some(&toml::from_str(saved).unwrap()),
                 &mut result,
             );
             assert_eq!(

@@ -43,11 +43,11 @@ fn t1786_native_contract_rejects_malformed_and_out_of_range_inputs() {
 
 #[test]
 fn t1786_native_contract_requires_bounded_names_and_typed_fields() {
-    let value: toml::Value = FIXTURE.parse().unwrap();
+    let value: toml::Value = toml::from_str(FIXTURE).unwrap();
     for name in ["", "\n", &"x".repeat(257)] {
         let mut changed = value.clone();
         changed["source"] = toml::Value::String(name.into());
-        assert!(parse(changed.to_string().as_bytes(), true).is_err());
+        assert!(parse(toml::to_string(&changed).unwrap().as_bytes(), true).is_err());
     }
     for key in value.as_table().unwrap().keys() {
         let mut changed = value.clone();

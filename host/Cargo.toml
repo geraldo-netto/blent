@@ -54,13 +54,13 @@ sha2.workspace = true
 futures-util = { version = "0.3", features = ["sink"] }
 tokio-util = { version = "0.7", features = ["io"] }
 tokio-tungstenite = "0.30"
-toml = "0.8"
+toml.workspace = true
 
 tempfile = "3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 linux-raw-sys = { version = "0.12.1", default-features = false, features = ["std", "ioctl"] }
-pipewire = { version = "0.8", optional = true }
+pipewire = { version = "0.10.1", optional = true }
 ffmpeg-next = { version = "9", optional = true }
 libc = "0.2"
 zbus = { version = "5.16", default-features = false, features = ["async-io"] }

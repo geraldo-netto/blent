@@ -20,10 +20,7 @@ fn parse(bytes: &[u8], success: bool) -> Result<Appearance, String> {
     if !success || bytes.len() > 8192 {
         return Err("GTK light-theme probe unavailable".into());
     }
-    let value: toml::Value = std::str::from_utf8(bytes)
-        .map_err(|e| e.to_string())?
-        .parse()
-        .map_err(|e: toml::de::Error| e.to_string())?;
+    let value: toml::Value = toml::from_slice(bytes).map_err(|error| error.to_string())?;
     let appearance = Appearance {
         source: text(&value, "source")?,
         background: color(&value, "background")?,

@@ -267,3 +267,46 @@ pass with the final rules, and current independent regression checks pass.
 No physical Android execution or installed-session reload was performed. T1754
 records the non-fatal tool metadata warning separately. The next selected item
 is T1525, followed by T1527 tunnel allocation measurements.
+
+
+## T1731 follow-up, 2026-11-29
+
+The Linux release selects the union of the GUI default features and host
+`native-audio,accessory-transport`. The AppImage collector counts exact external
+Cargo package identities across normal and build edges for those two builds.
+
+| PipeWire bindings | Direct TOML | External package versions | Duplicated names / distinct names |
+| --- | --- | ---: | ---: |
+| 0.8.0 | 0.8.23 | 334 | 13/320 |
+| 0.10.1 | 0.8.23 | 331 | 16/314 |
+| 0.9.2 | 1.2.3 | 328 | 11/316 |
+| 0.10.1 | 1.2.3 | 326 | 11/314 |
+
+The selected 0.10.1 bindings bring system-deps 7.0.8. All direct TOML consumers
+now share its 1.2.3 parser. The release drops the duplicate toml_datetime,
+toml_edit and winnow versions. One newly duplicated name is nom. libspa needs
+nom 8, while the bindings' bindgen build dependency needs cexpr 0.6.0 and
+its nom 7.1.3. Consolidation needs mutually compatible upstream requirements.
+The full lockfile moves from 540 to 529 package versions and from 36/501 to
+31/495 duplicated names. These counts include build dependencies.
+
+The GTK probe parses a full TOML document. Its document fixtures exercise
+the same contract. A private GTK window, valid snapshot and invalid field
+fixtures failed with TOML 1's scalar-value parser and passed with the document
+parser. Native PipeWire borrows the event loop for the context and the core for
+the stream. Callback owners retain the event loop until their original listener
+or timer drops. Both private PipeWire 1.0.5 source/sink tests exercised PCM,
+underflow, graph loss and retirement against the rebuilt release helper.
+All 13 helper unit tests, 532 shared configuration library tests and 311 GUI tests passed.
+
+The five changed production functions, measured with LLVM executable-line
+counters and the project's locked syn 2.0.119 complexity checker, were GTK
+`parse` 27/27 (complexity 6), audio `device` 41/43 (6), `create_stream`
+19/19 (3), `stream_listener` 25/27 (8) and `process` 8/9 (3). The full host
+library run passed 1,425 tests, failed the existing paused T1826 regression
+and ignored three tests.
+
+The release notice collector found 590 notice paths across 325 of the selected
+326 external crates. The outstanding crate was hex-slice 0.1.4 (T1463).
+All four PipeWire crates shipped the identical MIT text already recorded in
+`licenses/pipewire-rs-MIT.txt`. T1734 owns installed-bundle integration.
