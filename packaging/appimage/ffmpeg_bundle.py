@@ -12,10 +12,14 @@ from pathlib import Path, PurePosixPath
 import re
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 
 import tools
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/mutation'))
+from monitor import supervise
 
 FLAGS = ['--disable-shared', '--enable-static', '--enable-pic', '--disable-autodetect',
          '--disable-doc', '--disable-debug', '--disable-ffplay', '--enable-gpl',
@@ -78,20 +82,26 @@ def validate_member(member, root):
         raise ValueError('source archive contains a link or special file')
 
 
-def command(arguments, **kwargs):
-    subprocess.run([str(value) for value in arguments], check=True, timeout=3600, **kwargs)
+def command(arguments, *, cwd, log, env=None, interval=30):
+    argv = [str(value) for value in arguments]
+    outcome = supervise(argv, cwd, os.environ if env is None else env, log, interval)
+    if outcome['status'] != 'completed':
+        raise RuntimeError(f'FFmpeg build {outcome["status"]}, see {log}: {outcome}')
+    if outcome['code'] != 0:
+        print(f'FFmpeg build failed, see {log}', file=sys.stderr)
+        raise subprocess.CalledProcessError(outcome['code'], argv, stderr=f'see {log}')
 
 
 def compile_sources(trees, work, jobs):
     prefix = work / 'install'
     headers = work / 'headers'
-    command(['make', '-C', trees['nvcodec'], 'install', f'PREFIX={headers}'])
+    command(['make', '-C', trees['nvcodec'], 'install', f'PREFIX={headers}'], cwd=work, log=work / 'headers.log')
     build = work / 'objects'
     build.mkdir()
     environment = dict(os.environ, PKG_CONFIG_PATH=str(headers / 'lib/pkgconfig'))
-    command([trees['ffmpeg'] / 'configure', '--prefix=' + str(prefix), *FLAGS], cwd=build, env=environment)
-    command(['make', f'-j{jobs}'], cwd=build)
-    command(['make', 'install'], cwd=build)
+    command([trees['ffmpeg'] / 'configure', '--prefix=' + str(prefix), *FLAGS], cwd=build, env=environment, log=work / 'configure.log')
+    command(['make', f'-j{jobs}'], cwd=build, log=work / 'compile.log')
+    command(['make', 'install'], cwd=build, log=work / 'install.log')
     return prefix
 
 

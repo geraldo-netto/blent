@@ -1,5 +1,6 @@
 """T563: the AppImage's selected codec build must survive host-library conflicts."""
 from pathlib import Path
+import contextlib
 import copy
 import io
 import json
@@ -128,6 +129,18 @@ class FFmpegBundleTests(unittest.TestCase):
             self.assertEqual(codec.archives(config, cache), expected)
             fetch.assert_not_called()
 
+    def test_t1824_completed_build_objects_cross_checkpoints_and_failure_keeps_log(self):
+        log = self.root / 'compile.log'
+        program = "import time; print('CC one.o', flush=True); time.sleep(.12); print('CC two.o')"
+        with contextlib.redirect_stderr(io.StringIO()) as messages:
+            codec.command([sys.executable, '-c', program], cwd=self.root, log=log, interval=.01)
+        self.assertIn('CC one.o', messages.getvalue())
+        self.assertEqual(log.read_text().splitlines(), ['CC one.o', 'CC two.o'])
+        with self.assertRaises(subprocess.CalledProcessError):
+            codec.command([sys.executable, '-c', "print('broken object'); raise SystemExit(2)"],
+                          cwd=self.root, log=log)
+        self.assertIn('broken object', log.read_text())
+
     def test_t563_compilation_uses_pinned_headers_and_configurable_job_bound(self):
         trees = dict(ffmpeg=self.root/'ffmpeg', nvcodec=self.root/'headers-source')
         with patch.object(codec, 'command') as run:
@@ -138,9 +151,9 @@ class FFmpegBundleTests(unittest.TestCase):
         self.assertEqual(calls[1].args[0][0], trees['ffmpeg']/'configure')
         self.assertEqual(calls[1].kwargs['env']['PKG_CONFIG_PATH'], str(self.root/'headers/lib/pkgconfig'))
         self.assertEqual(calls[2].args[0], ['make', '-j2'])
-        codec.command([sys.executable, '-c', 'pass'])
+        codec.command([sys.executable, '-c', 'pass'], cwd=self.root, log=self.root/'success.log')
         with self.assertRaises(subprocess.CalledProcessError):
-            codec.command([sys.executable, '-c', 'raise SystemExit(2)'])
+            codec.command([sys.executable, '-c', 'raise SystemExit(2)'], cwd=self.root, log=self.root/'failed.log')
 
     def prefix(self):
         prefix = self.root / 'install'
