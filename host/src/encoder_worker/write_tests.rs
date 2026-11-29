@@ -133,11 +133,15 @@ async fn t1492_native_worker_reports_packet_write_failure() {
     );
     command.stderr(errors.reopen().unwrap());
     producer.socket.attach(&mut command).unwrap();
-    let child = blent_config::commands::OwnedChild::spawn(&mut command).unwrap();
+    let mut child = blent_config::commands::OwnedChild::spawn(&mut command).unwrap();
+    // T1825: Tokio wait closes attached stdin. Hold control open so the worker
+    // finishes on the actual failed write even if capture submission wins the race.
+    let control = child.take_stdin().unwrap();
     let completion = child.completion();
     tests::handshake(&mut producer, generation).await;
     assert_eq!(producer.command("frame 96"), 1);
     let status = child.finish(Duration::from_secs(5)).await.unwrap();
+    drop(control);
     assert!(completion.is_complete());
     let error = std::fs::read_to_string(errors.path()).unwrap();
     assert!(
