@@ -6,8 +6,8 @@ authenticated USB/Wi-Fi connection preview are implemented. Native touch/mouse
 adapters and authenticated session/Android controls are integrated as an opt-in
 selected-monitor preview. Capture, stylus and packaging remain unavailable.
 Physical USB/touch/mouse and extended-display acceptance are not established
-by these component tests. T522/T674 are historical acceptance references, not
-active TODO commitments.
+by these component tests. Windows work is paused pending explicit owner
+resumption. T522/T674 are historical acceptance references.
 The first Windows release target is **Windows 11 x64**, selected by the maintainer
 on 2026-09-26. Windows 10 and ARM64 are outside this initial scope. This target
 decision does not enable runtime capabilities; driver and packaging choices
@@ -30,8 +30,10 @@ and permanent tests remain. Windows stylus support stays unavailable.
 | Stylus | Declined; unavailable |
 | Installer/release package | Not completed |
 
-[TODO.md](../TODO.md) is the current work list. Its Windows GUI and thread-exit
-validation gaps are still blocked on native evidence. IDs in the historical
+See the [current input settings](settings.md#windows-touchmouse-preview)
+to configure the opt-in preview. [TODO.md](../TODO.md) records current
+Windows prerequisites, including explicit resumption and native evidence
+for GUI and thread-exit acceptance. IDs in the historical
 milestones below preserve traceability; removing a tracking row did not certify
 that feature or authorize new Windows work.
 
@@ -60,7 +62,7 @@ version work. That historical milestone rejected runtime commands; T524 now
 adds interactive daemon lifecycle. Windows remains a second-screen preview,
 with capture and camera still unsupported. Touch/mouse integration is an opt-in
 preview. Wi-Fi setup/reconnection shares Linux policy and owned ADB adapters;
-physical acceptance remains T522.
+physical tablet acceptance remains unverified (historically T522).
 
 The subsequent [shared-service work](reviews/2026-09-19-windows-services.md)
 adds Windows paths, executable discovery, process jobs and private-state
@@ -130,7 +132,7 @@ evidence is [retained here](reviews/artifacts/2026-09-28-t672-mapping/README.md)
 pass owned-window delivery fixtures. T673 adds negotiation, saved monitor/mode
 preferences, Android tap/right-click/drag controls and session retirement.
 See the [input setup and protocol](reviews/2026-09-28-windows-direct-input.md).
-Physical acceptance remains T522. These adapters do not create a virtual display.
+Physical tablet acceptance remains unverified (historically T522). These adapters do not create a virtual display.
 
 T694 makes CLI overrides explicit: a direct `blent start` (or no subcommand)
 applies `--video-port` and `--input-port` to the saved connection settings.

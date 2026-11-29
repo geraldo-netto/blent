@@ -132,14 +132,14 @@ every library installed on the computer.
 The [Windows preview](docs/windows-port.md) includes lifecycle, USB preparation,
 Settings, tray and opt-in selected-monitor touch/mouse controls. Physical tablet
 acceptance is pending; display streaming, stylus and ADB-free USB are unavailable.
-See [input preview setup](docs/reviews/2026-09-28-windows-direct-input.md#using-the-input-preview).
+See [input preview setup](docs/settings.md#windows-touchmouse-preview).
 
 Broader Wayland input mapping and PipeWire/dmabuf capture remain proposals without
 a committed schedule. HDR is unimplemented: capture is 8-bit. An iPad client would
 need transport, native client, build/signing resources and distribution decisions;
 no Apple platform or regional route has been selected or verified.
 
-[TODO.md](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/TODO.md)
+[TODO.md](TODO.md)
 tracks actionable defects and blocked decisions. Historical reports do not reopen
 declined work or establish current support.
 
