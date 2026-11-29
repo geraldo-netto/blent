@@ -5,7 +5,7 @@ fn t1552_external_snapshot_rebases_draft_and_discard_baseline() {
     let mut external = app.saved_cfg.clone();
     external.height += 8;
     external.fps = 47;
-    app.store.save(&external).unwrap();
+    app.store.save_edits(&external, &app.saved_cfg).unwrap();
     app.status.lock().unwrap().config = Some(crate::config_refresh::Snapshot {
         started: std::time::Instant::now(),
         config: Arc::new(app.store.load()),
@@ -21,7 +21,7 @@ fn t1552_external_snapshot_rebases_draft_and_discard_baseline() {
 #[test]
 fn t1552_save_completion_rejects_earlier_observations() {
     let (_directory, mut app) = settings_test_app(Tab::Video);
-    app.store.save(&app.saved_cfg).unwrap();
+    app.store.save_edits(&app.saved_cfg, &FileConfig::default()).unwrap();
     let stale = crate::config_refresh::Snapshot::read(&app.store).unwrap();
     app.apply(false);
     app.refresh_config(Some(&stale));
@@ -44,7 +44,7 @@ fn t1552_save_completion_rejects_earlier_observations() {
 fn t1552_invalid_snapshot_keeps_draft_and_snapshot_times_do_not_repaint() {
     let (_directory, mut app) = settings_test_app(Tab::Video);
     let original = app.cfg.clone();
-    app.store.save(&app.saved_cfg).unwrap();
+    app.store.save_edits(&app.saved_cfg, &FileConfig::default()).unwrap();
     let first = crate::config_refresh::Snapshot::read(&app.store).unwrap();
     let second = crate::config_refresh::Snapshot::read(&app.store).unwrap();
     assert_eq!(first, second, "T1552 timestamps cause idle repaint");
@@ -59,7 +59,7 @@ fn t1552_invalid_snapshot_keeps_draft_and_snapshot_times_do_not_repaint() {
 fn t1552_repeated_observation_preserves_new_edits_and_discard_is_current() {
     let (_directory, mut app) = settings_test_app(Tab::Video);
     let external = FileConfig { fps: 45, ..app.saved_cfg.clone() };
-    app.store.save(&external).unwrap();
+    app.store.save_edits(&external, &app.saved_cfg).unwrap();
     let current = crate::config_refresh::Snapshot::read(&app.store).unwrap();
     app.status.lock().unwrap().config = Some(current.clone());
     app.refresh_config(Some(&current));

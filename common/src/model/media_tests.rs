@@ -18,7 +18,9 @@ fn t1650_saved_audio_direction_must_match_its_resource() {
         );
         let directory = tempfile::tempdir().unwrap();
         let path = directory.path().join("config.toml");
-        assert!(crate::storage::save_at(&restored, &path).is_err());
+        assert!(crate::storage::ConfigStore::new(path.clone())
+            .save_edits(&restored, &FileConfig::default())
+            .is_err());
         assert!(!path.exists());
     }
 }
@@ -89,11 +91,14 @@ fn t1553_invalid_media_save_preserves_the_previous_configuration() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("config.toml");
     let store = crate::storage::ConfigStore::new(path.clone());
-    store.save(&FileConfig::default()).unwrap();
+    store.update(|_| Ok(())).unwrap();
     let original = std::fs::read(&path).unwrap();
     for resource in 0..3 {
         let invalid = target(resource, None, Some(String::new()));
-        assert!(store.save(&invalid).is_err(), "T1553 resource={resource}");
+        assert!(
+            store.save_edits(&invalid, &FileConfig::default()).is_err(),
+            "T1553 resource={resource}"
+        );
         assert!(store
             .update(|config| {
                 *config = invalid;

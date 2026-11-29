@@ -113,7 +113,6 @@
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T1838 | open | low | small | Part of T1536. Remove ConfigStore::save and storage::save_at blind whole-file persistence. Retarget fixtures to locked edits; retain tests for invalid documents, concurrency, failure atomicity and external changes. |
 | T1536 | open | low | small | Queue 2026-11-29 (23/26). After T1837 and T1838, remove the test-only duplicate View::same_lifetime and retarget the common and host fixtures to Lifetime::same_as, preserving original-session identity observations. Verify the shared crate and affected host/GUI callers. |
 
 ## Installation and distribution

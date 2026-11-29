@@ -69,10 +69,6 @@ impl ConfigStore {
         })
     }
 
-    pub fn save(&self, config: &FileConfig) -> Result<()> {
-        save_at(config, self.path()?)
-    }
-
     pub fn update(&self, edit: impl FnOnce(&mut FileConfig) -> Result<()>) -> Result<FileConfig> {
         update_at(self.path()?, edit)
     }
@@ -222,11 +218,6 @@ fn update_locked_at(
     Ok(config)
 }
 
-pub fn save_at(config: &FileConfig, path: &Path) -> Result<()> {
-    let _lock = lock_at(path)?;
-    write_at(config, path)
-}
-
 fn write_at(config: &FileConfig, path: &Path) -> Result<()> {
     write_with_sync(config, path, sync_directory)
 }
@@ -297,7 +288,9 @@ mod tests {
             fps: 30,
             ..Default::default()
         };
-        save_at(&initial, &path).unwrap();
+        ConfigStore::new(path.clone())
+            .save_edits(&initial, &FileConfig::default())
+            .unwrap();
         let before = std::fs::read(&path).unwrap();
         let store = ConfigStore::new(path.clone());
         let edited = FileConfig {
@@ -399,7 +392,7 @@ mod tests {
                 crate::Position::parse_or_default(&config.position),
                 crate::Position::parse_or_default(input)
             );
-            save_at(&config, &path).unwrap();
+            update_at(&path, |_| Ok(())).unwrap();
             assert_eq!(load_at(&path).position, expected);
         }
     }
@@ -502,7 +495,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("blent-t104-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("config.toml");
-        save_at(&FileConfig::default(), &path).unwrap();
+        update_at(&path, |_| Ok(())).unwrap();
         let barrier = std::sync::Barrier::new(8);
         std::thread::scope(|scope| {
             let barrier = &barrier;

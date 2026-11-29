@@ -368,7 +368,10 @@ exit 1
                     ..Default::default()
                 };
                 blent_config::storage::ConfigStore::default()
-                    .save(&saved)
+                    .update(|latest| {
+                        *latest = saved.clone();
+                        Ok(())
+                    })
                     .unwrap();
                 let mut args = vec!["blent", "--helper", "/nonexistent-t284-helper"];
                 if explicit {
@@ -394,7 +397,7 @@ exit 1
         writer: impl std::future::Future<Output = ()> + Send + 'static,
     ) {
         blent_config::storage::ConfigStore::default()
-            .save(&config::FileConfig::default())
+            .update(|_| Ok(()))
             .unwrap();
         let lock =
             std::fs::File::open(config::config_path().unwrap().with_extension("lock")).unwrap();
@@ -471,7 +474,10 @@ exit 1
         }
         let saved = config::FileConfig::default();
         blent_config::storage::ConfigStore::default()
-            .save(&saved)
+            .update(|latest| {
+                *latest = saved.clone();
+                Ok(())
+            })
             .unwrap();
         let initial = media::EncoderSettings {
             encoder: saved.encoder.clone(),
@@ -507,12 +513,16 @@ exit 1
             std::fs::read_to_string(config::config_path().unwrap()).unwrap(),
             "invalid = ["
         );
-        blent_config::storage::ConfigStore::default()
-            .save(&config::FileConfig {
-                position: "left".into(),
-                ..saved.clone()
-            })
-            .unwrap();
+        // The test models an external repair of deliberately malformed TOML.
+        let repaired = config::FileConfig {
+            position: "left".into(),
+            ..saved.clone()
+        };
+        std::fs::write(
+            config::config_path().unwrap(),
+            toml::to_string(&repaired).unwrap(),
+        )
+        .unwrap();
         sender
             .send(media::EncoderSettings { fps: 30, ..unsaved })
             .unwrap();
@@ -543,9 +553,9 @@ exit 1
             (false, true, &[false, true][..], true), // deliberate round trip
         ] {
             blent_config::storage::ConfigStore::default()
-                .save(&config::FileConfig {
-                    pen_only: saved,
-                    ..Default::default()
+                .update(|latest| {
+                    latest.pen_only = saved;
+                    Ok(())
                 })
                 .unwrap();
             let (sender, persistence) = mode_channel(initial);
@@ -578,7 +588,10 @@ exit 1
             ..Default::default()
         };
         blent_config::storage::ConfigStore::default()
-            .save(&saved)
+            .update(|latest| {
+                *latest = saved.clone();
+                Ok(())
+            })
             .unwrap();
         let initial = media::EncoderSettings {
             encoder: "h264_vaapi".into(),

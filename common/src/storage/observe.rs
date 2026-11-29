@@ -80,7 +80,7 @@ mod tests {
         let directory = tempfile::tempdir().unwrap();
         let store = ConfigStore::new(directory.path().join("config.toml"));
         let config = FileConfig::default();
-        store.save(&config).unwrap();
+        store.update(|_| Ok(())).unwrap();
         assert_eq!(store.observe().unwrap(), config);
     }
 

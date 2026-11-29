@@ -680,11 +680,12 @@ fn t1490_existing_cache_uses_new_capacity_on_its_next_write() {
         return;
     }
     let preferences = blent_config::storage::ConfigStore::default();
-    let mut config = blent_config::FileConfig {
-        tuning_cache_entries: 2,
-        ..Default::default()
-    };
-    preferences.save(&config).unwrap();
+    preferences
+        .update(|config| {
+            config.tuning_cache_entries = 2;
+            Ok(())
+        })
+        .unwrap();
     let directory = preferences.path().unwrap().with_file_name("tuned-profiles");
     let mut current = store(directory.join(format!("{:064x}.json", 0)));
     current.fingerprint = format!("{:064x}", 0);
@@ -695,8 +696,12 @@ fn t1490_existing_cache_uses_new_capacity_on_its_next_write() {
         cache.fingerprint = format!("{index:064x}");
         cache.save(100 + index, &row).unwrap();
     }
-    config.tuning_cache_entries = 1;
-    preferences.save(&config).unwrap();
+    preferences
+        .update(|config| {
+            config.tuning_cache_entries = 1;
+            Ok(())
+        })
+        .unwrap();
     current.save(104, &row).unwrap();
     assert!(current.load(104, &snapshot).is_some());
     assert_eq!(
