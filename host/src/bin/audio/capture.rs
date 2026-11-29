@@ -151,6 +151,7 @@ fn output(
             }
         }
         writer.write_all(&packet)?;
+        writer.flush()?;
         due += Duration::from_millis(10);
         // Slow readers cannot accumulate a burst of old pacing deadlines.
         due = due.max(Instant::now());
@@ -163,6 +164,42 @@ fn output(
 mod tests {
     use super::*;
     use blent_config::audio::AudioProfile;
+    struct FirstPacket<'a> {
+        running: &'a AtomicBool,
+        received: Vec<u8>,
+    }
+
+    impl Write for FirstPacket<'_> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.received.extend_from_slice(bytes);
+            self.running.store(false, Ordering::Release);
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn t1586_speaker_packet_tail_reaches_the_pipe_in_its_own_tick() {
+        let queue = Mutex::new(PcmQueue::new(AudioProfile::new(Direction::Speakers)).unwrap());
+        let mut pcm = [1; BYTES];
+        pcm[BYTES - 64] = b'\n';
+        let block = PcmBlock::from_le_bytes(Direction::Speakers, &pcm).unwrap();
+        queue.lock().unwrap().push(block, 0).unwrap();
+        let running = AtomicBool::new(true);
+        let sink = FirstPacket {
+            running: &running,
+            received: Vec::new(),
+        };
+        let mut pipe = std::io::LineWriter::with_capacity(1024, sink);
+        output(&mut pipe, &queue, Instant::now(), &running).unwrap();
+        let received = &pipe.get_ref().received;
+        assert_eq!(received.len(), 1 + blent_config::audio::CLOCK_BYTES + BYTES);
+        assert_eq!(&received[received.len() - BYTES..], pcm);
+    }
+
     #[test]
     fn t719_partial_native_frames_expire_across_capture_stalls() {
         let queue = Arc::new(Mutex::new(
