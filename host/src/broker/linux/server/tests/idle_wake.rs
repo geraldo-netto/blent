@@ -19,7 +19,7 @@ impl Wake for CountWake {
     }
 }
 
-async fn observe_wakes(server: &mut Server, duration: Duration) -> usize {
+pub(super) async fn observe_wakes(server: &mut Server, duration: Duration) -> usize {
     let count = Arc::new(AtomicUsize::new(0));
     let mut observer = None;
     let mut running = Box::pin(server.run());

@@ -55,9 +55,7 @@ async fn t1771_idle_cache_is_invalidated_before_the_next_clients_inspect() {
     );
 }
 
-async fn measured_empty_broker() -> usize {
-    let mut fixture = Fixture::new().await;
-    let helper = &fixture.server.settings.helper;
+pub(super) fn count_helper_calls(helper: &std::path::Path) {
     let source = std::fs::read_to_string(helper).unwrap();
     std::fs::write(
         helper,
@@ -67,6 +65,11 @@ async fn measured_empty_broker() -> usize {
         ),
     )
     .unwrap();
+}
+
+async fn measured_empty_broker() -> usize {
+    let mut fixture = Fixture::new().await;
+    count_helper_calls(&fixture.server.settings.helper);
     // Finite observation window, not a deadline for a progressing workload.
     tokio::select! {
         result = fixture.server.run() => panic!("server exited: {result:?}"),

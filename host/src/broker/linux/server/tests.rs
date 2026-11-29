@@ -89,6 +89,7 @@ mod authority;
 mod diagnostics;
 mod display;
 mod identity;
+mod idle_integration;
 mod idle_inventory;
 mod idle_wake;
 mod media_client;
