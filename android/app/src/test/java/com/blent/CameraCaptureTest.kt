@@ -189,49 +189,39 @@ class CameraCaptureTest {
     }
 
     private fun exercise(lens: CameraLens = CameraLens.REAR, cancelAt: String? = null, failFeedback: Boolean = false,
-        size: Size = Size(1280, 720)): Pair<Throwable?, List<ByteArray>> {
+        size: Size = Size(1280, 720), beforeCapture: () -> Unit = {}): Pair<Throwable?, List<ByteArray>> {
         val executor = Executors.newFixedThreadPool(2)
-        val packets = mutableListOf<ByteArray>()
-        ServerSocket(0).use { server ->
-            server.soTimeout = 2000
-            val reader = executor.submit {
-                repeat(if (failFeedback) 2 else 1) { connection ->
-                    try {
-                        server.accept().use { peer ->
-                            CameraEncoderShadow.step = 0
-                            peer.soTimeout = 2000
-                            val input = java.io.DataInputStream(peer.getInputStream())
-                            input.readFully(ByteArray(102)); peer.getOutputStream().write("OK".toByteArray())
-                            var sequence = 0L
-                            while (true) {
-                                input.readFully(ByteArray(9))
-                                packets.add(ByteArray(input.readInt()).also { input.readFully(it) })
-                                if (failFeedback && connection == 0) break
-                                CameraTuningFixture.reply(peer.getOutputStream(), ++sequence)
-                            }
-                        }
-                    } catch (_: java.io.IOException) {}
+        try {
+            return ServerSocket(0).use { server ->
+                val listening = CountDownLatch(1)
+                val reader = executor.submit<List<ByteArray>> {
+                    listening.countDown()
+                    CameraCapturePeer.read(server, failFeedback)
                 }
+                listening.await()
+                beforeCapture()
+                val endpoint = CameraEndpoint("a".repeat(64), server.localPort, size.width, size.height, 30, 3000)
+                val future = executor.submit<Throwable?> { runCapture(endpoint, lens, cancelAt) }
+                idleUntil(future)
+                val failure = try { future.get(5, TimeUnit.SECONDS) } finally { server.close() }
+                failure to reader.get(5, TimeUnit.SECONDS)
             }
-            val resources = CameraResources()
-            val captureJob = Job()
-            if (cancelAt == "open") CameraManagerCaptureShadow.beforeOpen = { captureJob.cancel() }
-            if (cancelAt == "session") CameraDeviceCaptureShadow.beforeSession = { captureJob.cancel() }
-            if (cancelAt == "packet") CameraEncoderShadow.afterPacket = { captureJob.cancel() }
-            val future = executor.submit<Throwable?> {
-                runBlocking {
-                    try {
-                        withContext(captureJob) {
-                            capture.run(CameraEndpoint("a".repeat(64), server.localPort, size.width, size.height, 30, 3000), lens, 1, resources)
-                        }
-                    } catch (error: Exception) { error } finally { resources.close() }
-                }
-            }
-            idleUntil(future)
-            val failure = future.get(5, TimeUnit.SECONDS)
-            reader.get(5, TimeUnit.SECONDS)
-            executor.shutdownNow()
-            return failure to packets
+        } finally { executor.shutdownNow() }
+    }
+
+    private fun runCapture(endpoint: CameraEndpoint, lens: CameraLens, cancelAt: String?): Throwable? {
+        val resources = CameraResources()
+        val captureJob = Job()
+        when (cancelAt) {
+            "open" -> CameraManagerCaptureShadow.beforeOpen = { captureJob.cancel() }
+            "session" -> CameraDeviceCaptureShadow.beforeSession = { captureJob.cancel() }
+            "packet" -> CameraEncoderShadow.afterPacket = { captureJob.cancel() }
+        }
+        return runBlocking {
+            try {
+                withContext(captureJob) { capture.run(endpoint, lens, 1, resources) }
+                null
+            } catch (error: Exception) { error } finally { resources.close() }
         }
     }
 
@@ -377,6 +367,13 @@ class CameraCaptureTest {
         assertArrayEquals(byteArrayOf(0, 0, 1, 0x67), packets[0])
         assertArrayEquals(byteArrayOf(1, 2, 3), packets[1])
         assertEquals(2, CameraEncoderShadow.releases)
+    }
+
+    @Test fun t1866PeerAcceptsTheOriginalCaptureAfterSlowStartup() {
+        addCamera("slow-rear", CameraCharacteristics.LENS_FACING_BACK)
+        val (failure, packets) = exercise(beforeCapture = { Thread.sleep(2200) })
+        assertEquals("Camera encoder stopped", failure?.message)
+        assertEquals(2, packets.size)
     }
 
     @Test fun t539_frontCameraUsesFacingRatherThanNumericId() {
