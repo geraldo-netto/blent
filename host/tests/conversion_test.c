@@ -2,6 +2,7 @@
 #include "conversion_private.h"
 #include "frame_exchange_private.h"
 #include <assert.h>
+#include <stdatomic.h>
 #include <stdint.h>
 #include <limits.h>
 #include <stdlib.h>
@@ -157,7 +158,18 @@ static void empty_damage(void) {
             extreme_damage_case(row, row, scale, 0);
 }
 
-static void sparse_dispatch(void) {
+/* Only the test executable links the wrapper. Every caller still signals the actual condition. */
+static atomic_uint worker_signals;
+int __real_pthread_cond_signal(pthread_cond_t *condition);
+
+int __wrap_pthread_cond_signal(pthread_cond_t *condition)
+{
+    atomic_fetch_add(&worker_signals, 1);
+    return __real_pthread_cond_signal(condition);
+}
+
+static void sparse_dispatch(void)
+{
     conv_pool_t pool = CONV_POOL_INITIALIZER;
     conv_pool_start(&pool, 8);
     unsigned char *source = calloc(512 * 256, 4), *output = malloc(512 * 256 * 3 / 2);
@@ -165,12 +177,15 @@ static void sparse_dispatch(void) {
     unsigned char dirty[16] = {0};
     conv_job_t job = {source, output, output + 512 * 256, 512, 256, 512 * 4,
         512, 256, 1, 0, 128, dirty, NULL, PIXEL_BGRA};
-    unsigned initial = pool.generation;
+    unsigned initial = atomic_load(&worker_signals);
     conv_pool_convert(&pool, &job);
-    assert(pool.generation == initial && "T383: empty work woke every worker");
+    assert(atomic_load(&worker_signals) == initial && "T383: empty work woke every worker");
     dirty[0] = 1;
     conv_pool_convert(&pool, &job);
-    assert(pool.generation == initial && "T383: tiny work woke every worker");
+    assert(atomic_load(&worker_signals) == initial && "T383: tiny work woke every worker");
+    job.dirty = NULL;
+    conv_pool_convert(&pool, &job);
+    assert(atomic_load(&worker_signals) > initial && "T1835: positive control must signal workers");
     conv_pool_destroy(&pool);
     free(source); free(output);
 }

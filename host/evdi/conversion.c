@@ -299,7 +299,6 @@ static void prepare_jobs(conv_pool_t *pool, const conv_job_t *frame, int count, 
 static void start_workers(conv_pool_t *pool, int count) {
     pthread_mutex_lock(&pool->mutex);
     pool->active = count - 1;
-    pool->generation++;
     for (int i = 1; i < count; i++) {
         pool->workers[i].pending = 1;
         pthread_cond_signal(&pool->workers[i].ready);

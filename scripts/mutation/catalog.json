@@ -69,6 +69,7 @@
         "-fsanitize=address,undefined",
         "-I",
         "host/evdi",
+        "-Wl,--wrap=pthread_cond_signal",
         "host/tests/conversion_test.c",
         "host/evdi/conversion.c",
         "host/evdi/frame_exchange.c",

@@ -15,6 +15,7 @@ fn run_with_flags(case: &str, extra: &[&str]) {
             "-std=c11", "-O3", "-g", "-pthread", "-Wall", "-Wextra", "-Werror", "-fno-pie",
             "-no-pie",
         ])
+        .arg("-Wl,--wrap=pthread_cond_signal")
         .args(extra)
         .arg("-I")
         .arg(root.join("evdi"))

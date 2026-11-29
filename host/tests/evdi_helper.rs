@@ -452,7 +452,7 @@ fn t170_helper_options_preserve_bounds_and_missing_values() {
 }
 
 #[test]
-fn t254_conversion_epochs_wrap_without_overflow_or_stalled_workers() {
+fn t254_successive_parallel_conversions_settle_before_buffer_reuse() {
     Harness::build("T254").run("T254");
 }
 

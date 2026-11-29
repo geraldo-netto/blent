@@ -779,20 +779,6 @@ static void test_t047(void) {
     stop_test_pool();
 }
 
-/* Dispatch the previous valid jobs at a chosen epoch and wait until each
- * worker has observed it before exercising the next production dispatch. */
-static void seed_test_pool_epoch(unsigned int epoch) {
-    pthread_mutex_lock(&g_conversion.mutex);
-    g_conversion.generation = epoch;
-    g_conversion.active = g_conversion.count - 1;
-    for (int i = 1; i < g_conversion.count; i++) {
-        g_conversion.workers[i].pending = 1;
-        pthread_cond_signal(&g_conversion.workers[i].ready);
-    }
-    while (g_conversion.active > 0) pthread_cond_wait(&g_conversion.done, &g_conversion.mutex);
-    pthread_mutex_unlock(&g_conversion.mutex);
-}
-
 static void test_t272(void) {
     int pipefd[2];
     assert(pipe(pipefd) == 0);
@@ -927,24 +913,27 @@ static void test_t279(void) {
     }
 }
 
-static void test_t254(void) {
+static void test_t254(void)
+{
     alarm(5); /* A missed dispatch must fail instead of hanging the suite. */
-    unsigned char source[8 * 8 * 4] = {0};
+    unsigned char source[8 * 8 * 4];
     unsigned char destination[8 * 8 * 3 / 2];
     g_capture.mode_w = g_capture.mode_h = g_frames.width = g_frames.height = 8;
     g_capture.mode_stride = 8 * 4;
     g_capture.scale = 1;
     conv_pool_init();
     assert(g_conversion.count > 1);
-    capture_to_nv12(&g_capture, source, destination, NULL, NULL);
-    seed_test_pool_epoch(INT_MAX);
-    capture_to_nv12(&g_capture, source, destination, NULL, NULL); /* UBSan catches signed overflow. */
-    seed_test_pool_epoch(UINT_MAX);
-    memset(destination, 0, sizeof(destination));
-    capture_to_nv12(&g_capture, source, destination, NULL, NULL);
-    assert(g_conversion.generation == 0 && "T254: generation wraps to zero");
-    for (size_t i = 0; i < sizeof(destination); i++)
-        assert(destination[i] == (i < 64 ? 16 : 128) && "T254: all workers finish the wrapped frame");
+    for (int frame = 0; frame < 4; frame++)
+    {
+        int white = frame % 2;
+        memset(source, white ? 255 : 0, sizeof(source));
+        memset(destination, 0, sizeof(destination));
+        capture_to_nv12(&g_capture, source, destination, NULL, NULL);
+        assert(g_conversion.last_jobs > 1);
+        int luma = white ? 235 : 16;
+        for (size_t i = 0; i < sizeof(destination); i++)
+            assert(destination[i] == (i < 64 ? luma : 128) && "T254: original workers finished this frame");
+    }
     stop_test_pool();
     alarm(0);
 }
