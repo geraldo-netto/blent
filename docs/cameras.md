@@ -71,8 +71,8 @@ state and a 256-entry lookup table. The CLI controls are
 `blent cameras --shadow-mode auto --shadow-strength 40`.
 **Shadow correction**, strength, mirror and rotation apply to the next processed
 frame of the current session; they do not reopen the camera, decoder or transport.
-Exposure compensation, center-weighted metering and anti-flicker appear under
-**Tablet image controls** after the camera advertises its capabilities. They apply
+In **Manual tuning → Tablet image adjustments**, the camera’s capabilities
+determine which controls are available. Exposure compensation, metering and anti-flicker apply
 live, as do bitrate ceiling, floor and adaptive bitrate. Unsupported choices are
 disabled. Exposure defaults to **0 EV**; metering and anti-flicker use **Device
 default**. Positive exposure can brighten the face but clip highlights or blur
@@ -103,8 +103,10 @@ mirroring and automatic brightness. It retains up to 640 pixels on its longest
 side and fits a 640×480 area or the available window width, preserving aspect
 ratio. Smaller source images retain their original detail. Preview updates stay
 limited to five per second and do not open a second camera. Stopped or stale
-previews clear rather than retaining the last camera image. Select **180°** when the tablet is upside down,
-the rotation applies live while preserving the exported webcam dimensions.
+previews clear rather than retaining the last camera image. At **0°**, the
+preview follows the tablet’s orientation. Use **Rotate clockwise** for extra
+correction if the image still appears sideways or inverted. The adjustment
+applies live and preserves the exported webcam dimensions.
 
 The camera helper is embedded in the host GUI through a reusable host library.
 No separate helper command or display daemon is needed. Closing the host window
@@ -113,8 +115,7 @@ session. Restore it from the taskbar, or on Linux use the tray or application
 launcher: tray clicks and repeated GUI launches restore the
 existing window and its camera/audio state. Admission remains held through native
 shutdown; launching again during cleanup does not create a replacement owner.
-Window focus remains subject to the desktop compositor. This activation requires
-the updated GUI to have started first; it cannot attach to a pre-update instance.
+Window focus remains subject to the desktop compositor.
 **Stop camera** requests capture cleanup and black output. Closing an idle
 window exits it normally. A replacement waits for the original output workers
 and FFmpeg decoder and, for direct USB, the original registration to retire.
@@ -231,7 +232,9 @@ The camera must advertise the input and the encoder must accept the output and
 frame rate. The tablet rejects camera sizes with a known frame duration too long
 for the requested rate. A camera that omits stream timing uses its camera-wide
 advertised frame-rate range as the available admission evidence. The tablet
-selects an advertised surface AVC encoder that supports the output format. Android 10 or later is required for the scaled path. While streaming,
+scaled path requires Android 10 or later, a camera input advertised for
+SurfaceTexture, and an advertised hardware surface-input AVC encoder that
+supports the output size and frame rate. While streaming,
 the desktop shows the tablet capture and encoded output dimensions. Upscaling
 produces more output pixels from the same captured detail. On the tested tablet
 scaling used additional CPU and memory. 1440p (QHD) and 2160p (4K UHD) exceed
