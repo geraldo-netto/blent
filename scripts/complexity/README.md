@@ -44,12 +44,14 @@ verification is recorded in
 
 ## Scope
 
-Git-tracked files and untracked, nonignored files are included, including tests
-and this checker. Deleted files, dependency/build/cache directories, generated
-Gradle wrappers and the upstream `host/evdi/evdi_lib.h` are excluded explicitly.
-Kotlin build scripts, Arch `PKGBUILD`/`.install` and Python
-heredocs passed directly to `python`/`python3`
-are included. Embedded Python retains the containing script's line numbers.
+The inventory covers existing tracked and nonignored untracked Rust, C,
+Python, Shell, Java and Kotlin sources, including tests and this checker.
+It recognizes `.sh`, `.install`, `PKGBUILD` and `postinst` as Shell.
+It currently misses the extensionless AppImage `AppRun` entry point.
+JavaScript and PowerShell are outside this checker’s supported languages.
+Deleted files, dependency/build/cache directories, generated Gradle wrappers
+and the upstream `host/evdi/evdi_lib.h` are excluded. Kotlin build scripts and
+Python heredocs passed directly to `python`/`python3` are included. Embedded Python retains the containing script's line numbers.
 
 Only functions/methods are scored: top-level scripts and Make recipes are not
 implicitly treated as functions. Source

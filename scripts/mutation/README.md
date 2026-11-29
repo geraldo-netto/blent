@@ -20,9 +20,10 @@ A strict campaign passes only when its nonempty, complete inventory is all caugh
 and the unmodified baseline passes. A timeout, build failure, unrelated test error
 or missing evidence is never a caught fault.
 
-## Reviewed bounded faults in every maintained language
+## Reviewed bounded faults
 
-`catalog.json` specifies exact production-source edits, operator descriptions,
+The current catalog has no selected Java faults. `catalog.json` specifies
+exact production-source edits, operator descriptions,
 native platforms, separate build/test commands and the expected failing normal
 regression. Both baseline and mutations use the same commands. `bounded.py` copies
 tracked and nonignored working files into a fresh external directory, fingerprints

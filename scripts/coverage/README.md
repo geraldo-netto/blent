@@ -12,8 +12,8 @@ flowchart LR
     D --> E[Check every maintained function at 80 percent]
 ```
 
-The accepted gate combines native Linux and Windows Rust, Android, capture C
-and essential-script counters. Require **80% executable lines for every maintained
+The combined gate consumes native Linux and Windows Rust, Android, capture,
+GPU and USB C, and essential-script counters. Require **80% executable lines for every maintained
 function/method**, plus permanent bounded invalid-value and out-of-bounds tests.
 Missing counters, changed source bytes and empty platform scopes fail. See the
 [dated evidence](../../docs/reviews/2026-09-26-function-coverage.md); the
@@ -24,7 +24,7 @@ and essential installation, EVDI setup and packaging scripts. Benchmarks in any
 language (including their Rust example adapters) and nonessential development
 tools are exempt. The script inventory is
 explicit in `inventory.py:essential_script`: packaging sources plus the release
-builder, bundle staging, distribution-document copying, EDID generation, APK
+builder, bundle staging, distribution-document copying, APK
 verification, installer, EVDI setup, desktop/systemd launch writers and the CI
 artifact/Arch builders and package ABI validation. All tests already developed,
 including benchmark and development-tool tests outside this scope, remain in

@@ -182,8 +182,8 @@ checks Orca’s generated speech with audio output disabled. To run it directly,
 `cargo test --locked -p blent-gui --test process_exit t1796_`. Android
 tests use Robolectric API 27 and 34; Gradle downloads their test images.
 
-The separate [complexity gate](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/scripts/complexity/README.md)
-checks the maximum of nine across owned source and tests. It uses pinned Python
+The separate [complexity gate](../scripts/complexity/README.md)
+checks a maximum of nine for its supported source and test languages. It uses pinned Python
 parsers and a checksum-verified Kotlin compiler; follow its setup and boundary
 test instructions before running `scripts/complexity/check.py`. CI runs both
 the checker tests and the audit. Its documented macro/C limitations still
@@ -191,7 +191,7 @@ require review; this is not a native SonarQube analysis.
 
 The [per-function coverage gates](../scripts/coverage/README.md) require 80%
 executable-line coverage for each production function/method in Rust, Android,
-capture C and essential installation/packaging scripts. Benchmarks and
+native capture, GPU and USB C, and essential installation/packaging scripts. Benchmarks and
 nonessential development tools are exempt, while their existing tests remain.
 The Linux lifecycle fixtures need private PID and mount namespaces; they use
 `unshare` and fail if isolation is unavailable. They never attach EVDI. Native
