@@ -34,6 +34,7 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
         resources: CameraResources, rate: CameraRate): Nothing {
         val id = cameraId(lens)
         val metadata = manager.getCameraCharacteristics(id)
+        val fps = frameRate(metadata, endpoint.fps)
         val sensor = metadata.get(CameraCharacteristics.SENSOR_ORIENTATION) ?: 0
         val rotation = rotation(sensor, displayRotation, lens)
         android.util.Log.i("BlentCamera", "timestampSource=${metadata.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE)} age=relative-encoder-queue")
@@ -55,7 +56,6 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
             val surface = scaler?.input() ?: encodedSurface
             val camera = withTimeout(5000) { open(id, pipeline) }
             val session = withTimeout(5000) { session(camera, surface, pipeline) }
-            val fps = frameRate(metadata, endpoint.fps)
             repeat(camera, session, surface, fps, tuning, CameraSensorTuning())
             val live = CameraLiveTuning(tuning.capabilities,
                 { values -> repeat(camera, session, surface, fps, tuning, values) },
