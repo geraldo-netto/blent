@@ -25,18 +25,19 @@ pub struct Saved {
 
 impl Saved {
     pub fn message(&self) -> String {
-        if let Some(Err(error)) = &self.pipe {
-            return format!("Settings saved — pipe request failed: {error}");
+        let mut message = String::from("Settings saved");
+        match &self.pipe {
+            None => {}
+            Some(Ok(())) => message
+                .push_str(" — pipe size requested. See effective capacity below the selector."),
+            Some(Err(error)) => message.push_str(&format!(" — pipe request failed: {error}.")),
         }
         match &self.restart {
-            None if self.pipe.is_some() => {
-                "Settings saved — pipe size requested; see effective capacity below the selector"
-                    .into()
-            }
-            None => "Settings saved".into(),
-            Some(Ok(())) => "Settings saved — daemon restarted".into(),
-            Some(Err(error)) => format!("Settings saved — restart failed: {error}"),
+            None => {}
+            Some(Ok(())) => message.push_str(" — daemon restarted"),
+            Some(Err(error)) => message.push_str(&format!(" — restart failed: {error}")),
         }
+        message
     }
 }
 
@@ -111,6 +112,21 @@ impl PendingSave {
 mod tests {
     use super::*;
     use blent_config::storage::ConfigStore;
+
+    #[test]
+    fn t1926_settings_message_keeps_independent_operation_errors() {
+        for (pipe, restart) in [(true, false), (false, true), (true, true)] {
+            let saved = Saved {
+                config: FileConfig::default(),
+                pipe: pipe.then(|| Err("pipe fixture".into())),
+                restart: restart.then(|| Err("restart fixture".into())),
+            };
+            let message = saved.message();
+            assert!(message.starts_with("Settings saved"));
+            assert_eq!(message.contains("pipe fixture"), pipe);
+            assert_eq!(message.contains("restart fixture"), restart);
+        }
+    }
 
     #[test]
     fn t824_save_accepts_independent_adapter_and_restarts_only_after_commit() {
