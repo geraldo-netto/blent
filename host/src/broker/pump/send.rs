@@ -1,11 +1,12 @@
 use super::super::transport::deadline::Deadline;
 use super::*;
+use bytes::BufMut;
 use std::pin::Pin;
-use tokio::io::ReadBuf;
+use tokio_util::io::poll_read_buf;
 
 pub(super) struct Send {
-    bytes: Vec<u8>,
-    pending: bool,
+    scratch: Vec<u8>,
+    pending: Option<Vec<u8>>,
     block: usize,
     deadline: Deadline,
     timeout: Duration,
@@ -13,8 +14,8 @@ pub(super) struct Send {
 impl Send {
     pub fn new(block: usize, timeout: Duration) -> Self {
         Self {
-            bytes: Vec::new(),
-            pending: false,
+            scratch: Vec::new(),
+            pending: None,
             block,
             deadline: Deadline::default(),
             timeout,
@@ -26,30 +27,47 @@ impl Send {
         stream: &mut S,
         endpoint: &mut dyn Endpoint,
     ) -> Poll<Result<()>> {
-        if !self.pending {
-            if self.bytes.is_empty() {
-                self.bytes = vec![0; self.block.min(endpoint.capacity())];
+        let bytes = match self.pending.take() {
+            Some(original) => original,
+            None => {
+                let limit = self.block.min(endpoint.capacity());
+                let bytes = std::task::ready!(self.read(cx, stream, limit))?;
+                self.deadline.start(self.timeout);
+                bytes
             }
-            let mut buffer = ReadBuf::new(&mut self.bytes);
-            std::task::ready!(Pin::new(stream).poll_read(cx, &mut buffer))?;
-            let count = buffer.filled().len();
-            require(count > 0, "local producer closed")?;
-            self.bytes.truncate(count);
-            self.pending = true;
-            self.deadline.start(self.timeout);
-        }
+        };
         self.deadline
             .poll(cx, "local producer backpressure deadline expired")?;
-        match endpoint.offer(std::mem::take(&mut self.bytes)) {
+        match endpoint.offer(bytes) {
             Ok(()) => {
-                self.pending = false;
                 self.deadline.disarm();
                 Poll::Ready(Ok(()))
             }
             Err(bytes) => {
-                self.bytes = bytes;
+                self.pending = Some(bytes);
                 Poll::Pending
             }
         }
+    }
+
+    fn read<S: AsyncRead + Unpin>(
+        &mut self,
+        cx: &mut Context<'_>,
+        stream: &mut S,
+        limit: usize,
+    ) -> Poll<Result<Vec<u8>>> {
+        self.scratch.reserve_exact(limit);
+        let count = std::task::ready!(poll_read_buf(
+            Pin::new(stream),
+            cx,
+            &mut (&mut self.scratch).limit(limit)
+        ))?;
+        require(count > 0, "local producer closed")?;
+        if count == self.scratch.capacity() {
+            return Poll::Ready(Ok(std::mem::take(&mut self.scratch)));
+        }
+        let payload = self.scratch.to_vec();
+        self.scratch.clear();
+        Poll::Ready(Ok(payload))
     }
 }

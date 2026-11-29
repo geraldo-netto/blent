@@ -394,3 +394,36 @@ async fn t878_native_socket_duplex_and_drop_retire_exact_local_handle() {
     .await
     .unwrap();
 }
+
+#[tokio::test]
+async fn t1821_display_frame_capacity_matches_short_reads() {
+    use blent_config::connection::{queue::Scheduler, wire::Channel as WireChannel};
+    let mut sender = super::Send::new(65536, Duration::from_secs(2));
+    let mut endpoint = Channel::new();
+    endpoint.capacity = 262144;
+    let mut schedule = Scheduler::new(262144, 128, 65536).unwrap();
+    let credit = [262144; 6];
+    let input = vec![0x5a; 1024];
+    let start = std::time::Instant::now();
+    let (retained, counts) = crate::allocation_probe::measure(|| {
+        let mut retained = 0;
+        let mut cx = Context::from_waker(futures_util::task::noop_waker_ref());
+        for _ in 0..4096 {
+            let mut stream = input.as_slice();
+            assert!(matches!(
+                sender.poll(&mut cx, &mut stream, &mut endpoint),
+                Poll::Ready(Ok(()))
+            ));
+            let payload = endpoint.outgoing.pop().unwrap();
+            retained += payload.capacity();
+            schedule.offer(WireChannel::Display, payload).unwrap();
+            let slice = schedule.next(&credit).unwrap().unwrap();
+            assert_eq!(slice.channel, WireChannel::Display);
+            assert_eq!(slice.bytes, input);
+            schedule.finish(true).unwrap();
+        }
+        retained
+    });
+    println!("T1821 4096 x 1024-byte display frames, {retained} cumulative offered capacity, {} allocations, {} requested bytes, {:?} elapsed", counts.allocations, counts.requested_bytes, start.elapsed());
+    assert_eq!(retained, 4096 * input.len());
+}
