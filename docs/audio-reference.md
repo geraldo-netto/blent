@@ -178,9 +178,10 @@ validation from these selected-device results; interfaces alone are not support.
 
 ## Ownership and adapter integration
 
-Keep one `AudioSession` and native `AudioBackend` owner per direction throughout
-an attachment's lifetime. Microphone and speakers have separate state, credentials,
-queues, sequence tracking and retirement. A failure in one does not stop the other.
+The desktop starts an independent worker for each direction. On Linux, each
+worker owns its transport connection and retains the PipeWire helper process
+through retirement. The helper owns its native stream and PCM queue. Microphone
+and speakers have separate credentials, sequence tracking and retirement.
 Android's process audio owner retains one exact foreground attachment. A stopped
 older Activity cannot detach a replacement or stop its microphone/speaker runs.
 Microphone SDK results retain an independent original permission-request identity;
@@ -196,6 +197,11 @@ The native implementation must intersect both endpoints' current capabilities be
 Start. A supported direction means its 48 kHz s16le channel layout is supported.
 Speech capability means processing can be requested, not that AEC works effectively.
 Raw and background support are separate capabilities; neither is silently assumed.
+
+The shared Rust session model exposes the following transitions. The host uses
+its grant and connection transitions. The host worker, helper and Android
+controller enforce streaming deadlines, native shutdown and replacement in the
+running applications.
 
 1. Explicit user Start calls `AudioSession::start` with validated profile, current
    capabilities, authenticated-tablet status and local monotonic milliseconds.

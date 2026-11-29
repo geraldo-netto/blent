@@ -113,16 +113,6 @@ impl AudioCapabilities {
     }
 }
 
-/// Each direction owns a separate adapter/session. Calls enqueue bounded work;
-/// they must not wait for native retirement on UI or real-time threads.
-/// Native completion reports the grant's generation to AudioSession::retired.
-/// All IO waits need cancellation/deadlines in the adapter. No defaults may change.
-pub trait AudioBackend {
-    fn capabilities(&self) -> AudioCapabilities;
-    fn start(&mut self, grant: AudioGrant) -> Result<()>;
-    fn stop(&mut self, generation: u64);
-}
-
 #[cfg(test)]
 mod tests;
 

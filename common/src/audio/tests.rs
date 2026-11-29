@@ -710,10 +710,7 @@ struct FakeBackend {
     current: Option<AudioGrant>,
 }
 
-impl AudioBackend for FakeBackend {
-    fn capabilities(&self) -> AudioCapabilities {
-        caps()
-    }
+impl FakeBackend {
     fn start(&mut self, grant: AudioGrant) -> anyhow::Result<()> {
         anyhow::ensure!(self.current.is_none(), "native owner remains");
         self.current = Some(grant);
@@ -738,7 +735,7 @@ fn t717_fake_backend_obeys_owned_retirement_before_restart() {
     let grant = session
         .start(
             AudioProfile::new(Direction::Speakers),
-            backend.capabilities(),
+            caps(),
             true,
             0,
         )
