@@ -46,14 +46,15 @@ checks contact GitHub; see [security and privacy](SECURITY.md).
    Resource Start/Stop affects that tablet. If the global display service is
    stopped, start it in **Settings**. For direct USB camera/audio, approve the offer
    on the tablet. ADB invitations can start immediately with existing permission.
-   Keep the desktop window open while using camera/audio.
+   Closing the window while camera or audio sharing is active minimizes Blent.
+   Use the resource’s Stop control to end sharing.
 5. **Check the desktop output.** Place/enable it in Display settings if needed.
    KDE Wayland has the most automation; X11 input mapping needs `xinput` and
    `xrandr`. Other Wayland desktops depend on compositor support.
 
 | Route | Setup | Limits |
 | --- | --- | --- |
-| Paired direct USB, Linux | Turn **USB debugging off** on Android. Open **Connections → USB connection → Find USB devices**; connect, compare Computer/Tablet fingerprints, explicitly approve the matching peer. | ADB-enabled devices remain reserved for debugging. Preview/native acceptance limits remain visible. Pairing grants no camera/audio consent. |
+| Paired direct USB, Linux | Turn **USB debugging off** on Android. Open **Connections → Direct USB → Find USB devices**; connect, compare Computer/Tablet fingerprints, explicitly approve the matching peer. | ADB-enabled devices remain reserved for debugging. Preview/native acceptance limits remain visible. Pairing grants no camera/audio consent. |
 | ADB over USB | Install `adb`, enable Android USB debugging and authorize the computer. | Host sets up forwarding and normally launches the app. ADB is Android's debugging connection tool; this route uses session tokens. |
 
 Direct USB uses authenticated peer credentials. Its discovery or pairing success
