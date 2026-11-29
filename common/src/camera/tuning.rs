@@ -113,6 +113,38 @@ impl Command {
         out
     }
 }
+
+/// The camera step is `cents_numerator / denominator` hundredths of an EV.
+#[derive(Clone, Copy)]
+struct ExposureSteps {
+    cents_numerator: i64,
+    denominator: i64,
+    minimum: i64,
+    maximum: i64,
+}
+
+impl ExposureSteps {
+    fn wire_bounds(self) -> std::ops::RangeInclusive<i16> {
+        let inward = |index| (index * self.cents_numerator / self.denominator) as i16;
+        inward(self.minimum)..=inward(self.maximum)
+    }
+
+    fn nearest_index(self, cents: i16) -> i64 {
+        round_ratio(i64::from(cents) * self.denominator, self.cents_numerator)
+    }
+
+    fn wire_value(self, index: i64) -> i16 {
+        let bounded = index.clamp(self.minimum, self.maximum);
+        let cents = round_ratio(bounded * self.cents_numerator, self.denominator) as i16;
+        let bounds = self.wire_bounds();
+        cents.clamp(*bounds.start(), *bounds.end())
+    }
+}
+
+fn round_ratio(value: i64, divisor: i64) -> i64 {
+    (value.abs() + divisor / 2) / divisor * value.signum()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Capabilities {
     pub minimum: i32,
@@ -165,46 +197,48 @@ impl Capabilities {
         Ok(())
     }
     pub fn exposure_bounds(self) -> (f64, f64, f64) {
+        let Some(steps) = self.exposure_steps(3) else {
+            return (0.0, 0.0, 0.0);
+        };
         let step = f64::from(self.numerator) / f64::from(self.denominator);
         (
-            (f64::from(self.minimum) * step).max(-3.0),
-            (f64::from(self.maximum) * step).min(3.0),
+            steps.minimum as f64 * step,
+            steps.maximum as f64 * step,
             step,
         )
     }
     /// Closest admitted manual compensation to a request in hundredths of an EV.
     pub fn manual_exposure(self, hundredths: i16) -> i16 {
-        if self.numerator == 0 || self.denominator == 0 {
+        let Some(steps) = self.exposure_steps(3) else {
             return 0;
-        }
-        let (minimum, maximum) = self.wire_bounds(3);
-        let step = self.exposure_bounds().2 * 100.0;
-        let bounded = f64::from(hundredths).clamp(minimum, maximum);
-        ((bounded / step).round() * step)
-            .round()
-            .clamp(minimum, maximum) as i16
+        };
+        let bounds = steps.wire_bounds();
+        let bounded = hundredths.clamp(*bounds.start(), *bounds.end());
+        steps.wire_value(steps.nearest_index(bounded))
     }
 
-    fn wire_bounds(self, limit_ev: u32) -> (f64, f64) {
-        let limit = (u64::from(limit_ev) * u64::from(self.denominator) / u64::from(self.numerator))
-            .min(i32::MAX as u64) as i32;
-        // Camera2 counts steps from zero. At fractional endpoints the wire value
-        // must round inward so both host and tablet can admit it.
-        let wire_bound = |index| {
-            let cents = i64::from(index) * 100 * i64::from(self.numerator);
-            (cents / i64::from(self.denominator)) as f64
-        };
-        let minimum = wire_bound(self.minimum.clamp(-limit, 0));
-        let maximum = wire_bound(self.maximum.clamp(0, limit));
-        (minimum, maximum)
+    fn exposure_steps(self, limit_ev: i64) -> Option<ExposureSteps> {
+        if self.numerator == 0 || self.denominator == 0 {
+            return None;
+        }
+        let numerator = i64::from(self.numerator);
+        let denominator = i64::from(self.denominator);
+        let limit = limit_ev * denominator / numerator;
+        Some(ExposureSteps {
+            cents_numerator: 100 * numerator,
+            denominator,
+            minimum: i64::from(self.minimum).clamp(-limit, 0),
+            maximum: i64::from(self.maximum).clamp(0, limit),
+        })
     }
 
     pub fn accepts(self, sensor: Sensor) -> Result<()> {
         sensor.validate()?;
-        let (minimum, maximum, _) = self.exposure_bounds();
-        let ev = f64::from(sensor.exposure) / 100.0;
+        let bounds = self
+            .exposure_steps(3)
+            .map_or(0..=0, ExposureSteps::wire_bounds);
         ensure!(
-            ev >= minimum - 0.001 && ev <= maximum + 0.001,
+            bounds.contains(&sensor.exposure),
             "Exposure outside camera range"
         );
         ensure!(

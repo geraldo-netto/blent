@@ -64,16 +64,16 @@ fn classify(center_mean: u32, center_shadows: u32, highlights: u32) -> Scene {
 }
 
 fn exposure(current: i16, direction: i8, caps: Capabilities) -> i16 {
-    let (_, _, step) = caps.exposure_bounds();
-    if direction == 0 || step == 0.0 {
+    if direction == 0 {
         return current;
     }
-    let hundredths = step * 100.0;
+    let Some(steps) = caps.exposure_steps(2) else {
+        return current;
+    };
     // Respect both the native step and the centi-EV wire precision.
-    let stride = (1.0 / hundredths).round().max(1.0);
-    let index = (f64::from(current) / hundredths).round() + f64::from(direction) * stride;
-    let (low, high) = caps.wire_bounds(2);
-    (index * hundredths).round().clamp(low, high) as i16
+    let stride = steps.nearest_index(1).max(1);
+    let index = steps.nearest_index(current) + i64::from(direction) * stride;
+    steps.wire_value(index)
 }
 
 fn metering(scene: Scene, caps: Capabilities) -> Metering {

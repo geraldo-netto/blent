@@ -74,6 +74,11 @@ starting at one per connection, followed by an 18-byte latest-control command
 ceiling/floor u16 each, flags u8; all multibyte values big-endian). Flags carry
 adaptive bitrate in bit 0, native face-priority metering in bit 1, and edge
 processing in bits 2–3 (0: recording template, 1: FAST, 2: OFF, 3: invalid).
+Exposure is measured from native index zero. Use only advertised native steps
+within ±3 EV (±2 EV for Auto). The accepted wire endpoints are the resulting
+minimum and maximum converted to whole hundredths toward zero. An accepted
+value selects the nearest native index, with exact ties rounded away from zero.
+Zero is the only allowed compensation when the camera has no exposure step.
 The original host session owns one latest snapshot; Android applies it on its
 original capture worker before native retirement. Repeated revisions have no
 native effects. Receipt status 0 accepts, 1 rejects unsupported input, 2 reports

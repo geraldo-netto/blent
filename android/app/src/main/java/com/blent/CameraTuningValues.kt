@@ -54,9 +54,14 @@ internal data class CameraTuningCapabilities(
     fun exposureSteps(value: Int): Int {
         if (value == 0) return 0
         require(numerator > 0 && denominator > 0) { "Exposure compensation unavailable" }
-        val requested = value.toDouble() * denominator / (100.0 * numerator)
-        require(requested >= minimum - 0.001 && requested <= maximum + 0.001) { "Exposure outside camera range" }
-        return kotlin.math.round(requested).toInt().coerceIn(minimum, maximum)
+        val limit = 3L * denominator / numerator
+        val lower = minimum.toLong().coerceIn(-limit, 0)
+        val upper = maximum.toLong().coerceIn(0, limit)
+        val centsNumerator = 100L * numerator
+        val requested = value.toLong() * denominator
+        require(requested in lower * centsNumerator..upper * centsNumerator) { "Exposure outside camera range" }
+        val magnitude = ((kotlin.math.abs(requested) + centsNumerator / 2) / centsNumerator).toInt()
+        return if (value < 0) -magnitude else magnitude
     }
     fun validate(value: CameraSensorTuning) {
         value.validate()

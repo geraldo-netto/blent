@@ -163,6 +163,55 @@ fn t1880_manual_compensation_respects_wire_precision_native_indices_and_three_ev
 }
 
 #[test]
+fn t1967_accepts_only_whole_wire_values_inside_supported_steps() {
+    for (numerator, denominator, minimum, maximum, expected) in [
+        (2499, 10_000, -4, 4, -99..=99),
+        (9999, 10_000, -1, 1, -99..=99),
+        (7, 10, -3, 10, -210..=280),
+        (4, 1, -1, 1, 0..=0),
+        (0, 1, -6, 6, 0..=0),
+    ] {
+        let caps = Capabilities {
+            numerator,
+            denominator,
+            minimum,
+            maximum,
+            ..capabilities()
+        };
+        for exposure in -301..=301 {
+            let sensor = Sensor {
+                exposure,
+                ..Default::default()
+            };
+            assert_eq!(
+                caps.accepts(sensor).is_ok(),
+                expected.contains(&exposure),
+                "{caps:?}, {exposure}"
+            );
+        }
+    }
+}
+
+#[test]
+fn t1967_manual_ties_round_away_from_zero_at_exact_rational_midpoint() {
+    let caps = Capabilities {
+        numerator: 5,
+        denominator: 6,
+        ..capabilities()
+    };
+    for (cents, expected) in [
+        (-126, -167),
+        (-125, -167),
+        (-124, -83),
+        (124, 83),
+        (125, 167),
+        (126, 167),
+    ] {
+        assert_eq!(caps.manual_exposure(cents), expected, "{cents}");
+    }
+}
+
+#[test]
 fn t1955_face_priority_is_an_independent_capability_flag() {
     let mut bytes = [
         255, 255, 255, 250, 0, 0, 0, 6, 0, 0, 0, 1, 0, 0, 0, 3, 1, 7, 15, 0,
