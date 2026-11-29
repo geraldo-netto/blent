@@ -12,6 +12,7 @@ from syntax import embedded_python, python_scores, syntax_scores
 
 def boundary(language, count):
     templates = {
+        'java': ('class A { void sample() {', 'if (flag) work();\n', '}}'),
         'rust': ('fn sample() {', 'if flag { work(); }\n', '}'),
         'c': ('void sample() {', 'if (flag) work();\n', '}'),
         'shell': ('sample() {\n', 'if true; then :; fi\n', '}\n'),
@@ -23,6 +24,12 @@ def boundary(language, count):
 
 
 class MetricsTest(unittest.TestCase):
+    def test_t1856_java_complexity_excludes_nested_callback_branches(self):
+        for count in (8, 9, 10):
+            self.assertEqual(list(syntax_scores(boundary('java', count), 'java')), [(1, 'sample', count)])
+        source = 'class A { Runnable task() { return () -> { if (x && y) run(); }; } }'
+        self.assertEqual(list(syntax_scores(source, 'java')), [(1, 'task', 1), (1, '<lambda>', 3)])
+
     def test_t381_nine_passes_ten_fails_for_every_language(self):
         for kind in ['rust', 'c', 'shell', 'python']:
             for count in [9, 10]:

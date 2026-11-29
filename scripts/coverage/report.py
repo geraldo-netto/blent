@@ -86,7 +86,7 @@ def collect(manifest, data, kotlin, scopes, python_calls=frozenset()):
     rows = []
     methods, kotlin_lines = kotlin
     functions = [Function(**entry) for entry in manifest['functions']]
-    assigned = assign_methods([function for function in functions if function.language == 'kotlin'], methods)
+    assigned = assign_methods([function for function in functions if function.language in {'java', 'kotlin'}], methods)
     gaps = unmeasured_bodies(functions, assigned, function_key)
     for function in functions:
         if not selected(function, scopes):
@@ -102,7 +102,7 @@ def collect(manifest, data, kotlin, scopes, python_calls=frozenset()):
 
 
 def measured_row(function, native, data, kotlin_lines, gaps, python_calls):
-    row = function_result(function, native, kotlin_lines) if function.language == 'kotlin' else result(function, data)
+    row = function_result(function, native, kotlin_lines) if function.language in {'java', 'kotlin'} else result(function, data)
     if gaps:
         require_body_counters(row, gaps)
     if function.language == 'python':

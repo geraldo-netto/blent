@@ -9,6 +9,7 @@ from check import source_files, language
 from syntax import parse, walk, function_name, embedded_python
 from rust_source import records as rust_records
 from model import Function
+import java_source
 
 
 def fixture(path):
@@ -37,7 +38,7 @@ def coverage_source(path):
         return True
     if path.suffix in {'.c', '.h'}:
         return path.as_posix().startswith(('host/evdi/', 'host/gpu/', 'host/accessory/'))
-    return path.suffix == '.kt' and path.as_posix().startswith('android/app/src/')
+    return path.suffix in {'.java', '.kt'} and path.as_posix().startswith('android/app/src/')
 
 
 def module_path(root, path, record):
@@ -109,9 +110,20 @@ def python_functions(path, source):
                        entry=entry, body=node.body[0].lineno)
 
 
+def java_functions(path, source):
+    for node in java_source.declarations(source):
+        # javac folds instance field initializers into every constructor and
+        # can put the first debug line before the explicit declaration.
+        first = node.start_point.row + 1
+        entry = node.parent.start_point.row + 1 if node.type == 'constructor_declaration' else first
+        yield Function(str(path), java_source.name(node), first, node.end_point.row + 1, 'java', entry=entry)
+
+
 def file_functions(path, source, kind):
     if kind == 'python':
         yield from python_functions(path, source)
+    elif kind == 'java':
+        yield from java_functions(path, source)
     elif kind in {'rust', 'c', 'shell'}:
         yield from syntax_functions(path, source, kind)
     if kind == 'shell':

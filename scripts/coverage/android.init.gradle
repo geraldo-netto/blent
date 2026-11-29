@@ -26,7 +26,8 @@ allprojects { project ->
             tasks.register('profileCoverage', JacocoReport) {
                 dependsOn 'testDebugUnitTest'
                 executionData file("$buildDir/jacoco/testDebugUnitTest.exec")
-                classDirectories.setFrom(tasks.named("compileDebugKotlin").flatMap { it.destinationDirectory })
+                classDirectories.setFrom(tasks.named("compileDebugKotlin").flatMap { it.destinationDirectory },
+                                         tasks.named("compileDebugJavaWithJavac").flatMap { it.destinationDirectory })
                 sourceDirectories.setFrom(files('src/main/java'))
                 reports { xml.required = true; html.required = false; csv.required = false }
             }

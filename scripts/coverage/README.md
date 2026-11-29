@@ -243,6 +243,10 @@ inventory excludes generated files, dependencies, caches/build outputs and test
 fixtures, including Rust test-only modules. An absent measurement fails; there
 is no aggregate-percentage substitute or silent platform exclusion.
 
+### Java method attribution
+
+The Android report includes the Java compiler output alongside Kotlin. The gate fingerprints Java source and inventories authored constructors, methods, static initializer blocks and lambdas. Each Java body requires native JaCoCo method counters. A missing class or callback fails even if another method covered its source line. An ambiguous mapping requires review. Compile and collect the same class bytes for a given execution file. A native instrumented trial can supply separate evidence when a hosted Android runtime lacks the device path.
+
 ### Kotlin method attribution
 
 Kotlin uses authored PSI functions, accessors, constructors and callbacks compiled

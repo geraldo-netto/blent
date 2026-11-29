@@ -6,6 +6,7 @@ import tree_sitter_c
 from c_headers import parser_source
 from c_annotations import parser_source as annotation_source
 from rust_source import records as rust_records
+from java_source import scores as java_scores
 
 PARSERS = {name: Parser(Language(module.language())) for name, module in
            [('c', tree_sitter_c), ('shell', tree_sitter_bash)]}
@@ -56,6 +57,9 @@ def function_name(node):
 
 
 def syntax_scores(source, language):
+    if language == 'java':
+        yield from java_scores(source)
+        return
     if language == 'rust':
         yield from ((row.first, row.name, row.detail['score'])
                     for row in rust_records(source) if row.kind == 'function')

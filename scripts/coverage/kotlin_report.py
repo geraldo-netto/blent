@@ -16,7 +16,17 @@ def jvm_names(name):
     return {'set' + title, 'set' + property_name.removeprefix('is')}
 
 
+def java_matches(function, method):
+    if not function.entry <= method['line'] <= function.last:
+        return False
+    if function.name == '<lambda>':
+        return method['name'].startswith('lambda$')
+    return function.name == method['name']
+
+
 def matches(function, method):
+    if function.language == 'java':
+        return java_matches(function, method)
     if not (function.body or function.first) <= method['line'] <= function.last:
         return False
     name = method['name']
@@ -39,7 +49,10 @@ def assign_methods(functions, methods):
     for function in functions:
         by_file.setdefault(function.file, []).append(function)
     for method in methods:
-        candidates = [function for function in by_file.get(method['file'], []) if matches(function, method)]
+        owners = by_file.get(method['file'], [])
+        candidates = [function for function in owners if matches(function, method)]
+        if owners and owners[0].language == 'java' and len(candidates) != 1:
+            raise ValueError(f'Java method requires exactly one source owner: {method}')
         if candidates:
             owner = min(candidates, key=lambda function: function.last - function.first)
             assignments.setdefault(function_key(owner), []).append(method)
@@ -101,9 +114,9 @@ def function_result(function, methods, data):
     row = result(function, data)
     row['evidence'] = 'source lines with all instructions covered (conservative fallback)'
     if not selected:
-        if function.name in {'<init>', '<clinit>'}:
+        if function.language == 'java' or function.name in {'<init>', '<clinit>'}:
             row.update(covered=0, total=0, percent=None, passes=False, missing=[],
-                       evidence='missing native Kotlin initialization method counters')
+                       evidence=f'missing native {function.language} method counters')
         return row
     worst = min(selected, key=lambda method: method['covered'] / max(method['total'], 1))
     covered, total = worst['covered'], worst['total']

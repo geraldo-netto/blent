@@ -9,7 +9,7 @@ from syntax import embedded_python, python_scores, syntax_scores
 
 ROOT = Path(__file__).resolve().parents[2]
 LANGUAGES = {'.rs': 'rust', '.c': 'c', '.h': 'c', '.py': 'python',
-             '.sh': 'shell', '.install': 'shell', '.kt': 'kotlin', '.kts': 'kotlin'}
+             '.sh': 'shell', '.install': 'shell', '.java': 'java', '.kt': 'kotlin', '.kts': 'kotlin'}
 EXCLUDED = {'host/evdi/evdi_lib.h', 'android/gradlew', 'android/gradlew.bat'}
 GENERATED = {'build', 'dist', 'target', 'target-deb12', 'target-portability', 'target-appimage-tools', 'target-appimage-sources',
              '.gradle', '.git', '.cache', '__pycache__', 'node_modules', '.venv', 'vendor'}
