@@ -57,6 +57,15 @@ impl Creation {
     }
 }
 
+impl Owner {
+    pub(super) fn adjust(&self, profile: &CameraProfile) -> blent_config::camera::AdjustmentResult {
+        self.controller
+            .as_ref()
+            .context("Probe camera retired")?
+            .adjust(profile)
+    }
+}
+
 impl Drop for Owner {
     fn drop(&mut self) {
         if let Some(controller) = self.controller.take() {

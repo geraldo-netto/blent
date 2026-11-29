@@ -8,6 +8,8 @@ mod options;
 mod ownership;
 #[path = "policy.rs"]
 mod policy;
+#[path = "quality.rs"]
+mod quality;
 #[path = "samples.rs"]
 mod samples;
 mod stop;
@@ -29,10 +31,18 @@ use tokio::{net::TcpListener, sync::watch, time::Instant};
 pub(super) async fn run() -> Result<()> {
     let args = Options::parse();
     policy::validate(&args.camera, args.seconds, args.stall_feedback_ms)?;
+    anyhow::ensure!(
+        !args.compare_tuning || args.seconds >= 6,
+        "comparison needs at least six seconds"
+    );
     let samples = samples::Samples::new(args.max_samples)?;
     let listener = Arc::new(TcpListener::bind("127.0.0.1:0").await?);
     let target = listener.local_addr()?;
-    let route = TcpListener::bind("127.0.0.1:0").await?;
+    let route = if args.stall_feedback_ms == 0 {
+        listener.clone()
+    } else {
+        Arc::new(TcpListener::bind("127.0.0.1:0").await?)
+    };
     let token = blent_config::runtime::random_token()?;
     let (created_mapping, mapping_retirement) = ownership::channel();
     let mapping_creation = Mutex::new(Some(created_mapping));
@@ -55,9 +65,12 @@ pub(super) async fn run() -> Result<()> {
         }
     };
     let (creation, retirement) = ownership::channel();
-    let result = {
+    let observation = sample(listener, &bridge, &token, &args, samples, creation);
+    let result = if args.stall_feedback_ms == 0 {
+        observation.await
+    } else {
         tokio::select! {
-            result = sample(listener.clone(), &bridge, &token, &args, samples, creation) => result,
+            result = observation => result,
             result = proxy(&route, target, args.stall_feedback_ms) => result,
         }
     };
@@ -86,17 +99,22 @@ async fn sample(
         blent_config::camera::Lens::Rear => rear_rx,
     };
     let owned_token = token.to_owned();
-    let _owner = creation.start(args.camera.clone(), move |profile, stop, report| {
+    let owner = creation.start(args.camera.clone(), move |profile, stop, report| {
         decode_session(listener, owned_token, profile, frames, stop, report)
     })?;
     bridge.invite(token, &args.camera).await?;
     let started = Instant::now();
+    let mut quality = args
+        .compare_tuning
+        .then(|| quality::Comparison::new(&args.camera, args.seconds));
     tokio::select! {
-        result = observe(received, &mut samples, started) => result?,
+        result = observe(received, &mut samples, started, &owner, &mut quality) => result?,
         _ = tokio::time::sleep(Duration::from_secs(args.seconds)) => {},
     }
-    print_samples(args, &samples);
-    samples.require_phases(args.seconds, 1)
+    let accepted = quality.as_ref().map(quality::Comparison::verify);
+    print_samples(args, &samples, quality);
+    accepted.transpose()?;
+    samples.require_phases(args.seconds, if args.compare_tuning { 3 } else { 1 })
 }
 
 async fn decode_session(
@@ -141,21 +159,31 @@ async fn observe(
     mut received: watch::Receiver<Option<probe::Frame>>,
     samples: &mut samples::Samples,
     started: Instant,
+    owner: &ownership::Owner,
+    comparison: &mut Option<quality::Comparison>,
 ) -> Result<()> {
     loop {
         received.changed().await.context("probe output closed")?;
-        if received.borrow_and_update().is_some() {
-            samples.record(started.elapsed())?;
+        if let Some(frame) = received.borrow_and_update().as_ref() {
+            let elapsed = started.elapsed();
+            samples.record(elapsed)?;
+            if let Some(comparison) = comparison {
+                comparison.record(owner, elapsed, probe::decoded_pixels(frame))?;
+            }
         }
     }
     #[allow(unreachable_code)]
     Ok(())
 }
 
-fn print_samples(args: &Options, samples: &samples::Samples) {
+fn print_samples(
+    args: &Options,
+    samples: &samples::Samples,
+    comparison: Option<quality::Comparison>,
+) {
     println!(
         "{}",
-        serde_json::json!({"seconds": args.seconds, "frames": samples.count(), "decoded_ms": samples.timestamps(), "stall_feedback_ms": args.stall_feedback_ms, "first_frame_ms": samples.first(),
+        serde_json::json!({"quality": comparison.map(|c| c.buckets), "seconds": args.seconds, "frames": samples.count(), "decoded_ms": samples.timestamps(), "stall_feedback_ms": args.stall_feedback_ms, "first_frame_ms": samples.first(),
         "bitrate_kbps": args.camera.bitrate, "adaptive": args.camera.adaptive_bitrate,
         "freshness_ms": args.camera.freshness_ms, "boundary": "camera sensor through production decoder; no V4L2/presentation"})
     );

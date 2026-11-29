@@ -1,6 +1,17 @@
 //! T1189: the maintained native probe must compile against current decoder ownership.
 #![cfg(target_os = "linux")]
 
+#[test]
+fn t1827_samples_borrow_the_original_frame_lease() {
+    use blent::camera::probe::{decoded_pixels, Frame};
+    let owned = std::sync::Arc::new(vec![38, 79, 185]);
+    let frame = Frame::new(owned.clone());
+    assert_eq!(decoded_pixels(&frame), owned.as_slice());
+    assert_eq!(decoded_pixels(&frame).as_ptr(), owned.as_ptr());
+    drop(frame);
+    assert_eq!(std::sync::Arc::strong_count(&owned), 1);
+}
+
 #[tokio::test]
 async fn t1189_current_camera_probe_compiles_with_native_retirement_contract() {
     use blent_config::commands::OwnedChild;
@@ -25,6 +36,8 @@ async fn t1189_current_camera_probe_compiles_with_native_retirement_contract() {
 
 #[path = "../examples/camera-feedback-probe/ownership.rs"]
 mod ownership;
+#[path = "../examples/camera-feedback-probe/quality.rs"]
+mod quality;
 
 #[tokio::test]
 async fn t1189_no_start_proof_requires_the_unique_creator_to_close() {
