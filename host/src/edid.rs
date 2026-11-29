@@ -51,6 +51,29 @@ pub fn ensure_edid_sized(
     ensure_edid_in(&dir, width, height, refresh, width_mm, height_mm, instance)
 }
 
+fn matching_cache(path: &std::path::Path, expected: &[u8; 128]) -> bool {
+    use std::io::Read;
+    use std::os::unix::fs::OpenOptionsExt;
+
+    let Ok(mut file) = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
+        .open(path)
+    else {
+        return false;
+    };
+    let Ok(info) = file.metadata() else {
+        return false;
+    };
+    if !info.is_file() || info.len() != expected.len() as u64 {
+        return false;
+    }
+    let mut bytes = [0; 128];
+    file.read_exact(&mut bytes).is_ok()
+        && &bytes == expected
+        && matches!(file.read(&mut [0]), Ok(0))
+}
+
 fn ensure_edid_in(
     dir: &std::path::Path,
     width: u32,
@@ -74,7 +97,7 @@ fn ensure_edid_in(
         "auto-slot{}-{}x{}@{}-{}x{}mm.bin",
         instance, width, height, refresh, width_mm, height_mm
     ));
-    if std::fs::read(&path).ok().as_deref() != Some(edid.as_slice()) {
+    if !matching_cache(&path, &edid) {
         // Only complete, matching generated contents are reusable. A previous
         // interrupted write must not poison every subsequent capture attempt.
         use std::io::Write;
@@ -200,6 +223,61 @@ mod tests {
             valid_inode,
             "valid cache should be reused"
         );
+    }
+
+    #[test]
+    fn t1948_repairs_fifo_without_waiting_for_a_writer() {
+        use std::os::unix::ffi::OsStrExt;
+        use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
+        let dir = tempfile::tempdir().unwrap();
+        let correct = make_edid_sized(1920, 1080, 60, 310, 194, 0).unwrap();
+        let path = ensure_edid_in(dir.path(), 1920, 1080, 60, 310, 194, 0).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        let fifo = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        // Empty keeper supplies no bytes. Close it before joining even if the
+        // old blocking reader misses the prompt-repair deadline.
+        let keeper = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .custom_flags(libc::O_NONBLOCK)
+            .open(&path)
+            .unwrap();
+        std::thread::scope(|scope| {
+            let (send, receive) = std::sync::mpsc::channel();
+            let directory = dir.path();
+            let writer = scope.spawn(move || {
+                let result = ensure_edid_in(directory, 1920, 1080, 60, 310, 194, 0);
+                send.send(result).unwrap();
+            });
+            let ready = receive.recv_timeout(std::time::Duration::from_secs(2));
+            drop(keeper);
+            writer.join().unwrap();
+            assert_eq!(
+                ready.expect("T1948: waiting on an empty FIFO").unwrap(),
+                path
+            );
+        });
+        assert!(!std::fs::metadata(&path).unwrap().file_type().is_fifo());
+        assert_eq!(std::fs::read(&path).unwrap(), correct);
+    }
+
+    #[test]
+    fn t1948_does_not_reuse_matching_prefix_or_symbolic_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let correct = make_edid_sized(1920, 1080, 60, 310, 194, 0).unwrap();
+        let path = ensure_edid_in(dir.path(), 1920, 1080, 60, 310, 194, 0).unwrap();
+        let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+        file.set_len(1024 * 1024).unwrap();
+        drop(file);
+        ensure_edid_in(dir.path(), 1920, 1080, 60, 310, 194, 0).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), correct);
+        let untouched = dir.path().join("separate.edid");
+        std::fs::rename(&path, &untouched).unwrap();
+        std::os::unix::fs::symlink(&untouched, &path).unwrap();
+        ensure_edid_in(dir.path(), 1920, 1080, 60, 310, 194, 0).unwrap();
+        assert!(std::fs::symlink_metadata(&path).unwrap().is_file());
+        assert_eq!(std::fs::read(&untouched).unwrap(), correct);
     }
 
     #[test]
