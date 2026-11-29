@@ -66,10 +66,14 @@ publication using the original record. An incomplete or conflicting record fails
 closed. Its launcher now reports an observed startup exit promptly; another elected
 broker still starting keeps the normal readiness wait.
 
-For damaged saved trust, run the matching installation's `blent-usb-broker`
-executable (source installations normally put it in `~/.local/bin`). The state
-path is `$XDG_STATE_HOME/blent/connection`, or `~/.local/state/blent/connection`
-when `XDG_STATE_HOME` is unset. A custom broker uses its explicit `--state` path.
+For damaged saved trust, use the absolute path of the matching installation’s
+`blent-usb-broker`. Source and tarball installs usually put it in `~/.local/bin`.
+For an AppImage, use `usr/bin/blent-usb-broker` inside its permanent extracted
+directory, or extract the matching image first and use the resulting absolute
+path. In the commands below, set `broker` to that path.
+
+When set, `XDG_STATE_HOME` must be absolute and nonempty. The default when it
+is unset is `~/.local/state`. A custom broker uses its explicit `--state` path.
 
 Run repair after the broker for that state directory has exited. A live owner
 causes an in-use error. Request normal termination with SIGTERM to that identified
@@ -77,7 +81,7 @@ broker process and wait for its cleanup before retrying; retain the stable lock
 files. The reset command requires explicit confirmation:
 
 ```sh
-blent-usb-broker --state "${XDG_STATE_HOME:-$HOME/.local/state}/blent/connection" \
+"$broker" --state "${XDG_STATE_HOME-$HOME/.local/state}/blent/connection" \
   --reset trust --confirm-reset
 ```
 
@@ -87,7 +91,7 @@ For incomplete or invalid host identity storage, explicitly select the broader
 reset instead:
 
 ```sh
-blent-usb-broker --state "${XDG_STATE_HOME:-$HOME/.local/state}/blent/connection" \
+"$broker" --state "${XDG_STATE_HOME-$HOME/.local/state}/blent/connection" \
   --reset identity --confirm-reset
 ```
 
