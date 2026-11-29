@@ -726,6 +726,7 @@ impl App {
     }
 
     fn show_setup(&mut self, ui: &mut egui::Ui, status: &Status) {
+        #[cfg(windows)]
         if !capabilities().system_setup {
             ui.label("Windows preview: touch/mouse input is opt-in; physical acceptance pending. Streaming and stylus unavailable.");
             ui.label(if status.daemon_binary {
@@ -738,16 +739,14 @@ impl App {
         let needs_setup = needs_system_setup(status, &self.cfg);
         let missing_pkgs = !status.ffmpeg_ok;
         if needs_setup || missing_pkgs {
+            let background = ui.visuals().panel_fill;
+            let heading = workspace_style::readable(ui.visuals().warn_fg_color, background);
             egui::Frame::group(ui.style())
-                .fill(egui::Color32::from_rgb(50, 38, 22))
+                .fill(background)
                 .inner_margin(12.0)
                 .show(ui, |ui| {
                     ui.set_min_width(ui.available_width());
-                    ui.label(
-                        egui::RichText::new("Setup needed")
-                            .strong()
-                            .color(egui::Color32::from_rgb(255, 180, 80)),
-                    );
+                    ui.label(egui::RichText::new("Setup needed").strong().color(heading));
                     if missing_pkgs {
                         self.show_missing_packages(ui);
                     }
@@ -3114,6 +3113,28 @@ esac"#
         .unwrap_err();
         assert!(result.contains("Setup may still be running"), "{result}");
         assert!(!result.contains("failed to run"), "{result}");
+    }
+
+    #[test]
+    fn t1924_setup_warning_uses_readable_panel_background() {
+        let (_directory, mut app) = settings_test_app(Tab::Video);
+        let ctx = egui::Context::default();
+        let foreground = egui::Color32::from_gray(24);
+        let background = egui::Color32::from_gray(240);
+        ctx.style_mut(|style| {
+            style.visuals.panel_fill = background;
+            style.visuals.override_text_color = Some(foreground);
+        });
+        let output = ctx.run(Default::default(), |ctx| {
+            egui::CentralPanel::default()
+                .frame(egui::Frame::NONE)
+                .show(ctx, |ui| {
+                    app.show_setup(ui, &Status::default());
+                });
+        });
+        assert!(output.shapes.iter().any(|shape| {
+            matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == background)
+        }));
     }
 
     #[test]

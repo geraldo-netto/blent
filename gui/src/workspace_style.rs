@@ -113,7 +113,7 @@ fn contrast(left: Color32, right: Color32) -> f64 {
     (left.max(right) + 0.05) / (left.min(right) + 0.05)
 }
 
-fn readable(requested: Color32, background: Color32) -> Color32 {
+pub(super) fn readable(requested: Color32, background: Color32) -> Color32 {
     if contrast(requested, background) >= 4.5 {
         return requested;
     }
