@@ -23,7 +23,7 @@ internal class AudioCapture(private val context: Context,
                 sink.timeout().timeout(250, TimeUnit.MILLISECONDS)
                 val wire = AudioWire(endpoint)
                 val device = try { open(endpoint, preferences) } catch (error: Exception) {
-                    wire.request(sink, 0, false); throw error
+                    wire.unavailable(sink); throw error
                 }
                 device.use { microphone ->
                     wire.request(sink, microphone.capabilities, microphone.aecEnabled)

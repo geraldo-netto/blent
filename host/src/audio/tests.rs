@@ -62,6 +62,19 @@ async fn t718_bootstrap_rejects_bad_peers_and_authenticates_grant() {
     let token = "a".repeat(64);
     let request = [b"BLAUREQ2".as_slice(), token.as_bytes(), &[7, 1, 1, 1]].concat();
     let sender = tokio::spawn(async move {
+        // T1588: a contradictory or unauthenticated unavailable response cannot end consent.
+        for (credential_byte, aec) in [(b'a', 1), (b'b', 0)] {
+            let mut bad = request.clone();
+            bad[8] = credential_byte;
+            bad[72] = 0;
+            bad[73] = aec;
+            TcpStream::connect(addr)
+                .await
+                .unwrap()
+                .write_all(&bad)
+                .await
+                .unwrap();
+        }
         for index in [0, 8, 72, 73, 74, 75] {
             let mut bad = request.clone();
             bad[index] = 255;
@@ -106,6 +119,31 @@ async fn t718_late_request_cannot_extend_consent_deadline() {
         matches!(poll!(&mut accepting), std::task::Poll::Ready(Err(_))),
         "T718 partial request extended the 90-second consent deadline"
     );
+}
+
+#[tokio::test]
+async fn t1588_authenticated_zero_mask_reports_the_unavailable_tablet_device() {
+    let token = "a".repeat(64);
+    for direction in [Direction::Microphone, Direction::Speakers] {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let mut peer = TcpStream::connect(listener.local_addr().unwrap())
+            .await
+            .unwrap();
+        let record = [
+            b"BLAUREQ2".as_slice(),
+            token.as_bytes(),
+            &[0, 0, direction as u8, 1],
+        ]
+        .concat();
+        peer.write_all(&record).await.unwrap();
+        let error = protocol::accept(&listener, &token, direction)
+            .await
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("unavailable"),
+            "{direction:?}: {error}"
+        );
+    }
 }
 
 #[tokio::test]

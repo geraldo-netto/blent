@@ -20,7 +20,16 @@ pub(super) async fn accept(
         let request_deadline = (tokio::time::Instant::now() + Duration::from_secs(2)).min(deadline);
         let result =
             tokio::time::timeout_at(request_deadline, request(&mut socket, token, direction)).await;
-        if let Ok(Ok((caps, mode, detail))) = result {
+        if let Ok(Ok(admission)) = result {
+            let (caps, mode, detail) = admission.ok_or_else(|| {
+                let device = match direction {
+                    Direction::Microphone => "microphone",
+                    Direction::Speakers => "speaker",
+                };
+                anyhow::anyhow!(
+                    "Tablet {device} unavailable. Check its permission and audio route."
+                )
+            })?;
             return Ok((socket, caps, mode, detail));
         }
         ensure!(
@@ -33,7 +42,7 @@ async fn request(
     socket: &mut TcpStream,
     token: &str,
     direction: Direction,
-) -> Result<(AudioCapabilities, Processing, String)> {
+) -> Result<Option<(AudioCapabilities, Processing, String)>> {
     let mut bytes = [0; 76];
     socket.read_exact(&mut bytes).await?;
     ensure!(
@@ -51,6 +60,13 @@ async fn request(
             && matches!(bytes[75], 1 | 2),
         "Invalid audio capabilities"
     );
+    if bytes[72] == 0 {
+        ensure!(
+            bytes[73] == 0,
+            "Unavailable audio device reported active AEC"
+        );
+        return Ok(None);
+    }
     let capabilities = AudioCapabilities {
         microphone: direction == Direction::Microphone,
         speakers: direction == Direction::Speakers,
@@ -70,11 +86,11 @@ async fn request(
     } else {
         Processing::Raw
     };
-    Ok((
+    Ok(Some((
         capabilities,
         processing,
         format!("Effective {processing:?}. {detail}"),
-    ))
+    )))
 }
 
 pub(super) fn captured(bytes: &[u8]) -> Result<blent_config::audio::PcmBlock> {

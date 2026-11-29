@@ -13,7 +13,11 @@ internal class AudioWire(private val endpoint: AudioEndpoint) {
     private var lastTime = -1L
     private var receiver: AudioPackets? = null
     fun request(sink: BufferedSink, capabilities: Int, aec: Boolean) {
-        require(capabilities in 0..7)
+        require(capabilities in 1..7)
+        writeRequest(sink, capabilities, aec)
+    }
+    fun unavailable(sink: BufferedSink) = writeRequest(sink, 0, false)
+    private fun writeRequest(sink: BufferedSink, capabilities: Int, aec: Boolean) {
         sink.writeUtf8("BLAUREQ2").writeUtf8(endpoint.token).writeByte(capabilities)
             .writeByte(if (aec) 1 else 0).writeByte(endpoint.direction).writeByte(endpoint.processing).flush()
     }

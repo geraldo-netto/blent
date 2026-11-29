@@ -5,6 +5,17 @@ import org.junit.Test
 import okio.Buffer
 
 class AudioPacketsTest {
+    @Test fun t1588PreparedDeviceCannotAdvertiseTheUnavailableSentinel() {
+        for (direction in 1..2) {
+            val wire = AudioWire(AudioEndpoint("a".repeat(64), 1234, direction, 1, 40, false))
+            for (aec in listOf(false, true)) {
+                val sink = Buffer()
+                assertThrows(IllegalArgumentException::class.java) { wire.request(sink, 0, aec) }
+                assertEquals(0L, sink.size)
+            }
+        }
+    }
+
     private fun packet(sequence: Long, time: Long, direction: Int = 2): ByteArray {
         val buffer = Buffer().writeLong(7).writeLong(sequence).writeLong(time)
             .writeShort(960 * direction + 24).writeByte(direction).writeByte(0).write(ByteArray(24))

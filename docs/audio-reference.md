@@ -356,7 +356,11 @@ credential (64 hex bytes), capability bits (speech/raw/background), AEC-enabled
 flag, direction and effective processing. Waiting for the tablet response, including any Android permission prompt, has a
 separate 90-second budget; it does not consume native startup's five seconds.
 ADB accepts immediately when the app is visible and permission is already granted;
-this budget does not imply an additional per-invitation consent prompt. The host echoes the
+this budget does not imply an additional per-invitation consent prompt. A zero capability byte with AEC disabled reports
+that the tablet could not open the microphone or speaker. The host ends that
+authenticated request and names the unavailable device. A nonzero capability
+mask describes a prepared device and can report an unsupported processing mode.
+The host echoes the
 invitation credential followed by the 92-byte grant after PipeWire readiness.
 Android gives that complete nonce/grant one five-second deadline; partial reads
 cannot renew it ([T724 regression evidence](reviews/artifacts/2026-09-29-audio-grant-deadline/README.md)).
