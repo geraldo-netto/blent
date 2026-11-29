@@ -322,3 +322,26 @@ The local Blent diagnostic formatter supplies its own source and MIT license.
 All 124 upstream h264-reader library tests passed, including RBSP diagnostics,
 as did Blent’s three SPS color and malformed-input regressions. These
 measurements describe the staging graph.
+
+### November 29 installed-bundle verification (T1734)
+
+Rebuilt the local Linux AppDir and both installed Android variants from
+`03a248eb6d10e9d3a3b3101afeda573a881097d5`. The six installed project
+executables and five live process executables matched staging by SHA-256.
+Both installed APKs matched their signed build outputs byte for byte, and
+both signers matched their previous installed variants. The desktop daemon
+and GUI restarted, and the tablet acknowledged fresh 1280×800 H.264 frames.
+
+The selected Linux normal/build graph moved from 334 to 326 package versions.
+Names with multiple versions fell from 13 of 320 to 11 of 314. The full
+lockfile moved from 540 to 529 package versions, with duplicate names falling
+from 36 of 501 to 31 of 495. The AppDir verifier matched all 56 bundled file
+identities and 647 notice and metadata files. The 326 verified Rust source
+archives account for 591 of those notices. The installed manifest SHA-256 is
+`7a7839cc5102144851c39d7015f96498bc60eaa7c0f3bc70160dfd8fdfef2861`.
+These counts include build dependencies. Further upstream `nom` consolidation
+remains tracked separately in T1903.
+
+The local rollback directory `~/.cache/blent-reload-03a248eb-gKhg4zuU`
+holds the preceding AppDir and APKs, the verified rebuild, the Rust source
+archives and the observed process, display and dependency identities.
