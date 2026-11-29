@@ -4,8 +4,8 @@ Use the AppImage to run Blent without installing its desktop libraries separatel
 You still need a compatible Linux desktop, EVDI driver and device permissions;
 follow [installation prerequisites](installation.md#linux-artifacts-and-prerequisites).
 
-This is a supported **build format**, not a release announcement. AppImage replaced
-the Debian release asset in T308; Arch and portable tarball builds remain available.
+AppImage, an Arch recipe and a portable tarball are the Linux build formats.
+Check [releases](https://github.com/geraldo-netto/blent/releases) for published files.
 
 ```mermaid
 flowchart LR
@@ -62,15 +62,13 @@ uninstall packages or change system configuration. Use the GUI to change
 autostart. Repeated registration reuses the managed launcher; paths and arguments
 with spaces or shell metacharacters remain literal.
 
-### Update or switch from a Debian package
+### Update a registered AppImage
 
 1. Stop the daemon and close the old GUI.
 2. Register the new AppImage with `--install-user`.
 3. Open the installed desktop launcher.
 
-Preferences stay in the same user location. Removing the old Debian system
-package is optional: inspect that transaction yourself. Registration does not
-remove kernel packages, rules or preferences.
+Preferences stay in the same user location.
 
 Keep the installed image in place. A running portable GUI reports a missing
 launcher if its outer image moves. It uses systemd only when the service's
@@ -218,9 +216,7 @@ missing roots fail explicitly. Cargo caches must already contain selected inputs
 ### Publication checks
 
 The publisher verifies the AppImage, source archive, Arch recipe, Linux tar,
-APK and `SHA256SUMS` as one complete asset set before publishing. Legacy Debian
-metadata remains only for historical regression coverage and is not a release
-format. Maintainer: [Geraldo Netto](https://github.com/geraldo-netto).
+APK and `SHA256SUMS` as one complete asset set before publishing. Maintainer: [Geraldo Netto](https://github.com/geraldo-netto).
 
 ### Extraction runtime ownership (T1622)
 

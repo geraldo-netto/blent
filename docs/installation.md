@@ -1,10 +1,9 @@
 # Installing Blent for Linux
 
 Blent needs a Linux desktop program and an Android app built from the **same
-checkout**. The fork was unreleased as of 2026-09-17; upstream packages do not
-contain its changes. Start with [building from source](development.md#building-from-source)
-if you do not already have matching packages. The package instructions below
-also apply to locally built artifacts; they do not announce a published release.
+checkout**. Use matching files from the [fork releases](https://github.com/geraldo-netto/blent/releases)
+or [build both programs from source](development.md#building-from-source).
+The instructions below also apply to locally built artifacts.
 
 **Before connecting a display:** read the [current limitations](compatibility.md#current-fork-limitations).
 A Cinnamon/Xorg crash during virtual-display attachment remains unresolved (T222).
@@ -37,7 +36,7 @@ unreleased checkout without that tag. `makepkg -s` installs repository packages;
 it does not build AUR dependencies. Install [evdi-dkms](https://aur.archlinux.org/packages/evdi-dkms)
 separately. Review each package transaction before accepting it.
 
-AppImage replaces the Debian release asset. For an artifact set with a checksum
+For an artifact set with a checksum
 manifest, run `sha256sum -c SHA256SUMS` beside **all** files listed in it. Missing
 files fail verification. See [release integrity](../SECURITY.md#release-integrity)
 for signing limits.

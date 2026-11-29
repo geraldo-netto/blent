@@ -13,7 +13,7 @@ Canonical links:
 
 - Website source: https://github.com/geraldo-netto/blent/blob/configurable-input-devices/docs/index.html
 - Source: https://github.com/geraldo-netto/blent
-- Fork releases (none published as of 2026-09-17): https://github.com/geraldo-netto/blent/releases
+- Fork releases: https://github.com/geraldo-netto/blent/releases
 - Installation: https://github.com/geraldo-netto/blent/blob/configurable-input-devices/docs/installation.md
 - Compatibility: https://github.com/geraldo-netto/blent/blob/configurable-input-devices/docs/compatibility.md
 - Benchmarks and method: https://github.com/geraldo-netto/blent/blob/configurable-input-devices/docs/benchmarks.md

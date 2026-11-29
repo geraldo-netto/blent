@@ -620,8 +620,10 @@ with `make dist` or `make publish`; an empty or unset value uses `blent-build`.
 
 `make publish` runs `scripts/build-release.sh` and `packaging/build-packages.sh`,
 checks that HEAD and both local/origin tag objects match, and refuses to
-continue unless all six release files exist. It creates a **draft**, uploads
-those files plus `SHA256SUMS`, verifies the complete server asset inventory,
+continue unless all five payloads exist: the portable Linux tarball, AppImage,
+AppImage corresponding-source archive, Arch recipe and Android APK. It creates a
+**draft**, uploads the five payloads and generated `SHA256SUMS`, then verifies
+the complete six-file server asset inventory,
 sizes and SHA-256 digests, then publishes. Any earlier failure leaves the draft
 unpublished. Publishing needs Python 3.11+ on the host and `GH_TOKEN` with
 release write access; credentials are read from the environment inside Python.
@@ -639,12 +641,8 @@ signing configuration/keys are supplied by the trusted release environment and
 must stay fixed throughout the run; the Git checks do not attest those external
 inputs. The release APK must use the fork application ID and designated certificate;
 `scripts/verify-release-apk.py` verifies both before publication API writes.
-The AppImage replaces the Debian release asset; its corresponding-source
-archive is a required seventh asset when counting SHA256SUMS. The separate
-source-provenance checks do not establish APK signing identity.
-
-`make dist-local` uses the local toolchain and requires a successful signed APK
-build. It bundles libevdi v1.15.0 beside the helper; if the compiler cannot find
+`make dist-local` uses the local toolchain and requires an APK signed with the
+designated release key. It bundles libevdi v1.15.0 beside the helper; if the compiler cannot find
 that exact library, pass `LIBEVDI=/absolute/path/libevdi.so.1.15.0`. Its tarball is
 only compatible with systems at least as new as the build host. All tar/native
 packages carry the notices and documentation listed in
