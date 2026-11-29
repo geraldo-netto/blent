@@ -78,10 +78,10 @@ separate experiment. Update current host and Android callers together; obsolete
 peer versions are not a compatibility requirement. The optional in-process encoder is a different adapter
 and cannot inherit CLI probe evidence.
 
-Tablet encoder inventory has no selection role: Android receives and decodes
-host video; it does not encode it. Do not enlarge startup reports or rank the
-receive path using tablet encoder availability. A future reverse-video feature
-would need its own capability direction and contract.
+Tablet encoder inventory has no role in display decoder ranking. Android
+decodes host display video. In the opposite direction, the
+[tablet camera](camera-reference.md) encodes H.264 using its own media profile
+and transport.
 
 ## T478 contract
 
