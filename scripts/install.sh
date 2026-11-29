@@ -156,27 +156,73 @@ stage_install_binaries() {
     fi
 }
 
-install_binaries() {
-    local src_bin staged
-    if is_prebuilt; then
-        src_bin="$PROJECT_DIR/bin"
-    else
-        # Make builds into this directory explicitly, regardless of Cargo's
-        # environment/config target-dir. Keep every source consumer aligned.
-        src_bin="$PROJECT_DIR/target/release"
-    fi
+backup_install_set() {
+    local source destination
+    for source in "$staged/"*; do
+        destination="$BIN_DIR/${source##*/}"
+        if [[ -L "$destination" || -f "$destination" ]]; then
+            ln -PT -- "$destination" "$previous/${source##*/}" || return
+        elif [[ -e "$destination" ]]; then
+            error "Invalid binary destination: $destination"
+            return 1
+        fi
+    done
+}
 
-    staged=$(mktemp -d "$BIN_DIR/.blent-install.XXXXXXXX") || return
-    # Finish every copy before replacing installed names. Atomic replacement
-    # also preserves the inodes mapped by running executables and libraries.
-    if stage_install_binaries "$src_bin" "$staged" && mv -f "$staged/"* "$BIN_DIR/"; then
-        rmdir "$staged"
-        info "Binaries installed to $BIN_DIR"
+rollback_install_set() {
+    local name failed=0
+    for name in "${published[@]}"; do
+        # A failed rename leaves the staged entry in place.
+        if [[ -e "$staged/$name" || -L "$staged/$name" ]]; then continue; fi
+        if [[ -e "$previous/$name" || -L "$previous/$name" ]]; then
+            mv -fT -- "$previous/$name" "$BIN_DIR/$name" || failed=1
+        else
+            rm -f -- "$BIN_DIR/$name" || failed=1
+        fi
+    done
+    return "$failed"
+}
+
+finish_install_set() {
+    if [[ $committed = yes ]] || rollback_install_set; then
+        rm -rf -- "$transaction"
     else
-        rm -rf "$staged"
+        error "Binary rollback incomplete. Recover the previous files in $previous before retrying."
         return 1
     fi
 }
+
+publish_install_set() {
+    local source name
+    for source in "$staged/"*; do
+        name=${source##*/}
+        published+=("$name")
+        mv -fT -- "$source" "$BIN_DIR/$name" || return
+    done
+    committed=yes
+}
+
+install_binaries() (
+    local src_bin="$PROJECT_DIR/target/release" committed=no
+    local transaction="$BIN_DIR/.blent-install.in-progress"
+    local staged="$transaction/next" previous="$transaction/previous"
+    local published=()
+    if is_prebuilt; then src_bin="$PROJECT_DIR/bin"; fi
+    # A stable transaction directory excludes concurrent installers. Keep its
+    # backups if rollback cannot settle. Each rename preserves live inodes.
+    if ! mkdir -- "$transaction"; then
+        error "Another install or unresolved rollback owns $transaction"
+        return 1
+    fi
+    trap finish_install_set EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+    mkdir -- "$staged" "$previous" || return
+    stage_install_binaries "$src_bin" "$staged" || return
+    backup_install_set || return
+    publish_install_set || return
+    info "Binaries installed to $BIN_DIR"
+)
 
 install_desktop_entry() {
     # Absolute path: the app menu does not necessarily have ~/.local/bin on

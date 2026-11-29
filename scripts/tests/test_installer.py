@@ -271,5 +271,74 @@ install_debian_deps
                 self.assertIn(expected, (root/'calls').read_text())
 
 
+class InstallerPublicationTest(unittest.TestCase):
+    def test_t1946_late_collision_keeps_complete_previous_binary_set(self):
+        self.exercise_publication(collision=True)
+
+    def test_t1946_rename_failure_rolls_back_the_published_prefix(self):
+        self.exercise_publication(collision=False)
+
+    def exercise_publication(self, collision):
+        fail_last_rename = """
+mv() {
+    if [[ $3 == */next/blent-usb-io ]]; then return 1; fi
+    command mv "$@"
+}
+"""
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'bin'
+            destination = root / 'installed'
+            source.mkdir()
+            destination.mkdir()
+            names = ('blent', 'blent-gui', 'blent-audio', 'blent-usb-broker',
+                     'blent-usb-io', 'evdi_helper')
+            for name in names:
+                (source / name).write_text('new ' + name)
+                (destination / name).write_text('old ' + name)
+            script = SOURCE + '\nPROJECT_DIR=$1\nBIN_DIR=$2\n'
+            if collision:
+                (destination / 'blent-usb-io').unlink()
+                (destination / 'blent-usb-io').mkdir()
+            else:
+                script += fail_last_rename
+            result = run_shell(script + 'install_binaries\n', [root, destination], cwd=REPO,
+                               capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+            for name in names:
+                if not collision or name != 'blent-usb-io':
+                    self.assertEqual((destination / name).read_text(), 'old ' + name)
+            self.assertEqual(list(destination.glob('.blent-install*')), [])
+            if collision:
+                (destination / 'blent-usb-io').rmdir()
+            result = run_shell(SOURCE + '\nPROJECT_DIR=$1\nBIN_DIR=$2\ninstall_binaries\n',
+                               [root, destination], cwd=REPO, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            for name in names:
+                self.assertEqual((destination / name).read_text(), 'new ' + name)
+
+    def test_t1946_failed_rollback_retains_previous_files_and_excludes_reinstall(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, installed = InstallerTest().upgrade_fixture(Path(directory))
+            stub = """
+mv() {
+    case "$3" in
+        */next/blent-usb-io|*/previous/blent) return 1 ;;
+    esac
+    command mv "$@"
+}
+"""
+            first = InstallerTest().install_fixture(source, installed, stub)
+            self.assertNotEqual(first.returncode, 0)
+            self.assertIn('Binary rollback incomplete', first.stdout)
+            backup = installed / '.blent-install.in-progress/previous/blent'
+            self.assertEqual(backup.read_text(), 'old-blent')
+            second = InstallerTest().install_fixture(source, installed)
+            self.assertNotEqual(second.returncode, 0)
+            self.assertIn('unresolved rollback', second.stdout)
+            self.assertEqual(backup.read_text(), 'old-blent')
+
+
 if __name__ == '__main__':
     unittest.main()
