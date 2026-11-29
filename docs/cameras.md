@@ -52,8 +52,12 @@ Automatic exposure compensation stays within the camera's range and ±2 EV.
 Auto tune can also request fast noise reduction and automatic anti-flicker.
 Video-driven adjustments need two matching observations at least 750 ms apart
 and acknowledgement of the previous request.
-Returning to **Manual tuning** reapplies your saved manual values. The CLI
-option is `--image-mode manual|auto`. Both modes keep the selected bitrate policy.
+On cameras with both FAST and OFF edge modes, Auto tune requests fast sharpening
+when the source image has enough light and visible edges. It turns sharpening off
+in dim, backlit or low-detail scenes to limit noise amplification. Other cameras
+keep their default sharpening. Returning to **Manual tuning** reapplies your
+saved manual values and restores the camera's default sharpening. The CLI option
+is `--image-mode manual|auto`. Both modes keep the selected bitrate policy.
 
 **Shadow correction** offers **Off**, **Auto** and **Manual**, with a 0–100% strength
 slider. Defaults are **Auto at 40%**. Auto meters the central half of each image

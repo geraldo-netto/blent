@@ -15,6 +15,7 @@ fn t1468_command_has_independent_cross_language_byte_oracle() {
     let command = Command {
         revision: 1,
         face_priority: false,
+        detail: Detail::Device,
         sensor: Sensor {
             exposure: -100,
             metering: Metering::Center,
@@ -39,6 +40,14 @@ fn t1468_command_has_independent_cross_language_byte_oracle() {
         .feedback(1)[25],
         3
     );
+    for (detail, wire) in [(Detail::Fast, 7), (Detail::Off, 11)] {
+        let chosen = Command {
+            face_priority: true,
+            detail,
+            ..command
+        };
+        assert_eq!(chosen.feedback(1)[25], wire);
+    }
     assert_eq!(
         Sensor::default(),
         Sensor {
@@ -71,6 +80,7 @@ fn t1468_capabilities_and_sensor_bounds_are_independent() {
         denominator: 1,
         center: false,
         face_priority: false,
+        detail: false,
         noise_mask: 1,
         flicker_mask: 1,
     };
@@ -109,7 +119,7 @@ fn t1468_invalid_capability_fields_are_rejected() {
         (17, 8),
         (18, 0),
         (18, 16),
-        (19, 2),
+        (19, 4),
     ] {
         let mut bytes = valid;
         bytes[index] = value;
@@ -159,4 +169,19 @@ fn t1955_face_priority_is_an_independent_capability_flag() {
     ];
     bytes[19] = 1;
     assert!(Capabilities::decode(bytes).unwrap().face_priority);
+}
+
+#[test]
+fn t1956_camera_can_advertise_detail_without_face_priority() {
+    let bytes = [
+        255, 255, 255, 250, 0, 0, 0, 6, 0, 0, 0, 1, 0, 0, 0, 3, 1, 7, 15, 2,
+    ];
+    let caps = Capabilities::decode(bytes).unwrap();
+    assert!(!caps.face_priority);
+    assert!(caps.detail);
+    for features in 0..=255 {
+        let mut candidate = bytes;
+        candidate[19] = features;
+        assert_eq!(Capabilities::decode(candidate).is_ok(), features <= 3);
+    }
 }

@@ -55,10 +55,11 @@ still allow explicit selection on the tablet.
 Direct USB uses the brokered accessory channel and a local TCP relay without ADB.
 It remains labelled experimental; selected-device physical evidence is described in
 [integration status](#direct-usb-camera-integration-status). Both carry the same
-authenticated stream. Its 102-byte `BLCAM005` header
+authenticated stream. Its 102-byte `BLCAM006` header
 contains the session credential, lens identity, rotation and 20-byte capability
 record (exposure step range, rational step, metering/noise/flicker availability,
-and native face-priority availability in bit 0 of byte 19),
+native face-priority availability in bit 0 of byte 19 and native FAST/OFF edge
+availability in bit 1),
 then four big-endian unsigned 16-bit dimensions: capture width/height and encoded
 width/height. Capture and output must have the same aspect ratio. Encoded dimensions
 must match the active invitation.
@@ -71,7 +72,8 @@ the host decoder input, the host sends an eight-byte big-endian acceptance count
 starting at one per connection, followed by an 18-byte latest-control command
 (revision u64, exposure i16 hundredths EV, metering/noise/flicker u8 each, bitrate
 ceiling/floor u16 each, flags u8; all multibyte values big-endian). Flags carry
-adaptive bitrate in bit 0 and native face-priority metering in bit 1.
+adaptive bitrate in bit 0, native face-priority metering in bit 1, and edge
+processing in bits 2–3 (0: recording template, 1: FAST, 2: OFF, 3: invalid).
 The original host session owns one latest snapshot; Android applies it on its
 original capture worker before native retirement. Repeated revisions have no
 native effects. Receipt status 0 accepts, 1 rejects unsupported input, 2 reports

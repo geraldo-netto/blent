@@ -9,6 +9,7 @@ fn t1468_camera_capability_controls_preserve_settings_and_render_all_labels() {
         denominator: 3,
         center: true,
         face_priority: false,
+        detail: false,
         noise_mask: 7,
         flicker_mask: 15,
     };
@@ -49,6 +50,7 @@ fn frame(
         denominator: 3,
         center,
         face_priority: false,
+        detail: false,
         noise_mask: 7,
         flicker_mask: 15,
     };
@@ -150,6 +152,7 @@ fn t1468_unavailable_exposure_does_not_silently_rewrite_saved_preference() {
         denominator: 1,
         center: false,
         face_priority: false,
+        detail: false,
         noise_mask: 1,
         flicker_mask: 1,
     };
@@ -225,6 +228,7 @@ fn t1787_sensor_controls_expose_associated_names_and_values() {
         denominator: 1,
         center: true,
         face_priority: false,
+        detail: false,
         noise_mask: 7,
         flicker_mask: 15,
     };
@@ -317,6 +321,7 @@ fn t1880_camera_slider_and_numeric_editor_emit_native_steps_within_three_ev() {
         denominator: 10,
         center: true,
         face_priority: false,
+        detail: false,
         noise_mask: 1,
         flicker_mask: 1,
     };
@@ -380,6 +385,7 @@ fn t1880_invalid_numeric_requests_leave_the_exposure_preference_untouched() {
         denominator: 2,
         center: true,
         face_priority: false,
+        detail: false,
         noise_mask: 1,
         flicker_mask: 1,
     };

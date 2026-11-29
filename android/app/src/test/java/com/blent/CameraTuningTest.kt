@@ -104,4 +104,47 @@ class CameraTuningTest {
         assertNotNull(manual.get(CaptureRequest.CONTROL_AE_REGIONS))
     }
 
+    @Test fun t1956_detailWireAllowsThreeModesAndRejectsOtherFlags() {
+        for (flags in 0..255) {
+            val wire = Buffer().writeLong(1).writeShort(0).writeByte(0).writeByte(0).writeByte(0)
+                .writeShort(3000).writeShort(1000).writeByte(flags)
+            when (flags) {
+                in 0..11 -> {
+                    val command = CameraTuningCommand.read(wire)
+                    assertEquals(flags / 4, command.sensor.detail)
+                    assertEquals(flags % 2 == 1, command.adaptive)
+                    assertEquals(flags % 4 >= 2, command.sensor.facePriority)
+                }
+                else -> assertThrows(java.io.IOException::class.java) { CameraTuningCommand.read(wire) }
+            }
+        }
+    }
+
+    @Test fun t1956_detailRequiresBothEdgeModesAndManualRestoresDefaults() {
+        val meta = metadata()
+        val key = CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES
+        val shadow = Shadows.shadowOf(meta)
+        shadow.set(key, intArrayOf(CaptureRequest.EDGE_MODE_FAST))
+        val fast = CameraSensorTuning(detail = 1)
+        val first = CameraDeviceCaptureShadow().createCaptureRequest(3)
+        val limited = CameraTuning(meta)
+        assertFalse(limited.capabilities.detail)
+        assertThrows(IllegalArgumentException::class.java) { limited.apply(first, fast) }
+        assertNull(first.get(CaptureRequest.EDGE_MODE))
+
+        shadow.set(key, intArrayOf(CaptureRequest.EDGE_MODE_OFF, CaptureRequest.EDGE_MODE_FAST))
+        val tuning = CameraTuning(meta)
+        val wire = Buffer()
+        tuning.capabilities.write(wire)
+        assertEquals(2, wire.readByteArray()[19].toInt())
+        tuning.apply(first, fast)
+        assertEquals(CaptureRequest.EDGE_MODE_FAST, first.get(CaptureRequest.EDGE_MODE))
+        val dim = CameraDeviceCaptureShadow().createCaptureRequest(3)
+        tuning.apply(dim, CameraSensorTuning(detail = 2))
+        assertEquals(CaptureRequest.EDGE_MODE_OFF, dim.get(CaptureRequest.EDGE_MODE))
+        val manual = CameraDeviceCaptureShadow().createCaptureRequest(3)
+        tuning.apply(manual, CameraSensorTuning())
+        assertNull(manual.get(CaptureRequest.EDGE_MODE))
+        assertThrows(IllegalArgumentException::class.java) { tuning.apply(manual, CameraSensorTuning(detail = 3)) }
+    }
 }

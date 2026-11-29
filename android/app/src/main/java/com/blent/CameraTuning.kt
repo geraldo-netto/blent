@@ -17,6 +17,7 @@ internal class CameraTuning(private val metadata: CameraCharacteristics) {
             builder.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_USE_SCENE_MODE)
             builder.set(CaptureRequest.CONTROL_SCENE_MODE, CaptureRequest.CONTROL_SCENE_MODE_FACE_PRIORITY)
         }
+        edgeMode(values.detail)?.let { builder.set(CaptureRequest.EDGE_MODE, it) }
         noise(values.noise)?.let { builder.set(CaptureRequest.NOISE_REDUCTION_MODE, it) }
         flicker(values.flicker)?.let { builder.set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE, it) }
     }
@@ -29,6 +30,15 @@ internal class CameraTuning(private val metadata: CameraCharacteristics) {
         builder.set(CaptureRequest.CONTROL_AE_REGIONS, arrayOf(region))
     }
     companion object {
+        private fun edgeMode(value: Int): Int? = when (value) {
+            1 -> CaptureRequest.EDGE_MODE_FAST
+            2 -> CaptureRequest.EDGE_MODE_OFF
+            else -> null
+        }
+        private fun supportsDetail(metadata: CameraCharacteristics): Boolean {
+            val modes = metadata.get(CameraCharacteristics.EDGE_AVAILABLE_EDGE_MODES) ?: return false
+            return CaptureRequest.EDGE_MODE_OFF in modes && CaptureRequest.EDGE_MODE_FAST in modes
+        }
         private fun noise(value: Int): Int? = when (value) {
             1 -> CaptureRequest.NOISE_REDUCTION_MODE_OFF
             2 -> CaptureRequest.NOISE_REDUCTION_MODE_FAST
@@ -59,7 +69,8 @@ internal class CameraTuning(private val metadata: CameraCharacteristics) {
             return CameraTuningCapabilities(range?.lower ?: 0, range?.upper ?: 0,
                 step?.numerator ?: 0, step?.denominator ?: 1, center,
                 mask(metadata.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES), (0..2).map(::noise)),
-                mask(metadata.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES), (0..3).map(::flicker)), facePriority = facePriority(metadata))
+                mask(metadata.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES), (0..3).map(::flicker)), facePriority = facePriority(metadata),
+                detail = supportsDetail(metadata))
         }
     }
 }

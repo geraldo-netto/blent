@@ -1,6 +1,6 @@
 //! Session-local exposure feedback from the decoded, limited-range Y plane.
-//! Each observation borrows one complete frame. Only timing and scene class survive the call.
-use super::{Capabilities, Flicker, Metering, Noise, Sensor};
+//! Each observation borrows one complete frame. Only timing and bounded observations survive the call.
+use super::{Capabilities, Detail, Flicker, Metering, Noise, Sensor};
 use crate::camera::CameraProfile;
 use anyhow::{ensure, Result};
 use std::time::Duration;
@@ -13,7 +13,10 @@ enum Scene {
     Bright,
 }
 
-fn observe_scene(frame: &[u8], width: usize, height: usize) -> Scene {
+fn observe_scene(frame: &[u8], width: usize, height: usize, detail: bool) -> (Scene, u32) {
+    let mut edges = 0;
+    let horizontal = (width / 320).max(1);
+    let vertical = (height / 240).max(1);
     let mut center = 0u32;
     let mut center_shadows = 0u32;
     let mut highlights = 0u32;
@@ -27,10 +30,26 @@ fn observe_scene(frame: &[u8], width: usize, height: usize) -> Scene {
             if (4..12).contains(&row) && (4..12).contains(&column) {
                 center += u32::from(sample);
                 center_shadows += u32::from(sample <= 77);
+                if detail {
+                    edges += edge(sample, frame[y * width + x + horizontal]);
+                    edges += edge(sample, frame[(y + vertical) * width + x]);
+                }
             }
         }
     }
-    classify(center / 64, center_shadows, highlights)
+    (classify(center / 64, center_shadows, highlights), edges)
+}
+
+fn edge(a: u8, b: u8) -> u32 {
+    u32::from(a.min(b) > 77 && (12..=80).contains(&a.abs_diff(b)))
+}
+
+fn detail_for(scene: Scene, edges: u32, supported: bool) -> Detail {
+    match (scene, edges, supported) {
+        (_, _, false) => Detail::Device,
+        (Scene::Balanced | Scene::Bright, 4.., true) => Detail::Fast,
+        _ => Detail::Off,
+    }
 }
 
 fn classify(center_mean: u32, center_shadows: u32, highlights: u32) -> Scene {
@@ -91,10 +110,17 @@ fn adjusted(scene: Scene, current: Sensor, caps: Capabilities) -> Sensor {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Adjustment {
+    pub sensor: Sensor,
+    pub detail: Detail,
+}
+
 #[derive(Default)]
 pub struct Feedback {
     next: Duration,
     previous: Option<Scene>,
+    previous_detail: Option<Detail>,
 }
 
 impl Feedback {
@@ -106,8 +132,8 @@ impl Feedback {
         frame: &[u8],
         profile: &CameraProfile,
         caps: Capabilities,
-        current: Sensor,
-    ) -> Result<Sensor> {
+        mut current: Adjustment,
+    ) -> Result<Adjustment> {
         if now < self.next {
             return Ok(current);
         }
@@ -116,14 +142,23 @@ impl Feedback {
             "Incomplete camera feedback frame"
         );
         caps.validate()?;
-        caps.accepts(current)?;
-        let scene = observe_scene(frame, profile.width as usize, profile.height as usize);
+        caps.accepts(current.sensor)?;
+        let (scene, edges) = observe_scene(
+            frame,
+            profile.width as usize,
+            profile.height as usize,
+            caps.detail,
+        );
         self.next = now.saturating_add(Duration::from_millis(750));
-        if self.previous.replace(scene) != Some(scene) {
-            return Ok(current);
+        let detail = detail_for(scene, edges, caps.detail);
+        if self.previous_detail.replace(detail) == Some(detail) {
+            current.detail = detail;
         }
-        self.previous = None;
-        Ok(adjusted(scene, current, caps))
+        if self.previous.replace(scene) == Some(scene) {
+            self.previous = None;
+            current.sensor = adjusted(scene, current.sensor, caps);
+        }
+        Ok(current)
     }
 }
 

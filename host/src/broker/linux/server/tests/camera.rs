@@ -23,7 +23,7 @@ use tokio::{
     sync::oneshot,
 };
 
-// T1474: current BLCAM005 capability and control records, independently encoded.
+// T1474: current BLCAM006 capability and control records, independently encoded.
 const CAPS: [u8; 20] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0];
 const CONTROL: [u8; 18] = [
     0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0x0b, 0xb8, 0x03, 0xe8, 1,

@@ -3,7 +3,10 @@
 use anyhow::{ensure, Result};
 use blent_config::camera::{
     adjustments::{Image, Status},
-    tuning::{balance::Feedback, Capabilities, Command, Encoding, Sensor},
+    tuning::{
+        balance::{Adjustment, Feedback},
+        Capabilities, Command, Encoding, Sensor,
+    },
     CameraProfile, ImageMode,
 };
 use std::sync::{Arc, Mutex};
@@ -34,7 +37,7 @@ struct State {
     image: Image,
     mode: ImageMode,
     manual: Sensor,
-    effective: Sensor,
+    effective: Adjustment,
     feedback: Feedback,
     encoding: Encoding,
     capabilities: Option<Capabilities>,
@@ -54,7 +57,7 @@ impl Session {
                 image: Image::from_profile(&profile),
                 mode: profile.image_mode,
                 manual: profile.sensor,
-                effective: sensor_for_mode(&profile),
+                effective: adjustment_for_mode(&profile),
                 feedback: Feedback::default(),
                 encoding: Encoding::from_profile(&profile),
                 capabilities: None,
@@ -104,9 +107,9 @@ impl Session {
                 == (self.profile.width, self.profile.height),
             "tablet encoded dimensions differ from the camera invitation"
         );
-        if state.mode == ImageMode::Auto && state.effective != Sensor::default() {
+        if state.mode == ImageMode::Auto && state.effective != Adjustment::default() {
             state.advance()?;
-            state.effective = Sensor::default();
+            state.effective = Adjustment::default();
         }
         state.capabilities = Some(capabilities);
         state.geometry = Some(geometry);
@@ -126,7 +129,8 @@ impl Session {
         ensure!(!state.closed, "Camera session is stopping or stopped");
         Ok(Command {
             revision: state.revision,
-            sensor: state.effective,
+            sensor: state.effective.sensor,
+            detail: state.effective.detail,
             face_priority: state.mode == ImageMode::Auto
                 && state.capabilities.is_some_and(|caps| caps.face_priority),
             encoding: state.encoding,
@@ -170,10 +174,13 @@ impl Session {
         self.state.lock().unwrap().closed = true;
     }
 }
-fn sensor_for_mode(profile: &CameraProfile) -> Sensor {
+fn adjustment_for_mode(profile: &CameraProfile) -> Adjustment {
     match profile.image_mode {
-        ImageMode::Manual => profile.sensor,
-        ImageMode::Auto => Sensor::default(),
+        ImageMode::Manual => Adjustment {
+            sensor: profile.sensor,
+            ..Adjustment::default()
+        },
+        ImageMode::Auto => Adjustment::default(),
     }
 }
 
@@ -224,10 +231,10 @@ impl State {
         self.advance()?;
         if self.mode != profile.image_mode {
             self.feedback = Feedback::default();
-            self.effective = sensor_for_mode(profile);
+            self.effective = adjustment_for_mode(profile);
         }
         if profile.image_mode == ImageMode::Manual {
-            self.effective = if unsupported {
+            self.effective.sensor = if unsupported {
                 Sensor::default()
             } else {
                 profile.sensor

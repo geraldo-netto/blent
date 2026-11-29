@@ -50,6 +50,7 @@ fn tuning_caps() -> Capabilities {
         denominator: 3,
         center: true,
         face_priority: false,
+        detail: false,
         noise_mask: 7,
         flicker_mask: 15,
     }
@@ -288,4 +289,64 @@ fn t1955_native_face_priority_owns_auto_exposure_and_manual_restores_the_sensor(
     session.update(&profile).unwrap();
     let _peer = session.begin_peer(tuning_caps(), geometry()).unwrap();
     assert!(!session.command().unwrap().face_priority);
+}
+
+#[test]
+fn t1956_detail_obeys_receipts_and_resets_for_manual_and_replacement() {
+    use blent_config::camera::tuning::Detail;
+
+    let mut profile = CameraProfile {
+        image_mode: ImageMode::Auto,
+        ..Default::default()
+    };
+    let session = Session::new(profile.clone());
+    let caps = Capabilities {
+        detail: true,
+        ..tuning_caps()
+    };
+    let peer = session.begin_peer(caps, geometry()).unwrap();
+    let mut frame = vec![112; profile.frame_bytes().unwrap()];
+    for y in (2..profile.height as usize).step_by(4) {
+        frame[y * profile.width as usize..(y + 2) * profile.width as usize].fill(151);
+    }
+    let observe = |second, frame: &[u8]| {
+        session
+            .observe_at(Duration::from_secs(second), frame)
+            .unwrap()
+    };
+    let initial = session.command().unwrap();
+    observe(0, &frame);
+    observe(1, &frame);
+    assert_eq!(session.command().unwrap(), initial);
+    session.receipt(initial.revision, 0).unwrap();
+    observe(2, &frame);
+    observe(3, &frame);
+    let automatic = session.command().unwrap();
+    assert_eq!(automatic.detail, Detail::Fast);
+    assert_eq!(automatic.revision, initial.revision + 1);
+
+    frame.fill(32);
+    observe(4, &frame);
+    observe(5, &frame);
+    assert_eq!(session.command().unwrap(), automatic);
+    session.receipt(automatic.revision, 0).unwrap();
+    observe(6, &frame);
+    observe(7, &frame);
+    let dim = session.command().unwrap();
+    assert_eq!(dim.detail, Detail::Off);
+    assert_eq!(dim.revision, automatic.revision + 1);
+
+    profile.image_mode = ImageMode::Manual;
+    session.update(&profile).unwrap();
+    assert_eq!(session.command().unwrap().detail, Detail::Device);
+    drop(peer);
+    profile.image_mode = ImageMode::Auto;
+    session.update(&profile).unwrap();
+    let _replacement = session.begin_peer(tuning_caps(), geometry()).unwrap();
+    let replaced = session.command().unwrap();
+    assert_eq!(replaced.detail, Detail::Device);
+    session.receipt(replaced.revision, 0).unwrap();
+    observe(8, &frame);
+    observe(9, &frame);
+    assert_eq!(session.command().unwrap().detail, Detail::Device);
 }

@@ -9,6 +9,7 @@ fn caps() -> Capabilities {
         denominator: 3,
         center: true,
         face_priority: false,
+        detail: false,
         noise_mask: 7,
         flicker_mask: 15,
     }
@@ -31,7 +32,7 @@ fn t1845_direction_requires_consistent_scene_and_respects_time_and_camera_limits
     for tick in 0..40 {
         let before = value;
         value = feedback
-            .observe(
+            .observe_sensor(
                 Duration::from_millis(750 * tick),
                 &frame,
                 &profile,
@@ -51,7 +52,7 @@ fn t1845_direction_requires_consistent_scene_and_respects_time_and_camera_limits
     frame.fill(235);
     for tick in 0..50 {
         value = feedback
-            .observe(
+            .observe_sensor(
                 Duration::from_millis(30_000 + 750 * tick),
                 &frame,
                 &profile,
@@ -62,7 +63,7 @@ fn t1845_direction_requires_consistent_scene_and_respects_time_and_camera_limits
     }
     assert_eq!(value.exposure, -200);
     let unchanged = feedback
-        .observe(
+        .observe_sensor(
             Duration::from_millis(30_000),
             &frame,
             &profile,
@@ -85,7 +86,7 @@ fn t1845_backlight_highlights_chroma_and_unavailable_controls() {
     let mut value = Sensor::default();
     for tick in 0..6 {
         value = feedback
-            .observe(Duration::from_secs(tick), &frame, &profile, caps(), value)
+            .observe_sensor(Duration::from_secs(tick), &frame, &profile, caps(), value)
             .unwrap();
     }
     assert_eq!(value.exposure, 0);
@@ -96,18 +97,19 @@ fn t1845_backlight_highlights_chroma_and_unavailable_controls() {
         numerator: 0,
         center: false,
         face_priority: false,
+        detail: false,
         noise_mask: 1,
         flicker_mask: 1,
         ..caps()
     };
     for size in [0, 1, frame.len() - 1, frame.len() + 1] {
         assert!(Feedback::default()
-            .observe(Duration::ZERO, &vec![0; size], &profile, caps(), value)
+            .observe_sensor(Duration::ZERO, &vec![0; size], &profile, caps(), value)
             .is_err());
     }
     for tick in 0..5 {
         let actual = feedback
-            .observe(
+            .observe_sensor(
                 Duration::from_secs(10 + tick),
                 &frame,
                 &profile,
@@ -127,7 +129,7 @@ fn t1845_changing_light_cannot_pump_exposure() {
     for tick in 0..12 {
         let frame = vec![if tick % 2 == 0 { 34 } else { 210 }; profile.frame_bytes().unwrap()];
         value = feedback
-            .observe(Duration::from_secs(tick), &frame, &profile, caps(), value)
+            .observe_sensor(Duration::from_secs(tick), &frame, &profile, caps(), value)
             .unwrap();
         assert_eq!(value, Sensor::default());
     }
@@ -175,7 +177,7 @@ fn t1845_balanced_light_holds_exposure_and_releases_dim_scene_controls() {
     };
     for tick in 0..2 {
         sensor = feedback
-            .observe(Duration::from_secs(tick), &frame, &profile, caps(), sensor)
+            .observe_sensor(Duration::from_secs(tick), &frame, &profile, caps(), sensor)
             .unwrap();
     }
     assert_eq!(sensor.exposure, 33);
@@ -199,7 +201,7 @@ fn t1953_bright_background_keeps_a_dark_center_subject_from_losing_exposure() {
     let initial = Sensor::default();
     let sample = |feedback: &mut Feedback, seconds| {
         feedback
-            .observe(
+            .observe_sensor(
                 Duration::from_secs(seconds),
                 &frame,
                 &profile,
@@ -212,4 +214,112 @@ fn t1953_bright_background_keeps_a_dark_center_subject_from_losing_exposure() {
     let result = sample(&mut feedback, 1);
     assert_eq!(result.exposure, initial.exposure);
     assert_eq!(result.metering, Metering::Center);
+}
+
+impl Feedback {
+    fn observe_sensor(
+        &mut self,
+        time: Duration,
+        frame: &[u8],
+        profile: &CameraProfile,
+        caps: Capabilities,
+        sensor: Sensor,
+    ) -> Result<Sensor> {
+        self.observe(
+            time,
+            frame,
+            profile,
+            caps,
+            Adjustment {
+                sensor,
+                detail: Detail::Device,
+            },
+        )
+        .map(|value| value.sensor)
+    }
+}
+
+#[test]
+fn t1956_detail_needs_stable_light_and_edges_and_ignores_chroma() {
+    let profile = profile();
+    let mut feedback = Feedback::default();
+    let supported = Capabilities {
+        detail: true,
+        ..caps()
+    };
+    let lit = detail_frame(&profile, 112, 147);
+    let dim = detail_frame(&profile, 34, 64);
+    let flat = detail_frame(&profile, 126, 126);
+    let mut current = Adjustment::default();
+    for (time, frame, expected) in [
+        (0, &lit, Detail::Device),
+        (400, &lit, Detail::Device),
+        (750, &lit, Detail::Fast),
+        (1500, &dim, Detail::Fast),
+        (2250, &lit, Detail::Fast),
+        (3000, &dim, Detail::Fast),
+        (3750, &dim, Detail::Off),
+        (4500, &flat, Detail::Off),
+        (5250, &flat, Detail::Off),
+    ] {
+        current = feedback
+            .observe(
+                Duration::from_millis(time),
+                frame,
+                &profile,
+                supported,
+                current,
+            )
+            .unwrap();
+        assert_eq!(current.detail, expected, "{time}ms");
+    }
+    let mut unsupported = Feedback::default();
+    for time in [0, 750] {
+        assert_eq!(
+            unsupported
+                .observe(
+                    Duration::from_millis(time),
+                    &lit,
+                    &profile,
+                    caps(),
+                    Adjustment::default()
+                )
+                .unwrap()
+                .detail,
+            Detail::Device
+        );
+    }
+}
+
+#[test]
+fn t1956_edge_samples_exclude_shadows_and_saturated_transitions() {
+    for (a, b, expected) in [
+        (77, 96, 0),
+        (78, 89, 0),
+        (78, 90, 1),
+        (112, 192, 1),
+        (112, 193, 0),
+        (255, 0, 0),
+    ] {
+        assert_eq!(edge(a, b), expected);
+        assert_eq!(edge(b, a), expected);
+    }
+    for (scene, edges, supported, expected) in [
+        (Scene::Dim, 128, true, Detail::Off),
+        (Scene::Backlit, 128, true, Detail::Off),
+        (Scene::Balanced, 3, true, Detail::Off),
+        (Scene::Bright, 4, true, Detail::Fast),
+        (Scene::Bright, 128, false, Detail::Device),
+    ] {
+        assert_eq!(detail_for(scene, edges, supported), expected);
+    }
+}
+
+fn detail_frame(profile: &CameraProfile, base: u8, adjacent: u8) -> Vec<u8> {
+    let mut frame = vec![base; profile.frame_bytes().unwrap()];
+    for y in (1..profile.height as usize).step_by(2) {
+        frame[y * profile.width as usize..(y + 1) * profile.width as usize].fill(adjacent);
+    }
+    frame[(profile.width * profile.height) as usize..].fill(255 - base);
+    frame
 }
