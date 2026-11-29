@@ -36,6 +36,12 @@ fn t1467_invalid_and_exhausted_updates_preserve_original_settings() {
     assert_eq!(session.snapshot().1, Image::from_profile(&profile));
 }
 
+fn geometry() -> blent_config::camera::geometry::Geometry {
+    blent_config::camera::geometry::Geometry {
+        capture: (1280, 720),
+        output: (1280, 720),
+    }
+}
 fn tuning_caps() -> Capabilities {
     Capabilities {
         minimum: -6,
@@ -51,7 +57,7 @@ fn tuning_caps() -> Capabilities {
 fn t1468_tablet_receipts_do_not_acknowledge_newer_or_replacement_controls() {
     let mut profile = CameraProfile::default();
     let session = Session::new(profile.clone());
-    session.capabilities(tuning_caps()).unwrap();
+    session.capabilities(tuning_caps(), geometry()).unwrap();
     let first = session.command().unwrap();
     session.applied(first.revision);
     assert!(session.status().pending);
@@ -72,7 +78,7 @@ fn t1468_tablet_receipts_do_not_acknowledge_newer_or_replacement_controls() {
     session.receipt(next.revision, 2).unwrap();
     assert!(!session.status().pending);
     assert!(session.status().error.unwrap().contains("could not"));
-    session.capabilities(tuning_caps()).unwrap();
+    session.capabilities(tuning_caps(), geometry()).unwrap();
     assert!(session.status().pending);
     session.receipt(next.revision, 1).unwrap();
     assert!(session.status().error.unwrap().contains("unsupported"));
@@ -85,7 +91,7 @@ fn t1468_tablet_receipts_do_not_acknowledge_newer_or_replacement_controls() {
 fn t1468_unsupported_and_invalid_receipts_preserve_admitted_state() {
     let mut profile = CameraProfile::default();
     let session = Session::new(profile.clone());
-    session.capabilities(tuning_caps()).unwrap();
+    session.capabilities(tuning_caps(), geometry()).unwrap();
     profile.sensor.exposure = 250;
     let status = session.update(&profile).unwrap();
     assert!(status.error.is_some());
@@ -103,7 +109,7 @@ fn t1846_manual_values_survive_auto_receipts_and_live_edits() {
     let mut profile = CameraProfile::default();
     profile.sensor.exposure = -100;
     let live = Session::new(profile.clone());
-    live.capabilities(tuning_caps()).unwrap();
+    live.capabilities(tuning_caps(), geometry()).unwrap();
     let frame = vec![30; profile.frame_bytes().unwrap()];
     let initial = live.command().unwrap();
     assert_eq!(initial.sensor.exposure, -100);
@@ -151,26 +157,26 @@ fn t1846_reconnect_rejected_controls_and_stop_isolate_feedback() {
     let frame = vec![25; profile.frame_bytes().unwrap()];
     let initial = live.command().unwrap();
     live.observe_at(Duration::ZERO, &frame).unwrap();
-    live.capabilities(tuning_caps()).unwrap();
+    live.capabilities(tuning_caps(), geometry()).unwrap();
     live.receipt(initial.revision, 1).unwrap();
     for tick in 0..4 {
         live.observe_at(Duration::from_secs(tick), &frame).unwrap();
     }
     assert_eq!(live.command().unwrap(), initial);
-    live.capabilities(tuning_caps()).unwrap();
+    live.capabilities(tuning_caps(), geometry()).unwrap();
     live.receipt(initial.revision, 0).unwrap();
     for tick in 5..7 {
         live.observe_at(Duration::from_secs(tick), &frame).unwrap();
     }
     let changed = live.command().unwrap();
     assert_ne!(changed.sensor, initial.sensor);
-    live.capabilities(tuning_caps()).unwrap();
+    live.capabilities(tuning_caps(), geometry()).unwrap();
     assert_eq!(live.command().unwrap().sensor, Sensor::default());
     assert!(live.command().unwrap().revision > changed.revision);
     let replacement = Session::new(profile);
     assert_eq!(replacement.command().unwrap(), initial);
     live.close();
-    assert!(live.capabilities(tuning_caps()).is_err());
+    assert!(live.capabilities(tuning_caps(), geometry()).is_err());
     assert!(live.observe_at(Duration::from_secs(12), &frame).is_err());
 }
 
@@ -182,7 +188,7 @@ fn t1846_unsupported_manual_preset_stops_auto_and_remains_editable() {
     };
     profile.sensor.exposure = 250;
     let live = Session::new(profile.clone());
-    live.capabilities(tuning_caps()).unwrap();
+    live.capabilities(tuning_caps(), geometry()).unwrap();
     profile.image_mode = ImageMode::Manual;
     assert!(live.update(&profile).unwrap().error.is_some());
     let safe = live.command().unwrap();
@@ -196,4 +202,25 @@ fn t1846_unsupported_manual_preset_stops_auto_and_remains_editable() {
     profile.sensor.exposure = 100;
     assert!(live.update(&profile).unwrap().error.is_none());
     assert_eq!(live.command().unwrap().sensor, profile.sensor);
+}
+
+#[test]
+fn t1830_geometry_is_bound_to_the_admitted_output_and_original_session() {
+    let profile = CameraProfile {
+        width: 800,
+        height: 450,
+        ..Default::default()
+    };
+    let live = Session::new(profile.clone());
+    let mut geometry = blent_config::camera::geometry::Geometry {
+        capture: (640, 360),
+        output: (800, 450),
+    };
+    assert_eq!(live.status().geometry, None);
+    live.capabilities(tuning_caps(), geometry).unwrap();
+    assert_eq!(live.status().geometry, Some(geometry));
+    geometry.output = (960, 540);
+    assert!(live.capabilities(tuning_caps(), geometry).is_err());
+    assert_eq!(live.status().geometry.unwrap().output, (800, 450));
+    assert_eq!(Session::new(profile).status().geometry, None);
 }

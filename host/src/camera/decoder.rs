@@ -83,7 +83,7 @@ fn receive_capabilities(
         .live
         .clone()
         .unwrap_or_else(|| crate::camera_live::Session::new(options.clone()));
-    live.capabilities(header.capabilities)?;
+    live.capabilities(header.capabilities, header.geometry)?;
     Ok(live)
 }
 

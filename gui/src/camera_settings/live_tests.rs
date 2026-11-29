@@ -25,6 +25,10 @@ impl CameraBackend for Backend {
         self.updates.set(self.updates.get() + 1);
         Ok(blent_config::camera::adjustments::Status {
             capabilities: None,
+            geometry: Some(blent_config::camera::geometry::Geometry {
+                capture: (640, 360),
+                output: (800, 450),
+            }),
             pending: self.mode.get() == 0,
             restart_required: self.mode.get() == 1,
             error: (self.mode.get() == 2).then(|| "Unsupported control".into()),
@@ -43,6 +47,7 @@ fn t1467_live_render_updates_without_restart_and_surfaces_each_outcome() {
         ..Default::default()
     };
     let context = egui::Context::default();
+    context.enable_accesskit();
     let mut profile = CameraProfile::default();
     for value in 0..4 {
         mode.set(value);
@@ -53,6 +58,11 @@ fn t1467_live_render_updates_without_restart_and_surfaces_each_outcome() {
             egui::CentralPanel::default().show(ctx, |ui| panel.live_adjustments(ui, &profile));
         });
         assert!(!output.shapes.is_empty());
+        let nodes = output.platform_output.accesskit_update.unwrap().nodes;
+        let geometry = nodes.iter().any(|(_, node)| {
+            node.value() == Some("Tablet capture 640 × 360 → output 800 × 450")
+        });
+        assert_eq!(geometry, value != 3, "T1830 admitted camera geometry");
     }
     assert_eq!(updates.get(), 3);
     // Explicitly release fixture; no resource or native callback was admitted.

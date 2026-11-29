@@ -32,6 +32,7 @@ async fn t1126_pending_original_decoder_rejects_native_replacement_before_spawn(
                 token.as_bytes(),
                 &[0, 0],
                 &protocol::tests::CAPS,
+                &protocol::tests::SMALL,
             ]
             .concat(),
         )
@@ -83,6 +84,7 @@ async fn t1126_live_decoder_is_observed_until_its_cancelled_future_retires() {
                 token.as_bytes(),
                 &[0, 0],
                 &protocol::tests::CAPS,
+                &protocol::tests::SMALL,
             ]
             .concat(),
         )
@@ -153,6 +155,7 @@ async fn t1846_closed_session_rejects_late_rear_capabilities_before_decoder_crea
             token.as_bytes(),
             &[1, 0],
             &protocol::tests::CAPS,
+            &protocol::tests::dimensions(profile.width as u16, profile.height as u16),
         ]
         .concat();
         client.write_all(&header).await.unwrap();

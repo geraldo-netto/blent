@@ -55,9 +55,12 @@ still allow explicit selection on the tablet.
 Direct USB uses the brokered accessory channel and a local TCP relay without ADB.
 It remains labelled experimental; selected-device physical evidence is described in
 [integration status](#direct-usb-camera-integration-status). Both carry the same
-authenticated stream. Its 94-byte `BLCAM003` header
+authenticated stream. Its 102-byte `BLCAM004` header
 contains the session credential, lens identity, rotation and 20-byte capability
-record (exposure step range, rational step, metering/noise/flicker availability).
+record (exposure step range, rational step, metering/noise/flicker availability),
+then four big-endian unsigned 16-bit dimensions: capture width/height and encoded
+width/height. Capture and output must have the same aspect ratio. Encoded dimensions
+must match the active invitation.
 Each packet begins with a nine-byte control receipt (revision u64, status u8), followed by bounded
 big-endian length-prefixed H.264 packets. Packets are capped at 2 MiB; connection,
 read/write and encoder-progress deadlines bound stalled sessions. Each new lens

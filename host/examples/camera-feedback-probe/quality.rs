@@ -12,6 +12,8 @@ pub(super) struct Bucket {
     frames: u64,
     pending_frames: u64,
     acknowledged_frames: u64,
+    capture_size: Option<(u16, u16)>,
+    output_size: Option<(u16, u16)>,
     samples: u64,
     luma_sum: u64,
     center_luma_sum: u64,
@@ -86,6 +88,10 @@ impl Comparison {
             self.profile.height as usize,
         );
         let bucket = self.buckets.last_mut().unwrap();
+        if let Some(geometry) = status.geometry {
+            bucket.capture_size = Some(geometry.capture);
+            bucket.output_size = Some(geometry.output);
+        }
         bucket.frames += 1;
         bucket.pending_frames += u64::from(status.pending);
         bucket.acknowledged_frames +=

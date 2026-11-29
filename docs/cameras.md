@@ -192,8 +192,7 @@ it alongside GUI camera sharing: both enforce exclusive output ownership.
 Default capture is 1280x720, 30 FPS and a 3000 kbit/s H.264 target. Optional
 `--mirror` mirrors exported video. Width accepts even values 160–1920; height
 accepts even values 120–1080; FPS accepts 5–30 and bitrate accepts 256–20000
-kbit/s. These are request limits, not guaranteed modes: Android rejects profiles
-its camera does not advertise. A bitrate target is not a measured traffic rate.
+kbit/s. The tablet checks the lens, encoder and any scaling requirements for each request. A bitrate target is not a measured traffic rate.
 Larger profiles cost USB bandwidth, decoding/encoding work and tablet power.
 
 Sensor flags configure the new CLI session:
@@ -210,13 +209,17 @@ camera's center subject. These flags neither edit saved preferences nor adjust
 another running session. Use the GUI's live camera controls for an existing
 GUI-owned session; launching another CLI camera command is not a live update.
 
-The resolution chooser lists 180p (320×180), 360p (640×360), 480p (640×480, 4:3),
-720p (1280×720), and 1080p (1920×1080). The two lowest presets are available
-for low-detail calls. These preserve the same explicit Start and Android consent.
-The 180p output deliberately uses native 640×360 capture and host downscaling;
-both presets therefore require the camera to advertise 640×360. Other profiles
-use their selected dimensions for native capture. Unsupported native sizes report
-an error. The default remains 720p. Lower FPS and bitrate can further reduce the
+The resolution chooser lists 180p (320×180), 360p (640×360), 450p (800×450),
+480p (640×480, 4:3), 540p (960×540), 720p (1280×720) and 1080p (1920×1080).
+720p is the default. The tablet prefers a camera-native size at the requested frame rate.
+When 180p, 450p or 540p is unavailable natively, Blent can scale a 640×360 camera
+input on the tablet GPU and send the selected size through the hardware encoder.
+The camera must advertise the input and the encoder must accept the output and
+frame rate. Android 10 or later is required for the scaled path. While streaming,
+the desktop shows the tablet capture and encoded output dimensions. Upscaling
+produces more output pixels from the same captured detail. On the tested tablet
+scaling used additional CPU and memory. 1440p (QHD) and 2160p (4K UHD) exceed
+the current camera profile limits. Lower frame rates and bitrate can reduce the
 tablet-to-computer stream. The calling application's own resolution, bitrate and network behavior
 determine internet usage; the Blent camera bitrate controls its USB stream.
 
@@ -235,7 +238,7 @@ Pairing and Android permission remain separate. Stop affects only camera sharing
 Direct USB remains experimental. [T858 acceptance](reviews/artifacts/2026-10-20-media-acceptance/T858/README.md)
 records front 640×360 and rear 320×180 delivery on an API 36 RugKing Pad 2 Pro,
 with debugging on/off, fresh consent after software-only reconnect, separate Stop
-and original worker retirement. The 320×180 output uses native 640×360 capture.
+and original worker retirement. That build downscaled native 640×360 capture to 320×180 on the host.
 Other devices/providers and unrestricted latency or leak freedom are not qualified.
 
 Starting a **new USB connection** can reset that tablet's USB transport and briefly

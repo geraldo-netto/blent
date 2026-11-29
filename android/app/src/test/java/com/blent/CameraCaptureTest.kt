@@ -197,7 +197,7 @@ class CameraCaptureTest {
                             CameraEncoderShadow.step = 0
                             peer.soTimeout = 2000
                             val input = java.io.DataInputStream(peer.getInputStream())
-                            input.readFully(ByteArray(94)); peer.getOutputStream().write("OK".toByteArray())
+                            input.readFully(ByteArray(102)); peer.getOutputStream().write("OK".toByteArray())
                             var sequence = 0L
                             while (true) {
                                 input.readFully(ByteArray(9))

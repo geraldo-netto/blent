@@ -1,9 +1,11 @@
 use super::*;
 
 #[test]
-fn t1231_export_and_native_capture_profiles_have_explicit_dimensions() {
+fn t1231_t1830_invites_the_encoded_output_and_preserves_the_export_profile() {
     for (width, height, native_width, native_height) in [
-        (320, 180, 640, 360),
+        (320, 180, 320, 180),
+        (800, 450, 800, 450),
+        (960, 540, 960, 540),
         (640, 360, 640, 360),
         (640, 480, 640, 480),
         (1280, 720, 1280, 720),

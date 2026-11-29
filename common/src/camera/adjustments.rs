@@ -40,6 +40,7 @@ impl Image {
 }
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Status {
+    pub geometry: Option<super::geometry::Geometry>,
     pub capabilities: Option<super::tuning::Capabilities>,
     pub pending: bool,
     pub restart_required: bool,

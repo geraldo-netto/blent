@@ -93,7 +93,7 @@ async fn t1231_adb_invites_capture_size_without_changing_export_size() {
     profile.height = 180;
     bridge.invite(&"a".repeat(64), &profile).await.unwrap();
     let invitation = std::fs::read_to_string(root.path().join("invitation")).unwrap();
-    assert!(invitation.contains(" --ei width 640 --ei height 360 "));
+    assert!(invitation.contains(" --ei width 320 --ei height 180 "));
     assert_eq!((profile.width, profile.height), (320, 180));
 }
 
@@ -161,6 +161,7 @@ async fn t539_real_h264_upload_decodes_only_to_selected_endpoint() {
                     token.as_bytes(),
                     &[0, 0],
                     &protocol::tests::CAPS,
+                    &protocol::tests::SMALL,
                 ]
                 .concat(),
             )
@@ -327,6 +328,7 @@ async fn t539_rejects_encoded_dimensions_above_negotiated_profile() {
                     token.as_bytes(),
                     &[0, 0],
                     &protocol::tests::CAPS,
+                    &protocol::tests::SMALL,
                 ]
                 .concat(),
             )
@@ -382,6 +384,7 @@ async fn t539_stalled_decoder_cannot_hold_camera_session_forever() {
                     token.as_bytes(),
                     &[0, 0],
                     &protocol::tests::CAPS,
+                    &protocol::tests::SMALL,
                 ]
                 .concat(),
             )
@@ -495,6 +498,7 @@ async fn t539_producer_failure_retires_session_and_rejects_foreign_clients() {
                     token.as_bytes(),
                     &[1, 0],
                     &protocol::tests::CAPS,
+                    &protocol::tests::SMALL,
                 ]
                 .concat(),
             )
@@ -555,6 +559,7 @@ async fn t543_host_reports_frames_and_rejects_unselected_lens() {
                 token.as_bytes(),
                 &[1, 0],
                 &protocol::tests::CAPS,
+                &protocol::tests::SMALL,
             ]
             .concat(),
         )
@@ -646,6 +651,7 @@ async fn transformed_test_frame(
                     token.as_bytes(),
                     &[0, 0],
                     &protocol::tests::CAPS,
+                    &protocol::tests::dimensions(profile.width as u16, profile.height as u16),
                 ]
                 .concat(),
             )
@@ -672,33 +678,33 @@ async fn transformed_test_frame(
 }
 
 #[tokio::test]
-async fn t1231_native_360p_capture_decodes_into_exact_180p_and_360p_outputs() {
+async fn t1231_tablet_sized_180p_and_360p_streams_decode_into_exact_outputs() {
     let ffmpeg = executable("ffmpeg").unwrap();
-    let encoded = tokio::process::Command::new(ffmpeg)
-        .args([
-            "-v",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=red:s=640x360:r=30",
-            "-frames:v",
-            "8",
-            "-c:v",
-            "libx264",
-            "-threads",
-            "1",
-            "-tune",
-            "zerolatency",
-            "-f",
-            "h264",
-            "pipe:1",
-        ])
-        .output()
-        .await
-        .unwrap();
-    assert!(encoded.status.success());
     for (width, height) in [(320, 180), (640, 360)] {
+        let encoded = tokio::process::Command::new(&ffmpeg)
+            .args([
+                "-v",
+                "error",
+                "-f",
+                "lavfi",
+                "-i",
+                &format!("color=red:s={width}x{height}:r=30"),
+                "-frames:v",
+                "8",
+                "-c:v",
+                "libx264",
+                "-threads",
+                "1",
+                "-tune",
+                "zerolatency",
+                "-f",
+                "h264",
+                "pipe:1",
+            ])
+            .output()
+            .await
+            .unwrap();
+        assert!(encoded.status.success());
         let mut profile = options();
         profile.width = width;
         profile.height = height;

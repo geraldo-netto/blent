@@ -23,6 +23,7 @@ struct State {
     feedback: Feedback,
     encoding: Encoding,
     capabilities: Option<Capabilities>,
+    geometry: Option<blent_config::camera::geometry::Geometry>,
     received: u64,
     receipt_status: u8,
     revision: u64,
@@ -42,6 +43,7 @@ impl Session {
                 feedback: Feedback::default(),
                 encoding: Encoding::from_profile(&profile),
                 capabilities: None,
+                geometry: None,
                 received: 0,
                 receipt_status: 0,
                 revision: 1,
@@ -71,15 +73,25 @@ impl Session {
         }
         Ok(status)
     }
-    pub fn capabilities(&self, capabilities: Capabilities) -> Result<()> {
+    pub fn capabilities(
+        &self,
+        capabilities: Capabilities,
+        geometry: blent_config::camera::geometry::Geometry,
+    ) -> Result<()> {
         let mut state = self.state.lock().unwrap();
         ensure!(!state.closed, "Camera session is stopping or stopped");
+        ensure!(
+            (u32::from(geometry.output.0), u32::from(geometry.output.1))
+                == (self.profile.width, self.profile.height),
+            "tablet encoded dimensions differ from the camera invitation"
+        );
         if state.mode == ImageMode::Auto && state.effective != Sensor::default() {
             state.advance()?;
             state.effective = Sensor::default();
         }
         state.feedback = Feedback::default();
         state.capabilities = Some(capabilities);
+        state.geometry = Some(geometry);
         state.received = 0;
         state.receipt_status = 0;
         Ok(())
@@ -235,6 +247,7 @@ impl State {
             restart_required: self.restart,
             error: self.error(),
             capabilities: self.capabilities,
+            geometry: self.geometry,
         }
     }
 }

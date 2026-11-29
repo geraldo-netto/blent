@@ -111,6 +111,13 @@ impl Panel {
         match backend.adjust(&options) {
             Ok(status) => {
                 self.capabilities = status.capabilities;
+                if let Some(geometry) = status.geometry {
+                    let (w, h) = geometry.capture;
+                    let (out_w, out_h) = geometry.output;
+                    ui.label(format!(
+                        "Tablet capture {w} × {h} → output {out_w} × {out_h}"
+                    ));
+                }
                 if status.restart_required {
                     ui.label("Restart required for camera session changes");
                 }
@@ -473,7 +480,9 @@ fn resolution(ui: &mut egui::Ui, options: &mut CameraProfile) {
             for (width, height) in [
                 (320, 180),
                 (640, 360),
+                (800, 450),
                 (640, 480),
+                (960, 540),
                 (1280, 720),
                 (1920, 1080),
             ] {

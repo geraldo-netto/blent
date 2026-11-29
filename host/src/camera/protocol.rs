@@ -2,12 +2,13 @@
 use anyhow::{ensure, Result};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
-pub const MAGIC: &[u8; 8] = b"BLCAM003";
+pub const MAGIC: &[u8; 8] = b"BLCAM004";
 pub const MAX_PACKET: usize = 2 * 1024 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Header {
     pub lens: usize,
+    pub geometry: blent_config::camera::geometry::Geometry,
     pub rotation: u8,
     pub capabilities: blent_config::camera::tuning::Capabilities,
 }
@@ -25,7 +26,10 @@ pub async fn header(reader: &mut (impl AsyncRead + Unpin), token: &str) -> Resul
     ensure!(bytes[73] <= 3, "invalid camera rotation");
     let mut capabilities = [0; 20];
     reader.read_exact(&mut capabilities).await?;
+    let mut dimensions = [0; 8];
+    reader.read_exact(&mut dimensions).await?;
     Ok(Header {
+        geometry: blent_config::camera::geometry::Geometry::decode(dimensions)?,
         lens: bytes[72] as usize,
         rotation: bytes[73],
         capabilities: blent_config::camera::tuning::Capabilities::decode(capabilities)?,
@@ -54,13 +58,26 @@ pub async fn packet(reader: &mut (impl AsyncRead + Unpin)) -> Result<Vec<u8>> {
 }
 
 #[cfg(test)]
-pub(super) mod tests {
+pub(crate) mod tests {
     use super::*;
 
     pub(crate) const CAPS: [u8; 20] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0];
 
+    pub(crate) const SMALL: [u8; 8] = [0, 160, 0, 120, 0, 160, 0, 120];
+    pub(crate) fn dimensions(width: u16, height: u16) -> [u8; 8] {
+        let [a, b] = width.to_be_bytes();
+        let [c, d] = height.to_be_bytes();
+        [a, b, c, d, a, b, c, d]
+    }
     pub(super) fn greeting() -> Vec<u8> {
-        [MAGIC.as_slice(), "a".repeat(64).as_bytes(), &[0, 0], &CAPS].concat()
+        [
+            MAGIC.as_slice(),
+            "a".repeat(64).as_bytes(),
+            &[0, 0],
+            &CAPS,
+            &SMALL,
+        ]
+        .concat()
     }
 
     #[tokio::test]
@@ -75,6 +92,10 @@ pub(super) mod tests {
                     header(&mut bytes.as_slice(), &token).await.unwrap(),
                     Header {
                         lens: lens as usize,
+                        geometry: blent_config::camera::geometry::Geometry {
+                            capture: (160, 120),
+                            output: (160, 120)
+                        },
                         rotation,
                         capabilities: blent_config::camera::tuning::Capabilities::decode(CAPS)
                             .unwrap(),
@@ -87,7 +108,7 @@ pub(super) mod tests {
             bytes[index] = 255;
             assert!(header(&mut bytes.as_slice(), &token).await.is_err());
         }
-        for length in 0..94 {
+        for length in 0..102 {
             assert!(header(&mut &greeting()[..length], &token).await.is_err());
         }
     }

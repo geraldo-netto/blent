@@ -10,6 +10,7 @@ pub mod transform;
 pub mod tuning;
 pub use adjustments::ShadowMode;
 pub mod connection;
+pub mod geometry;
 mod preview;
 pub mod stop;
 pub use preview::CameraPreview;
@@ -168,7 +169,7 @@ impl CameraProfile {
             matches!(self.rotation, 0 | 90 | 180 | 270),
             "camera rotation must be 0, 90, 180 or 270 degrees"
         );
-        self.validate_dimensions()?;
+        geometry::validate_dimensions(self.width, self.height)?;
         ensure!((5..=30).contains(&self.fps), "camera FPS must be 5–30");
         ensure!(
             (256..=20000).contains(&self.bitrate),
@@ -189,27 +190,11 @@ impl CameraProfile {
         Ok(())
     }
 
-    fn validate_dimensions(&self) -> Result<()> {
-        ensure!(
-            (160..=1920).contains(&self.width),
-            "camera width must be 160–1920"
-        );
-        ensure!(
-            (120..=1080).contains(&self.height),
-            "camera height must be 120–1080"
-        );
-        ensure!(
-            self.width.is_multiple_of(2) && self.height.is_multiple_of(2),
-            "camera dimensions must be even"
-        );
-        Ok(())
-    }
-
     /// Planar YUV420 byte size for supported, even dimensions. Unchecked public
     /// profiles must be rejected before any allocation; unrelated settings do
     /// not affect the layout. Valid bounds also prove the u64 product cannot wrap.
     pub fn frame_bytes(&self) -> Result<usize> {
-        self.validate_dimensions()?;
+        geometry::validate_dimensions(self.width, self.height)?;
         let bytes = u64::from(self.width) * u64::from(self.height) * 3 / 2;
         Ok(usize::try_from(bytes)?)
     }
@@ -297,7 +282,9 @@ mod tests {
     fn t1846_camera_cli_selects_auto_or_manual_and_rejects_unknown_modes() {
         for (input, mode) in [("auto", ImageMode::Auto), ("manual", ImageMode::Manual)] {
             let cli = Cli::try_parse_from(["blent", "cameras", "--image-mode", input]).unwrap();
-            let Some(Commands::Cameras(options)) = cli.command else { panic!() };
+            let Some(Commands::Cameras(options)) = cli.command else {
+                panic!()
+            };
             assert_eq!(options.image_mode, mode);
         }
         assert!(Cli::try_parse_from(["blent", "cameras", "--image-mode", "guess"]).is_err());
