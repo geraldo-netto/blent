@@ -67,16 +67,23 @@ internal class AudioMicrophone(private val context: Context, private val endpoin
     }
     override suspend fun read(output: ShortArray) {
         require(output.size == 480)
-        val deadline = android.os.SystemClock.elapsedRealtime() + 250
+        val start = android.os.SystemClock.elapsedRealtime()
+        val deadline = start + 250
+        var nextHealth = start + 10
         var offset = 0
         while (offset < output.size) {
             coroutineContext.ensureActive()
             checkPermission()
             val count = record!!.read(output, offset, output.size - offset, AudioRecord.READ_NON_BLOCKING)
             check(count in 0..(output.size - offset)) { "Microphone disconnected ($count)." }
-            check(android.os.SystemClock.elapsedRealtime() < deadline) { "Microphone stalled." }
-            healthy()
+            val now = android.os.SystemClock.elapsedRealtime()
+            check(now < deadline) { "Microphone stalled." }
             offset += count
+            // Check every completed block, and keep observing the route and silencing during stalls.
+            if (offset == output.size || now >= nextHealth) {
+                healthy()
+                nextHealth = now + 10
+            }
             if (count == 0) delay(2)
         }
         checkPermission()
