@@ -91,6 +91,8 @@
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
+| T1858 | open | low | small | The live T841 retirement coverage probe copies retirement.rs without its current idle_wait module. The standalone rustc command fails before measuring the observer. Compile the current dependency unchanged and retain the independent executed-reap counter assertion. |
+| T1859 | open | low | small | The T1313 capture gate test expects five USB suites. The gate actually includes six, including test_accessory_runtime.py. Check all six exact paths and uniqueness in the regression. |
 | T1856 | open | medium | small | The Android coverage task reads Kotlin class files only, and the source inventory skips Java. T1855 introduced CameraScale.java. Include Java production methods and callbacks in the normal per-method gate, distinguish missing evidence from a pass, and check the same source against its native JaCoCo observations. |
 | T1849 | open | low | small | In the second T1754 full JaCoCo run, CodecReportTest and CodecVersionTest time out waiting for decoder inventory, after passing in the first full run. Reproduce the shared query lifecycle under suite load, isolate the responsible case or environment condition, and retain the original outcomes in both isolated and full runs. |
 | T1848 | open | low | small | T1754 validation: both T497 SurfaceCallbackContractTest cases time out in Compose idling in the full candidate Android test run. Determine the SDK and cause, retain original surface publication/destruction oracles with and without observers, and verify both configured API levels on the selected toolchain. |
