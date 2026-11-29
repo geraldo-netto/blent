@@ -1,10 +1,13 @@
 """T1281: select the actual release roots/features and normal/build closure."""
 import json
 import itertools
+import hashlib
+import tarfile
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import shutil
 import unittest
 from unittest.mock import patch
 
@@ -57,6 +60,57 @@ class RustGraphTest(unittest.TestCase):
             self.assertIn('x86_64-unknown-linux-gnu', command)
         normal = next(row for row in result if row['name'] == 'normal')
         self.assertEqual(normal['build_manifests'], ['host/Cargo.toml', 'gui/Cargo.toml'])
+
+    def test_t1463_blent_formatter_source_and_license_in_both_release_trees(self):
+        selections = rust_graph.release_packages(REPO, sources.run)
+        formatters = [row for row in selections if row['package']['name'] == 'hex-slice']
+        self.assertEqual(len(formatters), 1)
+        selection = formatters[0]
+        self.assertEqual(selection['build_manifests'], ['host/Cargo.toml', 'gui/Cargo.toml'])
+        formatter = selection['package']
+        self.assertEqual(formatter['source'], 'workspace:adapters/h264-hex')
+        self.assertEqual(formatter['version'], '0.1.5+blent.1')
+        inventory = json.loads((REPO / 'licenses/camera-color/inventory.json').read_text())
+        package, = (p for p in inventory['packages'] if p['name'] == formatter['name'])
+        self.assertEqual(package['version'], formatter['version'])
+        self.assertEqual(package['source'], formatter['source'])
+        for record in package['files']:
+            self.assertEqual(record['sha256'], hashlib.sha256((REPO / record['path']).read_bytes()).hexdigest())
+        with tempfile.TemporaryDirectory() as tmp:
+            archives = Path(tmp) / 'sources'
+            archives.mkdir()
+            notices = Path(tmp) / 'licenses'
+            notices.mkdir()
+            row = sources.copy_crate(formatter, archives, notices)
+            archive, = archives.iterdir()
+            self.assertEqual(row['sha256'], hashlib.sha256(archive.read_bytes()).hexdigest())
+            with tarfile.open(archive) as bundle:
+                for name in ('Cargo.toml', 'src/lib.rs', 'LICENSE'):
+                    member = f"hex-slice-{formatter['version']}/{name}"
+                    self.assertEqual(bundle.extractfile(member).read(),
+                                     (REPO / 'adapters/h264-hex' / name).read_bytes())
+            self.assertEqual((Path(tmp) / 'licenses' / archive.name.removesuffix('.tar.gz')
+                              / 'LICENSE').read_bytes(), (REPO / 'LICENSE').read_bytes())
+
+    def test_t1463_workspace_archive_omits_unrelated_files(self):
+        selections = rust_graph.release_packages(REPO, sources.run)
+        formatter, = (row['package'] for row in selections if row['package']['name'] == 'hex-slice')
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            local = root / 'working-source'
+            shutil.copytree(REPO / 'adapters/h264-hex', local)
+            (local / 'instrumentation.log').write_text('local-only')
+            archives = root / 'archives'
+            notices = root / 'notices'
+            archives.mkdir()
+            notices.mkdir()
+            copy = dict(formatter, manifest_path=str(local / 'Cargo.toml'))
+            sources.copy_crate(copy, archives, notices)
+            archive, = archives.iterdir()
+            with tarfile.open(archive) as bundle:
+                files = {str(Path(member.name).relative_to(archive.name.removesuffix('.tar.gz')))
+                         for member in bundle.getmembers() if member.isfile()}
+            self.assertEqual(files, {'Cargo.toml', 'src/lib.rs', 'LICENSE'})
 
     def test_t1281_release_builder_uses_shared_options_and_stops_on_failure(self):
         with patch.object(rust_build.subprocess, 'run') as command:

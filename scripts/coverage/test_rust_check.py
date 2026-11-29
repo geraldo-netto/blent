@@ -24,6 +24,23 @@ class RustPlatformTest(unittest.TestCase):
         return dict(sources=dict.fromkeys(sources, ''), functions=[asdict(function)
                     for name, source in sources.items() for function in syntax_functions(Path(name), source, 'rust')])
 
+    def test_t1463_missing_formatter_counters_fail_linux_gate(self):
+        from dataclasses import asdict
+        from inventory import syntax_functions
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            manifest = self.fixture(root)
+            path = Path('adapters/h264-hex/src/lib.rs')
+            (root/path).parent.mkdir(parents=True)
+            source = 'fn render() {}\n'
+            (root/path).write_text(source)
+            manifest['sources'][str(path)] = ''
+            manifest['functions'].extend(asdict(row) for row in syntax_functions(path, source, 'rust'))
+            counters = {'common/src/shared.rs': {1: 1}, 'host/src/main.rs': {4: 1}}
+            self.assertFalse(reports(root, manifest, counters)[1]['passes'])
+            counters[str(path)] = {1: 1}
+            self.assertTrue(reports(root, manifest, counters)[1]['passes'])
+
     def test_t591_native_predicates_respect_order_and_boolean_structure(self):
         from dataclasses import asdict
         from inventory import syntax_functions

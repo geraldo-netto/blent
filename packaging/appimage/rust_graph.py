@@ -45,6 +45,18 @@ def root_package(metadata, repo, manifest):
     return roots[0]
 
 
+def release_dependency(package, metadata):
+    if package['source'] is not None:
+        return package
+    if package['id'] not in metadata['workspace_members']:
+        raise ValueError('external path dependency needs explicit source provenance')
+    if not (package.get('metadata') or {}).get('blent', {}).get('bundle-source'):
+        return None
+    directory = Path(package['manifest_path']).resolve().parent
+    relative = directory.relative_to(Path(metadata['workspace_root']).resolve())
+    return dict(package, source=f'workspace:{relative.as_posix()}')
+
+
 def select_tree(metadata, tree, root):
     index = package_index(metadata)
     selected = [tree_package(line, index) for line in tree.splitlines()]
@@ -52,10 +64,9 @@ def select_tree(metadata, tree, root):
         raise ValueError('Cargo dependency tree lacks the selected release root')
     packages = {}
     for package in selected:
-        if package['source'] is not None:
-            packages[package['id']] = package
-        elif package['id'] not in metadata['workspace_members']:
-            raise ValueError('external path dependency needs explicit source provenance')
+        dependency = release_dependency(package, metadata)
+        if dependency is not None:
+            packages[package['id']] = dependency
     return packages.values()
 
 

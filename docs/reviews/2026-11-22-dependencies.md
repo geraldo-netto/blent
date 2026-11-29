@@ -310,3 +310,15 @@ The release notice collector found 590 notice paths across 325 of the selected
 326 external crates. The outstanding crate was hex-slice 0.1.4 (T1463).
 All four PipeWire crates shipped the identical MIT text already recorded in
 `licenses/pipewire-rs-MIT.txt`. T1734 owns installed-bundle integration.
+
+### November 29 release notice verification (T1463)
+
+The AppImage source collector archived all 326 selected Linux Cargo package
+versions and verified their 591 notice files. The GUI selected 303 versions
+and the host selected 195, including normal and build dependencies. The
+combined manifest SHA-256 was
+`2925ff56cf316062838a0403ede9f780f3543ab2784f9178604954c86a1ae11d`.
+The local Blent diagnostic formatter supplies its own source and MIT license.
+All 124 upstream h264-reader library tests passed, including RBSP diagnostics,
+as did Blent’s three SPS color and malformed-input regressions. These
+measurements describe the staging graph.

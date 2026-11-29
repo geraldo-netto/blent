@@ -1,7 +1,10 @@
 [workspace]
-members = ["host", "gui", "common"]
+members = ["host", "gui", "common", "adapters/h264-hex"]
 resolver = "2"
 
 [workspace.dependencies]
 sha2 = "0.11"
 toml = "1.2"
+
+[patch.crates-io]
+hex-slice = { path = "adapters/h264-hex" }

@@ -277,14 +277,6 @@ pub(super) const DOCUMENTS: &[(&str, &str)] = &[
         include_str!("../../../licenses/camera-color/h264-reader-0.9.0/LICENSE-MIT"),
     ),
     (
-        "licenses/camera-color/hex-slice-0.1.4/Cargo.toml.orig",
-        include_str!("../../../licenses/camera-color/hex-slice-0.1.4/Cargo.toml.orig"),
-    ),
-    (
-        "licenses/camera-color/hex-slice-0.1.4/README.md",
-        include_str!("../../../licenses/camera-color/hex-slice-0.1.4/README.md"),
-    ),
-    (
         "licenses/camera-color/inventory.json",
         include_str!("../../../licenses/camera-color/inventory.json"),
     ),

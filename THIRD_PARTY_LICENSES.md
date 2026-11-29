@@ -20,9 +20,10 @@ unchanged. Packaging a component does not establish device support.
   upstream notices are in [the camera-color inventory](licenses/camera-color/inventory.json).
   `mp4ra-rust` 0.6.0 workspace notices are pinned to its published VCS revision
   in the [supplemental catalog](packaging/appimage/supplemental-notices/manifest.json).
-  `hex-slice` 0.1.4 declares MIT but publishes no standalone license text; its
-  original manifest and README are retained. Its release-notice qualification
-  remains tracked in T1463.
+  Blent supplies the byte-formatting operation used by the parser’s diagnostics.
+  This independently written workspace package uses Blent’s MIT license.
+  The [formatter source](adapters/h264-hex) and [license](adapters/h264-hex/LICENSE)
+  ship in the matching AppImage sources and notice inventory.
 - Android APKs carry project notices, the Apache-2.0 runtime dependency license,
   the MPL-2.0 public-suffix data license and its upstream source notice in
   `assets/licenses/`. The reviewed dependency coordinates and artifact hashes

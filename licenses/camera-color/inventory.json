@@ -1,5 +1,5 @@
 {
-  "scope": "New locked dependencies for H.264 camera color normalization; unmodified upstream crates",
+  "scope": "Locked external dependencies for H.264 camera color normalization, plus the Blent-owned byte formatter",
   "packages": [
     {
       "name": "bitstream-io",
@@ -69,25 +69,31 @@
     },
     {
       "name": "hex-slice",
-      "version": "0.1.4",
-      "crate_sha256": "5491a308e0214554f07a81d8944abe45f552871c12e3c3c6e7e5d354039a6c4c",
+      "version": "0.1.5+blent.1",
+      "source": "workspace:adapters/h264-hex",
       "declared_license": "MIT",
-      "authors": [
-        "Ceri Storey <cez@necrofish.org.uk>"
+      "files": [
+        {
+          "path": "adapters/h264-hex/Cargo.toml",
+          "sha256": "aed19c812373440a9f8c0496f909dbb6763f3fb495e42f795b1f13c1a467daaa"
+        },
+        {
+          "path": "adapters/h264-hex/src/lib.rs",
+          "sha256": "50d956438953d3c514aec319053cd2a9bf56d855431bb5a5ce2e03912825633d"
+        },
+        {
+          "path": "adapters/h264-hex/LICENSE",
+          "sha256": "a56b3410502afc790faa75e4d430147bd35a3dda330129efd9ac4a798c6d308c"
+        }
       ],
       "notices": [
         {
-          "path": "hex-slice-0.1.4/Cargo.toml.orig",
-          "sha256": "d09714ae4e444d26c5d277a9514db318891057d7aac36e077f0c4511d3c1a5af",
-          "source": "cached crate Cargo.toml.orig"
-        },
-        {
-          "path": "hex-slice-0.1.4/README.md",
-          "sha256": "26f78dfdfca3ff69fbccb90e2fa38ad0ee9e3fbc175a472d16818363962ac3ca",
-          "source": "cached crate README.md"
+          "path": "../../adapters/h264-hex/LICENSE",
+          "sha256": "a56b3410502afc790faa75e4d430147bd35a3dda330129efd9ac4a798c6d308c",
+          "source": "Blent MIT license"
         }
       ],
-      "license_text_present": false
+      "license_text_present": true
     },
     {
       "name": "mp4ra-rust",

@@ -1,0 +1,11 @@
+[package]
+# Cargo requires the name requested by the unchanged h264-reader manifest.
+name = "hex-slice"
+version = "0.1.5+blent.1"
+description = "Blent's independent hexadecimal byte formatter for h264-reader diagnostics"
+edition = "2021"
+license = "MIT"
+publish = false
+
+[package.metadata.blent]
+bundle-source = ["Cargo.toml", "LICENSE", "src/lib.rs"]

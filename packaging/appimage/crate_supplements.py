@@ -64,9 +64,28 @@ def install_overlay(source, pin):
     return dict(install_notice(source, pin, notice) for notice in pin['notices'])
 
 
+def stage_workspace_files(source, destination, files):
+    if not isinstance(files, list) or 'Cargo.toml' not in files:
+        raise ValueError('workspace source requires an explicit file list with Cargo.toml')
+    for name in files:
+        relative = declared_notice(source, name)
+        if relative is None:
+            raise ValueError('workspace source requires named files')
+        target = destination / relative
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with regular_reader(source / relative) as reader, target.open('xb') as writer:
+            shutil.copyfileobj(reader, writer)
+
+
 @contextmanager
 def prepared_source(package):
     source = Path(package['manifest_path']).parent
+    if package['source'].startswith('workspace:'):
+        with tempfile.TemporaryDirectory(prefix='blent-workspace-source-') as workspace:
+            staged = Path(workspace)
+            stage_workspace_files(source, staged, package['metadata']['blent']['bundle-source'])
+            yield staged, {}
+        return
     pin = selected_pin(package)
     if pin is None:
         yield source, {}

@@ -46,6 +46,17 @@ class SupplementalNoticesTest(unittest.TestCase):
         change(catalog)
         path.write_text(json.dumps(catalog))
 
+    def test_t1463_workspace_source_list_rejects_missing_or_indirect_files(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / 'Cargo.toml').write_text('[package]')
+            (root / 'indirect').symlink_to('Cargo.toml')
+            for files in (True, [], ['Cargo.toml', None], ['Cargo.toml', 'missing'],
+                          ['Cargo.toml', '../elsewhere'], ['Cargo.toml', 'indirect']):
+                with self.subTest(files=files), tempfile.TemporaryDirectory() as stage:
+                    with self.assertRaises(ValueError):
+                        crate_supplements.stage_workspace_files(root, Path(stage), files)
+
     def test_t1280_pinned_workspace_notices_build_offline_without_cache_mutation(self):
         before = {p.name: p.read_bytes() for p in self.source.iterdir()}
         record = sources.copy_crate(self.package, self.archives, self.notices)
