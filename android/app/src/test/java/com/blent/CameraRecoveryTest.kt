@@ -1,6 +1,12 @@
 package com.blent
 
+import java.net.InetAddress
+import java.net.InetSocketAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.nio.ByteBuffer
 import kotlinx.coroutines.*
+import okio.Buffer
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -10,6 +16,52 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [27, 34])
 class CameraRecoveryTest {
+    @Test fun t1918_refusedReconnectDoesNotSpendBothRetries() = runBlocking {
+        val owner = CameraResources()
+        var attempts = 0
+        val failure = Socket().use { reserved ->
+            reserved.bind(InetSocketAddress(InetAddress.getLoopbackAddress(), 0))
+            runCatching {
+                CameraRecovery.run(owner) { resources ->
+                    when (++attempts) {
+                        1 -> CameraLink(Buffer(), Buffer()).send(ByteBuffer.wrap(byteArrayOf(1)), 0, 1, 0)
+                        2 -> {
+                            val endpoint = CameraEndpoint("a".repeat(64), reserved.localPort, 640, 360, 30, 1000)
+                            CameraWire.connect(endpoint, CameraLens.FRONT, 0, resources,
+                                CameraTuningFixture.capabilities, CameraTuningFixture.geometry)
+                        }
+                        else -> acceptHealthyReconnect(resources)
+                    }
+                    error("unexpected active attempt")
+                }
+            }.exceptionOrNull()
+        }
+        owner.close()
+        assertEquals(3, attempts)
+        assertEquals("second reconnect reached", failure?.message)
+    }
+
+    private fun acceptHealthyReconnect(resources: CameraResources): Nothing {
+        val worker = java.util.concurrent.Executors.newSingleThreadExecutor()
+        try {
+            ServerSocket(0).use { server ->
+                val reply = worker.submit {
+                    server.accept().use { peer ->
+                        peer.soTimeout = 3000
+                        val header = ByteArray(102)
+                        java.io.DataInputStream(peer.getInputStream()).readFully(header)
+                        peer.getOutputStream().write("OK".toByteArray())
+                    }
+                }
+                val endpoint = CameraEndpoint("a".repeat(64), server.localPort, 640, 360, 30, 1000)
+                CameraWire.connect(endpoint, CameraLens.FRONT, 0, resources,
+                    CameraTuningFixture.capabilities, CameraTuningFixture.geometry)
+                reply.get(5, java.util.concurrent.TimeUnit.SECONDS)
+                error("second reconnect reached")
+            }
+        } finally { worker.shutdown() }
+    }
+
     @Test fun t1462_transportRetryWaitsBeyondBackoffForOriginalDevice() {
         val original = Any()
         val requested = java.util.concurrent.CountDownLatch(1)

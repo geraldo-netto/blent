@@ -104,8 +104,8 @@ also bounds decoder-input and feedback writes by the configured budget.
 Within the still-authorized foreground/background session, transport failure
 allows at most two retries with 250/500 ms backoff. Each retry first retires the
 old socket, camera and codec, then starts a fresh decoder/encoder generation.
-Stop, permission changes, lifecycle cancellation and non-transport failures do
-not trigger retries. Retry exhaustion leaves sharing off with an error.
+A refused connection or stalled greeting consumes one attempt. A desktop
+handshake rejection, Stop, permission changes and lifecycle cancellation are terminal. Retry exhaustion leaves sharing off with an error.
 
 ### Adaptive bitrate
 

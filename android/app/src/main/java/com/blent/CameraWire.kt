@@ -1,5 +1,6 @@
 package com.blent
 
+import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.ByteBuffer
@@ -15,11 +16,25 @@ internal object CameraWire {
     fun connect(endpoint: CameraEndpoint, lens: CameraLens, rotation: Int, resources: CameraResources, capabilities: CameraTuningCapabilities, geometry: CameraGeometry): CameraLink {
         val socket = Socket()
         resources.interrupt { socket.close() }
+        open(socket, endpoint.port)
         try {
-            socket.connect(InetSocketAddress("127.0.0.1", endpoint.port), 3000)
-        } catch (error: java.io.IOException) {
-            throw java.io.IOException("Cannot reach the computer camera service. Enable camera sharing in Blent on your computer.", error)
+            val sink = request(socket, endpoint, lens, rotation, capabilities, geometry)
+            return CameraLink(sink, socket.source().buffer(), endpoint.freshnessMs) { socket.close() }
+        } catch (error: IOException) {
+            throw CameraTransportException("Camera service connection stalled or disconnected", error)
         }
+    }
+
+    private fun open(socket: Socket, port: Int) {
+        try {
+            socket.connect(InetSocketAddress("127.0.0.1", port), 3000)
+        } catch (error: IOException) {
+            throw CameraTransportException("Cannot reach the computer camera service. Enable camera sharing in Blent on your computer.", error)
+        }
+    }
+
+    private fun request(socket: Socket, endpoint: CameraEndpoint, lens: CameraLens, rotation: Int,
+                        capabilities: CameraTuningCapabilities, geometry: CameraGeometry): BufferedSink {
         socket.tcpNoDelay = true
         socket.soTimeout = 3000
         socket.sendBufferSize = 128 * 1024
@@ -27,7 +42,7 @@ internal object CameraWire {
         greeting(sink, endpoint.token, lens, rotation, capabilities, geometry)
         val input = socket.getInputStream()
         check(input.read() == 'O'.code && input.read() == 'K'.code) { "Desktop rejected camera connection" }
-        return CameraLink(sink, socket.source().buffer(), endpoint.freshnessMs) { socket.close() }
+        return sink
     }
 
     fun greeting(sink: BufferedSink, token: String, lens: CameraLens, rotation: Int, capabilities: CameraTuningCapabilities, geometry: CameraGeometry) {
