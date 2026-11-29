@@ -127,7 +127,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
     pub fn current(&self, lease: &Lease) -> bool {
         self.resources.current(lease)
     }
-    pub(super) fn supports(&self, resource: Resource) -> Option<bool> {
+    /// Capability reported by this peer, once its advertisement arrives.
+    pub fn supports(&self, resource: Resource) -> Option<bool> {
         self.capabilities
             .map(|mask| mask & (1 << (resource as u8 - 1)) != 0)
     }

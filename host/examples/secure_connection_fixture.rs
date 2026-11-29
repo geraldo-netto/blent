@@ -176,26 +176,28 @@ async fn setup_resources(
 
 // One bounded framing phase, followed by the existing raw fixture exchange.
 // Exercises the real transport/mux; no media Session or resource authority.
-async fn framed<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(stream: S) -> Result<S> {
+async fn framed<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+    mut stream: S,
+) -> Result<S> {
     use blent::broker::transport::{Event, Transport};
     use blent_config::connection::{
         mux::Multiplexer,
         wire::{Channel, Kind},
     };
     let mut transport = Transport::new(
-        stream,
+        &mut stream,
         Multiplexer::new(1, 1, 4096, 8, 64)?,
         Duration::from_secs(3),
     )?;
     let mut received = false;
     for _ in 0..16 {
-        match transport.next().await? {
+        match std::future::poll_fn(|cx| transport.poll_event(cx)).await? {
             Event::Written(header) if header.kind == Kind::Data => {
                 ensure!(
                     received && header.channel == Channel::Management,
                     "unexpected framed reply"
                 );
-                return Ok(transport.into_stream());
+                return Ok(stream);
             }
             Event::Written(_) => (),
             Event::Received { header, deliver } => {
@@ -245,11 +247,15 @@ async fn resource_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
     let authority = pairing.authenticated(&ticket, &proven, 0)?;
     ensure!(pairing.current(&authority), "fixture TLS authority missing");
     let mut session = blent::broker::session::Session::new(stream, ticket, limits)?;
+    let origin = tokio::time::Instant::now();
     for generation in 1..=2 {
-        resource_generation(&mut session, generation).await?;
+        resource_generation(&mut session, generation, origin).await?;
     }
+    use blent_config::connection::management::Resource::*;
     ensure!(
-        session.capabilities() == Some(15),
+        [DisplaySession, Camera, Microphone, Speakers]
+            .into_iter()
+            .all(|resource| session.supports(resource) == Some(true)),
         "tablet capabilities mismatch"
     );
     Ok(())
@@ -258,6 +264,7 @@ async fn resource_session<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpi
 async fn resource_generation<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
     session: &mut blent::broker::session::Session<S>,
     generation: u64,
+    origin: tokio::time::Instant,
 ) -> Result<()> {
     use blent::broker::session::{Event, State};
     use blent_config::connection::management::{Credential, Profile, Reason, Resource};
@@ -266,7 +273,7 @@ async fn resource_generation<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + U
         generation,
         Credential::new([7; 32]),
         Profile::Display,
-        0,
+        blent::broker::link::now(origin)?,
         3000,
     )?;
     ensure!(
@@ -275,7 +282,9 @@ async fn resource_generation<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + U
     );
     let mut received = 0;
     for _ in 0..128 {
-        match session.next(0).await? {
+        match std::future::poll_fn(|cx| session.poll_event(cx, blent::broker::link::now(origin)?))
+            .await?
+        {
             Event::State(current, State::Admitted) => {
                 ensure!(current == lease, "wrong admitted lease");
                 session_payloads(session, &lease)?;
