@@ -4,8 +4,8 @@ This index identifies bundled or linked components and where to find their
 notices and matching source. Original license texts and copyright notices remain
 unchanged. Packaging a component does not establish device support.
 
-- The optional experimental host `accessory-transport` feature uses stock Rustls,
-  tokio-rustls, rcgen and their crypto/parsing dependencies. New locked dependency
+- Linux distribution builds enable the host’s `accessory-transport` feature.
+  It uses stock Rustls, tokio-rustls, rcgen and their crypto/parsing dependencies. New locked dependency
   notices, exact crate checksums and license declarations are retained in
   [the accessory inventory](licenses/accessory-transport/inventory.json).
   These files come from the local Cargo cache; no upstream source was modified.
@@ -13,8 +13,8 @@ unchanged. Packaging a component does not establish device support.
   tarballs and user installs use that system library. AppImages bundle its stock
   dependency closure, notices and corresponding source through the existing
   distribution collector. Linux bundles carry both `blent-usb-broker` and
-  `blent-usb-io` as executable siblings. Runtime/device acceptance remains T846;
-  packaging does not qualify physical pairing/media or API 27/28 providers.
+  `blent-usb-io` as executable siblings. See [current compatibility](docs/compatibility.md)
+  for the scope of physical pairing, media and provider validation.
 - Camera color normalization uses unmodified `h264-reader` and its locked
   dependencies to read/write bounded SPS metadata. Exact versions, checksums and
   upstream notices are in [the camera-color inventory](licenses/camera-color/inventory.json).
