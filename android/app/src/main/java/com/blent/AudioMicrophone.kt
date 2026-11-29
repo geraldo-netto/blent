@@ -71,7 +71,7 @@ internal class AudioMicrophone(private val context: Context, private val endpoin
         var offset = 0
         while (offset < output.size) {
             coroutineContext.ensureActive()
-            check(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { "Microphone permission revoked." }
+            checkPermission()
             val count = record!!.read(output, offset, output.size - offset, AudioRecord.READ_NON_BLOCKING)
             check(count in 0..(output.size - offset)) { "Microphone disconnected ($count)." }
             check(android.os.SystemClock.elapsedRealtime() < deadline) { "Microphone stalled." }
@@ -79,6 +79,10 @@ internal class AudioMicrophone(private val context: Context, private val endpoin
             offset += count
             if (count == 0) delay(2)
         }
+        checkPermission()
+    }
+    private fun checkPermission() {
+        check(context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) { "Microphone permission revoked." }
     }
     private fun healthy() {
         val native = checkNotNull(record)

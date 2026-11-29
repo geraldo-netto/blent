@@ -14,6 +14,26 @@ import org.robolectric.shadows.ShadowAudioRecord
 @Config(sdk = [27, 34])
 class AudioMicrophoneTest {
     private fun endpoint() = AudioEndpoint("a".repeat(64), 12345, 1, 1, 40, false)
+    @Suppress("DEPRECATION")
+    @Test fun t1879RevocationDuringFinalReadPreventsDelivery() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        ShadowAudioRecord.setSource(object : ShadowAudioRecord.AudioRecordSource {
+            override fun readInShortArray(array: ShortArray, offset: Int, size: Int, blocking: Boolean): Int {
+                array.fill(123, offset, offset + size)
+                Shadows.shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO)
+                return size
+            }
+        })
+        try {
+            AudioMicrophone(app, endpoint(), AudioPreferences(builtIn = false)).use { mic ->
+                mic.start()
+                val error = runCatching { mic.read(ShortArray(480)) }.exceptionOrNull()
+                assertEquals("Microphone permission revoked.", error?.message)
+            }
+        } finally { ShadowAudioRecord.clearSource() }
+    }
+
     @Test fun t731_nativeOpenRejectsPermissionLostAfterConsent() {
         val app = RuntimeEnvironment.getApplication()
         Shadows.shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO)
