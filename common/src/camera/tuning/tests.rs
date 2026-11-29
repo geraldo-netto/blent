@@ -106,3 +106,38 @@ fn t1468_invalid_capability_fields_are_rejected() {
         assert!(Capabilities::decode(bytes).is_err(), "{index}:{value}");
     }
 }
+
+#[test]
+fn t1880_manual_compensation_respects_wire_precision_native_indices_and_three_ev() {
+    for (numerator, denominator, minimum, maximum, low, high) in [
+        (7, 10, -10, 10, -280, 280),
+        (145, 10_000, -2, 2, -1, 1),
+        (2, 3, -1, 2, -66, 133),
+        (4, 1, -1, 1, 0, 0),
+        (1, 250, -1000, 1000, -300, 300),
+        (0, 1, -5, 5, 0, 0),
+        (1, 3, 0, 1, 0, 33),
+    ] {
+        let caps = Capabilities {
+            minimum,
+            maximum,
+            numerator,
+            denominator,
+            ..capabilities()
+        };
+        assert_eq!(caps.manual_exposure(i16::MIN), low);
+        assert_eq!(caps.manual_exposure(i16::MAX), high);
+        let mut previous = low;
+        for requested in -400..=400 {
+            let exposure = caps.manual_exposure(requested);
+            caps.accepts(Sensor {
+                exposure,
+                ..Default::default()
+            })
+            .unwrap();
+            assert!((previous..=high).contains(&exposure));
+            assert_eq!(caps.manual_exposure(exposure), exposure);
+            previous = exposure;
+        }
+    }
+}

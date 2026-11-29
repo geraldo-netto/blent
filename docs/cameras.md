@@ -39,6 +39,9 @@ the inactive endpoint is black. A browser's webcam picker does not switch lenses
 **Tablet image tuning** can change while the camera is streaming. **Manual tuning**
 is the default. Open **Tablet image adjustments** to change exposure compensation,
 metering, noise reduction or anti-flicker when the selected camera supports them.
+Manual exposure uses native steps measured from zero, up to ±3 EV. For example,
+a camera with 0.7 EV steps can reach ±2.8 EV within that limit when its hardware
+range permits. The slider and numeric editor use the same steps.
 **Auto tune** meters the received video before host shadow correction. It raises
 exposure in dim scenes, lowers it in bright scenes, and requests center metering
 for a dark subject against a bright background when available. It can also request

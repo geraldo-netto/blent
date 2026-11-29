@@ -43,15 +43,9 @@ fn exposure(current: i16, direction: i8, caps: Capabilities) -> i16 {
     }
     let hundredths = step * 100.0;
     // Respect both the native step and the centi-EV wire precision.
-    let limit = (2 * caps.denominator / caps.numerator) as i32;
-    let wire_bound = |index| {
-        let cents = i64::from(index) * 100 * i64::from(caps.numerator);
-        (cents / i64::from(caps.denominator)) as f64
-    };
-    let low = wire_bound(caps.minimum.max(-limit));
-    let high = wire_bound(caps.maximum.min(limit));
     let stride = (1.0 / hundredths).round().max(1.0);
     let index = (f64::from(current) / hundredths).round() + f64::from(direction) * stride;
+    let (low, high) = caps.wire_bounds(2);
     (index * hundredths).round().clamp(low, high) as i16
 }
 

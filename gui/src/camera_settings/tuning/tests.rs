@@ -273,3 +273,109 @@ fn t1787_sensor_controls_expose_associated_names_and_values() {
         assert!(control.numeric_value().is_some() || control.value().is_some());
     }
 }
+
+fn exposure_frame(
+    context: &egui::Context,
+    sensor: &mut Sensor,
+    caps: Capabilities,
+    events: Vec<egui::Event>,
+) -> egui::accesskit::TreeUpdate {
+    context
+        .run(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| exposure(ui, sensor, caps));
+            },
+        )
+        .platform_output
+        .accesskit_update
+        .unwrap()
+}
+
+#[test]
+fn t1880_camera_slider_and_numeric_editor_emit_native_steps_within_three_ev() {
+    let caps = Capabilities {
+        minimum: -10,
+        maximum: 10,
+        numerator: 7,
+        denominator: 10,
+        center: true,
+        noise_mask: 1,
+        flicker_mask: 1,
+    };
+    check_exposure_choices(
+        caps,
+        &[(300.0, 280), (-300.0, -280), (0.0, 0), (143.0, 140)],
+    );
+    let fractional = Capabilities {
+        minimum: -1,
+        maximum: 2,
+        numerator: 2,
+        denominator: 3,
+        ..caps
+    };
+    check_exposure_choices(
+        fractional,
+        &[(34.0, 67), (33.0, 0), (-34.0, -66), (200.0, 133)],
+    );
+}
+
+fn check_exposure_choices(caps: Capabilities, choices: &[(f64, i16)]) {
+    use egui::accesskit::{Action, ActionData, ActionRequest, Role};
+    for role in [Role::Slider, Role::SpinButton] {
+        let ctx = egui::Context::default();
+        ctx.enable_accesskit();
+        let mut sensor = Sensor::default();
+        let tree = exposure_frame(&ctx, &mut sensor, caps, vec![]);
+        let target = tree
+            .nodes
+            .iter()
+            .find(|(_, node)| node.role() == role)
+            .unwrap()
+            .0;
+        for &(requested, expected) in choices {
+            let action = ActionRequest {
+                action: Action::SetValue,
+                target,
+                data: Some(ActionData::NumericValue(requested)),
+            };
+            exposure_frame(
+                &ctx,
+                &mut sensor,
+                caps,
+                vec![egui::Event::AccessKitActionRequest(action)],
+            );
+            assert_eq!(
+                sensor.exposure, expected,
+                "T1880 {role:?} request {requested}"
+            );
+            caps.accepts(sensor).unwrap();
+        }
+    }
+}
+
+#[test]
+fn t1880_invalid_numeric_requests_leave_the_exposure_preference_untouched() {
+    let caps = Capabilities {
+        minimum: -2,
+        maximum: 2,
+        numerator: 1,
+        denominator: 2,
+        center: true,
+        noise_mask: 1,
+        flicker_mask: 1,
+    };
+    let mut value = 50;
+    let mut setting = exposure_value(&mut value, caps);
+    for request in [
+        None,
+        Some(f64::NAN),
+        Some(f64::INFINITY),
+        Some(f64::NEG_INFINITY),
+    ] {
+        assert_eq!(setting(request), 50.0);
+    }
+}

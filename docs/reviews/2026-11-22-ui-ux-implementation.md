@@ -302,6 +302,24 @@ fixture that checks both exposure controls. Of seven changed Rust functions,
 six hit every executable line and the exposure editor hit 26/27. Their
 cyclomatic complexity scores ranged from 2 to 6 (syn 2.0.119).
 
+## T1880 — fractional manual exposure limits, 2026-11-29
+
+A GUI regression with camera capability indices −10 through +10 and 0.7 EV
+per step requested +3.00 EV through the slider. The prior GUI stored +3.30 EV,
+which the camera capability contract rejected. Both the slider and numeric
+editor now produce +2.80 EV. They also agree around zero for cameras using
+two-thirds of an EV per step. Manual requests use the camera's zero-based
+steps and stay inside the admitted hundredths-of-an-EV interval. Automatic
+tuning retains its two-EV policy and shares the wire-bound calculation.
+
+The common regression exercised 801 consecutive requests and both i16 extremes
+for each of seven capability fixtures. The GUI regression exercised both controls
+with two fractional steps. All 53 camera-filtered common tests and 47
+camera-filtered GUI tests passed. Five of six changed production functions hit
+all executable lines; the sixth hit 11/12. Cyclomatic complexity measured 2–4
+using the project checker with syn 2.0.119. These checks exercise controlled
+capability reports and the actual egui widget logic.
+
 ## T1797 — clean native idle fixture
 
 The final suite exposed an idle fixture inheriting an unrelated dirty draft. Its

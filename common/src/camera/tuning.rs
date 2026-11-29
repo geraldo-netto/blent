@@ -154,6 +154,33 @@ impl Capabilities {
             step,
         )
     }
+    /// Closest admitted manual compensation to a request in hundredths of an EV.
+    pub fn manual_exposure(self, hundredths: i16) -> i16 {
+        if self.numerator == 0 || self.denominator == 0 {
+            return 0;
+        }
+        let (minimum, maximum) = self.wire_bounds(3);
+        let step = self.exposure_bounds().2 * 100.0;
+        let bounded = f64::from(hundredths).clamp(minimum, maximum);
+        ((bounded / step).round() * step)
+            .round()
+            .clamp(minimum, maximum) as i16
+    }
+
+    fn wire_bounds(self, limit_ev: u32) -> (f64, f64) {
+        let limit = (u64::from(limit_ev) * u64::from(self.denominator) / u64::from(self.numerator))
+            .min(i32::MAX as u64) as i32;
+        // Camera2 counts steps from zero. At fractional endpoints the wire value
+        // must round inward so both host and tablet can admit it.
+        let wire_bound = |index| {
+            let cents = i64::from(index) * 100 * i64::from(self.numerator);
+            (cents / i64::from(self.denominator)) as f64
+        };
+        let minimum = wire_bound(self.minimum.clamp(-limit, 0));
+        let maximum = wire_bound(self.maximum.clamp(0, limit));
+        (minimum, maximum)
+    }
+
     pub fn accepts(self, sensor: Sensor) -> Result<()> {
         sensor.validate()?;
         let (minimum, maximum, _) = self.exposure_bounds();
