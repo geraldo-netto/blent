@@ -78,3 +78,16 @@ fn t1201_supported_capacity_endpoints_are_funded_and_json_safe() {
         );
     }
 }
+
+#[test]
+fn t1850_silent_tail_or_missing_comparison_phase_fails() {
+    let mut samples = Samples::new(4).unwrap();
+    for end in [7500, 23000] {
+        samples.record(Duration::from_millis(end)).unwrap();
+    }
+    assert!(samples.require_phases(24, 3).is_err());
+    assert!(samples.require_phases(30, 1).is_err());
+    samples.record(Duration::from_millis(15999)).unwrap();
+    assert!(samples.require_phases(24, 3).is_ok());
+    assert!(samples.require_phases(24, 1).is_ok());
+}

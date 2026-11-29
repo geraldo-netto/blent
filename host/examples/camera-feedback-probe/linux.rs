@@ -96,8 +96,7 @@ async fn sample(
         _ = tokio::time::sleep(Duration::from_secs(args.seconds)) => {},
     }
     print_samples(args, &samples);
-    anyhow::ensure!(samples.count() > 0, "no native camera frames decoded");
-    Ok(())
+    samples.require_phases(args.seconds, 1)
 }
 
 async fn decode_session(

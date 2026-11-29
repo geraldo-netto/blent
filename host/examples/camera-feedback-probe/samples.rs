@@ -37,6 +37,25 @@ impl Samples {
         Ok(())
     }
 
+    /// A phase needs fresh output near its end, even when an earlier phase delivered frames.
+    pub(super) fn require_phases(&self, seconds: u64, phases: u64) -> Result<()> {
+        ensure!(
+            phases > 0 && phases <= seconds && seconds <= 30,
+            "invalid sample phases"
+        );
+        for phase in 1..=phases {
+            let end = (phase * seconds).div_ceil(phases) * 1000;
+            let window = (seconds * 1000 / phases / 2).min(2000);
+            ensure!(
+                self.timestamps
+                    .iter()
+                    .any(|ms| (end - window..end).contains(ms)),
+                "no recent decoded output in phase {phase}/{phases}"
+            );
+        }
+        Ok(())
+    }
+
     pub(super) fn count(&self) -> usize {
         self.timestamps.len()
     }
