@@ -57,6 +57,14 @@ fn exposure(current: i16, direction: i8, caps: Capabilities) -> i16 {
     (index * hundredths).round().clamp(low, high) as i16
 }
 
+fn metering(scene: Scene, caps: Capabilities) -> Metering {
+    if scene == Scene::Backlit && caps.center && !caps.face_priority {
+        Metering::Center
+    } else {
+        Metering::Device
+    }
+}
+
 fn adjusted(scene: Scene, current: Sensor, caps: Capabilities) -> Sensor {
     let direction = match scene {
         Scene::Dim => 1,
@@ -64,12 +72,12 @@ fn adjusted(scene: Scene, current: Sensor, caps: Capabilities) -> Sensor {
         _ => 0,
     };
     Sensor {
-        exposure: exposure(current.exposure, direction, caps),
-        metering: if scene == Scene::Backlit && caps.center {
-            Metering::Center
+        exposure: if caps.face_priority {
+            0
         } else {
-            Metering::Device
+            exposure(current.exposure, direction, caps)
         },
+        metering: metering(scene, caps),
         noise: if matches!(scene, Scene::Dim | Scene::Backlit) && caps.noise_mask & 4 != 0 {
             Noise::Fast
         } else {

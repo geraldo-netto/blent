@@ -13,6 +13,10 @@ internal class CameraTuning(private val metadata: CameraCharacteristics) {
         builder.set(CaptureRequest.CONTROL_AE_EXPOSURE_COMPENSATION,
             capabilities.exposureSteps(values.exposureHundredths))
         if (values.metering == 1) center(builder)
+        if (values.facePriority) {
+            builder.set(CaptureRequest.CONTROL_MODE, CaptureRequest.CONTROL_MODE_USE_SCENE_MODE)
+            builder.set(CaptureRequest.CONTROL_SCENE_MODE, CaptureRequest.CONTROL_SCENE_MODE_FACE_PRIORITY)
+        }
         noise(values.noise)?.let { builder.set(CaptureRequest.NOISE_REDUCTION_MODE, it) }
         flicker(values.flicker)?.let { builder.set(CaptureRequest.CONTROL_AE_ANTIBANDING_MODE, it) }
     }
@@ -40,6 +44,13 @@ internal class CameraTuning(private val metadata: CameraCharacteristics) {
             .fold(0) { mask, (index, value) ->
                 if (value == null || available?.contains(value) == true) mask or (1 shl index) else mask
             }
+        private fun facePriority(metadata: CameraCharacteristics): Boolean =
+            metadata.get(CameraCharacteristics.CONTROL_AVAILABLE_SCENE_MODES)
+                ?.contains(CaptureRequest.CONTROL_SCENE_MODE_FACE_PRIORITY) == true &&
+                metadata.get(CameraCharacteristics.CONTROL_AVAILABLE_MODES)
+                    ?.contains(CaptureRequest.CONTROL_MODE_USE_SCENE_MODE) == true &&
+                (metadata.get(CameraCharacteristics.STATISTICS_INFO_MAX_FACE_COUNT) ?: 0) > 0
+
         private fun capabilities(metadata: CameraCharacteristics): CameraTuningCapabilities {
             val range = metadata.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_RANGE)
             val step = metadata.get(CameraCharacteristics.CONTROL_AE_COMPENSATION_STEP)
@@ -48,7 +59,7 @@ internal class CameraTuning(private val metadata: CameraCharacteristics) {
             return CameraTuningCapabilities(range?.lower ?: 0, range?.upper ?: 0,
                 step?.numerator ?: 0, step?.denominator ?: 1, center,
                 mask(metadata.get(CameraCharacteristics.NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES), (0..2).map(::noise)),
-                mask(metadata.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES), (0..3).map(::flicker)))
+                mask(metadata.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_ANTIBANDING_MODES), (0..3).map(::flicker)), facePriority = facePriority(metadata))
         }
     }
 }

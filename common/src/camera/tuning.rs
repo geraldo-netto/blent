@@ -81,6 +81,7 @@ impl Encoding {
 pub struct Command {
     pub revision: u64,
     pub sensor: Sensor,
+    pub face_priority: bool,
     pub encoding: Encoding,
 }
 impl Command {
@@ -95,7 +96,7 @@ impl Command {
         out[20] = self.sensor.flicker as u8;
         out[21..23].copy_from_slice(&self.encoding.ceiling.to_be_bytes());
         out[23..25].copy_from_slice(&self.encoding.floor.to_be_bytes());
-        out[25] = u8::from(self.encoding.adaptive);
+        out[25] = u8::from(self.encoding.adaptive) | (u8::from(self.face_priority) << 1);
         out
     }
 }
@@ -106,13 +107,14 @@ pub struct Capabilities {
     pub numerator: u32,
     pub denominator: u32,
     pub center: bool,
+    pub face_priority: bool,
     pub noise_mask: u8,
     pub flicker_mask: u8,
 }
 impl Capabilities {
     pub fn decode(bytes: [u8; 20]) -> Result<Self> {
         ensure!(
-            bytes[16] <= 1 && bytes[19] == 0,
+            bytes[16] <= 1 && bytes[19] <= 1,
             "Invalid camera capability flags"
         );
         let value = Self {
@@ -121,6 +123,7 @@ impl Capabilities {
             numerator: u32::from_be_bytes(bytes[8..12].try_into()?),
             denominator: u32::from_be_bytes(bytes[12..16].try_into()?),
             center: bytes[16] != 0,
+            face_priority: bytes[19] != 0,
             noise_mask: bytes[17],
             flicker_mask: bytes[18],
         };

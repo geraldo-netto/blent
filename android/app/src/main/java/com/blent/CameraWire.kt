@@ -50,7 +50,7 @@ internal object CameraWire {
         require(rotation in 0..3)
         require(geometry.capture.valid() && geometry.output.valid())
         require(geometry.capture.width * geometry.output.height == geometry.capture.height * geometry.output.width)
-        sink.writeUtf8("BLCAM004").writeUtf8(token).writeByte(lens.wire).writeByte(rotation)
+        sink.writeUtf8("BLCAM005").writeUtf8(token).writeByte(lens.wire).writeByte(rotation)
         capabilities.write(sink)
         sink.writeShort(geometry.capture.width).writeShort(geometry.capture.height)
         sink.writeShort(geometry.output.width).writeShort(geometry.output.height)

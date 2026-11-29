@@ -49,6 +49,7 @@ fn tuning_caps() -> Capabilities {
         numerator: 1,
         denominator: 3,
         center: true,
+        face_priority: false,
         noise_mask: 7,
         flicker_mask: 15,
     }
@@ -253,4 +254,38 @@ fn t1935_waiting_settings_persist_across_distinct_peer_admissions() {
     assert_eq!(live.status().capabilities, Some(limits));
     assert!(live.status().error.is_none());
     assert_eq!(live.command().unwrap().sensor.exposure, 300);
+}
+
+#[test]
+fn t1955_native_face_priority_owns_auto_exposure_and_manual_restores_the_sensor() {
+    let mut profile = CameraProfile {
+        image_mode: ImageMode::Auto,
+        ..Default::default()
+    };
+    profile.sensor.exposure = 100;
+    let session = Session::new(profile.clone());
+    let supported = Capabilities {
+        face_priority: true,
+        ..tuning_caps()
+    };
+    let peer = session.begin_peer(supported, geometry()).unwrap();
+    let command = session.command().unwrap();
+    assert!(command.face_priority);
+    session.receipt(command.revision, 0).unwrap();
+    let backlit = vec![235; profile.frame_bytes().unwrap()];
+    session.observe_at(Duration::ZERO, &backlit).unwrap();
+    session
+        .observe_at(Duration::from_secs(1), &backlit)
+        .unwrap();
+    assert_eq!(session.command().unwrap().sensor.exposure, 0);
+    profile.image_mode = ImageMode::Manual;
+    session.update(&profile).unwrap();
+    let manual = session.command().unwrap();
+    assert!(!manual.face_priority);
+    assert_eq!(manual.sensor, profile.sensor);
+    drop(peer);
+    profile.image_mode = ImageMode::Auto;
+    session.update(&profile).unwrap();
+    let _peer = session.begin_peer(tuning_caps(), geometry()).unwrap();
+    assert!(!session.command().unwrap().face_priority);
 }

@@ -127,6 +127,8 @@ impl Session {
         Ok(Command {
             revision: state.revision,
             sensor: state.effective,
+            face_priority: state.mode == ImageMode::Auto
+                && state.capabilities.is_some_and(|caps| caps.face_priority),
             encoding: state.encoding,
         })
     }

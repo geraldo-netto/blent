@@ -8,6 +8,7 @@ fn caps() -> Capabilities {
         numerator: 1,
         denominator: 3,
         center: true,
+        face_priority: false,
         noise_mask: 7,
         flicker_mask: 15,
     }
@@ -94,6 +95,7 @@ fn t1845_backlight_highlights_chroma_and_unavailable_controls() {
         maximum: 0,
         numerator: 0,
         center: false,
+        face_priority: false,
         noise_mask: 1,
         flicker_mask: 1,
         ..caps()

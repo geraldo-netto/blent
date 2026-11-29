@@ -67,7 +67,7 @@ class CameraContractTest {
     @Test fun t539_wireAndBoundedInvalidInputPreserveSourceBuffer() {
         val buffer = Buffer()
         CameraWire.greeting(buffer, endpoint().token, CameraLens.REAR, 3, CameraTuningFixture.capabilities, CameraTuningFixture.geometry)
-        assertEquals("BLCAM004", buffer.readUtf8(8))
+        assertEquals("BLCAM005", buffer.readUtf8(8))
         assertEquals(endpoint().token, buffer.readUtf8(64))
         assertEquals(1, buffer.readByte().toInt())
         assertEquals(3, buffer.readByte().toInt())

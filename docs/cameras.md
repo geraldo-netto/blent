@@ -42,14 +42,16 @@ metering, noise reduction or anti-flicker when the selected camera supports them
 Manual exposure uses native steps measured from zero, up to ±3 EV. For example,
 a camera with 0.7 EV steps can reach ±2.8 EV within that limit when its hardware
 range permits. The slider and numeric editor use the same steps.
-**Auto tune** meters the received video before host shadow correction. It raises
-exposure in dim scenes, lowers it in bright scenes, and requests center metering
-for a dark subject against a bright background when available. The metering grid
-checks both the central mean and the fraction of the center in shadow, so a
-bright background has less influence on a dark centered subject. It can also request
-fast noise reduction and automatic anti-flicker. Each adjustment needs two matching
-observations at least 750 ms apart and acknowledgement of the previous request.
+**Auto tune** uses native face-priority metering on cameras that advertise both
+face detection and the face-priority scene mode.
+The tablet camera handles face detection and exposure, and Blent uses zero
+exposure compensation. On other cameras, Blent meters the received video before
+host shadow correction. It raises exposure in dim scenes, lowers it in bright
+scenes, and requests center metering for backlit subjects when supported.
 Automatic exposure compensation stays within the camera's range and ±2 EV.
+Auto tune can also request fast noise reduction and automatic anti-flicker.
+Video-driven adjustments need two matching observations at least 750 ms apart
+and acknowledgement of the previous request.
 Returning to **Manual tuning** reapplies your saved manual values. The CLI
 option is `--image-mode manual|auto`. Both modes keep the selected bitrate policy.
 

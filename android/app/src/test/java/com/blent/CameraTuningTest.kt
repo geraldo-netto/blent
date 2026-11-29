@@ -75,4 +75,33 @@ class CameraTuningTest {
             runCatching { CameraTuningCommand.read(Buffer().write(changed)) }.onSuccess { it.validate() }
         }
     }
+    @Test fun t1955_nativeFacePriorityIsCapabilityGatedAndManualUsesFreshDefaults() {
+        val meta = metadata()
+        val shadow = Shadows.shadowOf(meta)
+        shadow.set(CameraCharacteristics.CONTROL_AVAILABLE_SCENE_MODES,
+            intArrayOf(CaptureRequest.CONTROL_SCENE_MODE_FACE_PRIORITY))
+        val builder = CameraDeviceCaptureShadow().createCaptureRequest(3)
+        val wire = Buffer().writeLong(1).writeShort(0).writeByte(0).writeByte(0).writeByte(0)
+            .writeShort(3000).writeShort(1000).writeByte(3)
+        val command = CameraTuningCommand.read(wire)
+        assertTrue(command.sensor.facePriority)
+        assertTrue(command.adaptive)
+        assertThrows(IllegalArgumentException::class.java) { CameraTuning(meta).apply(builder, command.sensor) }
+        shadow.set(CameraCharacteristics.CONTROL_AVAILABLE_MODES, intArrayOf(CaptureRequest.CONTROL_MODE_USE_SCENE_MODE))
+        shadow.set(CameraCharacteristics.STATISTICS_INFO_MAX_FACE_COUNT, 0)
+        assertFalse(CameraTuning(meta).capabilities.facePriority)
+        shadow.set(CameraCharacteristics.STATISTICS_INFO_MAX_FACE_COUNT, 10)
+        val tuning = CameraTuning(meta)
+        assertTrue(tuning.capabilities.facePriority)
+        tuning.apply(builder, command.sensor)
+        assertEquals(CaptureRequest.CONTROL_MODE_USE_SCENE_MODE, builder.get(CaptureRequest.CONTROL_MODE))
+        assertEquals(CaptureRequest.CONTROL_SCENE_MODE_FACE_PRIORITY, builder.get(CaptureRequest.CONTROL_SCENE_MODE))
+        assertNull(builder.get(CaptureRequest.CONTROL_AE_REGIONS))
+        assertThrows(IllegalArgumentException::class.java) { tuning.apply(builder, command.sensor.copy(metering = 1)) }
+        val manual = CameraDeviceCaptureShadow().createCaptureRequest(3)
+        tuning.apply(manual, CameraSensorTuning(metering = 1))
+        assertNull(manual.get(CaptureRequest.CONTROL_SCENE_MODE))
+        assertNotNull(manual.get(CaptureRequest.CONTROL_AE_REGIONS))
+    }
+
 }

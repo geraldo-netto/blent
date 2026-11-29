@@ -8,6 +8,7 @@ fn t1468_camera_capability_controls_preserve_settings_and_render_all_labels() {
         numerator: 1,
         denominator: 3,
         center: true,
+        face_priority: false,
         noise_mask: 7,
         flicker_mask: 15,
     };
@@ -17,6 +18,7 @@ fn t1468_camera_capability_controls_preserve_settings_and_render_all_labels() {
         Some(Capabilities {
             numerator: 0,
             center: false,
+            face_priority: false,
             ..caps
         }),
     ] {
@@ -46,6 +48,7 @@ fn frame(
         numerator: 1,
         denominator: 3,
         center,
+        face_priority: false,
         noise_mask: 7,
         flicker_mask: 15,
     };
@@ -146,6 +149,7 @@ fn t1468_unavailable_exposure_does_not_silently_rewrite_saved_preference() {
         numerator: 0,
         denominator: 1,
         center: false,
+        face_priority: false,
         noise_mask: 1,
         flicker_mask: 1,
     };
@@ -220,6 +224,7 @@ fn t1787_sensor_controls_expose_associated_names_and_values() {
         numerator: 1,
         denominator: 1,
         center: true,
+        face_priority: false,
         noise_mask: 7,
         flicker_mask: 15,
     };
@@ -230,6 +235,11 @@ fn t1787_sensor_controls_expose_associated_names_and_values() {
         });
     });
     let nodes = output.platform_output.accesskit_update.unwrap().nodes;
+    assert_exposure_accessibility(&nodes);
+    assert_labelled_camera_values(&nodes);
+}
+
+fn assert_exposure_accessibility(nodes: &[(egui::accesskit::NodeId, egui::accesskit::Node)]) {
     let exposure_label = nodes
         .iter()
         .find(|(_, node)| {
@@ -251,6 +261,9 @@ fn t1787_sensor_controls_expose_associated_names_and_values() {
         assert_eq!(node.numeric_value(), Some(0.0));
         assert!(node.description().is_some());
     }
+}
+
+fn assert_labelled_camera_values(nodes: &[(egui::accesskit::NodeId, egui::accesskit::Node)]) {
     for name in [
         "Exposure compensation",
         "Exposure metering",
@@ -303,6 +316,7 @@ fn t1880_camera_slider_and_numeric_editor_emit_native_steps_within_three_ev() {
         numerator: 7,
         denominator: 10,
         center: true,
+        face_priority: false,
         noise_mask: 1,
         flicker_mask: 1,
     };
@@ -365,6 +379,7 @@ fn t1880_invalid_numeric_requests_leave_the_exposure_preference_untouched() {
         numerator: 1,
         denominator: 2,
         center: true,
+        face_priority: false,
         noise_mask: 1,
         flicker_mask: 1,
     };

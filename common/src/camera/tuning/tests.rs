@@ -14,6 +14,7 @@ fn t1468_command_has_independent_cross_language_byte_oracle() {
     assert_eq!(profile, edited);
     let command = Command {
         revision: 1,
+        face_priority: false,
         sensor: Sensor {
             exposure: -100,
             metering: Metering::Center,
@@ -29,6 +30,14 @@ fn t1468_command_has_independent_cross_language_byte_oracle() {
     assert_eq!(
         command.feedback(0x0807_0605_0403_0201),
         [8, 7, 6, 5, 4, 3, 2, 1, 0, 0, 0, 0, 0, 0, 0, 1, 255, 156, 1, 2, 2, 11, 184, 3, 232, 1]
+    );
+    assert_eq!(
+        Command {
+            face_priority: true,
+            ..command
+        }
+        .feedback(1)[25],
+        3
     );
     assert_eq!(
         Sensor::default(),
@@ -61,6 +70,7 @@ fn t1468_capabilities_and_sensor_bounds_are_independent() {
         numerator: 0,
         denominator: 1,
         center: false,
+        face_priority: false,
         noise_mask: 1,
         flicker_mask: 1,
     };
@@ -99,7 +109,7 @@ fn t1468_invalid_capability_fields_are_rejected() {
         (17, 8),
         (18, 0),
         (18, 16),
-        (19, 1),
+        (19, 2),
     ] {
         let mut bytes = valid;
         bytes[index] = value;
@@ -140,4 +150,13 @@ fn t1880_manual_compensation_respects_wire_precision_native_indices_and_three_ev
             previous = exposure;
         }
     }
+}
+
+#[test]
+fn t1955_face_priority_is_an_independent_capability_flag() {
+    let mut bytes = [
+        255, 255, 255, 250, 0, 0, 0, 6, 0, 0, 0, 1, 0, 0, 0, 3, 1, 7, 15, 0,
+    ];
+    bytes[19] = 1;
+    assert!(Capabilities::decode(bytes).unwrap().face_priority);
 }
