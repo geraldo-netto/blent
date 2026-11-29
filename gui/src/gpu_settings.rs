@@ -2,9 +2,9 @@
 use crate::{egui, FileConfig, Status};
 
 pub(crate) fn show(ui: &mut egui::Ui, config: &mut FileConfig, status: &Status) {
-    ui.label("Encoding GPU");
+    let label = ui.label("Encoding GPU").id;
     ui.vertical(|ui| {
-        choices(ui, &mut config.encoding_gpu, &status.gpus);
+        choices(ui, label, &mut config.encoding_gpu, &status.gpus);
         let policy = status.gpus.policy(&config.encoding_gpu);
         if policy.encoder(&config.encoder) != config.encoder {
             ui.label("This GPU cannot serve the requested encoder; Save & restart all displays uses H.264 software fallback.");
@@ -19,10 +19,16 @@ pub(crate) fn show(ui: &mut egui::Ui, config: &mut FileConfig, status: &Status) 
     ui.end_row();
 }
 
-fn choices(ui: &mut egui::Ui, request: &mut String, catalog: &blent_config::gpu::Catalog) {
+fn choices(
+    ui: &mut egui::Ui,
+    label: egui::Id,
+    request: &mut String,
+    catalog: &blent_config::gpu::Catalog,
+) {
     ui.add_enabled_ui(catalog.supported, |ui| {
-        egui::ComboBox::from_id_salt("encoding-gpu")
-            .selected_text(catalog.requested(request))
+        let value = catalog.requested(request);
+        let response = egui::ComboBox::from_id_salt("encoding-gpu")
+            .selected_text(&value)
             .show_ui(ui, |ui| {
                 ui.selectable_value(
                     request,
@@ -42,6 +48,7 @@ fn choices(ui: &mut egui::Ui, request: &mut String, catalog: &blent_config::gpu:
                     });
                 }
             });
+        crate::accessibility::combo(response.response, label, &value);
     });
     if !catalog.supported {
         ui.label("Native GPU selection unavailable on this backend.");

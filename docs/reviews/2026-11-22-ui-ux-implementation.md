@@ -254,6 +254,34 @@ subscription or duplicate configuration owner is created. Native Orca/AT-SPI
 consumer qualification is separately visible as T1796; the emitted tree and
 hosted keyboard checks do not establish that acceptance.
 
+## T1796 — Linux screen-reader qualification, 2026-11-29
+
+On Linux with Orca 46.1 and AT-SPI 2.52.0, the unmodified GUI exposed empty
+accessible names and descriptions for Encoder, Encoding GPU and Frame rate.
+Orca generated only “combo box” on focus. In egui 0.32.3 the empty direct name
+takes precedence over the associated visual label. The shared combo adapter
+now clears that name, retains the selected string in AccessKit and publishes
+it as the description read by Orca. Encoding GPU uses the same adapter.
+
+The permanent test launches real eframe widgets, Orca and a window manager on
+private Xvfb and D-Bus, with private PID, network, mount and settings namespaces
+or directories. Synthesized audio and braille output are disabled. The test
+checks Orca's generated speech for the three Video choices in visible Tab
+order, changes 60 fps to 30 fps using the keyboard, checks the current resolution
+and rotation, then checks six camera slider values, both disabled reasons and
+the selected Settings/Cameras navigation. Manual tuning exposes the acquisition
+guidance while no camera is running. Sensor controls requiring a live capability
+report retain their separate emitted-tree coverage.
+
+The regression failed on unmodified source and passed after the change. All three
+native GUI process tests passed together. Two GPU and four accessibility unit
+tests passed. With rustc 1.100.0 and LLVM source coverage the changed production
+functions hit 8/8 lines in `accessibility::combo`, 17/17 in `gpu_settings::show`
+and 31/31 in `gpu_settings::choices`. Their project cyclomatic complexity scores
+(syn 2.0.119) were 2, 5 and 7 respectively. Egui owns the copied labels and
+descriptions for the frame. The changes introduce no native handles or new
+configuration state.
+
 ## T1797 — clean native idle fixture
 
 The final suite exposed an idle fixture inheriting an unrelated dirty draft. Its

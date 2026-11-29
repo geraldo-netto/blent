@@ -172,11 +172,13 @@ clients/tasks. On Debian/Ubuntu, add:
 
 ```bash
 sudo apt-get install -y python3 python3-xlib python3-tk python3-numpy python3-pil ffmpeg \
-  xvfb xauth x11-utils metacity wmctrl dbus-x11 at-spi2-core libglib2.0-bin libxkbcommon-x11-0 libegl1
+  xvfb xauth x11-utils metacity wmctrl dbus-x11 at-spi2-core orca gir1.2-atspi-2.0 libglib2.0-bin libxkbcommon-x11-0 libegl1
 ```
 
 GCC's ASan/UBSan/TSan runtimes must be installed with the compiler. The GUI
-startup test uses an isolated Xvfb session and accessibility bus. Android
+startup test uses an isolated Xvfb session and accessibility bus. T1796 also
+checks Orca’s generated speech with audio output disabled. To run it directly, use
+`cargo test --locked -p blent-gui --test process_exit t1796_`. Android
 tests use Robolectric API 27 and 34; Gradle downloads their test images.
 
 The separate [complexity gate](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/scripts/complexity/README.md)
