@@ -122,7 +122,14 @@ internal class WorkerTestBridge(
             // A real process has one Application and one query owner.
             val previous = org.robolectric.util.ReflectionHelpers.getStaticField<WorkerQueries?>(RemoteMetadata::class.java, "owner")
             kotlinx.coroutines.runBlocking {
-                withTimeout(4000) { while (previous?.busy == true) delay(1) }
+                withTimeout(4000) {
+                    while (previous?.busy == true) {
+                        if (Looper.myLooper() === Looper.getMainLooper()) {
+                            Shadows.shadowOf(Looper.getMainLooper()).idle()
+                        }
+                        delay(1)
+                    }
+                }
             }
             org.robolectric.util.ReflectionHelpers.setStaticField(RemoteMetadata::class.java, "owner", null)
             val app = RuntimeEnvironment.getApplication()

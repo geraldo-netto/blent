@@ -13,6 +13,33 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [27, 34])
 class WorkerBridgeRetirementTest {
+    @Test fun t1849InstallServicesMainLooperUntilOriginalMetadataQueryRetires() = runBlocking {
+        val original = CompletableDeferred<Unit>()
+        val posted = CompletableDeferred<Unit>()
+        val queries = WorkerQueries({ _, _ -> object : LifecycleRun {
+            override suspend fun execute() {}
+            override fun cancel() {}
+            override suspend fun retire() {
+                android.os.Handler(android.os.Looper.getMainLooper()).post { original.complete(Unit) }
+                posted.complete(Unit)
+                original.await()
+            }
+        } })
+        queries.query(MediaTask.Metadata(320, 180, 30))
+        posted.await()
+        assertTrue(queries.busy)
+        org.robolectric.util.ReflectionHelpers.setStaticField(RemoteMetadata::class.java, "owner", queries)
+        try {
+            WorkerTestBridge.install()
+            assertTrue(original.isCompleted)
+            assertFalse(queries.busy)
+        } finally {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            withTimeout(4000) { while (queries.busy) delay(1) }
+            org.robolectric.util.ReflectionHelpers.setStaticField(RemoteMetadata::class.java, "owner", null)
+        }
+    }
+
     private class NativeRun : LifecycleRun {
         val entered = CompletableDeferred<Job>()
         val retiring = CompletableDeferred<Unit>()
