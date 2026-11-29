@@ -3117,6 +3117,33 @@ esac"#
     }
 
     #[test]
+    fn t1930_uinput_failure_survives_successful_evdi_and_udev_setup() {
+        let sandbox = Sandbox::new();
+        let evdi = sandbox.0.join("sys/devices/evdi");
+        std::fs::create_dir_all(&evdi).unwrap();
+        std::fs::write(evdi.join("count"), "2").unwrap();
+        sandbox.script("bin/modprobe", "test \"$1\" != uinput");
+        sandbox.script("bin/udevadm", "exit 0");
+        let result = Command::new("sh")
+            .args(["-c", &system_setup_script(&sandbox.0, 2)])
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", sandbox.0.join("bin").display()),
+            )
+            .output()
+            .unwrap();
+        assert!(
+            !result.status.success(),
+            "uinput failure was reported as complete"
+        );
+        assert!(String::from_utf8_lossy(&result.stderr).contains("uinput"));
+        assert!(sandbox
+            .0
+            .join("etc/udev/rules.d/60-blent-uinput.rules")
+            .exists());
+    }
+
+    #[test]
     fn t015_system_setup_installs_uinput_rule_and_reloads_udev() {
         let sandbox = Sandbox::new();
         for dir in [

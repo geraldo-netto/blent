@@ -101,10 +101,14 @@ blent_evdi_status=0
 set -- {count}
 {setup}
 ) || blent_evdi_status=$?
-modprobe uinput || true"#,
+blent_input_status=0
+modprobe uinput || {{
+    echo 'uinput activation failed; activate the module manually before using tablet input.' >&2
+    blent_input_status=1
+}}"#,
         setup = include_str!("../../../scripts/setup-evdi.sh")
     );
-    let script = format!("{}\nmkdir -p /etc/udev/rules.d\ncat > /etc/udev/rules.d/60-blent-uinput.rules <<'BLENT_RULE'\n{}BLENT_RULE\nudevadm control --reload\nudevadm trigger --name-match=uinput\nexit \"$blent_evdi_status\"\n", script,
+    let script = format!("{}\nmkdir -p /etc/udev/rules.d\ncat > /etc/udev/rules.d/60-blent-uinput.rules <<'BLENT_RULE'\n{}BLENT_RULE\nudevadm control --reload\nudevadm trigger --name-match=uinput\nexit \"$((blent_evdi_status || blent_input_status))\"\n", script,
         include_str!("../../../packaging/60-blent-uinput.rules"));
     script
         .replace("/etc/", &format!("{}/etc/", root.display()))
