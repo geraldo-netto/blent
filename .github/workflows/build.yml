@@ -66,6 +66,9 @@ jobs:
       - name: Check host library without accessory transport (T1823)
         run: cargo clippy --locked -p blent --lib --no-default-features -- -D warnings
 
+      - name: Compile the broker session echo fixture (T1842)
+        run: cargo check --locked -p blent --features accessory-transport --example secure_connection_fixture
+
       - name: Build daemon and GUI
         run: cargo build --release --features blent/native-audio
 

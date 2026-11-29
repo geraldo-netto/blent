@@ -331,14 +331,19 @@ fn session_echo<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
         matches!(channel, Channel::Control | Channel::Display),
         "unexpected fixture lane"
     );
-    let mut bytes = [0; 3];
+    let expected = [lease.key.generation as u8, channel as u8, 42];
     let read = session
-        .read(lease, channel, &mut bytes)?
+        .read(lease, channel, expected.len())?
         .context("missing fixture echo")?;
-    ensure!(
-        read.count == 3 && bytes == [lease.key.generation as u8, channel as u8, 42],
-        "fixture echo changed"
-    );
+    ensure!(read.count == expected.len(), "incomplete fixture echo");
+    let mut remaining = expected.as_slice();
+    while !remaining.is_empty() {
+        let segment = session.segment(lease, channel, read, expected.len() - remaining.len())?;
+        ensure!(!segment.is_empty(), "empty fixture echo segment");
+        remaining = remaining
+            .strip_prefix(segment)
+            .context("fixture echo changed")?;
+    }
     session.consumed(lease, channel, read)?;
     Ok(1 << (channel as u8 - 1))
 }
