@@ -61,18 +61,25 @@ class TabletSessionInvalidTest {
     }
     @Test fun t882FullEventBacklogStillAllowsEveryNativeRetirementAfterDisconnect() {
         val rig = TabletSessionRig()
-        repeat(8) { index -> retireUninstalledWithoutConsumingEvents(rig, index + 1L) }
-        val leases = Resource.entries.map { resource ->
-            val request = resource.ordinal + 9L
-            val offer = rig.invitation(resource, request)
-            rig.send(offer)
-            ConnectionResourceLease(rig.ticket, offer.key, request)
+        // Three original local owners have taken their offers. Keep their
+        // native receipts outstanding while the display fills the event queue.
+        val claimed = Resource.entries.filter { it != Resource.DISPLAY }.mapIndexed { index, resource ->
+            rig.offered(resource, index + 1L)
         }
+        repeat(9) { index -> retireUninstalledWithoutConsumingEvents(rig, index + 4L) }
+        val pending = rig.invitation(request = 13L)
+        rig.send(pending) // 27 historical events + one unclaimed offer.
         rig.tablet.disconnect(); rig.tablet.transportRetired()
-        for (lease in leases) rig.tablet.nativeRetired(lease)
+        for (lease in claimed) rig.tablet.nativeRetired(lease)
         val events = rig.events()
-        for (lease in leases) assertTrue(events.contains(ConnectionSessionEvent.State(lease, ConnectionResourceState.RETIRED)))
-        assertEquals(36, events.size)
+        val unclaimed = ConnectionResourceLease(rig.ticket, pending.key, 13L)
+        for (lease in claimed + unclaimed) {
+            assertTrue(events.contains(ConnectionSessionEvent.State(lease, ConnectionResourceState.RETIRED)))
+        }
+        assertFalse(events.any { it is ConnectionSessionEvent.Offered })
+        // All eight terminal events still fit before the first poll withdraws
+        // the ten queued invitations. Keep the original 36-record peak oracle.
+        assertEquals(36, events.size + 10)
     }
     private fun retireUninstalledWithoutConsumingEvents(rig: TabletSessionRig, request: Long) {
         val offer = rig.invitation(request = request)

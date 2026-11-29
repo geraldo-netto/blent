@@ -241,10 +241,13 @@ internal class TabletSession(
     }
     override fun nativeRetired(lease: ConnectionResourceLease) {
         val binding = binding(lease)
-        resources.nativeRetired(lease)
-        binding.nativeRetired = true
+        recordNativeRetirement(binding)
         retireConsumers(binding)
         settle(0)
+    }
+    private fun recordNativeRetirement(binding: Binding) {
+        resources.nativeRetired(binding.lease)
+        binding.nativeRetired = true
     }
     private fun retireConsumers(binding: Binding) {
         if (!binding.installed || !binding.nativeRetired || binding.consumersRetired) return
@@ -309,6 +312,16 @@ internal class TabletSession(
                 notice(binding.lease, ConnectionResourceState.CLOSING)
             }
         }
+        retireUndispatchedOffers()
+    }
+    /** A matching queued offer has never reached a local endpoint. Historical
+     * queue entries may identify a retired owner of the same resource slot. */
+    private fun retireUndispatchedOffers() {
+        for (event in events) {
+            if (event !is ConnectionSessionEvent.Offered) continue
+            val binding = slots[event.lease.key.resource.ordinal] ?: continue
+            if (binding.lease == event.lease && !binding.nativeRetired) recordNativeRetirement(binding)
+        }
     }
     override fun transportRetired() {
         check(!connected && !transportGone)
@@ -317,7 +330,10 @@ internal class TabletSession(
         settle(0)
     }
     override fun nextEvent(): ConnectionSessionEvent? {
-        if (events.isNotEmpty()) return events.removeFirst()
+        while (events.isNotEmpty()) {
+            val event = events.removeFirst()
+            if (connected || event !is ConnectionSessionEvent.Offered) return event
+        }
         for (distance in readable.indices) {
             val index = (cursor + distance) % readable.size
             val lease = readable[index] ?: continue

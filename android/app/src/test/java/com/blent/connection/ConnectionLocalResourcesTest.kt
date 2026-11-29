@@ -60,6 +60,37 @@ internal class ResourceRig(factory: ((Long) -> LocalEndpoint)? = null) {
 }
 
 class ConnectionLocalResourcesTest {
+    @Test fun t1881DisconnectRetiresOnlyAnOfferStillOwnedByTheQueue() {
+        val rig = TabletSessionRig()
+        val claimed = rig.offered(ConnectionManagement.Resource.CAMERA)
+        rig.send(rig.invitation())
+        rig.tablet.disconnect()
+        rig.tablet.transportRetired()
+        val events = rig.events().filterIsInstance<ConnectionSessionEvent.State>()
+        val unclaimed = events.filter { it.lease.key.resource == ConnectionManagement.Resource.DISPLAY }
+        assertEquals(listOf(ConnectionResourceState.CLOSING, ConnectionResourceState.RETIRED), unclaimed.map { it.state })
+        assertEquals(listOf(ConnectionResourceState.CLOSING), events.filter { it.lease == claimed }.map { it.state })
+        rig.tablet.nativeRetired(claimed)
+        assertEquals(listOf(ConnectionSessionEvent.State(claimed, ConnectionResourceState.RETIRED)), rig.events())
+    }
+    @Test fun t1881UndeliveredOfferAtDisconnectSettlesWithoutOpeningNativeWork() {
+        val rig = TabletSessionRig()
+        rig.send(rig.invitation())
+        val states = ArrayList<ConnectionResourceState>()
+        val endpoint = object : ConnectionEndpoints by rig.tablet {
+            override fun nextEvent(): ConnectionSessionEvent? = rig.tablet.nextEvent().also {
+                if (it is ConnectionSessionEvent.State) states.add(it.state)
+            }
+        }
+        val local = ConnectionLocalResources(endpoint, 4096, factory = { error("no native admission after stop") })
+        local.stop(0)
+        rig.tablet.disconnect()
+        rig.tablet.transportRetired()
+        local.advance(0)
+        assertEquals(listOf(ConnectionResourceState.CLOSING, ConnectionResourceState.RETIRED), states)
+        assertTrue(local.retired())
+    }
+
     @Test fun t906OnlyPreparedCurrentAdmissionPublishesDistinctLocalPortsAndStartsPumps() {
         val rig = ResourceRig(); rig.offer()
         assertEquals(listOf(rig.lease), rig.endpoint.prepared); assertNull(rig.local.display())
