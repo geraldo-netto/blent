@@ -412,6 +412,8 @@ async fn serve_controller(
         attachment,
     };
 
+    // Arm before taking the greeting snapshot; keep this receiver until it fires.
+    let mut notice = activity.changed();
     let mut resp = config.response("connected", *mode_rx.borrow_and_update(), &settings_tx);
     resp.direct_input = controllers.devices.direct_status();
     resp.transport = attachment.and_then(crate::attachment::Lease::transport);
@@ -428,9 +430,7 @@ async fn serve_controller(
     }
 
     loop {
-        // Arm before reading current demand, including changes during greeting or
-        // a prior socket write. Projection remembers coalesced original stops.
-        let notice = activity.changed();
+        // Projection remembers coalesced stops during socket writes.
         if let Some(signal) = activity.update()? {
             if !send_controller_message(&mut ws_sender, activity::message(signal)?, &mut ownership)
                 .await?
@@ -445,7 +445,7 @@ async fn serve_controller(
                 Some(m) => Some(m),
                 None => break,
             },
-            _ = notice => continue,
+            _ = &mut notice => { notice = activity.changed(); continue; },
             changed = async {
                 match settings_rx.as_mut() {
                     Some(rx) => rx.changed().await,
@@ -514,11 +514,13 @@ async fn handle_controller_message(
 ) -> Result<bool> {
     match message {
         Ok(Message::Text(text)) => {
-            let accepted = inbox.complete(dispatch.text(&text), ownership).await;
+            let command = dispatch.text(&text);
+            let reply_needed = command.status_requested();
+            let accepted = inbox.complete(command, ownership).await;
             if !accepted {
                 return Ok(false);
             }
-            if direct_reply_needed(&text) {
+            if reply_needed {
                 let reply = serde_json::json!({"status":"input", "direct_input":dispatch.controllers.devices.direct_status()});
                 return send_controller_message(
                     sender,
@@ -539,15 +541,6 @@ async fn handle_controller_message(
         }
         _ => Ok(true),
     }
-}
-
-fn direct_reply_needed(text: &str) -> bool {
-    matches!(
-        serde_json::from_str::<InputEvent>(text),
-        Ok(InputEvent::Direct {
-            command: direct::Command::Negotiate { .. } | direct::Command::Select { .. }
-        })
-    )
 }
 
 async fn send_settings_rejection(
@@ -638,14 +631,33 @@ fn dispatch_controller_text(
 
 enum Dispatch {
     Immediate(bool),
-    Direct(Result<backend::DirectReply>),
+    Direct {
+        completion: Result<backend::DirectReply>,
+        status_requested: bool,
+    },
 }
 impl Dispatch {
+    fn status_requested(&self) -> bool {
+        matches!(
+            self,
+            Self::Direct {
+                status_requested: true,
+                ..
+            }
+        )
+    }
+
     async fn finish(self) -> bool {
         let result = match self {
             Self::Immediate(accepted) => return accepted,
-            Self::Direct(Ok(reply)) => reply.await,
-            Self::Direct(Err(error)) => Err(error),
+            Self::Direct {
+                completion: Ok(reply),
+                ..
+            } => reply.await,
+            Self::Direct {
+                completion: Err(error),
+                ..
+            } => Err(error),
         };
         if let Err(error) = result {
             warn!("Direct input rejected: {error}");
@@ -665,18 +677,26 @@ fn dispatch_event(
     match event {
         InputEvent::Touch {
             x, y, action, slot, ..
-        } if devices.direct_status().is_some() => {
+        } if devices.uses_direct_input() => {
             latency.note_interaction();
-            Dispatch::Direct(
-                direct::touch_command(x, y, action, slot)
+            Dispatch::Direct {
+                completion: direct::touch_command(x, y, action, slot)
                     .and_then(|command| devices.direct(command)),
-            )
+                status_requested: false,
+            }
         }
         InputEvent::Direct { command } => {
             latency.note_interaction();
-            Dispatch::Direct(devices.direct(command))
+            let status_requested = matches!(
+                command,
+                direct::Command::Negotiate { .. } | direct::Command::Select { .. }
+            );
+            Dispatch::Direct {
+                completion: devices.direct(command),
+                status_requested,
+            }
         }
-        InputEvent::Pen { .. } if devices.direct_status().is_some() => Dispatch::Immediate(false),
+        InputEvent::Pen { .. } if devices.uses_direct_input() => Dispatch::Immediate(false),
         event => {
             handle_event(event, devices, settings, latency, pen_enabled);
             Dispatch::Immediate(true)

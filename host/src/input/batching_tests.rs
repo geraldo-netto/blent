@@ -682,3 +682,6 @@ fn t1499_failed_linux_cancel_retains_original_release_debt() {
     devices.inject_touch(40, 50, 60, 0, 0).unwrap();
     assert_eq!(devices.touch_contacts[0], Some((40, 50, 60)));
 }
+
+#[path = "batching_tests/controller_replay.rs"]
+mod controller_replay;

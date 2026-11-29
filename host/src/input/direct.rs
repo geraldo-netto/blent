@@ -244,6 +244,9 @@ impl InputSink for Sink {
     fn direct(&self, command: Command) -> Result<super::backend::DirectReply> {
         self.request(command)
     }
+    fn uses_direct_input(&self) -> bool {
+        true
+    }
     fn direct_status(&self) -> Option<Status> {
         let gate = self.gate.lock().unwrap();
         let mut status = gate.status.clone();

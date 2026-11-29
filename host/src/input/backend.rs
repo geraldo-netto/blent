@@ -20,6 +20,9 @@ pub trait InputSink: Send + Sync {
     fn direct(&self, _: super::direct::Command) -> anyhow::Result<DirectReply> {
         anyhow::bail!("Direct input unavailable")
     }
+    fn uses_direct_input(&self) -> bool {
+        false
+    }
     fn direct_status(&self) -> Option<super::direct::Status> {
         None
     }
@@ -37,6 +40,9 @@ impl<T: InputSink + ?Sized> InputSink for Arc<T> {
     }
     fn direct(&self, command: super::direct::Command) -> anyhow::Result<DirectReply> {
         self.as_ref().direct(command)
+    }
+    fn uses_direct_input(&self) -> bool {
+        self.as_ref().uses_direct_input()
     }
     fn direct_status(&self) -> Option<super::direct::Status> {
         self.as_ref().direct_status()
