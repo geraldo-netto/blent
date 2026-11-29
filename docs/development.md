@@ -302,6 +302,9 @@ With auto-resolution disabled, Blent validates the configured capture geometry
 independently of the tablet's native size. The native report must still have
 nonzero width and height; an oversized native size does not invalidate a supported
 manual mode. An explicit `--edid` pins the supplied EDID instead of generating one.
+Before acquiring a DRM device, the EVDI helper checks that the file contains a
+valid base header, exactly the advertised number of 128-byte blocks, and a valid
+checksum for every block.
 Generated EDIDs use the shared application data directory (`$HOME/.local/share/blent/edid`
 on Linux). Missing, empty or relative HOME is rejected before cache creation.
 The shared `blent_config::edid::Mode` contract produces one owned 128-byte block

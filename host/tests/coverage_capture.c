@@ -66,8 +66,7 @@ static void test_t497_main(void) {
     make_test_card(root, 17);
     snprintf(edid, sizeof(edid), "%s/edid", root);
     FILE *file = fopen(edid, "wb"); assert(file);
-    unsigned char block[128] = {0};
-    assert(fwrite(block, 1, sizeof(block), file) == sizeof(block));
+    assert(fwrite(fixture_edid, 1, sizeof(fixture_edid), file) == sizeof(fixture_edid));
     assert(fclose(file) == 0);
     t497_capture_events = 1; t497_immediate = 0; t497_rectangles = 0;
     mock_monotonic_ms = 0;
@@ -107,8 +106,7 @@ static void test_t1915_writer_failure_retires_display(void)
     snprintf(edid, sizeof(edid), "%s/edid", root);
     FILE *file = fopen(edid, "wb");
     assert(file);
-    unsigned char block[128] = {0};
-    assert(fwrite(block, 1, sizeof(block), file) == sizeof(block));
+    assert(fwrite(fixture_edid, 1, sizeof(fixture_edid), file) == sizeof(fixture_edid));
     assert(fclose(file) == 0);
     t497_capture_events = 1;
     t497_fail_writer = 1;

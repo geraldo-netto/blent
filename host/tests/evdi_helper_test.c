@@ -1204,18 +1204,29 @@ static void test_t290(void)
     mock_monotonic_ms = -1;
 }
 
-static void t340_startup_case(int bytes) {
+/* Independent, structurally valid base block with one non-header payload byte. */
+static const unsigned char fixture_edid[128] = {0, 255, 255, 255, 255, 255, 255, 0,
+                                                [24] = 0x5a, [127] = 172};
+
+static void t340_startup_case(int bytes)
+{
     char root[] = "/tmp/blent-t340-XXXXXX";
     assert(mkdtemp(root));
     snprintf(mock_card_root, sizeof(mock_card_root), "%s", root);
     char path[4096];
     snprintf(path, sizeof(path), "%s/edid", root);
-    if (bytes >= 0) {
+    if (bytes >= 0)
+    {
         int fd = open(path, O_CREAT | O_WRONLY, 0600);
         assert(fd >= 0);
-        assert(ftruncate(fd, bytes) == 0);
+        if (bytes == 128)
+            assert(write(fd, fixture_edid, sizeof(fixture_edid)) == sizeof(fixture_edid));
+        else
+            assert(ftruncate(fd, bytes) == 0);
         close(fd);
-    } else if (bytes == -2) {
+    }
+    else if (bytes == -2)
+    {
         assert(mkdir(path, 0700) == 0);
     }
     char *args[] = {"evdi_helper", "--edid", path};
@@ -1236,25 +1247,66 @@ static void test_t340_empty(void) { t340_startup_case(0); }
 static void test_t340_oversized(void) { t340_startup_case(32769); }
 static void test_t340_readable(void) { t340_startup_case(128); }
 
-static void t341_regular_edid(void) {
+static void t1960_reject_edid(char *path, const unsigned char *bytes, size_t size)
+{
+    int fd = open(path, O_CREAT | O_TRUNC | O_WRONLY, 0600);
+    assert(fd >= 0);
+    assert(write(fd, bytes, size) == (ssize_t)size);
+    assert(close(fd) == 0);
+
+    char *args[] = {"evdi_helper", "--edid", path};
+    assert(evdi_helper_main(3, args) == 1);
+    assert(unlink(path) == 0);
+    assert(mock_discovery_calls == 0 && "T1960: malformed EDID reached DRM discovery");
+    assert(mock_add_calls == 0 && mock_open_calls == 0);
+}
+
+static void test_t1960(void)
+{
+    char root[] = "/tmp/blent-t1960-XXXXXX", path[4096];
+    assert(mkdtemp(root));
+    snprintf(mock_card_root, sizeof(mock_card_root), "%s", root);
+    snprintf(path, sizeof(path), "%s/edid", root);
+    unsigned char block[256] = {0, 255, 255, 255, 255, 255, 255, 0};
+    block[126] = 1;
+    block[127] = 5;
+    block[128] = 2;
+    block[255] = 254;
+
+    t1960_reject_edid(path, block, 1);
+    t1960_reject_edid(path, block, 128);
+    t1960_reject_edid(path, block, 255);
+    block[0] = 1;
+    block[127] = 4;
+    t1960_reject_edid(path, block, sizeof(block));
+    block[0] = 0;
+    block[127] = 4;
+    t1960_reject_edid(path, block, sizeof(block));
+    block[127] = 5;
+    block[255] = 253;
+    t1960_reject_edid(path, block, sizeof(block));
+    assert(rmdir(root) == 0);
+}
+
+static void t341_regular_edid(void)
+{
     char root[] = "/tmp/blent-t341-regular-XXXXXX", path[4096], link[4096];
     assert(mkdtemp(root));
     snprintf(path, sizeof(path), "%s/custom edid.bin", root);
     snprintf(link, sizeof(link), "%s/linked edid.bin", root);
-    unsigned char expected[128];
-    memset(expected, 0x5a, sizeof(expected));
     int fd = open(path, O_CREAT | O_WRONLY, 0600);
     assert(fd >= 0);
-    assert(write(fd, expected, sizeof(expected)) == sizeof(expected));
+    assert(write(fd, fixture_edid, sizeof(fixture_edid)) == sizeof(fixture_edid));
     close(fd);
     assert(symlink("custom edid.bin", link) == 0);
     const char *inputs[] = {path, link};
-    for (int i = 0; i < 2; i++) {
+    for (int i = 0; i < 2; i++)
+    {
         long size = 0;
         unsigned char *edid = read_edid_file(inputs[i], &size);
         assert(edid && "T341: readable EDID or symlink rejected");
-        assert(size == sizeof(expected));
-        assert(memcmp(edid, expected, sizeof(expected)) == 0);
+        assert(size == sizeof(fixture_edid));
+        assert(memcmp(edid, fixture_edid, sizeof(fixture_edid)) == 0);
         free(edid);
     }
     assert(unlink(link) == 0);
@@ -1658,6 +1710,7 @@ int main(int argc, char **argv)
         {"T340-empty", test_t340_empty},
         {"T340-oversized", test_t340_oversized},
         {"T340-readable", test_t340_readable},
+        {"T1960", test_t1960},
         {"T324", test_t324},
         {"T294", test_t294},
         {"T623", test_t623},

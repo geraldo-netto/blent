@@ -32,16 +32,16 @@ static void bounds(char **args) {
 static void edid(void) {
     unsigned char bytes[513] = {0, 255, 255, 255, 255, 255, 255, 0};
     bytes[127] = 6;
-    assert(gpu_edid_valid(bytes, 128));
+    assert(edid_structurally_valid(bytes, 128));
     for (size_t length = 0; length <= sizeof(bytes); length++) {
-        if (length != 128) assert(!gpu_edid_valid(bytes, length));
+        if (length != 128) assert(!edid_structurally_valid(bytes, length));
     }
     for (unsigned i = 0; i < 128; i++) {
-        bytes[i] ^= 1; assert(!gpu_edid_valid(bytes, 128)); bytes[i] ^= 1;
+        bytes[i] ^= 1; assert(!edid_structurally_valid(bytes, 128)); bytes[i] ^= 1;
     }
     bytes[126] = 1; bytes[127] = 5;
-    assert(gpu_edid_valid(bytes, 256));
-    bytes[200] = 1; assert(!gpu_edid_valid(bytes, 256));
+    assert(edid_structurally_valid(bytes, 256));
+    bytes[200] = 1; assert(!edid_structurally_valid(bytes, 256));
 }
 
 static void t1947_extended_edid(void)
@@ -53,11 +53,11 @@ static void t1947_extended_edid(void)
         bytes[126] = extensions[index];
         bytes[127] = (unsigned char)(6 - extensions[index]);
         size_t length = 128u * (extensions[index] + 1u);
-        assert(gpu_edid_valid(bytes, length));
-        assert(!gpu_edid_valid(bytes, length + 1));
-        assert(!gpu_edid_valid(bytes, length - 1));
+        assert(edid_structurally_valid(bytes, length));
+        assert(!edid_structurally_valid(bytes, length + 1));
+        assert(!edid_structurally_valid(bytes, length - 1));
         bytes[129] = 1;
-        assert(!gpu_edid_valid(bytes, length));
+        assert(!edid_structurally_valid(bytes, length));
         bytes[129] = 0;
     }
 }

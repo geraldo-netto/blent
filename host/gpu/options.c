@@ -40,26 +40,6 @@ gpu_options gpu_parse(int argc, char **argv) {
     return options;
 }
 
-int gpu_edid_valid(const unsigned char *bytes, size_t length)
-{
-    static const unsigned char magic[] = {0, 255, 255, 255, 255, 255, 255, 0};
-    if (length < EDID_BLOCK_BYTES || length > EDID_MAX_BYTES || length % EDID_BLOCK_BYTES)
-        return 0;
-    if (memcmp(bytes, magic, sizeof(magic)))
-        return 0;
-    if ((bytes[126] + 1u) * EDID_BLOCK_BYTES != length)
-        return 0;
-    for (size_t block = 0; block < length; block += EDID_BLOCK_BYTES)
-    {
-        unsigned char sum = 0;
-        for (size_t i = 0; i < EDID_BLOCK_BYTES; i++)
-            sum += bytes[block + i];
-        if (sum)
-            return 0;
-    }
-    return 1;
-}
-
 int gpu_same_render_node(uint64_t producer, uint64_t consumer) {
     return producer != 0 && producer == consumer;
 }

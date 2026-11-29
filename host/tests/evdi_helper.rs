@@ -513,6 +513,12 @@ fn t341_fifo_edid_fails_without_waiting_for_a_writer() {
 }
 
 #[test]
+fn t1960_malformed_custom_edids_stop_before_drm_and_readiness() {
+    let stdout = Harness::build("T497").run("T1960");
+    assert!(!stdout.contains("EVDI_CONNECTED"));
+}
+
+#[test]
 fn t226_partial_fifo_requires_a_replacement_inode() {
     Harness::build("T226").run("T226");
 }

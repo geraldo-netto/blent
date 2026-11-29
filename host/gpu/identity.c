@@ -56,7 +56,7 @@ void gpu_identity_load(gpu_capture *c, const gpu_options *options)
     unsigned char bytes[EDID_MAX_BYTES + 1];
     size_t count = read_identity(fd, bytes, sizeof(bytes));
     close(fd);
-    gpu_require(gpu_edid_valid(bytes, count), "valid bounded EDID");
+    gpu_require(edid_structurally_valid(bytes, count), "valid bounded EDID");
     c->edid_length = count;
     memcpy(c->edid, bytes, count);
 }
