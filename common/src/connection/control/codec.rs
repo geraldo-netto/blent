@@ -100,6 +100,10 @@ impl Command {
         let mut out = Vec::with_capacity(MAX_BODY);
         match self {
             Self::Inspect => out.push(0),
+            Self::Refresh { revision } => {
+                out.push(5);
+                push_counter(&mut out, *revision)?;
+            }
             Self::Connect { revision, target } => {
                 out.push(1);
                 push_counter(&mut out, *revision)?;
@@ -133,6 +137,9 @@ impl Command {
         let mut input = Input::new(bytes)?;
         let result = match input.byte()? {
             0 => Self::Inspect,
+            5 => Self::Refresh {
+                revision: input.counter()?,
+            },
             1 => Self::Connect {
                 revision: input.counter()?,
                 target: input.counter()?,

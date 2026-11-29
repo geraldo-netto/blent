@@ -76,6 +76,10 @@ impl Worker {
                 self.shared
                     .publish(Phase::Ready, Some(view), None, completed);
             }
+            exchange::Reply::Unchanged => {
+                self.shared
+                    .publish(Phase::Ready, model.view(), None, completed);
+            }
             exchange::Reply::Rejected(reason) => {
                 model.reset();
                 self.shared.publish(
@@ -97,7 +101,9 @@ impl Worker {
         loop {
             let action = tokio::select! {
                 value = commands.recv() => value.ok_or_else(|| anyhow::anyhow!("broker client control closed"))?,
-                _ = tokio::time::sleep_until(deadline) => return Ok((Command::Inspect, None)),
+                _ = tokio::time::sleep_until(deadline) => return Ok((model.view().map_or(Command::Inspect, |view| Command::Refresh {
+                    revision: view.snapshot().revision(),
+                }), None)),
             };
             match model.command(&action.action) {
                 Ok(command) => return Ok((command.clone(), Some(action.id))),

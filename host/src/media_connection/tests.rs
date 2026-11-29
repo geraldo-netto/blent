@@ -223,3 +223,53 @@ async fn t1395_virtual_protocol_time_cannot_expire_native_retirement_wait() {
     assert!(completion.is_complete());
     assert_eq!(pool.active(), 0);
 }
+
+#[cfg(all(target_os = "linux", feature = "accessory-transport"))]
+#[tokio::test]
+async fn t1774_two_camera_discovery_owners_retire_independently() {
+    use crate::broker::linux::{async_io::AsyncListener, client::Launch, owner::Owner};
+    use blent_config::connection::{control::Command, registration::Message};
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let broker = AsyncListener::new(Owner::bind(root.path(), 4).unwrap()).unwrap();
+    let launch = Launch {
+        executable: "/bin/false".into(),
+        runtime: root.path().into(),
+        state: root.path().into(),
+        helper: "/bin/false".into(),
+    };
+    let mut owners = Vec::new();
+    for _ in 0..2 {
+        let selected = profile();
+        let token = "ab".repeat(32);
+        let request = crate::camera_registration::request(&selected, &token).unwrap();
+        let endpoint = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let bridge =
+            super::linux::native(&selected, &token, request, endpoint, launch.clone()).unwrap();
+        bridge.poll().unwrap();
+        let (socket, _) = tokio::time::timeout(Duration::from_secs(3), broker.accept())
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(matches!(
+            socket.receive().await.unwrap().message,
+            Message::Control {
+                command: Command::Inspect,
+                ..
+            }
+        ));
+        owners.push((bridge, socket));
+    }
+    let (first, _socket) = owners.pop().unwrap();
+    let retired = first.completion();
+    drop(first);
+    wait_for_retirement(retired).await;
+    let (other, _socket) = owners.pop().unwrap();
+    let retained = other.completion();
+    assert!(!retained.is_complete());
+    drop(other);
+    wait_for_retirement(retained).await;
+}

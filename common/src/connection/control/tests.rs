@@ -13,6 +13,7 @@ fn ticket() -> Ticket {
 fn commands() -> Vec<Command> {
     vec![
         Command::Inspect,
+        Command::Refresh { revision: 1 },
         Command::Connect {
             revision: 1,
             target: 2,
@@ -146,6 +147,7 @@ fn t877_truncation_trailing_and_unknown_operations_rejected() {
 fn t877_counter_range_and_invalid_decisions_reject_before_publication() {
     for value in [0, 1, MAX_COUNTER, MAX_COUNTER + 1, u64::MAX] {
         let valid = (1..=MAX_COUNTER).contains(&value);
+        assert_eq!(Command::Refresh { revision: value }.encode().is_ok(), valid);
         assert_eq!(
             Command::Connect {
                 revision: value,

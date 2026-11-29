@@ -252,11 +252,11 @@ impl Server {
     fn reject(&mut self, client: u64, request: u64, reason: Rejection) {
         self.reply(client, vec![Message::Rejected { request, reason }]);
     }
-    fn snapshot(&mut self, client: u64, request: u64) {
+    fn snapshot(&mut self, client: u64, request: u64, since: Option<u64>) {
         self.reply(
             client,
             self.controller
-                .snapshot()
+                .snapshot_since(since)
                 .into_iter()
                 .map(|notice| Message::Report { request, notice })
                 .collect(),

@@ -90,3 +90,14 @@ fn t1596_exhaustion_rejects_atomically_without_blocking_unchanged_inventory() {
     assert!(rig.control.replace_devices(vec![]).is_err());
     assert_eq!(rig.control.snapshot(), before);
 }
+
+#[test]
+fn t1774_controller_refresh_reports_the_current_revision() {
+    let mut rig = Rig::new(vec![]);
+    let revision = rig.control.revision;
+    let result = rig
+        .control
+        .command(rig.client, Command::Refresh { revision }, 0)
+        .unwrap();
+    assert!(matches!(result, Action::Snapshot(rows) if rows == [Notice::End { revision }]));
+}

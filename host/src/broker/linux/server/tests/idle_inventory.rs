@@ -29,7 +29,7 @@ async fn t1771_idle_cache_is_invalidated_before_the_next_clients_inspect() {
     let cached = fixture.server.inventory_observed;
     let available = fixture.server.controller.inventory_available();
     let (client, remote) = fixture.client().await;
-    fixture.server.inspect(client, 1).unwrap();
+    fixture.server.inspect(client, 1, None).unwrap();
     let pending = fixture.server.clients[&client].inspection;
     fixture.server.scan().unwrap();
     let scheduled = fixture.server.inventory.is_some();

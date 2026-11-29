@@ -1,7 +1,7 @@
 use super::*;
 use crate::broker::linux::async_io::AsyncSocket;
 use blent_config::connection::{
-    control::Command,
+    control::{Command, Notice},
     control_view::Snapshot,
     registration::{Message, Rejection},
     wire::MAX_COUNTER,
@@ -9,6 +9,7 @@ use blent_config::connection::{
 
 pub(super) enum Reply {
     Snapshot(Snapshot),
+    Unchanged,
     Rejected(Rejection),
 }
 pub(super) fn next_request(previous: &mut u64) -> Result<u64> {
@@ -34,6 +35,10 @@ async fn transaction(
     command: Command,
     limits: Limits,
 ) -> Result<Reply> {
+    let mut unchanged = match command {
+        Command::Refresh { revision } => Some(Notice::End { revision }),
+        _ => None,
+    };
     let mut assembler = Assembler::new(limits)?;
     socket
         .send(&Message::Control { request, command }, &[])
@@ -50,6 +55,9 @@ async fn transaction(
         );
         match received.message {
             Message::Report { notice, .. } => {
+                if unchanged.take().as_ref() == Some(&notice) {
+                    return Ok(Reply::Unchanged);
+                }
                 if let Some(snapshot) = assembler.push(notice)? {
                     return Ok(Reply::Snapshot(snapshot));
                 }

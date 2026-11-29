@@ -7,6 +7,9 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
         command.encode()?;
         match command {
             Command::Inspect => Ok(Action::Snapshot(self.snapshot())),
+            Command::Refresh { revision } => {
+                Ok(Action::Snapshot(self.snapshot_since(Some(revision))))
+            }
             Command::Connect { revision, target } => self.connect(revision, target, now),
             Command::Decide {
                 connection,

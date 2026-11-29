@@ -337,7 +337,7 @@ async fn t901_periodic_inspection_refreshes_without_new_threads_or_user_action()
     fixture.factory.settings.poll = Duration::from_millis(5);
     let (client, server, _) = fixture.ready().await;
     let (id, command) = request(&server).await;
-    assert_eq!(command, Command::Inspect);
+    assert_eq!(command, Command::Refresh { revision: 1 });
     send_snapshot(&server, id, 2, State::Closing).await;
     until(|| {
         client
@@ -479,7 +479,7 @@ async fn t903_queued_revoke_is_not_completed_by_refresh_and_its_rejection_surviv
     fixture.factory.settings.poll = Duration::from_millis(5);
     let (client, server, view) = fixture.ready().await;
     let (poll, command) = request(&server).await;
-    assert_eq!(command, Command::Inspect);
+    assert_eq!(command, Command::Refresh { revision: 1 });
     client
         .submit(view.prepare(Command::Revoke { peer: peer(4) }).unwrap())
         .unwrap();
@@ -669,4 +669,49 @@ fn t903_outcomes_are_bounded_and_preserved_through_refresh_and_close() {
     shared.publish(Phase::Ready, Some(view()), None, Some(2));
     shared.finish(Ok(()));
     assert_eq!(shared.state.lock().unwrap().outcome, Some(outcome));
+}
+
+#[tokio::test]
+async fn t1774_idle_refresh_retains_the_validated_view() {
+    let mut fixture = Fixture::new();
+    fixture.factory.settings.poll = Duration::from_millis(5);
+    let (client, server, original) = fixture.ready().await;
+    let (id, command) = request(&server).await;
+    assert_eq!(command, Command::Refresh { revision: 1 });
+    server
+        .send(
+            &Message::Report {
+                request: id,
+                notice: Notice::End { revision: 1 },
+            },
+            &[],
+        )
+        .await
+        .unwrap();
+    until(|| client.status().phase == Phase::Ready).await;
+    let retained = client.status().view.unwrap();
+    assert!(std::ptr::eq(original.snapshot(), retained.snapshot()));
+    client.close();
+    until(|| client.retired()).await;
+}
+
+#[tokio::test]
+async fn t1774_mismatched_refresh_end_invalidates_cached_view() {
+    let mut fixture = Fixture::new();
+    fixture.factory.settings.poll = Duration::from_millis(5);
+    let (client, server, _) = fixture.ready().await;
+    let (id, _) = request(&server).await;
+    server
+        .send(
+            &Message::Report {
+                request: id,
+                notice: Notice::End { revision: 2 },
+            },
+            &[],
+        )
+        .await
+        .unwrap();
+    until(|| client.retired()).await;
+    assert_eq!(client.status().phase, Phase::Failed);
+    assert!(client.status().view.is_none());
 }

@@ -169,6 +169,16 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
     pub fn drop_client(&mut self, client: u64) -> bool {
         self.clients.remove(&client)
     }
+    pub fn snapshot_since(&self, revision: Option<u64>) -> Vec<Notice> {
+        if revision == Some(self.revision) {
+            vec![Notice::End {
+                revision: self.revision,
+            }]
+        } else {
+            self.snapshot()
+        }
+    }
+
     pub fn snapshot(&self) -> Vec<Notice> {
         let revision = self.revision;
         let mut notices = vec![Notice::Begin {

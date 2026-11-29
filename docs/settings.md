@@ -186,6 +186,11 @@ pairing choices and saved tablets remain visible; Disconnect, pairing decisions
 and Forget remain available. New connections require successful discovery.
 The first inventory view waits for the initial scan to finish, including failure.
 
+The desktop and media clients fetch a full snapshot on connection. Each later
+automatic refresh supplies the revision held on that socket. If it still matches,
+the broker sends one end record and the client keeps the same validated view.
+A changed revision requires a complete snapshot. Reconnection fetches a new view.
+
 Android reports worker binding/startup expiry as a connection failure, rather
 than a normal end. Saved-computer list/forget operations have a separate
 five-second observation budget after startup. Expiry does not prove native

@@ -189,3 +189,59 @@ async fn t1598_failed_inventory_rejects_connect_and_recovers_on_empty_success() 
         })
     ));
 }
+
+#[tokio::test]
+async fn t1774_refresh_only_elides_unchanged_snapshot_rows() {
+    let mut fixture = Fixture::new().await;
+    let (client, remote) = fixture.client().await;
+    fixture
+        .server
+        .inventory_result(Ok(vec![candidate()]))
+        .unwrap();
+    control(&mut fixture.server, client, 1, Command::Inspect);
+    let full = reports(&remote).await;
+    let Some(Message::Report {
+        notice: Notice::End { revision },
+        ..
+    }) = full.last()
+    else {
+        panic!("missing initial inventory revision")
+    };
+    let revision = *revision;
+    control(
+        &mut fixture.server,
+        client,
+        2,
+        Command::Refresh { revision },
+    );
+    let unchanged = reports(&remote).await;
+    assert!(matches!(unchanged.as_slice(), [Message::Report {
+        request: 2, notice: Notice::End { revision: current }
+    }] if *current == revision));
+    let wire_bytes = |messages: &[Message]| {
+        messages
+            .iter()
+            .map(|msg| msg.encode().unwrap().len())
+            .sum::<usize>()
+    };
+    println!(
+        "T1774 one device: full {} records / {} bytes; unchanged {} record / {} bytes",
+        full.len(),
+        wire_bytes(&full),
+        unchanged.len(),
+        wire_bytes(&unchanged)
+    );
+    fixture.server.inventory_result(Ok(vec![])).unwrap();
+    control(
+        &mut fixture.server,
+        client,
+        3,
+        Command::Refresh { revision },
+    );
+    let updated = reports(&remote).await;
+    assert!(matches!(updated.as_slice(), [
+        Message::Report { notice: Notice::Begin { revision: first, .. }, .. },
+        Message::Report { notice: Notice::End { revision: last }, .. }
+    ] if *first > revision && first == last));
+    fixture.finish().await;
+}

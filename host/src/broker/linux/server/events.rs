@@ -90,7 +90,7 @@ impl Server {
         for (client, request) in clients {
             self.revocations.remove(&client);
             if success {
-                self.snapshot(client, request);
+                self.snapshot(client, request, None);
             } else {
                 self.reject(client, request, Rejection::Failed);
             }

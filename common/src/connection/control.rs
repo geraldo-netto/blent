@@ -10,6 +10,11 @@ pub use names::DeviceNames;
 pub enum Command {
     /// Bounded snapshot records terminate with End carrying the same revision.
     Inspect,
+    /// Refresh a complete snapshot retained on this socket. An unchanged
+    /// revision returns a single matching End, otherwise return a full snapshot.
+    Refresh {
+        revision: u64,
+    },
     Connect {
         revision: u64,
         target: u64,

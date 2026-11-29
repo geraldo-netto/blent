@@ -127,6 +127,10 @@ fn allowed(snapshot: &Snapshot, command: &Command) -> Result<()> {
     command.encode()?;
     match command {
         Command::Inspect => Ok(()),
+        Command::Refresh { revision } => {
+            ensure!(*revision == snapshot.revision(), "stale refresh revision");
+            Ok(())
+        }
         Command::Connect { revision, target } => {
             ensure!(snapshot.inventory_available(), "USB inventory unavailable");
             ensure!(

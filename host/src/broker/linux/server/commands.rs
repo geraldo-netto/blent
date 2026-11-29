@@ -31,8 +31,10 @@ impl Server {
         Ok(())
     }
     fn control_command(&mut self, client: u64, request: u64, command: Command) -> Result<()> {
-        if command == Command::Inspect {
-            return self.inspect(client, request);
+        match command {
+            Command::Inspect => return self.inspect(client, request, None),
+            Command::Refresh { revision } => return self.inspect(client, request, Some(revision)),
+            _ => (),
         }
         if !self.controller.inventory_available() && matches!(command, Command::Connect { .. }) {
             self.reject(client, request, Rejection::Unavailable);
@@ -54,7 +56,7 @@ impl Server {
         if let Some(peer) = revoke {
             self.revocations.insert(client, (request, peer));
         } else {
-            self.snapshot(client, request);
+            self.snapshot(client, request, None);
         }
         Ok(())
     }

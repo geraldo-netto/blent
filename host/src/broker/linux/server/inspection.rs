@@ -2,9 +2,9 @@
 //! Client closure discards only its bounded request, never shared link ownership.
 use super::*;
 impl Server {
-    pub(super) fn inspect(&mut self, client: u64, request: u64) -> Result<()> {
+    pub(super) fn inspect(&mut self, client: u64, request: u64, since: Option<u64>) -> Result<()> {
         if self.inventory_observed {
-            self.snapshot(client, request);
+            self.snapshot(client, request, since);
             return Ok(());
         }
         let owner = self
@@ -26,7 +26,7 @@ impl Server {
             .filter_map(|(&client, owner)| owner.inspection.take().map(|request| (client, request)))
             .collect();
         for (client, request) in pending {
-            self.snapshot(client, request);
+            self.snapshot(client, request, None);
         }
     }
 }

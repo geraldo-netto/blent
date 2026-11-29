@@ -514,3 +514,13 @@ fn t1598_unavailable_inventory_blocks_only_new_device_connections() {
         assert_eq!(model.command(&action).unwrap(), &command);
     }
 }
+
+#[test]
+fn t1774_explicit_refresh_keeps_its_snapshot_revision() {
+    let mut model = Model::default();
+    let view = model.publish(snapshot(5, State::Pending)).unwrap();
+    assert!(view.prepare(Command::Refresh { revision: 4 }).is_err());
+    let action = view.prepare(Command::Refresh { revision: 5 }).unwrap();
+    model.publish(snapshot(6, State::Closing)).unwrap();
+    assert!(model.command(&action).is_err());
+}
