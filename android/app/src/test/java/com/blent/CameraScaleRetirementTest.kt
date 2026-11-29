@@ -58,6 +58,30 @@ class CameraEglRetirementShadow : ShadowEGL14() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], shadows = [CameraEglRetirementShadow::class])
 class CameraScaleRetirementTest {
+    @Test fun t1972FailedEglRetirementKeepsEncoderAndItsInputSurface() = runBlocking {
+        val attempt = CameraResources()
+        val plan = CameraGeometry(CameraSize(640, 360), CameraSize(800, 450))
+        val texture = SurfaceTexture(0)
+        val surface = Surface(texture)
+        val releases = mutableListOf<String>()
+        CameraEglRetirementShadow.fail = true
+        try {
+            val render = runCatching {
+                withCameraRenderResources(plan, attempt) { pipeline, encoder ->
+                    encoder.own { releases.add("codec") }
+                    encoder.own { releases.add("encoder input surface") }
+                    val handler = android.os.Handler(android.os.Looper.getMainLooper())
+                    assertNotNull(CameraCaptureSizes.scaler(plan, surface, handler, pipeline))
+                }
+            }.exceptionOrNull()
+            assertTrue(render.toString(), render?.message?.contains("eglDestroySurface") == true)
+            val retirement = runCatching { attempt.close() }.exceptionOrNull()
+            assertEquals(render?.message, retirement?.message)
+            assertSame(retirement, runCatching { attempt.close() }.exceptionOrNull())
+            assertEquals(emptyList<String>(), releases)
+        } finally { surface.release(); texture.release(); CameraEglRetirementShadow.fail = false }
+    }
+
     @Test fun t1921FailedEglReleaseSurvivesRetirementAndPreventsRetry() = runBlocking {
         val original = CameraResources()
         val plan = CameraGeometry(CameraSize(640, 360), CameraSize(800, 450))
@@ -70,7 +94,7 @@ class CameraScaleRetirementTest {
             val result = runCatching {
                 CameraRecovery.run(original) { attempt ->
                     check(++attempts == 1) { "unexpected replacement" }
-                    withCameraRenderResources<Nothing>(plan, attempt) { pipeline ->
+                    withCameraRenderResources<Nothing>(plan, attempt) { pipeline, _ ->
                         val handler = android.os.Handler(android.os.Looper.getMainLooper())
                         assertNotNull(CameraCaptureSizes.scaler(plan, encoder, handler, pipeline))
                         throw CameraTransportException("peer disconnected")

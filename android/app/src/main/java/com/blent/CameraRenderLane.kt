@@ -4,16 +4,22 @@ import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 import java.util.concurrent.Executors
 
-/** The attempt owns the codec. Scaled camera/surface resources retire on their EGL thread first. */
+/** The scaled pipeline borrows the encoder until its original EGL retirement is confirmed. */
 internal suspend fun <T> withCameraRenderResources(plan: CameraGeometry, attempt: CameraResources,
-    action: suspend (CameraResources) -> T): T {
-    if (plan.capture == plan.output) return action(attempt)
+    action: suspend (CameraResources, CameraResources) -> T): T {
+    if (plan.capture == plan.output) return action(attempt, attempt)
     return cameraRenderLane {
         val pipeline = attempt.child()
+        val encoder = attempt.child()
         try {
-            attempt.own(pipeline::close)
+            attempt.own {
+                // Keep the encoder and its input surface owned by this callback
+                // if retirement of the EGL window was not confirmed.
+                pipeline.close()
+                encoder.close()
+            }
             attempt.interrupt { pipeline.cancel() }
-            action(pipeline)
+            action(pipeline, encoder)
         } finally { pipeline.close() }
     }
 }

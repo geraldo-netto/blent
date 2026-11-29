@@ -40,17 +40,17 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
         val tuning = CameraTuning(metadata)
         android.util.Log.i("BlentCamera", "controls=${tuning.capabilities}")
         val plan = CameraCaptureSizes.select(metadata, endpoint)
-        val codec = MediaCodec.createByCodecName(plan.codec)
-        var started = false
-        resources.own { try { if (started) codec.stop() } finally { codec.release() } }
         val geometry = plan.geometry
         android.util.Log.i("BlentCamera", "capture=${geometry.capture.width}x${geometry.capture.height} output=${geometry.output.width}x${geometry.output.height}")
-        return withCameraRenderResources(geometry, resources) { pipeline ->
+        return withCameraRenderResources(geometry, resources) { pipeline, encoder ->
+            val codec = MediaCodec.createByCodecName(plan.codec)
+            var started = false
+            encoder.own { try { if (started) codec.stop() } finally { codec.release() } }
             val sink = CameraWire.connect(endpoint, lens, rotation, pipeline, tuning.capabilities, geometry)
             val format = CameraCaptureSizes.encoderFormat(endpoint.copy(bitrate = rate.current))
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             val encodedSurface = codec.createInputSurface()
-            pipeline.own { encodedSurface.release() }
+            encoder.own { encodedSurface.release() }
             codec.start()
             started = true
             val scaler = CameraCaptureSizes.scaler(geometry, encodedSurface, handler, pipeline)
