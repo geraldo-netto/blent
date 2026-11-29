@@ -133,7 +133,7 @@ fn output(
 ) -> Result<()> {
     let mut due = Instant::now();
     while running.load(Ordering::Acquire) {
-        let mut packet = vec![0; 1 + BYTES + blent_config::audio::CLOCK_BYTES];
+        let mut packet = [0; 1 + BYTES + blent_config::audio::CLOCK_BYTES];
         let pcm = packet.len() - BYTES;
         if let Some(block) = queue
             .lock()
@@ -327,3 +327,7 @@ mod clock_tests {
         assert!(output(&mut std::io::sink(), &queue, epoch, &AtomicBool::new(false)).is_ok());
     }
 }
+
+#[cfg(test)]
+#[path = "output_test.rs"]
+mod output_test;
