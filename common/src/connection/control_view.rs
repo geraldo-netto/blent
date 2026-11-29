@@ -25,10 +25,6 @@ pub struct View {
     snapshot: Arc<Snapshot>,
 }
 impl View {
-    /// Equal counters or persisted certificates do not identify a broker lifetime.
-    pub fn same_lifetime(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.session, &other.session)
-    }
     pub fn lifetime(&self) -> Lifetime {
         Lifetime(self.session.clone())
     }

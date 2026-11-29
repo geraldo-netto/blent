@@ -166,7 +166,7 @@ fn t924_broker_lifetime_ticket_and_connection_bound_candidate_reuse() {
     let view = snapshot(&mut model, 1, &[(1, 2, 1, State::Authenticated)]);
     let original = candidates(&view).remove(0);
     let refresh = snapshot(&mut model, 2, &[(1, 2, 1, State::Authenticated)]);
-    assert!(view.same_lifetime(&refresh));
+    assert!(view.lifetime().same_as(&refresh.lifetime()));
     assert!(original.same_connection(&candidates(&refresh)[0]));
     for (index, links) in [
         [(1, 2, 2, State::Authenticated)],
@@ -177,19 +177,16 @@ fn t924_broker_lifetime_ticket_and_connection_bound_candidate_reuse() {
     .enumerate()
     {
         let updated = snapshot(&mut model, 3 + index as u64, &links);
-        assert!(view.same_lifetime(&updated));
+        assert!(view.lifetime().same_as(&updated.lifetime()));
         assert!(!original.same_connection(&candidates(&updated)[0]));
     }
     model.reset();
     let replacement = snapshot(&mut model, 1, &[(1, 2, 1, State::Authenticated)]);
-    assert!(!view.same_lifetime(&replacement));
+    assert!(!view.lifetime().same_as(&replacement.lifetime()));
     assert!(!original.same_connection(&candidates(&replacement)[0]));
     // Independent models have distinct lifetimes even before any reset.
-    assert!(!view.same_lifetime(&snapshot(
-        &mut Model::default(),
-        1,
-        &[(1, 2, 1, State::Authenticated)]
-    )));
+    let independent = snapshot(&mut Model::default(), 1, &[(1, 2, 1, State::Authenticated)]);
+    assert!(!view.lifetime().same_as(&independent.lifetime()));
 }
 #[test]
 fn t924_snapshot_link_capacity_stays_bounded_and_ordered() {

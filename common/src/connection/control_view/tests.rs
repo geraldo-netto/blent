@@ -423,15 +423,15 @@ fn t924_equal_broker_counters_do_not_identify_a_lifetime() {
     let mut model = Model::default();
     let original = model.publish(snapshot(1, State::Authenticated)).unwrap();
     let refresh = model.publish(snapshot(2, State::Authenticated)).unwrap();
-    assert!(original.same_lifetime(&refresh));
-    assert!(original.same_lifetime(&original.clone()));
+    assert!(original.lifetime().same_as(&refresh.lifetime()));
+    assert!(original.lifetime().same_as(&original.clone().lifetime()));
     model.reset();
     let replacement = model.publish(snapshot(1, State::Authenticated)).unwrap();
-    assert!(!original.same_lifetime(&replacement));
+    assert!(!original.lifetime().same_as(&replacement.lifetime()));
     let independent = Model::default()
         .publish(snapshot(1, State::Authenticated))
         .unwrap();
-    assert!(!replacement.same_lifetime(&independent));
+    assert!(!replacement.lifetime().same_as(&independent.lifetime()));
 }
 
 #[test]

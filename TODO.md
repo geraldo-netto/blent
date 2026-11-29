@@ -113,7 +113,6 @@
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T1536 | open | low | small | Queue 2026-11-29 (23/26). After T1837 and T1838, remove the test-only duplicate View::same_lifetime and retarget the common and host fixtures to Lifetime::same_as, preserving original-session identity observations. Verify the shared crate and affected host/GUI callers. |
 
 ## Installation and distribution
 
