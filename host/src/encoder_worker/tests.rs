@@ -544,17 +544,25 @@ async fn t1028_failed_reader_admission_keeps_original_child_proof() {
 }
 
 #[test]
-fn t1479_worker_fixture_resolves_profile_without_fixed_artifact_depth() {
+fn t1815_worker_fixture_requires_the_exact_reported_executable() {
+    use std::os::unix::fs::PermissionsExt;
     let root = tempfile::tempdir().unwrap();
-    let profile = root.path().join("debug");
-    std::fs::create_dir_all(profile.join("deps")).unwrap();
-    assert!(test_executable(&profile.join("deps/test")).is_err());
-    let binary = profile.join("blent");
-    std::fs::write(&binary, b"production fixture").unwrap();
-    for artifact in ["deps/test", "build/blent/hash/out/test"] {
-        assert_eq!(test_executable(&profile.join(artifact)).unwrap(), binary);
+    let binary = root.path().join("production output");
+    for invalid in [
+        None,
+        Some("blent".into()),
+        Some(root.path().into()),
+        Some(binary.clone().into()),
+    ] {
+        assert!(test_executable(invalid).is_err());
     }
-    assert!(test_executable(&root.path().join("outside/test")).is_err());
+    std::fs::write(&binary, b"fixture").unwrap();
+    assert!(test_executable(Some(binary.clone().into())).is_err());
+    std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(
+        test_executable(Some(binary.clone().into())).unwrap(),
+        binary
+    );
 }
 
 #[tokio::test]

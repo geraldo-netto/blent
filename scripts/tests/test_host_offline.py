@@ -129,11 +129,17 @@ class BinaryPreparationTest(unittest.TestCase):
         import subprocess
         with tempfile.TemporaryDirectory(prefix='blent-t1355-test-') as directory:
             root = Path(directory)
-            (root/'Cargo.toml').write_text('[package]\nname="worker-test"\nversion="0.0.0"\nedition="2021"\n[[bin]]\nname="worker-test"\npath="main.rs"\n[features]\nselected=[]\n')
-            (root/'Cargo.lock').write_text('version = 4\n[[package]]\nname="worker-test"\nversion="0.0.0"\n')
-            (root/'main.rs').write_text('fn main() { assert!(cfg!(feature="selected")); println!("worker"); }\n#[test] fn needs_worker() { let worker=std::env::var_os("BLENT_T1355_WORKER").unwrap(); let result=std::process::Command::new(worker).output().unwrap(); assert!(result.status.success()); assert_eq!(result.stdout,b"worker\\n"); }\n')
-            invocation = runner.command(['test', '--bins', '--all-features', '--manifest-path', str(root/'Cargo.toml'), '--target-dir', str(root/'target')])
-            runner.prepare(invocation, dict(os.environ), root)
-            result = subprocess.run(invocation, cwd=root, capture_output=True, text=True,
-                                    env=dict(os.environ, BLENT_T1355_WORKER=str(root/"target/debug/worker-test")))
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            (root/'Cargo.toml').write_text('[package]\nname="blent"\nversion="0.0.0"\nedition="2021"\n[[bin]]\nname="blent"\npath="main.rs"\n[features]\nselected=[]\n')
+            (root/'Cargo.lock').write_text('version = 4\n[[package]]\nname="blent"\nversion="0.0.0"\n')
+            (root/'main.rs').write_text('fn main() { assert!(cfg!(feature="selected")); println!("worker"); }\n#[test] fn needs_worker() { let worker=std::env::var_os("BLENT_TEST_ENCODER_EXECUTABLE").unwrap(); let result=std::process::Command::new(worker).output().unwrap(); assert!(result.status.success()); assert_eq!(result.stdout,b"worker\\n"); }\n')
+            for layout in ['default', 'split']:
+                target = root / layout
+                env = dict(os.environ, BLENT_TEST_ENCODER_EXECUTABLE='/unrelated/stale')
+                if layout == 'split':
+                    env['CARGO_BUILD_BUILD_DIR'] = str(root / 'intermediate')
+                invocation = runner.command(['test', '--bins', '--all-features', '--manifest-path',
+                                             str(root/'Cargo.toml'), '--target-dir', str(target)])
+                runner.prepare(invocation, env, root)
+                self.assertTrue(Path(env['BLENT_TEST_ENCODER_EXECUTABLE']).is_file())
+                result = subprocess.run(invocation, cwd=root, capture_output=True, text=True, env=env)
+                self.assertEqual(result.returncode, 0, result.stdout + result.stderr)

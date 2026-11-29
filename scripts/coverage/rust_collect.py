@@ -7,10 +7,15 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import sys
+import tempfile
 import shlex
 
 from model import fingerprint, verify_sources
 from report import ROOT, snapshot
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'ci'))
+from cargo_test_build import artifact_command, worker_environment
 
 
 @dataclass(frozen=True)
@@ -54,6 +59,7 @@ def command(selection, report):
 def environment(target, inherited):
     env = dict(inherited)
     env.pop('LLVM_PROFILE_FILE', None)
+    env.pop('BLENT_TEST_ENCODER_EXECUTABLE', None)
     env.update(CARGO_NET_OFFLINE='true', CARGO_TARGET_DIR=str(target),
                CARGO_LLVM_COV_TARGET_DIR=str(target), CARGO_LLVM_COV_BUILD_DIR=str(target),
                CARGO_BUILD_BUILD_DIR=str(target / 'build'))
@@ -117,12 +123,23 @@ def binary_command(selection):
     return args
 
 
+def worker_prerequisite(selection):
+    if selection.binaries:
+        return True
+    if selection.library or selection.tests:
+        return False
+    return selection.all_features or 'inproc-encoder' in selection.features
+
+
 def execute(root, args, selection, env, runner, log):
     prerequisites = []
-    if selection.binaries:
-        build = binary_command(selection)
+    if worker_prerequisite(selection):
+        build = artifact_command(binary_command(selection))
         prepared = instrumented_environment(root, env, runner, log)
-        runner(build, cwd=root, env=prepared, stdout=log, stderr=subprocess.STDOUT, check=True)
+        with tempfile.TemporaryFile() as records:
+            runner(build, cwd=root, env=prepared, stdout=records, stderr=log, check=True)
+            records.seek(0)
+            worker_environment(records, env)
         prerequisites.append(build)
         # This target was created exclusively by collect. Retain this run's
         # instrumented worker and counters, never a previous target's objects.

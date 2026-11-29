@@ -83,7 +83,10 @@ jobs:
           mkdir -p '${{ runner.temp }}/blent-rust-coverage'
           '${{ runner.temp }}/blent-coverage-venv/bin/python' scripts/coverage/report.py snapshot '${{ runner.temp }}/blent-rust-coverage/manifest.json'
           CARGO_LLVM_COV_TARGET_DIR="$(mktemp -d)/target" cargo llvm-cov --locked --workspace --lcov --output-path '${{ runner.temp }}/blent-rust-coverage/default.lcov'
-          CARGO_LLVM_COV_TARGET_DIR="$(mktemp -d)/target" cargo llvm-cov --locked --workspace --all-features --lcov --output-path '${{ runner.temp }}/blent-rust-coverage/all-features.lcov'
+          cargo fetch --locked --target x86_64-unknown-linux-gnu
+          evidence="$(mktemp -d)/all-features"
+          '${{ runner.temp }}/blent-coverage-venv/bin/python' scripts/coverage/rust_collect.py --all-features --output "$evidence"
+          cp "$evidence/rust.lcov" '${{ runner.temp }}/blent-rust-coverage/all-features.lcov'
           '${{ runner.temp }}/blent-coverage-venv/bin/python' scripts/coverage/rust_check.py \
             --manifest '${{ runner.temp }}/blent-rust-coverage/manifest.json' \
             --lcov '${{ runner.temp }}/blent-rust-coverage/default.lcov' \

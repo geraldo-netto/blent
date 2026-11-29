@@ -9,7 +9,7 @@ import tempfile
 import sys
 import subprocess
 
-from cargo_test_build import binary_build
+from cargo_test_build import artifact_command, binary_build, encoder_suite, worker_environment
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'benchmarks'))
 import profile_process as owned
@@ -138,13 +138,22 @@ def command(extra):
 
 def prepare(invocation, environment, root):
     build = binary_build(invocation)
+    if build is None and invocation[:2] == ['cargo', 'test']:
+        # A default all-features suite also executes binary unit tests.
+        options = invocation[:invocation.index('--')] if '--' in invocation else invocation
+        if encoder_suite(options):
+            build = binary_build([*options, '--bins'])
     if build is None:
         return
+    build = artifact_command(build)
     print('Production binary prerequisite: ' + shlex.join(build), flush=True)
-    process = owned.start(build, cwd=root, env=environment, stdin=subprocess.DEVNULL)
-    status = owned.wait(process)
-    if status:
-        raise subprocess.CalledProcessError(status, build)
+    with tempfile.TemporaryFile() as records:
+        process = owned.start(build, cwd=root, env=environment, stdin=subprocess.DEVNULL, stdout=records)
+        status = owned.wait(process)
+        if status:
+            raise subprocess.CalledProcessError(status, build)
+        records.seek(0)
+        worker_environment(records, environment)
 
 
 def main():

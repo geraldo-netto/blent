@@ -178,11 +178,11 @@ workspace configurations against unchanged production sources:
 ```sh
 CARGO_LLVM_COV_TARGET_DIR="$(mktemp -d /tmp/blent-llvm-default.XXXXXX)/target" \
   cargo llvm-cov --locked --workspace --lcov --output-path /tmp/blent-default.lcov
-CARGO_LLVM_COV_TARGET_DIR="$(mktemp -d /tmp/blent-llvm-features.XXXXXX)/target" \
-  cargo llvm-cov --locked --workspace --all-features --lcov --output-path /tmp/blent-all-features.lcov
+features="$(mktemp -d)/all-features"
+/tmp/blent-coverage-venv/bin/python scripts/coverage/rust_collect.py --all-features --output "$features"
 /tmp/blent-coverage-venv/bin/python scripts/coverage/rust_check.py \
   --manifest /tmp/blent-coverage-manifest.json \
-  --lcov /tmp/blent-default.lcov --lcov /tmp/blent-all-features.lcov \
+  --lcov /tmp/blent-default.lcov --lcov "$features/rust.lcov" \
   --output /tmp/blent-rust-coverage
 ```
 

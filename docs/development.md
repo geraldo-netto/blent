@@ -457,6 +457,18 @@ local to the worker. Stock FFmpeg needs no patches. The earlier
 [packet ownership measurements](benchmarks/2026-09-17-packet-storage.md) describe
 the former same-process path, not current cross-process packet delivery.
 
+Native encoder unit tests execute the separately built production worker. The
+host test runner and binary coverage collector pass Cargo's reported executable
+in `BLENT_TEST_ENCODER_EXECUTABLE`, including with separate intermediate and
+target directories. For a direct run with the matching build settings:
+
+```bash
+set -o pipefail
+worker=$(cargo build --offline --locked -p blent --bin blent --features inproc-encoder \
+  --message-format=json-render-diagnostics | jq -ers 'map(select(.reason == "compiler-artifact" and .target.name == "blent" and .target.kind == ["bin"] and .profile.test == false))[0].executable') && \
+  BLENT_TEST_ENCODER_EXECUTABLE="$worker" cargo test --offline --locked -p blent --bin blent --features inproc-encoder encoder_worker::
+```
+
 The worker retains its first packet validation or write error, rejects subsequent
 packets, and reports that cause on stderr with a non-zero exit status. Completion
 consumes the output only after the synchronous encoder releases every output
@@ -856,7 +868,7 @@ locked, including the normal integration fixtures. Extra Cargo commands follow
 the runner first builds the selected production binaries with matching package,
 feature, profile and target options. This supplies the native encoder worker;
 plain Cargo's binary-unit selection does not build that ordinary executable.
-Use this runner for that selection, or explicitly build matching binaries first.
+Direct Cargo runs must pass the reported path in `BLENT_TEST_ENCODER_EXECUTABLE` as shown above.
 For fresh binary-unit coverage, use `scripts/coverage/rust_collect.py`; it prepares
 an instrumented worker in its own target tree and attests its bytes. The matching cached codecs-extra extension
 supplies libx264-enabled FFmpeg; the SDK supplies headers, remaining native Rust

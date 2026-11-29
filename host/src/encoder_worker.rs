@@ -36,26 +36,29 @@ pub(crate) fn spawn(
     output: Output,
     guard: impl Send + Sync + 'static,
 ) -> Result<(blent_config::commands::OwnedChild, blent::owned_task::Task)> {
+    #[cfg(not(test))]
     let executable = std::env::current_exe()?;
-    // Unit fixtures execute the separately built production entry point.
     #[cfg(test)]
-    let executable = test_executable(&executable)?;
+    let executable = test_executable(std::env::var_os("BLENT_TEST_ENCODER_EXECUTABLE"))?;
     spawn_at(&executable, job, fifo, socket, output, guard)
 }
-// Cargo may resolve a test executable through a symlink into build/.../out.
-// Locate its owning profile directory rather than assuming a fixed depth.
+
 #[cfg(test)]
-fn test_executable(executable: &Path) -> Result<std::path::PathBuf> {
-    let profile = executable
-        .ancestors()
-        .find(|path| path.join("deps").is_dir())
-        .context("Missing Cargo profile directory for production worker")?;
-    let binary = profile.join("blent");
-    anyhow::ensure!(
-        binary.is_file(),
-        "Build the production blent binary before running worker tests"
+fn test_executable(value: Option<OsString>) -> Result<std::path::PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let path = std::path::PathBuf::from(
+        value.context("set BLENT_TEST_ENCODER_EXECUTABLE to Cargo's production blent artifact")?,
     );
-    Ok(binary)
+    ensure!(
+        path.is_absolute(),
+        "encoder worker fixture needs an absolute path"
+    );
+    let metadata = path.metadata()?;
+    ensure!(
+        metadata.is_file() && metadata.permissions().mode() & 0o111 != 0,
+        "invalid encoder worker executable"
+    );
+    Ok(path)
 }
 fn spawn_at(
     executable: &Path,

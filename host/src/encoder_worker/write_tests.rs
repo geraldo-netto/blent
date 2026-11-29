@@ -120,7 +120,7 @@ async fn t1492_native_worker_reports_packet_write_failure() {
     let mut producer = crate::encoder::raw_tests::Producer::new();
     let generation = producer.command("generation");
     let profile = tests::job();
-    let executable = test_executable(&std::env::current_exe().unwrap()).unwrap();
+    let executable = test_executable(std::env::var_os("BLENT_TEST_ENCODER_EXECUTABLE")).unwrap();
     let errors = tempfile::NamedTempFile::new().unwrap();
     let mut command = tokio::process::Command::new(executable);
     command.args([wire::ARGUMENT, &profile.encode().unwrap(), "/unused"]);

@@ -29,19 +29,30 @@ class RustCollectTest(unittest.TestCase):
         import rust_collect
         with tempfile.TemporaryDirectory(prefix='blent-t1355-coverage-') as directory:
             root = Path(directory)
-            (root/'Cargo.toml').write_text('[package]\nname="worker-test"\nversion="0.0.0"\nedition="2021"\n[[bin]]\nname="worker-test"\npath="probe.rs"\n[features]\nselected=[]\n')
-            (root/'Cargo.lock').write_text('version = 4\n[[package]]\nname="worker-test"\nversion="0.0.0"\n')
-            (root/'probe.rs').write_text('fn worker() { assert!(cfg!(feature="selected")); println!("worker"); }\nfn main() { worker(); }\n#[test] fn needs_worker() { let exe=std::env::current_exe().unwrap(); let worker=exe.parent().unwrap().parent().unwrap().join("worker-test"); let result=std::process::Command::new(worker).output().unwrap(); assert!(result.status.success()); assert_eq!(result.stdout,b"worker\\n"); }\n')
+            (root/'Cargo.toml').write_text('[package]\nname="blent"\nversion="0.0.0"\nedition="2021"\n[[bin]]\nname="blent"\npath="probe.rs"\n[features]\nselected=[]\n')
+            (root/'Cargo.lock').write_text('version = 4\n[[package]]\nname="blent"\nversion="0.0.0"\n')
+            (root/'probe.rs').write_text('fn worker() { assert!(cfg!(feature="selected")); println!("worker"); }\nfn main() { worker(); }\n#[test] fn needs_worker() { let worker=std::env::var_os("BLENT_TEST_ENCODER_EXECUTABLE").unwrap(); let result=std::process::Command::new(worker).output().unwrap(); assert!(result.status.success()); assert_eq!(result.stdout,b"worker\\n"); }\n')
             output = root/'evidence'
-            selection = rust_collect.Selection(packages=('worker-test',), binaries=True, all_features=True)
+            selection = rust_collect.Selection(packages=('blent',), binaries=True, all_features=True)
             proof = rust_collect.collect(root, output, selection, snapshotter=snapshot)
-            self.assertIn('target/debug/worker-test', proof['objects'])
-            self.assertEqual(proof['objects']['target/debug/worker-test'],
-                             hashlib.sha256((output/'target/debug/worker-test').read_bytes()).hexdigest())
+            self.assertIn('target/debug/blent', proof['objects'])
+            self.assertEqual(proof['objects']['target/debug/blent'],
+                             hashlib.sha256((output/'target/debug/blent').read_bytes()).hexdigest())
             report = (output/'rust.lcov').read_text()
             self.assertRegex(report, r'DA:1,[1-9][0-9]*')
             self.assertIn('--bins', proof['command'])
             self.assertNotIn('--tests', proof['command'])
+
+    def test_t1815_default_native_binary_suite_uses_matching_worker(self):
+        import rust_collect as rc
+        for selection in [rc.Selection(all_features=True), rc.Selection(features=('inproc-encoder',)),
+                          rc.Selection(binaries=True)]:
+            self.assertTrue(rc.worker_prerequisite(selection))
+        for selection in [rc.Selection(), rc.Selection(all_features=True, library=True),
+                          rc.Selection(all_features=True, tests=('one',))]:
+            self.assertFalse(rc.worker_prerequisite(selection))
+        env = rc.environment(Path('/isolated'), {'BLENT_TEST_ENCODER_EXECUTABLE': '/old'})
+        self.assertNotIn('BLENT_TEST_ENCODER_EXECUTABLE', env)
 
     def test_t1355_coverage_exports_are_parsed_as_data_and_fail_closed(self):
         from unittest.mock import Mock
