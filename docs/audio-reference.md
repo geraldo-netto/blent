@@ -34,7 +34,7 @@ host `media_connection::Bridge<P>`, typed `Connection<P>`/`Invitation<P>` and
 `MediaRegistration` owner. Only the Linux adapter builds discovery/registration
 process settings and transfers the retained listener descriptor. Profiles keep
 direction, processing, buffer and background preferences; transport selection is
-outside the wire schema. Clock negotiation stays in the PCM bootstrap.
+outside the wire schema. The authenticated PCM bootstrap fixes the native-counter frame format.
 
 `media_request` checks resource/profile consistency and fixed lowercase-hex
 credentials. Native setup independently checks that the bootstrap token matches
@@ -91,7 +91,7 @@ validated profile. `LocalMediaResource` joins actual endpoint/pump and possible
 external-consumer completion for camera/speakers. Logical closure, source loss or
 deadlines cannot release it. Uncertain cleanup is quarantined without retrying
 proof or releasing capacity. The bounded bidirectional pump preserves bootstrap,
-clock negotiation and PCM, forwards control promptly, and accepts the exact late
+the native-counter prefixes and PCM, forwards control promptly, and accepts the exact late
 consumer completion after connection Stop. Microphone uses the shared leased adapter.
 
 ## Android commands and worker publication
@@ -129,8 +129,9 @@ USB offer is selected. Actual worker cleanup is independent of UI closure.
 
 Production Android advertises display, camera, microphone and speakers (mask 15).
 After consent, speakers use isolated `SpeakerWorkerService`; microphone uses
-`MicrophoneWorkerService`. Both keep authenticated PCM negotiation, processing
-override, optional clocks, buffering and background choice. Microphone additionally
+`MicrophoneWorkerService`. Both keep authenticated PCM setup, processing override, bounded buffering
+and background choice. Every frame carries a 24-byte native-counter prefix.
+Unavailable counters use an all-zero prefix. Microphone additionally
 requires its original SDK permission and retains gain/input preferences; speakers
 retain volume/route/low-latency preferences. USB withdrawal is independent of ADB.
 
@@ -388,8 +389,7 @@ drift/latency or general route acceptance; selected-device results are scoped ab
 The private Linux helper accepts exactly three arguments: queue target, owned node
 name and direction (`microphone` or `speakers`). Its fixed IPC blocks contain a
 one-byte discontinuity flag, the 24-byte clock prefix and PCM: 985 bytes for
-microphone, 1945 for speakers. The obsolete optional `clocked` argument and
-implicit microphone direction are rejected.
+microphone and 1945 for speakers.
 
 ## Linux/Android speaker integration (T719)
 
@@ -438,8 +438,9 @@ exercised the default route and left audio focus with its existing owner.
 ## Host staging and identity-rate rendering
 
 In the Linux microphone helper the PipeWire listener owns the render queue.
-The IPC worker publishes original sequence numbers and timestamps into a
-preallocated ring of 20 slots (21 at maximum prefill). Only complete packets
+The IPC worker assigns its own sequence and monotonic arrival time and publishes
+them into a preallocated ring of 20 slots (21 at maximum prefill). The IPC
+packet preserves the separate native sample-counter prefix. Only complete packets
 enter the ring. The listener snapshots the published sequence once per block
 and retries a busy slot at its next transfer. It can render already buffered
 audio while the IPC worker holds a slot. Sequence gaps flag overwritten
@@ -464,7 +465,7 @@ trials. The measurement covers the helper loop thread in that idle workload.
 
 Each microphone connection retains one fixed native packet buffer; speaker capture
 and wire serialization reuse bounded storage. Validation still commits sequence
-state only after the complete packet and optional clock pass. Partial I/O keeps the
+state only after validating the complete packet and its native-counter prefix. Partial I/O keeps the
 existing deadline/connection-retirement behavior. At exact zero drift and phase,
 the worker queue bulk-copies PCM slices; fractional resampling remains unchanged.
 [T818 stage measurements](reviews/2026-10-10-audio-staging.md) show lower allocation
