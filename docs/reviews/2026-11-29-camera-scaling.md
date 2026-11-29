@@ -43,3 +43,15 @@ T1864 exercised both HD fallback directions on the front and rear cameras. Both 
 | 720p → 1080p scaled | Both | 347 / 339 | 30.14 / 30.05 | 58 / 38 |
 
 FFmpeg also read 120 live I420 frames from the front virtual camera at 1920×1080 and 120 from the rear at 1280×720, both through the scaled path. The measurements qualify these source/output pairs on the tested tablet. The regular Android test independently checks native precedence and rejection of unavailable GPU inputs or encoder geometry/rate. [HD trials and virtual-camera observations](artifacts/2026-11-29-camera-scale/hd-fallbacks.json.gz)
+
+## Live 1080p host rotation
+
+T1577 compared optimized release builds of the same host probe. Only the host rotation implementation differed, using the sources immediately before and after T1678. The rear camera streamed native 1920×1080 at 30 fps with adaptive bitrate enabled. Each build ran twice per orientation, reversing order on the second pass. The shell-restricted tablet package retained the production feedback duration for every 30th acknowledged packet. It recorded the duration before copying the scalar into test storage. The installed display remained active.
+
+| Effective rotation | Host CPU ms per decoded frame, old → current | Tablet median feedback ms, old → current | Tablet p95 feedback ms, old → current |
+| --- | --- | --- | --- |
+| 0° | 16.92 → 16.69 | 3.66 → 3.82 | 4.95 → 4.44 |
+| 90° | 16.20 → 14.80 | 3.79 → 3.73 | 4.26 → 4.19 |
+| 180° | 21.92 → 18.22 | 3.67 → 3.31 | 4.51 → 5.18 |
+
+The twelve 12-second runs produced 4,093 decoded frames and 132 tablet feedback samples. CPU includes the host probe and its children, including FFmpeg and session startup and cleanup. The current build used 8.6% less host CPU per decoded frame at 90° and 16.9% less at 180° in this sample. Maximum resident size reported by GNU time ranged from 88.0 to 89.6 MiB. Both builds sustained 30.08–30.15 fps from first to last published frame. All twelve sessions stayed at the requested 3,000 kbit/s target. The 180° p95 feedback duration increased in this sample. These runs do not establish a consistent acknowledgement-latency or memory improvement. [Trial timestamps, CPU, memory and tablet feedback](artifacts/2026-11-29-camera-scale/rotation-feedback.json.gz)
