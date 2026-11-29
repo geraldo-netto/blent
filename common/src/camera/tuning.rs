@@ -1,6 +1,7 @@
 //! Portable camera controls and capability schema. Camera2 objects stay in Android.
 use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
+pub mod balance;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "platform", derive(clap::ValueEnum))]
