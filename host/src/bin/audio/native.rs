@@ -5,7 +5,7 @@ use pw::{properties::properties, spa};
 use std::{
     io::{Read, Write},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicI32, Ordering},
         Arc, Mutex,
     },
     time::{Duration, Instant},
@@ -13,6 +13,8 @@ use std::{
 
 #[path = "clock.rs"]
 mod clock;
+#[path = "handoff.rs"]
+mod handoff;
 #[path = "ring.rs"]
 mod ring;
 use ring::Render;
@@ -46,36 +48,38 @@ pub fn run() -> Result<()> {
             .all(|b| b.is_ascii_alphanumeric() || b == b'_'),
         "Invalid node name"
     );
-    let queue = Arc::new(Mutex::new(PcmQueue::new(profile)?));
+    let queue = PcmQueue::new(profile)?;
+    let drift = Arc::new(AtomicI32::new(i32::MIN));
     let running = Arc::new(AtomicBool::new(true));
     let ready = Arc::new(AtomicBool::new(false));
     let epoch = Instant::now();
     let io = match direction {
         Direction::Microphone => {
-            input_worker(queue.clone(), epoch, running.clone());
-            DeviceIo::Microphone(Box::new(Render::new(queue.clone(), epoch)))
+            let (producer, playback) = handoff::channel(&queue);
+            input_worker(producer, epoch, running.clone());
+            DeviceIo::Microphone(Box::new(Render::new(queue, playback, drift.clone(), epoch)))
         }
         Direction::Speakers => {
+            let queue = Arc::new(Mutex::new(queue));
             capture::workers(queue.clone(), epoch, running.clone(), ready.clone());
             DeviceIo::Speakers(Box::new(Capture::new(queue.clone(), epoch)))
         }
     };
-    let monitor = clock::monitor(queue, running.clone(), direction == Direction::Microphone);
+    let monitor = clock::monitor(drift, running.clone(), direction == Direction::Microphone);
     let result = device(&args[1], direction, io, running.clone(), ready);
     running.store(false, Ordering::Release);
     clock::retire_monitor(monitor);
     result
 }
 
-fn input_worker(queue: Arc<Mutex<PcmQueue>>, epoch: Instant, running: Arc<AtomicBool>) {
-    let input_queue = queue.clone();
+fn input_worker(mut producer: handoff::Input, epoch: Instant, running: Arc<AtomicBool>) {
     std::thread::spawn(move || {
-        let _ = input(&mut std::io::stdin().lock(), &input_queue, epoch);
+        let _ = input(&mut std::io::stdin().lock(), &mut producer, epoch);
         running.store(false, Ordering::Release);
     });
 }
 
-fn input(reader: &mut impl Read, queue: &Mutex<PcmQueue>, epoch: Instant) -> Result<()> {
+fn input(reader: &mut impl Read, producer: &mut handoff::Input, epoch: Instant) -> Result<()> {
     let mut bytes = vec![0; 1 + BLOCK_FRAMES * 2 + blent_config::audio::CLOCK_BYTES];
     let pcm = bytes.len() - BLOCK_FRAMES * 2;
     loop {
@@ -85,10 +89,7 @@ fn input(reader: &mut impl Read, queue: &Mutex<PcmQueue>, epoch: Instant) -> Res
             blent_config::audio::PcmBlock::from_le_bytes(Direction::Microphone, &bytes[pcm..])?;
         block.discontinuity = bytes[0] != 0;
         block.clock = blent_config::audio::ClockSample::decode(&bytes[1..pcm])?;
-        queue
-            .lock()
-            .map_err(|_| anyhow::anyhow!("audio queue poisoned"))?
-            .push(block, epoch.elapsed().as_millis() as u64)?;
+        producer.push(block, epoch.elapsed().as_millis() as u64)?;
     }
 }
 
@@ -373,7 +374,9 @@ mod tests {
     }
     #[test]
     fn t718_native_input_validates_flags_and_flushes_discontinuity() {
-        let queue = Mutex::new(PcmQueue::new(AudioProfile::new(Direction::Microphone)).unwrap());
+        let profile = AudioProfile::new(Direction::Microphone);
+        let mut queue = PcmQueue::new(profile).unwrap();
+        let (mut producer, mut playback) = handoff::channel(&queue);
         let epoch = Instant::now();
         let mut bytes = Vec::new();
         for flag in [0, 0, 1] {
@@ -381,14 +384,15 @@ mod tests {
             bytes.extend_from_slice(&[0; 24]);
             bytes.extend_from_slice(&[1; BLOCK_FRAMES * 2]);
         }
-        assert!(input(&mut bytes.as_slice(), &queue, epoch).is_err()); // EOF ends the worker.
-        assert_eq!(queue.lock().unwrap().queued_frames(), BLOCK_FRAMES);
+        assert!(input(&mut bytes.as_slice(), &mut producer, epoch).is_err()); // EOF ends the worker.
+        playback.transfer(&mut queue, epoch);
+        assert_eq!(queue.queued_frames(), BLOCK_FRAMES);
         for flag in 2..=255 {
             let mut bad = [0; 985];
             bad[0] = flag;
-            assert!(input(&mut bad.as_slice(), &queue, epoch).is_err());
+            assert!(input(&mut bad.as_slice(), &mut producer, epoch).is_err());
         }
-        assert!(input(&mut [0; 400].as_slice(), &queue, epoch).is_err());
+        assert!(input(&mut [0; 400].as_slice(), &mut producer, epoch).is_err());
     }
 }
 
@@ -398,7 +402,9 @@ mod clock_tests {
     #[test]
     fn t720_clocked_microphone_ipc_validates_counters_before_native_delivery() {
         let epoch = Instant::now();
-        let queue = Mutex::new(PcmQueue::new(AudioProfile::new(Direction::Microphone)).unwrap());
+        let profile = AudioProfile::new(Direction::Microphone);
+        let mut queue = PcmQueue::new(profile).unwrap();
+        let (mut producer, mut playback) = handoff::channel(&queue);
         let clock = blent_config::audio::ClockSample {
             epoch: 1,
             frames: 0,
@@ -410,11 +416,10 @@ mod clock_tests {
             &[1; 960],
         ]
         .concat();
-        assert!(input(&mut bytes.as_slice(), &queue, epoch).is_err()); // EOF after one whole block.
+        assert!(input(&mut bytes.as_slice(), &mut producer, epoch).is_err()); // EOF after one whole block.
+        playback.transfer(&mut queue, epoch);
         assert_eq!(
             queue
-                .lock()
-                .unwrap()
                 .pop(epoch.elapsed().as_millis() as u64)
                 .unwrap()
                 .unwrap()
@@ -423,7 +428,8 @@ mod clock_tests {
         );
         let mut invalid = bytes.clone();
         invalid[1..9].fill(0);
-        assert!(input(&mut invalid.as_slice(), &queue, epoch).is_err());
-        assert_eq!(queue.lock().unwrap().queued_frames(), 0);
+        assert!(input(&mut invalid.as_slice(), &mut producer, epoch).is_err());
+        playback.transfer(&mut queue, epoch);
+        assert_eq!(queue.queued_frames(), 0);
     }
 }

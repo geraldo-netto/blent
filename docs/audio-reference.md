@@ -437,6 +437,21 @@ application backlog; they do not establish measured acoustic latency.
 
 ## Host staging and identity-rate rendering
 
+In the Linux microphone helper the PipeWire listener owns the render queue.
+The IPC worker publishes original sequence numbers and timestamps into a
+preallocated ring of 20 slots (21 at maximum prefill). Only complete packets
+enter the ring. The listener snapshots the published sequence once per block
+and retries a busy slot at its next transfer. It can render already buffered
+audio while the IPC worker holds a slot. Sequence gaps flag overwritten
+samples, and time spent in the ring counts toward the existing queue age
+limit. Numeric drift observations use a separate atomic value.
+
+In two private 60-second microphone trials using the same PipeWire bindings,
+the previous helper produced zero fully silent blocks out of 6,007 and the
+updated helper produced zero out of 6,003. A prior run using the older bindings
+had six out of 6,007. The T1587 controlled test forces a worker collision
+during playback and verifies that the complete next block reaches the listener.
+
 Each microphone connection retains one fixed native packet buffer; speaker capture
 and wire serialization reuse bounded storage. Validation still commits sequence
 state only after the complete packet and optional clock pass. Partial I/O keeps the

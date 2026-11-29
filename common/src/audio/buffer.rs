@@ -60,6 +60,11 @@ impl PcmQueue {
         self.discontinuity = true;
     }
 
+    /// Maximum complete blocks retained by this profile's queue or native handoff.
+    pub fn capacity_blocks(&self) -> usize {
+        block_limit(self.target)
+    }
+
     pub fn queued_frames(&self) -> usize {
         self.blocks.len() * BLOCK_FRAMES - self.offset
     }
@@ -83,7 +88,7 @@ impl PcmQueue {
     fn advance_clock(&mut self, now_ms: u64) -> Result<()> {
         ensure!(now_ms >= self.last_time, "audio clock moved backwards");
         self.last_time = now_ms;
-        let max_age_ms = (block_limit(self.target) * 10) as u64;
+        let max_age_ms = (self.capacity_blocks() * 10) as u64;
         while self
             .blocks
             .front()
@@ -121,7 +126,7 @@ impl PcmQueue {
         ensure!(
             now_ms
                 .checked_sub(captured_ms)
-                .is_some_and(|age| age <= (block_limit(self.target) * 10) as u64),
+                .is_some_and(|age| age <= (self.capacity_blocks() * 10) as u64),
             "expired or future audio capture"
         );
         ensure!(
@@ -140,7 +145,7 @@ impl PcmQueue {
             self.clear();
             self.drift.source.observe(block.clock, captured_ms);
         }
-        if self.blocks.len() == block_limit(self.target) {
+        if self.blocks.len() == self.capacity_blocks() {
             self.drop_oldest();
         }
         self.blocks.push_back((captured_ms, block));

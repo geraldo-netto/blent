@@ -59,18 +59,13 @@ fn t720_native_clock_requires_valid_io_and_tracks_driver_rate_epochs() {
 #[test]
 fn t720_numeric_clock_monitor_is_owned_and_reports_unavailable_or_measured_state() {
     use std::sync::{
-        atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        atomic::{AtomicBool, AtomicI32, Ordering},
+        Arc,
     };
-    let queue = Arc::new(Mutex::new(
-        blent_config::audio::PcmQueue::new(blent_config::audio::AudioProfile::new(
-            blent_config::audio::Direction::Microphone,
-        ))
-        .unwrap(),
-    ));
+    let drift = Arc::new(AtomicI32::new(i32::MIN));
     let running = Arc::new(AtomicBool::new(true));
-    retire_monitor(monitor(queue.clone(), running.clone(), false));
-    let worker = monitor(queue, running.clone(), true);
+    retire_monitor(monitor(drift.clone(), running.clone(), false));
+    let worker = monitor(drift, running.clone(), true);
     std::thread::sleep(std::time::Duration::from_millis(60));
     running.store(false, Ordering::Release);
     retire_monitor(worker);

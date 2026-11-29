@@ -1,11 +1,16 @@
 use blent_config::audio::{PcmQueue, BLOCK_FRAMES};
 use std::{
-    sync::{Arc, Mutex},
+    sync::{
+        atomic::{AtomicI32, Ordering},
+        Arc,
+    },
     time::Instant,
 };
 
 pub(super) struct Render {
-    queue: Arc<Mutex<PcmQueue>>,
+    queue: PcmQueue,
+    input: super::handoff::Playback,
+    drift: Arc<AtomicI32>,
     epoch: Instant,
     block: [i16; BLOCK_FRAMES],
     cursor: usize,
@@ -13,9 +18,16 @@ pub(super) struct Render {
     clock: super::clock::Clock,
 }
 impl Render {
-    pub(super) fn new(queue: Arc<Mutex<PcmQueue>>, epoch: Instant) -> Self {
+    pub(super) fn new(
+        queue: PcmQueue,
+        input: super::handoff::Playback,
+        drift: Arc<AtomicI32>,
+        epoch: Instant,
+    ) -> Self {
         Self {
             queue,
+            input,
+            drift,
             epoch,
             block: [0; BLOCK_FRAMES],
             cursor: BLOCK_FRAMES,
@@ -44,12 +56,14 @@ impl Render {
         }
     }
     fn next(&mut self, now: u64) {
-        self.block.fill(0);
-        if let Ok(mut queue) = self.queue.try_lock() {
-            queue.native_clock(self.clock.sample(), self.epoch.elapsed().as_millis() as u64);
-            // Serialize the clock sample with queue updates, not callback entry.
-            let _ = queue.render(self.epoch.elapsed().as_millis() as u64, &mut self.block);
-        }
+        self.input.transfer(&mut self.queue, self.epoch);
+        let delivered = self.epoch.elapsed().as_millis() as u64;
+        self.queue.native_clock(self.clock.sample(), delivered);
+        let _ = self.queue.render(delivered, &mut self.block);
+        self.drift.store(
+            self.queue.measured_drift().unwrap_or(i32::MIN),
+            Ordering::Relaxed,
+        );
         self.cursor = 0;
         self.at = now;
     }
@@ -59,25 +73,45 @@ impl Render {
 mod tests {
     use super::*;
     use blent_config::audio::{AudioProfile, Direction, PcmBlock};
+    fn fixture(epoch: Instant) -> (super::super::handoff::Input, Render) {
+        let profile = AudioProfile::new(Direction::Microphone);
+        let queue = PcmQueue::new(profile).unwrap();
+        let (producer, playback) = super::super::handoff::channel(&queue);
+        (
+            producer,
+            Render::new(queue, playback, Arc::new(AtomicI32::new(i32::MIN)), epoch),
+        )
+    }
+
+    #[test]
+    fn t1587_buffered_microphone_playback_continues_while_worker_holds_input() {
+        let (mut producer, mut render) = fixture(Instant::now());
+        for byte in 1..=4 {
+            let block = PcmBlock::from_le_bytes(Direction::Microphone, &[byte; 960]).unwrap();
+            producer.push(block, 0).unwrap();
+        }
+        let mut bytes = [0; 960];
+        render.fill(&mut bytes);
+        assert_eq!(bytes, [1; 960]);
+        let _worker = producer.hold_next();
+        render.fill(&mut bytes);
+        assert_eq!(bytes, [2; 960]);
+    }
+
     #[test]
     fn t718_render_bounds_underflow_lock_contention_and_clock() {
-        let queue = Arc::new(Mutex::new(
-            PcmQueue::new(AudioProfile::new(Direction::Microphone)).unwrap(),
-        ));
-        let mut render = Render::new(queue.clone(), Instant::now());
+        let (mut producer, mut render) = fixture(Instant::now());
         for size in 0..1024 {
             let mut bytes = vec![99; size];
             render.fill(&mut bytes);
             assert!(bytes.iter().all(|b| *b == 0));
             assert!(render.quantum(size) <= size);
         }
-        let guard = queue.lock().unwrap();
+        let guard = producer.hold_next();
         render.fill(&mut [1; 1920]);
         drop(guard);
         for _ in 0..4 {
-            queue
-                .lock()
-                .unwrap()
+            producer
                 .push(
                     PcmBlock::from_le_bytes(Direction::Microphone, &[1; 960]).unwrap(),
                     render.epoch.elapsed().as_millis() as u64,
@@ -108,24 +142,17 @@ mod tests {
     }
     #[test]
     fn t718_callback_clock_is_sampled_after_acquiring_queue() {
-        let queue = Arc::new(Mutex::new(
-            PcmQueue::new(AudioProfile::new(Direction::Microphone)).unwrap(),
-        ));
-        let mut render = Render::new(
-            queue.clone(),
-            Instant::now() - std::time::Duration::from_millis(10),
-        );
+        let (mut producer, mut render) =
+            fixture(Instant::now() - std::time::Duration::from_millis(10));
         for _ in 0..4 {
-            queue
-                .lock()
-                .unwrap()
+            producer
                 .push(
                     PcmBlock::from_le_bytes(Direction::Microphone, &[1; 960]).unwrap(),
                     10,
                 )
                 .unwrap();
         }
-        // A worker can push between callback entry and its successful try_lock.
+        // The worker can publish after callback entry and before the transfer snapshot.
         render.next(9);
         assert!(
             render.block.iter().any(|sample| *sample != 0),

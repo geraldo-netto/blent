@@ -75,7 +75,7 @@ impl Clock {
 
 /// Numeric diagnostics run on an owned ordinary worker, outside queue locks.
 pub(super) fn monitor(
-    queue: std::sync::Arc<std::sync::Mutex<blent_config::audio::PcmQueue>>,
+    drift: std::sync::Arc<std::sync::atomic::AtomicI32>,
     running: std::sync::Arc<std::sync::atomic::AtomicBool>,
     enabled: bool,
 ) -> Option<std::thread::JoinHandle<()>> {
@@ -88,10 +88,8 @@ pub(super) fn monitor(
             let mut next = std::time::Instant::now();
             while running.load(std::sync::atomic::Ordering::Acquire) {
                 if std::time::Instant::now() >= next {
-                    let measured = queue.try_lock().ok().map(|queue| queue.measured_drift());
-                    if let Some(measured) = measured {
-                        eprintln!("{}", description(measured));
-                    }
+                    let value = drift.load(std::sync::atomic::Ordering::Relaxed);
+                    eprintln!("{}", description((value != i32::MIN).then_some(value)));
                     next = std::time::Instant::now() + std::time::Duration::from_secs(5);
                 }
                 std::thread::sleep(std::time::Duration::from_millis(50));
