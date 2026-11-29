@@ -143,7 +143,6 @@
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T1916 | open | high | small | GUI startup calls ConfigStore::load in gui/src/main.rs. common/src/storage.rs::load_at, update_locked_at and the contents comparison use blocking, unbounded read_to_string. A writerless FIFO at the config path blocks startup or a save holding the shared configuration lock; an oversized regular file is fully read. The observer in common/src/storage/observe.rs already bounds input and rejects nonregular files. Use equivalent bounded reads at the actual load/save entries, retaining missing-file defaults and update refusal on invalid input. Cover FIFO, oversized input and acquisition by the next writer. |
 
 ## Installation and distribution
 

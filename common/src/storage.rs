@@ -157,7 +157,7 @@ impl crate::persistence_contract::SettingsEdits for ConfigStore {
 }
 
 pub fn load_at(path: &Path) -> FileConfig {
-    let mut cfg = match std::fs::read_to_string(path) {
+    let mut cfg = match observe::read_snapshot(path) {
         Ok(text) => toml::from_str(&text).unwrap_or_else(|e| {
             tracing::warn!("Invalid config at {:?}: {} — using defaults", path, e);
             FileConfig::default()
@@ -206,7 +206,7 @@ fn update_locked_at(
 ) -> Result<FileConfig> {
     // A partial edit must never replace unreadable preferences with defaults.
     // Only a genuinely absent file starts a new configuration.
-    let mut config: FileConfig = match std::fs::read_to_string(path) {
+    let mut config: FileConfig = match observe::read_snapshot(path) {
         Ok(text) => toml::from_str(&text).context("parse config before update")?,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => FileConfig::default(),
         Err(error) => return Err(error).context("read config before update"),
@@ -232,7 +232,8 @@ fn write_with_sync(
         std::fs::create_dir_all(parent)?;
     }
     let text = toml::to_string_pretty(config).context("serialize config")?;
-    let changed = std::fs::read_to_string(path)
+    observe::check_size(text.len() as u64)?;
+    let changed = observe::read_snapshot(path)
         .map(|old| diff::changes(&old, &text))
         .unwrap_or_default();
     // Write-then-rename: a reader must never see a half-written file.

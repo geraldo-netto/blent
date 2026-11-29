@@ -2,21 +2,14 @@
 use super::ConfigStore;
 use crate::model::FileConfig;
 use crate::persistence_contract::ObservedSnapshots;
-use anyhow::{ensure, Context, Result};
-use std::io::Read;
+use anyhow::{Context, Result};
+use std::io::{self, Read};
 
 const MAX_SNAPSHOT_BYTES: u64 = 1024 * 1024;
 
 impl ObservedSnapshots for ConfigStore {
     fn observe(&self) -> Result<FileConfig> {
-        let file = open_snapshot(self.path()?)?;
-        let mut text = String::new();
-        file.take(MAX_SNAPSHOT_BYTES + 1)
-            .read_to_string(&mut text)?;
-        ensure!(
-            text.len() as u64 <= MAX_SNAPSHOT_BYTES,
-            "configuration snapshot exceeds 1 MiB"
-        );
+        let text = read_snapshot(self.path()?)?;
         let mut config: FileConfig =
             toml::from_str(&text).context("parse observed configuration")?;
         config.sanitize();
@@ -25,7 +18,26 @@ impl ObservedSnapshots for ConfigStore {
     }
 }
 
-fn open_snapshot(path: &std::path::Path) -> Result<std::fs::File> {
+pub(super) fn check_size(bytes: u64) -> io::Result<()> {
+    if bytes > MAX_SNAPSHOT_BYTES {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "configuration snapshot exceeds 1 MiB",
+        ));
+    }
+    Ok(())
+}
+
+pub(super) fn read_snapshot(path: &std::path::Path) -> io::Result<String> {
+    let file = open_snapshot(path)?;
+    let mut text = String::new();
+    file.take(MAX_SNAPSHOT_BYTES + 1)
+        .read_to_string(&mut text)?;
+    check_size(text.len() as u64)?;
+    Ok(text)
+}
+
+fn open_snapshot(path: &std::path::Path) -> io::Result<std::fs::File> {
     let mut options = std::fs::OpenOptions::new();
     options.read(true);
     #[cfg(unix)]
@@ -35,14 +47,13 @@ fn open_snapshot(path: &std::path::Path) -> Result<std::fs::File> {
     }
     let file = options.open(path)?;
     let metadata = file.metadata()?;
-    ensure!(
-        metadata.is_file(),
-        "configuration snapshot must be a regular file"
-    );
-    ensure!(
-        metadata.len() <= MAX_SNAPSHOT_BYTES,
-        "configuration snapshot exceeds 1 MiB"
-    );
+    if !metadata.is_file() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "configuration snapshot must be a regular file",
+        ));
+    }
+    check_size(metadata.len())?;
     Ok(file)
 }
 

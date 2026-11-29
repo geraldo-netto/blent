@@ -45,3 +45,43 @@ fn t1532_only_missing_or_valid_config_is_quiet() {
         "T1532: malformed config: {log}"
     );
 }
+
+#[test]
+fn t1916_oversized_config_is_refused_on_load_and_update() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("config.toml");
+    let mut settings = b"fps = 30\n#".to_vec();
+    settings.resize(1024 * 1024 + 1, b'a');
+    std::fs::write(&path, &settings).unwrap();
+    let (config, log) = recorded_load(&path);
+    assert_eq!(config, FileConfig::default());
+    assert!(log.contains("exceeds 1 MiB"), "{log}");
+    let store = ConfigStore::new(path.clone());
+    assert!(store
+        .update(|_| panic!("invalid input reached the editor"))
+        .is_err());
+    assert_eq!(std::fs::read(&path).unwrap(), settings);
+    std::fs::remove_file(&path).unwrap();
+    assert!(store
+        .update(|config| {
+            config.fps = 30;
+            Ok(())
+        })
+        .is_ok());
+}
+
+#[cfg(unix)]
+#[test]
+fn t1916_fifo_is_refused_without_waiting_for_a_writer() {
+    use std::os::unix::ffi::OsStrExt;
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("config.toml");
+    let native = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(native.as_ptr(), 0o600) }, 0);
+    let (config, log) = recorded_load(&path);
+    assert_eq!(config, FileConfig::default());
+    assert!(log.contains("regular file"), "{log}");
+    assert!(ConfigStore::new(path)
+        .update(|_| panic!("FIFO reached the editor"))
+        .is_err());
+}
