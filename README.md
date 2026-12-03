@@ -139,7 +139,7 @@ a committed schedule. HDR is unimplemented: capture is 8-bit. An iPad client wou
 need transport, native client, build/signing resources and distribution decisions;
 no Apple platform or regional route has been selected or verified.
 
-[TODO.md](TODO.md)
+[TODO.md](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/TODO.md)
 tracks actionable defects and blocked decisions. Historical reports do not reopen
 declined work or establish current support.
 
