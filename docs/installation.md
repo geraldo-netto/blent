@@ -6,7 +6,8 @@ or [build both programs from source](development.md#building-from-source).
 The instructions below also apply to locally built artifacts.
 
 **Before connecting a display:** read the [current limitations](compatibility.md#current-fork-limitations).
-A Cinnamon/Xorg crash during virtual-display attachment remains unresolved (T222).
+A Cinnamon/Xorg crash during virtual-display attachment remains unresolved; its
+former TODO item T222 was retired without a fix.
 Save your work before testing an affected desktop.
 
 ```mermaid
@@ -234,7 +235,8 @@ capacity and copyable commands for raising the kernel limit. See
 
 On X11, Blent centers on the current primary monitor at launch, using live
 coordinates, the available desktop work area, actual decorated window size and
-scale. It waits until the window is mapped. Any monitor count/layout is allowed.
+scale. It checks at most 25 times for the window to become visible; if it does
+not, placement stays with the window manager. Any monitor count/layout is allowed.
 An oversized window keeps its top-left controls on that monitor; later user moves
 are preserved. Missing primary-monitor data or a failed query leaves placement
 to the window manager, with a standard-error message. On Wayland, the compositor
