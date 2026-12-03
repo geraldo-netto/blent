@@ -3,8 +3,16 @@
 #![allow(dead_code)]
 #[path = "support/count_alloc.rs"]
 mod counts;
+// T2007: the production module's nested fixtures resolve from its own directory.
+#[path = "../src"]
+mod source {
+    pub(crate) mod listener_retry;
+}
+use source::listener_retry;
 #[path = "../src/audio/protocol.rs"]
 mod protocol;
+#[path = "../src/test_logging.rs"]
+mod test_logging;
 use blent_config::audio::*;
 use std::{sync::atomic::Ordering, time::Instant};
 use tokio::io::AsyncReadExt;
