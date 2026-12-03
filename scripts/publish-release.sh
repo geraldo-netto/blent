@@ -58,6 +58,26 @@ done
 require_metadata_line android/app/build.gradle.kts "versionName = \"$VERSION\""
 require_metadata_line packaging/arch/PKGBUILD "pkgver=$VERSION"
 require_metadata_line CHANGELOG.md "## $VERSION — $RELEASE_DATE"
+# T1887: Android installs an update only when versionCode increases. The
+# release record is the highest earlier v* tag; the first release has none.
+android_version_code() {
+  local codes
+  codes=$(sed -n 's/^[[:space:]]*versionCode[[:space:]]*=[[:space:]]*//p') || return
+  [[ $codes =~ ^[1-9][0-9]{0,9}$ ]] || { echo "!! $1 needs exactly one decimal versionCode"; return 1; }
+  printf '%s\n' "$codes"
+}
+check_android_version_code() {
+  local current tags previous_tag previous
+  current=$(android_version_code android/app/build.gradle.kts < android/app/build.gradle.kts) || exit 1
+  tags=$(git tag -l 'v[0-9]*') || exit 1
+  previous_tag=$( { printf '%s\n' "$tags" | sed -n 's/^v//p'; echo "$VERSION"; } | sort -uV \
+    | awk -v version="$VERSION" '$0 == version { print previous; exit } { previous = $0 }') || exit 1
+  [ -n "$previous_tag" ] || return 0
+  previous=$(git show "v$previous_tag:android/app/build.gradle.kts" | android_version_code "v$previous_tag") || exit 1
+  (( current > previous )) \
+    || { echo "!! versionCode $current must exceed $previous from v$previous_tag"; exit 1; }
+}
+check_android_version_code
 ./scripts/update-release-metadata.sh --check "$VERSION" "$RELEASE_DATE" \
   || { echo "!! website/citation metadata is stale — run 'scripts/update-release-metadata.sh $VERSION $RELEASE_DATE', commit, then publish again"; exit 1; }
 

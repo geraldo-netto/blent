@@ -26,7 +26,7 @@ class ReleaseTest(unittest.TestCase):
         self.write('Makefile', 'VERSION = 1.2.3\n')
         for file in ['host/Cargo.toml', 'gui/Cargo.toml', 'common/Cargo.toml']:
             self.write(file, 'version = "1.2.3"\n')
-        self.write('android/app/build.gradle.kts', 'versionName = "1.2.3"\n')
+        self.write('android/app/build.gradle.kts', 'versionCode = 12\nversionName = "1.2.3"\n')
         self.write('packaging/arch/PKGBUILD', 'pkgver=1.2.3\n')
         self.write('CHANGELOG.md', '## 1.2.3 — 2026-09-16\n')
         self.write('notes.md', 'Release notes\n')
@@ -92,6 +92,33 @@ class ReleaseTest(unittest.TestCase):
                     self.assertFalse((self.base / 'requests').exists(), 'T262: API reached')
                 finally:
                     path.write_text(original)
+
+    def test_t1887_android_version_code_must_increase_over_previous_release(self):
+        gradle = self.root / 'android/app/build.gradle.kts'
+        current = gradle.read_text()
+        for previous, accepted in [(11, True), (12, False), (13, False), ('12\nversionCode = 13', False)]:
+            with self.subTest(previous=previous):
+                subprocess.run(['git', 'tag', '-d', 'v1.2.2'], cwd=self.root, capture_output=True)
+                self.git('checkout', '-q', '--detach')
+                gradle.write_text(f'versionCode = {previous}\nversionName = "1.2.2"\n')
+                self.git('commit', '-qam', 'previous release')
+                self.git('tag', '-a', 'v1.2.2', '-m', 'previous release')
+                self.git('checkout', '-q', 'v1.2.3')
+                (self.base / 'build-called').unlink(missing_ok=True)
+                result = self.publish()
+                self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                self.assertEqual((self.base / 'build-called').exists(), accepted,
+                                 'T1887: version code check ' + result.stdout + result.stderr)
+                self.assertEqual(gradle.read_text(), current)
+        # Without an earlier release, the current code still has to be one decimal value.
+        self.git('tag', '-d', 'v1.2.2')
+        for invalid in ['', 'versionCode = 0x10\n', 'versionCode = 12\nversionCode = 13\n']:
+            with self.subTest(invalid=invalid):
+                gradle.write_text(invalid + 'versionName = "1.2.3"\n')
+                self.retag_fixture()
+                (self.base / 'build-called').unlink(missing_ok=True)
+                self.reject_before_build()
+                self.assertFalse((self.base / 'requests').exists(), 'T1887: API reached')
 
     def enable_uploads(self):
         for name in ['scripts/build-release.sh', 'packaging/build-packages.sh']:

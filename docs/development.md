@@ -686,7 +686,10 @@ cannot verify its placeholder checksum.
 `make publish` re-checks all of it (`update-release-metadata.sh --check`,
 the Cargo/Gradle versions, the changelog entry) and stops with a message
 naming the stale file rather than publishing a page that still says the
-previous version. The date defaults to today; `RELEASE_DATE=YYYY-MM-DD` overrides it.
+previous version. The Android `versionCode` must be one decimal value greater
+than the one in the highest earlier `v*` tag: Android rejects a lower code as a
+downgrade, and an equal code does not identify a new release. The first tagged
+release has no predecessor. The date defaults to today; `RELEASE_DATE=YYYY-MM-DD` overrides it.
 After successful publication, review the release links and dated availability
 notes in README/installation docs. Enable/deploy Pages separately if wanted;
 its sitemap and robots file are deployment templates, not proof of hosting.
