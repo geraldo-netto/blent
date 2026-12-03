@@ -243,32 +243,30 @@ fn t034_ci_propagates_helper_build_failure_and_ships_helper() {
 
 #[test]
 fn t035_setup_installs_udev_rule_and_two_boot_devices() {
-    let sandbox = Sandbox::new("setup");
-    sandbox.script(
-        "bin/sudo",
-        r#"#!/bin/sh
-printf '%s\n' "$*" >> "$BLENT_TEST_LOG"
-if [ "$1" = tee ]; then cat >> "$BLENT_TEST_LOG"; fi
-"#,
-    );
-    let log = sandbox.0.join("commands");
-    let output = Command::new("make")
-        .arg("setup-system")
-        .current_dir(repo())
-        .env("PATH", sandbox.path())
-        .env("BLENT_TEST_LOG", &log)
-        .output()
-        .unwrap();
+    // T2016: the Make target elevates the unified setup transaction once.
+    let sandbox = system_setup_fixture("setup");
+    run_system_setup(&sandbox);
+    let commands = std::fs::read_to_string(sandbox.0.join("commands")).unwrap();
     assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stderr)
+        commands.contains("sudo bash scripts/setup-system.sh packaging"),
+        "{commands}"
     );
-    let commands = std::fs::read_to_string(log).unwrap();
-    assert!(commands.contains("initial_device_count=2"), "{commands}");
-    assert!(commands.contains("install -Dm644 packaging/60-blent-uinput.rules /etc/udev/rules.d/60-blent-uinput.rules"), "{commands}");
-    assert!(commands.contains("udevadm control --reload"));
-    assert!(commands.contains("udevadm trigger --name-match=uinput"));
+    let evdi = std::fs::read_to_string(sandbox.0.join("etc/modprobe.d/blent-evdi.conf")).unwrap();
+    assert!(
+        evdi.lines()
+            .any(|line| line == "options evdi initial_device_count=2"),
+        "{evdi}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(sandbox.0.join("etc/udev/rules.d/60-blent-uinput.rules")).unwrap(),
+        std::fs::read_to_string(repo().join("packaging/60-blent-uinput.rules")).unwrap()
+    );
+    assert!(commands.contains("modprobe uinput"), "{commands}");
+    assert!(commands.contains("udevadm control --reload"), "{commands}");
+    assert!(
+        commands.contains("udevadm trigger --name-match=uinput"),
+        "{commands}"
+    );
 }
 
 #[test]
@@ -586,14 +584,39 @@ fn system_setup_fixture(name: &str) -> Sandbox {
             .unwrap()
             .replace("/sys/", &format!("{}/sys/", sandbox.0.display())),
     );
-    sandbox.write("sys/devices/evdi/count", "2");
+    // T2016: `make setup-system` runs the unified privileged transaction.
+    let root = sandbox.0.display().to_string();
     sandbox.write(
-        "packaging/60-blent-uinput.rules",
-        &std::fs::read_to_string(repo().join("packaging/60-blent-uinput.rules")).unwrap(),
+        "scripts/setup-system.sh",
+        &std::fs::read_to_string(repo().join("scripts/setup-system.sh"))
+            .unwrap()
+            .replace(
+                "setup_system /etc \"$1\" \"$scripts\" /sys/class/drm /run/systemd/system",
+                &format!(
+                    "setup_system '{root}/etc' \"$1\" \"$scripts\" '{root}/sys/class/drm' '{root}/run/systemd/system'"
+                ),
+            ),
     );
-    sandbox.script("bin/sudo", "#!/bin/sh\nexec \"$@\"\n");
+    sandbox.write("sys/devices/evdi/count", "2");
+    for name in [
+        "60-blent-uinput.rules",
+        "blent-evdi.conf",
+        "blent-modules.conf",
+    ] {
+        sandbox.write(
+            &format!("packaging/{name}"),
+            &std::fs::read_to_string(repo().join("packaging").join(name)).unwrap(),
+        );
+    }
+    sandbox.script(
+        "bin/sudo",
+        "#!/bin/sh\nprintf 'sudo %s\\n' \"$*\" >> \"$BLENT_TEST_LOG\"\nexec \"$@\"\n",
+    );
     for name in ["modprobe", "udevadm"] {
-        sandbox.script(&format!("bin/{name}"), "#!/bin/sh\nexit 0\n");
+        sandbox.script(
+            &format!("bin/{name}"),
+            &format!("#!/bin/sh\nprintf '{name} %s\\n' \"$*\" >> \"$BLENT_TEST_LOG\"\n"),
+        );
     }
     sandbox
 }
@@ -603,6 +626,7 @@ fn run_system_setup(sandbox: &Sandbox) {
         .arg("setup-system")
         .current_dir(&sandbox.0)
         .env("PATH", sandbox.path())
+        .env("BLENT_TEST_LOG", sandbox.0.join("commands"))
         .output()
         .unwrap();
     assert!(
@@ -616,10 +640,15 @@ fn run_system_setup(sandbox: &Sandbox) {
 fn t097_make_setup_creates_missing_configuration_directories() {
     let sandbox = system_setup_fixture("minimal-setup");
     run_system_setup(&sandbox);
+    let installed =
+        std::fs::read_to_string(sandbox.0.join("etc/modprobe.d/blent-evdi.conf")).unwrap();
     assert_eq!(
-        std::fs::read_to_string(sandbox.0.join("etc/modprobe.d/blent-evdi.conf")).unwrap(),
-        "options evdi initial_device_count=2\n"
+        installed,
+        std::fs::read_to_string(repo().join("packaging/blent-evdi.conf")).unwrap()
     );
+    assert!(installed
+        .lines()
+        .any(|line| line == "options evdi initial_device_count=2"));
     assert!(sandbox.0.join("etc/modprobe.d/blent-evdi.conf").is_file());
     assert!(sandbox.0.join("etc/modules-load.d/blent.conf").is_file());
     assert!(sandbox
