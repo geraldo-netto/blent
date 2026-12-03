@@ -192,9 +192,10 @@ The source-backed parity audit mapped existing
 milestones and additional gaps as of its review date. T696 daemon tray updates
 are now implemented. T695 idle control
 and T697 capacity policy/owned buffers
-are implemented preparation; T528/T529 must wire and validate them in capture.
-Their GUI/backend capabilities remain unavailable. Camera interface/distribution
-T692 and output T693 remain incomplete. A successful build or adapter fixture
+are implemented preparation; capture integration (historically T528/T529) must
+wire and validate them. Their GUI/backend capabilities remain unavailable. Camera
+interface/distribution (historically T692) and output (historically T693) remain
+incomplete; those IDs are no longer tracked in TODO.md. A successful build or adapter fixture
 does not establish full Windows feature parity.
 
 ## Decisions and resources needed
