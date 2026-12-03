@@ -2030,8 +2030,12 @@ mod tests {
             .collect();
         assert_eq!(note.len(), 1, "{text:?}");
         assert!(
-            note[0].0.contains("are forwarded when your tablet reports them")
-                && note[0].0.contains("support depends on the device and the app"),
+            note[0]
+                .0
+                .contains("are forwarded when your tablet reports them")
+                && note[0]
+                    .0
+                    .contains("support depends on the device and the app"),
             "T2005: {}",
             note[0].0
         );
