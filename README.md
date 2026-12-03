@@ -15,7 +15,7 @@ as well as version. Check [releases](https://github.com/geraldo-netto/blent/rele
 for published artifacts, or build both programs from the same checkout.
 
 **Known desktop risk:** Cinnamon/Xorg has an unresolved restart during virtual-display
-attachment (T222). Read [current limitations](docs/compatibility.md#current-fork-limitations)
+attachment; its former TODO item T222 was retired without a fix. Read [current limitations](docs/compatibility.md#current-fork-limitations)
 before setup. Windows is an incomplete preview; macOS and iPad clients are unsupported.
 
 ```mermaid
