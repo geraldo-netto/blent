@@ -18,7 +18,9 @@ exact samples, baselines, outcomes, semantic review and unselected scope. Histor
 Rust campaigns retain equivalent survivors and unviable edits as distinct outcomes.
 A strict campaign passes only when its nonempty, complete inventory is all caught
 and the unmodified baseline passes. A timeout, build failure, unrelated test error
-or missing evidence is never a caught fault.
+or missing evidence is never a caught fault. A generated edit is unviable only when
+Cargo reports a compiler diagnostic with a source location; linker or other tool
+failures, alone or alongside one, leave the candidate incomplete as `tool_error`.
 
 ## Reviewed bounded faults
 

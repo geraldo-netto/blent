@@ -26,16 +26,32 @@ def classify(phase, result, log):
     return test_result(result['code'], log)
 
 
+DIAGNOSTIC = re.compile(r'^error(?:\[E\d+\])?:')
+LOCATION = re.compile(r'^\s*--> \S.*:\d+:\d+$')
+TOOL_FAILURE = re.compile(r'^error: (?:linking with |linker |could not exec the linker)')
+
+
 def build_result(code, log):
     if code == 0:
         return 'built'
-    diagnostic = False
-    compilation = False
     with log.open(errors='replace') as stream:
-        for line in stream:
-            diagnostic |= bool(re.match(r'^error(?:\[E\d+\])?:', line)) and 'could not compile' not in line
-            compilation |= 'could not compile' in line
-    return 'unviable' if diagnostic and compilation else 'tool_error'
+        located, compilation, tool = build_evidence(stream)
+    # T1927: only a located compiler diagnostic is attributable to the edit;
+    # linker or tool failures, alone or mixed in, leave the candidate incomplete.
+    return 'unviable' if located and compilation and not tool else 'tool_error'
+
+
+def build_evidence(lines):
+    located = compilation = tool = diagnostic = False
+    for line in lines:
+        if 'could not compile' in line:
+            compilation, diagnostic = True, False
+        elif DIAGNOSTIC.match(line):
+            tool |= bool(TOOL_FAILURE.match(line))
+            diagnostic = not TOOL_FAILURE.match(line)
+        else:
+            located |= diagnostic and bool(LOCATION.match(line.rstrip('\n')))
+    return located, compilation, tool
 
 
 def test_result(code, log):

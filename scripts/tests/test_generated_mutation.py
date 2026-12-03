@@ -59,3 +59,46 @@ class GeneratedEditsTest(unittest.TestCase):
         self.assertEqual([(i, r['outcome']) for i, r in observed], [(0, 'tool_error')])
         self.assertTrue(private_unchanged(self.source, self.hashes))
         self.assertEqual((self.root / 'lane-0/lib.rs').read_text(), self.original)
+
+
+TYPE_ERROR = """   Compiling producer v0.1.0 (/work/producer)
+error[E0308]: mismatched types
+ --> src/lib.rs:1:22
+  |
+1 | pub fn f() -> bool { 1 }
+  |                      ^ expected `bool`, found integer
+
+error: could not compile `producer` (lib test) due to 1 previous error
+"""
+LINKER_FAILURE = """   Compiling producer v0.1.0 (/work/producer)
+error: linking with `cc` failed: exit status: 1
+  |
+  = note: collect2: fatal error: ld terminated with signal 9 [Killed]
+
+error: could not compile `producer` (lib test) due to 1 previous error
+"""
+MISSING_LINKER = """error: linker `cc` not found
+  |
+  = note: No such file or directory (os error 2)
+
+error: could not compile `producer` (lib test) due to 1 previous error
+"""
+
+
+class BuildClassificationTest(unittest.TestCase):
+    """T1927: only located compiler diagnostics make a candidate unviable."""
+
+    def classify(self, text, code=101):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / 'build.log'
+            log.write_text(text)
+            return generated.build_result(code, log)
+
+    def test_t1927_type_error_and_linker_failure_with_identical_exit_codes(self):
+        self.assertEqual(self.classify(TYPE_ERROR), 'unviable')
+        for failure in [LINKER_FAILURE, MISSING_LINKER, TYPE_ERROR + LINKER_FAILURE,
+                        TYPE_ERROR.replace(' --> src/lib.rs:1:22\n', '')]:
+            with self.subTest(failure=failure):
+                self.assertEqual(self.classify(failure), 'tool_error',
+                                 'T1927: environment failure credited as an unviable mutation')
+        self.assertEqual(self.classify('', 0), 'built')

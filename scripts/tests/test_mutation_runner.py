@@ -62,7 +62,7 @@ class MutationEvidenceTest(unittest.TestCase):
                 self.assertEqual(mutation.generated.classify('Test', dict(status='completed', code=exit_code), log), 'tool_error')
             self.assertEqual(mutation.generated.classify('Test', dict(status='completed', code=101), log), 'caught')
             self.assertEqual(mutation.generated.classify('Build', dict(status='completed', code=101), log), 'tool_error')
-            log.write_text('error[E0308]: wrong type\nerror: could not compile fixture')
+            log.write_text('error[E0308]: wrong type\n --> src/lib.rs:1:2\nerror: could not compile fixture')
             self.assertEqual(mutation.generated.classify('Build', dict(status='completed', code=101), log), 'unviable')
 
     def test_t671_different_or_missing_baseline_commands_never_pass(self):
