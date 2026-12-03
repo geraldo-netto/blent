@@ -97,7 +97,7 @@ are capped at 64 MiB. Output frames always use the selected desktop dimensions.
 ## Freshness and recovery
 
 Freshness defaults to 150 ms (`--freshness-ms`, saved `camera.freshness_ms`,
-or the Camera tab slider; range 50–2000 ms). This experimental budget controls
+or the Cameras tab slider; range 50–2000 ms). This experimental budget controls
 extra encoder-queue age, not initial camera/codec latency. A stale encoded frame
 is dropped before transmission. All dependent frames are discarded until a
 fresh keyframe arrives; one sync request is sent per gap. Codec configuration
@@ -125,7 +125,7 @@ is capped by the ceiling). Three pressure samples and a one-second cooldown
 reduce the target by 25%; a transport failure reduces the next attempt's target
 immediately. Five seconds of healthy feedback permit a 10% increase (at least
 64 kbit/s), capped at the ceiling. Neutral feedback interrupts the healthy run.
-Use the Camera tab checkbox or `--adaptive-bitrate false` for a fixed target.
+Use the Cameras tab checkbox or `--adaptive-bitrate false` for a fixed target.
 Lower targets can reduce quality; hardware encoders need not meet them exactly.
 
 The 150 ms admission budget does not promise a
@@ -232,7 +232,7 @@ passes on the selected API36 RugKing Pad 2 Pro: debugging-on/off delivery, fresh
 local consent after software-only reconnect, separate Stop and original native
 worker retirement before debugging restoration. Front 640×360 and rear 320×180
 delivery are recorded; the latter requires native 640×360 capture as described
-above. Older devices and other native providers remain unqualified. Private
+in [camera sharing](cameras.md#direct-usb-camera-integration-status). Older devices and other native providers remain unqualified. Private
 TLS/protocol and real H.264 fixtures alone do not establish physical support on
 another device, and these bounded observations make no unrestricted latency or
 leak-freedom claim.
