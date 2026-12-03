@@ -212,6 +212,8 @@ systemd user-service environment override.
 | `BLENT_ADB_MAPPING_LIMIT` | 16 | 1..4096 | Active and retiring temporary camera/audio mappings; each retains its cleanup worker and endpoint reservation. |
 | `BLENT_INPUT_WORKER_LIMIT` | 16 | 1..4096 | Active and retiring direct-input workers; stalled native calls retain their original thread and admission. |
 | `BLENT_DISPLAY_ROUTE_LIMIT` | 16 | 1..4096 | Active and retiring display ADB route owners; each retains its original worker and device/local-port leases until settlement. |
+| `BLENT_ACTIVITY_LIMIT` | 1 | 1..4 | Active and retiring host-activity sources; each retains its admission until original retirement. |
+| `BLENT_DISPLAY_CONTROL_CLIENTS` | 8 | 1..64 | Concurrent same-user display-control request/reply jobs; further connections wait to be accepted. Read when the monitor binds its control server. |
 | `BLENT_REAP_TIMEOUT_MS` | 100 ms | 1..60000 ms | Additional control wait after signalling; persistence uses this as its shutdown wait. |
 | `BLENT_SESSION_STOP_MS` | 5000 ms | 1..60000 ms | Session capture grace before abort and bounded final observation. |
 | `BLENT_RUNTIME_STOP_MS` | 1000 ms | 1..60000 ms | Linux final Tokio shutdown wait after admitted session/display-route/activity/input/control cleanup settles. |
@@ -496,7 +498,7 @@ following failure. A held native read cannot block the control executor: its
 collector admission and handles remain owned until actual thread cleanup. Unix
 uses nonblocking pipe reads; Windows uses its explicit pipe-readiness adapter.
 Windows cross-compilation is checked; native Windows execution/counters remain
-T737. Collection start/spawn still involves native OS calls, so this is not a
+unvalidated (see the Windows obligations in [TODO.md](../TODO.md)). Collection start/spawn still involves native OS calls, so this is not a
 hard real-time guarantee against a stalled kernel.
 
 `AsyncCommandExt::output_input_retained_observed` is the explicit execution path
