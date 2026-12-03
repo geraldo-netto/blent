@@ -16,7 +16,10 @@ class ProfileLauncherTest {
             Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
                 .setPackage(app.packageName), 0)
         val production = app.packageName == "io.github.geraldo_netto.blent"
-        assertEquals("T624 test APK must not duplicate production launcher", if (production) 1 else 0, launchers.size)
+        // T1990: disposable profiling packages expose only the synthetic USB probe.
+        val expected = if (production) MainActivity::class.java.name else "com.blent.AoaProbeActivity"
+        assertEquals("T624 test APK must not duplicate production launcher", listOf(expected),
+            launchers.map { it.activityInfo.name })
         assertNotNull(app.packageManager.getActivityInfo(
             android.content.ComponentName(app.packageName, MainActivity::class.java.name), 0))
     }

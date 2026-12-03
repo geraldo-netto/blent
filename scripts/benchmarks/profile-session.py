@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T624: install a shell-only test APK for one workload, then remove it."""
+"""T624: install a disposable test APK for one workload, then remove it."""
 import argparse
 from contextlib import contextmanager
 import importlib.util
@@ -9,14 +9,17 @@ import signal
 import subprocess
 
 PACKAGES = {'io.github.geraldo_netto.blent.profile', 'io.github.geraldo_netto.blent.optimized'}
+# T1990: the disposable manifests expose only the synthetic USB probe launcher.
+PROBE_LAUNCHER = 'com.blent.AoaProbeActivity'
 
 
 def validate_apk(package, report):
     identities = re.findall(r"^package: name='([^']*)'", report, re.M)
     if package not in PACKAGES or identities != [package]:
         raise ValueError('APK must match an allowlisted disposable profiling package')
-    if re.search(r'^launchable-activity:', report, re.M):
-        raise ValueError('profiling APK must be shell-only; rebuild with the profile manifest')
+    launchers = re.findall(r"^launchable-activity: name='([^']*)'", report, re.M)
+    if len(launchers) != len(re.findall(r'^launchable-activity:', report, re.M)) or set(launchers) - {PROBE_LAUNCHER}:
+        raise ValueError('profiling APK may only launch the USB probe; rebuild with the profile manifest')
 
 
 def session(adb, package, apk, workload):

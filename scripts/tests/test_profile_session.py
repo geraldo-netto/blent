@@ -26,6 +26,23 @@ class ProfileSessionTests(unittest.TestCase):
                 SESSION.validate_apk(package, report)
         SESSION.validate_apk(PROFILE, BADGING)
 
+    def test_t1990_current_disposable_badging_admits_only_the_probe_launcher(self):
+        # aapt2 36.0.0 `dump badging` of the current profile APK (2026-12-03).
+        current = ("package: name='{package}' versionCode='12' versionName='1.2.3' platformBuildVersionName='14' "
+                   "platformBuildVersionCode='34' compileSdkVersion='34' compileSdkVersionCodename='14'\n"
+                   "launchable-activity: name='com.blent.AoaProbeActivity'  label='Blent USB Probe' icon=''\n")
+        for package in sorted(SESSION.PACKAGES):
+            with self.subTest(package=package):
+                SESSION.validate_apk(package, current.format(package=package))
+        report = current.format(package=PROFILE)
+        main = "launchable-activity: name='com.blent.MainActivity'  label='Blent' icon=''\n"
+        for rejected in [report + main, report.replace('com.blent.AoaProbeActivity', 'com.blent.MainActivity'),
+                         report.replace('com.blent.AoaProbeActivity', 'other.app.AoaProbeActivity'),
+                         report.replace('com.blent.AoaProbeActivity', 'com.blent.AoaProbeActivity2'),
+                         report.replace("name='com.blent.AoaProbeActivity'", "name=''")]:
+            with self.subTest(rejected=rejected), self.assertRaises(ValueError):
+                SESSION.validate_apk(PROFILE, rejected)
+
     def test_t624_cleanup_after_success_failure_and_interruption(self):
         for failure in [None, RuntimeError('failed workload'), KeyboardInterrupt(), SystemExit(143)]:
             with self.subTest(failure=failure):
