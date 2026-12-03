@@ -8,6 +8,7 @@ from shell_fixture import run as run_shell
 
 REPO = Path(__file__).resolve().parents[2]
 SOURCE = (REPO / 'scripts/install.sh').read_text().removesuffix('main "$@"\n')
+PROGRAMS = ['blent', 'blent-gui', 'blent-audio', 'blent-usb-broker', 'blent-usb-io', 'evdi_helper']
 
 DEPENDENCY_STUBS = r'''
 PROJECT_DIR=$1
@@ -141,7 +142,7 @@ install_distro_deps "$1"
             installed = root / 'installed bin'
             source.mkdir(parents=True)
             installed.mkdir()
-            for name in ['blent', 'blent-gui', 'blent-usb-broker', 'blent-usb-io', 'evdi_helper']:
+            for name in PROGRAMS:
                 (source / name).write_text('#!/bin/sh\nexit 0\n')
             library = 'libevdi.so.1.15.0'
             (source / library).write_bytes(b'N' * 4096)
@@ -173,23 +174,44 @@ install_distro_deps "$1"
                                      'T261: failed staging replaced an installed executable')
                 self.assertEqual(list(installed.glob('.blent-*')), [])
 
-    def test_t261_omitted_optional_gui_keeps_existing_installation(self):
-        with tempfile.TemporaryDirectory(prefix='blent-upgrade-') as tmp:
-            source, installed = self.upgrade_fixture(Path(tmp))
-            (source / 'blent-gui').unlink()
-            result = self.install_fixture(source, installed)
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            self.assertEqual((installed / 'blent-gui').read_text(), 'old-blent-gui')
-            for name in ['blent', 'evdi_helper']:
-                self.assertEqual((installed / name).read_text(), '#!/bin/sh\nexit 0\n')
-            self.assertEqual(list(installed.glob('.blent-*')), [])
+    def test_t1928_omitted_program_keeps_installation_and_launcher(self):
+        """T1928: every bundle builds the GUI, so a missing program aborts publication."""
+        for omitted in ['blent-gui', 'blent-audio']:
+            for upgrade in [False, True]:
+                with self.subTest(omitted=omitted, upgrade=upgrade), \
+                        tempfile.TemporaryDirectory(prefix='blent-upgrade-') as tmp:
+                    root = Path(tmp)
+                    source, installed = self.upgrade_fixture(root)
+                    applications = root / 'applications'
+                    applications.mkdir()
+                    if upgrade:
+                        (applications / 'blent.desktop').write_text('old launcher\n')
+                    else:
+                        for entry in installed.iterdir():
+                            entry.unlink()
+                    (source / omitted).unlink()
+                    result = run_shell(SOURCE + '\nPROJECT_DIR=$1\nSCRIPT_DIR=$2\nAPP_DIR=$3\nBIN_DIR=$4\n'
+                                       'install_icons() { :; }\ninstall_user_service() { :; }\n'
+                                       'install_files no-enable\n',
+                                       [source.parent, REPO / 'scripts', applications, installed],
+                                       cwd=REPO, capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
+                    self.assertNotIn('Desktop entry installed', result.stdout)
+                    launchers = sorted(p.name for p in applications.iterdir())
+                    self.assertEqual(launchers, ['blent.desktop'] if upgrade else [],
+                                     'T1928: launcher published for an unavailable GUI')
+                    if upgrade:
+                        self.assertEqual((applications / 'blent.desktop').read_text(), 'old launcher\n')
+                    expected = {name: 'old-' + name for name in PROGRAMS} if upgrade else {}
+                    self.assertEqual({p.name: p.read_text() for p in installed.iterdir()}, expected,
+                                     'T1928: an incomplete program set was published')
 
     def upgrade_fixture(self, root):
         source = root / 'release' / 'bin'
         installed = root / 'installed bin'
         source.mkdir(parents=True)
         installed.mkdir()
-        for name in ['blent', 'blent-gui', 'blent-usb-broker', 'blent-usb-io', 'evdi_helper']:
+        for name in PROGRAMS:
             (source / name).write_text('#!/bin/sh\nexit 0\n')
             (installed / name).write_text('old-' + name)
         return source, installed

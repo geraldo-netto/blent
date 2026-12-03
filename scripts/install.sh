@@ -129,27 +129,18 @@ build_if_needed() {
     make -C "$PROJECT_DIR" build
 }
 
-stage_optional_binaries() {
-    local name
-    for name in blent-gui blent-audio; do
-        if [ -f "$1/$name" ]; then
-            cp "$1/$name" "$2/$name" || return
-        else
-            warn "$name not found, skipping"
-        fi
-    done
-}
-
 stage_install_binaries() {
-    local src_bin="$1" staged="$2" helper="$1/evdi_helper"
-    cp "$src_bin/blent" "$staged/blent" || return
-    cp "$src_bin/blent-usb-broker" "$src_bin/blent-usb-io" "$staged/" || return
-    stage_optional_binaries "$src_bin" "$staged" || return
+    local src_bin="$1" staged="$2" helper="$1/evdi_helper" name
+    # T1928: every build route produces the whole set. A missing program fails
+    # before publication, so launchers never refer to an absent or older GUI.
+    for name in blent blent-gui blent-audio blent-usb-broker blent-usb-io; do
+        cp "$src_bin/$name" "$staged/$name" || return
+    done
     if [ ! -f "$helper" ]; then
         helper="$PROJECT_DIR/host/evdi/evdi_helper"
     fi
     cp "$helper" "$staged/evdi_helper" || return
-    # Only program files are staged so far, including the optional GUI.
+    # Only program files are staged so far.
     chmod +x "$staged/"* || return
     if [ -f "$src_bin/libevdi.so.1.15.0" ]; then
         cp -P "$src_bin"/libevdi.so.1* "$staged/" || return
