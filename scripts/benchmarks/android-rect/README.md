@@ -4,8 +4,7 @@ This is a separate, shell-only `com.blent.rectbench` APK. It combines the
 existing production-decoder replay with an experimental RGB888 rectangle
 renderer. It neither replaces Blent nor negotiates a new production codec.
 The local-fixture comparison excludes host capture, live compression and USB
-video delivery. See the [benchmark report](../../../docs/benchmarks/2026-09-19-rectangle-renderer.md)
-for measured boundaries and results.
+video delivery.
 
 Instead of sending a whole picture, the experiment sends changed rectangles and
 reconstructs the picture on Android. This is a local research fixture, not a
@@ -144,9 +143,7 @@ Positive battery current means net charging, not measured USB input power.
 Check that all ten phases completed before interpreting the balanced result.
 Touch/app switching cancels replay and stops the remaining comparison.
 The plotting command requires the complete matrix and writes standalone SVGs
-showing both repeats and the raw battery timeline. See the
-[presentation and battery follow-up](../../../docs/benchmarks/2026-09-19-presentation-power.md)
-for the measured result and its limits.
+showing both repeats and the raw battery timeline.
 
 ## Presentation diagnostics and completed results
 

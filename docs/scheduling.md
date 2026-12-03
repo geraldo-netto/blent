@@ -17,8 +17,8 @@ the OS's effective settings. A configured preference is not proof of elevation.
 The Settings tab also shows whether this GUI process's startup request succeeded.
 
 High requests a greater CPU share when programs compete for processor time.
-It does not reserve a core, guarantee deadlines or multiply video speed. The
-[local comparison](benchmarks/2026-09-21-scheduling/README.md) found greater CPU
+It does not reserve a core, guarantee deadlines or multiply video speed. A
+local comparison found greater CPU
 share under synthetic contention, but no consistent live video-latency gain and
 no reproduction of the reported audio stutter.
 
@@ -35,7 +35,7 @@ preview; macOS application support is declined.
 | Backend | High request | Effective scope and limitations |
 | --- | --- | --- |
 | Linux | cgroup v2 `CPUWeight=1000`, versus Normal `100` | EVDI capture and display FFmpeg children inherit the daemon’s CPU group. The GUI requests its own user scope and its camera decoder and audio children inherit that group. Requires a working systemd user manager, CPU controller, `systemctl` and `busctl`; ordinary user permissions suffice on the tested host. |
-| Windows | `HIGH_PRIORITY_CLASS`, versus `NORMAL_PRIORITY_CLASS` | Process threads, plus explicit creation flags for commands launched through the shared bounded-command and reaped-child adapters. Windows does **not** automatically inherit High for child processes. [Native High/Normal child propagation and denied-request tests pass](reviews/2026-09-26-windows-scheduling.md), repeated in the [ordinary-user Windows 11 suite](reviews/2026-09-27-windows-usb.md). Windows has a USB connection preview; physical display/input acceptance remains unavailable. |
+| Windows | `HIGH_PRIORITY_CLASS`, versus `NORMAL_PRIORITY_CLASS` | Process threads, plus explicit creation flags for commands launched through the shared bounded-command and reaped-child adapters. Windows does **not** automatically inherit High for child processes. Native High/Normal child propagation and denied-request tests pass, repeated in the ordinary-user Windows 11 suite. Windows has a USB connection preview; physical display/input acceptance remains unavailable. |
 | macOS | process nice `-5`, versus `0` | Standalone adapter, inherited by new children. The OS can deny elevation without privilege; the adapter verifies or reports denial. Cross-compiled standalone adapter. Native validation and macOS application work remain declined under T584; reconsider only if the maintainer requests macOS support. |
 
 Linux's already-running shared ADB server is handled separately: match the
@@ -58,9 +58,9 @@ Android's synchronous render thread already requests `Thread.MAX_PRIORITY` in
 codec services, alter Android process importance or replace foreground-service
 and power-management rules.
 
-See the [local comparison](benchmarks/2026-09-21-scheduling/README.md). It verifies
-greater CPU share under synthetic contention, but shows no consistent live
-video-latency improvement and does not reproduce the reported audio stutter.
+A local comparison verified
+greater CPU share under synthetic contention, but showed no consistent live
+video-latency improvement and did not reproduce the reported audio stutter.
 
 </details>
 

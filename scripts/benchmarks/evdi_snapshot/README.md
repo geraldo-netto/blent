@@ -49,9 +49,6 @@ helper suite, with coalesced/reordered/duplicate damage and retained writer
 leases. Bounded deliberate pixel corruption checks the oracle's sensitivity.
 It does not require a guest, libdrm, libevdi or Wayland.
 
-Native run configurations, observed results and limitations:
-[2026-10-09 evidence](../../../docs/reviews/artifacts/2026-10-09-t750-snapshot/README.md).
-
 ## Active readback diagnostic
 
 `gbm_readback.c` is a separate **active** T749 diagnostic for a disposable GL
@@ -62,5 +59,4 @@ strip, or map the full 640×480 GBM front buffer with `GBM_BO_TRANSFER_READ`.
 Readback can change CPU visibility and synchronization. Never treat a successful
 full-map run as passive validation of the original path or deploy the preload
 as a production workaround. The strict consumer intentionally rejects the
-wait/partial-map controls; keep those failures visible. See the
-[T749 readback attribution and remaining prerequisites](../../../docs/reviews/artifacts/2026-10-09-t749-readback/README.md).
+wait/partial-map controls; keep those failures visible.

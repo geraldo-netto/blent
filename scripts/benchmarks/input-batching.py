@@ -10,7 +10,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = ROOT / 'docs/benchmarks/2026-09-17-input-batching/baseline-event-writer.rs.txt'
+BASE = ROOT / 'scripts/benchmarks/fixtures/input-batching-baseline-event-writer.rs.txt'
 MANIFEST = '''[package]
 name = "blent-input-batching-replay"
 version = "0.0.0"

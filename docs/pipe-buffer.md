@@ -20,8 +20,8 @@ in the same edit require a restart, the button still says **Save & restart all d
 
 ## Choosing a size
 
-Larger is not inherently faster to display. In the isolated
-[capacity ramp](benchmarks/2026-09-17-pipe-capacity.md), 2 MiB reduced transfer
+Larger is not inherently faster to display. In an isolated
+capacity ramp, 2 MiB reduced transfer
 work for 1280×800 NV12 frames, while 8 MiB helped the larger 2960×1848 frames.
 Extra capacity also allowed more old video to accumulate under a slow reader.
 Those tests measured pipe transfer, not whole-application display latency.

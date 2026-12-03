@@ -1,22 +1,21 @@
 # Reading past results
 
-Use the [user guide](../README.md) to run Blent today. Use this archive when you
-want to understand a past change, check a measurement or trace its evidence.
+Use the [user guide](../README.md) to run Blent today. Use this guide to read the
+dated results summarized in the documentation. The original review and benchmark
+evidence is not part of the repository.
 
 | Your question | Start here |
 | --- | --- |
-| What changed, and why? | [Review archive](reviews/README.md) |
-| What became faster or used fewer resources? | [Measurement overview](benchmarks.md), then the [benchmark archive](benchmarks/README.md) |
-| Which logs, sources or checks support a claim? | [Artifact guide](reviews/artifacts/README.md) |
+| What became faster or used fewer resources? | [Measurement overview](benchmarks.md) |
 | What still needs work? | [Current TODO](../TODO.md) |
 
 ```mermaid
 flowchart LR
     Question[Choose your question] --> Review[Change or investigation]
     Question --> Benchmark[Measured performance]
-    Review --> Evidence[Evidence and source identity]
-    Benchmark --> Evidence
-    Evidence --> Limits[Read conditions and limits]
+    Review --> Context[Date, source and workload]
+    Benchmark --> Context
+    Context --> Limits[Read conditions and limits]
 ```
 
 ## Read a claim in context
@@ -41,7 +40,4 @@ A **proposal** states intended behavior. **Implemented** means code exists.
 These terms are not interchangeable. The current TODO records active work;
 removing a row does not prove that every historical acceptance step passed.
 
-The [artifact glossary](reviews/artifacts/README.md#what-a-result-means) explains
-fixtures, native checks, coverage, source fingerprints and counterexamples.
-Exact logs, measurements and protected originals remain available. This
-reading guide does not rerun or certify their results.
+This reading guide does not rerun or certify historical results.

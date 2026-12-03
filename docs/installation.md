@@ -75,7 +75,7 @@ For fast-reconnect failures, use a compatible stock kernel module containing
 [upstream PR590](https://github.com/DisplayLink/evdi/pull/590).
 [v1.15.1](https://github.com/DisplayLink/evdi/releases/tag/v1.15.1) includes it and
 the import-page sizing fix from v1.14.16; check distribution backports separately.
-An [isolated comparison](reviews/artifacts/2026-10-09-evdi-stock/reproduction.json)
+An isolated comparison
 reproduced a missing scanout after reconnect without a modeset on Ubuntu 1.14.15
 and restored the frame on stock 1.15.1. That result does not validate every desktop
 or import boundary. The historical T749 checks record those limits; this review
@@ -265,7 +265,6 @@ procedure to include the rule/modules and regenerate that image.
 
 AppImage includes this helper under extracted `usr/share/blent/`; its user
 installer does not run privileged setup. An administrator can run it explicitly.
-See the [original tests and native-validation limits](reviews/2026-09-28-gpu-boot-order.md).
 
 For system changes and removal, see [security and installation effects](../SECURITY.md).
 For failures, follow [troubleshooting](troubleshooting.md) before repeating setup.

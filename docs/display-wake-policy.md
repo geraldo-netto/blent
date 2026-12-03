@@ -1,8 +1,8 @@
 # Android display wake policy
 
 The host and Android implementations are integrated. Automated joined checks
-passed under [T1058](reviews/artifacts/2026-10-19-t1058/README.md) and
-[T1011](reviews/artifacts/2026-10-19-t1011/README.md). These tests use controlled
+passed under T1058 and
+T1011. These tests use controlled
 native substitutes; they do not establish physical screen, suspend or power
 behavior. The former T914 physical-acceptance tracking was retired without
 claiming completion. Current actionable work is in [TODO.md](../TODO.md).

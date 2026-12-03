@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parents[2]
-RECIPES = ROOT / 'docs/reviews/artifacts/2026-09-26-followup/t598'
+RECIPES = Path(__file__).resolve().parent / 'fixtures/t598'
 
 
 class ProfilingRecipeTokenTests(unittest.TestCase):

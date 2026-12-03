@@ -15,9 +15,7 @@ flowchart LR
 The combined gate consumes native Linux and Windows Rust, Android, capture,
 GPU and USB C, and essential-script counters. Require **80% executable lines for every maintained
 function/method**, plus permanent bounded invalid-value and out-of-bounds tests.
-Missing counters, changed source bytes and empty platform scopes fail. See the
-[dated evidence](../../docs/reviews/2026-09-26-function-coverage.md); the
-[2026-09-19 report](../../docs/reviews/2026-09-19-function-coverage.md) is historical.
+Missing counters, changed source bytes and empty platform scopes fail.
 
 The requirement covers Rust applications, the Android app, the C EVDI helper,
 and essential installation, EVDI setup and packaging scripts. Benchmarks in any
@@ -296,8 +294,7 @@ real user runtime directory; setting a private HOME alone does not isolate that
 case. These tests may use the existing isolated CI container when its explicit
 private-namespace marker is present. A namespace setup failure fails the test.
 
-Native Windows ACL/instance-ownership acceptance passed under T493; see the
-[retained native counters](../../docs/reviews/2026-09-26-windows-foundation.md).
+Native Windows ACL/instance-ownership acceptance passed under T493.
 Wine loses the protected-DACL flag and remains unsuitable for these positive
 cases. Keep unmeasured functions visible; do not treat Linux counters or Windows
 cross-compilation as native Windows coverage. The Windows workflow preserves

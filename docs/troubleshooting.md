@@ -147,8 +147,8 @@ their retry delay; configure placement through the desktop's display settings.
 
 ## Cinnamon or Xorg restarts when connecting
 
-The [2026-09-17 incident report](reviews/2026-09-17-cinnamon-restart.md)
-records an Xorg crash during an EVDI attachment. The root cause and mitigation
+A 2026-09-17 incident report
+recorded an Xorg crash during an EVDI attachment. The root cause and mitigation
 remain unverified (T222). A later startup-geometry fix does not establish that
 the crash is fixed. Preserve the journal and Xorg/coredump evidence; further
 reproduction needs an isolated session.

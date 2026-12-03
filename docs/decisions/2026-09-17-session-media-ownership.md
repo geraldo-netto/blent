@@ -138,8 +138,7 @@ Keep the four-tablet limit. T391 now supplements eight-packet broadcasts and
 sixteen video connections with a 32 MiB admitted backing-storage budget per
 session and one-second packet/batch write deadlines. Unique frame/CSD backing
 allocations are charged once across clones and slices; release follows the last
-owner, including cached headers. See the
-[resource replay](../benchmarks/2026-09-17-stream-resources.md). This does not cap
+owner, including cached headers. This does not cap
 unpublished parser/encoder staging, raw frames, socket buffers or process RSS;
 T407 also tracks assembly bounds. Raw transport experiments need a separate fixed
 slot/byte budget. Authentication/control admission stays independently bounded.

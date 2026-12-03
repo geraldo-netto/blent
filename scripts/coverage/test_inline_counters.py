@@ -71,7 +71,7 @@ class InlineCountersTest(unittest.TestCase):
         self.assertFalse(any(row['passes'] for row in rows))
 
     def test_t1074_retained_t1069_native_factory_pass_is_rejected(self):
-        base = ROOT/'docs/reviews/artifacts/2026-10-19-t1069/before-owned-projection'
+        base = ROOT/'scripts/coverage/fixtures/t1069'
         functions = json.loads(gzip.decompress((base/'inventory.json.gz').read_bytes()))
         chosen = [function for function in functions if function['file'].endswith('SessionCoordinator.kt')
                   and function['first'] == 98]

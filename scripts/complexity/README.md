@@ -38,9 +38,8 @@ Owner clarification 2026-10-21 accepts local cyclomatic tools as sufficient gate
 evidence; a SonarQube installation or vendor certification is not required.
 This checker remains a source analysis with the rules and limitations below.
 Keep per-function results, tool versions, source hashes and supported scope;
-parse failures or unavailable measurements still cannot pass. T1244's scoped
-verification is recorded in
-[the local analysis evidence](../../docs/reviews/artifacts/2026-10-21-local-complexity/T1244/README.md).
+parse failures or unavailable measurements still cannot pass. T1244 recorded a scoped
+local verification.
 
 ## Scope
 

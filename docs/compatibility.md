@@ -41,7 +41,7 @@ all four display rotations, dead bands and manual overrides on API27/34. They do
 not establish foldable, multi-window or OEM behavior. A fixed orientation request
 can be ignored or letterboxed by the system. Broader native device-window
 acceptance is unvalidated; its former T857/T846 tracking was retired without
-claiming completion. [T855 pairing acceptance](reviews/artifacts/2026-10-21-pairing-acceptance/T855/README.md)
+claiming completion. T855 pairing acceptance
 qualifies the selected API36 RugKing Pad 2 Pro's connection/trust workflow, not
 foldable or multi-window behavior. No unrestricted form-factor support is claimed
 by that selected run or the historical reports above.
@@ -87,8 +87,8 @@ The latter layouts need one extra `stride × height` capture allocation and a
 channel conversion for each dirty rectangle. Overlapping rectangles copy from
 independent native storage; they cannot swap channels twice. Packed 10-bit and
 non-32-bit formats remain rejected. The workaround requires a helper build
-containing T752. [Regression and native evidence](reviews/artifacts/2026-10-09-t752/summary.json)
-covers a bounded Mutter 51/stock-EVDI guest fixture, not general GNOME input
+containing T752. Its regression and native evidence
+covered a bounded Mutter 51/stock-EVDI guest fixture, not general GNOME input
 mapping or physical-tablet certification.
 ### Encoding, cursor and kernel
 
@@ -104,7 +104,7 @@ mapping or physical-tablet certification.
   AR24/XR24/AB24/XB24 images are supported up to one million pixels. Malformed or
   unallocatable images stop capture explicitly. A source build containing T753 is
   required; stock kernel1.14.15/1.15.1 automatic composition still has the upstream
-  cursor-removal defect. [Regression and native evidence](reviews/artifacts/2026-10-09-t753/summary.json).
+  cursor-removal defect.
 - **Kernel:** a compatible EVDI module is needed for an extended output.
   Package/image availability varies; see [installation.md](installation.md).
 
@@ -127,7 +127,7 @@ capabilities, but only a real stream validates the selected configuration.
 ## Current fork limitations
 
 - **T222:** Cinnamon/Xorg crashed during virtual-display attachment; cause and
-  mitigation remain unverified. See the [incident report](reviews/2026-09-17-cinnamon-restart.md).
+  mitigation remain unverified.
 - The optional `inproc-encoder` build runs native libavcodec in a private worker.
   It supports libx264/NVENC and `h264_vaapi_baseline`, whose VAAPI adapter uploads
   NV12 into owned hardware surfaces on the configured render node. Other VAAPI

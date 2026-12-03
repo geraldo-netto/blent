@@ -13,7 +13,7 @@ there is no agreed mutation-score threshold. Keep the independent
 [80% per-function native line gate](../coverage/README.md), existing platform limits,
 and benchmark/development-tool exemptions unchanged.
 
-The [completion evidence](../../docs/reviews/2026-09-27-bounded-mutations.md) records
+The completion evidence recorded
 exact samples, baselines, outcomes, semantic review and unselected scope. Historical
 Rust campaigns retain equivalent survivors and unviable edits as distinct outcomes.
 A strict campaign passes only when its nonempty, complete inventory is all caught

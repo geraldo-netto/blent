@@ -116,7 +116,7 @@ invalid listing/port bounds retain independent oracles. These checks establish
 the tested host behavior; they do not claim physical tablet acceptance or prove
 unrestricted native ADB behavior. Existing platform support labels remain.
 
-[T1258 native acceptance, 2026-11-13](reviews/artifacts/2026-11-13-native-acceptance/t1258/result.json)
+T1258 native acceptance on 2026-11-13
 passed seven scoped cases on a RugKing Pad 2 Pro (Android 16/API36) using ADB
 34.0.4-debian: normal close, owner drop, cancellation after submission, lost
 acknowledgement, delayed removal acknowledgement, `--no-rebind` refusal and

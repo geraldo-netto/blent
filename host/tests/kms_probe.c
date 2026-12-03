@@ -39,7 +39,7 @@ static int test_poll(struct pollfd *fds, nfds_t count, int timeout) {
 #define fopen test_fopen
 #define calloc test_calloc
 #define main probe_main
-#include "../../docs/reviews/artifacts/2026-10-09-evdi-stock/kms-probe.c"
+#include "fixtures/kms-probe.c"
 #undef main
 #undef calloc
 #undef fopen

@@ -122,7 +122,7 @@ window exits it normally. A replacement waits for the original output workers
 and FFmpeg decoder and, for direct USB, the original registration to retire.
 Unconfirmed cleanup keeps replacement pending; Stop also cancels that pending
 start. ADB mappings remain owned through cleanup under the
-[exclusive-endpoint contract](adb-media-mappings.md). [T1258 mapping acceptance](reviews/artifacts/2026-11-13-native-acceptance/t1258/result.json)
+[exclusive-endpoint contract](adb-media-mappings.md). T1258 mapping acceptance
 covers the selected RugKing tablet and recorded ADB version, independently of
 camera capture. Camera operations never attach EVDI or restart display sharing.
 
@@ -153,7 +153,7 @@ Direct USB requires a new local Start after its foreground-only offer is withdra
 Camera sharing carries video only. Optional [tablet microphone and speaker
 sessions](audio.md) are implemented separately on Linux/Android, with independent
 Start/Stop controls and permissions. Separate selected-device microphone/duplex
-acceptance is recorded in [T859](reviews/artifacts/2026-10-20-media-acceptance/T859/README.md);
+acceptance passed under T859;
 camera acceptance does not establish it or acoustic AEC effectiveness. Sustained
 drift, acoustic quality and other providers remain unqualified. NFC remains
 planned separately.
@@ -255,8 +255,8 @@ requested lens and requires local **Start camera**. **Allow camera in background
 is available only if the computer requested it, and starts off for each new owner.
 Pairing and Android permission remain separate. Stop affects only camera sharing.
 
-Direct USB remains experimental. [T858 acceptance](reviews/artifacts/2026-10-20-media-acceptance/T858/README.md)
-records front 640×360 and rear 320×180 delivery on an API 36 RugKing Pad 2 Pro,
+Direct USB remains experimental. T858 acceptance
+observed front 640×360 and rear 320×180 delivery on an API 36 RugKing Pad 2 Pro,
 with debugging on/off, fresh consent after software-only reconnect, separate Stop
 and original worker retirement. That build downscaled native 640×360 capture to 320×180 on the host.
 Other devices/providers and unrestricted latency or leak freedom are not qualified.

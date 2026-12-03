@@ -1,3 +1,0 @@
-MainPID=184603
-ActiveState=active
-SubState=running

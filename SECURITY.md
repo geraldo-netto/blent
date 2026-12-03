@@ -112,9 +112,7 @@ immediately, while original native workers retain cleanup responsibility.
 The local Linux broker uses private same-user IPC and transfers actual loopback
 listener capabilities. A remote peer cannot choose arbitrary host ports or paths.
 Credentials still protect local media endpoints. Direct USB needs no ADB reverse
-mapping. See the [connection contract](docs/reviews/2026-10-10-t846-connection-contract.md)
-for exact identity, byte limits and retirement requirements, and its scoped
-physical-acceptance limits. Windows direct USB remains unsupported.
+mapping. Windows direct USB remains unsupported.
 
 ## Local state and updates
 

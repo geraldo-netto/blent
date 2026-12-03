@@ -54,9 +54,9 @@ and the [acceptance checklist](#milestones-and-acceptance-checks).
 <summary>Implementation milestones and dated native evidence</summary>
 
 
-The initial [cross-compilation review](reviews/2026-09-19-windows-cross-compilation.md)
-recorded GNU/MSVC failures at `63b332e`. The subsequent
-[T494 daemon boundary](reviews/2026-09-19-windows-cli.md) builds a Windows GNU
+The initial cross-compilation review
+found GNU/MSVC failures at `63b332e`. The subsequent
+T494 daemon boundary builds a Windows GNU
 command-line diagnostics executable and passes MSVC target checking. Help and
 version work. That historical milestone rejected runtime commands; T524 now
 adds interactive daemon lifecycle. Windows remains a second-screen preview,
@@ -64,14 +64,14 @@ with capture and camera still unsupported. Touch/mouse integration is an opt-in
 preview. Wi-Fi setup/reconnection shares Linux policy and owned ADB adapters;
 physical tablet acceptance remains unverified (historically T522).
 
-The subsequent [shared-service work](reviews/2026-09-19-windows-services.md)
+The subsequent shared-service work
 adds Windows paths, executable discovery, process jobs and private-state
-primitives. [T493 native acceptance](reviews/2026-09-26-windows-foundation.md)
+primitives. T493 native acceptance
 passes after T634 directory pinning and T637 explicit file ownership fixes. All
 46 Windows foundation functions in that snapshot meet the per-function threshold;
 these primitives do not enable a Windows application backend.
 
-The [T495 GUI boundary](reviews/2026-09-19-windows-gui.md) also builds for GNU
+The T495 GUI boundary also builds for GNU
 and checks on MSVC. Its Windows preview saves shared settings and hides Linux
 setup/capacity controls. T524 enables daemon start/stop/restart and identity-based
 status. That milestone kept display/input unavailable; T673 subsequently adds
@@ -92,19 +92,18 @@ succeeded. This historical failure was fixed by T634. Later native run
 [36264925943](https://github.com/geraldo-netto/blent/actions/runs/36264925943)
 at `44b939e` passed the full suite, expanded ACL/token/junction acceptance and
 all 46 foundation-function coverage gates. T583 scheduling acceptance passed;
-T497 now passes the [combined per-function gate](reviews/2026-09-26-function-coverage.md),
+T497 now passes the combined per-function gate,
 including native host/GUI lifecycle counters.
 This CI uses Windows Server 2022; Windows 11 VM acceptance remains separate.
-See [build and native evidence](reviews/2026-09-26-windows-build-boundary.md).
 
-[T529's stock-FFmpeg pipe adapter](reviews/2026-09-26-pipe-encoder.md) now passes
+T529's stock-FFmpeg pipe adapter now passes
 native Windows software encode/decode, partial-write retirement and shutdown
 regressions. Its 17 transport/process functions meet native coverage; FFmpeg
 arguments and framing are shared with Linux. Capture/ADB session integration
 uses T525’s shared connection ownership but still waits for T528 capture, so this
 does not enable Windows display support.
 
-[T524 lifecycle](reviews/2026-09-26-windows-lifecycle.md) runs a foreground daemon
+T524 lifecycle runs a foreground daemon
 with `blent start` (also the default command), stops it through `blent stop`, and
 reports its verified identity through `blent status`. GUI start waits for readiness;
 restart requires successful stop. A private lease serializes startup, random tokens
@@ -112,11 +111,11 @@ rotate on startup, and graceful retirement removes owned token/session state.
 After forced termination, the next start or stop reclaims abandoned state under
 the same exclusive lease. Cleanup errors remain errors and cannot skip independent
 token retirement. No Windows service or display driver is installed.
-[T532 optional autostart](reviews/2026-09-27-windows-autostart.md) is available
+T532 optional autostart is available
 through the GUI preference and a single per-user Run registration. Repeated login
 retains the running daemon; normal startup does not require elevation.
 
-[T525 USB connection](reviews/2026-09-27-windows-usb.md) adds native executable
+T525 USB connection adds native executable
 invocation, per-slot listeners, owned reverse routes, credential delivery and
 reconnect/cleanup. The daemon publishes prepared USB assignments for CLI/GUI
 status. Native fixture tests exercise the real Windows daemon and existing
@@ -126,12 +125,10 @@ rejected. A separate capability advertises the opt-in touch/mouse preview.
 
 T672 supplies shared selected-monitor projection and a native read-only Windows
 inventory adapter. It uses physical desktop pixels, explicit output identities,
-rotation/scale metadata and stale-topology rejection. Per-function/native fixture
-evidence is [retained here](reviews/artifacts/2026-09-28-t672-mapping/README.md).
-[T689 native touch/direct-mouse adapters](reviews/2026-09-28-windows-direct-input.md)
+rotation/scale metadata and stale-topology rejection.
+T689 native touch/direct-mouse adapters
 pass owned-window delivery fixtures. T673 adds negotiation, saved monitor/mode
 preferences, Android tap/right-click/drag controls and session retirement.
-See the [input setup and protocol](reviews/2026-09-28-windows-direct-input.md).
 Physical tablet acceptance remains unverified (historically T522). These adapters do not create a virtual display.
 
 T694 makes CLI overrides explicit: a direct `blent start` (or no subcommand)
@@ -143,13 +140,13 @@ unavailable. Saved shared video/input preferences remain available for future
 backends; saving them does not enable Windows display support. Touch/mouse
 requires explicit preview enablement and a selected monitor.
 
-[T531 notification-area tray](reviews/2026-09-27-windows-tray.md) consumes the same
+T531 notification-area tray consumes the same
 producer-owned USB assignment updates. It shows starting, unavailable, waiting,
 prepared and stopping states; prepared USB does not imply capture or input support.
 Settings opens the sibling GUI (or the discovered GUI on PATH), and Quit performs
 the normal owned-route and runtime cleanup. Explorer recreation restores the icon;
 headless startup reports an unavailable tray and retains CLI lifecycle control.
-[T696 release notifications](reviews/2026-09-28-windows-tray-updates.md) honor
+T696 release notifications honor
 `check_updates`, poll asynchronously with byte/time bounds and expose a fixed
 release-page action. Polling and native resources retire with the daemon.
 
@@ -191,10 +188,10 @@ native backends and acceptance are incomplete. The maintainer retained touch/mou
 and declined stylus; macOS is not being reopened. Backend APIs and installation
 mechanisms may differ while user-visible behavior and ownership guarantees agree.
 
-The [source-backed parity audit](reviews/2026-09-27-windows-parity.md) maps existing
-milestones and additional gaps as of that review date. T696 daemon tray updates
-are now implemented. [T695 idle control](reviews/2026-09-28-windows-idle-contract.md)
-and [T697 capacity policy/owned buffers](reviews/2026-09-28-windows-capture-capacity.md)
+The source-backed parity audit mapped existing
+milestones and additional gaps as of its review date. T696 daemon tray updates
+are now implemented. T695 idle control
+and T697 capacity policy/owned buffers
 are implemented preparation; T528/T529 must wire and validate them in capture.
 Their GUI/backend capabilities remain unavailable. Camera interface/distribution
 T692 and output T693 remain incomplete. A successful build or adapter fixture
@@ -205,7 +202,7 @@ does not establish full Windows feature parity.
 | Decision or resource | Recommendation | Condition to proceed |
 |---|---|---|
 | Windows target | Windows 11 x64, accepted 2026-09-26 | Development VM uses the official 90-day Enterprise evaluation. Windows 10 and ARM64 are outside the first release; native acceptance remains required. |
-| Virtual-display driver | Separately installed upstream VDD for the lab only; no production selection | [T521 research](reviews/2026-09-26-windows-display-driver.md) found global count/reload control without owned-monitor leases. Choose and validate an upstream ownership extension, exclusive supported instance, or an owned IDD before production attach/detach. |
+| Virtual-display driver | Separately installed upstream VDD for the lab only; no production selection | T521 research found global count/reload control without owned-monitor leases. Choose and validate an upstream ownership extension, exclusive supported instance, or an owned IDD before production attach/detach. |
 | Hardware testing | A Windows PC connected to the Android tablet | Provide a test machine or tester, its Windows version and GPU, and administrator access for driver installation when authorized. CI or a VM can cover builds and isolated tests; USB, GPU and tablet validation need physical hardware. |
 | Owned driver, if required | Treat driver ownership as a separate deliverable | Confirm maintenance, signing and distribution responsibilities before developing or shipping our own driver. |
 | Application distribution | Per-user application with optional autostart | Choose an installer format and whether adb/FFmpeg are bundled or separate prerequisites before packaging. Keep driver elevation separate from normal application execution. |

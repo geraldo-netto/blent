@@ -128,8 +128,7 @@ immediately. Five seconds of healthy feedback permit a 10% increase (at least
 Use the Camera tab checkbox or `--adaptive-bitrate false` for a fixed target.
 Lower targets can reduce quality; hardware encoders need not meet them exactly.
 
-[Native recovery measurements and graph](reviews/2026-09-26-camera-freshness.md)
-show the tested boundaries. The 150 ms admission budget does not promise a
+The 150 ms admission budget does not promise a
 150 ms recovery time or camera-to-consumer latency.
 
 ## Backend boundary
@@ -145,17 +144,17 @@ support; the Windows preview disables camera Start.
 
 ## Current native consumer acceptance
 
-[September 29 acceptance (T621)](reviews/2026-09-29-camera-acceptance.md) verifies
+September 29 acceptance (T621) verifies
 both named V4L2 outputs through real Chrome capture, black inactive/retired frames,
 rapid front/rear Stop/Start and final Android resource release on matching builds.
-[Physical USB acceptance (T540)](reviews/2026-09-29-usb-camera-readiness.md) also
+Physical USB acceptance (T540) also
 passes black output on unplug, camera-off reconnect, explicit restart and independent
 desktop recovery. That run recorded capture-helper startup at about 12.4 seconds (T558); it is
 not a current startup-time guarantee.
 
 ## Historical standalone-helper validation (T539)
 
-The [host integration validation](reviews/2026-09-20-camera-host.md) records the
+The host integration validation covered the
 new Camera tab, background capture, rotation/preview checks and installed builds.
 The following observations describe the earlier standalone-helper version.
 
@@ -169,13 +168,9 @@ preserving the display's ADB mappings and running service.
 
 Automated T539 tests cover permissions, profile and packet bounds, consent,
 foreground lifetime, switching, late callbacks after cancellation, real H.264
-decoding, stalled/oversized input, output cleanup and mapping ownership. See the
-[implementation validation](reviews/2026-09-20-camera-implementation.md) for
-test/coverage evidence and limits. An actual Google Meet call, physical USB
+decoding, stalled/oversized input, output cleanup and mapping ownership. An actual Google Meet call, physical USB
 unplug/replug, other tablets and sustained power/latency were not validated.
-No camera images were retained in the evidence. The original
-[feasibility assessment](reviews/2026-09-20-tablet-cameras.md) preserves the
-initial hardware observations. Windows and macOS webcam output backends are not implemented.
+No camera images were retained in the evidence. Windows and macOS webcam output backends are not implemented.
 
 ## Host frame reuse
 
@@ -186,8 +181,6 @@ admission. Changing it requires Restart camera; Save only persists the preferenc
 Decoder and raw-output codec thread counts remain 1. Filter workers and their
 scratch storage belong to the original FFmpeg child and retire with its exact
 process completion; no host-side frame queue or publication slot is added.
-See the [measured synthetic comparison](reviews/2026-11-21-ffmpeg.md) for the
-latency/CPU tradeoff and its limits.
 
 On Linux, `BLENT_CAMERA_DECODER_PIPE_KIB` sets the requested maximum capacity
 of the FFmpeg decoded-output pipe for each new camera connection. It accepts
@@ -209,7 +202,7 @@ metadata, decoder buffers and the output workers' two fixed black frames. Held
 leases survive Stop/reconnect without being overwritten; partial input is never
 published.
 
-[T816 measurements](reviews/2026-10-10-camera-frame-reuse.md) cover the Rust frame
+T816 measured the Rust frame
 staging stage, not end-to-end camera latency.
 
 ## Direct USB camera integration status
@@ -234,7 +227,7 @@ selects that peer independently of display; credentials are fresh per invocation
 Source loss or revocation ends that camera registration. Start a new host camera
 invocation to issue another invitation. Builds without the feature fail explicitly
 before acquiring camera devices. Production host GUI transport selection is
-implemented under T974. [T858 physical acceptance](reviews/artifacts/2026-10-20-media-acceptance/T858/README.md)
+implemented under T974. T858 physical acceptance
 passes on the selected API36 RugKing Pad 2 Pro: debugging-on/off delivery, fresh
 local consent after software-only reconnect, separate Stop and original native
 worker retirement before debugging restoration. Front 640×360 and rear 320×180
@@ -265,8 +258,6 @@ policy; startup and cleanup keep their separate short deadlines. Broker
 admission budget are independent: the first expiry cancels the request. Changing
 only the broker's limit does not extend the client's budget. Expiry ends the
 invitation; it never proves native cleanup or permits an automatic restart.
-
-[Native regression and per-function evidence](reviews/artifacts/2026-10-11-t933/README.md).
 
 ## Live host image controls
 

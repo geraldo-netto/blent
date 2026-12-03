@@ -213,8 +213,8 @@ environment; the script
 reads the token and does not create runtime directories. Rust and Python test
 this order against the shared runtime-bases.json fixture. The client drains video
 through bounded reusable storage; its ACKs mean complete receipt with synthetic
-decode time, never real rendering. The [T408 replay](benchmarks/2026-09-17-fake-tablet.md)
-records one/two/four-client copying and allocation measurements.
+decode time, never real rendering. The T408 replay
+recorded one/two/four-client copying and allocation measurements.
 
 ## Project layout
 
@@ -337,7 +337,7 @@ them. See the [settings guide](settings.md) for paths and user controls.
 | `tuning_cache_entries` | 64 | Linux retained tuning records: 1–256; applied on the next cache write without restarting media. Smaller limits use less disk but may repeat tuning; [retention rules](video-codecs.md#saved-profile-retention) |
 | `encoder_workers` | 0 (Auto) | Software H.264 workers: Auto compares 1/2/4 with the CLI Auto encoder; manual 1–128. One worker remains fallback; explicit restart required |
 | `conversion_threads` | 0 (Auto) | Linux conversion capacity per helper: 1–128 participants including the caller; explicit restart required |
-| `adaptive_idle` | false | Experimental Linux CLI capture: measure the current automatic encoder/named decoder before trying 2 idle updates/s; fall back to 5 on missing or worse evidence. Motion retains `fps`; explicit restart required. See [admission and limits](reviews/2026-09-21-reliability-batch.md#item-2--adaptive-idle-capture). |
+| `adaptive_idle` | false | Experimental Linux CLI capture: measure the current automatic encoder/named decoder before trying 2 idle updates/s; fall back to 5 on missing or worse evidence. Motion retains `fps`; explicit restart required. |
 | `position` / `pen_only` | `right` / false | Placement / graphics-tablet mode |
 | `ten_bit` | false | HEVC FFmpeg path only; not HDR |
 | `max_tablets` | 1 | Up to four slots; EVDI capacity required |
@@ -413,7 +413,7 @@ and [instance-name parsing](https://android.googlesource.com/platform/packages/m
 - AMD/Intel: `h264_vaapi`, optional `h264_vaapi_baseline`, or `hevc_vaapi`, constant-quality via `quality`.
   The explicit baseline profile maps to stock H.264 VAAPI with Constrained Baseline/CAVLC;
   it reduced decoder delay on the tested tablet at higher bandwidth. Existing selections
-  stay unchanged. See [codec measurements](benchmarks/2026-09-18-codecs.md).
+  stay unchanged.
   Choose **Video → Encoding GPU** to persist a stable adapter identity. Automatic
   uses the explicit `vaapi_device` path (default `/dev/dri/renderD128`); changing
   the new selector does not erase that path. HEVC supports `ten_bit = true`.
@@ -464,7 +464,7 @@ runs in a private, supervised Blent child. Shared raw slots cross exec by descri
 without another raw-frame copy. Compressed access units cross a bounded stdout
 pipe into the parent's existing packet budget; native packet retention remains
 local to the worker. Stock FFmpeg needs no patches. The earlier
-[packet ownership measurements](benchmarks/2026-09-17-packet-storage.md) describe
+packet ownership measurements described
 the former same-process path, not current cross-process packet delivery.
 
 Native encoder unit tests execute the separately built production worker. The
@@ -486,8 +486,8 @@ clone. An error never makes a partially written pipe reusable.
 
 Automatic calibration uses CLI profiles; `auto` uses `libx264` in this optional
 build. Select a supported explicit encoder to override it. Keyframe requests are
-coalesced over stdin. Isolation adds startup and memory cost; see the
-[T819 paired measurements](reviews/2026-10-10-native-encoder-isolation.md).
+coalesced over stdin. Isolation adds startup and memory cost, as
+T819 paired measurements showed.
 The worker needs the development libraries enabled by `ffmpeg-next` default features, plus
 `pkg-config` and libclang for bindgen. On Debian/Ubuntu, in addition to the
 normal build prerequisites:
@@ -525,16 +525,15 @@ stock FFmpeg CLI build and automatic NVENC input retain FIFO. `fifo` explicitly
 restores the previous transport; `shared_memory` explicitly selects the Linux
 shared adapter in an in-process build. A CLI build rejects that explicit choice
 before starting capture. Shared NVENC capture remains unvalidated on hardware. Baseline VAAPI can explicitly
-select `shared_memory`; Auto retains FIFO. The [T787 evaluation](reviews/artifacts/2026-10-09-t787/README.md)
-measured the removed pipe boundary and validates native shared-slot encoding.
+select `shared_memory`; Auto retains FIFO. The T787 evaluation
+measured the removed pipe boundary and validated native shared-slot encoding.
 VAAPI still uploads CPU pixels; this is not CPU-to-GPU zero-copy.
 `raw_slots` accepts 2–8 (default 4); more slots allow more retained input frames
 and consume more memory, without guaranteeing lower latency. Configuration loading
 clamps this range; direct validation rejects values outside it. Full slots coalesce
 pending capture updates instead of overwriting encoder-retained pixels. Switching
 encoders also reconfigures the helper when the automatic transport changes.
-See [T418 measurements and ownership](benchmarks/2026-09-21-shared-capture/README.md).
-These results do not compare software encoding against VAAPI or justify changing
+The T418 measurements do not compare software encoding against VAAPI or justify changing
 an existing hardware encoder selection.
 
 Keep FFmpeg unmodified. Use distribution packages and their matching development
@@ -852,7 +851,7 @@ at most 8 MiB), plus allocator/JSON overhead. The compact timestamp array requir
 at most `21 * samples + 2` bytes including brackets. No camera frame is stored in
 this history. Duration still has its independent 1–30 second limit. Current probe
 decoder integration and original native retirement have permanent automated
-[verification](reviews/artifacts/2026-10-20-all-open/T1189/README.md).
+verification.
 Physical camera acceptance remains separate. The implemented T1090
 [temporary ADB mapping owner](adb-media-mappings.md) follows the 2026-10-25
 exclusive-endpoint decision: cancellation retains the original mapping,
@@ -860,7 +859,7 @@ listener reservations and cleanup admission until native settlement and worker
 retirement. Unknown delegated outcomes remain owned; an empty listing or elapsed
 deadline alone cannot release an unconfirmed creator. Cleanup is conditional on
 the host process remaining alive and native outcomes eventually becoming
-observable. [T1258 selected-tablet acceptance](reviews/artifacts/2026-11-13-native-acceptance/t1258/result.json)
+observable. T1258 selected-tablet acceptance
 passed seven scoped cases on the RugKing Pad 2 Pro with Android 16/API36 and
 ADB 34.0.4-debian, including host-requested native USB transport reconnect.
 Acknowledgement delays were controlled on the host around actual ADB mutations;

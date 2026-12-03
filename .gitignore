@@ -34,7 +34,12 @@ id_ed25519
 # This certificate contains only the fork's public verification key.
 !/docs/release-certificate.pem
 
-# Release output (keep archived benchmark evidence under docs/ visible)
+# Historical review and benchmark evidence is not tracked (owner decision
+# 2026-12-03, T1913). Keep local copies outside packages and commits.
+/docs/reviews/
+/docs/benchmarks/
+
+# Release output
 /dist/
 /*.AppImage
 /AppDir/

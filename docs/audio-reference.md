@@ -57,8 +57,8 @@ system randomness. Policy-only builds can compile without OS randomness, includi
 `wasm32-unknown-unknown`, but default Start fails closed. Grant issuance requires a CSPRNG to fill the entire credential. An entropy
 failure leaves the process-local generation counter unchanged.
 
-The selected product requirements are [microphone/shared audio](reviews/2026-09-29-audio-input.md)
-and [tablet speakers](reviews/2026-09-29-audio-output.md). Their planned native work
+The selected product requirements are microphone/shared audio
+and tablet speakers. Their planned native work
 must be distinguished from implemented behavior and measured acceptance below.
 
 ## Android consent and original consumer identity
@@ -157,19 +157,19 @@ they do not certify hardware, acoustics or physical process/accessory separation
 
 | Boundary | Permanent evidence |
 | --- | --- |
-| Shared transport/host registration | [T977](reviews/artifacts/2026-10-11-t977/README.md), T991 contracts |
-| Consent / consumer / local route | [T982](reviews/artifacts/2026-10-11-t982/README.md), [T983](reviews/artifacts/2026-10-11-t983/README.md), [T984](reviews/artifacts/2026-10-11-t984/README.md) |
-| IPC / original worker / Activity | [T988](reviews/artifacts/2026-10-11-t988/README.md), [T989](reviews/artifacts/2026-10-11-t989/README.md), [T985](reviews/artifacts/2026-10-11-t985/README.md) |
-| Joined Android speakers / microphone | [T978](reviews/artifacts/2026-10-11-t978/README.md), [T998](reviews/artifacts/2026-10-11-t998/README.md); API 27/34 synthetic microphone fixtures |
-| Linux speakers / microphone | [T992](reviews/artifacts/2026-10-11-t992/README.md), [T999](reviews/artifacts/2026-10-11-t999/README.md); T994 cancellation ordering and T1000 duplex isolation |
-| Host controls / retirement / helper validation | [T979](reviews/artifacts/2026-10-11-t979/README.md), [T995](reviews/artifacts/2026-10-11-t995/README.md), [T993](reviews/artifacts/2026-10-11-t993/README.md) |
+| Shared transport/host registration | T977, T991 contracts |
+| Consent / consumer / local route | T982, T983, T984 |
+| IPC / original worker / Activity | T988, T989, T985 |
+| Joined Android speakers / microphone | T978, T998; API 27/34 synthetic microphone fixtures |
+| Linux speakers / microphone | T992, T999; T994 cancellation ordering and T1000 duplex isolation |
+| Host controls / retirement / helper validation | T979, T995, T993 |
 
-Selected API 36 RugKing Pad 2 Pro [speaker acceptance T860](reviews/artifacts/2026-10-20-media-acceptance/T860/README.md)
-and [microphone/duplex acceptance T859](reviews/artifacts/2026-10-20-media-acceptance/T859/README.md)
-passed. [T1237](reviews/artifacts/2026-10-21-t1237/README.md) records real microphone
+Selected API 36 RugKing Pad 2 Pro speaker acceptance T860
+and microphone/duplex acceptance T859
+passed. T1237 observed real microphone
 PCM and owner-confirmed speaker tones with debugging disabled, fresh consent and
-software reconnect. [T1238](reviews/artifacts/2026-10-21-media-acceptance/T1238/README.md)
-records original workers retiring after hot reconnect and before debugging was
+software reconnect. T1238
+observed original workers retiring after hot reconnect and before debugging was
 restored; it does not explain earlier uninstrumented Stop reports. Raw microphone
 processing was unsupported. Sustained drift, acoustic echo cancellation, other
 providers/devices and broader joined T846 acceptance remain unqualified.
@@ -340,19 +340,19 @@ retirement bounds remain in force. Microphone correction/unavailable status is
 logged numerically outside the native callback; Android speaker status reports
 it alongside native buffer/route diagnostics. No speech or PCM content is logged.
 
-The [native integration evidence](reviews/2026-09-30-audio-clock.md) covers synthetic
+Native integration validation covered synthetic
 rates, adapters and private PipeWire graphs. This is not an acoustic latency,
 fidelity, physical duplex or AEC effectiveness claim.
 
 ## Validation
 
-[September 29 evidence](reviews/2026-09-29-audio-foundation.md) records permanent
+September 29 validation covered permanent
 normal-suite tests, scoped per-function native Rust coverage and boundary findings.
-[T718 evidence](reviews/2026-09-29-audio-microphone.md) records native source/transport
-regressions and bounded physical checks. [T719 evidence](reviews/2026-09-29-audio-speakers.md)
-records private sink/transport tests and connected-tablet playback/lifecycle.
-These September reports record their then-outstanding follow-ups. Later selected-device
-duplex/USB acceptance is linked above; sustained drift and measured acoustic
+T718 validation covered native source/transport
+regressions and bounded physical checks. T719 validation
+covered private sink/transport tests and connected-tablet playback/lifecycle.
+Later selected-device
+duplex/USB acceptance is summarized above; sustained drift and measured acoustic
 effectiveness/delay remain unqualified.
 
 ## Linux/Android microphone integration (T718)
@@ -375,7 +375,7 @@ mask describes a prepared device and can report an unsupported processing mode.
 The host echoes the
 invitation credential followed by the 92-byte grant after PipeWire readiness.
 Android gives that complete nonce/grant one five-second deadline; partial reads
-cannot renew it ([T724 regression evidence](reviews/artifacts/2026-09-29-audio-grant-deadline/README.md)).
+cannot renew it (T724 regression).
 Native microphone input preserves sequence-gap discontinuities; the callback uses
 only its bounded queue, expires old data and emits silence on underflow. It never
 waits on the transport.
@@ -469,8 +469,8 @@ and wire serialization reuse bounded storage. Validation still commits sequence
 state only after validating the complete packet and its native-counter prefix. Partial I/O keeps the
 existing deadline/connection-retirement behavior. At exact zero drift and phase,
 the worker queue bulk-copies PCM slices; fractional resampling remains unchanged.
-[T818 stage measurements](reviews/2026-10-10-audio-staging.md) show lower allocation
-traffic and processing time, without claiming lower acoustic latency.
+In T818 stage measurements, allocation traffic and processing time
+were lower; this does not claim lower acoustic latency.
 
 ### Sharing notification permission
 

@@ -114,11 +114,11 @@ clock correction uses native counters when available; unavailable counters leave
 bounded playback at its nominal rate and report drift as unmeasured. Buffer
 settings and counters are not measurements of microphone-to-speaker delay.
 
-Selected-device [speaker](reviews/artifacts/2026-10-20-media-acceptance/T860/README.md)
-and [microphone/duplex](reviews/artifacts/2026-10-20-media-acceptance/T859/README.md)
-checks passed. [Later debugging-off reconnect checks](reviews/artifacts/2026-10-21-t1237/README.md)
-and [Stop checks](reviews/artifacts/2026-10-21-media-acceptance/T1238/README.md)
-record fresh consent and original worker retirement. These are bounded observations,
+Selected-device speaker
+and microphone/duplex
+checks passed. Later debugging-off reconnect checks
+and Stop checks
+observed fresh consent and original worker retirement. These are bounded observations,
 not certification of other devices, sustained clock drift, echo cancellation or
 acoustic latency. Muted low-latency tests found about 67 ms less counter-estimated
 queued audio; they did not measure sound reaching a listener.

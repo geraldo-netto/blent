@@ -2,7 +2,7 @@
 
 T477, 2026-09-18. This document records the research and implementation contract
 for T478/T479. Both the richer report/selection contract and bounded measured
-ranking are implemented. See the [T479 evidence and limits](benchmarks/2026-09-18-profile-selection.md) and
+ranking are implemented. See
 [video codecs](video-codecs.md) for the running protocol. Windows remains an incomplete
 [host preview](windows-port.md), without display capture.
 
@@ -128,9 +128,9 @@ Android diagnostic UI remains separate.
 
 ## Existing measured comparison
 
-The [codec/profile experiment](benchmarks/2026-09-18-codecs.md) retains matched
+The codec/profile experiment recorded matched
 fixtures, repeated physical replays, quality measurements, commands and hashes.
-The [HEVC investigation](benchmarks/2026-09-18-hevc-interop.md) tests the
+The HEVC investigation tested the
 advertised-versus-working distinction. These are existing observations, not a
 new benchmark of the proposed protocol.
 
@@ -150,11 +150,11 @@ packet-ready-to-render-ACK timer includes delivery and the return path but omits
 capture/encoding. Render callbacks are not optical measurements.
 
 At the T477 research snapshot there was no matched combined-path comparison.
-[T479](benchmarks/2026-09-18-profile-selection.md) adds 48 negotiated decoder
+T479 adds 48 negotiated decoder
 replays and 24 raw-write→encode→USB→render-ACK trials with 48 startup/restart
 phases, preserving the distinction from EVDI capture and optical presentation.
 Existing short power snapshots and the
-[interrupted sustained power matrix](benchmarks/2026-09-18-power-validation.md)
+interrupted sustained power matrix
 do not establish battery savings; the gauge advances in coarse 9.99 mAh steps.
 T479 reports measured setup and fresh-stream timing separately from the
 permanent lifecycle regressions. Its short power/thermal observations still do
@@ -166,8 +166,8 @@ not establish a battery winner. Advertising alone does not promote a profile.
 
 The following is the research contract; [video codecs](video-codecs.md#automatic-selection)
 describes the implemented budgets, quality gate, noise thresholds and
-generation/receipt checks. The [measurement report](benchmarks/2026-09-18-profile-selection.md)
-records which conditions were exercised and which evidence remains unknown.
+generation/receipt checks. The measurement report
+recorded which conditions were exercised and which evidence remained unknown.
 
 Compare the current policy and compatible candidates on this tablet only. Use
 matched motion, text/pen, sparse and recovery workloads, fixed dimensions/FPS,

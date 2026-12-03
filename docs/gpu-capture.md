@@ -2,8 +2,7 @@
 
 T575 adds an explicitly enabled prototype for X11 and H.264 VAAPI Baseline.
 **FIFO remains the default.** On the tested machine, GPU capture reduced the
-measured processes' CPU use but increased video latency. See the
-[measurements and limitations](benchmarks/2026-09-21-gpu-adapter/README.md).
+measured processes' CPU use but increased video latency.
 
 This prototype uses the GPU to copy and convert desktop pixels before encoding.
 It still needs EVDI and performs copies; it is not a fully zero-copy pipeline.
@@ -91,8 +90,8 @@ Cursor Pictures and shape metadata are cached. Unchanged shapes use a position
 query; its reply orders earlier shape notifications before cache reuse. Shape
 changes, an empty cache or an unfinished bounded event drain require a fresh
 image. A changed off-output shape retires its old Picture before updating cached
-metadata. Both cadence modes retain this contract. [T791 measurements](reviews/artifacts/2026-10-09-t791/README.md)
-show reduced stable-shape cursor cost, with a small shape-churn overhead; these
+metadata. Both cadence modes retain this contract. T791 measurements
+showed reduced stable-shape cursor cost, with a small shape-churn overhead; these
 are isolated Xvfb results, not whole-stream latency measurements.
 
 Startup has a five-second native deadline; each frame's native waits and
@@ -116,10 +115,10 @@ transport keeps its separate slot ownership and damage handling.
 This is **not full-pipeline zero-copy**. Stock EVDI retains monitor ownership
 and continues CPU readback; Xorg/EVDI and GPU conversion
 still copy pixels, and USB/Android have their own buffers. T579 added the
-opt-in damage mode and [matched native measurements](reviews/2026-09-26-next-batch.md#t579--damage-triggered-gpu-capture).
+opt-in damage mode and matched native measurements.
 It improves the measured 29 Hz case but worsens p95 against periodic capture at
-30 Hz. Cross-device layout negotiation remains unavailable. [T580 measurements](benchmarks/2026-09-21-fifo-demand/README.md)
-cover the redundant conversion removed from the retained EVDI owner.
+30 Hz. Cross-device layout negotiation remains unavailable. T580 measurements
+covered the redundant conversion removed from the retained EVDI owner.
 
 ## Repeatable validation
 

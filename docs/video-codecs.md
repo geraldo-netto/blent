@@ -46,7 +46,7 @@ normal build. Existing configured encoder choices remain unchanged.
 
 CLI timestamps use stock FFmpeg timing filters to keep catch-up pictures in
 strict order while preserving forward wall-time gaps for sparse keyframes.
-The [T421 report](reviews/2026-09-18-timestamps.md) describes the deterministic
+The T421 report described the deterministic
 regressions and isolated hardware checks; it does not establish an A/V latency gain.
 
 Rawvideo startup probing is bounded to 32 bytes for every CLI codec, with the
@@ -54,7 +54,7 @@ probe picture retained (T447). Permanent stock-FFmpeg tests supply just one
 picture while keeping stdin open: H.264 starts encoded output and VP9/AV1 emit
 their complete framed picture. Five-picture EOF tests retain all five pictures.
 An isolated H.264 VAAPI burst now retains
-[all 128 supplied pictures](reviews/2026-09-18-timestamps/startup-retained.json),
+all 128 supplied pictures,
 compared with 127 under the earlier `nobuffer` options. T448 subsequently adds
 explicit H.264/HEVC packet boundaries, so publication also completes without a
 following picture or EOF. These checks do not measure physical tablet startup latency.
@@ -166,7 +166,7 @@ hint; fresh render acknowledgements remain required. This does not alter saved
 encoder choices, brightness or display refresh defaults.
 
 The [negotiation research](media-negotiation.md) records evidence boundaries;
-[T479 measurements](benchmarks/2026-09-18-profile-selection.md) describe the
+T479 measurements described the
 implemented ranking and its limits. The schema lives in the shared Rust
 crate without Linux dependencies; Windows still needs its planned host adapter.
 
@@ -429,7 +429,7 @@ Despite the muxer's name, the checksum is Adler-32; it detects framing/content
 errors and is not cryptographic authentication. Metadata flags do not establish
 random access: the NAL parser retains that responsibility. One read operation
 publishes at most one picture. Sparse input therefore does not wait for a
-following start code or EOF. See the [T448 measurements](benchmarks/2026-09-18-packet-framing.md).
+following start code or EOF.
 
 For VP9/AV1, the host consumes stock FFmpeg's
 [IVF output](https://ffmpeg.org/doxygen/7.0/ivfenc_8c_source.html): a 32-byte
@@ -502,7 +502,7 @@ IVF and independently decodes the three-frame suffix at a later keyframe. Androi
 API 27/34 fixtures cover codec identity, absent support and encoded dimensions;
 they do not establish that a physical device implements an AV1 decoder.
 
-The earlier [codec comparison](benchmarks/2026-09-18-codecs.md) remains historical
+The earlier codec comparison remains historical
 encoder/decoder evidence. Production VP9/AV1 support does not establish a new UI
 latency, battery or quality improvement without matched live measurements.
 

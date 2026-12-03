@@ -60,7 +60,7 @@ flowchart LR
 
 ## What has been validated
 
-[T1252 selected-device acceptance](reviews/artifacts/2026-10-21-pairing-acceptance/T1252/README.md)
+T1252 selected-device acceptance
 passed on 2026-10-21 with an API 36 RugKing Pad 2 Pro. It covered independent reads
 after the original worker exited, Forget cancellation/confirmation, both denials,
 explicit remembered approval, persisted reconnect with debugging off after source
@@ -74,8 +74,8 @@ dialog ended at its 120,000 ms approval deadline. Local denial does not guarante
 immediate remote notification. Wait for both endpoints' cleanup before reconnecting
 or accessing saved trust.
 
-[Earlier T1237 evidence](reviews/artifacts/2026-10-21-t1237/saved-trust.json)
-records the initial persisted-list read. These checks do not qualify every
+Earlier T1237 validation
+recorded the initial persisted-list read. These checks do not qualify every
 store/provider, API 27/28 native provider/accessory behavior or broader joined
 T846 behavior. Camera T858, speakers T860 and microphone/duplex T859 have separate
 selected-device records. Automated UI/store/Binder tests are separate evidence.

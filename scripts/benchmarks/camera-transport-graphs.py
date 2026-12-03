@@ -10,7 +10,6 @@ matplotlib.use('Agg')
 import matplotlib.pyplot as plt
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
 COLORS = {'tcp': '#008775', 'udp': '#9b5fb5'}
 
 
@@ -71,13 +70,11 @@ def budget(data, low, output):
     save(fig, output, 'transport-bitrate')
 
 
-def historical(output):
-    root = ROOT / 'docs/reviews/artifacts/2026-09-26-performance/t594'
+def historical(output, root, summary):
     workloads = []
     for name in ['camera-baseline', 'camera-segmented']:
         data = json.loads((root / name / 'summary.json').read_text())
         workloads.append([r for trial in data for r in trial['workloads'] if r['name'] == 'camera-packets'])
-    summary = ROOT / 'docs/reviews/artifacts/2026-09-26-followup/t600/steady30/summary.json.gz'
     host = json.loads(gzip.decompress(summary.read_bytes()))
     cpu = [statistics.median(r['total_cpu_seconds'] for r in host if r['trial'].endswith(name)) for name in ['baseline', 'encoder1']]
     panels = [([statistics.median(r['allocated_bytes'] for r in w)/1024 for w in workloads], 'T594 · Camera allocation', 'KiB / 1,200 synthetic packets', ['Whole payload', '8 KiB staging']),
@@ -105,12 +102,15 @@ def main():
     parser.add_argument('--results', type=Path, required=True)
     parser.add_argument('--lowrate', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--t594', type=Path, required=True,
+                        help='Directory with camera-baseline/ and camera-segmented/ summary.json files')
+    parser.add_argument('--t600-summary', type=Path, required=True, help='T600 steady30 summary.json.gz')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     data, low = read(args.results), read(args.lowrate)
     transport(data, args.output)
     budget(data, low, args.output)
-    historical(args.output)
+    historical(args.output, args.t594, args.t600_summary)
 
 
 if __name__ == '__main__':

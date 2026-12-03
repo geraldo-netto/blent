@@ -5,7 +5,7 @@ Results depend on hardware, settings and workload. There is **no matched total
 speedup measurement** comparing upstream with the current fork.
 
 For tuning, start with [video settings](video-codecs.md), [pipe capacity](pipe-buffer.md)
-and [scheduling](scheduling.md). For evidence, choose a report below. A *replay*
+and [scheduling](scheduling.md). The summaries below record dated historical reports. A *replay*
 feeds recorded or synthetic data into one component; it does not measure the
 whole tablet experience.
 
@@ -13,26 +13,26 @@ whole tablet experience.
 
 | Report | What it establishes, and what it does not |
 | --- | --- |
-| [Fork performance](benchmarks/2026-09-21-fork-performance.md) | Matched changes and resource counts, with implementation status; no total speedup claim. |
-| [First physical baseline](benchmarks/2026-09-17-device-baseline.md) | AMD VAAPI, Ulefone tablet and sustained USB battery observations. Different hardware from the upstream series below. [Benchmark archive](benchmarks/README.md). |
-| [Scheduling](benchmarks/2026-09-21-scheduling/README.md) | High gets more CPU under contention; no consistent live video-latency gain. High is requested by default; Normal remains available. |
-| [GPU prototype](benchmarks/2026-09-21-gpu-adapter/README.md) | Matched USB trials: measured process CPU down 32.7%, source-update-to-render-ACK median up from 28.72 to 37.43 ms. FIFO remains default; corrupt imports are rejected. [Initial feasibility](benchmarks/2026-09-21-gpu-capture.md). |
-| [Conversion and workers](benchmarks/2026-09-17-conversion.md) | T383 dirty-work scheduling, scaled kernels, scalar/vector comparisons and 128 participants. Isolated CPU results, not display or battery gains. |
-| [Packet storage](benchmarks/2026-09-17-packet-storage.md) | Owned libavcodec buffers, allocation/pool reuse and slow-consumer retention; only this stage is measured. |
-| [CLI assembly](benchmarks/2026-09-17-cli-assembly.md) | T407 owned reads and bounded assembly against T384, with 1/2/4 sessions; preserves push and actual read-boundary measurements. |
-| [Timing bookkeeping](benchmarks/2026-09-17-timing.md) | T404 Android lookup cache and Rust acknowledgement/sample reuse: lookup times and allocation calls, not display latency or power. |
-| [Decoder profiles](benchmarks/2026-09-18-decoder-profiles.md) | T386 lifetime/recreation checks, 84 profile and 36 correlated trace trials. Keeps synchronous defaults and distinguishes output from render notifications. |
-| [Frame pacing](benchmarks/2026-09-18-frame-pacing.md) | T399: 96 valid trials and whole-picture admission. Sparse input increased delay; render-latest found no ready backlog. Defaults retained. |
-| [Codecs](benchmarks/2026-09-18-codecs.md) | Matched quality, VAAPI depth/concurrency and physical decoding. T400 gates depth one and low-latency H.264; failed VAAPI HEVC and slow software AV1 remain documented. |
-| [Power policy](benchmarks/2026-09-18-power-policy.md) | T388 opt-in setting, tests and USB lock lifecycle. That report does not establish sustained battery-life improvement; its desktop/power follow-ups are historical status. |
-| [Decoder input](benchmarks/2026-09-18-decoder-input.md) | T403 staging versus direct codec-buffer reads. Staging stays default; no kernel zero-copy or battery claim. |
-| [Input batching](benchmarks/2026-09-17-input-batching.md) | Native bytes and synchronization checked; writes fell from 256 to 38 for the recorded sequence. Counting writers, not live input latency. |
-| [Readiness](benchmarks/2026-09-17-readiness.md) | T405 native writer/optional Rust reader versus the preceding revision: cancellation, 1/2/4-session CPU, reads and frame age. |
-| [Pipe capacity](benchmarks/2026-09-17-pipe-capacity.md) | Isolated host transport: 1–32 MiB requests and slow-reader frame age. The experiment does not alter installed applications. |
-| [Lossless RGB](benchmarks/2026-09-18-frame-compression.md) | T419 host frame/rectangle/tile/XOR and native decompression. No production mode; reconstruction, presentation and battery gains were not established. |
-| [USB 2.0](benchmarks/2026-09-18-usb2-compatibility.md) | The selected tablet negotiated 480 Mb/s; ADB throughput and 2,960 replay pictures checked. Charging/battery results are separate. |
+| Fork performance | Matched changes and resource counts, with implementation status; no total speedup claim. |
+| First physical baseline | AMD VAAPI, Ulefone tablet and sustained USB battery observations. Different hardware from the upstream series below. |
+| Scheduling | High gets more CPU under contention; no consistent live video-latency gain. High is requested by default; Normal remains available. |
+| GPU prototype | Matched USB trials: measured process CPU down 32.7%, source-update-to-render-ACK median up from 28.72 to 37.43 ms. FIFO remains default; corrupt imports are rejected. |
+| Conversion and workers | T383 dirty-work scheduling, scaled kernels, scalar/vector comparisons and 128 participants. Isolated CPU results, not display or battery gains. |
+| Packet storage | Owned libavcodec buffers, allocation/pool reuse and slow-consumer retention; only this stage is measured. |
+| CLI assembly | T407 owned reads and bounded assembly against T384, with 1/2/4 sessions; preserves push and actual read-boundary measurements. |
+| Timing bookkeeping | T404 Android lookup cache and Rust acknowledgement/sample reuse: lookup times and allocation calls, not display latency or power. |
+| Decoder profiles | T386 lifetime/recreation checks, 84 profile and 36 correlated trace trials. Keeps synchronous defaults and distinguishes output from render notifications. |
+| Frame pacing | T399: 96 valid trials and whole-picture admission. Sparse input increased delay; render-latest found no ready backlog. Defaults retained. |
+| Codecs | Matched quality, VAAPI depth/concurrency and physical decoding. T400 gates depth one and low-latency H.264; failed VAAPI HEVC and slow software AV1 remain documented. |
+| Power policy | T388 opt-in setting, tests and USB lock lifecycle. That report does not establish sustained battery-life improvement; its desktop/power follow-ups are historical status. |
+| Decoder input | T403 staging versus direct codec-buffer reads. Staging stays default; no kernel zero-copy or battery claim. |
+| Input batching | Native bytes and synchronization checked; writes fell from 256 to 38 for the recorded sequence. Counting writers, not live input latency. |
+| Readiness | T405 native writer/optional Rust reader versus the preceding revision: cancellation, 1/2/4-session CPU, reads and frame age. |
+| Pipe capacity | Isolated host transport: 1–32 MiB requests and slow-reader frame age. The experiment does not alter installed applications. |
+| Lossless RGB | T419 host frame/rectangle/tile/XOR and native decompression. No production mode; reconstruction, presentation and battery gains were not established. |
+| USB 2.0 | The selected tablet negotiated 480 Mb/s; ADB throughput and 2,960 replay pictures checked. Charging/battery results are separate. |
 
-[Performance research](reviews/2026-09-17-performance-scalability.md) separates
+The 2026-09-17 performance research separated
 hypotheses from measurements. The broader T382 multi-tablet campaign remains
 declined; an old report's proposed follow-up does not reopen it.
 
@@ -231,7 +231,7 @@ or allocation thresholds. Per-message JSON remains unchanged.
 
 `T387_RESULT` JSON lines appear in the test XML's `system-out` under
 `android/app/build/test-results/testDebugUnitTest/`. The
-[2026-09-17 raw result](benchmarks/2026-09-17-control-jvm.json) records the source
+2026-09-17 raw result recorded the source
 hashes, JDK, host and method. In that replay the draining case accepted 20,401
 messages; the stalled case accepted 80, refused one and retired the connection
 at a peak measured queue of 8,112 bytes. This fake limit is not a production
@@ -267,8 +267,8 @@ This replay measures that work in isolation, using synthetic data.
 
 The 2026-09-17 T384 replay profiles Annex B access-unit assembly independently
 of FFmpeg, EVDI, networking and Android. It predates the current framecrc
-wrapper and does not measure that wrapper. The [raw results](benchmarks/2026-09-17-packetizer.json)
-record the source hashes, parent commit, Rust 1.90 toolchain, CPU, container
+wrapper and does not measure that wrapper. The raw results
+recorded the source hashes, parent commit, Rust 1.90 toolchain, CPU, container
 image and all three samples per workload. These are instrumented synthetic
 microbenchmarks, not measured changes in tablet FPS or end-to-end latency.
 
@@ -289,7 +289,7 @@ outside the measured region; parser/packet allocation and destruction are inside
 | h264 / large_nal | 2,102 → 32 | 519.052 → 4.787 |
 | hevc / large_nal | 2,108 → 36 | 518.341 → 5.160 |
 
-Allocations exclude reallocations, which are reported separately in the JSON.
+Allocations exclude reallocations, which were reported separately in the raw results.
 Requested bytes sum allocation sizes; they are not peak retained memory.
 Explicit-copy counters cover packetizer payload/header copies and buffer-front
 shifts, excluding allocator-internal relocation and metadata copies. Scan
@@ -320,20 +320,8 @@ Run the current replay safely without opening a display or input device:
 cargo test --locked --release -p blent --bin blent t384_ -- --nocapture
 ```
 
-To reproduce the instrumented baseline, apply the committed
-[baseline patch](benchmarks/2026-09-17-packetizer-baseline.patch) to parent
-`5bbeb5b`. The patch adds the same measurement harness without the optimization:
-
-```sh
-baseline_dir=$(mktemp -d)
-baseline_patch="$PWD/docs/benchmarks/2026-09-17-packetizer-baseline.patch"
-git archive 5bbeb5b | tar -x -C "$baseline_dir"
-(
-  cd "$baseline_dir"
-  git apply "$baseline_patch"
-  cargo test --locked --release -p blent --bin blent t384_ -- --nocapture
-)
-```
+The instrumented-baseline patch for parent `5bbeb5b` belonged to the untracked
+historical evidence, so reproducing that baseline needs a maintainer's local copy.
 
 Use the recorded toolchain and compare source hashes before comparing results.
 `T384_PROFILE` lines contain the raw JSON. Three samples on a shared workstation

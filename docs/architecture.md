@@ -12,10 +12,6 @@ remain unavailable. Known behavioral
 limits are tracked in [TODO.md](../TODO.md); describing a path does not certify
 it on every desktop or device.
 
-The [2026-09-17 architecture review](reviews/2026-09-17-architecture.md) records
-merge/split opportunities, ownership boundaries and required regression coverage.
-Its [performance research](reviews/2026-09-17-performance-scalability.md) proposes
-Android and Rust/C measurements and improvements; these are not benchmark results.
 The [staged ownership decision](decisions/2026-09-17-session-media-ownership.md)
 defines the contracts, implementation order and evidence gates for raw-frame,
 packet, decoder, resource-budget and power-policy changes. The current CLI
@@ -57,7 +53,6 @@ but its resources stay reserved until the original workers finish cleanup.
 | Picture delivery | [Pipeline](#pipeline), [video format](#video-tcp) |
 | Tasks, buffers and cleanup | [Processes and settings](#processes-and-settings) |
 | Input and settings messages | [Control WebSocket](#inputcontrol-websocket) |
-| Direct USB, pairing and independent media | [Connection contract](reviews/2026-10-10-t846-connection-contract.md) |
 | Pausing display work | [Activity signal](display-activity-signal.md), [quiescence](display-quiescence.md), [wake policy](display-wake-policy.md) |
 | Access and process isolation | [Security model](#security-model) |
 | Pixel conversion | [CPU conversion](#cpu-conversion-dispatch) |
@@ -101,7 +96,6 @@ the relevant topic when implementing or diagnosing that part.
    VAAPI requests async depth one only when stock encoder help advertises it.
    The explicit `h264_vaapi_baseline` choice maps to stock H.264 VAAPI with
    Constrained Baseline/CAVLC; existing selections retain their profile policy.
-   See the [codec measurements](benchmarks/2026-09-18-codecs.md).
    B-frames/lookahead are disabled on the low-latency paths. An optional
    native libavcodec encoder runs in a private Blent child; it does not support
    `ten_bit`. Its baseline VAAPI adapter accepts immutable NV12 from FIFO or
@@ -162,11 +156,11 @@ including wrap, and the original search for discontinuous sequences. Reports
 summarize outside the tracker lock and recycle their sample storage afterward.
 Windows of at most 64 samples are sorted; larger windows use sorted/reverse
 fast paths or select the p95 and p50 order statistics and scan the upper tail
-for the maximum. The [T597 measurements](reviews/2026-09-27-latency-summary.md)
-record exactness checks and distribution-dependent costs, without claiming a
-frame-latency improvement. The [T404 replay](benchmarks/2026-09-17-timing.md)
-records the earlier sort-based implementation, lookup tradeoffs and allocation
-counts as historical evidence.
+for the maximum. T597 measurements
+recorded exactness checks and distribution-dependent costs, without claiming a
+frame-latency improvement. A T404 replay
+recorded the earlier sort-based implementation, lookup tradeoffs and allocation
+counts.
 
 </details>
 
@@ -528,8 +522,8 @@ Dirty-work size limits the active
 jobs; empty masks skip dispatch, small updates stay on the caller, and selected
 workers divide dirty rows equally. Work size counts the actual span width;
 every buffer retains its own stale-region history. This is a per-helper work
-budget, not a global CPU-time quota; the
-[conversion measurements](benchmarks/2026-09-17-conversion.md) document thread,
+budget, not a global CPU-time quota;
+conversion measurements recorded thread,
 vectorization and multi-session tradeoffs.
 The Linux-only `pipe_capacity_mib` preference is published atomically in the
 private runtime directory after startup/configuration save. Saves retain the
@@ -554,7 +548,7 @@ Mask bits determine whether a span is valid, so clearing a bit retires its
 interval. New damage merges into every buffer's history, and masks/spans travel
 with their pixel buffers through publication and writer claims. Initial buffers,
 mode changes and the existing 64-rectangle overflow fallback refresh all pixels.
-The [region replay](benchmarks/2026-09-20-damage-regions/README.md) measures local
+A region replay measured local
 conversion savings and full-frame overhead. The FIFO still carries complete
 NV12 frames into FFmpeg; H.264, Android decoding and the wire contract are
 unchanged. This is not a changed-tile network protocol.
@@ -594,8 +588,7 @@ a cancellable 5 ms wait. Codec configuration uses a retained `watch` value:
 publication wakes initial-config waiters without a check/subscribe race, while
 the five-second startup deadline remains. Video-server stop is also latched;
 input-server cancellation follows its owning task and no longer checks an
-unused running flag. See the [readiness replay](benchmarks/2026-09-17-readiness.md)
-for measured scope and lifecycle coverage.
+unused running flag.
 
 The Rust `capture` module supervises settings changes, startup cancellation,
 encoder sessions and retry ordering. `capture::helper` owns the helper child,
@@ -635,19 +628,19 @@ storage. Keyframe configuration
 is inserted before large slices, avoiding a second picture copy at publication.
 Immutable `MediaBytes` preserve each queued packet's configuration and full
 backing-allocation identity. NAL, access-unit and combined-configuration bounds
-apply before queue admission. The [CLI assembly report](benchmarks/2026-09-17-cli-assembly.md)
-records the ownership limits, real H.264/HEVC decode checks and comparison with
+apply before queue admission. A CLI assembly report
+recorded the ownership limits, real H.264/HEVC decode checks and comparison with
 the committed T384 baseline; its former unframed read path and
 [T384's original replay](benchmarks.md#annex-b-packetizer-replay) remain as test
-and benchmark comparisons. The [framed packet report](benchmarks/2026-09-18-packet-framing.md)
-measures the subsequent sparse-cadence improvement. `capture::fifo` owns the
+and benchmark comparisons. A framed packet report
+measured the subsequent sparse-cadence improvement. `capture::fifo` owns the
 created FIFO inode through an `O_PATH` descriptor, which does not count as a
 pipe reader or writer. Cleanup removes only that owned inode if it still occupies
 the path; an unstarted manager, a manager already shut down, or an old owner
 cannot remove a subsequently replaced FIFO. Partial-frame recovery creates and
 pins the replacement before atomically publishing it, then transfers ownership.
 This prevents inode reuse during recovery and keeps cleanup bound to the current
-generation. See the [T429 regressions](reviews/2026-09-18-fifo-ownership.md).
+generation.
 FIFO raw frames still have no in-band
 sequence, size or generation header; both processes must use this reset
 protocol rather than assuming a close/reopen establishes a frame boundary.
@@ -675,7 +668,7 @@ publication reuses its existing pixels. Initial allocation and invalidation mark
 all pixels dirty. Damage can accumulate while a slot is leased, but its pixels
 remain immutable until the final consumer releases it and capture reacquires it.
 Cancellation, peer death and partial startup retire owned descriptors and maps.
-The [T418 replay](benchmarks/2026-09-21-shared-capture/README.md) records the matched
+A matched T418 replay recorded the
 libx264 latency improvement and lifecycle regressions. `raw_transport=auto`
 defaults to shared memory only for that validated in-process encoder; the stock
 CLI/VAAPI path and automatic NVENC input keep FIFO.
@@ -686,8 +679,8 @@ Large known buffers publish an immutable packet owner; small or unknown buffer
 views copy. Publication releases unrelated packet side data and charges the
 complete retained allocation, including padding, to the session's encoded-data
 budget. A stable callback context outlives the codec, while delayed consumers
-can outlive both. The [packet-storage report](benchmarks/2026-09-17-packet-storage.md)
-describes the ownership tests, fallback and historical same-process stage costs.
+can outlive both. A packet-storage report
+recorded the ownership tests, fallback and historical same-process stage costs.
 The worker sends compressed bytes through stdout; the parent allocates the bounded
 packet and applies its delivery budget. Raw shared-slot transport is unchanged.
 
@@ -709,7 +702,7 @@ Configuration location queries are fallible,
 so missing/relative Linux bases cannot redirect writes into the current
 directory. Windows uses known folders and owned process jobs. Its private
 runtime ACL/lease foundation passed the scoped
-[T493 native validation](reviews/2026-09-26-windows-foundation.md).
+T493 native validation.
 The [Windows preview](windows-port.md) implements lifecycle and selected-monitor
 touch/mouse; display capture remains unavailable. New GUI and thread-exit
 validation gaps remain explicit in [TODO.md](../TODO.md).
@@ -806,8 +799,8 @@ its former slot and readiness before replacing its forwarding. Daemon shutdown
 aborts and joins inventory/device jobs, then joins all retiring runtimes. Command
 cancellation has the delegated/privileged-work limits described in
 [development](development.md#lifecycle-command-deadlines); it cannot undo
-remote ADB actions already accepted. The
-[discovery replay](benchmarks/2026-09-17-discovery.md) measures local fairness and
+remote ADB actions already accepted. A
+discovery replay measured local fairness and
 shutdown without touching EVDI or a desktop.
 
 Attachment metadata is producer-owned (`attachment.rs`). Before forwarding or
@@ -856,7 +849,7 @@ after ten seconds or UI action completion. Dynamic setup/session state still
 refreshes every cycle; ADB device queries are skipped without live assignments.
 Status changes request repaint, while pending actions retain a short repaint
 timer. Dropping the window stops future samples after any in-flight probe.
-The [status-polling fixtures](benchmarks/2026-09-18-status-polling.md) document
+Status-polling fixtures recorded
 probe counts, refresh limits and lifecycle regressions.
 
 Autostart uses an XDG desktop entry to start the loaded systemd user unit when
@@ -995,9 +988,7 @@ Expiration closes that viewer and releases its subscription; a partially sent
 packet is never resumed on a new connection. Batches reuse bounded deque storage,
 consume at most eight packets per drain, and retain the existing latest-IDR
 backlog rule. Control admission remains independently capped at sixteen sockets
-with its three-second upgrade/auth deadline. See the
-[resource replay](benchmarks/2026-09-17-stream-resources.md) for measured scope,
-policy rationale and exclusions.
+with its three-second upgrade/auth deadline.
 
 ### Input/control WebSocket
 
@@ -1173,8 +1164,8 @@ Admission and pending input share a 200 ms deadline; expiry resets/reconnects
 rather than dropping a dependent encoded frame. Closing the mailbox wakes
 blocked producers. Callback mode does not call synchronous dequeue methods.
 The normal-priority callback Handler is separate from the selectable synchronous
-output-thread priority. The [decoder replay](benchmarks/2026-09-18-decoder-profiles.md)
-records the measured tradeoffs and the limits of render-notification timing.
+output-thread priority. A decoder replay
+recorded the measured tradeoffs and the limits of render-notification timing.
 
 The replay-only synchronous input path uses `ChannelPacketReader` and
 `DirectReplayInput.feedReplayInput`, sharing production native input admission.
@@ -1186,7 +1177,7 @@ payload. An absolute packet deadline and channel close bound transport reads;
 retirement keeps borrowed native storage alive until the reader returns. This
 path requires its caller to close the transport on retirement and is incompatible
 with the callback mailbox. `VideoReceiver` continues using reusable heap staging:
-the [socket-input replay](benchmarks/2026-09-18-decoder-input.md) found no useful
+a socket-input replay found no useful
 latency improvement on the measured tablet. Direct buffers remove one application
 copy here; they do not establish kernel-to-decoder zero-copy.
 
@@ -1219,7 +1210,6 @@ retired before I/O so the next sample cannot replay a delivered prefix; already
 accepted kernel events cannot be rolled back. Overflow fails without emitting
 a partial batch, and dropping a device does not flush unfinished input. Generic
 writers exercise the same pen/touch methods in the normal regression suite.
-See the [T406 replay](benchmarks/2026-09-17-input-batching.md).
 
 The shared `input-motion.json` fixture is checked against Android translation
 and Rust deserialization/serialization; stylus history has separate ordering,
@@ -1331,9 +1321,9 @@ for reporting but never signals processes.
 
 The benchmark-only `DecodedOutputDrainer` policy decodes all input and can release
 older already-decoded outputs without presentation, with a four-output batch cap.
-Production uses `PresentDecodedOutput` and does not include this policy: the [cadence and burst experiments](benchmarks/2026-09-18-frame-pacing.md)
+Production uses `PresentDecodedOutput` and does not include this policy: the cadence and burst experiments
 found no ready-output backlog or latency advantage. Capture retains its 200 ms
-keepalive. The [T492 live sparse checks](benchmarks/2026-09-19-idle-cadence.md)
+keepalive. The T492 live sparse checks
 found two-second CLI keyframe gaps at one input/s and about one-second ACK
 delay for H.264 High; Constrained Baseline stayed responsive. Lower idle work
 therefore needs coordinated keyframe scheduling and profile-aware validation.
@@ -1369,8 +1359,7 @@ The setting trades wider-vector throughput against CPU-specific frequency and
 short-span overhead. Release flags retain their portable baseline. The conversion
 contract owns policy and arithmetic; the Linux helper adapter maps the environment
 to that policy. Kernel selection is published with each job batch and cannot
-change while workers hold borrowed frame buffers. Local measurements and scope
-limits are in the [C performance review](reviews/2026-10-09-c-performance.md).
+change while workers hold borrowed frame buffers.
 
 The helper defaults to `BLENT_CAPTURE_FORMAT=native`: conversion reads the
 registered BGRA/RGBA framebuffer directly, using an independent pixel-order
@@ -1388,8 +1377,7 @@ immediately and preserves the original request deadline; only overdue requests
 can follow without waiting. Request-rate enforcement is always enabled and
 prevents callbacks from bypassing
 Blent's rate cap; it does not guarantee stock-driver snapshot atomicity or exact
-presentation cadence. [T750's evidence and remaining acceptance](reviews/artifacts/2026-10-09-t750-pacing/README.md)
-keep those boundaries explicit.
+presentation cadence.
 
 ### Native C ownership contracts
 
@@ -1397,8 +1385,7 @@ Pixel conversion jobs and exchange leases are public, portable C data contracts.
 Pool worker/lock/kernel layout and exchange buffers/history live in private owner
 headers. Capture and writer use atomic damage, readiness, wakeup and latency
 operations; they do not lock exchange internals. The composition root allocates
-owners, and native fixtures retain explicit private access. See the
-[T823 boundary validation](reviews/2026-10-10-c-owner-contracts.md).
+owners, and native fixtures retain explicit private access.
 
 </details>
 
