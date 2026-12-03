@@ -11,6 +11,8 @@ under T1278 from the immutable URLs recorded per file. Their bytes and SHA-256
 values are unchanged. AccessKit and egui workspace texts apply only to listed
 crates at the exact same upstream commit. epaint_default_fonts also retains its
 own nested font notices; workspace texts supplement those notices.
+The mp4ra-rust 0.6.0 texts (T1739) follow the same pinning, from the immutable
+upstream-revision URLs recorded per file.
 
 The atspi texts were read from the checksum-verified atspi-common 0.9.0 registry
 archive at the same upstream revision as atspi-proxies 0.9.0. Each donor record
