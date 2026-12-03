@@ -148,6 +148,14 @@ size for RSS conversion. Missing, failed or malformed unit queries reject the
 run; there are no guessed defaults. Historical runs recorded this tablet's
 verified 100 Hz/4,096-byte units and retain their original metadata.
 
+Each host sample records the `blent` user service's `ControlGroup` and the
+processes listed in that cgroup (T1943). A failed or empty `systemctl` lookup
+records no cgroup and never reads the root hierarchy; a process that exits
+during enumeration is skipped individually. A phase credits host CPU/RSS only
+when every one of its samples has a verified cgroup and present host
+processes; otherwise its `host_metrics` is `unavailable` and only Android
+process metrics are reported.
+
 The 36-minute sequence is three paired trials: static/motion, motion/static,
 static/motion. Each five-minute measured phase has a one-minute warm-up. Static
 content is a fixed text/grid pattern. Motion scrolls the same text at 96 pixels/s
@@ -220,7 +228,7 @@ and it was not retrospectively certified for foreground continuity.
 | `android.log.gz` | Filtered decoder/statistics messages; no screenshots, input coordinates or tokens. |
 | `android-session.jsonl` | Host-timestamped tablet process identity and foreground checks (T470). |
 | `observer.json` | Owned collector completion/errors and host log-arrival timestamps (T470). |
-| `summary.json` | Per-phase CPU/RSS distributions, charge change and distributions of log-window statistics. |
+| `summary.json` | Per-phase CPU/RSS distributions with `host_metrics` (`verified`/`unavailable`), charge change and distributions of log-window statistics. |
 | `timeline.png` | Battery change, host pipeline CPU and logged latency windows across all phases, including warm-up. |
 | `run-integrity.json` | Coverage/continuity checks, recovery provenance and validation evidence. |
 | `SHA256SUMS` | Hashes of the archived artifacts. |

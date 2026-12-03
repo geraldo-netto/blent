@@ -32,13 +32,31 @@ def host_process(pid, role):
         return dict(pid=pid, role=role, missing=True)
 
 
+CGROUP_ROOT = Path('/sys/fs/cgroup')
+PROC_ROOT = Path('/proc')
+
+
 def service_processes():
-    _, group, _ = command(['systemctl', '--user', 'show', 'blent', '-p', 'ControlGroup', '--value'])
+    """Return the verified service cgroup and its live processes (T1943).
+
+    A failed or empty lookup yields no cgroup instead of the root hierarchy;
+    a process that exits during enumeration is skipped individually."""
+    code, group, _ = command(['systemctl', '--user', 'show', 'blent', '-p', 'ControlGroup', '--value'])
+    if code != 0 or not group.startswith('/') or group == '/':
+        return None, []
     try:
-        pids = Path('/sys/fs/cgroup', group.lstrip('/'), 'cgroup.procs').read_text().split()
-        return [(int(pid), Path(f'/proc/{pid}/comm').read_text().strip()) for pid in pids]
+        pids = (CGROUP_ROOT / group.lstrip('/') / 'cgroup.procs').read_text().split()
     except OSError:
-        return []
+        return None, []
+    named = [(int(pid), process_name(pid)) for pid in pids]
+    return group, [(pid, name) for pid, name in named if name is not None]
+
+
+def process_name(pid):
+    try:
+        return (PROC_ROOT / pid / 'comm').read_text().strip()
+    except OSError:
+        return None
 
 
 def battery_values(raw):
@@ -96,8 +114,9 @@ class Sampler:
     def sample(self):
         start = time.monotonic()
         result = dict(utc=time.time(), monotonic=start, **self.state.copy())
-        pids = service_processes() + self.extra_pids
-        result['host'] = [host_process(pid, role) for pid, role in pids]
+        group, service = service_processes()
+        result['host_service'] = dict(cgroup=group)
+        result['host'] = [host_process(pid, role) for pid, role in service + self.extra_pids]
         result['loadavg'] = os.getloadavg()
         result['android'] = self.app_process()
         if 'ticks' not in result['android']:

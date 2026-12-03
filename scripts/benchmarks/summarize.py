@@ -49,24 +49,45 @@ def host_cpu(before, after, hz):
     return result
 
 
+def host_verified(sample):
+    host = sample.get('host', [])
+    return (bool(sample.get('host_service', {}).get('cgroup')) and bool(host)
+            and not any(process.get('missing') for process in host))
+
+
 def process_summary(samples, meta):
-    cpu, rss = {}, {}
+    # T1943: credit host CPU/RSS only when every sample has verified service
+    # cgroup and process evidence; otherwise report the host metrics unavailable.
+    verified = bool(samples) and all(host_verified(sample) for sample in samples)
+    cpu = cpu_series(samples, meta, verified)
+    rss = rss_series(samples, verified)
+    return dict(cpu_percent_one_core={k: distribution(v) for k, v in cpu.items()},
+                rss_mib={k: distribution(v) for k, v in rss.items()},
+                observer_seconds=distribution([r['collection_seconds'] for r in samples]),
+                host_metrics='verified' if verified else 'unavailable')
+
+
+def cpu_series(samples, meta, verified):
+    cpu = {}
     for before, after in zip(samples, samples[1:]):
-        values = host_cpu(before, after, meta['host_ticks_per_second'])
+        values = host_cpu(before, after, meta['host_ticks_per_second']) if verified else {}
         values['android_app'] = cpu_delta(before['android'], after['android'],
                                           after['monotonic'] - before['monotonic'],
                                           meta['android_ticks_per_second'])
         for role, value in values.items():
             if value is not None:
                 cpu.setdefault(role, []).append(value)
+    return cpu
+
+
+def rss_series(samples, verified):
+    rss = {}
     for sample in samples:
-        processes = sample['host'] + [dict(sample['android'], role='android_app')]
+        processes = (sample['host'] if verified else []) + [dict(sample['android'], role='android_app')]
         for process in processes:
             if 'rss_bytes' in process:
                 rss.setdefault(process['role'], []).append(process['rss_bytes'] / 1048576)
-    return dict(cpu_percent_one_core={k: distribution(v) for k, v in cpu.items()},
-                rss_mib={k: distribution(v) for k, v in rss.items()},
-                observer_seconds=distribution([r['collection_seconds'] for r in samples]))
+    return rss
 
 
 def battery_summary(samples):

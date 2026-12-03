@@ -111,11 +111,56 @@ class ObservationTests(unittest.TestCase):
             try:
                 sampler.last_sample -= 31
                 self.assertIn('stale', sampler.problem())
-                with patch('observe.service_processes', return_value=[]), patch.object(sampler, 'app_process', return_value={'error': 'ADB failed'}):
+                with patch('observe.service_processes', return_value=('/blent.service', [])), patch.object(sampler, 'app_process', return_value={'error': 'ADB failed'}):
                     with self.assertRaisesRegex(ValueError, 'process sample unavailable'):
                         sampler.sample()
             finally:
                 sampler.file.close()
+
+    def test_t1943_failed_service_lookup_never_reads_the_root_cgroup(self):
+        import observe
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'cgroup.procs').write_text('1\n')
+            for answer in [(1, '', 'Unit blent.service not loaded'), (0, '', ''), (-1, '', 'timeout')]:
+                with self.subTest(answer=answer), patch('observe.command', return_value=answer), \
+                        patch('observe.CGROUP_ROOT', root):
+                    self.assertEqual(observe.service_processes(), (None, []),
+                                     'T1943: empty lookup measured the root cgroup')
+
+    def test_t1943_disappearing_pid_keeps_the_remaining_service_processes(self):
+        import observe
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            group = root / 'cgroup/user.slice/blent.service'
+            group.mkdir(parents=True)
+            (group / 'cgroup.procs').write_text('11\n22\n')
+            (root / 'proc/22').mkdir(parents=True)
+            (root / 'proc/22/comm').write_text('blent\n')
+            with patch('observe.command', return_value=(0, '/user.slice/blent.service', '')), \
+                    patch('observe.CGROUP_ROOT', root / 'cgroup'), patch('observe.PROC_ROOT', root / 'proc'):
+                self.assertEqual(observe.service_processes(), ('/user.slice/blent.service', [(22, 'blent')]),
+                                 'T1943: one vanished process discarded the service evidence')
+
+    def test_t1943_host_metrics_require_service_evidence_in_every_phase_sample(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            samples, _ = evidence(folder)
+            daemon = lambda t: [dict(pid=7, start_ticks=5, ticks=t, rss_bytes=1048576, threads=1, role='blent')]
+            verified = [dict(row, host=daemon(row['utc']), host_service=dict(cgroup='/blent.service'))
+                        for row in samples]
+            cases = [(verified, 'verified'), (samples, 'unavailable'),
+                     (verified[:3] + [dict(verified[3], host_service=dict(cgroup=None))] + verified[4:], 'unavailable'),
+                     (verified[:3] + [dict(verified[3], host=[dict(pid=7, role='blent', missing=True)])] + verified[4:],
+                      'unavailable')]
+            for rows, expected in cases:
+                with self.subTest(expected=expected):
+                    write_rows(folder, 'samples.jsonl', rows)
+                    processes = summarize(folder)['phases'][0]['processes']
+                    self.assertEqual(processes['host_metrics'], expected)
+                    host = {'blent', 'pipeline_total'} & (processes['cpu_percent_one_core'].keys() | processes['rss_mib'].keys())
+                    self.assertEqual(bool(host), expected == 'verified', 'T1943: unverified host process credited')
+                    self.assertIn('android_app', processes['cpu_percent_one_core'])
 
     def test_t470_workload_rejects_observer_failure_at_phase_boundary(self):
         work = Workload.__new__(Workload)
