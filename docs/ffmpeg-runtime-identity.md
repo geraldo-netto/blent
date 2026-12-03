@@ -1,8 +1,10 @@
 # FFmpeg tuning-cache runtime identity
 
 The Linux tuning cache fingerprints the selected FFmpeg program and its declared
-packaged components. It rehashes file contents when opening a tuning context;
-the declaration is neither a checksum cache nor an execution or trust grant.
+packaged components. It hashes file contents when opening a tuning context,
+reusing a process-lifetime digest only while the file's stat identity is
+unchanged (see below); the declaration is neither a checksum cache nor an
+execution or trust grant.
 Historical tuning still requires the current decoder and fresh render receipts.
 
 The current packaging contract places `ffmpeg.blent-runtime.json` beside the
@@ -32,7 +34,7 @@ the Python producer and Rust consumer implementations.
   empty segment, `.` or `..`. Components resolve inside the declared root.
 - Each component must be a regular file of at most 512 MiB. In-root symlinks are
   permitted for runtime components, but not for the declaration itself.
-- The launcher and every declared component are rehashed. Path boundaries and
+- The launcher and every declared component are hashed. Path boundaries and
   per-file digests are distinct inputs; changed native/codec bytes invalidate
   the tuning key even if launcher bytes and `ffmpeg -version` text are unchanged.
 
@@ -42,6 +44,13 @@ runtime, declines the tuning cache. Capture and fresh measurement remain
 available. No obsolete declaration schema or launcher-only script key is accepted.
 External undeclared dynamic libraries are outside this packaged-component
 identity; driver/kernel stamps and FFmpeg version output remain separate inputs.
+
+A process-lifetime advisory memo retains digests by canonical path plus stat
+identity (device, inode, size, mode, modification and change times). A changed
+stamp is a miss and the file is read again. `BLENT_RUNTIME_HASH_CACHE_ENTRIES`
+selects 0–256 entries (default 64; 0 disables reuse); an invalid value declines
+the tuning cache. The memo is not a trust grant and relies on local filesystem
+metadata coherence.
 
 Hashing owns one file descriptor and one 64 KiB buffer at a time. Metadata parsing
 is bounded by its byte limit; accepted component lists contain at most 32 names.
