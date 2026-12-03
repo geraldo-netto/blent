@@ -11,7 +11,7 @@ from evidence import collect
 import generated
 import isolation
 from monitor import supervise
-from workspace import snapshot, unchanged, write_json
+from workspace import checkout_matches, snapshot, unchanged, write_json
 
 ROOT = Path(__file__).resolve().parents[2]
 VERSION = 'cargo-mutants 27.1.0'
@@ -81,7 +81,7 @@ def run(args):
     except (OSError, ValueError, KeyError, TypeError) as error:
         report = dict(passes=False, complete=False, error=str(error), outcomes={'tool_error': 1},
                       whole_project_mutation_score=None)
-    report.update(profile=args.profile, platform=sys.platform, checkout_matches_snapshot=unchanged(ROOT, hashes))
+    report.update(profile=args.profile, platform=sys.platform, checkout_matches_snapshot=checkout_matches(ROOT, hashes))
     write_json(output / 'report.json', report)
     print(json.dumps(report, indent=2))
     return int(not report['passes'])

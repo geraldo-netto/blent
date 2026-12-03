@@ -16,7 +16,7 @@ import xml.etree.ElementTree as ET
 import isolation
 from monitor import supervise
 from run import ROOT, environment, positive
-from workspace import fingerprint, snapshot, unchanged, write_json
+from workspace import checkout_matches, fingerprint, snapshot, unchanged, write_json
 
 
 def catalog(path, name, platform):
@@ -190,7 +190,7 @@ def campaign(args):
     baseline = phases(source, output, env, selected, args, 'baseline')
     rows = run_candidates(candidates, source, output, env, selected, args, baseline, hashes)
     result = report(selected, rows, baseline, source, hashes)
-    result['checkout_matches_snapshot'] = unchanged(ROOT, hashes)
+    result['checkout_matches_snapshot'] = checkout_matches(ROOT, hashes)
     write_json(output / 'report.json', result)
     print(json.dumps(result, indent=2))
     return int(not result['passes'])

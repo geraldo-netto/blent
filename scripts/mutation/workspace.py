@@ -60,3 +60,10 @@ def private_unchanged(root, hashes):
     # source files could change the meaning of the next candidate in this lane.
     files = {p.relative_to(root).as_posix() for p in root.rglob('*') if not p.is_dir() or p.is_symlink()}
     return files == hashes.keys() and unchanged(root, hashes)
+
+
+def checkout_matches(root, hashes):
+    """T1917: re-enumerate snapshot()'s inventory so added or deleted inputs never match."""
+    present = {relative.as_posix() for relative in tracked_paths(root)
+               if (root / relative).exists() or (root / relative).is_symlink()}
+    return present == hashes.keys() and unchanged(root, hashes)

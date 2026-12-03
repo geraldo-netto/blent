@@ -154,6 +154,29 @@ class MutationIsolationTest(unittest.TestCase):
             (root / 'source.rs').write_text('new source')
             self.assertFalse(mutation.unchanged(root, hashes))
 
+    def test_t1917_checkout_match_reenumerates_the_snapshot_inventory(self):
+        import workspace
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp) / 'repo'
+            root.mkdir()
+            subprocess.run(['git', 'init', '-q', str(root)], check=True)
+            (root / '.gitignore').write_text('target/\n')
+            (root / 'source.rs').write_text('original')
+            (root / 'removed.rs').write_text('kept')
+            subprocess.run(['git', '-C', str(root), 'add', '.'], check=True)
+            hashes = mutation.snapshot(root, Path(temp) / 'copy')
+            self.assertTrue(workspace.checkout_matches(root, hashes))
+            (root / 'target').mkdir()
+            (root / 'target' / 'ignored.rs').write_text('build output')
+            self.assertTrue(workspace.checkout_matches(root, hashes), 'T1917: ignored output changed the inventory')
+            (root / 'added.rs').write_text('new nonignored input')
+            self.assertFalse(workspace.checkout_matches(root, hashes), 'T1917: added source matched')
+            (root / 'added.rs').unlink()
+            (root / 'removed.rs').unlink()
+            self.assertFalse(workspace.checkout_matches(root, hashes), 'T1917: deleted source matched')
+            (root / 'removed.rs').write_text('kept')
+            self.assertTrue(workspace.checkout_matches(root, hashes))
+
     def test_t652_profiles_reject_foreign_platform(self):
         with self.assertRaises(ValueError):
             mutation.profile('windows-autostart', 'linux')
