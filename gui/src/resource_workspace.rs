@@ -49,6 +49,7 @@ impl App {
             self.camera.target(),
             self.microphone.target(),
             self.speakers.target(),
+            self.nfc.target(),
             self.selected.as_ref(),
         ]
         .into_iter()
@@ -162,6 +163,8 @@ impl App {
             });
             ui.add_space(12.0);
         }
+        self.nfc.card(ui, &selected);
+        ui.add_space(12.0);
         ui.small("Saving preferences never starts camera or audio. External media activity may be unconfirmed.");
     }
 

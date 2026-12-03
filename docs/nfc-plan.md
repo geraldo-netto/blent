@@ -132,6 +132,26 @@ read. When neither happens, the request expires 25 seconds after its wait,
 shortly before the host gives up. The dialog then reports whether the computer
 received the result.
 
+## Desktop control
+
+The GUI's resource workspace shows an **NFC tag** card for the selected tablet
+(`gui/src/nfc_panel.rs`). There is no CLI command (T2021 is deferred).
+
+- **Read NFC tag** starts one read for the tablet selected at click time.
+  Selecting another tablet later never retargets that read; the card then shows
+  "Reading for another tablet." and offers no Stop.
+- **Stop NFC read** ends the attempt and releases its controller.
+- The card shows the controller status: waiting, unsupported, disabled,
+  unauthorized, timed out and failure messages.
+- A finished read is copied to the operating system clipboard exactly once.
+  Text records (UTF-8 and UTF-16), URI records, absolute URIs and `text/*`
+  media become plain text, one line per record. Other records are shown as
+  their type and hex payload. Blent never opens, resolves or runs a record.
+- Refusals and reads without records are shown but never copied.
+- The last result is shown only while its own tablet is selected.
+- Connections without NFC transport support (direct USB, until T2022) show
+  "NFC reading is unavailable for this connection." and cannot start a read.
+
 ## Verified platform capabilities
 
 On September 30, read-only queries against the connected RugKing Pad 2 Pro
@@ -161,7 +181,6 @@ emulation are separate operations, outside this read-only feature.
 The [Tablet NFC sharing backlog](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/TODO.md#tablet-nfc-sharing)
 tracks the remaining steps:
 
-- T1904: the desktop control.
 - T1665: end-to-end acceptance.
 - T2022: USB transport.
 

@@ -5,6 +5,7 @@
 use anyhow::{ensure, Result};
 
 pub mod control;
+pub mod text;
 pub mod wire;
 
 /// Tablet-to-host greeting: magic followed by the 64-character invitation token.

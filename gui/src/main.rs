@@ -22,6 +22,7 @@ mod draft_scope;
 mod gpu_settings;
 mod media_owner;
 mod media_target_settings;
+mod nfc_panel;
 mod pipe_settings;
 #[cfg(all(test, target_os = "linux"))]
 mod placement_tests;
@@ -132,6 +133,7 @@ struct App {
     connection: connection_settings::Panel,
     microphone: audio_settings::Panel,
     speakers: audio_settings::Panel,
+    nfc: nfc_panel::Panel,
     _status_worker: Option<status_worker::StatusWorker>,
     #[cfg(windows)]
     monitors: monitor_inventory::Published,
@@ -324,6 +326,7 @@ impl App {
             connection: connection_settings::Panel::default(),
             microphone: audio_settings::Panel::default(),
             speakers: audio_settings::Panel::default(),
+            nfc: nfc_panel::Panel::default(),
             _status_worker: Some(worker),
             store,
             save: None,
@@ -482,6 +485,7 @@ impl App {
         self.camera.maintain_start(ctx);
         self.microphone.maintain_start(ctx);
         self.speakers.maintain_start(ctx);
+        self.nfc.maintain(ctx);
         self.camera.maintain_preview(ctx);
     }
 
@@ -1751,6 +1755,7 @@ mod tests {
                 connection: connection_settings::Panel::default(),
                 microphone: audio_settings::Panel::default(),
                 speakers: audio_settings::Panel::default(),
+                nfc: nfc_panel::Panel::default(),
                 _status_worker: None,
                 #[cfg(windows)]
                 monitors: Default::default(),

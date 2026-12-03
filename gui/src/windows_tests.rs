@@ -10,6 +10,7 @@ fn app(store: ConfigStore) -> App {
         camera: camera_settings::Panel::default(),
         microphone: audio_settings::Panel::default(),
         speakers: audio_settings::Panel::default(),
+        nfc: nfc_panel::Panel::default(),
         _status_worker: None,
         monitors: Default::default(),
         _monitor_worker: None,

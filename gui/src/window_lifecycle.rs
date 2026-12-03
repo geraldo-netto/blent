@@ -40,7 +40,10 @@ impl crate::App {
     }
 
     fn media_is_active(&mut self) -> bool {
-        self.camera.is_sharing() || self.microphone.is_sharing() || self.speakers.is_sharing()
+        self.camera.is_sharing()
+            || self.microphone.is_sharing()
+            || self.speakers.is_sharing()
+            || self.nfc.is_active()
     }
 
     fn minimize_for_media(&mut self, context: &egui::Context) {
