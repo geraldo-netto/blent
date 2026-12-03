@@ -184,7 +184,7 @@ for normal streaming.
 Project setup helpers preserve a loaded EVDI module and existing devices,
 adding missing capacity or reporting why it cannot be added. This does not
 resolve the separate Cinnamon crash observed during virtual-display attachment
-(T222). See [installation.md](docs/installation.md) before changing a live
+(former TODO item T222, retired without a fix). See [installation.md](docs/installation.md) before changing a live
 display setup. Package-manager changes and external EVDI installations are not
 automatically undone by removing application files. The Arch package also runs
 system setup, so setup files under `/etc` may remain after package removal.
