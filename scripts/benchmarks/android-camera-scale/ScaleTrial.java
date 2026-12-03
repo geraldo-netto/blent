@@ -88,14 +88,31 @@ public final class ScaleTrial extends Service {
         if (!pattern) report.put("render_delay_ms", delay);
         try (TrialEncoder encoder = new TrialEncoder(output, report)) {
             if (pattern) {
-                report.put("pattern_frames", Pattern.write(encoder, input, output, getFilesDir()));
-                report.put("retired", true);
+                writePattern(encoder, input, output, report);
                 return;
             }
             observeCamera(manager, camera, input, output, scale, characteristics, encoder, seconds, delay, report);
         }
         report.put("thermal_end", getSystemService(PowerManager.class).getCurrentThermalStatus());
         report.put("retired", true);
+    }
+
+    private void writePattern(TrialEncoder encoder, Size input, Size output, JSONObject report) throws Exception {
+        String name = "pattern-" + caseId(report.getString("case")) + ".h264";
+        java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+        report.put("recording", name);
+        report.put("pattern_frames", Pattern.write(encoder, input, output, getFilesDir(), name, digest));
+        StringBuilder hex = new StringBuilder();
+        for (byte value : digest.digest()) hex.append(String.format(Locale.ROOT, "%02x", value));
+        report.put("recording_sha256", hex.toString());
+        report.put("retired", true);
+    }
+
+    // Only a canonical UUID may name a private recording file.
+    private static String caseId(String value) {
+        if (value == null || !UUID.fromString(value).toString().equals(value))
+            throw new IllegalArgumentException("Case must be a canonical UUID");
+        return value;
     }
 
     private static void validatePatternTiming(Intent intent, boolean pattern) {

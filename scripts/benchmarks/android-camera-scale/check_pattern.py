@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Decode the generated target and check ordered motion, both axes and coded dimensions."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -30,6 +31,8 @@ def verify(path):
     report = json.loads(path.read_text())
     width, height = map(int, report["output"].split("x"))
     video = path.with_suffix(".h264")
+    if hashlib.sha256(video.read_bytes()).hexdigest() != report["recording_sha256"]:
+        raise ValueError("Recording does not match its case report")
     geometry(video, width, height)
     raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(video), "-frames:v", "31",
                                    "-fps_mode", "passthrough", "-pix_fmt", "gray", "-f", "rawvideo", "pipe:1"])

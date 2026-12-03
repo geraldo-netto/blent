@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Measure one camera or generated-pattern case with the separate trial APK installed."""
 import argparse
+import hashlib
 import json
 from pathlib import Path
+import re
 import subprocess
 import time
 from uuid import uuid4
@@ -90,8 +92,22 @@ def admit(serial):
         raise RuntimeError("Camera is busy or idle state unavailable")
 
 
-def run_case(args):
-    case = str(uuid4())
+def recording(serial, case, report):
+    """Retrieve, verify and remove the clip bound to this case (T1950)."""
+    name = f"pattern-{case}.h264"
+    digest = report.get("recording_sha256", "")
+    path = "files/" + name
+    try:
+        data = adb(serial, "exec-out", "run-as", PACKAGE, "cat", path)
+    finally:
+        adb(serial, "shell", "run-as", PACKAGE, "rm", "-f", path)
+    valid = report.get("recording") == name and re.fullmatch("[0-9a-f]{64}", digest)
+    if not valid or hashlib.sha256(data).hexdigest() != digest:
+        raise RuntimeError("Pattern recording is not bound to this case")
+    return data
+
+
+def run_case(args, case):
     adb(args.serial, "shell", "am", "start-foreground-service", "-n", PACKAGE + "/.ScaleTrial",
         "--es", "case", case, "--es", "camera", args.camera, "--es", "input", args.input,
         "--es", "output", args.output, "--ez", "scale", str(args.scaled).lower(),
@@ -107,7 +123,8 @@ def main():
     paths = reserve(outputs(args))
     try:
         admit(args.serial)
-        report = run_case(args)
+        case = str(uuid4())
+        report = run_case(args, case)
     except BaseException:
         release(paths)
         raise
@@ -116,7 +133,7 @@ def main():
         if "error" in report:
             raise RuntimeError(report["error"])
         if args.pattern:
-            paths[1].write_bytes(adb(args.serial, "exec-out", "run-as", PACKAGE, "cat", "files/pattern.h264"))
+            paths[1].write_bytes(recording(args.serial, case, report))
     except BaseException:
         release(paths[1:])
         raise

@@ -1,7 +1,9 @@
 """T1971: generated geometry and camera timing are distinct probe modes."""
 import contextlib
+import hashlib
 import importlib.util
 import io
+import json
 from pathlib import Path
 import sys
 import tempfile
@@ -13,6 +15,14 @@ SOURCE = Path(__file__).resolve().parents[1] / 'benchmarks/android-camera-scale/
 SPEC = importlib.util.spec_from_file_location('camera_scale_observer', SOURCE)
 OBSERVER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(OBSERVER)
+CHECK_SPEC = importlib.util.spec_from_file_location('camera_scale_check', SOURCE.with_name('check_pattern.py'))
+CHECK = importlib.util.module_from_spec(CHECK_SPEC)
+CHECK_SPEC.loader.exec_module(CHECK)
+
+
+CASE = '0' * 8 + '-0000-4000-8000-' + '0' * 12
+REPORT = dict(case=CASE, retired=True, recording=f'pattern-{CASE}.h264',
+              recording_sha256=hashlib.sha256(b'Active Camera Clients:\n[]').hexdigest())
 
 
 def args(result, *options):
@@ -80,7 +90,7 @@ class CameraScaleTimingTest(unittest.TestCase):
             self.assertEqual(list(Path(directory).iterdir()), [])
             self.observe(result, ('--pattern',))
             self.assertEqual(result.with_suffix('.h264').read_bytes(), b'Active Camera Clients:\n[]')
-            self.assertEqual(result.read_text(), '{"retired": true}\n')
+            self.assertEqual(json.loads(result.read_text()), REPORT)
             failed = Path(directory) / 'failed.json'
             with patch.object(sys, 'argv', args(failed, '--pattern')), \
                     patch.object(OBSERVER, 'active', return_value=False), \
@@ -98,7 +108,74 @@ class CameraScaleTimingTest(unittest.TestCase):
     def observe(result, options):
         with patch.object(sys, 'argv', args(result, *options)), \
                 patch.object(OBSERVER, 'active', return_value=False), \
-                patch.object(OBSERVER, 'receive', return_value={'retired': True}), \
+                patch.object(OBSERVER, 'uuid4', return_value=CASE), \
+                patch.object(OBSERVER, 'receive', return_value=REPORT), \
                 patch.object(OBSERVER, 'adb', return_value=b'Active Camera Clients:\n[]') as adb:
             OBSERVER.main()
         return next(call.args for call in adb.call_args_list if call.args[2] == 'am')
+
+
+class FakeTablet:
+    """Private app files shared by interleaved trial cases."""
+    def __init__(self, files):
+        self.files, self.calls = dict(files), []
+
+    def __call__(self, serial, *command):
+        self.calls.append(command)
+        if command[:2] == ('shell', 'dumpsys'):
+            return b'Active Camera Clients:\n[]'
+        if command[0] == 'exec-out' and command[-2] == 'cat':
+            return self.files[command[-1]]
+        if command[-3:-1] == ('rm', '-f'):
+            self.files.pop(command[-1], None)
+        return b''
+
+
+class CameraScaleRecordingTest(unittest.TestCase):
+    def run_pattern(self, result, tablet, report):
+        with patch.object(sys, 'argv', args(result, '--pattern')), \
+                patch.object(OBSERVER, 'active', return_value=False), \
+                patch.object(OBSERVER, 'uuid4', return_value=report['case']), \
+                patch.object(OBSERVER, 'receive', return_value=report), patch.object(OBSERVER, 'adb', tablet):
+            OBSERVER.main()
+
+    def test_t1950_interleaved_cases_retrieve_only_their_own_clip(self):
+        first, second = 'a' * 8 + '-1111-4111-8111-' + 'a' * 12, 'b' * 8 + '-2222-4222-8222-' + 'b' * 12
+        clips = {first: b'first clip', second: b'second clip'}
+        tablet = FakeTablet({f'files/pattern-{case}.h264': clip for case, clip in clips.items()}
+                            | {'files/pattern.h264': b'second clip'})
+        reports = {case: dict(case=case, retired=True, recording=f'pattern-{case}.h264',
+                              recording_sha256=hashlib.sha256(clip).hexdigest()) for case, clip in clips.items()}
+        with tempfile.TemporaryDirectory() as directory:
+            for case in [first, second]:
+                result = Path(directory) / f'{case}.json'
+                self.run_pattern(result, tablet, reports[case])
+                self.assertEqual(result.with_suffix('.h264').read_bytes(), clips[case],
+                                 'T1950: clip retrieved from another case')
+                self.assertNotIn(f'files/pattern-{case}.h264', tablet.files, 'T1950: case clip not cleaned up')
+            self.assertEqual(tablet.files, {'files/pattern.h264': b'second clip'})
+
+    def test_t1950_mismatched_or_unbound_clip_is_rejected_and_cleaned(self):
+        case = 'c' * 8 + '-3333-4333-8333-' + 'c' * 12
+        name = f'pattern-{case}.h264'
+        good = dict(case=case, retired=True, recording=name, recording_sha256=hashlib.sha256(b'clip').hexdigest())
+        for report in [dict(good, recording_sha256=hashlib.sha256(b'other').hexdigest()),
+                       dict(good, recording='pattern.h264'), dict(good, recording_sha256='0' * 63),
+                       {k: v for k, v in good.items() if k != 'recording'}]:
+            with self.subTest(report=report), tempfile.TemporaryDirectory() as directory:
+                tablet = FakeTablet({'files/' + name: b'clip'})
+                result = Path(directory) / 'run.json'
+                with self.assertRaises(RuntimeError):
+                    self.run_pattern(result, tablet, report)
+                self.assertFalse(result.with_suffix('.h264').exists())
+                self.assertEqual(tablet.files, {}, 'T1950: rejected case left its clip')
+                self.assertTrue(result.exists())
+
+    def test_t1950_pattern_check_rejects_a_clip_from_another_case(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = Path(directory) / 'run.json'
+            result.write_text(json.dumps(dict(REPORT, output='800x450', pattern_frames=30)))
+            result.with_suffix('.h264').write_bytes(b'another case')
+            with patch.object(CHECK, 'geometry', side_effect=AssertionError('Decoded unbound clip')), \
+                    self.assertRaises(ValueError):
+                CHECK.verify(result)
