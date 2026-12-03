@@ -23,7 +23,7 @@ language (including their Rust example adapters) and nonessential development
 tools are exempt. The script inventory is
 explicit in `inventory.py:essential_script`: packaging sources plus the release
 builder, bundle staging, distribution-document copying, APK
-verification, installer, EVDI setup, desktop/systemd launch writers and the CI
+verification, installer, system setup, GPU boot order, EVDI setup, desktop/systemd launch writers and the CI
 artifact/Arch builders and package ABI validation. All tests already developed,
 including benchmark and development-tool tests outside this scope, remain in
 the normal automated suites.
