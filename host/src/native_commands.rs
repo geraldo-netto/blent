@@ -1,18 +1,19 @@
 //! Linux command port: reserve both exact child/collector observations before effects.
 use blent_config::{
-    commands::{AsyncCommandExt, COMMAND_TIMEOUT},
+    commands::{wait_until, AsyncCommandExt, COMMAND_TIMEOUT},
     retirement::{
         observations::{Observations, Reservation},
         Completion,
     },
 };
+#[cfg(test)]
+use std::time::Duration;
 use std::{
     future::Future,
     io,
     pin::Pin,
     process::Output,
     sync::{Mutex, MutexGuard},
-    time::Duration,
 };
 
 pub(crate) trait CommandPort: Sync {
@@ -144,14 +145,16 @@ impl ObservedCommands {
     }
     #[cfg(test)]
     async fn mutation_result(&self, program: &str, args: &[&str]) -> io::Result<Output> {
-        loop {
-            if let Some(result) = self.start_mutation(program, args)? {
-                return result
-                    .await
-                    .unwrap_or_else(|_| Err(io::Error::other("original mutation result lost")));
-            }
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
+        let mut started = Ok(None);
+        wait_until(|| {
+            started = self.start_mutation(program, args);
+            !matches!(started, Ok(None))
+        })
+        .await;
+        started?
+            .expect("admitted mutation")
+            .await
+            .unwrap_or_else(|_| Err(io::Error::other("original mutation result lost")))
     }
     #[cfg(test)]
     async fn mutate_bounded(&self, program: &str, args: &[&str]) -> io::Result<Output> {
@@ -180,14 +183,16 @@ impl ObservedCommands {
     }
     async fn native_result(&self, request: NativeRequest) -> io::Result<()> {
         let mut request = Some(request);
-        loop {
-            if let Some(result) = self.start_native(&mut request) {
-                return result
-                    .await
-                    .unwrap_or_else(|_| Err(io::Error::other("original native result lost")));
-            }
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
+        let mut started = None;
+        wait_until(|| {
+            started = self.start_native(&mut request);
+            started.is_some()
+        })
+        .await;
+        started
+            .expect("admitted native request")
+            .await
+            .unwrap_or_else(|_| Err(io::Error::other("original native result lost")))
     }
     async fn native_bounded(&self, request: NativeRequest) -> io::Result<()> {
         tokio::time::timeout(COMMAND_TIMEOUT, self.native_result(request))
@@ -202,9 +207,7 @@ impl ObservedCommands {
     async fn run(&self, program: &str, args: &[&str]) -> io::Result<Output> {
         // A command deadline does not authorize another effect while the old
         // original child or collector can still act. Cancellation stops this wait.
-        while !self.complete() {
-            tokio::time::sleep(Duration::from_millis(1)).await;
-        }
+        wait_until(|| self.complete()).await;
         let receipts = Mutex::new(self.reserve()?.map(Some));
         let observe = |proof: Completion| {
             receipts

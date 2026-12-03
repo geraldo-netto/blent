@@ -82,3 +82,48 @@ async fn t1433_failed_spawn_retires_collector_and_allows_later_commands() {
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
 }
+
+fn voluntary_switches() -> u64 {
+    std::fs::read_to_string("/proc/thread-self/status")
+        .unwrap()
+        .lines()
+        .find_map(|line| line.strip_prefix("voluntary_ctxt_switches:"))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap()
+}
+
+#[tokio::test]
+async fn t1886_held_predecessor_waiter_uses_bounded_cadence() {
+    // 1 ms polling woke about 490 times/s; the bounded command cadence
+    // (1 ms x8, then up to 10 ms) needs at most about 60 wakeups for 500 ms.
+    let pool = Pool::new(1).unwrap();
+    let original = pool.reserve().unwrap();
+    let commands = ObservedCommands::default();
+    let [collector, unused] = commands.reserve().unwrap();
+    collector.bind(original.completion());
+    drop(unused);
+    let before = voluntary_switches();
+    let release = tokio::spawn(async move {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        drop(original);
+    });
+    let started = std::time::Instant::now();
+    assert!(commands
+        .output("/bin/true", &[])
+        .await
+        .unwrap()
+        .status
+        .success());
+    let wakeups = voluntary_switches() - before;
+    release.await.unwrap();
+    assert!(started.elapsed() >= Duration::from_millis(500));
+    assert!(
+        wakeups < 120,
+        "T1886: {wakeups} wakeups while the predecessor was held"
+    );
+    while !commands.complete() {
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+}

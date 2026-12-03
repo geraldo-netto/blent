@@ -253,6 +253,10 @@ bounded observations for their original child and output collector. Property wri
 retain one original native D-Bus worker and its reply. Cancellation retains the
 original keyboard-operation gate until settlement; an acknowledged rejection
 settles, while a lost reply does not permit another keyboard effect.
+A command or native write waiting for an unsettled predecessor polls with the
+bounded command cadence: 1 ms for eight polls, then doubling to at most 10 ms
+(T1886). Waiting never settles the predecessor; cancelling the waiter only stops
+the wait.
 Input-owned final restoration inherits the existing input admission after process
 cutoff. Query receipts and mutation settlement are distinct from cleanup-task
 completion, avoiding a self-wait; the task holds no reference back to its input

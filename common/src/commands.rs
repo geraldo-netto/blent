@@ -197,6 +197,16 @@ impl SyncCommandExt for Command {
         result
     }
 }
+/// Wait for an owned predecessor with the bounded command cadence (T1886):
+/// 1 ms for the first polls, then doubling to 10 ms. Cancelling the returned
+/// future stops only this wait; it never proves that the predecessor completed.
+pub async fn wait_until(mut ready: impl FnMut() -> bool) {
+    let mut backoff = crate::idle_wait::Backoff::command();
+    while !ready() {
+        tokio::time::sleep(backoff.next()).await;
+    }
+}
+
 fn wait_collected(
     child: &mut std::process::Child,
     output: &mut CapturedOutput,

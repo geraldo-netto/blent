@@ -721,3 +721,24 @@ fn t1513_client_wait_covers_a_daemon_with_different_configured_budgets() {
     assert!(daemon_command_timeout(false) > DAEMON_STOP_TIMEOUT);
     assert!(daemon_command_timeout(true) > maximum_grace_and_reap);
 }
+
+#[tokio::test(start_paused = true)]
+async fn t1886_wait_until_uses_the_bounded_command_cadence() {
+    let started = tokio::time::Instant::now();
+    let mut polls = 0u32;
+    super::wait_until(|| {
+        polls += 1;
+        started.elapsed() >= Duration::from_millis(500)
+    })
+    .await;
+    // 1 ms x8, then 1, 2, 4, 8 and 10 ms steps: bounded growth, never above 10 ms.
+    assert!(started.elapsed() < Duration::from_millis(510));
+    assert!((50..=62).contains(&polls), "T1886: {polls} polls in 500 ms");
+    let mut immediate = 0;
+    super::wait_until(|| {
+        immediate += 1;
+        true
+    })
+    .await;
+    assert_eq!(immediate, 1);
+}
