@@ -725,12 +725,11 @@ private mount and PID namespaces. The suite uses no host display sockets or
 device mounts.
 
 `.github/workflows/portability.yml` then builds portable Linux packages and
-installs them in a clean Debian 12 container. The Arch job is designed to run
-the production `package()` recipe on the portable binaries, then install the
-result in a second clean container. Its current upload omits the recipe archive
-required by the Arch job. See [T1991](../TODO.md#installation-and-distribution).
-When the archive is available, the package manager resolves ordinary userspace
-dependencies and the smoke test assumes the external `evdi-dkms` prerequisite.
+installs them in clean Debian 12 and Arch containers. The upload carries the
+Linux archive and the Arch recipe archive of the same version. The Arch job runs
+the production `package()` recipe on the portable binaries, then installs the
+result in a second clean container. The package manager resolves ordinary
+userspace dependencies; the smoke test assumes the external `evdi-dkms` prerequisite.
 
 The Arch source `build()` recipe pins both Cargo builds to `target/`, matching
 `package()` even when `CARGO_TARGET_DIR` or Cargo configuration redirects other

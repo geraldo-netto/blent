@@ -1,6 +1,8 @@
 """T497: shipping rejects unknown/new glibc requirements and broken helper linkage."""
+import fnmatch
 import importlib.util
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -75,6 +77,28 @@ class PortabilityContractsTest(unittest.TestCase):
             with patch.object(portability.subprocess, 'check_output', side_effect=output):
                 with self.assertRaisesRegex(ValueError, binary):
                     portability.verify_bundle(root)
+
+    def test_t1991_smoke_inputs_are_produced_uploaded_and_versioned_together(self):
+        workflow = (REPO / '.github/workflows/portability.yml').read_text()
+        block = re.search(r'name: portability-packages\n\s+path: \|\n((?:\s+dist/\S+\n)+)', workflow)
+        uploaded = [line.strip().removeprefix('dist/') for line in block.group(1).splitlines()]
+        producers = [REPO / 'scripts/ci/build-artifacts.sh', REPO / 'packaging/build-packages.sh']
+        consumer = (REPO / 'scripts/ci/build-arch-package.sh').read_text()
+        version = re.search(r'^VERSION = (\S+)$', (REPO / 'Makefile').read_text(), re.M).group(1)
+        produced = {name for path in producers
+                    for name in re.findall(r'-czf "dist/(blent-\$VERSION-[\w.-]+)"', path.read_text())}
+        required = re.findall(r'"/artifacts/(blent-\$VERSION-[\w.-]+)"', consumer)
+        self.assertEqual(set(required), {'blent-$VERSION-PKGBUILD.tar.gz', 'blent-$VERSION-linux-x86_64.tar.gz'})
+        for name in required:
+            with self.subTest(name=name):
+                self.assertIn(name, produced, 'T1991: Arch input has no producer')
+                published = name.replace('$VERSION', version)
+                self.assertTrue(any(fnmatch.fnmatchcase(published, pattern) for pattern in uploaded),
+                                f'T1991: {published} is not uploaded for the Arch job')
+        # Producer and consumer select the same checkout version.
+        self.assertIn("sed -n 's/^VERSION = //p' /source/Makefile)", consumer)
+        for path in producers:
+            self.assertIn("sed -n 's/^VERSION = //p' Makefile)", path.read_text())
 
     def check_dynamic(self, root):
         needed = '(NEEDED) Shared library: [libevdi.so.1]'

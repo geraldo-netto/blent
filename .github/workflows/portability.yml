@@ -31,6 +31,7 @@ jobs:
             dist/*.AppImage
             dist/*AppImage-sources.tar.gz
             dist/*linux-x86_64.tar.gz
+            dist/*PKGBUILD.tar.gz
 
   smoke:
     needs: packages
