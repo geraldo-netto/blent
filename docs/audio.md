@@ -96,9 +96,8 @@ explicit Start again; reconnecting never resumes either direction automatically.
 Speaker focus denial prevents playback. Temporary focus loss pauses and clears
 queued sound; focus regain can resume only the same active session. Permanent
 focus loss stops it. Android can recreate a failed playback object and
-discard the interrupted block. The current recreation path can accept a
-different route as its first observation. [T1970](../TODO.md#media-lifecycle)
-tracks preserving the admitted route across recreation.
+discard the interrupted block. The replacement keeps the admitted route; if
+it reports a different route, playback stops and requires explicit Start.
 
 ## Quality and troubleshooting
 

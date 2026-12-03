@@ -36,7 +36,8 @@ internal class AudioOutput(private val budget: AudioBufferBudget, private val op
     private var track: OutputTrack? = null
     private var closed = false
     private var nativePaused = true
-    private var route = AudioRoute()
+    /** Admitted for the whole session; recreation never admits another route (T1970). */
+    private val route = AudioRoute()
     init { try { track = open() } catch (error: Exception) { focus.close(); throw error } }
     override val paused get() = focus.paused()
     override fun start() { check(!closed); synchronizeFocus() }
@@ -96,7 +97,7 @@ internal class AudioOutput(private val budget: AudioBufferBudget, private val op
     }
     private fun recreate(): SpeakerWrite {
         retireTrack()
-        track = open(); route = AudioRoute(); nativePaused = true
+        track = open(); nativePaused = true
         clockEpoch = clockEpoch % Long.MAX_VALUE + 1
         synchronizeFocus()
         return SpeakerWrite.Reset

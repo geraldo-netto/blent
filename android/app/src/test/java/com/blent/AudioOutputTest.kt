@@ -131,9 +131,9 @@ class AudioOutputTest {
         output.close(); output.close(); assertEquals(1, track.closes); assertEquals(1, focus.closes)
         try { output.start(); fail("closed track started") } catch (_: IllegalStateException) {}
     }
-    @Test fun t719_deadTrackRecreationDropsCurrentBlockAndResetsRoute() = runBlocking {
+    @Test fun t719_deadTrackRecreationDropsCurrentBlockAndRetainsRoute() = runBlocking {
         val focus = Focus(); val first = Track(); val replacement = Track(); var opens = 0
-        first.routeId = 1; replacement.routeId = 2
+        first.routeId = 1; replacement.routeId = 1
         first.result = { OutputWrite(0, true) }
         AudioOutput(AudioBufferBudget(40), { if (opens++ == 0) first else replacement }, focus) { 0 }.use { output ->
             output.start(); assertEquals(SpeakerWrite.Reset, output.write(chunk()))
@@ -143,6 +143,34 @@ class AudioOutputTest {
             try { output.write(chunk()); fail("changed route allowed") } catch (_: IllegalStateException) {}
         }
         assertEquals(1, replacement.closes); assertEquals(1, focus.closes)
+    }
+    /** T1970: recreation keeps the admitted route; only explicit Start may admit another. */
+    @Test fun t1970_recreationPreservesTheAdmittedRoute() = runBlocking {
+        suspend fun recreated(original: Int?, replacementRoute: Int?, check: suspend (AudioOutput, Track) -> Unit) {
+            val first = Track(); val replacement = Track(); var opens = 0
+            first.routeId = original; replacement.routeId = replacementRoute
+            first.result = { OutputWrite(0, true) }
+            AudioOutput(AudioBufferBudget(40), { if (opens++ == 0) first else replacement }, Focus()) { 0 }.use { output ->
+                output.start(); assertEquals(SpeakerWrite.Reset, output.write(chunk()))
+                check(output, replacement)
+            }
+            assertEquals(1, first.closes); assertEquals(1, replacement.closes)
+        }
+        recreated(1, 1) { output, replacement ->
+            assertEquals(SpeakerWrite.Written, output.write(chunk()))
+            assertEquals(1920, replacement.data.size())
+        }
+        recreated(1, 2) { output, replacement ->
+            try { output.write(chunk()); fail("T1970 recreation admitted a different route") }
+            catch (error: IllegalStateException) { assertEquals("Audio route changed. Start again on your computer.", error.message) }
+            assertEquals("T1970 audio reached a different route", 0, replacement.data.size())
+        }
+        recreated(null, 2) { output, replacement ->
+            assertEquals(SpeakerWrite.Written, output.write(chunk()))
+            replacement.routeId = 3
+            try { output.write(chunk()); fail("T1970 changed replacement route allowed") } catch (_: IllegalStateException) {}
+            assertEquals(1920, replacement.data.size())
+        }
     }
     @Test fun t719_invalidNativeCountsClockAndCompleteWriteDeadline() = runBlocking {
         for (count in listOf(Int.MIN_VALUE, -1, 1, 3, 959, 961, Int.MAX_VALUE)) {
