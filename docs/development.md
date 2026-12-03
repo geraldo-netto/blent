@@ -79,7 +79,7 @@ or a supported `qdbus` variant. X11 mapping needs
 `xinput` and `xrandr`. See [installation.md](installation.md).
 
 ```bash
-make build            # EVDI helper + workspace binaries
+make build            # EVDI and USB helpers + workspace binaries
 make install          # copies to ~/.local/bin, installs/reloads the user unit
 make setup-system     # modprobe.d / modules-load.d / udev rule (sudo)
 ```
