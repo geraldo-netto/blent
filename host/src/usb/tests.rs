@@ -1023,7 +1023,13 @@ async fn t691_absent_inventory_cleanup_requires_reconfirmed_identity() {
 
 #[test]
 fn t1358_removed_authentication_toggle_cannot_disable_preview_credentials() {
-    let config: blent_config::FileConfig = toml::from_str("require_token = false").unwrap();
+    // T2008: the removed toggle is rejected explicitly, so it can never reach the monitor.
+    for value in ["false", "true"] {
+        let removed =
+            toml::from_str::<blent_config::FileConfig>(&format!("require_token = {value}"));
+        assert!(removed.unwrap_err().to_string().contains("require_token"));
+    }
+    let config = blent_config::FileConfig::default();
     assert!(!toml::to_string(&config).unwrap().contains("require_token"));
     assert!(monitor::Monitor::new(Adb(Fake::default()), config, watch::channel(false).1).is_ok());
 }
