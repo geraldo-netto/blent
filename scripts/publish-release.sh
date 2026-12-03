@@ -83,10 +83,16 @@ echo "All $(( ${#ASSETS[@]} )) files present."
 
 python3 scripts/verify-release-apk.py "dist/blent-$VERSION/blent.apk"
 
-# Checksums for everything above, published alongside.
-( cd dist && sha256sum "blent-$VERSION-linux-x86_64.tar.gz" "blent-$VERSION-x86_64.AppImage" "blent-$VERSION-AppImage-sources.tar.gz" \
-    "blent-$VERSION-PKGBUILD.tar.gz" > SHA256SUMS \
-  && cp "blent-$VERSION/blent.apk" . && sha256sum blent.apk >> SHA256SUMS && rm blent.apk )
+# Checksums for everything above, published alongside. The APK is uploaded as
+# blent.apk; hash it in place and record that name without touching dist/blent.apk.
+write_checksums() {
+  local apk
+  apk=$(sha256sum < "dist/blent-$VERSION/blent.apk") || return
+  ( cd dist && sha256sum "blent-$VERSION-linux-x86_64.tar.gz" "blent-$VERSION-x86_64.AppImage" \
+      "blent-$VERSION-AppImage-sources.tar.gz" "blent-$VERSION-PKGBUILD.tar.gz" > SHA256SUMS ) || return
+  printf '%s  blent.apk\n' "${apk%% *}" >> dist/SHA256SUMS
+}
+write_checksums
 ASSETS+=("dist/SHA256SUMS:text/plain")
 
 check_release_refs

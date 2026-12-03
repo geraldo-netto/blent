@@ -192,6 +192,25 @@ class ReleaseTest(unittest.TestCase):
         self.assertEqual(requests[-1]['method'], 'PATCH')
         self.assertTrue(any(r['method'] == 'GET' for r in requests))
 
+    def test_t1912_apk_checksum_never_writes_its_published_name_in_dist(self):
+        import hashlib
+        self.enable_uploads()
+        apk = (self.root / 'dist/blent-1.2.3/blent.apk').read_bytes()
+        for failure in [None, 'http']:
+            with self.subTest(failure=failure):
+                sibling = self.write('dist/blent.apk', 'preexisting sibling')
+                (self.base / 'api-state').unlink(missing_ok=True)
+                self.env.pop('BLENT_TEST_FAILURE', None)
+                if failure:
+                    self.env.update(BLENT_TEST_FAILURE=failure, BLENT_TEST_FAIL_INDEX='0')
+                result = self.publish()
+                self.assertEqual(result.returncode != 0, failure is not None, result.stdout + result.stderr)
+                self.assertEqual(sibling.read_text(), 'preexisting sibling',
+                                 'T1912: checksum generation replaced an unrelated dist artifact')
+                sums = (self.root / 'dist/SHA256SUMS').read_text().splitlines()
+                self.assertEqual(sums[-1], hashlib.sha256(apk).hexdigest() + '  blent.apk')
+                self.assertEqual(len(sums), 5)
+
     def test_t118_credentials_absent_from_arguments_and_logs(self):
         self.enable_uploads()
         result = self.publish()
