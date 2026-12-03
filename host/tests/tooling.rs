@@ -418,6 +418,7 @@ fn t141_installers_launch_desktop_paths_with_reserved_characters() {
         for name in [
             "blent",
             "blent-gui",
+            "blent-audio",
             "blent-usb-broker",
             "blent-usb-io",
             "evdi_helper",
@@ -498,7 +499,13 @@ fn t096_desktop_launches_installed_gui_with_stale_path() {
     );
     let makefile = std::fs::read_to_string(repo().join("Makefile")).unwrap();
     sandbox.write("Makefile", &makefile);
-    for name in ["blent", "blent-gui", "blent-usb-broker", "blent-usb-io"] {
+    for name in [
+        "blent",
+        "blent-gui",
+        "blent-audio",
+        "blent-usb-broker",
+        "blent-usb-io",
+    ] {
         sandbox.script(
             &format!("target/release/{name}"),
             "#!/bin/sh\necho installed\n",
