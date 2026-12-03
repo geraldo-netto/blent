@@ -118,6 +118,9 @@ public final class ScaleTrial extends Service {
     private static void validatePatternTiming(Intent intent, boolean pattern) {
         if (pattern && (intent.hasExtra("seconds") || intent.hasExtra("render_delay_ms")))
             throw new IllegalArgumentException("Use duration and render delay only for camera trials");
+        // Pattern.write always renders through CameraScale; never label it direct (T1951).
+        if (pattern && !intent.getBooleanExtra("scale", false))
+            throw new IllegalArgumentException("Generated patterns require the scaled path");
     }
 
     private static void observeCamera(CameraManager manager, String camera, Size input, Size output, boolean scale,

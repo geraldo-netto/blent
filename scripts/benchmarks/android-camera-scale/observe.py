@@ -45,6 +45,9 @@ def parse_options():
     args = parser.parse_args()
     if args.pattern and (args.delay is not None or args.seconds is not None):
         parser.error("--delay and --seconds are camera timing options. Use them only for camera trials.")
+    if args.pattern and not args.scaled:
+        # T1951: the generated pattern always renders through CameraScale.
+        parser.error("--pattern renders through the scaler. Add --scaled so the result labels that path.")
     return args
 
 

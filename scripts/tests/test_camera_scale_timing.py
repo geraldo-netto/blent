@@ -104,6 +104,45 @@ class CameraScaleTimingTest(unittest.TestCase):
             self.observe(camera, ())
             self.assertFalse(camera.with_suffix('.h264').exists())
 
+    def test_t1951_pattern_requires_the_scaled_renderer_before_adb(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = Path(directory) / 'result.json'
+            for size in ['640x360', '800x450']:
+                argv = [value for value in args(result, '--pattern') if value != '--scaled']
+                argv[argv.index('--output') + 1] = size
+                errors = io.StringIO()
+                with self.subTest(size=size), patch.object(sys, 'argv', argv), \
+                        patch.object(OBSERVER, 'active', side_effect=AssertionError('Reached ADB admission')), \
+                        contextlib.redirect_stderr(errors), self.assertRaises(SystemExit) as rejected:
+                    OBSERVER.main()
+                self.assertEqual(rejected.exception.code, 2, 'T1951: direct pattern label admitted')
+                self.assertIn('--scaled', errors.getvalue())
+                self.assertFalse(result.exists())
+
+    def test_t1951_equal_size_requests_label_the_actual_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = Path(directory) / 'result.json'
+            for options, scaled in [(('--pattern',), True), ((), True), (('direct',), False)]:
+                with self.subTest(options=options):
+                    result.unlink(missing_ok=True)
+                    result.with_suffix('.h264').unlink(missing_ok=True)
+                    argv = args(result, *[o for o in options if o != 'direct'])
+                    argv[argv.index('--output') + 1] = '640x360'
+                    if not scaled:
+                        argv.remove('--scaled')
+                    command = self.observe_argv(argv)
+                    self.assertEqual(command[command.index('scale') + 1], str(scaled).lower())
+
+    @staticmethod
+    def observe_argv(argv):
+        with patch.object(sys, 'argv', argv), \
+                patch.object(OBSERVER, 'active', return_value=False), \
+                patch.object(OBSERVER, 'uuid4', return_value=CASE), \
+                patch.object(OBSERVER, 'receive', return_value=REPORT), \
+                patch.object(OBSERVER, 'adb', return_value=b'Active Camera Clients:\n[]') as adb:
+            OBSERVER.main()
+        return next(call.args for call in adb.call_args_list if call.args[2] == 'am')
+
     @staticmethod
     def observe(result, options):
         with patch.object(sys, 'argv', args(result, *options)), \
