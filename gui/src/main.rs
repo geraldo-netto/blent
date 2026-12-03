@@ -1066,8 +1066,9 @@ impl App {
             ui.label(
                 egui::RichText::new(
                     "Nothing is streamed: the pen drives this machine's own \
-                     screen, so there is no display latency at all. Pressure, \
-                     tilt and the eraser still work.",
+                     screen, so there is no display latency. Pen pressure, tilt \
+                     and eraser events are forwarded when your tablet reports them; \
+                     support depends on the device and the app.",
                 )
                 .weak()
                 .size(11.0),
@@ -2017,6 +2018,24 @@ mod tests {
         click_settings_text(&mut app, &ctx, mode, input_test_frame);
         click_settings_text(&mut app, &ctx, pen, input_test_frame);
         assert!(!app.cfg.input_pen);
+    }
+
+    #[test]
+    fn t2005_pen_mode_note_describes_forwarding_not_device_support() {
+        let (_settings_directory, mut app) = settings_test_app(Tab::Display);
+        let text = input_test_frame(&mut app, &egui::Context::default(), Vec::new());
+        let note: Vec<_> = text
+            .iter()
+            .filter(|(text, _)| text.starts_with("Nothing is streamed"))
+            .collect();
+        assert_eq!(note.len(), 1, "{text:?}");
+        assert!(
+            note[0].0.contains("are forwarded when your tablet reports them")
+                && note[0].0.contains("support depends on the device and the app"),
+            "T2005: {}",
+            note[0].0
+        );
+        assert!(!note[0].0.contains("still work"), "T2005: {}", note[0].0);
     }
 
     #[test]
