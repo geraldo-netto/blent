@@ -68,6 +68,41 @@ class ShellTest(unittest.TestCase):
                 merge(root, trace, manifest, data)
                 self.assertEqual(result(functions[0], data)['passes'], not modified)
 
+    def test_t1939_arch_package_hooks_receive_individual_counters(self):
+        repo = Path(__file__).resolve().parents[2]
+        name = 'packaging/arch/blent.install'
+        functions = list(syntax_functions(Path(name), (repo/name).read_text(), 'shell'))
+        self.assertEqual([f.name for f in functions], ['post_install', 'post_upgrade'])
+        manifest = dict(sources={name: fingerprint(repo/name)}, functions=[asdict(f) for f in functions])
+        tools = Path(__file__).resolve().parent
+        stubs = 'bash() { :; }\ntouch() { :; }\n'
+        for entry, expected in [(None, [False, False]), ('post_install', [True, False]),
+                                ('post_upgrade', [True, True])]:
+            with self.subTest(entry=entry), tempfile.TemporaryDirectory() as directory:
+                directory = Path(directory)
+                manifest_path = directory/'manifest.json'
+                manifest_path.write_text(json.dumps(manifest))
+                trace = directory/'trace'
+                if entry:
+                    fragment = directory/'hooks.sh'
+                    fragment.write_text(stubs + (repo/name).read_text() + entry + '\n')
+                    env = dict(os.environ, BASH_ENV=str(tools/'trace.sh'),
+                               BLENT_SHELL_COVERAGE_DIR=str(trace), BLENT_COVERAGE_ROOT=str(repo),
+                               BLENT_COVERAGE_MANIFEST=str(manifest_path),
+                               BLENT_SHELL_COVERAGE_PYTHON=sys.executable,
+                               BLENT_SHELL_COVERAGE_ORIGINS=str(tools/'shell_origins.py'))
+                    env.pop('COVERAGE_PROCESS_START', None)
+                    env.pop('BLENT_PYTHON_CALLS', None)
+                    process = subprocess.run(['bash', fragment], env=env, capture_output=True)
+                    self.assertEqual(process.returncode, 0, process.stderr)
+                    fragment.unlink()
+                else:
+                    trace.mkdir()
+                data = {}
+                merge(repo, trace, manifest, data)
+                self.assertEqual([result(f, data)['passes'] for f in functions], expected,
+                                 'T1939: Arch hook counters were not attributed individually')
+
     def test_t497_trace_preserves_status_and_weird_paths_without_logging_arguments(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
