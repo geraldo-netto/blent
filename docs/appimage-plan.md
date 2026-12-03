@@ -179,8 +179,8 @@ they do not establish legal completeness.
 
 `packaging/appimage/build.py` consumes the portable Debian 12 Linux bundle.
 `packaging/ci/Dockerfile` supplies the dependencies and matching source indexes.
-Packaging tools/runtime are pinned with SHA-256 in `tools.json`; a changed or
-missing digest fails before execution. Every bundled ELF is checked against the
+Packaging tools are pinned with SHA-256 in `tools.json` and runtime sources in
+`runtime-inputs.json`; a changed or missing digest fails before execution. Every bundled ELF is checked against the
 glibc 2.36 ceiling. Missing libraries or corresponding sources fail packaging.
 `ffmpeg.json` pins the upstream FFmpeg source and NV codec headers;
 `ffmpeg_bundle.py` verifies them before extraction/build. Packaging builds this
