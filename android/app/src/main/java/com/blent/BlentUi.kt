@@ -305,7 +305,8 @@ private fun PenOnlyScreen(directInput: Boolean) {
             Spacer(Modifier.height(28.dp))
             Text(
                 if (directInput) "Input preview. Video and stylus unavailable.\nPhysical tablet acceptance pending." else "Nothing is streamed to this screen in this mode, so there is no\n" +
-                    "display latency at all. Pressure, tilt and the eraser all work.",
+                    "display latency. Pen pressure, tilt and eraser events are forwarded when your tablet reports them;\n" +
+                    "support depends on the device and the app.",
                 fontSize = 13.sp, lineHeight = 22.sp, color = Color(0xFF9A9AAE),
                 textAlign = TextAlign.Center
             )

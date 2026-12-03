@@ -423,6 +423,10 @@ class SettingsLayoutTest {
             compose.onNodeWithText(draw).assertDoesNotExist() // WebSocket open is not authentication.
             compose.runOnIdle { listener.onMessage(old, greeting) }
             compose.onNodeWithText(draw).assertIsDisplayed()
+            // T1923: forwarding is described; device/application support is not promised.
+            compose.onNodeWithText("are forwarded when your tablet reports them", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("support depends on the device and the app", substring = true).assertIsDisplayed()
+            compose.onNodeWithText("all work", substring = true).assertDoesNotExist()
             compose.runOnIdle { listener.onFailure(old, java.io.IOException("USB detached"), null) }
             compose.onNodeWithText(draw).assertDoesNotExist()
             compose.onNodeWithText("Reconnecting to your computer…").assertIsDisplayed()
