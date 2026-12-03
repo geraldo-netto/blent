@@ -53,8 +53,8 @@ GPU execution, kernel driver work, Xorg, Chrome and Bluetooth scheduling are
 outside this setting. PipeWire's existing real-time audio threads retain their
 scheduling class; Blent requests no real-time policy.
 
-Android's synchronous render thread already requests `Thread.MAX_PRIORITY` in
-`DecoderConfiguration`/`DecoderSession`. This change does not elevate vendor
+Android's synchronous `blent-render` thread already requests `Thread.MAX_PRIORITY`
+in `DecoderOutputAndroid`. This change does not elevate vendor
 codec services, alter Android process importance or replace foreground-service
 and power-management rules.
 
@@ -82,7 +82,7 @@ roll back a live experiment. Do not stop these scopes merely to reset priority:
 stopping a scope can terminate its processes.
 
 The historical live experiment changed scheduler settings on its installed
-build without restarting the display. See the linked comparison for scope.
+build without restarting the display.
 
 Sources: [Linux CPU controller](https://www.kernel.org/doc/html/v6.12/admin-guide/cgroup-v2.html),
 [Windows priority inheritance](https://learn.microsoft.com/en-us/windows/win32/procthread/scheduling-priorities),
