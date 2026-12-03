@@ -136,8 +136,8 @@ requires its original SDK permission and retains gain/input preferences; speaker
 retain volume/route/low-latency preferences. USB withdrawal is independent of ADB.
 
 Controller admission observes portable completion proofs independently of status
-or backend Result. Per direction, a fixed pair tracks original USB owner and native
-helper. Linux records each proof immediately after creation, before publication.
+or backend Result. Per direction, a fixed pair tracks the original connection owner
+(ADB mapping lease or USB registration) and native helper. Linux records each proof immediately after creation, before publication.
 Closed descriptors, cancellation, helper execution exit, timeout or backend return
 (success/error/panic) cannot release Start while actual retirement is pending.
 Stopping also retains control-worker completion through bounded Drop/shutdown.
