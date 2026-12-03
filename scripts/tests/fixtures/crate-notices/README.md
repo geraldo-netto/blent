@@ -10,3 +10,8 @@ AccessKit's upstream MIT and Apache-2.0 texts, revision and immutable source URL
 are retained under `packaging/appimage/supplemental-notices/accesskit/` and its
 catalog. Production-source validation uses the full cached registry archive,
 as recorded in the T1280 review evidence.
+
+`mp4ra-rust/` is the equivalent T1739 metadata-only fixture for the published
+mp4ra-rust 0.6.0 crate (archive SHA-256
+`50e73e22289737589d1575517eefead53c7bbd7e11546437f97b3859694c1a08`); its
+supplemental texts are under `packaging/appimage/supplemental-notices/mp4ra-rust/`.
