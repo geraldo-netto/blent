@@ -72,7 +72,7 @@ state and a 256-entry lookup table. The CLI controls are
 **Shadow correction**, strength, mirror and rotation apply to the next processed
 frame of the current session; they do not reopen the camera, decoder or transport.
 In **Manual tuning → Tablet image adjustments**, the camera’s capabilities
-determine which controls are available. Exposure compensation, metering and anti-flicker apply
+determine which controls are available. Exposure compensation, metering, noise reduction and anti-flicker apply
 live, as do bitrate ceiling, floor and adaptive bitrate. Unsupported choices are
 disabled. Exposure defaults to **0 EV**; metering and anti-flicker use **Device
 default**. Positive exposure can brighten the face but clip highlights or blur
