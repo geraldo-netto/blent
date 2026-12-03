@@ -305,18 +305,26 @@ fn t497_setup_and_lifecycle_actions_use_private_stub_commands() {
     assert_eq!(check_for_update(), Some("999.0.0".into()));
 }
 
+/// T1974: login startup and opening the tablet app are independent preferences.
 fn autostart_actions(app: &mut App, ctx: &egui::Context) {
-    for (enabled, message) in [
-        (false, "Autostart on — opens the app on a fresh attachment"),
-        (true, "Autostart off"),
-    ] {
-        app.status.lock().unwrap().autostart = Some(enabled);
-        click_settings_text(app, ctx, "Start Blent with the desktop", autostart_frame);
-        wait_for_work(app);
-        assert_eq!(
-            app.message,
-            format!("Change login startup preference: {message}")
-        );
+    for open_app in [false, true] {
+        app.cfg.auto_launch_app = open_app;
+        for (enabled, message) in [
+            (false, "Blent will start with the desktop"),
+            (true, "Blent will not start with the desktop"),
+        ] {
+            app.status.lock().unwrap().autostart = Some(enabled);
+            click_settings_text(app, ctx, "Start Blent with the desktop", autostart_frame);
+            wait_for_work(app);
+            assert_eq!(
+                app.message,
+                format!("Change login startup preference: {message}")
+            );
+            assert_eq!(
+                app.cfg.auto_launch_app, open_app,
+                "T1974: login startup changed the tablet app preference"
+            );
+        }
     }
 }
 

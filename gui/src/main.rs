@@ -1189,12 +1189,13 @@ impl App {
             FeedbackArea::Settings,
             "Change login startup preference",
             move || {
+                // T1974: report only login startup; opening the tablet app is separate.
                 set_autostart(auto)
                     .map(|_| {
                         if auto {
-                            "Autostart on — opens the app on a fresh attachment".into()
+                            "Blent will start with the desktop".into()
                         } else {
-                            "Autostart off".into()
+                            "Blent will not start with the desktop".into()
                         }
                     })
                     .unwrap_or_else(|e| e)
