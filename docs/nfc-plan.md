@@ -101,6 +101,37 @@ Connection handling:
 - A finished attempt publishes its outcome once, with an increasing completion
   number. Status text never includes tag contents.
 
+## Tablet reader
+
+The Android reader lives in `NfcReceiver.kt`, `NfcReadOwner.kt`,
+`AndroidNfcReader.kt` and `NfcControls.kt`. It handles one host request at a
+time:
+
+1. `NfcReceiver` accepts only the shell-sent invitation (the receiver requires
+   the `DUMP` permission). It rejects a token that is not 64 lowercase hex
+   characters, a port outside 1–65535 or a wait outside 5–120 seconds. A
+   request is never logged with its credential.
+2. A new request replaces an unfinished one. The replaced request gets no
+   answer, and its callbacks can no longer publish anything.
+3. The request waits for a resumed Blent screen. With the screen open, the
+   tablet answers at once with `unsupported` (no NFC adapter) or `disabled`
+   (NFC switched off).
+4. Sharing needs the setting **Allow the computer to request NFC tag reads**.
+   Without it the tablet asks once: Allow remembers the choice and continues;
+   Decline answers `unauthorized`. Clearing the setting answers `unauthorized`
+   for an active request.
+5. Reader mode is enabled for NFC-A, -B, -F, -V and barcode tags for at most
+   the requested wait. The first tag claims the read and retires reader mode,
+   so a second tag is ignored. The `Ndef` read has a 2-second deadline.
+6. The tablet sends one greeting and outcome to the invited loopback port and
+   requires the host's acknowledgement.
+
+The read ends with `timed_out` after the wait, and with `cancelled` when the
+user cancels or the screen pauses. Returning to the screen never restarts the
+read. When neither happens, the request expires 25 seconds after its wait,
+shortly before the host gives up. The dialog then reports whether the computer
+received the result.
+
 ## Verified platform capabilities
 
 On September 30, read-only queries against the connected RugKing Pad 2 Pro
@@ -130,7 +161,6 @@ emulation are separate operations, outside this read-only feature.
 The [Tablet NFC sharing backlog](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/TODO.md#tablet-nfc-sharing)
 tracks the remaining steps:
 
-- T1667: the Android reader.
 - T1904: the desktop control.
 - T1665: end-to-end acceptance.
 - T2022: USB transport.

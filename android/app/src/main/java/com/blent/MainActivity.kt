@@ -41,6 +41,7 @@ class MainActivity : ComponentActivity() {
     private val displayRoutes = ConnectionDisplayBinding(DisplayRouteTarget { session.selectDisplay(it) })
     private lateinit var powerBinding: StreamingPowerBinding
     internal lateinit var windowPolicy: ActivityWindowPolicy; private set
+    private lateinit var nfc: NfcReadOwner
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,6 +57,8 @@ class MainActivity : ComponentActivity() {
         speakers = AudioOwner.get(applicationContext, 2)
         val microphoneAccess = checkNotNull(AudioOwner.access(1))
         val speakerAccess = checkNotNull(AudioOwner.access(2))
+        val (nfcOwner, nfcPreferences) = NfcOwner.get(applicationContext)
+        nfc = nfcOwner
         powerBinding = StreamingPowerBinding(this)
         windowPolicy = ActivityWindowPolicy(this, prefs)
         windowPolicy.applyDisplaySettings()
@@ -79,10 +82,11 @@ class MainActivity : ComponentActivity() {
                     displayRefreshRates = windowPolicy.supportedDisplayModes().map { it.refreshRate },
                     onSettingsEvent = ::settingsEvent,
                     connectionControls = { ConnectionControls(connection, configuredConnection, savedComputers) },
-                    cameraControls = { CameraControls(cameras, cameraAccess); AudioControls(microphone, microphoneAccess); AudioControls(speakers, speakerAccess) },
+                    cameraControls = { CameraControls(cameras, cameraAccess); AudioControls(microphone, microphoneAccess); AudioControls(speakers, speakerAccess); NfcSettings(nfcOwner, nfcPreferences) },
                     inputControls = { session.InputControls() },
                 )
                 ConnectionPairingDialog(connection)
+                NfcReadDialog(nfcOwner)
             }
         }
         // T1396: recreation retains the launch Intent; it is not a new attachment.
@@ -159,6 +163,17 @@ class MainActivity : ComponentActivity() {
         session.start()
         displayObservation?.cancel()
         displayObservation = lifecycleScope.launch { connection.state.collect { displayRoutes.apply(it) } }
+    }
+
+    // T1667: Android permits reader mode only for a resumed Activity.
+    override fun onResume() {
+        super.onResume()
+        nfc.attach(AndroidNfcReader(this))
+    }
+
+    override fun onPause() {
+        nfc.detach()
+        super.onPause()
     }
 
     private fun startWindowWake() {
