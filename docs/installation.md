@@ -157,7 +157,9 @@ The full source/tarball installer enables the service and creates its login entr
 when the user manager is reachable; otherwise it creates a direct-daemon entry.
 It reports the route and does not start the daemon during installation.
 `make install` preserves the autostart preference and repairs the entry for an
-already enabled service. Switching to systemd replaces a direct-daemon entry.
+already enabled service. Otherwise it points an existing direct-daemon entry at
+the newly installed `blent`, keeping its other keys; it never creates one.
+Switching to systemd replaces a direct-daemon entry.
 
 The user service starts the shared ADB server in an independent scope before
 connecting to it on loopback port 5037. Stopping Blent preserves that server and

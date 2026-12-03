@@ -278,6 +278,16 @@ install_desktop_autostart() {
     install_autostart_entry bash "$SCRIPT_DIR/write-desktop-entry.sh" "$BIN_DIR/blent" "$SCRIPT_DIR/blent-autostart.desktop" start
 }
 
+retarget_direct_autostart() {
+    # T1942: a direct entry names the daemon path. Keep the preference and the
+    # entry's other keys, but start the program from this installation.
+    local entry="$CONFIG_BASE/autostart/blent.desktop" service
+    [ -f "$entry" ] || return 0
+    service=$(grep '^Exec=' "$SCRIPT_DIR/blent-service-autostart.desktop") || return
+    grep -qxF -- "$service" "$entry" && return 0
+    install_autostart_entry bash "$SCRIPT_DIR/write-desktop-entry.sh" "$BIN_DIR/blent" "$entry" start
+}
+
 configure_managed_autostart() {
     if [ "${1:-enable}" = enable ]; then
         systemctl --user enable blent.service || return
@@ -285,6 +295,8 @@ configure_managed_autostart() {
     # Repair existing enabled installations even when preserving the preference.
     if systemctl --user is-enabled --quiet blent.service 2>/dev/null; then
         install_autostart_entry cat "$SCRIPT_DIR/blent-service-autostart.desktop" || return
+    else
+        retarget_direct_autostart || return
     fi
     info "User service installed; desktop login follows the autostart preference. Start now with: systemctl --user start blent"
 }
@@ -299,6 +311,7 @@ install_user_service() {
         install_desktop_autostart || return
         info "Desktop autostart enabled (no systemd user manager); start now with: blent start"
     else
+        retarget_direct_autostart || return
         info "No systemd user manager; desktop autostart preference unchanged. Enable it in Blent settings."
     fi
 }
