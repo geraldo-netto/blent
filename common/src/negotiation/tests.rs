@@ -290,3 +290,40 @@ fn t1199_bounded_protocol_and_scope_matrix_requires_current_scoped_schema() {
         }
     }
 }
+
+#[test]
+fn t1937_unknown_fields_are_rejected_at_every_report_depth() {
+    let base = serde_json::to_value(report()).unwrap();
+    for pointer in ["", "/details/0", "/details/0/profiles/0"] {
+        let mut value = base.clone();
+        value
+            .pointer_mut(pointer)
+            .unwrap()
+            .as_object_mut()
+            .unwrap()
+            .insert("low_latancy".into(), serde_json::json!(true));
+        assert!(
+            serde_json::from_value::<DecoderCapabilities>(value).is_err(),
+            "T1937: misspelled property at {pointer:?} was ignored"
+        );
+    }
+}
+
+#[test]
+fn t1937_genuinely_absent_optional_values_remain_unknown() {
+    let mut value = serde_json::to_value(report()).unwrap();
+    let detail = value["details"][0].as_object_mut().unwrap();
+    for key in ["hardware", "low_latency", "operating_rate"] {
+        detail.remove(key);
+    }
+    let parsed: DecoderCapabilities = serde_json::from_value(value).unwrap();
+    assert!(parsed.valid());
+    let detail = &parsed.details[0];
+    assert_eq!(
+        (detail.hardware, detail.low_latency, detail.operating_rate),
+        (None, None, None)
+    );
+    let choice = parsed.choose(&stream("baseline", 8, 31), true).unwrap();
+    assert!(!choice.low_latency);
+    assert_eq!(choice.operating_rate, None);
+}

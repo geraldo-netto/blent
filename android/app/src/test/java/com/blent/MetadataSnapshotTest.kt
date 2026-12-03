@@ -85,6 +85,21 @@ class MetadataSnapshotTest {
         for (index in 0 until 4) assertEquals("vendor.avc.$index", details.getJSONObject(index).getString("name"))
     }
 
+    /** T1937: the host rejects unknown nested keys, so the producer emits exactly its schema. */
+    @Test fun t1937_detailAndProfileRowsUseOnlyTheHostSchemaKeys() {
+        val caps = capability()
+        caps.profileLevels = arrayOf(Levels().apply { profile = Levels.AVCProfileHigh; level = Levels.AVCLevel41 })
+        for (report in listOf(MediaInventory.describe(codec(), "h264", 640, 480, 30, { caps }, { _, _ -> true })!!,
+            MediaInventory.describe(codec(), "h264", 640, 480, 30, { error("details unavailable") })!!)) {
+            assertEquals(setOf("name", "codec", "hardware", "low_latency", "operating_rate", "profiles"),
+                report.keys().asSequence().toSet())
+            for (index in 0 until report.getJSONArray("profiles").length()) {
+                assertEquals(setOf("profile", "level", "depth"),
+                    report.getJSONArray("profiles").getJSONObject(index).keys().asSequence().toSet())
+            }
+        }
+    }
+
     @Test fun t802_unknownProfileRangesAndNativeFailuresNeverBecomePositiveClaims() {
         val caps = capability()
         val random = java.util.Random(802)

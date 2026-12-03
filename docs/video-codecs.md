@@ -104,10 +104,10 @@ control locks. Responses from retired sockets or superseded requests are
 ignored. Busy or failed queries are retried by the current request, with delays
 from 100 ms to 2 seconds; they never advertise an empty inventory. Cancelling a
 request cancels its retry, while the query worker retains original cleanup.
-The host rejects unavailable markers and unknown fields in the report envelope.
-The current parser ignores unknown fields inside decoder detail and profile
-objects. [T1937](../TODO.md#display-capture-and-routing) tracks strict checking
-for those records. A completed query that finds no decoders may still report
+The host rejects unavailable markers and unknown fields in the report envelope
+and in each decoder detail and profile object, so a misspelled optional property
+is an error rather than an unknown value. Optional detail values may be absent
+or null; both mean unknown. A completed query that finds no decoders may still report
 an empty list.
 The host requires exact dimensions/FPS and a supported protocol before
 selecting VP9 or AV1. Without current evidence, it uses `libx264` while preserving the

@@ -20,7 +20,9 @@ pub struct DecoderCapabilities {
     pub details: Vec<Decoder>,
 }
 
+/// T1937: misspelled optional properties are rejected, not read as unknown.
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Decoder {
     pub name: String,
     pub codec: String,
@@ -32,6 +34,7 @@ pub struct Decoder {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct Profile {
     pub profile: String,
     /// Codec-standard level times ten; HEVC main tier only in this revision.
