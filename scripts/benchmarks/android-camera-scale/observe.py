@@ -54,15 +54,43 @@ def timing_extras(args):
     return ["--ei", "render_delay_ms", str(delay), "--ei", "seconds", str(seconds)]
 
 
-def main():
-    args = parse_options()
-    if args.result.exists():
-        raise FileExistsError(args.result)
-    if active(args.serial):
+def outputs(args):
+    """Result and, for a pattern, its distinct sibling recording (T1949)."""
+    paths = [args.result]
+    if args.pattern:
+        paths.append(args.result.with_suffix(".h264"))
+        if paths[0] == paths[1]:
+            raise ValueError("--result must not end in .h264 for a pattern run")
+    return paths
+
+
+def reserve(paths):
+    """Exclusively create every output before ADB; never truncate existing evidence."""
+    created = []
+    try:
+        for path in paths:
+            path.open("xb").close()
+            created.append(path)
+    except BaseException:
+        release(created)
+        raise
+    return created
+
+
+def release(paths):
+    for path in paths:
+        path.unlink(missing_ok=True)
+
+
+def admit(serial):
+    if active(serial):
         raise RuntimeError("An existing trial is running")
-    clients = adb(args.serial, "shell", "dumpsys", "media.camera").partition(b"Active Camera Clients:")[2]
+    clients = adb(serial, "shell", "dumpsys", "media.camera").partition(b"Active Camera Clients:")[2]
     if not clients.lstrip().startswith(b"[]"):
         raise RuntimeError("Camera is busy or idle state unavailable")
+
+
+def run_case(args):
     case = str(uuid4())
     adb(args.serial, "shell", "am", "start-foreground-service", "-n", PACKAGE + "/.ScaleTrial",
         "--es", "case", case, "--es", "camera", args.camera, "--es", "input", args.input,
@@ -71,12 +99,27 @@ def main():
     report = receive(args.serial, case)
     while active(args.serial):
         time.sleep(0.25)
+    return report
+
+
+def main():
+    args = parse_options()
+    paths = reserve(outputs(args))
+    try:
+        admit(args.serial)
+        report = run_case(args)
+    except BaseException:
+        release(paths)
+        raise
     args.result.write_text(json.dumps(report) + "\n")
-    if "error" in report:
-        raise RuntimeError(report["error"])
-    if args.pattern:
-        args.result.with_suffix(".h264").write_bytes(adb(args.serial, "exec-out", "run-as",
-                                                         PACKAGE, "cat", "files/pattern.h264"))
+    try:
+        if "error" in report:
+            raise RuntimeError(report["error"])
+        if args.pattern:
+            paths[1].write_bytes(adb(args.serial, "exec-out", "run-as", PACKAGE, "cat", "files/pattern.h264"))
+    except BaseException:
+        release(paths[1:])
+        raise
 
 
 if __name__ == "__main__":

@@ -52,6 +52,48 @@ class CameraScaleTimingTest(unittest.TestCase):
                                    for value in command[index:index + 3])
                     self.assertEqual(timing, expected)
 
+    def test_t1949_pattern_reserves_distinct_outputs_before_adb(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            for result in [folder / 'shared.h264', folder / 'shared.H264.h264']:
+                with self.subTest(result=result), patch.object(sys, 'argv', args(result, '--pattern')), \
+                        patch.object(OBSERVER, 'active', side_effect=AssertionError('Reached ADB admission')):
+                    with self.assertRaises(ValueError):
+                        OBSERVER.main()
+                    self.assertFalse(result.exists(), 'T1949: rejected run created its result')
+            result, clip = folder / 'run.json', folder / 'run.h264'
+            clip.write_bytes(b'earlier evidence')
+            with patch.object(sys, 'argv', args(result, '--pattern')), \
+                    patch.object(OBSERVER, 'active', side_effect=AssertionError('Reached ADB admission')):
+                with self.assertRaises(FileExistsError):
+                    OBSERVER.main()
+            self.assertEqual(clip.read_bytes(), b'earlier evidence', 'T1949: existing clip truncated')
+            self.assertFalse(result.exists(), 'T1949: rejected run created its result')
+
+    def test_t1949_admission_failure_releases_only_its_own_reservations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = Path(directory) / 'run.json'
+            with patch.object(sys, 'argv', args(result, '--pattern')), \
+                    patch.object(OBSERVER, 'active', return_value=True):
+                with self.assertRaises(RuntimeError):
+                    OBSERVER.main()
+            self.assertEqual(list(Path(directory).iterdir()), [])
+            self.observe(result, ('--pattern',))
+            self.assertEqual(result.with_suffix('.h264').read_bytes(), b'Active Camera Clients:\n[]')
+            self.assertEqual(result.read_text(), '{"retired": true}\n')
+            failed = Path(directory) / 'failed.json'
+            with patch.object(sys, 'argv', args(failed, '--pattern')), \
+                    patch.object(OBSERVER, 'active', return_value=False), \
+                    patch.object(OBSERVER, 'receive', return_value={'error': 'encoder failed'}), \
+                    patch.object(OBSERVER, 'adb', return_value=b'Active Camera Clients:\n[]'):
+                with self.assertRaises(RuntimeError):
+                    OBSERVER.main()
+            self.assertIn('encoder failed', failed.read_text())
+            self.assertFalse(failed.with_suffix('.h264').exists())
+            camera = Path(directory) / 'camera.json'
+            self.observe(camera, ())
+            self.assertFalse(camera.with_suffix('.h264').exists())
+
     @staticmethod
     def observe(result, options):
         with patch.object(sys, 'argv', args(result, *options)), \

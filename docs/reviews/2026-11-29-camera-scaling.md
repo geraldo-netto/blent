@@ -21,7 +21,7 @@ Six synthetic moving-target trials exercised the actual tablet GL and encoder wi
 
 The raw scalar observations cover 28 physical captures, 12 rejected profiles and six synthetic trials. No camera pictures were retained. The separate measurement package was removed after its service retired. [Raw measurements](artifacts/2026-11-29-camera-scale/observations.json.gz)
 
-To reproduce, use the scripts in `scripts/benchmarks/android-camera-scale/`. Build with `sh build.sh /absolute/new-directory` and an installed SDK in `ANDROID_HOME`. Install the resulting debug probe on the test tablet. Run `observe.py --serial SERIAL --camera ID --input 640x360 --output 800x450 --scaled --result run.json` with Python 3. Add `--pattern` for generated geometry or `--delay 45` for deliberate load. Run `check_pattern.py run.json` with Python 3 for a pattern result. Remove `com.blent.scaletrial` after the service retires.
+To reproduce, use the scripts in `scripts/benchmarks/android-camera-scale/`. Build with `sh build.sh /absolute/new-directory` and an installed SDK in `ANDROID_HOME`. Install the resulting debug probe on the test tablet. Run `observe.py --serial SERIAL --camera ID --input 640x360 --output 800x450 --scaled --result run.json` with Python 3. Add `--pattern` for generated geometry or `--delay 45` for deliberate load. A pattern run writes its clip beside the result as `run.h264`; the observer creates the result and clip exclusively before contacting the tablet, so an existing file or a `--result` ending in `.h264` is rejected without changing either file (T1949). Run `check_pattern.py run.json` with Python 3 for a pattern result. Remove `com.blent.scaletrial` after the service retires.
 
 ## Production capture integration
 
