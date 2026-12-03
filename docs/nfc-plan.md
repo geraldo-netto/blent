@@ -1,83 +1,117 @@
 # NFC tag reading scope and implementation plan
 
-T546 research supports a read-only tag-to-computer feature using Android reader
-mode and the existing authenticated attachment. NFC sharing is unimplemented
-and paused pending explicit owner resumption. This page describes a proposed
-first version using standard NDEF records. The supported tag technologies and
-delivery interfaces still need a contract.
+Blent is gaining a read-only, one-shot tag-to-computer feature. You click once on
+the computer, the selected tablet reads one NFC tag, and the computer copies the
+result to the clipboard. The bounded read contract is implemented. The tablet
+reader, host session and desktop control are still in progress, so Blent does not
+offer NFC reading yet.
 
 ```mermaid
 flowchart LR
-    Tag[NFC tag] --> Reader[Proposed foreground Android reader]
-    Reader --> Bounds[Validate bounded NDEF records]
-    Bounds --> Link[Authenticated connection]
-    Link --> List[Read-only computer list or JSON]
-    List --> Save[User chooses Copy or Save]
+    Click[Computer: Read NFC tag] --> Invite[Invited connection to the selected tablet]
+    Invite --> Reader[Tablet foreground reader]
+    Tag[NFC tag] --> Reader
+    Reader --> Bounds[One bounded outcome]
+    Bounds --> Clipboard[Computer clipboard]
 ```
 
-NDEF is a standard format for tag records. The proposed reader would deliver
-records; it would not open links or run their contents.
+NDEF is the standard format for records stored on tags. Blent delivers records;
+it never opens links, runs their contents or writes to tags. NFC hardware can
+write tags, but this feature is read-only.
+
+## Owner decisions (December 3)
+
+- NFC is a one-shot read, not a continuous stream. Each read uses its own
+  invited connection, like camera and audio, so it does not need an active
+  display session.
+- The connection has its own size limit, separate from the display input socket.
+- A completed read is copied to the operating system clipboard.
+- The desktop GUI is the only interface in this batch. CLI JSON output is
+  deferred (T2021).
+
+## Read contract
+
+The contract lives in `common/src/nfc.rs` and `common/src/nfc/wire.rs`. The
+Android producer mirrors it in `android/app/src/main/java/com/blent/NfcWire.kt`.
+Both sides test against the shared vectors in `testdata/nfc-v1.json`.
+
+1. The tablet connects to the invited port and sends a 72-byte greeting:
+   `BLNFC001` followed by the invitation's 64-character credential.
+2. It sends exactly one outcome frame: a status byte and a big-endian 32-bit
+   body length.
+3. After validating the complete frame, the host replies with one
+   acknowledgement byte (`1`).
+
+Only the `read` status carries a body. Every other status has an empty body.
+Those statuses are `unsupported`, `disabled`, `unauthorized`, `timed_out`,
+`tag_lost`, `not_ndef`, `empty`, `malformed`, `too_large` and `cancelled`. A tablet
+without NFC, with NFC switched off, or without sharing authorization therefore
+cannot deliver tag data.
+
+A read body contains:
+
+- The tag identifier, 0–16 bytes.
+- A technology bit set in the order NfcA, NfcB, NfcF, NfcV, IsoDep,
+  MifareClassic, MifareUltralight, Ndef, NdefFormatable, NfcBarcode. Ndef is
+  required. Unknown bits are rejected.
+- 1–64 records, each carrying its type name format, type, identifier and payload.
+
+Bounds:
+
+- A message may hold at most 65,536 bytes of record type, identifier and payload
+  combined.
+- The type name format must be 0–5. Formats reserved for chunked raw tag
+  memory are rejected.
+- Empty records have no content. Unknown records have no type. Every other
+  record needs a type.
+- The host checks each length before it allocates memory. A frame that is
+  truncated, has trailing bytes, has the wrong length or exceeds a bound is
+  rejected as a whole.
+
+Android's serialization normalizes records, so a read is record delivery, not a
+byte-identical dump of tag memory. Android protected or payment credentials are
+not general tag-reading capabilities.
 
 ## Verified platform capabilities
 
-On September 30, read-only queries against the connected RugKing Pad 2 Pro,
-Android API 36, returned `android.hardware.nfc`, `android.hardware.nfc.any`,
-`android.hardware.nfc.hce` and `android.hardware.nfc.uicc`; `service check nfc`
-reported the NFC service. This establishes advertised hardware/service presence,
-not enabled reader state or successful tag reads. No NFC setting or tag was
-changed; this was a capability query, not a tag-reading trial.
+On September 30, read-only queries against the connected RugKing Pad 2 Pro
+(Android API 36) returned `android.hardware.nfc`, `android.hardware.nfc.any`,
+`android.hardware.nfc.hce` and `android.hardware.nfc.uicc`, and
+`service check nfc` reported the NFC service. On December 3, `dumpsys nfc`
+reported `mState=off`, meaning NFC was switched off in the tablet settings.
+These queries establish advertised hardware and service presence. They do not
+show a successful tag read.
 
-Android's reader mode is available from API 19 and is limited to a foreground
-Activity. Reader mode temporarily changes NFC operation, including card-emulation
-availability, so the adapter must disable it when sharing stops or the Activity
-pauses. Capability reporting must distinguish absent hardware, disabled NFC and
-an active session. [NfcAdapter reference](https://developer.android.com/reference/android/nfc/NfcAdapter#enableReaderMode(android.app.Activity,%20android.nfc.NfcAdapter.ReaderCallback,%20int,%20android.os.Bundle)).
+Android's reader mode is available from API 19 and works only for a foreground
+Activity. It temporarily changes NFC operation, including card-emulation
+availability, so the reader must be disabled when the read ends or the Activity
+pauses. [NfcAdapter reference](https://developer.android.com/reference/android/nfc/NfcAdapter#enableReaderMode(android.app.Activity,%20android.nfc.NfcAdapter.ReaderCallback,%20int,%20android.os.Bundle)).
 
-The `Ndef` API reads structured tag messages off the main thread. It can return an
-empty message or fail when a tag leaves, a read is malformed or IO is cancelled;
-closing its connection from another thread cancels a blocked read. Those outcomes
-need separate states and cleanup. [Ndef reference](https://developer.android.com/reference/android/nfc/tech/Ndef#getNdefMessage()).
-
-NDEF message bytes can be serialized for transport without executing their
-contents. Android's serialization normalizes record encoding, so it should be
-described as record delivery, not a byte-identical dump of physical tag memory.
-[NdefMessage reference](https://developer.android.com/reference/android/nfc/NdefMessage#toByteArray()).
-Non-NDEF technologies need their own protocol handling; tag writing and card
-emulation are separate operations, outside the selected read-only use case.
+The `Ndef` API reads structured tag messages off the main thread. It can return
+an empty message, or fail when a tag leaves, a read is malformed or IO is
+cancelled. Closing its connection from another thread cancels a blocked read.
+The contract gives each of these outcomes its own status.
+[Ndef reference](https://developer.android.com/reference/android/nfc/tech/Ndef#getNdefMessage()).
+Non-NDEF technologies need their own protocol handling. Tag writing and card
+emulation are separate operations, outside this read-only feature.
 [Advanced NFC overview](https://developer.android.com/develop/connectivity/nfc/advanced-nfc).
 
-## Proposed first version
+## Remaining work and acceptance
 
-The computer's NFC controls explicitly request Start/Stop for the selected tablet.
-The tablet exposes its active reader session and Stop action while Blent is
-visible. Launch, reconnect, settings Apply and returning from the background do
-not silently restart scanning. Stale callbacks cannot publish into a replacement
-session, and a replacement waits for native retirement, following the ownership
-contracts already used by camera/audio sharing.
+The [Tablet NFC sharing backlog](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/TODO.md#tablet-nfc-sharing)
+tracks the remaining steps:
 
-Deliver standard NDEF records to a read-only GUI list and an explicit CLI JSON
-output. The GUI offers deliberate Copy/Save actions. Preserve record type,
-identifier and payload as bounded binary fields; decoded text/URI previews are
-optional interpretations, with raw fields retained. Never open a URI, execute
-content, inject keystrokes or log tag payloads automatically. Clear pending records
-on Stop/disconnect; saving is an explicit user action. A generic PC/SC or USB NFC
-device is not supplied by Android reader mode and is not promised by this plan.
+- T1667: the Android reader.
+- T1668: host delivery.
+- T1904: the desktop control.
+- T1665: end-to-end acceptance.
+- T2022: USB transport.
 
-Proposed configurable limits are 64 records and 64 KiB serialized payload per
-message, an eight-message queue and a two-second read deadline. Reject a message
-atomically if a bound is exceeded; report overflow rather than silently presenting
-a partial message. Check Android's message length before serialization and enforce
-independent receiver bounds. Framework-created tag objects are not an application
-allocation guarantee. Native timeout/close behavior must be tested on the tablet.
+Physical acceptance requires the tablet's NFC switched on, identified tag
+fixtures and someone to present a tag to the tablet. The checks are:
 
-## Implementation dependencies and acceptance
-
-The [Tablet NFC sharing backlog](../TODO.md#tablet-nfc-sharing) tracks the
-overall feature (T1665), the bounded reading contract (T1666), the Android
-reader (T1667), host delivery (T1668) and desktop controls (T1904). It records
-the dependencies and acceptance requirements for each step.
-
-Physical acceptance requires identified tag fixtures and an authorized
-host/tablet window. Compare the delivered records, remove a tag during
-reading, stop and reconnect, and verify reader retirement without writing
-or formatting a tag.
+- Compare the delivered records with the tag's contents.
+- Remove a tag during reading.
+- Stop a pending read.
+- Verify that the reader is retired.
+- Never write to or format a tag.

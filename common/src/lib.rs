@@ -21,6 +21,7 @@ mod idle_wait;
 pub mod input_mapping;
 pub mod model;
 pub mod negotiation;
+pub mod nfc;
 pub mod persistence_contract;
 pub mod raw_frame;
 pub mod release;

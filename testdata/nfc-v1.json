@@ -1,0 +1,1207 @@
+{
+  "greeting": {
+    "token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+    "hex": "424c4e464330303130313233343536373839616263646566303132333435363738396162636465663031323334353637383961626364656630313233343536373839616263646566"
+  },
+  "ack": "01",
+  "valid": [
+    {
+      "name": "read-text",
+      "outcome": {
+        "status": "read",
+        "tag": {
+          "id": "04a1b2c3d4e5f6",
+          "technologies": [
+            "nfc_a",
+            "mifare_ultralight",
+            "ndef"
+          ],
+          "records": [
+            {
+              "tnf": 1,
+              "type": "54",
+              "id": "",
+              "payload": "02656e48656c6c6f"
+            }
+          ]
+        }
+      },
+      "hex": "000000001b0704a1b2c3d4e5f600c101010100000000085402656e48656c6c6f"
+    },
+    {
+      "name": "read-mixed",
+      "outcome": {
+        "status": "read",
+        "tag": {
+          "id": "",
+          "technologies": [
+            "nfc_v",
+            "ndef"
+          ],
+          "records": [
+            {
+              "tnf": 1,
+              "type": "55",
+              "id": "",
+              "payload": "046578616d706c652e636f6d"
+            },
+            {
+              "tnf": 2,
+              "type": "746578742f706c61696e",
+              "id": "61",
+              "payload": "78"
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 5,
+              "type": "",
+              "id": "",
+              "payload": "00ff"
+            },
+            {
+              "tnf": 3,
+              "type": "75726e3a78",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 4,
+              "type": "6578616d706c652e636f6d3a74",
+              "id": "",
+              "payload": "01"
+            }
+          ]
+        }
+      },
+      "hex": "000000005c000088060101000000000c55046578616d706c652e636f6d020a0100000001746578742f706c61696e6178000000000000000500000000000200ff0305000000000075726e3a78040d00000000016578616d706c652e636f6d3a7401"
+    },
+    {
+      "name": "read-boundaries",
+      "outcome": {
+        "status": "read",
+        "tag": {
+          "id": "000102030405060708090a0b0c0d0e0f",
+          "technologies": [
+            "nfc_a",
+            "nfc_b",
+            "nfc_f",
+            "nfc_v",
+            "iso_dep",
+            "mifare_classic",
+            "mifare_ultralight",
+            "ndef",
+            "ndef_formatable",
+            "nfc_barcode"
+          ],
+          "records": [
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            }
+          ]
+        }
+      },
+      "hex": "00000001d410000102030405060708090a0b0c0d0e0f03ff4000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000"
+    },
+    {
+      "name": "refused-unsupported",
+      "outcome": {
+        "status": "unsupported"
+      },
+      "hex": "0100000000"
+    },
+    {
+      "name": "refused-disabled",
+      "outcome": {
+        "status": "disabled"
+      },
+      "hex": "0200000000"
+    },
+    {
+      "name": "refused-unauthorized",
+      "outcome": {
+        "status": "unauthorized"
+      },
+      "hex": "0300000000"
+    },
+    {
+      "name": "refused-timed_out",
+      "outcome": {
+        "status": "timed_out"
+      },
+      "hex": "0400000000"
+    },
+    {
+      "name": "refused-tag_lost",
+      "outcome": {
+        "status": "tag_lost"
+      },
+      "hex": "0500000000"
+    },
+    {
+      "name": "refused-not_ndef",
+      "outcome": {
+        "status": "not_ndef"
+      },
+      "hex": "0600000000"
+    },
+    {
+      "name": "refused-empty",
+      "outcome": {
+        "status": "empty"
+      },
+      "hex": "0700000000"
+    },
+    {
+      "name": "refused-malformed",
+      "outcome": {
+        "status": "malformed"
+      },
+      "hex": "0800000000"
+    },
+    {
+      "name": "refused-too_large",
+      "outcome": {
+        "status": "too_large"
+      },
+      "hex": "0900000000"
+    },
+    {
+      "name": "refused-cancelled",
+      "outcome": {
+        "status": "cancelled"
+      },
+      "hex": "0a00000000"
+    }
+  ],
+  "invalid_fields": [
+    {
+      "name": "tnf-unchanged",
+      "outcome": {
+        "status": "read",
+        "tag": {
+          "id": "01",
+          "technologies": [
+            "ndef"
+          ],
+          "records": [
+            {
+              "tnf": 6,
+              "type": "54",
+              "id": "",
+              "payload": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "tnf-reserved",
+      "outcome": {
+        "status": "read",
+        "tag": {
+          "id": "01",
+          "technologies": [
+            "ndef"
+          ],
+          "records": [
+            {
+              "tnf": 7,
+              "type": "54",
+              "id": "",
+              "payload": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "empty-with-type",
+      "outcome": {
+        "status": "read",
+        "tag": {
+          "id": "01",
+          "technologies": [
+            "ndef"
+          ],
+          "records": [
+            {
+              "tnf": 0,
+              "type": "54",
+              "id": "",
+              "payload": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "empty-with-payload",
+      "outcome": {
+        "status": "read",
+        "tag": {
+          "id": "01",
+          "technologies": [
+            "ndef"
+          ],
+          "records": [
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": "00"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "well-known-without-type",
+      "outcome": {
+        "status": "read",
+        "tag": {
+          "id": "01",
+          "technologies": [
+            "ndef"
+          ],
+          "records": [
+            {
+              "tnf": 1,
+              "type": "",
+              "id": "",
+              "payload": "00"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "unknown-with-type",
+      "outcome": {
+        "status": "read",
+        "tag": {
+          "id": "01",
+          "technologies": [
+            "ndef"
+          ],
+          "records": [
+            {
+              "tnf": 5,
+              "type": "78",
+              "id": "",
+              "payload": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "no-records",
+      "outcome": {
+        "status": "read",
+        "tag": {
+          "id": "01",
+          "technologies": [
+            "ndef"
+          ],
+          "records": []
+        }
+      }
+    },
+    {
+      "name": "too-many-records",
+      "outcome": {
+        "status": "read",
+        "tag": {
+          "id": "01",
+          "technologies": [
+            "ndef"
+          ],
+          "records": [
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            },
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "long-tag-id",
+      "outcome": {
+        "status": "read",
+        "tag": {
+          "id": "0000000000000000000000000000000000",
+          "technologies": [
+            "ndef"
+          ],
+          "records": [
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "without-ndef",
+      "outcome": {
+        "status": "read",
+        "tag": {
+          "id": "01",
+          "technologies": [
+            "nfc_a"
+          ],
+          "records": [
+            {
+              "tnf": 0,
+              "type": "",
+              "id": "",
+              "payload": ""
+            }
+          ]
+        }
+      }
+    },
+    {
+      "name": "type-too-long",
+      "outcome": {
+        "status": "read",
+        "tag": {
+          "id": "01",
+          "technologies": [
+            "ndef"
+          ],
+          "records": [
+            {
+              "tnf": 2,
+              "type": "61616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161616161",
+              "id": "",
+              "payload": ""
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "invalid_frames": [
+    {
+      "name": "unknown-status",
+      "hex": "0b00000000"
+    },
+    {
+      "name": "refusal-with-data",
+      "hex": "0200000001ff"
+    },
+    {
+      "name": "read-without-body",
+      "hex": "0000000000"
+    },
+    {
+      "name": "read-over-bound",
+      "hex": "00000101d5"
+    },
+    {
+      "name": "truncated-body",
+      "hex": "000000001b0704a1b2c3d4e5f600c101010100000000085402656e48656c6c"
+    },
+    {
+      "name": "trailing-byte",
+      "hex": "000000001c0704a1b2c3d4e5f600c101010100000000085402656e48656c6c6f00"
+    },
+    {
+      "name": "length-mismatch",
+      "hex": "000000001c0704a1b2c3d4e5f600c101010100000000085402656e48656c6c6f"
+    },
+    {
+      "name": "tnf-unchanged",
+      "hex": "000000000d01010080010601000000000054"
+    },
+    {
+      "name": "zero-records",
+      "hex": "00000000050101008000"
+    },
+    {
+      "name": "unknown-technology",
+      "hex": "000000000b0004800100000000000000"
+    },
+    {
+      "name": "payload-over-bound",
+      "hex": "000000000b0000800104010000010001"
+    }
+  ]
+}
