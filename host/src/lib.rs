@@ -21,6 +21,9 @@ pub mod control_workers;
 pub mod dpms_probe;
 #[cfg(target_os = "linux")]
 pub mod independent_process;
+#[cfg(target_os = "linux")]
+pub mod nfc;
+pub mod nfc_control;
 pub mod owned_task;
 pub mod persistence_port;
 mod session_adapters;

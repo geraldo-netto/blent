@@ -5,10 +5,10 @@ use std::{any::Any, future::Future, panic::AssertUnwindSafe};
 
 /// Includes factory construction and polling. No automatic replay: the owner
 /// publishes the result and waits for an explicit subsequent command.
-pub(crate) async fn run<F, Fut>(factory: F) -> Result<()>
+pub(crate) async fn run<F, Fut, T>(factory: F) -> Result<T>
 where
     F: FnOnce() -> Fut,
-    Fut: Future<Output = Result<()>>,
+    Fut: Future<Output = Result<T>>,
 {
     AssertUnwindSafe(async { factory().await })
         .catch_unwind()

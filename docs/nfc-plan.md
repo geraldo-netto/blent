@@ -2,9 +2,9 @@
 
 Blent is gaining a read-only, one-shot tag-to-computer feature. You click once on
 the computer, the selected tablet reads one NFC tag, and the computer copies the
-result to the clipboard. The bounded read contract is implemented. The tablet
-reader, host session and desktop control are still in progress, so Blent does not
-offer NFC reading yet.
+result to the clipboard. The bounded read contract and the Linux host session
+are implemented. The tablet reader and desktop control are still in progress, so
+Blent does not offer NFC reading yet.
 
 ```mermaid
 flowchart LR
@@ -72,6 +72,35 @@ Android's serialization normalizes records, so a read is record delivery, not a
 byte-identical dump of tag memory. Android protected or payment credentials are
 not general tag-reading capabilities.
 
+## Host session
+
+The Linux host session lives in `host/src/nfc.rs` and its controller in
+`host/src/nfc_control.rs`. Each Start runs exactly one attempt for the
+explicitly selected tablet:
+
+1. Validate the request: a wait of 5–120 seconds (default 30) and an ADB target.
+   Direct USB is reported unsupported until T2022.
+2. Listen on a fresh loopback port with a fresh 64-character credential.
+3. Create Blent's own temporary ADB reverse mapping. The same ownership rules
+   as camera and audio mappings apply.
+4. Send the invitation to the tablet:
+   `am broadcast -n io.github.geraldo_netto.blent/com.blent.NfcReceiver --es token … --ei port … --ei wait_seconds …`.
+   The tablet must acknowledge it with exactly one `result=1` broadcast reply.
+5. Wait up to the requested wait plus 30 seconds for the tablet's answer.
+6. Close the mapping and wait for its actual cleanup before returning.
+
+Connection handling:
+
+- A connection whose greeting does not arrive within 2 seconds, or does not
+  match the credential, is closed without a reply. It does not end the attempt.
+- The first authenticated connection decides the attempt. Its outcome must arrive
+  within 5 seconds and pass every contract bound before the host acknowledges it.
+  An invalid frame fails the attempt and gets no acknowledgement.
+- Stop ends a pending attempt without an outcome.
+- A second Start is rejected until the current attempt ends.
+- A finished attempt publishes its outcome once, with an increasing completion
+  number. Status text never includes tag contents.
+
 ## Verified platform capabilities
 
 On September 30, read-only queries against the connected RugKing Pad 2 Pro
@@ -102,7 +131,6 @@ The [Tablet NFC sharing backlog](https://github.com/geraldo-netto/blent/blob/con
 tracks the remaining steps:
 
 - T1667: the Android reader.
-- T1668: host delivery.
 - T1904: the desktop control.
 - T1665: end-to-end acceptance.
 - T2022: USB transport.

@@ -4,6 +4,7 @@
 //! Parsing grants no connection authority and never interprets record content.
 use anyhow::{ensure, Result};
 
+pub mod control;
 pub mod wire;
 
 /// Tablet-to-host greeting: magic followed by the 64-character invitation token.
