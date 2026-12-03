@@ -149,7 +149,7 @@ their retry delay; configure placement through the desktop's display settings.
 
 A 2026-09-17 incident report
 recorded an Xorg crash during an EVDI attachment. The root cause and mitigation
-remain unverified (T222). A later startup-geometry fix does not establish that
+remain unverified; its former TODO item T222 was retired without a fix. A later startup-geometry fix does not establish that
 the crash is fixed. Preserve the journal and Xorg/coredump evidence; further
 reproduction needs an isolated session.
 
