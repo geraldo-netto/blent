@@ -24,6 +24,43 @@ SCENARIOS = {
                     'reorder', '10%', '50%', 'rate', '20mbit', 'limit', '256'],
     'pressure': ['delay', '10ms', '3ms', 'rate', '2mbit', 'limit', '64'],
 }
+# Current camera stream contract (T1959, docs/camera-reference.md): 102-byte
+# BLCAM006 greeting, host "OK", per-packet nine-byte control receipt and
+# length prefix, then 26-byte host feedback before the next packet.
+MAGIC = b'BLCAM006'
+CAPABILITIES = bytes(15) + bytes([1, 0, 1, 1, 0])
+DEFAULT_BITRATE = (3000, 1000)
+
+
+def greeting(token, geometry):
+    width, height = geometry
+    return MAGIC + token.encode() + b'\0\0' + CAPABILITIES + struct.pack('!4H', width, height, width, height)
+
+
+def read_greeting(stream, token):
+    header = WIRE.exact(stream, 102)
+    capture, output = struct.unpack('!2H', header[94:98]), struct.unpack('!2H', header[98:])
+    valid = (header[:8] == MAGIC and header[8:72] == token.encode() and header[72] <= 1
+             and header[73] <= 3 and all(capture + output)
+             and capture[0] * output[1] == capture[1] * output[0])
+    if not valid:
+        raise ValueError('unsupported camera greeting')
+    return output
+
+
+def packet_record(packet):
+    return struct.pack('!QBI', 0, 0, len(packet)) + packet
+
+
+def feedback(sequence, ceiling, floor):
+    return struct.pack('!QQhBBBHHB', sequence, 0, 0, 0, 0, 0, ceiling, floor, 1)
+
+
+def read_feedback(stream, sequence):
+    record = WIRE.exact(stream, 26)
+    if struct.unpack('!Q', record[:8])[0] != sequence:
+        raise ValueError('unexpected camera feedback')
+    return record
 
 
 def setup(scenario, parent):
@@ -34,7 +71,7 @@ def setup(scenario, parent):
         subprocess.run(command, check=True, capture_output=True, timeout=5)
 
 
-def tcp_pair():
+def tcp_pair(geometry):
     with socket.socket() as listener:
         listener.setsockopt(socket.IPPROTO_TCP, socket.TCP_MAXSEG, 1200)
         listener.bind(('127.0.0.1', 0))
@@ -47,13 +84,14 @@ def tcp_pair():
         sender.connect(listener.getsockname())
         receiver, _ = listener.accept()
         receiver.settimeout(5)
-        # Same length/authentication overhead as the existing trusted ADB route.
-        greeting = b'BLCAM001' + secrets.token_hex(32).encode() + b'\0\0'
-        sender.sendall(greeting)
+        token = secrets.token_hex(32)
+        sender.sendall(greeting(token, geometry))
         with receiver.makefile('rb') as source:
-            assert WIRE.exact(source, len(greeting)) == greeting
+            if read_greeting(source, token) != geometry:
+                raise ValueError('camera geometry changed')
         receiver.sendall(b'OK')
-        assert sender.recv(2) == b'OK'
+        if sender.recv(2) != b'OK':
+            raise ValueError('camera stream refused')
         return sender, receiver
 
 
@@ -71,40 +109,46 @@ def receive_tcp(receiver, packets, start):
     rows = []
     with receiver.makefile('rb') as stream:
         for sequence, expected in enumerate(packets):
-            size, = struct.unpack('!I', WIRE.exact(stream, 4))
-            assert size == len(expected)
+            revision, status, size = struct.unpack('!QBI', WIRE.exact(stream, 13))
+            assert (revision, status, size) == (0, 0, len(expected))
             assert WIRE.exact(stream, size) == expected
             rows.append(dict(sequence=sequence, age_ms=(time.monotonic()-start-sequence/30)*1000))
+            receiver.sendall(feedback(sequence + 1, *DEFAULT_BITRATE))
     return dict(arrivals=rows, complete=rows, expired=0, invalid=0, peak_reassembly_bytes=0)
 
 
 def send(sender, packets, protocol, key, start):
-    delays = []
-    for sequence, packet in enumerate(packets):
-        time.sleep(max(0, start + sequence/30 - time.monotonic()))
-        before = time.monotonic()
-        if protocol == 'tcp':
-            frame = struct.pack('!I', len(packet)) + packet
-            for offset in range(0, len(frame), 8192):
-                sender.sendall(frame[offset:offset+8192])
-        else:
-            for part in fragments(key, sequence, packet):
-                sender.send(part)
-        delays.append((time.monotonic()-before)*1000)
-    return delays
+    delays, acknowledged = [], 0
+    with sender.makefile('rb') as replies:
+        for sequence, packet in enumerate(packets):
+            time.sleep(max(0, start + sequence/30 - time.monotonic()))
+            before = time.monotonic()
+            if protocol == 'tcp':
+                frame = packet_record(packet)
+                for offset in range(0, len(frame), 8192):
+                    sender.sendall(frame[offset:offset+8192])
+                # One packet in flight: the write includes its acceptance feedback.
+                read_feedback(replies, sequence + 1)
+                acknowledged += 1
+            else:
+                for part in fragments(key, sequence, packet):
+                    sender.send(part)
+            delays.append((time.monotonic()-before)*1000)
+    return delays, acknowledged
 
 
-def replay(packets, keys, protocol):
-    sender, receiver = tcp_pair() if protocol == 'tcp' else udp_pair()
+def replay(packets, keys, protocol, geometry):
+    sender, receiver = tcp_pair(geometry) if protocol == 'tcp' else udp_pair()
     key, start = secrets.token_bytes(32), time.monotonic() + .1
     reader = Receiver(packets, keys, key, start)
     cpu = time.process_time()
     with sender, receiver, concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         future = pool.submit(receive_tcp, receiver, packets, start) if protocol == 'tcp' else pool.submit(reader.receive, receiver)
-        writes = send(sender, packets, protocol, key, start)
+        writes, acknowledged = send(sender, packets, protocol, key, start)
         result = future.result(timeout=10)
     result.update(cpu_seconds=time.process_time()-cpu, elapsed_seconds=time.monotonic()-start,
-                  max_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, write_ms=writes)
+                  max_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss, write_ms=writes,
+                  feedback=acknowledged)
     return result
 
 
@@ -113,7 +157,8 @@ def run(args):
     packets = WIRE.fixture(args.fixture)
     records = json.loads(args.fixture.with_name('packets.json').read_text())['packets']
     keys = {i for i, p in enumerate(records) if 'K' in p['flags']}
-    result = replay(packets, keys, args.protocol)
+    metadata = json.loads(args.fixture.with_name('fixture.json').read_text())
+    result = replay(packets, keys, args.protocol, (metadata['width'], metadata['height']))
     result.update(protocol=args.protocol, scenario=args.scenario, frames=len(packets),
                   netem=SCENARIOS[args.scenario], tcp_mss=1200, udp_payload=1152,
                   qdisc=subprocess.check_output(['tc', '-s', 'qdisc', 'show', 'dev', 'lo'], text=True))

@@ -180,6 +180,12 @@ python3 scripts/benchmarks/camera-transport-quality.py --fixture /tmp/camera-300
 python3 -m unittest discover -s scripts/tests -p test_camera_transport_research.py
 ```
 
+Since T1959 (2026-12-03) the TCP replay uses the current 102-byte `BLCAM006`
+greeting with `fixture.json` geometry, per-packet control receipts and 26-byte
+host feedback with one packet in flight. Its write times include that feedback,
+so new runs are not directly comparable with the 74-byte, feedback-free
+results recorded above. The UDP probe is unchanged.
+
 Four permanent benchmark-validation tests cover tampered/truncated datagrams,
 fragment ordering, bounded in-flight storage, expiry and keyframe recovery.
 The existing production ownership, authentication, packet-bounds, cancellation

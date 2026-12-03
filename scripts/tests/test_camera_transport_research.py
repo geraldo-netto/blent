@@ -1,5 +1,6 @@
 """T608: validate research measurements' authentication, bounds and recovery policy."""
 import importlib.util
+import io
 from pathlib import Path
 import sys
 import unittest
@@ -10,6 +11,12 @@ SPEC = importlib.util.spec_from_file_location('camera_datagram', ROOT / 'camera_
 WIRE = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = WIRE
 SPEC.loader.exec_module(WIRE)
+sys.path.insert(0, str(ROOT))
+TRANSPORT_SPEC = importlib.util.spec_from_file_location('camera_transport', ROOT / 'camera-transport.py')
+TRANSPORT = importlib.util.module_from_spec(TRANSPORT_SPEC)
+TRANSPORT_SPEC.loader.exec_module(TRANSPORT)
+# Independent BLCAM006 encoding (docs/camera-reference.md, host/src/camera/protocol.rs).
+CAPABILITIES = bytes(15) + bytes([1, 0, 1, 1, 0])
 
 
 class DatagramResearchTests(unittest.TestCase):
@@ -67,6 +74,39 @@ class DatagramResearchTests(unittest.TestCase):
             receiver.insert(next(WIRE.fragments(key, sequence, packets[sequence])))
         self.assertEqual(len(receiver.pending), WIRE.WINDOW)
         self.assertEqual(receiver.peak, WIRE.WINDOW)
+
+
+class CurrentCameraStreamTests(unittest.TestCase):
+    def test_t1959_greeting_is_the_current_102_byte_header(self):
+        token = 'ab' * 32
+        greeting = TRANSPORT.greeting(token, (1280, 720))
+        self.assertEqual(greeting, b'BLCAM006' + token.encode() + b'\0\0' + CAPABILITIES
+                         + bytes([5, 0, 2, 208, 5, 0, 2, 208]), 'T1959: obsolete camera greeting')
+        self.assertEqual(TRANSPORT.read_greeting(io.BytesIO(greeting), token), (1280, 720))
+        rejected = [b'BLCAM001' + greeting[8:], greeting[:8] + b'cd' * 32 + greeting[72:],
+                    greeting[:72] + b'\2\0' + greeting[74:], greeting[:72] + b'\0\4' + greeting[74:],
+                    greeting[:94] + bytes([5, 0, 2, 208, 5, 0, 2, 209]), greeting[:94] + bytes(8)]
+        rejected += [greeting[:length] for length in range(len(greeting))]
+        for bad in rejected:
+            with self.subTest(bad=bad), self.assertRaises((ValueError, EOFError)):
+                TRANSPORT.read_greeting(io.BytesIO(bad), token)
+
+    def test_t1959_packets_carry_receipts_and_feedback_matches_the_host_layout(self):
+        self.assertEqual(TRANSPORT.packet_record(b'xyz'), bytes(9) + b'\0\0\0\3xyz')
+        feedback = TRANSPORT.feedback(7, 3000, 500)
+        self.assertEqual(feedback, (7).to_bytes(8, 'big') + bytes(8) + bytes(5)
+                         + (3000).to_bytes(2, 'big') + (500).to_bytes(2, 'big') + b'\1')
+        self.assertEqual(TRANSPORT.read_feedback(io.BytesIO(feedback), 7), feedback)
+        for bad in [TRANSPORT.feedback(8, 3000, 500), feedback[:25]]:
+            with self.subTest(bad=bad), self.assertRaises((ValueError, EOFError)):
+                TRANSPORT.read_feedback(io.BytesIO(bad), 7)
+
+    def test_t1959_synthetic_clean_tcp_run_uses_one_packet_in_flight(self):
+        packets = [b'\0\0\0\1\x65' + bytes([n]) * (n * 900 + 1) for n in range(4)]
+        result = TRANSPORT.replay(packets, {0}, 'tcp', (1280, 720))
+        self.assertEqual([row['sequence'] for row in result['complete']], list(range(len(packets))))
+        self.assertEqual(result['feedback'], len(packets))
+        self.assertEqual(len(result['write_ms']), len(packets))
 
 
 if __name__ == '__main__':
