@@ -184,6 +184,9 @@ open does not prevent the display daemon from restarting.
 | Desktop login entry | `$XDG_CONFIG_HOME/autostart/blent.desktop`, default `~/.config/autostart/blent.desktop` |
 
 Both user installers use these paths; empty/relative XDG values use the defaults.
+They hold one registration lock, `$XDG_DATA_HOME/blent/.install.lock`, from the
+first program until the last launcher, service and login entry are published. A
+second concurrent installation fails without changing them; retry afterwards.
 Native packages use system-wide paths. For a custom program directory, use
 `make install BIN_DIR=/absolute/path`; launchers, service, helper and stop commands
 refer to that directory.

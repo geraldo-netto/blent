@@ -316,7 +316,19 @@ install_user_service() {
     fi
 }
 
+# T1962: one owner for the shared menu, icon, service and login registration.
+# The AppImage installer takes the same lock; children inherit it until exit.
+lock_registration() {
+    mkdir -p "$DATA_BASE/blent" || return
+    exec {REGISTRATION_LOCK_FD}> "$DATA_BASE/blent/.install.lock" || return
+    flock -n "$REGISTRATION_LOCK_FD" || {
+        error "Another Blent installation owns user registration; retry after it finishes."
+        return 1
+    }
+}
+
 install_files() {
+    lock_registration || return
     mkdir -p "$BIN_DIR" "$APP_DIR"
     install_binaries
     install_desktop_entry

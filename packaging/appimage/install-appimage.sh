@@ -51,11 +51,12 @@ check_stopped() {
 
 # Keep the same lock inode through registration. Children inherit the lock so
 # caller loss cannot admit a replacement while an original command still runs.
+# T1962: source installs take the same user registration lock.
 lock_installation() {
     mkdir -p -- "$DEST" || return
-    exec {INSTALL_LOCK_FD}> "$DEST/.install.lock" || return
+    exec {INSTALL_LOCK_FD}> "$DATA_BASE/blent/.install.lock" || return
     flock -n "$INSTALL_LOCK_FD" || {
-        echo 'Another Blent installation owns this destination; retry after it finishes.' >&2
+        echo 'Another Blent installation owns user registration; retry after it finishes.' >&2
         return 1
     }
 }
