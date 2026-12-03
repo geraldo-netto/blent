@@ -101,7 +101,7 @@ mapping or physical-tablet certification.
   the previous background on move/hide, including updates with no desktop damage
   (T753). FIFO and shared-buffer paths retain cursor damage across frame leases;
   the experimental X11 GPU adapter keeps its independent XFixes compositor.
-  AR24/XR24/AB24/XB24 images are supported up to one million pixels. Malformed or
+  AR24/XR24/AB24/XB24 images are supported up to 1,048,576 (1024²) pixels. Malformed or
   unallocatable images stop capture explicitly. A source build containing T753 is
   required; stock kernel1.14.15/1.15.1 automatic composition still has the upstream
   cursor-removal defect.
@@ -127,7 +127,7 @@ capabilities, but only a real stream validates the selected configuration.
 ## Current fork limitations
 
 - **T222:** Cinnamon/Xorg crashed during virtual-display attachment; cause and
-  mitigation remain unverified.
+  mitigation remain unverified. Its TODO tracking was retired without a fix.
 - The optional `inproc-encoder` build runs native libavcodec in a private worker.
   It supports libx264/NVENC and `h264_vaapi_baseline`, whose VAAPI adapter uploads
   NV12 into owned hardware surfaces on the configured render node. Other VAAPI
