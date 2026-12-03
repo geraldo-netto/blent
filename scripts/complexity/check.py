@@ -16,7 +16,7 @@ GENERATED = {'build', 'dist', 'target', 'target-deb12', 'target-portability', 't
 
 
 def language(path):
-    if path.name in {'PKGBUILD', 'postinst'}:
+    if path.name in {'PKGBUILD', 'postinst', 'AppRun'}:
         return 'shell'
     return LANGUAGES.get(path.suffix)
 

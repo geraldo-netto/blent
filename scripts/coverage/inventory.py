@@ -19,7 +19,7 @@ def fixture(path):
 
 def essential_script(path):
     if path.parts[0] == 'packaging':
-        return language(path) in {'python', 'shell'} or path.name == 'AppRun'
+        return language(path) in {'python', 'shell'}
     return str(path) in {
         'scripts/build-release.sh', 'scripts/copy-distribution-docs.sh',
         'scripts/install.sh', 'scripts/setup-system.sh', 'scripts/gpu-boot-order.sh', 'scripts/setup-evdi.sh', 'scripts/stage-linux-bundle.sh',
@@ -137,13 +137,9 @@ def owned_functions(root):
     # fragments are not compilation units and cannot certify maintained code.
     all_paths = [path for path in source_files(root) if coverage_source(path)]
     paths = [path for path in all_paths if not fixture(path)]
-    app_run = Path('packaging/appimage/AppRun')
-    if (root / app_run).is_file():
-        paths.append(app_run)
     test_files = rust_test_files(root, [path for path in all_paths if path.suffix == '.rs'])
     for path in paths:
         if (root / path).resolve() in test_files:
             continue
         source = (root / path).read_text()
-        kind = 'shell' if path == app_run else language(path)
-        yield from file_functions(path, source, kind)
+        yield from file_functions(path, source, language(path))

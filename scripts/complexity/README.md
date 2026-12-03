@@ -46,8 +46,8 @@ verification is recorded in
 
 The inventory covers existing tracked and nonignored untracked Rust, C,
 Python, Shell, Java and Kotlin sources, including tests and this checker.
-It recognizes `.sh`, `.install`, `PKGBUILD` and `postinst` as Shell.
-It currently misses the extensionless AppImage `AppRun` entry point.
+It recognizes `.sh`, `.install`, `PKGBUILD`, `postinst` and the AppImage
+`AppRun` entry point as Shell.
 JavaScript and PowerShell are outside this checker’s supported languages.
 Deleted files, dependency/build/cache directories, generated Gradle wrappers
 and the upstream `host/evdi/evdi_lib.h` are excluded. Kotlin build scripts and

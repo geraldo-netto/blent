@@ -17,11 +17,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 def sources(root):
     from inventory import coverage_source, source_files
-    paths = {path for path in source_files(root) if coverage_source(path)}
-    app_run = Path('packaging/appimage/AppRun')
-    if (root / app_run).is_file():
-        paths.add(app_run)
-    return sorted(paths)
+    return sorted(path for path in source_files(root) if coverage_source(path))
 
 
 def build_source_paths(root):

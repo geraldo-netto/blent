@@ -87,6 +87,20 @@ class MetricsTest(unittest.TestCase):
             path.write_text('#!/bin/sh\n' + boundary('shell', 10))
             self.assertEqual(list(file_scores(path)), [(2, 'sample', 10)])
 
+    def test_t1938_appimage_entry_point_is_measured_shell(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(['git', 'init', '-q', str(root)], check=True)
+            path = root / 'packaging/appimage/AppRun'
+            path.parent.mkdir(parents=True)
+            path.write_text('#!/bin/sh\n' + boundary('shell', 10))
+            subprocess.run(['git', '-C', str(root), 'add', 'packaging'], check=True)
+            self.assertEqual(source_files(root), [Path('packaging/appimage/AppRun')])
+            rows = list(collect(root, source_files(root)))
+            self.assertEqual(rows, [('packaging/appimage/AppRun', 2, 'sample', 10)])
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(report(rows), 1, 'T1938: AppRun above the threshold passed')
+
     def test_t381_git_scope_includes_new_tests_and_excludes_generated(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

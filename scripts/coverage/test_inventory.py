@@ -113,6 +113,21 @@ class InventoryTest(unittest.TestCase):
             self.assertEqual([function['name'] for function in manifest['functions']], ['clipped'])
 
 
+    def test_t1938_appimage_entry_point_is_admitted_once(self):
+        import subprocess
+        from inventory import owned_functions
+        from report import sources
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(['git', 'init', '-q', str(root)], check=True)
+            app_run = root/'packaging/appimage/AppRun'
+            app_run.parent.mkdir(parents=True)
+            app_run.write_text('#!/bin/sh\nentry() {\n    exec true\n}\nentry\n')
+            subprocess.run(['git', '-C', str(root), 'add', 'packaging'], check=True)
+            self.assertEqual(sources(root), [Path('packaging/appimage/AppRun')])
+            self.assertEqual([(fn.file, fn.name, fn.language) for fn in owned_functions(root)],
+                             [('packaging/appimage/AppRun', 'entry', 'shell')], 'T1938: AppRun admitted twice')
+
     def test_t497_application_scope_excludes_benchmarks_in_every_language(self):
         for name in ['host/src/main.rs', 'common/src/lib.rs', 'host/evdi/evdi_helper.c', 'android/app/src/main/java/com/blent/MainActivity.kt',
                      'scripts/install.sh', 'scripts/setup-evdi.sh', 'scripts/gpu-boot-order.sh', 'scripts/ci/verify-portability.py',
