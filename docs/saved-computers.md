@@ -18,7 +18,8 @@ or USB capacity settings.
 If the list changed before confirmation, refresh and confirm the current entry
 again. **No saved computers** can also mean this tablet has no initialized
 identity; reading the list does not create a key. The store holds at most 1,024
-peers. Corrupt or mismatched identity/trust reports an error and preserves data.
+peers; remembering a new computer stops at the **Saved computer capacity**
+connection setting (default 64, accepted 1–1024). Corrupt or mismatched identity/trust reports an error and preserves data.
 
 ## Repair interrupted updates
 
