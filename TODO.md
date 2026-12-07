@@ -1,7 +1,8 @@
 # TODO
 
-Evidence paths under `docs/reviews/` and `docs/benchmarks/` refer to the maintainer's
-local, untracked copies (owner decision 2026-12-03, T1913).
+Historical evidence paths in this ledger are relative to the maintainer's external archive
+`/backups/disk2/blent-work/2026-12-07-redaction/retained/`. Keep the cited files and
+their supporting artifacts there while the corresponding items still require them.
 
 ## Connection and authentication
 
@@ -146,7 +147,6 @@ local, untracked copies (owner decision 2026-12-03, T1913).
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2060 | open | low | small | Relocate the evidence that pending ledger items cite, verify each remaining local file against its historical blob and remove the superseded local directories. |
 | T2073 | open | low | small | The Android JaCoCo method gate reports missing `<clinit>` counters for the existing memberless `NfcPrompt.Authorize` and `NfcPrompt.Sending` declarations in `NfcReadOwner.kt` (lines 26 and 28). Trace Kotlin generated initializer attribution against JaCoCo 0.8.15 and retain a regression that filters generated scaffolding while still failing on missing authored initializer counters. The NFC runtime regressions exercise both prompts. |
 | T2074 | open | low | small | The unfiltered Android method coverage report rejects `CameraScale.java` constructor `(Landroid/util/Size;)V` because JaCoCo 0.8.15 locates its first executable initializer at line 19, outside source method declaration lines 35–37. Reproduce with the raw Android JaCoCo XML and `scripts/coverage/report.py check`. Verify instance-initializer attribution for both direct and delegating constructors, retain exact native method identity, and reject ambiguous fixtures without excluding authored executable lines. |
 | T2044 | open | low | small | Remove the .gitignore instruction to run deleted scripts/gen-edid.py. Commit 29309326 replaced it with blent-edid. Point to make edid and preserve generated-output ignore rules. |
