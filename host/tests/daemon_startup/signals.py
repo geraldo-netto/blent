@@ -1,6 +1,5 @@
 #!/usr/bin/python3
 """T1423: namespace-only startup barriers with exclusively fake ADB effects."""
-import errno
 import json
 import os
 from pathlib import Path
@@ -136,53 +135,49 @@ def banner_case(binary, number, ready):
             os.close(read)
 
 
-def open_writer(child, config):
-    writer = []
-    def opened():
-        try:
-            writer.append(os.open(config, os.O_WRONLY | os.O_NONBLOCK))
-            return True
-        except OSError as error:
-            if error.errno != errno.ENXIO:
-                raise
-            return False
-    await_condition(child, opened, 'config reader')
-    return writer[0]
+def configure_warning_gate(config, capacity):
+    # T2069: use a regular snapshot, and hold its recoverable position warning
+    # inside sanitization. Reading the prefix still leaves >1 pipeful to write.
+    assert config.is_file(), 'T2069 requires a regular saved config'
+    with config.open('a') as saved:
+        saved.write('position = "' + 'x' * (3 * capacity) + '"\n')
+
+
+def signal_during_config(child):
+    assert select.select([child.stdout], [], [], 15)[0], 'config warning missing'
+    prefix = os.read(child.stdout.fileno(), 1024)
+    assert b'Unknown position' in prefix, prefix
+    installed = caught(child, signal.SIGTERM)
+    child.send_signal(signal.SIGTERM)
+    time.sleep(0.1)  # Allow the independent observer to close admission at the gate.
+    return installed, settle(child, child.stdout.fileno())
 
 
 def config_case(binary, invalid):
     with tempfile.TemporaryDirectory(prefix='blent-t1423-early-') as directory:
         root = Path(directory)
         env, config = configure(root)
-        content = config.read_bytes()
-        config.unlink()
-        os.mkfifo(config)
+        env['RUST_LOG'] = 'blent_config::model=warn'
         args = [binary, '--helper', '/bin/true']
         if invalid:
             args += ['--pen-only']
         args += ['start']
-        with (root / 'stderr').open('w') as errors:
-            child = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL,
-                                     stdout=subprocess.DEVNULL, stderr=errors)
-        try:
-            with os.fdopen(open_writer(child, config), 'wb', buffering=0) as writer:
-                installed = caught(child, signal.SIGTERM)
-                child.send_signal(signal.SIGTERM)
-                time.sleep(0.1)  # Let the independent observer handle the request at this barrier.
-                try:
-                    writer.write(content)
-                except BrokenPipeError:
-                    pass  # Preserve the pre-fix signal-termination evidence.
-            code = child.wait(timeout=15)
-            result = dict(case='config', invalid=invalid, installed=installed,
-                          exit=code, adb_started=(root / 'adb-calls.txt').exists())
-            print(json.dumps(result), flush=True)
-            assert result == dict(case='config', invalid=invalid, installed=True,
-                                  exit=int(invalid), adb_started=False), (result, (root / 'stderr').read_text())
-            if invalid:
-                assert 'graphics-tablet' in (root / 'stderr').read_text().lower()
-        finally:
-            reap(child)
+        capacity = os.sysconf('SC_PAGE_SIZE')
+        configure_warning_gate(config, capacity)
+        with (root / 'stderr').open('w') as errors, subprocess.Popen(
+                args, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                stderr=errors, pipesize=capacity) as child:
+            try:
+                installed, code = signal_during_config(child)
+            finally:
+                reap(child)
+        result = dict(case='config', invalid=invalid, installed=installed,
+                      exit=code, adb_started=(root / 'adb-calls.txt').exists())
+        print(json.dumps(result), flush=True)
+        assert result == dict(case='config', invalid=invalid, installed=True,
+                              exit=int(invalid), adb_started=False), (result, (root / 'stderr').read_text())
+        if invalid:
+            assert 'graphics-tablet' in (root / 'stderr').read_text().lower()
 
 
 def main():
