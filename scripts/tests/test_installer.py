@@ -17,6 +17,9 @@ sudo() {
     if [[ ${REFUSE_EVDI:-0} == 1 && $* == *libevdi* ]]; then return 1; fi
     printf 'installed: %s\n' "$*"
 }
+pkg-config() { return 0; }
+LIBCLANG_PATH="$MOCK_SYSTEM/fixture-clang"
+touch "$LIBCLANG_PATH"
 ffmpeg() { :; }
 adb() { :; }
 ls() { return 1; }
@@ -90,6 +93,38 @@ install_distro_deps "$1"
                            cwd=REPO, capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout
+
+    def test_t2029_native_build_packages_only_for_source(self):
+        packages = {'libusb-1.0-0-dev', 'libpipewire-0.3-dev', 'libspa-0.2-dev', 'libclang-dev'}
+        for prebuilt in [False, True]:
+            with self.subTest(prebuilt=prebuilt), tempfile.TemporaryDirectory() as temp:
+                fixture = self.dependency_fixture(Path(temp), prebuilt, None)
+                output = self.dependency_output(fixture, 'install_debian_deps')
+                self.assertEqual(packages.intersection(output.split()), set() if prebuilt else packages)
+
+    def test_t2029_preflight_reports_missing_source_dependencies(self):
+        commands = """
+pkg-config() { [[ $* == '--exists libusb-1.0 libpipewire-0.3 libspa-0.2 libdrm' ]] && [[ $HEADERS == yes ]]; }
+LIBCLANG_PATH="$MOCK_SYSTEM/clang"
+mkdir "$LIBCLANG_PATH"
+HEADERS=no
+check_deps || :
+HEADERS=yes
+check_deps || :
+touch "$LIBCLANG_PATH/libclang.so"
+HEADERS=no
+check_deps || :
+HEADERS=yes
+check_deps
+"""
+        for prebuilt in [False, True]:
+            with self.subTest(prebuilt=prebuilt), tempfile.TemporaryDirectory() as temp:
+                library = 'bin/libevdi.so.1' if prebuilt else 'usr/local/lib/libevdi.so'
+                fixture = self.dependency_fixture(Path(temp), prebuilt, library)
+                output = self.dependency_output(fixture, commands)
+                self.assertEqual(output.count('Dependencies look complete'), 4 if prebuilt else 1)
+                self.assertEqual('libclang is missing' in output, not prebuilt)
+                self.assertEqual('development packages are missing' in output, not prebuilt)
 
     def test_t229_missing_evdi_packages_do_not_block_runtime_tools(self):
         for prebuilt in [True, False]:

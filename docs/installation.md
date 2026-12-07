@@ -93,7 +93,7 @@ system location for prebuilt programs, and the system `libevdi.so` linker file
 for source builds. It checks standard locations plus `/usr/local/lib`,
 `/usr/local/lib64` and their architecture subdirectories. If needed, it requests
 `libevdi1` or `libevdi-dev`, respectively. FFmpeg, ADB and GUI dependencies are
-handled separately. The kernel module is still required.
+handled separately. Source installation also installs build headers on Debian-family systems and checks for USB, PipeWire, SPA, DRM and libclang before building. The kernel module is still required.
 
 ## EVDI setup and safe capacity changes
 

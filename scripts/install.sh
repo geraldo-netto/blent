@@ -56,6 +56,12 @@ install_debian_deps() {
     sudo apt-get install -y ffmpeg adb "${gui_deps[@]}" || \
     sudo apt-get install -y ffmpeg android-tools-adb "${gui_deps[@]}" || \
         warn "Check the package names for your release"
+    if ! is_prebuilt; then
+        sudo apt-get install -y build-essential pkg-config libdrm-dev libusb-1.0-0-dev \
+            libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxkbcommon-dev libwayland-dev \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libssl-dev || \
+            warn "Source development packages could not be installed; checking installed dependencies before build"
+    fi
     install_debian_evdi_library
     sudo apt-get install -y evdi-dkms || \
         warn "evdi-dkms did not install — you may need linux-headers-$(uname -r)"
@@ -95,6 +101,30 @@ install_deps() {
     install_distro_deps "$id $like"
 }
 
+has_libclang() {
+    local library
+    local -a candidates
+    if [[ -n ${LIBCLANG_PATH:-} ]]; then
+        candidates=("$LIBCLANG_PATH" "$LIBCLANG_PATH"/libclang.so* "$LIBCLANG_PATH"/libclang-*.so*)
+    else
+        candidates=(/usr/lib/libclang.so* /usr/local/lib/libclang.so* /usr/lib/llvm-*/lib/libclang.so* /usr/lib/*/libclang-*.so*)
+    fi
+    for library in "${candidates[@]}"; do
+        [[ -f $library ]] && return 0
+    done
+    return 1
+}
+
+check_source_deps() {
+    local missing=0
+    pkg-config --exists libusb-1.0 libpipewire-0.3 libspa-0.2 libdrm || {
+        warn "USB, PipeWire, SPA or DRM development packages are missing"
+        missing=1
+    }
+    has_libclang || { warn "libclang is missing; install its development package"; missing=1; }
+    return "$missing"
+}
+
 # Say what is missing before the build fails on it in a less obvious way.
 check_deps() {
     local missing=0
@@ -102,6 +132,7 @@ check_deps() {
     command -v adb    >/dev/null 2>&1 || { warn "adb not found"; missing=1; }
     has_evdi_library || \
         { warn "libevdi not found for the selected source/runtime route (see docs/development.md)"; missing=1; }
+    if ! is_prebuilt; then check_source_deps || return 1; fi
     [ "$missing" = 0 ] && info "Dependencies look complete"
     return 0
 }
