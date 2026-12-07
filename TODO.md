@@ -150,7 +150,6 @@ local, untracked copies (owner decision 2026-12-03, T1913).
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2083 | open | low | small | Package notices compare shipped scripts from a source snapshot against the live checkout. During T2019 integration the correct earlier packaged script failed the T269 byte comparison. Compare each artifact to the exact staged source snapshot and prove all three package checks can finish after the live checkout becomes unavailable. |
 | T2044 | open | low | small | Remove the .gitignore instruction to run deleted scripts/gen-edid.py. Commit 29309326 replaced it with blent-edid. Point to make edid and preserve generated-output ignore rules. |
 | T2054 | open | low | small | Retire docs/assets/README.md, the shipped placeholder for two unprovided photos. The site source already records their proposed roles. Preserve any unique publication guidance in contributor docs and verify current README/site visuals and links. |
 | T2055 | open | low | small | Fold docs/history.md into docs/benchmarks.md and retarget the README link. The original reports left the tracked tree in T1913; retain the scope and interpretation of historical measurements in one maintained guide. |

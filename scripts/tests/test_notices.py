@@ -1,4 +1,5 @@
 """T129: shipped documentation and license links resolve in each artifact."""
+from contextlib import ExitStack
 from pathlib import Path
 import os
 import re
@@ -25,9 +26,11 @@ def omitted_fixture_inputs(directory, names):
 
 class NoticeTest(unittest.TestCase):
     def test_t129_tar_appimage_and_arch_include_notices(self):
-        with tempfile.TemporaryDirectory(prefix='blent-notices-') as tmp:
+        with tempfile.TemporaryDirectory(prefix='blent-notices-') as tmp, ExitStack() as contexts:
             root = Path(tmp)
             version = self.copy_sources(root)
+            # T2083: packaging must use the exact source copy even if the checkout changes.
+            contexts.enter_context(patch(__name__ + '.REPO', root / 'unavailable-checkout'))
             def write(name, body, executable=False):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -53,9 +56,9 @@ class NoticeTest(unittest.TestCase):
             run('tar', '-xf', f'dist/blent-{version}-linux-x86_64.tar.gz', '-C', str(extracted))
             docs = extracted / f'blent-{version}'
             self.verify_docs(docs)
-            self.assertEqual((docs / 'scripts/setup-evdi.sh').read_bytes(), (REPO / 'scripts/setup-evdi.sh').read_bytes(), 'T269: portable setup missing')
+            self.assertEqual((docs / 'scripts/setup-evdi.sh').read_bytes(), (root / 'scripts/setup-evdi.sh').read_bytes(), 'T269: portable setup missing')
             self.assertEqual((docs / 'scripts/gpu-boot-order.sh').read_bytes(),
-                             (REPO / 'scripts/gpu-boot-order.sh').read_bytes(), 'T700: portable GPU ordering missing')
+                             (root / 'scripts/gpu-boot-order.sh').read_bytes(), 'T700: portable GPU ordering missing')
             env['BLENT_TEST_BUILD'] = 'packages'
             import appimage_fixture
             import arch_source_fixture
@@ -64,7 +67,7 @@ class NoticeTest(unittest.TestCase):
             run('bash', 'packaging/build-packages.sh')
             self.verify_docs(root / 'dist/appimage-docs-fixture')
             self.assertEqual((root / 'dist/appimage-docs-fixture/scripts/setup-evdi.sh').read_bytes(),
-                             (REPO / 'scripts/setup-evdi.sh').read_bytes(), 'T269: AppImage setup missing')
+                             (root / 'scripts/setup-evdi.sh').read_bytes(), 'T269: AppImage setup missing')
             source = root / f'blent-{version}'
             shutil.copytree(docs, source)
             (source / 'target/release').mkdir(parents=True)
@@ -76,9 +79,9 @@ class NoticeTest(unittest.TestCase):
             shutil.copy(docs / 'bin/libevdi.so.1.15.0', root / 'evdi-2713cd41932f2bd8697953a205862a68a966b5ba/library/')
             run('bash', '-c', 'set -e; source "$PWD/packaging/arch/PKGBUILD"; srcdir="$PWD"; pkgdir="$PWD/arch"; package')
             self.verify_docs(root / 'arch/usr/share/doc/blent')
-            self.assertEqual((root / 'arch/usr/share/blent/setup-evdi.sh').read_bytes(), (REPO / 'scripts/setup-evdi.sh').read_bytes(), 'T269: Arch setup missing')
+            self.assertEqual((root / 'arch/usr/share/blent/setup-evdi.sh').read_bytes(), (root / 'scripts/setup-evdi.sh').read_bytes(), 'T269: Arch setup missing')
             self.assertEqual((root / 'arch/usr/share/blent/gpu-boot-order.sh').read_bytes(),
-                             (REPO / 'scripts/gpu-boot-order.sh').read_bytes(), 'T700: Arch GPU ordering missing')
+                             (root / 'scripts/gpu-boot-order.sh').read_bytes(), 'T700: Arch GPU ordering missing')
 
     def test_t2081_fixture_does_not_copy_local_evidence(self):
         with tempfile.TemporaryDirectory() as directory:
