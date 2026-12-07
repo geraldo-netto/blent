@@ -52,7 +52,7 @@ internal class AudioOutput(private val budget: AudioBufferBudget, private val op
     private fun synchronizeFocus(): Boolean {
         val pause = paused
         if (pause != nativePaused) {
-            if (pause) { checkNotNull(track).flush(); clockEpoch = clockEpoch % Long.MAX_VALUE + 1 } else checkNotNull(track).play()
+            if (pause) { checkNotNull(track).flush(); clockEpoch = nextOutputEpoch(clockEpoch) } else checkNotNull(track).play()
             nativePaused = pause
         }
         return pause
@@ -96,7 +96,7 @@ internal class AudioOutput(private val budget: AudioBufferBudget, private val op
         return now
     }
     private fun flush() {
-        clockEpoch = clockEpoch % Long.MAX_VALUE + 1
+        clockEpoch = nextOutputEpoch(clockEpoch)
         checkNotNull(track).flush()
         nativePaused = true
         synchronizeFocus()
@@ -104,7 +104,7 @@ internal class AudioOutput(private val budget: AudioBufferBudget, private val op
     private fun recreate(): SpeakerWrite {
         retireTrack()
         track = open(); nativePaused = true
-        clockEpoch = clockEpoch % Long.MAX_VALUE + 1
+        clockEpoch = nextOutputEpoch(clockEpoch)
         synchronizeFocus()
         return SpeakerWrite.Reset
     }

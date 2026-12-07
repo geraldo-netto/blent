@@ -23,15 +23,24 @@ internal data class AudioClockSample(val epoch: Long, val frames: Long, val nano
     }
 }
 
+internal fun nextOutputEpoch(epoch: Long) = epoch % Long.MAX_VALUE + 1
+
 /** Two-to-five-second counter windows. Repeated snapshots do not refresh a rate. */
 internal class AudioClockWindow {
     private var base: AudioClockSample? = null
     private var last: AudioClockSample? = null
     private var completedAt = 0L
     private var rate: Pair<Long, Long>? = null
-    fun clear() { base = null; last = null; rate = null; completedAt = 0 }
+    private var expectedEpoch: Long? = null
+    fun expectOutputFlush() { expectedEpoch = last?.let { nextOutputEpoch(it.epoch) } }
+    private fun consumeExpectedEpoch(epoch: Long) {
+        if (epoch == expectedEpoch) clear()
+        expectedEpoch = null
+    }
+    fun clear() { base = null; last = null; rate = null; completedAt = 0; expectedEpoch = null }
     fun observe(sample: AudioClockSample?, now: Long): Boolean {
         if (sample?.valid() != true) { clear(); return false }
+        consumeExpectedEpoch(sample.epoch)
         if (last == sample) return false
         val previous = last
         val reset = previous != null && (sample.epoch != previous.epoch || sample.frames < previous.frames || sample.nanos <= previous.nanos)

@@ -40,6 +40,9 @@ internal class AudioPlaybackQueue(targetMs: Int, private val clock: () -> Long) 
         if (blocks.size * 480 - offset < maxOf(needed, end / 1_000_000)) { clear(); return null }
         val at = blocks.first.at
         val result = PlaybackChunk(outputSamples(step), at, discontinuity)
+        // The sole renderer flushes before writing this chunk. Its next epoch
+        // restarts drift measurement without dropping the remaining fresh PCM.
+        if (discontinuity) drift.destination.expectOutputFlush()
         consume((end / 1_000_000).toInt())
         phase = end % 1_000_000
         discontinuity = false
