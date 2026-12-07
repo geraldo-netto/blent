@@ -12,7 +12,7 @@ internal interface LocalEndpointNative : ConnectionSetupLifetime {
  * Factories must retain uncertain partial construction if they throw. */
 internal interface LocalEndpoint {
     fun advance(now: Long)
-    fun admit(now: Long)
+    fun admit(now: Long, acceptTimeoutMs: Long)
     fun port(): Int?
     fun takeIo(): ConnectionIo?
     fun stop(now: Long)
@@ -37,7 +37,7 @@ internal class LocalEndpointOwner(
     private var bound: Int? = null
     private var ready: ConnectionIo? = null
     private var accepted = false
-    private var admittedAt: Long? = null
+    private var acceptBy: Long? = null
     private var stoppedAt: Long? = null
     private var error: Exception? = null
     private var closeError: Exception? = null
@@ -101,13 +101,14 @@ internal class LocalEndpointOwner(
     override fun advance(now: Long) = synchronized(gate) {
         time(now)
         if (stoppedAt != null) return@synchronized
-        val origin = if (bound == null) startedAt else admittedAt ?: return@synchronized
-        if (!accepted && now - origin >= limits.ioTimeoutMs) fail(IllegalStateException("Local endpoint startup deadline expired"))
+        val deadline = startupDeadline() ?: return@synchronized
+        if (now >= deadline) fail(IllegalStateException("Local endpoint startup deadline expired"))
     }
-    override fun admit(now: Long) = synchronized(gate) {
+    override fun admit(now: Long, acceptTimeoutMs: Long) = synchronized(gate) {
         time(now)
-        check(stoppedAt == null && bound != null && admittedAt == null)
-        admittedAt = now
+        check(stoppedAt == null && bound != null && acceptBy == null)
+        require(acceptTimeoutMs in 1..600_000 && acceptTimeoutMs <= Long.MAX_VALUE - now)
+        acceptBy = now + acceptTimeoutMs
     }
     override fun port(): Int? = synchronized(gate) { bound }
     override fun takeIo(): ConnectionIo? = synchronized(gate) { ready.also { ready = null } }
@@ -128,7 +129,10 @@ internal class LocalEndpointOwner(
             return@synchronized if (retired() || closeError != null || expired) ConnectionDeadline.IDLE
                 else ConnectionDeadline.at(stopped + limits.retirementTimeoutMs)
         }
-        val origin = if (bound == null) startedAt else admittedAt
-        if (accepted || origin == null) ConnectionDeadline.IDLE else ConnectionDeadline.at(origin + limits.ioTimeoutMs)
+        startupDeadline()?.let(ConnectionDeadline::at) ?: ConnectionDeadline.IDLE
+    }
+    private fun startupDeadline(): Long? {
+        if (accepted) return null
+        return if (bound == null) startedAt + limits.ioTimeoutMs else acceptBy
     }
 }

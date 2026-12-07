@@ -38,7 +38,7 @@ internal class PromptEndpoint(private val number: Int) : LocalEndpoint {
     var taken = false
     var failure: Exception? = null
     override fun advance(now: Long) {}
-    override fun admit(now: Long) { check(!admitted && !stopped); admitted = true }
+    override fun admit(now: Long, acceptTimeoutMs: Long) { check(!admitted && !stopped); admitted = true }
     override fun port(): Int? = if (bound && !stopped) number else null
     override fun takeIo(): ConnectionIo? = if (taken) null else io.also { taken = true }
     override fun stop(now: Long) { stopped = true; io.stop() }

@@ -55,6 +55,7 @@ internal object NfcWire {
     const val ACK = 1
     const val MIN_WAIT_SECONDS = 5
     const val MAX_WAIT_SECONDS = 120
+    const val LAUNCH_MARGIN_SECONDS = 30
     /** Android technology class names in the independent contract bit order. */
     val TECHNOLOGIES = listOf("NfcA", "NfcB", "NfcF", "NfcV", "IsoDep", "MifareClassic",
         "MifareUltralight", "Ndef", "NdefFormatable", "NfcBarcode")

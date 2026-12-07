@@ -19,7 +19,7 @@ class ConnectionLocalDeadlineTest {
             native.bindRelease.countDown(); setupAwait { owner.port() != null }
             owner.advance(100)
             assertEquals(ConnectionDeadline.IDLE, owner.nextDeadline())
-            owner.admit(100)
+            owner.admit(100, 10)
             assertEquals(ConnectionDeadline.at(110), owner.nextDeadline())
             native.acceptRelease.countDown()
             setupAwait { owner.takeIo() != null }

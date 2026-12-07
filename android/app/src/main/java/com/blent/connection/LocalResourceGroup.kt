@@ -1,5 +1,7 @@
 package com.blent.connection
 
+import com.blent.NfcWire
+
 /** One resource owns all its channels. Constructor performs no native work;
  * its controller must retain this object BEFORE calling open. */
 internal class LocalResourceGroup(
@@ -81,10 +83,15 @@ internal class LocalResourceGroup(
         try {
             check(prepared && !admitted && endpoints.current(offer.lease))
             if (!permit.admission(offer.lease)) { revoke(now); return }
-            for (channel in channels) channel.endpoint.admit(now)
+            val startupTimeoutMs = startupTimeoutMs()
+            for (channel in channels) channel.endpoint.admit(now, startupTimeoutMs)
             publish()
             admitted = true
         } catch (failure: Exception) { fail(failure, now) }
+    }
+    private fun startupTimeoutMs(): Long {
+        val profile = offer.profile as? ConnectionManagement.Nfc ?: return limits.ioTimeoutMs
+        return (profile.waitSeconds + NfcWire.LAUNCH_MARGIN_SECONDS) * 1_000L
     }
     private fun publish() {
         when (offer.lease.key.resource) {

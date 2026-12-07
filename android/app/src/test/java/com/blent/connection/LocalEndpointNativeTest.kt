@@ -45,7 +45,7 @@ class LocalEndpointNativeTest {
             native.bindEntered.bounded(); assertNull(owner.port()); assertNull(owner.takeIo())
             native.bindRelease.countDown(); awaitNative { owner.port() != null }
             assertEquals(23456, owner.port()); owner.advance(1000) // Idle accept before admission.
-            assertNull(owner.failure()); owner.admit(1000)
+            assertNull(owner.failure()); owner.admit(1000, 10)
             native.acceptRelease.countDown(); awaitNative { native.acceptEntered.count == 0L }
             var io: ConnectionIo? = null
             awaitNative { owner.takeIo().also { if (it != null) io = it } != null }
@@ -70,13 +70,31 @@ class LocalEndpointNativeTest {
         val native = LocalNativeFixture(); native.bindRelease.countDown()
         val owner = LocalEndpointOwner(native, 0, ConnectionRunLimits(10, 5))
         try {
-            awaitNative { owner.port() != null }; owner.admit(1); owner.advance(10)
+            awaitNative { owner.port() != null }; owner.admit(1, 10); owner.advance(10)
             assertNull(owner.failure()); owner.advance(11); native.closeEntered.bounded()
             owner.advance(16); assertTrue(owner.quarantined()); assertFalse(owner.retired())
             native.acceptRelease.countDown(); assertFalse(owner.retired())
             native.closeRelease.countDown(); awaitNative { owner.retired() }
         } finally { native.release(); owner.stop(16) }
     }
+    @Test fun t2071AdmittedAcceptUsesItsOwnBoundedDeadline() {
+        val native = LocalNativeFixture(); native.bindRelease.countDown()
+        val owner = LocalEndpointOwner(native, 0, ConnectionRunLimits(10, 5))
+        try {
+            awaitNative { owner.port() != null }
+            for (invalid in listOf(Long.MIN_VALUE, -1, 0, 600_001, Long.MAX_VALUE)) {
+                assertThrows(IllegalArgumentException::class.java) { owner.admit(1, invalid) }
+            }
+            owner.admit(1, 150_000)
+            owner.advance(10_001)
+            assertNull(owner.failure())
+            assertEquals(ConnectionDeadline.at(150_001), owner.nextDeadline())
+            owner.advance(150_001)
+            assertNotNull(owner.failure())
+            assertFalse(owner.retired())
+        } finally { owner.stop(150_001); native.release(); awaitNative { owner.retired() } }
+    }
+
     @Test fun t906CloseFailureAndInvalidNativePortRemainExplicit() {
         val native = LocalNativeFixture(); native.port = 0; native.closeFailure = true; native.release()
         val owner = LocalEndpointOwner(native, 0, ConnectionRunLimits(10, 5))
@@ -92,7 +110,7 @@ class LocalEndpointNativeTest {
             assertThrows(IllegalArgumentException::class.java) { owner.advance(now) }
         }
         owner.advance(6000); assertTrue(owner.quarantined())
-        assertThrows(IllegalStateException::class.java) { owner.admit(6000) }
+        assertThrows(IllegalStateException::class.java) { owner.admit(6000, 5000) }
         assertThrows(IllegalArgumentException::class.java) { owner.stop(5999) }
     }
     @Test fun t906NativeLoopbackAllocatesLocalPortAndClosesActualIoWorkers() {
@@ -101,7 +119,7 @@ class LocalEndpointNativeTest {
         val socket = Socket()
         try {
             awaitNative { owner.port() != null }; val port = checkNotNull(owner.port())
-            owner.admit(1); socket.connect(InetSocketAddress("127.0.0.1", port), 1000)
+            owner.admit(1, 10); socket.connect(InetSocketAddress("127.0.0.1", port), 1000)
             var io: ConnectionIo? = null
             awaitNative { owner.takeIo().also { if (it != null) io = it } != null }
             val read = ConnectionIoRequest.Read(ConnectionBuffer(ByteArray(8), 0, 8))
