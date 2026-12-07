@@ -95,20 +95,24 @@ async fn properties(root: &Path, busctl: bool) {
     };
     std::fs::write(&response, text).unwrap();
     assert_eq!(
-        list_strings("/fixture", "fixture", "fixtureDevices")
+        list_strings_with(&SystemCommands, "/fixture", "fixture", "fixtureDevices")
             .await
             .unwrap(),
         ["event7", "event8"]
     );
     std::fs::write(&response, "").unwrap();
-    assert!(list_strings("/fixture", "fixture", "fixtureDevices")
-        .await
-        .unwrap()
-        .is_empty());
+    assert!(
+        list_strings_with(&SystemCommands, "/fixture", "fixture", "fixtureDevices")
+            .await
+            .unwrap()
+            .is_empty()
+    );
     assert!(get_property("/bad", "fixture", "name").await.is_none());
-    assert!(list_strings("/bad", "fixture", "fixtureDevices")
-        .await
-        .is_none());
+    assert!(
+        list_strings_with(&SystemCommands, "/bad", "fixture", "fixtureDevices")
+            .await
+            .is_none()
+    );
 }
 
 async fn keyboard(root: &Path) {

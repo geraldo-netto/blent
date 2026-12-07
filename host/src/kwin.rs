@@ -187,10 +187,6 @@ pub(crate) async fn set_property_with(
 }
 
 /// An array-of-strings property, such as the list of input devices.
-pub async fn list_strings(path: &str, iface: &str, prop: &str) -> Option<Vec<String>> {
-    list_strings_with(&SystemCommands, path, iface, prop).await
-}
-
 pub(crate) async fn list_strings_with(
     port: &dyn CommandPort,
     path: &str,
