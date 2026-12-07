@@ -49,7 +49,6 @@ class TouchCapture(factory: WebSocket.Factory = defaultControlClient(),
         control.setNativeResolution(width, height, widthMm, heightMm)
     fun connect() = control.connect()
     fun disconnect() = control.disconnect()
-    internal fun controlStatistics() = control.statistics()
     fun isControlConnected() = control.isControlConnected()
     fun sendConfig(bitrateKbps: Int?, fps: Int?) = control.sendConfig(bitrateKbps, fps)
     fun clearConfig() = control.clearConfig()

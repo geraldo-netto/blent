@@ -93,7 +93,7 @@ class ControlLoadTest {
             replay(capture)
             val elapsed = System.nanoTime() - start
             val allocated = allocatedBytes() - bytes
-            val stats = capture.controlStatistics()
+            val stats = capture.control.statistics()
             assertEquals(socket.accepted, stats.accepted)
             assertTrue(stats.sampledEvents > 0)
             assertTrue(stats.oldestSampleMs >= 12)

@@ -301,7 +301,7 @@ class ControlBackpressureTest {
             val before = socket.queueSize()
             socket.rejectType = "rendered"
             capture.sendRendered(1, 10)
-            val stats = capture.controlStatistics()
+            val stats = capture.control.statistics()
             assertEquals(2L, stats.accepted)
             assertEquals(1L, stats.rejected)
             assertEquals(before, stats.peakQueueBytes)

@@ -126,7 +126,7 @@ class ControlCapacityTest {
             assertTrue("T803 accepting transport retained ${socket.peak} bytes", socket.peak <= 65_536)
             assertTrue(socket.cancelled)
             assertFalse(capture.isControlConnected())
-            assertEquals(1, capture.controlStatistics().rejected)
+            assertEquals(1, capture.control.statistics().rejected)
         } finally { capture.disconnect() }
     }
 }
