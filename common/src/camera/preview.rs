@@ -206,7 +206,8 @@ mod quality_tests {
             CameraPreview::from_yuv420(Lens::Front, 640, 480, &bytes, std::time::Instant::now())
                 .unwrap();
         assert_eq!(preview.size(), [640, 480]);
-        for pair in preview.rgba().chunks_exact(8) {
+        let (pairs, _) = preview.rgba().as_chunks::<8>();
+        for pair in pairs {
             assert_eq!(pair, &[0, 0, 0, 255, 255, 255, 255, 255]);
         }
     }

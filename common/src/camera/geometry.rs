@@ -46,8 +46,9 @@ mod tests {
 
     fn wire(values: [u16; 4]) -> [u8; 8] {
         let mut bytes = [0; 8];
-        for (out, value) in bytes.chunks_exact_mut(2).zip(values) {
-            out.copy_from_slice(&value.to_be_bytes());
+        let (chunks, _) = bytes.as_chunks_mut::<2>();
+        for (out, value) in chunks.iter_mut().zip(values) {
+            *out = value.to_be_bytes();
         }
         bytes
     }

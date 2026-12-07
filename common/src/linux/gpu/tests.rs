@@ -290,6 +290,6 @@ fn t1574_permissions_reject_invalid_and_missing_paths() {
     std::fs::write(&node, "").unwrap();
     std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o600)).unwrap();
     assert!(permissions(&node));
-    std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0)).unwrap();
+    std::fs::set_permissions(&node, std::fs::Permissions::from_mode(0o000)).unwrap();
     assert_eq!(permissions(&node), unsafe { libc::geteuid() } == 0);
 }
