@@ -41,13 +41,14 @@ internal class NfcReadOwner(
     private val main: (() -> Unit) -> Unit,
 ) {
     private enum class Phase { IDLE, PENDING, AUTHORIZE, READING, SENDING }
+    private class Registration(val port: NfcReaderPort) { var stopping = false }
     private val prompts = MutableStateFlow<NfcPrompt?>(null)
     val prompt: StateFlow<NfcPrompt?> = prompts
     private var phase = Phase.IDLE
     private var endpoint: NfcEndpoint? = null
     private var generation = 0L
     private var reader: NfcReaderPort? = null
-    private var registered: NfcReaderPort? = null
+    private var registered: Registration? = null
     private var cancelTimers: List<() -> Unit> = emptyList()
 
     /** A new request replaces an unfinished one without answering its old port. */
@@ -96,7 +97,7 @@ internal class NfcReadOwner(
 
     private fun evaluate() {
         val port = reader ?: return
-        if (phase != Phase.PENDING) return
+        if (phase != Phase.PENDING || registered != null) return
         when (port.availability()) {
             NfcAvailability.UNSUPPORTED -> finish(NfcOutcome.Refused(NfcStatus.UNSUPPORTED))
             NfcAvailability.DISABLED -> finish(NfcOutcome.Refused(NfcStatus.DISABLED))
@@ -114,7 +115,7 @@ internal class NfcReadOwner(
         val current = generation
         phase = Phase.READING
         prompts.value = NfcPrompt.Waiting(request.waitSeconds)
-        registered = port
+        registered = Registration(port)
         port.enable { tag -> discovered(current, tag) }
         cancelTimers = cancelTimers + timer.schedule(request.waitSeconds * 1000L) {
             synchronized(this) { if (current == generation && phase == Phase.READING) finish(NfcOutcome.Refused(NfcStatus.TIMED_OUT)) }
@@ -169,9 +170,17 @@ internal class NfcReadOwner(
     }
 
     private fun stopReader() {
-        val port = registered ?: return
+        val original = registered ?: return
+        if (original.stopping) return
+        original.stopping = true
+        main { disabled(original) }
+    }
+
+    @Synchronized private fun disabled(original: Registration) {
+        check(registered === original)
+        original.port.disable()
         registered = null
-        main { port.disable() }
+        evaluate()
     }
 
     private fun message(outcome: NfcOutcome, delivered: Boolean): String = when {

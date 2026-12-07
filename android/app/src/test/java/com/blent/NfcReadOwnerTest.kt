@@ -100,6 +100,22 @@ class NfcReadOwnerTest {
         assertEquals(NfcStatus.UNAUTHORIZED, statuses().last())
     }
 
+    @Test fun t2067ReplacementWaitsForOriginalReaderDisable() {
+        authorization.allowed = true
+        val dispatch = ArrayDeque<() -> Unit>()
+        val reader = Reader()
+        val delayed = NfcReadOwner(authorization, { _, _ -> true }, timers, { it() }, { dispatch.add(it) })
+        delayed.attach(reader)
+        delayed.offer(endpoint('a'))
+        delayed.offer(endpoint('b'))
+        assertEquals(1, reader.enabled)
+        assertEquals(0, reader.disabled)
+        dispatch.removeFirst().invoke()
+        assertEquals(1, reader.disabled)
+        assertEquals(2, reader.enabled)
+        assertTrue(reader.active)
+    }
+
     @Test fun t1667StaleCallbacksCannotPublishIntoAReplacement() {
         authorization.allowed = true
         val reader = Reader()
