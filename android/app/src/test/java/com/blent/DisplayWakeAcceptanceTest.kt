@@ -129,7 +129,7 @@ class DisplayWakeAcceptanceTest {
             assertFalse(queued.current())
             power.drain()
             rig.until(power::drain) { !writes.last() }
-            assertEquals(DisplayWakeState.UNAVAILABLE, rig.session.powerNow().display)
+            assertEquals(DisplayWakeState.UNAVAILABLE, rig.session.powerDemandNow().power.display)
             rig.session.handle(SettingsEvent.BatterySaver(false)); rig.drain(); power.drain()
             assertTrue("T1058 stale native receipt admitted a wake worker", power.native.isEmpty())
             assertTrue(rig.control.displayActivityUpdate.supportKnown)

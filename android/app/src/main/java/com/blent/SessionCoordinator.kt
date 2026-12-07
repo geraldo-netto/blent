@@ -106,7 +106,6 @@ internal class SessionCoordinator(
     private fun wakeLocal() = WakeLocal(settings.batterySaver, presentation.connected, penOnlyMode,
         started, appliedActivity, modeSource, decoderAvailable)
     fun powerDemandNow() = powerFor(wakeLocal(), presentation.connectionState.value)
-    fun powerNow(): StreamingPower = powerDemandNow().power
     fun powerDemandUpdates() = combine(
         snapshotFlow { wakeLocal() }, presentation.connectionState,
         touchCapture?.control?.displayActivityHints ?: flowOf(null),

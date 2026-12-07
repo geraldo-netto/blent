@@ -176,17 +176,17 @@ class SettingsLayoutTest {
         val session = SessionCoordinator(prefs, { it() }, null, capture)
         session.start()
         try {
-            assertFalse(session.powerNow().active)
+            assertFalse(session.powerDemandNow().power.active)
             listener.onOpen(socket, Response.Builder().request(socket.request()).protocol(Protocol.HTTP_1_1)
                 .code(101).message("Switching Protocols").build())
             listener.onMessage(socket, """{"status":"connected","transport":"usb","pen_only":true}""")
-            assertEquals(StreamingPower(true, true, StreamTransport.USB, DisplayWakeState.UNSUPPORTED), session.powerNow())
+            assertEquals(StreamingPower(true, true, StreamTransport.USB, DisplayWakeState.UNSUPPORTED), session.powerDemandNow().power)
             session.handle(SettingsEvent.BatterySaver(false))
-            assertEquals(StreamingPower(false, true, StreamTransport.USB, DisplayWakeState.UNSUPPORTED), session.powerNow())
+            assertEquals(StreamingPower(false, true, StreamTransport.USB, DisplayWakeState.UNSUPPORTED), session.powerDemandNow().power)
             assertTrue(prefs.streamOverrides.empty)
             session.stop()
-            assertFalse(session.powerNow().active)
-            assertEquals(StreamTransport.UNKNOWN, session.powerNow().transport)
+            assertFalse(session.powerDemandNow().power.active)
+            assertEquals(StreamTransport.UNKNOWN, session.powerDemandNow().power.transport)
         } finally { session.stop() }
     }
 

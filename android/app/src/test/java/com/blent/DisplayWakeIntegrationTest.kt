@@ -65,12 +65,12 @@ class DisplayWakeIntegrationTest {
     @Test fun t1061PausedSourceCannotRequestWakeAheadOfItsQueuedUiDelivery() = runBlocking {
         val rig = Rig()
         try {
-            rig.start(); assertTrue(rig.session.powerNow().keepScreenOn)
+            rig.start(); assertTrue(rig.session.powerDemandNow().power.keepScreenOn)
             rig.signal(false)
             assertTrue(rig.control.connectionState.value.authenticated)
-            assertFalse("T1061 paused original source requested screen wake", rig.session.powerNow().keepScreenOn)
-            assertFalse(rig.session.powerNow().needsCpu)
-            assertFalse(rig.session.powerNow().needsWifi)
+            assertFalse("T1061 paused original source requested screen wake", rig.session.powerDemandNow().power.keepScreenOn)
+            assertFalse(rig.session.powerDemandNow().power.needsCpu)
+            assertFalse(rig.session.powerDemandNow().power.needsWifi)
         } finally { rig.close() }
     }
     @Test fun t1061BackgroundCannotRetainWaitingWakeAfterSourceClosure() = runBlocking {
@@ -78,10 +78,10 @@ class DisplayWakeIntegrationTest {
         try {
             rig.start(); rig.signal(true)
             rig.session.stop()
-            assertFalse("T1061 stopped foreground retained wake", rig.session.powerNow().keepScreenOn)
-            assertEquals(DisplayWakeState.BACKGROUND, rig.session.powerNow().display)
+            assertFalse("T1061 stopped foreground retained wake", rig.session.powerDemandNow().power.keepScreenOn)
+            assertEquals(DisplayWakeState.BACKGROUND, rig.session.powerDemandNow().power.display)
             rig.drain()
-            assertFalse(rig.session.powerNow().keepScreenOn)
+            assertFalse(rig.session.powerDemandNow().power.keepScreenOn)
         } finally { rig.close() }
     }
     @Test fun t1061JoinedPowerAndWindowFollowSourceAcrossActualHeldNativeRetirement() = runBlocking {
@@ -101,7 +101,7 @@ class DisplayWakeIntegrationTest {
             rig.until { hints.subscriptionCount.value == 2 }
             assertFalse(writes.last())
             rig.start(); rig.signal(false)
-            rig.until { rig.session.powerNow().display == DisplayWakeState.PAUSED }
+            rig.until { rig.session.powerDemandNow().power.display == DisplayWakeState.PAUSED }
             power.attachFirst(); assertTrue(power.native.isEmpty())
             rig.signal(true, 2, 0, false)
             rig.until(power::drain) { power.native.size == 1 && writes.last() }
@@ -135,7 +135,7 @@ class DisplayWakeIntegrationTest {
             val (socket, listener) = rig.sockets.last()
             listener.onMessage(socket, """{"status":"connected","codec":"h264","fps":30,"video_width":64,"video_height":32,"pen_only":false}""")
             rig.until { writes.last() }
-            assertEquals(DisplayWakeState.UNSUPPORTED, rig.session.powerNow().display)
+            assertEquals(DisplayWakeState.UNSUPPORTED, rig.session.powerDemandNow().power.display)
         } finally { window.stop(); rig.close() }
         assertFalse(writes.last())
     }
@@ -176,19 +176,19 @@ class DisplayWakeIntegrationTest {
         val rig = Rig()
         try {
             rig.start(); rig.signal(true)
-            rig.until { rig.session.powerNow().display == DisplayWakeState.ACTIVE }
+            rig.until { rig.session.powerDemandNow().power.display == DisplayWakeState.ACTIVE }
             val (socket, listener) = rig.sockets.last()
             listener.onMessage(socket, """{"codec":"unsupported","video_width":64,"video_height":32,"fps":30}""")
-            rig.until { rig.session.powerNow().display == DisplayWakeState.UNAVAILABLE }
+            rig.until { rig.session.powerDemandNow().power.display == DisplayWakeState.UNAVAILABLE }
             listener.onMessage(socket, """{"codec":"h264"}"""); rig.drain()
-            assertFalse(rig.session.powerNow().keepScreenOn)
+            assertFalse(rig.session.powerDemandNow().power.keepScreenOn)
             rig.control.onModeKnown!!.invoke(true)
-            rig.until { rig.session.powerNow().display == DisplayWakeState.ACTIVE }
-            assertTrue(rig.session.powerNow().active)
+            rig.until { rig.session.powerDemandNow().power.display == DisplayWakeState.ACTIVE }
+            assertTrue(rig.session.powerDemandNow().power.active)
             rig.signal(false, 2, 1, false)
             rig.session.handle(SettingsEvent.BatterySaver(true))
-            rig.until { !rig.session.powerNow().keepScreenOn }
-            assertFalse(rig.session.powerNow().needsCpu); assertFalse(rig.session.powerNow().needsWifi)
+            rig.until { !rig.session.powerDemandNow().power.keepScreenOn }
+            assertFalse(rig.session.powerDemandNow().power.needsCpu); assertFalse(rig.session.powerDemandNow().power.needsWifi)
         } finally { rig.close() }
     }
     @Test fun t1061CreatedActivityDoesNotOwnScreenWakeBeforeForegroundStart() {

@@ -39,7 +39,7 @@ class JoinedDisplayActivityTest {
         window.start(rig.session.powerDemandNow(), rig.session.powerDemandUpdates())
         val owner = checkNotNull(PowerServiceNotice.read(power.app.starts.single())).notice.original.owner
         try {
-            rig.start(); rig.signal(false); rig.until { rig.session.powerNow().display == DisplayWakeState.PAUSED }
+            rig.start(); rig.signal(false); rig.until { rig.session.powerDemandNow().power.display == DisplayWakeState.PAUSED }
             power.attachFirst(); assertTrue(native.originals.isEmpty()); assertTrue(power.native.isEmpty())
             rig.signal(true, 2, 0, false)
             rig.until(power::drain) { native.originals.size == 1 && codecReady(0) && writes.last() }
