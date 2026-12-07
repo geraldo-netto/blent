@@ -14,6 +14,7 @@ class Function:
     nested: tuple = ()
     entry: int = 0
     body: int = 0
+    constructor: dict | None = None
 
 
 def windows_relative(path, prefix):

@@ -16,8 +16,24 @@ def jvm_names(name):
     return {'set' + title, 'set' + property_name.removeprefix('is')}
 
 
+def java_constructor_matches(function, method):
+    if method['name'] != '<init>':
+        return False
+    line = method['line']
+    identity = function.constructor
+    if identity is None:
+        return function.first <= line <= function.last
+    if (method['owner'], method['signature']) != (identity['owner'], identity['signature']):
+        return False
+    return (function.first <= line <= function.last
+            or any(first <= line <= last for first, last in identity['initializers']))
+
+
 def java_matches(function, method):
-    if not function.entry <= method['line'] <= function.last:
+    line = method['line']
+    if function.name == '<init>':
+        return java_constructor_matches(function, method)
+    if not function.entry <= line <= function.last:
         return False
     if function.name == '<lambda>':
         return method['name'].startswith('lambda$')

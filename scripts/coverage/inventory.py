@@ -10,6 +10,7 @@ from syntax import parse, walk, function_name, embedded_python
 from rust_source import records as rust_records
 from model import Function
 import java_source
+import java_constructors
 
 
 def fixture(path):
@@ -112,11 +113,10 @@ def python_functions(path, source):
 
 def java_functions(path, source):
     for node in java_source.declarations(source):
-        # javac folds instance field initializers into every constructor and
-        # can put the first debug line before the explicit declaration.
         first = node.start_point.row + 1
-        entry = node.parent.start_point.row + 1 if node.type == 'constructor_declaration' else first
-        yield Function(str(path), java_source.name(node), first, node.end_point.row + 1, 'java', entry=entry)
+        constructor = java_constructors.identity(node) if node.type == 'constructor_declaration' else None
+        yield Function(str(path), java_source.name(node), first, node.end_point.row + 1, 'java',
+                       entry=first, constructor=constructor)
 
 
 def file_functions(path, source, kind):
