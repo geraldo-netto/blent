@@ -374,6 +374,10 @@ authenticated request and names the unavailable device. A nonzero capability
 mask describes a prepared device and can report an unsupported processing mode.
 The host echoes the
 invitation credential followed by the 92-byte grant after PipeWire readiness.
+Stop before microphone start admission closes the connection and prevents native recording.
+If native start already owns the socket, Stop returns immediately. The worker closes the
+socket when start returns or throws and retires the microphone before replacement.
+
 Android gives that complete nonce/grant one five-second deadline; partial reads
 cannot renew it (T724 regression).
 Native microphone input preserves sequence-gap discontinuities; the callback uses

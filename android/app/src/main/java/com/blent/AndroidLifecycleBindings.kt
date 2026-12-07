@@ -18,6 +18,18 @@ internal class AudioResources {
         socket.set(value)
         if (stopped.get()) runCatching { socket.getAndSet(null)?.close() }
     }
+    val hasAttachedSocket get() = socket.get() != null
+
+    /** The worker borrows sole close ownership across native start.
+     * Stop during an admitted start returns immediately; finally settles the socket. */
+    fun startMicrophone(transport: Socket, start: () -> Unit): Boolean {
+        if (!socket.compareAndSet(transport, null)) return false
+        try {
+            if (stopped.get() || transport.isClosed) return false
+            start()
+        } finally { attach(transport) }
+        return !stopped.get()
+    }
     fun cancel() { stopped.set(true); runCatching { socket.getAndSet(null)?.close() } }
 }
 
@@ -25,7 +37,7 @@ internal class AudioResources {
 internal fun AudioBinding(context: Context,
     requestPermission: () -> Unit,
     permission: () -> Boolean = { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED },
-    capture: suspend (AudioEndpoint, AudioPreferences, (Socket?) -> Unit, (String) -> Unit) -> Unit = AudioCapture(context)::run,
+    capture: suspend (AudioEndpoint, AudioPreferences, AudioResources, (String) -> Unit) -> Unit = AudioCapture(context)::run,
     invitations: MutableStateFlow<AudioEndpoint?> = AudioInvitations.microphone,
     scope: CoroutineScope = CoroutineScope(SupervisorJob() + android.os.Handler(android.os.Looper.getMainLooper()).asCoroutineDispatcher()),
     service: (String?) -> Unit = {},
@@ -34,7 +46,7 @@ internal fun AudioBinding(context: Context,
     { endpoint, settings, report ->
         val owned = AudioResources()
         object : LifecycleRun {
-            override suspend fun execute() = capture(endpoint, settings, owned::attach, report)
+            override suspend fun execute() = capture(endpoint, settings, owned, report)
             override fun cancel() = owned.cancel()
             override suspend fun retire() = owned.cancel()
         }

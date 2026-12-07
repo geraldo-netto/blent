@@ -3,10 +3,8 @@ package com.blent.connection
 import android.content.*
 import android.os.*
 import com.blent.*
-import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
@@ -21,7 +19,7 @@ internal class JoinedAudioWorkerFixture(
     val service = controller.get()
     val tasks = CopyOnWriteArrayList<MediaTask.Audio>()
     val commands = CopyOnWriteArrayList<Int>()
-    val socket = AtomicReference<Socket?>()
+    private val resources = AudioResources()
     val audible = CompletableDeferred<Unit>()
     val captured = CompletableDeferred<Unit>()
     val readRelease = CompletableDeferred<Unit>()
@@ -103,7 +101,7 @@ internal class JoinedAudioWorkerFixture(
                 failure?.let { failed.complete(Unit); error(it) }
                 media(task, report)
             }
-            override fun cancel() { socket.get()?.close() }
+            override fun cancel() { resources.cancel() }
             override suspend fun retire() {
                 release.await()
                 if (failRetirement) error("synthetic native release failed")
@@ -114,9 +112,9 @@ internal class JoinedAudioWorkerFixture(
     }
     private suspend fun media(task: MediaTask.Audio, report: (WorkerEvent) -> Unit) {
         if (direction == 1) AudioCapture(context) { _, _ -> opened.incrementAndGet(); microphone }
-            .run(task.endpoint, task.preferences, socket::set) { report(WorkerEvent.Status(it)) }
+            .run(task.endpoint, task.preferences, resources) { report(WorkerEvent.Status(it)) }
         else AudioPlayback(context) { _, _ -> opened.incrementAndGet(); player }
-            .run(task.endpoint, task.preferences, socket::set) { report(WorkerEvent.Status(it)) }
+            .run(task.endpoint, task.preferences, resources::attach) { report(WorkerEvent.Status(it)) }
     }
     fun run(endpoint: AudioEndpoint, preferences: AudioPreferences, report: (String) -> Unit): LifecycleRun {
         if (!alive) return checkNotNull(next) { "No replacement native process fixture" }.run(endpoint, preferences, report)
@@ -125,7 +123,7 @@ internal class JoinedAudioWorkerFixture(
         }, graceMillis = 5, exitMillis = 4000)
     }
     private fun finishDeath() { if (exitRequested && cleanup.isCompleted && acceptExit) die() }
-    fun die() { alive = false; deaths.forEach { it.binderDied() }; socket.get()?.close() }
+    fun die() { alive = false; deaths.forEach { it.binderDied() }; resources.cancel() }
     fun close() { readRelease.complete(Unit); writeRelease.complete(Unit); release.complete(Unit); die(); controller.destroy(); next?.close() }
 }
 

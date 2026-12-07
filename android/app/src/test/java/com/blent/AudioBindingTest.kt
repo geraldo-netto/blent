@@ -19,7 +19,7 @@ class AudioBindingTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         var permission = false; var prompts = 0; var opens = 0; var closes = 0
         val binding = AudioBinding(RuntimeEnvironment.getApplication(), { prompts++ }, { permission },
-            { _, _, socket, status -> opens++; socket(Socket()); status("Ready"); try { awaitCancellation() } finally { closes++ } }, commands, scope)
+            { _, _, resources, status -> opens++; resources.attach(Socket()); status("Ready"); try { awaitCancellation() } finally { closes++ } }, commands, scope)
         binding.start(); binding.start(); assertEquals(0, opens)
         commands.value = endpoint(); assertEquals(1, prompts)
         binding.permissionResult(false, binding.permissionPending); assertNull(binding.pending); assertEquals(0, opens)
@@ -62,6 +62,27 @@ class AudioBindingTest {
         retirement.complete(Unit); yield(); assertEquals(2, opens)
         binding.shutdown(); scope.cancel()
     }
+    @Test fun t2032InFlightNativeStartRetainsCloseOwnershipThroughFailure() {
+        for (failStart in listOf(false, true)) {
+            val resources = AudioResources()
+            Socket().use { socket ->
+                resources.attach(socket)
+                Socket().use { other ->
+                    assertFalse(resources.startMicrophone(other) { fail("foreign start") })
+                }
+                val result = runCatching { resources.startMicrophone(socket) {
+                    resources.cancel()
+                    assertFalse("Stop closed a socket still borrowed by native startup", socket.isClosed)
+                    if (failStart) error("native start failed")
+                } }
+                if (failStart) assertEquals("native start failed", result.exceptionOrNull()?.message)
+                else assertFalse(result.getOrThrow())
+                assertTrue(socket.isClosed)
+                assertFalse(resources.hasAttachedSocket)
+            }
+        }
+    }
+
     @Test fun t718_cancelBeforeSocketRegistrationClosesLateResource() {
         val resources = AudioResources(); resources.cancel()
         val socket = Socket(); resources.attach(socket); assertTrue(socket.isClosed)

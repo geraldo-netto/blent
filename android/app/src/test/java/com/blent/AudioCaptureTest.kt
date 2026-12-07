@@ -7,13 +7,88 @@ import org.junit.runner.RunWith
 import org.robolectric.*
 import org.robolectric.annotation.Config
 import java.net.ServerSocket
-import java.net.Socket
 import java.nio.ByteBuffer
 import java.util.concurrent.atomic.AtomicBoolean
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [27, 34])
 class AudioCaptureTest {
+    @Test fun t2032StopAfterGrantPreventsNativeStart() = runBlocking(Dispatchers.IO) {
+        ServerSocket(0).use { server ->
+            val owner = AudioResources()
+            var starts = 0
+            var closes = 0
+            val endpoint = AudioEndpoint("a".repeat(64), server.localPort, 1, 1, 40, false)
+            val capture = AudioCapture(RuntimeEnvironment.getApplication(), { wire, source ->
+                wire.negotiate(source)
+                owner.cancel()
+            }) { _, _ -> object : MicrophoneDevice {
+                override val capabilities = 5
+                override val aecEnabled = false
+                override fun start() { starts++ }
+                override suspend fun read(output: ShortArray) { fail("unexpected microphone read") }
+                override fun close() { closes++ }
+            } }
+            val peer = async(Dispatchers.IO) { server.accept().use { socket ->
+                socket.getInputStream().readNBytes(76)
+                socket.getOutputStream().write(grant(endpoint))
+                assertEquals(-1, socket.getInputStream().read())
+            } }
+            capture.run(endpoint, AudioPreferences(), owner, {})
+            peer.await()
+            assertEquals(0, starts)
+            assertEquals(1, closes)
+        }
+    }
+
+    @Test fun t2032LocalMicrophoneWorkerHonorsStopAndPermissionBeforeStart() = runBlocking(Dispatchers.IO) {
+        val app = RuntimeEnvironment.getApplication()
+        Shadows.shadowOf(app).denyPermissions(android.Manifest.permission.RECORD_AUDIO)
+        ServerSocket(0).use { server ->
+            val endpoint = AudioEndpoint("a".repeat(64), server.localPort, 1, 1, 40, false)
+            fun worker() = LocalMediaRuns.create(app, MediaTask.Audio(endpoint, AudioPreferences()), null) {
+                fail("Microphone status after Stop or permission denial")
+            }
+            val stopped = worker()
+            stopped.cancel()
+            try { stopped.execute(); fail("Stopped worker connected") }
+            catch (_: java.net.SocketException) {} finally { stopped.retire() }
+            val peer = async { server.accept().use { it.getInputStream().readNBytes(76) } }
+            val denied = worker()
+            try { denied.execute(); fail("Microphone opened without permission") }
+            catch (_: SecurityException) {} finally { denied.retire() }
+            assertEquals(0, peer.await()[72].toInt())
+        }
+    }
+
+    @Test fun t2032LocalStopAfterAdmittedStartClosesTheOriginalConnection() = runBlocking(Dispatchers.IO) {
+        val app = RuntimeEnvironment.getApplication()
+        Shadows.shadowOf(app).grantPermissions(android.Manifest.permission.RECORD_AUDIO)
+        ServerSocket(0).use { server ->
+            val endpoint = AudioEndpoint("a".repeat(64), server.localPort, 1, 1, 40, false)
+            val peer = async { server.accept().use { socket ->
+                socket.soTimeout = 2000
+                assertEquals(76, socket.getInputStream().readNBytes(76).size)
+                socket.getOutputStream().write(grant(endpoint))
+                assertEquals(-1, socket.getInputStream().read())
+            } }
+            var reports = 0
+            lateinit var run: LifecycleRun
+            run = LocalMediaRuns.create(app, MediaTask.Audio(endpoint, AudioPreferences(builtIn = false)), null) {
+                assertTrue(it is WorkerEvent.Status)
+                reports++
+                run.cancel()
+            }
+            try { run.execute() } finally { run.retire() }
+            peer.await()
+            assertEquals(1, reports)
+        }
+    }
+
+    private fun grant(endpoint: AudioEndpoint): ByteArray = endpoint.token.toByteArray() +
+        ByteBuffer.allocate(92).put("BLAUD002".toByteArray()).put("b".repeat(64).toByteArray())
+            .putLong(1).put(1).put(1).putInt(48000).putShort(480).put(1).put(0).putShort(40).array()
+
     @Test fun t724_partialGrantCannotRestartReadinessDeadline() = runBlocking {
         ServerSocket(0).use { server ->
             val endpoint = AudioEndpoint("a".repeat(64), server.localPort, 1, 1, 40, false)
@@ -34,7 +109,7 @@ class AudioCaptureTest {
                     if (runCatching { socket.getOutputStream().write(part.toByteArray()) }.isFailure) break
                 }
             } }
-            try { capture.run(endpoint, AudioPreferences(), {}, {}); fail("partial grant must time out") }
+            try { capture.run(endpoint, AudioPreferences(), AudioResources(), {}); fail("partial grant must time out") }
             catch (_: java.net.SocketTimeoutException) { assertFalse(started.get()) }
             finally { peer.await() }
         }
@@ -54,11 +129,9 @@ class AudioCaptureTest {
             val peer = async(Dispatchers.IO) { server.accept().use { socket ->
                 assertEquals(76, socket.getInputStream().readNBytes(76).size)
                 Thread.sleep(2200)
-                val hello = ByteBuffer.allocate(92).put("BLAUD002".toByteArray()).put("b".repeat(64).toByteArray())
-                    .putLong(1).put(1).put(1).putInt(48000).putShort(480).put(1).put(0).putShort(40).array()
-                socket.getOutputStream().write(endpoint.token.toByteArray() + hello)
+                socket.getOutputStream().write(grant(endpoint))
             } }
-            try { capture.run(endpoint, AudioPreferences(), {}, {}); fail("capture fixture must stop") }
+            try { capture.run(endpoint, AudioPreferences(), AudioResources(), {}); fail("capture fixture must stop") }
             catch (error: IllegalStateException) { assertEquals("T724 reached capture", error.message) }
             finally { peer.await() }
             assertTrue(closed.get())
@@ -70,7 +143,7 @@ class AudioCaptureTest {
         for (aec in listOf(false, true)) ServerSocket(0).use { server ->
             val endpoint = AudioEndpoint("a".repeat(64), server.localPort, 1, 1, 40, false)
             val started = AtomicBoolean(false); val closed = AtomicBoolean(false)
-            var attached: Socket? = null; var reads = 0; var detail = ""
+            val resources = AudioResources(); var reads = 0; var detail = ""
             val capture = AudioCapture(app) { _, _ -> object : MicrophoneDevice {
                 override val capabilities = 5
                 override val aecEnabled = aec
@@ -92,26 +165,26 @@ class AudioCaptureTest {
                     assertEquals(1012, packet.size); assertEquals(123.toByte(), packet[52])
                 }
             }
-            try { capture.run(endpoint, AudioPreferences(), { attached = it }, { detail = it }); fail("expected EOF") }
+            try { capture.run(endpoint, AudioPreferences(), resources, { detail = it }); fail("expected EOF") }
             catch (error: IllegalStateException) { assertEquals("fixture done", error.message) }
-            peer.await(); assertNull(attached); assertTrue(closed.get()); assertTrue(detail.contains("Microphone sharing"))
+            peer.await(); assertFalse(resources.hasAttachedSocket); assertTrue(closed.get()); assertTrue(detail.contains("Microphone sharing"))
         }
     }
     @Test fun t718_nativeOpenFailureReportsUnsupportedAndClosesSocket() = runBlocking {
         ServerSocket(0).use { server ->
             val endpoint = AudioEndpoint("a".repeat(64), server.localPort, 1, 1, 40, false)
             val peer = async(Dispatchers.IO) { server.accept().use { it.getInputStream().readNBytes(76) } }
-            var attached: Socket? = Socket()
+            val resources = AudioResources()
             val capture = AudioCapture(RuntimeEnvironment.getApplication()) { _, _ -> error("unavailable") }
-            try { capture.run(endpoint, AudioPreferences(), { attached = it }, {}); fail("open failure") }
+            try { capture.run(endpoint, AudioPreferences(), resources, {}); fail("open failure") }
             catch (error: IllegalStateException) { assertEquals("unavailable", error.message) }
-            assertEquals(0, peer.await()[72].toInt()); assertNull(attached)
+            assertEquals(0, peer.await()[72].toInt()); assertFalse(resources.hasAttachedSocket)
         }
     }
     @Test fun t718_stopAtReadinessRetiresWithoutTakingFirstSample() = runBlocking(Dispatchers.IO) {
         ServerSocket(0).use { server ->
             val endpoint = AudioEndpoint("a".repeat(64), server.localPort, 1, 1, 40, false)
-            var attached: Socket? = null; var closed = false
+            val resources = AudioResources(); var closed = false
             val capture = AudioCapture(RuntimeEnvironment.getApplication()) { _, _ -> object : MicrophoneDevice {
                 override val capabilities = 5
                 override val aecEnabled = false
@@ -121,13 +194,11 @@ class AudioCaptureTest {
             } }
             val peer = async(Dispatchers.IO) { server.accept().use { socket ->
                 socket.getInputStream().readNBytes(76)
-                val hello = ByteBuffer.allocate(92).put("BLAUD002".toByteArray()).put("b".repeat(64).toByteArray())
-                    .putLong(1).put(1).put(1).putInt(48000).putShort(480).put(1).put(0).putShort(40).array()
-                socket.getOutputStream().write(endpoint.token.toByteArray() + hello)
+                socket.getOutputStream().write(grant(endpoint))
                 assertEquals(-1, socket.getInputStream().read())
             } }
-            capture.run(endpoint, AudioPreferences(), { attached = it }, { attached!!.close() })
-            peer.await(); assertTrue(closed); assertNull(attached)
+            capture.run(endpoint, AudioPreferences(), resources, { resources.cancel() })
+            peer.await(); assertTrue(closed); assertFalse(resources.hasAttachedSocket)
         }
     }
 

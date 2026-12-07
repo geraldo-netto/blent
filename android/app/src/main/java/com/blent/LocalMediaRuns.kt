@@ -17,9 +17,12 @@ internal object LocalMediaRuns {
     }
     private fun audio(context: Context, task: MediaTask.Audio, report: (WorkerEvent) -> Unit): LifecycleRun {
         val resources = AudioResources()
-        val capture = if (task.endpoint.direction == 1) AudioCapture(context)::run else AudioPlayback(context)::run
+        val status = { text: String -> report(WorkerEvent.Status(text)) }
         return object : LifecycleRun {
-            override suspend fun execute() = capture(task.endpoint, task.preferences, resources::attach) { report(WorkerEvent.Status(it)) }
+            override suspend fun execute() {
+                if (task.endpoint.direction == 1) AudioCapture(context).run(task.endpoint, task.preferences, resources, status)
+                else AudioPlayback(context).run(task.endpoint, task.preferences, resources::attach, status)
+            }
             override fun cancel() = resources.cancel()
             override suspend fun retire() = resources.cancel()
         }

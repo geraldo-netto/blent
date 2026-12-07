@@ -9,13 +9,14 @@ import okio.buffer
 import okio.source
 import okio.sink
 
-/** Cancellation closes socket immediately; native resources retire on the IO worker. */
+/** The IO worker retires the device and returns any native-start socket borrow. */
 internal class AudioCapture(private val context: Context,
+    private val negotiate: (AudioWire, okio.BufferedSource) -> Unit = AudioWire::negotiate,
     private val open: (AudioEndpoint, AudioPreferences) -> MicrophoneDevice = { endpoint, prefs -> AudioMicrophone(context, endpoint, prefs) }) {
-    suspend fun run(endpoint: AudioEndpoint, preferences: AudioPreferences, connected: (Socket?) -> Unit,
+    suspend fun run(endpoint: AudioEndpoint, preferences: AudioPreferences, resources: AudioResources,
         status: (String) -> Unit) = withContext(Dispatchers.IO) {
         Socket().use { socket ->
-            connected(socket)
+            resources.attach(socket)
             try {
                 socket.connect(InetSocketAddress("127.0.0.1", endpoint.port), 2000)
                 socket.tcpNoDelay = true
@@ -25,10 +26,11 @@ internal class AudioCapture(private val context: Context,
                 val device = try { open(endpoint, preferences) } catch (error: Exception) {
                     wire.unavailable(sink); throw error
                 }
-                device.use { microphone ->
+                device.use capture@{ microphone ->
                     wire.request(sink, microphone.capabilities, microphone.aecEnabled)
-                    wire.negotiate(source)
-                    microphone.start()
+                    negotiate(wire, source)
+                    currentCoroutineContext().ensureActive()
+                    if (!resources.startMicrophone(socket, microphone::start)) return@capture
                     status(if (microphone.aecEnabled) "Microphone sharing · speech AEC enabled" else "Microphone sharing · AEC unavailable or raw mode")
                     val samples = ShortArray(480)
                     while (!socket.isClosed) {
@@ -36,7 +38,7 @@ internal class AudioCapture(private val context: Context,
                         wire.send(sink, samples, android.os.SystemClock.elapsedRealtimeNanos() / 1000, preferences.gain, microphone.clockSample())
                     }
                 }
-            } finally { connected(null) }
+            } finally { resources.attach(null) }
         }
     }
 }
