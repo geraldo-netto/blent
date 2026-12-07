@@ -13,17 +13,29 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/complexity'))
 import kotlin  # Reuse the pinned/hash-checked compiler bootstrap.
 SOURCE = 'android/app/src/main/java/com/blent/VideoTiming.kt'
-BASE = '0533724'
+VARIANTS = ('cached', 'scan')
+SCAN_REMOVALS = (
+    '    private val lookup = IntArray(ARRIVAL_RING) { -1 }\n',
+    '        lookup.fill(-1)\n',
+    '            lookup[seq and (ARRIVAL_RING - 1)] = i\n',
+    '        val cached = lookup[seq and (ARRIVAL_RING - 1)]\n',
+    '        if (cached >= 0 && valid[cached] && arrivalSeq[cached] == seq) return cached\n',
+)
+
+
+def scan_source(text):
+    for line in SCAN_REMOVALS:
+        if text.count(line) != 1:
+            raise ValueError(f'FrameTiming cache changed: expected exactly one {line.strip()!r}')
+        text = text.replace(line, '', 1)
+    return text
 
 
 def prepare(folder, variant):
     folder.mkdir(parents=True)
-    text = (subprocess.check_output(['git', 'show', f'{BASE}:{SOURCE}'], cwd=ROOT, text=True)
-            if variant == 'original' else (ROOT / SOURCE).read_text())
+    text = (ROOT / SOURCE).read_text()
     if variant == 'scan':
-        text = text.replace('            lookup[seq and (ARRIVAL_RING - 1)] = i\n', '')
-        text = text.replace('        val cached = lookup[seq and (ARRIVAL_RING - 1)]\n', '')
-        text = text.replace('        if (cached >= 0 && valid[cached] && arrivalSeq[cached] == seq) return cached\n', '')
+        text = scan_source(text)
     (folder / 'VideoTiming.kt').write_text(text)
     (folder / 'Log.kt').write_text('package android.util\nobject Log { @JvmStatic fun i(tag: String, message: String): Int = 0 }\n')
     (folder / 'VideoReceiver.kt').write_text('package com.blent\nclass VideoReceiver { companion object { const val ARRIVAL_RING = 64; const val TAG = "test" } }\n')
@@ -40,7 +52,7 @@ def build(folder, variant, classpath):
 
 
 def run(args, jars, classpath):
-    result = dict(baseline=BASE, java=subprocess.check_output(['java', '-version'], stderr=subprocess.STDOUT, text=True).strip(),
+    result = dict(java=subprocess.check_output(['java', '-version'], stderr=subprocess.STDOUT, text=True).strip(),
                   kotlin='1.9.20', count=args.count,
                   sources={name: hashlib.sha256((jar.parent / 'VideoTiming.kt').read_bytes()).hexdigest() for name, jar in jars.items()}, trials=[])
     checksums = {}
@@ -73,7 +85,7 @@ def main():
     if args.count < 1 or args.trials < 1:
         parser.error('count and trials must be positive')
     classpath = os.pathsep.join(kotlin.artifact(kotlin.cache_dir(), key, digest) for key, digest in kotlin.ARTIFACTS.items())
-    jars = {name: args.directory / name / 'timing.jar' for name in ['original', 'scan', 'candidate']}
+    jars = {name: args.directory / name / 'timing.jar' for name in VARIANTS}
     if not args.reuse:
         jars = {name: build(args.directory / name, name, classpath) for name in jars}
     if not args.build_only:
