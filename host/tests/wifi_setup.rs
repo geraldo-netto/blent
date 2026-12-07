@@ -6,6 +6,16 @@ use std::process::{Command, Output};
 
 const ADB: &str = r#"#!/bin/sh
 printf '%s\n' "$*" >> "$HOME/adb.calls"
+case "$BLENT_T514_MODE:$*" in
+  offline:*'shell ip '*) echo 'inet 127.0.0.1/8'; exit 0;;
+  invalid:*'shell ip '*) echo 'inet 224.0.0.1/24'; exit 0;;
+  renumbered:*'tcpip 5555'|lost:*'tcpip 5555') : > "$HOME/restarted"; exit 0;;
+  renumbered:*'addr show wlan0'|lost:*'addr show wlan0')
+    if [ ! -f "$HOME/restarted" ]; then echo 'inet 192.0.2.11/24'; exit 0; fi
+    [ "$BLENT_T514_MODE" = renumbered ] || exit 1
+    echo 'inet 192.0.2.12/24'; exit 0;;
+  lost:*'shell ip '*) exit 1;;
+esac
 case "$*" in
   devices|'devices -l')
     printf 'List of devices attached\nTABLET\tdevice\n'
@@ -59,6 +69,47 @@ impl Fixture {
     fn address(&self) -> String {
         blent_config::storage::load_at(&self.config()).wifi_address
     }
+}
+
+#[test]
+fn t2106_unavailable_address_preserves_usb_and_the_saved_route() {
+    for mode in ["offline", "invalid", "probe-failed"] {
+        let fixture = Fixture::new();
+        let result = fixture.run(mode, false);
+        assert!(!result.status.success());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("same trusted network"));
+        assert_eq!(fixture.address(), "192.0.2.99:5555");
+        let calls = std::fs::read_to_string(fixture.0.path().join("adb.calls")).unwrap();
+        assert!(
+            !calls.contains("tcpip 5555"),
+            "{mode} restarted ADB: {calls}"
+        );
+        assert!(!calls.lines().any(|line| line.starts_with("connect ")));
+    }
+}
+
+#[test]
+fn t2106_address_lost_during_restart_preserves_the_saved_route() {
+    let fixture = Fixture::new();
+    let result = fixture.run("lost", false);
+    assert!(!result.status.success());
+    assert!(String::from_utf8_lossy(&result.stderr).contains("after enabling network ADB"));
+    assert_eq!(fixture.address(), "192.0.2.99:5555");
+    let calls = std::fs::read_to_string(fixture.0.path().join("adb.calls")).unwrap();
+    assert!(calls.contains("tcpip 5555"));
+    assert!(!calls.lines().any(|line| line.starts_with("connect ")));
+}
+
+#[test]
+fn t2106_uses_the_address_observed_after_restart() {
+    let fixture = Fixture::new();
+    assert!(fixture.run("renumbered", false).status.success());
+    assert_eq!(fixture.address(), "192.0.2.12:5555");
+    let calls = std::fs::read_to_string(fixture.0.path().join("adb.calls")).unwrap();
+    let (before, after) = calls.split_once("tcpip 5555").unwrap();
+    assert!(before.contains("addr show wlan0"));
+    assert!(after.contains("addr show wlan0"));
+    assert!(!calls.contains("connect 192.0.2.11:5555"));
 }
 
 #[test]

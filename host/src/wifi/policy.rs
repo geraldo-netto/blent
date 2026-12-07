@@ -3,7 +3,7 @@ use crate::{
     persistence_port::{AsyncPersistence, AsyncSnapshots, AsyncTransactions},
     usb::{args, Adb, Commands},
 };
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result};
 use blent_config::adb::{transport_of, Transport};
 
 pub fn valid_address(address: &str) -> bool {
@@ -95,13 +95,15 @@ pub async fn setup<C: Commands + Clone + 'static>(
     let serial = usb_tablet(adb, &devices)
         .await
         .context("No authorized USB tablet with Blent installed")?;
+    // tcpip restarts adbd and can interrupt the current USB display.
+    tablet_endpoint(adb, &serial)
+        .await
+        .context("No usable tablet address. Connect the tablet to the same trusted network as this computer, then retry blent wifi")?;
     adb.checked(args(&serial, &["tcpip", "5555"]), None).await?;
     tokio::time::sleep(std::time::Duration::from_secs(2)).await;
-    let ip = tablet_ip(adb, &serial)
+    let address = tablet_endpoint(adb, &serial)
         .await
         .context("Tablet address unavailable after enabling network ADB")?;
-    let address = format!("{ip}:5555");
-    ensure!(valid_address(&address), "Invalid tablet address");
     let attempt = super::attempt::Attempt::start(adb, &address, true).await?;
     let saved = address.clone();
     if let Err(error) = store
@@ -171,7 +173,10 @@ async fn usb_tablet<C: Commands + Clone + 'static>(
     }
     None
 }
-async fn tablet_ip<C: Commands + Clone + 'static>(adb: &Adb<C>, serial: &str) -> Option<String> {
+async fn tablet_endpoint<C: Commands + Clone + 'static>(
+    adb: &Adb<C>,
+    serial: &str,
+) -> Option<String> {
     for command in [
         vec!["shell", "ip", "-f", "inet", "addr", "show", "wlan0"],
         vec!["shell", "ip", "route", "get", "1.1.1.1"],
@@ -179,7 +184,10 @@ async fn tablet_ip<C: Commands + Clone + 'static>(adb: &Adb<C>, serial: &str) ->
     ] {
         if let Ok(output) = adb.checked(args(serial, &command), None).await {
             if let Some(ip) = crate::transport::parse_tablet_ip(&String::from_utf8_lossy(&output)) {
-                return Some(ip);
+                let address = format!("{ip}:5555");
+                if valid_address(&address) {
+                    return Some(address);
+                }
             }
         }
     }

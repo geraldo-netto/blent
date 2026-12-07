@@ -39,9 +39,11 @@ These controls are separate from the stream's frame rate and bitrate.
 
 **Can I use it without the cable?**
 Yes, through the ADB route. Install `adb`, enable USB debugging and authorize
-the computer first. Run `blent wifi` once with the cable plugged in: it puts
-the tablet's adb on the network, remembers the address, and from then on the
-daemon retries on its own whenever the cable is out. Explicit socket refusals
+the computer first. Join the tablet to the same trusted network as the computer.
+Run `blent wifi` with the cable plugged in. Blent checks for a usable tablet
+address before restarting Android's ADB service in TCP mode. It checks the
+address again after the restart and saves it once ADB confirms the connection.
+The daemon retries automatically when the cable is out. Explicit socket refusals
 allow another attempt; timeouts or unknown creation outcomes suspend retries
 until the original attempt is settled (see [network ADB ownership](adb-network-lifecycle.md)). The tablet goes back
 to USB-only when it reboots, so that one command has to be repeated after a
