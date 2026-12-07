@@ -140,11 +140,13 @@ time:
    reserved until the original reader and any admitted tag or socket work
    actually retire.
 
-The read ends with `timed_out` after the wait, and with `cancelled` when the
-user cancels or the screen pauses while waiting for a tag. Returning to the screen never restarts the
-read. When neither happens, the request expires 25 seconds after its wait,
-shortly before the host gives up. The dialog then reports whether the computer
-received the result.
+The read ends with `timed_out` after the tag wait. A local cancel or screen
+pause before result handoff yields `cancelled`. Clearing authorization before
+handoff yields `unauthorized`. If the tablet already claimed a tag, it keeps
+ownership of the native read until it returns, then sends the refusal without
+tag data. Returning to the screen never restarts the read. An invitation still
+waiting for a foreground Activity or permission expires after its wait plus
+25 seconds, shortly before the host gives up.
 
 ## Desktop control
 

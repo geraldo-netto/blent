@@ -40,11 +40,12 @@ internal class NfcReadOwner(
     private val io: (() -> Unit) -> Unit,
     private val main: (() -> Unit) -> Unit,
 ) {
-    private enum class Phase { IDLE, PENDING, AUTHORIZE, READING, SENDING }
+    private enum class Phase { IDLE, PENDING, AUTHORIZE, READING, TAG_IO, SENDING }
     private class Registration(val port: NfcReaderPort, val request: NfcEndpoint) { var stopping = false }
     private val prompts = MutableStateFlow<NfcPrompt?>(null)
     val prompt: StateFlow<NfcPrompt?> = prompts
     private var phase = Phase.IDLE
+    private var tagRefusal: NfcStatus? = null
     private var endpoint: NfcEndpoint? = null
     private var generation = 0L
     private var reader: NfcReaderPort? = null
@@ -60,6 +61,7 @@ internal class NfcReadOwner(
         generation++
         endpoint = request
         phase = Phase.PENDING
+        tagRefusal = null
         val current = generation
         // The host stops waiting after the request wait plus its 30 s launch margin.
         cancelTimers = listOf(timer.schedule((request.waitSeconds + 25) * 1000L) { expire(current) })
@@ -77,8 +79,8 @@ internal class NfcReadOwner(
 
     /** Pausing retires reader mode; returning never silently restarts a read. */
     @Synchronized fun detach() {
-        if (phase == Phase.READING) finish(NfcOutcome.Refused(NfcStatus.CANCELLED))
         reader = null
+        stopRead(NfcStatus.CANCELLED)
     }
 
     @Synchronized fun allow() {
@@ -93,13 +95,23 @@ internal class NfcReadOwner(
     }
 
     @Synchronized fun cancel() {
-        if (phase in setOf(Phase.PENDING, Phase.AUTHORIZE, Phase.READING)) finish(NfcOutcome.Refused(NfcStatus.CANCELLED))
+        if (phase == Phase.PENDING || phase == Phase.AUTHORIZE) finish(NfcOutcome.Refused(NfcStatus.CANCELLED))
+        else stopRead(NfcStatus.CANCELLED)
     }
 
     /** Revocation applies immediately, including to an active read. */
     @Synchronized fun revoke() {
         authorization.allowed = false
-        if (phase == Phase.READING || phase == Phase.AUTHORIZE) finish(NfcOutcome.Refused(NfcStatus.UNAUTHORIZED))
+        if (phase == Phase.AUTHORIZE) finish(NfcOutcome.Refused(NfcStatus.UNAUTHORIZED))
+        else stopRead(NfcStatus.UNAUTHORIZED)
+    }
+
+    private fun stopRead(status: NfcStatus) {
+        when (phase) {
+            Phase.READING -> finish(NfcOutcome.Refused(status))
+            Phase.TAG_IO -> if (tagRefusal != NfcStatus.UNAUTHORIZED) tagRefusal = status
+            else -> Unit
+        }
     }
 
     @Synchronized fun dismiss() { if (prompts.value is NfcPrompt.Done) prompts.value = null }
@@ -139,15 +151,26 @@ internal class NfcReadOwner(
             if (current != generation || phase != Phase.READING) return
             val original = checkNotNull(endpoint)
             if (!original.lifetime.begin()) return
-            phase = Phase.SENDING
+            phase = Phase.TAG_IO
             prompts.value = NfcPrompt.Sending
             retire()
             original
         }
         try {
             val outcome = try { tag.read() } catch (_: RuntimeException) { NfcOutcome.Refused(NfcStatus.MALFORMED) }
-            deliver(request, outcome)
+            val approved = beginTagDelivery(request, outcome) ?: return
+            deliver(request, approved)
         } finally { request.lifetime.complete() }
+    }
+
+    /** Approval belongs to the handoff after tag I/O. Pausing or revoking before
+     * that handoff replaces the result, while the tag callback stays retained. */
+    @Synchronized private fun beginTagDelivery(request: NfcEndpoint, outcome: NfcOutcome): NfcOutcome? {
+        if (endpoint !== request || phase != Phase.TAG_IO || !request.lifetime.active()) return null
+        phase = Phase.SENDING
+        val refusal = tagRefusal
+        tagRefusal = null
+        return refusal?.let { NfcOutcome.Refused(it) } ?: outcome
     }
 
     private fun finish(outcome: NfcOutcome) {
@@ -174,7 +197,7 @@ internal class NfcReadOwner(
     }
 
     private fun expire(current: Long) = synchronized(this) {
-        if (current != generation || phase == Phase.SENDING) return@synchronized
+        if (current != generation || phase == Phase.TAG_IO || phase == Phase.SENDING) return@synchronized
         endpoint?.lifetime?.close()
         clearRequest()
     }
@@ -182,6 +205,7 @@ internal class NfcReadOwner(
     private fun clearRequest() {
         phase = Phase.IDLE
         endpoint = null
+        tagRefusal = null
         prompts.value = null
         retire()
     }
