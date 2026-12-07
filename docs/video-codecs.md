@@ -124,7 +124,7 @@ Protocol version 2 is the current contract. Android echoes the offered scope wit
 `protocol: 2` and
 adds an optional 64-hex `software` fingerprint and `details`: decoder name, codec, nullable hardware/standard-low-latency
 support, nullable supported operating rate, and profile/level/depth entries.
-The shared vector is [decoder-capabilities-v2.json](../testdata/decoder-capabilities-v2.json).
+The shared vector is [decoder-capabilities-v2.json](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/testdata/decoder-capabilities-v2.json).
 Each entry describes the report's exact dimensions and FPS; supported rate is
 not measured throughput. API 27 leaves hardware identity unknown, and API <30
 leaves standard low latency unknown. Unknown profiles/levels are omitted rather

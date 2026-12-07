@@ -96,8 +96,8 @@ component test suites. Use the repository Rust formatter wrapper, which includes
 modules that `cargo fmt --all` misses. Optional encoder changes also need their
 feature-enabled tests.
 
-Run the [complexity gate](scripts/complexity/README.md) and relevant
-[per-function coverage gates](scripts/coverage/README.md). Keep parser failures,
+Run the [complexity gate](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/scripts/complexity/README.md) and relevant
+[per-function coverage gates](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/scripts/coverage/README.md). Keep parser failures,
 unmeasured native functions and unavailable platform checks visible. CI workflows
 are manually dispatched; pushes and pull requests do not start them automatically.
 

@@ -16,7 +16,7 @@ The owner's October 20 no-backward-compatibility policy supersedes this record's
 old-peer compatibility requirements. Keep capability checks needed by current
 backends; do not preserve obsolete versions solely for compatibility. Historical
 TODO IDs and planned gates below do not reopen retired or declined work, including
-stylus and multi-tablet campaigns. Current dispositions are in [TODO.md](../../TODO.md).
+stylus and multi-tablet campaigns. Current dispositions are in [TODO.md](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/TODO.md).
 
 ```mermaid
 flowchart LR

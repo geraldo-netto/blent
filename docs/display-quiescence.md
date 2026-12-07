@@ -5,7 +5,7 @@ passed under T1058 and
 T1011. These tests use controlled
 native substitutes; they do not establish physical screen, suspend or power
 behavior. The former T914 physical-acceptance tracking was retired without
-claiming completion. Current actionable work is in [TODO.md](../TODO.md).
+claiming completion. Current actionable work is in [TODO.md](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/TODO.md).
 
 ## What a pause proves
 

@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from urllib.parse import unquote, urlsplit
 import release_signing_fixture
 
 REPO = Path(__file__).resolve().parents[2]
@@ -86,9 +87,15 @@ class NoticeTest(unittest.TestCase):
     def verify_docs(self, folder):
         for name in NOTICES:
             self.assertTrue((folder / name).is_file(), f'missing {folder / name}')
-        for link in re.findall(r'\]\(([^)]+)\)', (folder / 'README.md').read_text()):
-            if ':' not in link and not link.startswith('#'):
-                self.assertTrue((folder / link.split('#')[0]).exists(), f'broken README link: {link}')
+        # T2020: resolve local links from each shipped document's own directory.
+        for document in sorted(folder.rglob('*.md')):
+            for link in re.findall(r'\]\(([^)\s]+)\)', document.read_text()):
+                url = urlsplit(link)
+                if url.scheme or url.netloc or not url.path:
+                    continue
+                target = (document.parent / unquote(url.path)).resolve()
+                self.assertTrue(target.is_relative_to(folder.resolve()) and target.exists(),
+                                f'{document.relative_to(folder)}: broken packaged link {link}')
 
 
 if __name__ == '__main__':

@@ -31,7 +31,7 @@ and permanent tests remain. Windows stylus support stays unavailable.
 | Installer/release package | Not completed |
 
 See the [current input settings](settings.md#windows-touchmouse-preview)
-to configure the opt-in preview. [TODO.md](../TODO.md) records current
+to configure the opt-in preview. [TODO.md](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/TODO.md) records current
 Windows prerequisites, including explicit resumption and native evidence
 for GUI and thread-exit acceptance. IDs in the historical
 milestones below preserve traceability; removing a tracking row did not certify
@@ -78,7 +78,7 @@ status. That milestone kept display/input unavailable; T673 subsequently adds
 explicit input preferences and Android controls. The original headless UI and
 window checks used Wine; subsequent native MSVC suites cover the lifecycle adapters.
 
-T496 adds [native MSVC tests and GNU cross-build CI](../.github/workflows/windows.yml).
+T496 adds [native MSVC tests and GNU cross-build CI](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/.github/workflows/windows.yml).
 Shell-free command fixtures run as Windows executables; Linux process-group
 assertions remain in the Linux suite. Local policy and library execution passed
 under Wine. The native CI workflow is available. Historical [run 35528506377](https://github.com/geraldo-netto/blent/actions/runs/35528506377)

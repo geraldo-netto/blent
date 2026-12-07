@@ -5,7 +5,7 @@ passed under T1058 and
 T1011. These tests use controlled
 native substitutes; they do not establish physical screen, suspend or power
 behavior. The former T914 physical-acceptance tracking was retired without
-claiming completion. Current actionable work is in [TODO.md](../TODO.md).
+claiming completion. Current actionable work is in [TODO.md](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/TODO.md).
 
 ## What the policy controls
 
@@ -238,7 +238,7 @@ framework bytecode shows local held-state changes after synchronous release call
 it does not prove unrestricted system-server/kernel cleanup timing. Robolectric
 checks real adapters against bounded independent fault models and joined local
 worker cleanup. Physical process behavior, device wake and battery impact still
-need native evidence. See the [current validation backlog](../TODO.md).
+need native evidence. See the [current validation backlog](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/TODO.md).
 
 
 ## Original source-view relevance

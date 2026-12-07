@@ -9,7 +9,7 @@ daemon lifecycle, optional per-user autostart and an opt-in native touch/mouse
 preview for a selected monitor. Native fixture tests cover these contracts;
 physical tablet acceptance remains unqualified (historical T522). Display capture and full input support
 remain unavailable. Known behavioral
-limits are tracked in [TODO.md](../TODO.md); describing a path does not certify
+limits are tracked in [TODO.md](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/TODO.md); describing a path does not certify
 it on every desktop or device.
 
 The [staged ownership decision](decisions/2026-09-17-session-media-ownership.md)
@@ -451,7 +451,7 @@ exit. The adapter adds no ownership to the separate status/update/action threads
 those retain their existing contracts. Non-Linux GUI entry behavior is unchanged.
 Windows job/reaper acceptance and native counters are not established by these
 Linux results. Their former T737 tracking was retired without claiming completion;
-the current Windows validation obligations are listed in [TODO.md](../TODO.md).
+the current Windows validation obligations are listed in [TODO.md](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/TODO.md).
 Command output also has the byte and collection bounds below.
 
 
@@ -498,7 +498,7 @@ following failure. A held native read cannot block the control executor: its
 collector admission and handles remain owned until actual thread cleanup. Unix
 uses nonblocking pipe reads; Windows uses its explicit pipe-readiness adapter.
 Windows cross-compilation is checked; native Windows execution/counters remain
-unvalidated (see the Windows obligations in [TODO.md](../TODO.md)). Collection start/spawn still involves native OS calls, so this is not a
+unvalidated (see the Windows obligations in [TODO.md](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/TODO.md)). Collection start/spawn still involves native OS calls, so this is not a
 hard real-time guarantee against a stalled kernel.
 
 `AsyncCommandExt::output_input_retained_observed` is the explicit execution path
@@ -708,7 +708,7 @@ runtime ACL/lease foundation passed the scoped
 T493 native validation.
 The [Windows preview](windows-port.md) implements lifecycle and selected-monitor
 touch/mouse; display capture remains unavailable. New GUI and thread-exit
-validation gaps remain explicit in [TODO.md](../TODO.md).
+validation gaps remain explicit in [TODO.md](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/TODO.md).
 
 The `blent` library builds attachment ownership, authentication, control and
 video transport, bounded encoded queues, latency accounting and session

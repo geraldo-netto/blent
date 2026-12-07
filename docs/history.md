@@ -7,7 +7,7 @@ evidence is not part of the repository.
 | Your question | Start here |
 | --- | --- |
 | What became faster or used fewer resources? | [Measurement overview](benchmarks.md) |
-| What still needs work? | [Current TODO](../TODO.md) |
+| What still needs work? | [Current TODO](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/TODO.md) |
 
 ```mermaid
 flowchart LR
