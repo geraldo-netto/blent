@@ -41,7 +41,9 @@ check_release_sources() {
   [ "$(git rev-parse HEAD)" = "$RELEASE_COMMIT" ] \
     && [ "$(git rev-parse "refs/tags/v$VERSION")" = "$RELEASE_TAG_OBJECT" ] \
     || { echo "!! release source/tag changed during the build"; exit 1; }
-  [ -z "$(git status --porcelain --untracked-files=all)" ] \
+  local changes
+  changes=$(git status --porcelain --untracked-files=all) || { echo "!! cannot verify release source status" >&2; exit 1; }
+  [ -z "$changes" ] \
     || { echo "!! uncommitted changes — release sources must remain clean"; exit 1; }
 }
 

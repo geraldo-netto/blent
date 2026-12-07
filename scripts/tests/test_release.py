@@ -180,6 +180,26 @@ class ReleaseTest(unittest.TestCase):
                     self.assertFalse(state['published'], 'incomplete release made public')
                     self.assertTrue(state['draft'])
 
+    def test_t2031_unreadable_status_stops_each_release_gate(self):
+        self.enable_uploads()
+        self.write('scripts/build-release.sh', '#!/bin/sh\ntouch "$BLENT_TEST_ROOT/build-called"\n', True)
+        self.retag_fixture()
+        wrapper = self.bin / 'git'
+        wrapper.write_text(f'''#!/bin/sh
+if [ "$1" = status ] && [ -f "$BLENT_TEST_ROOT/$FAIL_WHEN" ]; then exit 77; fi
+exec "{shutil.which('git')}" "$@"
+''')
+        wrapper.chmod(0o755)
+        (self.base / 'before-build').touch()
+        for marker in ('before-build', 'build-called'):
+            with self.subTest(gate=marker):
+                self.env['FAIL_WHEN'] = marker
+                result = self.publish()
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn('cannot verify release source status', result.stderr)
+                self.assertEqual((self.base / 'build-called').exists(), marker == 'build-called')
+                self.assertFalse((self.base / 'requests').exists())
+
     def test_t263_source_changes_during_build_prevent_api_requests(self):
         self.enable_uploads()
         mutations = ['printf changed >> host/src/main.rs',
