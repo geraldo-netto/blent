@@ -1380,10 +1380,10 @@ printf '%s\n' "$2" >> "$0.log"
         for stale in [false, true] {
             let mut daemon = t237_child(&executable, &[]).await;
             let pid = daemon.id().unwrap();
-            assert!(!config::linux::daemon::is_daemon_process(
-                pid,
-                unsafe { libc::getuid() }.wrapping_add(1)
-            ));
+            assert!(
+                config::linux::daemon::read(pid, unsafe { libc::getuid() }.wrapping_add(1))
+                    .is_none()
+            );
             if stale {
                 std::fs::write(&pid_path, unrelated.id().unwrap().to_string()).unwrap();
             }

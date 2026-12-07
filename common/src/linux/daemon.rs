@@ -22,10 +22,6 @@ pub fn read(pid: u32, uid: u32) -> Option<Process> {
     Process::read(pid).filter(|process| matches(process, uid))
 }
 
-pub fn is_daemon_process(pid: u32, uid: u32) -> bool {
-    read(pid, uid).is_some()
-}
-
 /// Prefer a validated PID-file entry, then recover other same-user daemons.
 /// Diagnostic commands, zombies and this calling process never enter the result.
 pub fn discover(pid_file: Option<&Path>) -> Vec<u32> {
