@@ -22,10 +22,6 @@ def prepare(folder):
         data = (ROOT / name).read_bytes()
         (folder / 'originals' / Path(name).name).write_bytes(data)
         (folder / 'src' / Path(name).name).write_bytes(data)
-    io = folder / 'src/encoder_io.rs'
-    text = io.read_text().split('/// Length of the Annex B prefix')[0]
-    text = text[text.index('\n\n') + 2:].replace('#[cfg(feature = "inproc-encoder")]\n', '')
-    io.write_text(text)
     source = subprocess.check_output(['git', '-c', f'safe.directory={ROOT}', 'show', f'{BASE}:host/src/encoder.rs'], cwd=ROOT, text=True)
     (folder / 'originals/baseline_encoder.rs').write_text(source)
     copy = source[source.index('fn copy_plane('):source.index('/// Read whole NV12 frames')]
@@ -35,6 +31,9 @@ def prepare(folder):
 name = "blent-raw-input-bench"
 version = "0.0.0"
 edition = "2021"
+[features]
+default = ["inproc-encoder"]
+inproc-encoder = []
 [dependencies]
 libc = "0.2"
 tracing = "0.1"

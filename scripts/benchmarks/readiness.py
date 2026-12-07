@@ -18,6 +18,9 @@ MANIFEST = '''[package]
 name = "blent-readiness-bench"
 version = "0.0.0"
 edition = "2021"
+[features]
+default = ["inproc-encoder"]
+inproc-encoder = []
 [dependencies]
 libc = "0.2"
 tracing = "0.1"
@@ -48,6 +51,22 @@ def source(variant, name):
     return subprocess.check_output(['git', 'show', f'{BASE}:{name}'], cwd=ROOT)
 
 
+def baseline_reader(source):
+    start = source.index('pub(crate) fn read_frame(')
+    end = source.index('\n}\n', start) + len('\n}\n')
+    return source[start:end].replace('fn read_frame(', 'fn baseline_read_frame(', 1) + ADAPTER
+
+
+def prepare_reader(folder, variant):
+    reader = folder / 'encoder_io.rs'
+    target = folder / 'src/reader.rs'
+    if variant in ['baseline', 'writer-only']:
+        target.write_text(baseline_reader(reader.read_text()))
+    else:
+        shutil.copy2(reader, target)
+        shutil.copy2(folder / 'encoder_fifo.rs', folder / 'src/encoder_fifo.rs')
+
+
 def prepare(folder, variant):
     folder.mkdir(parents=True)
     (folder / 'src').mkdir()
@@ -55,15 +74,7 @@ def prepare(folder, variant):
         if variant in ['baseline', 'writer-only'] and name.endswith('encoder_fifo.rs'):
             continue
         (folder / Path(name).name).write_bytes(source(variant, name))
-    original = (folder / 'encoder_io.rs').read_text().split('/// Length of the Annex B prefix')[0]
-    reader = original[original.index('\n\n') + 2:]
-    if variant in ['baseline', 'writer-only']:
-        reader = reader.replace('fn read_frame(', 'fn baseline_read_frame(') + ADAPTER
-    else:
-        reader = reader.replace('#[cfg(feature = "inproc-encoder")]\n', '')
-    (folder / 'src/reader.rs').write_text(reader)
-    if variant in ['candidate', 'reader-only']:
-        shutil.copy2(folder / 'encoder_fifo.rs', folder / 'src/encoder_fifo.rs')
+    prepare_reader(folder, variant)
     for name, target in [('readiness.rs', 'src/main.rs'), ('readiness.c', 'bridge.c')]:
         shutil.copy2(ROOT / 'scripts/benchmarks' / name, folder / target)
     (folder / 'Cargo.toml').write_text(MANIFEST)

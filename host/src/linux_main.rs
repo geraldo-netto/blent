@@ -29,6 +29,8 @@ mod edid;
 mod encoder;
 #[cfg_attr(not(feature = "inproc-encoder"), allow(dead_code))]
 mod encoder_io;
+#[cfg(any(test, feature = "inproc-encoder"))]
+mod encoder_parameter_sets;
 #[cfg(feature = "inproc-encoder")]
 mod encoder_worker;
 #[cfg(not(feature = "inproc-encoder"))]

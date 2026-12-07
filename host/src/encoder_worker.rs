@@ -158,7 +158,7 @@ fn publish(
     is_idr: bool,
 ) {
     if is_idr {
-        if let Some(headers) = crate::encoder_io::extract_parameter_sets(
+        if let Some(headers) = crate::encoder_parameter_sets::extract_parameter_sets(
             &data,
             crate::media::Codec::from_encoder(name),
         ) {

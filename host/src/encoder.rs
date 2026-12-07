@@ -14,7 +14,8 @@
 //!
 //! Built only with the `inproc-encoder` feature; see host/Cargo.toml for why.
 
-use crate::encoder_io::{extract_parameter_sets, FifoReader, StopSignal};
+use crate::encoder_io::{FifoReader, StopSignal};
+use crate::encoder_parameter_sets::extract_parameter_sets;
 use crate::media::CodecConfig;
 use crate::media_storage::MediaBytes as Bytes;
 use anyhow::{Context, Result};

@@ -1,4 +1,4 @@
-//! Incremental Annex B access-unit assembly, shared NAL scanning in encoder_io.
+//! Incremental Annex B access-unit assembly, using shared NAL scanning.
 use crate::media::{Codec, EncoderGeneration, VideoPacket};
 use crate::media_storage::MediaBytes as Bytes;
 use crate::video_queue::{MAX_CONFIG_BYTES, MAX_FRAME_BYTES};
