@@ -191,6 +191,27 @@ backup_install_set() {
     done
 }
 
+retire_bundled_evdi() {
+    local soname=libevdi.so.1 payload=libevdi.so.1.15.0
+    is_prebuilt && return 0
+    [[ -e "$staged/$soname" ]] && return 0
+    # Retire only the exact link and regular file layout installed by the bundle.
+    [[ -L "$BIN_DIR/$soname" && $(readlink -- "$BIN_DIR/$soname") == "$payload" ]] || return 0
+    [[ -f "$BIN_DIR/$payload" && ! -L "$BIN_DIR/$payload" ]] || return 0
+    mkdir -- "$transaction/retired" || return
+    mv -T -- "$BIN_DIR/$soname" "$transaction/retired/$soname" || return
+    mv -T -- "$BIN_DIR/$payload" "$transaction/retired/$payload"
+}
+
+restore_retired_evdi() {
+    local path failed=0
+    for path in "$transaction/retired/"*; do
+        [[ -L $path || -f $path ]] || continue
+        mv -T -- "$path" "$BIN_DIR/${path##*/}" || failed=1
+    done
+    return "$failed"
+}
+
 rollback_install_set() {
     local name failed=0
     for name in "${published[@]}"; do
@@ -202,6 +223,7 @@ rollback_install_set() {
             rm -f -- "$BIN_DIR/$name" || failed=1
         fi
     done
+    restore_retired_evdi || failed=1
     return "$failed"
 }
 
@@ -209,7 +231,7 @@ finish_install_set() {
     if [[ $committed = yes ]] || rollback_install_set; then
         rm -rf -- "$transaction"
     else
-        error "Binary rollback incomplete. Recover the previous files in $previous before retrying."
+        error "Binary rollback incomplete. Recover the previous files in $transaction before retrying."
         return 1
     fi
 }
@@ -242,6 +264,7 @@ install_binaries() (
     mkdir -- "$staged" "$previous" || return
     stage_install_binaries "$src_bin" "$staged" || return
     backup_install_set || return
+    retire_bundled_evdi || return
     publish_install_set || return
     info "Binaries installed to $BIN_DIR"
 )
