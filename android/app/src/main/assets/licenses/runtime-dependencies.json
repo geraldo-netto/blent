@@ -339,23 +339,6 @@
       "artifacts": []
     },
     {
-      "coordinate": "androidx.compose.ui:ui-tooling-preview-android:1.6.3",
-      "license": "Apache-2.0",
-      "license_evidence": "androidx.compose.ui:ui-tooling-preview-android:1.6.3 POM",
-      "artifacts": [
-        {
-          "file": "ui-tooling-preview-release.aar",
-          "sha256": "478b95747342bd1dafaad9c793227c7b56e7f0fab45b5e08565bccb0f92ac7fe"
-        }
-      ]
-    },
-    {
-      "coordinate": "androidx.compose.ui:ui-tooling-preview:1.6.3",
-      "license": "Apache-2.0",
-      "license_evidence": "androidx.compose.ui:ui-tooling-preview:1.6.3 POM",
-      "artifacts": []
-    },
-    {
       "coordinate": "androidx.compose.ui:ui-unit-android:1.6.3",
       "license": "Apache-2.0",
       "license_evidence": "androidx.compose.ui:ui-unit-android:1.6.3 POM",
@@ -530,17 +513,6 @@
         {
           "file": "lifecycle-runtime-2.7.0.aar",
           "sha256": "81c6fb1dbb6a3cd7dc827d7b08e1c8142ed3a400a3422441108480e22f8937c4"
-        }
-      ]
-    },
-    {
-      "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0",
-      "license": "Apache-2.0",
-      "license_evidence": "androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0 POM",
-      "artifacts": [
-        {
-          "file": "lifecycle-viewmodel-compose-2.7.0.aar",
-          "sha256": "76403bb1599f6e2adc9b80372efb2674b8cbede2b0f1e6e85c4a94e10c7b94b0"
         }
       ]
     },
