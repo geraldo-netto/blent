@@ -2568,10 +2568,25 @@ mod tests {
     #[test]
     fn t1846_tablet_tuning_selector_preserves_manual_profile_and_display_settings() {
         use blent_config::camera::ImageMode;
+        const FIXTURE: &str = "BLENT_T2080_FIXTURE";
+        const SYSTEMCTL: &str = r#"case "$*" in
+    '--user is-active --quiet blent.service') exit 0 ;;
+    '--user restart blent.service') printf '%s\n' "$*" > "$BLENT_T2080_FIXTURE/restart"; exit 89 ;;
+    *) exit 99 ;;
+esac"#;
+        let Some(root) = std::env::var_os(FIXTURE) else {
+            run_t2080_tuning_fixture(FIXTURE, SYSTEMCTL);
+            return;
+        };
+        assert_eq!(std::env::var_os("PATH"), Some(root.clone()));
+        assert_eq!(
+            std::fs::read_to_string(PathBuf::from(root).join("systemctl")).unwrap(),
+            format!("#!/bin/sh\n{SYSTEMCTL}\n")
+        );
         let (_directory, mut app) = settings_test_app(Tab::Camera);
+        app.cfg = app.saved_cfg.clone();
         let ctx = egui::Context::default();
         app.cfg.camera.options.sensor.exposure = 75;
-        let initial = app.cfg.clone();
         for (label, mode) in [
             ("Auto tune", ImageMode::Auto),
             ("Manual tuning", ImageMode::Manual),
@@ -2586,11 +2601,43 @@ mod tests {
                     .any(|(text, _)| text == "Tablet image adjustments"),
                 mode == ImageMode::Manual
             );
-            assert!(!app.cfg.requires_restart_from(&initial));
+            assert!(!app.cfg.requires_restart_from(&app.saved_cfg));
             app.apply(true);
             wait_for_work(&mut app);
+            assert_eq!(app.message, "Settings saved", "T2080: camera-only apply");
             assert_eq!(app.store.load().camera.options, app.cfg.camera.options);
         }
+    }
+
+    fn run_t2080_tuning_fixture(fixture: &str, systemctl: &str) {
+        let sandbox = Sandbox::new();
+        sandbox.script("systemctl", systemctl);
+        let unavailable_bus = format!("unix:path={}/no-bus", sandbox.0.display());
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::t1846_tablet_tuning_selector_preserves_manual_profile_and_display_settings",
+            ])
+            .env(fixture, &sandbox.0)
+            .env("PATH", &sandbox.0)
+            .env("XDG_RUNTIME_DIR", &sandbox.0)
+            .env("DBUS_SESSION_BUS_ADDRESS", &unavailable_bus)
+            .env("DBUS_SYSTEM_BUS_ADDRESS", unavailable_bus)
+            .env_remove("APPIMAGE")
+            .env_remove("APPDIR")
+            .env_remove(blent_config::linux::appimage::LAUNCHER)
+            .output()
+            .unwrap();
+        assert!(
+            !sandbox.0.join("restart").exists(),
+            "T2080: camera tuning attempted a service restart"
+        );
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
     }
 
     #[test]
