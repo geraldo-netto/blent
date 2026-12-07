@@ -23,6 +23,9 @@ class CalibrationStartupTest {
         override fun send(bytes: ByteString) = true
         override fun close(code: Int, reason: String?) = true
         override fun cancel() {}
+        // T2024: control authentication accepts the greeting after WebSocket onOpen.
+        fun open() = listener.onOpen(this, Response.Builder().request(request())
+            .protocol(Protocol.HTTP_1_1).code(101).message("Switching Protocols").build())
         fun greet(extra: String) = listener.onMessage(this,
             """{"status":"connected","codec":"h264","pen_only":false,$extra}""")
     }
@@ -34,7 +37,7 @@ class CalibrationStartupTest {
         capture.connect()
         compose.setContent { BlentTheme { BlentMain({}, presentation = presentation) } }
         try {
-            compose.runOnIdle { sockets.last().greet("\"calibrating\":true") }
+            compose.runOnIdle { sockets.last().open(); sockets.last().greet("\"calibrating\":true") }
             compose.onNodeWithText("Optimizing display…").assertIsDisplayed()
             repeat(6) {
                 compose.runOnIdle { receiver.onConnected!!.invoke() }
@@ -57,7 +60,7 @@ class CalibrationStartupTest {
         capture.connect()
         compose.setContent { BlentTheme { BlentMain({}, presentation = presentation) } }
         try {
-            compose.runOnIdle { sockets.last().greet("\"calibrating\":true") }
+            compose.runOnIdle { sockets.last().open(); sockets.last().greet("\"calibrating\":true") }
             compose.onNodeWithText("Optimizing display…").assertIsDisplayed()
             compose.mainClock.advanceTimeBy(60_000)
             compose.runOnIdle { sockets.last().greet("\"calibrating\":true") }
@@ -66,7 +69,7 @@ class CalibrationStartupTest {
             val retired = sockets.last()
             compose.runOnIdle { capture.disconnect(); capture.connect(); retired.greet("\"calibrating\":true") }
             compose.onNodeWithText("Waiting for your computer…").assertIsDisplayed()
-            compose.runOnIdle { sockets.last().greet("\"calibrating\":true") }
+            compose.runOnIdle { sockets.last().open(); sockets.last().greet("\"calibrating\":true") }
             compose.onNodeWithText("Optimizing display…").assertIsDisplayed()
             compose.runOnIdle { sockets.last().listener.onClosing(sockets.last(), 1000, "retired") }
             compose.onNodeWithText("Waiting for your computer…").assertIsDisplayed()
@@ -79,6 +82,7 @@ class CalibrationStartupTest {
         capture.connect()
         try {
             val socket = sockets.last()
+            socket.open()
             for (value in listOf("null", "-1", "1", "[]", "{}", "\"true\"", "false")) {
                 socket.greet("\"calibrating\":true")
                 assertTrue(capture.control.calibrating.value)
@@ -86,6 +90,7 @@ class CalibrationStartupTest {
                 assertFalse("T714 invalid calibration metadata: $value", capture.control.calibrating.value)
             }
             capture.disconnect(); capture.connect()
+            sockets.last().open()
             sockets.last().greet("\"touch\":true")
             assertFalse(capture.control.calibrating.value)
             assertEquals("Reconnecting to your computer…", connectionTitle(true, true, true))
@@ -99,7 +104,11 @@ class CalibrationStartupTest {
         capture.connect()
         compose.setContent { BlentTheme { BlentMain({}, presentation = StreamPresentation(receiver, capture)) } }
         try {
-            compose.runOnIdle { sockets.last().greet("\"calibrating\":true"); receiver.onConnected!!.invoke() }
+            compose.runOnIdle {
+                sockets.last().open()
+                sockets.last().greet("\"calibrating\":true")
+                receiver.onConnected!!.invoke()
+            }
             compose.onNodeWithText("Optimizing display…").assertIsDisplayed()
             compose.mainClock.autoAdvance = false
             compose.runOnIdle { sockets.last().greet("\"calibrating\":false") }
