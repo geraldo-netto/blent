@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -64,3 +65,27 @@ class EncoderBenchmarkSourceTest(unittest.TestCase):
             with self.subTest(path=path):
                 data = readiness.source('baseline', path)
                 self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
+
+    def test_t2086_relative_build_directory_uses_the_same_cargo_target(self):
+        for name, variant, binary in (
+            ('timing-rust', ('baseline',), 'blent-timing-replay'),
+            ('readiness', ('baseline',), 'blent-readiness-bench'),
+            ('raw-input', (), 'blent-raw-input-bench'),
+        ):
+            with self.subTest(name=name), tempfile.TemporaryDirectory(dir=Path.cwd()) as output:
+                def cargo(command, *, cwd, env, check):
+                    target = cwd / Path(env['CARGO_TARGET_DIR']) / 'release' / binary
+                    target.parent.mkdir(parents=True)
+                    target.write_bytes(b'compiled')
+
+                probe = load_probe(name)
+                real_run = subprocess.run
+
+                def run(cmd, **kwargs):
+                    if cmd[0] == 'cargo':
+                        return cargo(cmd, **kwargs)
+                    return real_run(cmd, **kwargs)
+
+                with patch.object(probe.subprocess, 'run', side_effect=run):
+                    built = probe.build(Path(output).relative_to(Path.cwd()) / 'trial', *variant)
+                self.assertEqual(built.read_bytes(), b'compiled')

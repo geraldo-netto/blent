@@ -35,7 +35,7 @@ def build(folder, variant):
     shutil.copy2(ROOT / 'scripts/benchmarks/timing-rust-main.rs', folder / 'src/main.rs')
     (folder / 'Cargo.toml').write_text(MANIFEST)
     subprocess.run(['cargo', 'build', '--offline', '--release'], cwd=folder,
-                   env=dict(os.environ, CARGO_TARGET_DIR=str(folder / 'target')), check=True)
+                   env=dict(os.environ, CARGO_TARGET_DIR=str((folder / 'target').resolve())), check=True)
     binary = folder / 'timing'
     shutil.copy2(folder / 'target/release/blent-timing-replay', binary)
     return binary

@@ -93,7 +93,7 @@ def prepare(folder, variant):
 def build(folder, variant):
     prepare(folder, variant)
     # Distinct target directories prevent stale cross-revision artifacts.
-    env = dict(os.environ, CARGO_TARGET_DIR=str(folder / 'target'))
+    env = dict(os.environ, CARGO_TARGET_DIR=str((folder / 'target').resolve()))
     subprocess.run(['cargo', 'build', '--offline', '--release'], cwd=folder, env=env, check=True)
     binary = folder / 'readiness'
     shutil.copy2(folder / 'target/release/blent-readiness-bench', binary)

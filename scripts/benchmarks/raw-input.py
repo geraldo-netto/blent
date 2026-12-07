@@ -47,7 +47,7 @@ ffmpeg-next = "9"
 def build(folder):
     prepare(folder)
     subprocess.run(['cargo', 'build', '--offline', '--release'], cwd=folder,
-                   env=dict(os.environ, CARGO_TARGET_DIR=str(folder / 'target')), check=True)
+                   env=dict(os.environ, CARGO_TARGET_DIR=str((folder / 'target').resolve())), check=True)
     binary = folder / 'raw-input'
     shutil.copy2(folder / 'target/release/blent-raw-input-bench', binary)
     return binary
