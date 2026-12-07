@@ -45,6 +45,26 @@ class AudioOutputTest {
     private suspend fun rejects(action: suspend () -> Unit) {
         try { action(); fail("T719 invalid playback accepted") } catch (_: IllegalArgumentException) {}
     }
+    @Test fun t2026ExpiredRemainderNeverReachesTrack() = runBlocking {
+        for (target in listOf(40, 200)) for (first in listOf(0, 60)) {
+            val limit = if (target == 200) 210L else 200L
+            var now = limit - 1
+            var calls = 0
+            val track = Track()
+            track.result = { count ->
+                calls++
+                now = limit + 1
+                OutputWrite(if (calls == 1) first else count)
+            }
+            AudioOutput(AudioBufferBudget(target), { track }, Focus()) { now }.use { output ->
+                assertEquals(SpeakerWrite.Reset, output.write(chunk()))
+                assertEquals(1, calls)
+                assertEquals(first * 2, track.data.size())
+                assertEquals(1, track.flushes)
+            }
+        }
+    }
+
     @Test fun t1575OutputSharesTheMaximumQueueAge() = runBlocking {
         var now = 210L
         val track = Track()

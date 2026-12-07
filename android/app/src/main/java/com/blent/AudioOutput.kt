@@ -61,19 +61,24 @@ internal class AudioOutput(private val budget: AudioBufferBudget, private val op
         check(!closed)
         require(chunk.samples.size == 960 && chunk.at >= 0)
         if (synchronizeFocus()) return SpeakerWrite.Paused
-        val now = clock()
-        check(now >= chunk.at) { "Audio clock moved backwards." }
-        if (now - chunk.at > budget.maxAgeMs) { flush(); return SpeakerWrite.Reset }
+        if (discardExpired(chunk, clock())) return SpeakerWrite.Reset
         if (chunk.discontinuity) flush()
-        return transfer(chunk.samples)
+        return transfer(chunk)
     }
-    private suspend fun transfer(samples: ShortArray): SpeakerWrite {
+    private fun discardExpired(chunk: PlaybackChunk, now: Long): Boolean {
+        check(now >= chunk.at) { "Audio clock moved backwards." }
+        if (now - chunk.at <= budget.maxAgeMs) return false
+        flush()
+        return true
+    }
+    private suspend fun transfer(chunk: PlaybackChunk): SpeakerWrite {
+        val samples = chunk.samples
         val began = clock()
         var offset = 0
         while (offset < samples.size) {
             coroutineContext.ensureActive()
             if (synchronizeFocus()) return SpeakerWrite.Paused
-            checkWriteDeadline(began)
+            if (discardExpired(chunk, checkWriteDeadline(began))) return SpeakerWrite.Reset
             val native = checkNotNull(track)
             route.observe(native.route())
             val result = native.write(samples, offset, samples.size - offset)
@@ -84,10 +89,11 @@ internal class AudioOutput(private val budget: AudioBufferBudget, private val op
         }
         return SpeakerWrite.Written
     }
-    private fun checkWriteDeadline(began: Long) {
+    private fun checkWriteDeadline(began: Long): Long {
         val now = clock()
         check(now >= began) { "Audio clock moved backwards." }
         check(now - began < 250) { "Speaker playback stalled." }
+        return now
     }
     private fun flush() {
         clockEpoch = clockEpoch % Long.MAX_VALUE + 1
