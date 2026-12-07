@@ -149,7 +149,8 @@ local, untracked copies (owner decision 2026-12-03, T1913).
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2081 | open | low | small | scripts/tests/test_notices.py copies both local historical evidence trees into each package fixture. Two concurrent runs copied over 599 MiB apiece before packaging. Exclude these inputs in fixture setup and retain independent local-evidence exclusion tests for the shipped packages. |
+| T2082 | open | low | small | The project Rust complexity checker measured 10 for t1668_failures_and_refusals_are_explicit_and_release_admission in host/src/nfc_control/tests.rs. Separate the simulated backend outcomes, keep all three controller assertions, and rerun the test and checker. |
+| T2081 | open | low | small | scripts/tests/test_notices.py copies both local historical evidence trees and generated tool caches into each package fixture. Two concurrent runs copied over 599 MiB apiece before packaging. Exclude these inputs in fixture setup and retain independent local-evidence exclusion tests for the shipped packages. |
 | T2044 | open | low | small | Remove the .gitignore instruction to run deleted scripts/gen-edid.py. Commit 29309326 replaced it with blent-edid. Point to make edid and preserve generated-output ignore rules. |
 | T2054 | open | low | small | Retire docs/assets/README.md, the shipped placeholder for two unprovided photos. The site source already records their proposed roles. Preserve any unique publication guidance in contributor docs and verify current README/site visuals and links. |
 | T2055 | open | low | small | Fold docs/history.md into docs/benchmarks.md and retarget the README link. The original reports left the tracked tree in T1913; retain the scope and interpretation of historical measurements in one maintained guide. |
