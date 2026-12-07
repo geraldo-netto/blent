@@ -45,7 +45,7 @@ id_ed25519
 /AppDir/
 /*.AppDir/
 
-# EDID binaries (regenerate with: python3 scripts/gen-edid.py)
+# EDID binaries (regenerate with: make edid)
 edid/*.bin
 s9ultra.bin
 
