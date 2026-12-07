@@ -25,6 +25,7 @@ impl Candidate {
     pub fn connection(&self) -> u64 {
         self.connection
     }
+    #[cfg(test)]
     /// Persisted identity and counters can repeat after broker replacement.
     pub fn same_connection(&self, other: &Self) -> bool {
         self.origin.same_as(&other.origin)
