@@ -363,7 +363,7 @@ main() {
     system_setup
     echo ""
     info "Done! Launch 'Blent' from your app menu (or run: blent-gui)"
-    info "Install the APK on your tablet, enable USB debugging, plug in — that's it."
+    info "Install the APK on your tablet. Direct USB: turn USB debugging off and pair in Blent Connections. ADB: enable USB debugging and authorize this computer."
     check_path
 }
 

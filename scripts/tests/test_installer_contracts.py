@@ -136,6 +136,8 @@ main
         self.assertEqual([line for line in output.splitlines() if line.startswith('step:')],
                          ['step:dependencies', 'step:check', 'step:build', 'step:files', 'step:system', 'step:path'])
         self.assertIn('Launch', output)
+        self.assertIn('Direct USB: turn USB debugging off', output, 'T2030')
+        self.assertIn('ADB: enable USB debugging', output, 'T2030')
 
 
 if __name__ == '__main__':
