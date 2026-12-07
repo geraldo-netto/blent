@@ -5,9 +5,24 @@ Results depend on hardware, settings and workload. There is **no matched total
 speedup measurement** comparing upstream with the current fork.
 
 For tuning, start with [video settings](video-codecs.md), [pipe capacity](pipe-buffer.md)
-and [scheduling](scheduling.md). The summaries below record dated historical reports. A *replay*
-feeds recorded or synthetic data into one component; it does not measure the
-whole tablet experience.
+and [scheduling](scheduling.md).
+
+## Reading past results
+
+Read each result with its date, source revision, platform, settings and workload.
+A *baseline* is the version used for comparison. A *cohort* groups trials run
+under the same conditions. A *replay* feeds recorded or synthetic input into
+one component. A drop in CPU time during a replay needs a separate end-to-end
+measurement to establish a change in screen latency or battery life.
+
+Historical instructions can depend on the original checkout, tools or hardware.
+The raw historical reports are outside the repository. Use the
+[user guide](../README.md) for current instructions and the
+[current TODO](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/TODO.md)
+for outstanding work. In a dated report, *proposed* describes an intent,
+*implemented* means code existed, *validated* identifies the checks that ran,
+and *blocked* records a missing prerequisite at the time. For acceptance
+evidence, look up the checks for that revision and workload.
 
 ## Fork measurement guide
 

@@ -105,7 +105,7 @@ Desktop settings live at `~/.config/blent/config.toml` unless an absolute
 | Recover interrupted USB trust or identity | [Recovery](docs/troubleshooting.md#interrupted-usb-trust-or-identity) |
 | Tune display quality or resource use | [Settings](docs/settings.md), [video](docs/video-codecs.md), [pipe buffer](docs/pipe-buffer.md), [CPU scheduling](docs/scheduling.md) |
 | Understand measurements | [Benchmarks and measurement limits](docs/benchmarks.md) |
-| Read dated past results | [Reading past results](docs/history.md) |
+| Read dated past results | [Reading past results](docs/benchmarks.md#reading-past-results) |
 | Build or change the project | [Contributing](CONTRIBUTING.md), [development](docs/development.md), [architecture](docs/architecture.md) |
 | Understand trust, permissions or licenses | [Security](SECURITY.md), [third-party terms](THIRD_PARTY_LICENSES.md) |
 
