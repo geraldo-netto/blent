@@ -11,6 +11,18 @@ Use the [compatibility template](https://github.com/geraldo-netto/blent/issues/n
 Reports can be added to [docs/compatibility.md](docs/compatibility.md) with their
 version, source and limitations; a successful build is not hardware validation.
 
+## Site and README images
+
+Add a photo before linking it. Use alt text and a caption that identify the
+setup. Label diagrams and mock-ups as illustrations. Use measurements to
+support latency, reliability and compatibility claims.
+
+For a hero photo, aim for 1600×1000 pixels and under 300 KB. Use 1280×640 for
+the social preview. Before publishing, verify the Pages URL against the
+canonical URL, social metadata and sitemap. Check branch links and image
+loading. Set the GitHub repository social preview separately from the page
+metadata.
+
 ## Bugs and questions
 
 Use the [fork issue tracker](https://github.com/geraldo-netto/blent/issues).
