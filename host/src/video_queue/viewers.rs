@@ -12,7 +12,7 @@ pub(super) struct Entry {
 
 pub(super) struct Registry {
     members: Mutex<Members>,
-    pub(super) epoch: Arc<AtomicU64>,
+    pub(super) epoch: AtomicU64,
     changes: watch::Sender<()>,
 }
 

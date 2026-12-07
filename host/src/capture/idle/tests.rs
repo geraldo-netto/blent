@@ -473,7 +473,7 @@ async fn t492_new_viewer_invalidates_sparse_admission_even_without_missing_frame
         lease(dir.path()),
         evidence,
         tracker,
-        tx.viewer_epoch(),
+        tx.viewer_activity(),
         &Default::default(),
     )
     .await

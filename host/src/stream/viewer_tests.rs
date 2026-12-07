@@ -28,7 +28,7 @@ async fn t1041_capture_observes_original_grant_and_denies_unmanaged_or_closed_so
     let (grant, capability) = presence::channel();
     let original = video.subscribe(Some(Arc::new(capability))).unwrap();
     assert_eq!(viewers.epoch(), 1);
-    assert_eq!(video.viewer_epoch().load(Ordering::Acquire), 1);
+    assert_eq!(video.viewer_activity().epoch(), 1);
     grant.send_replace(true);
     assert!(
         !viewers.liveness_ready(),
@@ -180,7 +180,7 @@ async fn t1177_exhausted_socket_rejects_without_requesting_encoder_work() {
     let (socket, _) = listener.accept().await.unwrap();
     let (video, raw) = crate::video_queue::channel(8, Default::default());
     drop(raw);
-    video.viewer_epoch().store(u64::MAX, Ordering::Release);
+    video.set_viewer_epoch_for_test(u64::MAX);
     let idr = Arc::new(crate::media::KeyframeRequests::default());
     drop(peer);
     let result = StreamServer::handle_client(
@@ -197,7 +197,7 @@ async fn t1177_exhausted_socket_rejects_without_requesting_encoder_work() {
         .to_string()
         .contains("viewer epochs exhausted"));
     assert_eq!(video.receiver_count(), 0);
-    assert_eq!(video.viewer_epoch().load(Ordering::Acquire), u64::MAX);
+    assert_eq!(video.viewer_activity().epoch(), u64::MAX);
 }
 
 #[tokio::test]

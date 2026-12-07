@@ -1,7 +1,7 @@
 //! T391: count-bounded fanout with one backing-storage budget per session.
 use crate::media::VideoPacket;
 use crate::media_storage::Budget;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 mod viewers;
 use std::sync::{Arc, Mutex};
 use tokio::sync::broadcast;
@@ -50,8 +50,9 @@ impl VideoSender {
         self.budget.usage()
     }
 
-    pub fn viewer_epoch(&self) -> Arc<AtomicU64> {
-        self.viewers.epoch.clone()
+    #[cfg(test)]
+    pub(crate) fn set_viewer_epoch_for_test(&self, epoch: u64) {
+        self.viewers.epoch.store(epoch, Ordering::Release);
     }
 
     pub fn viewer_activity(&self) -> Arc<dyn crate::capture_contract::ViewerActivity> {

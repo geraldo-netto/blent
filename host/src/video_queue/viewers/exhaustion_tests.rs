@@ -17,7 +17,7 @@ impl LivenessCapability for Capability {
 fn t1177_denial_keeps_original_presence_capability_and_subscription() {
     let (video, raw) = video_queue::channel(8, Default::default());
     drop(raw);
-    video.viewer_epoch().store(u64::MAX - 1, Ordering::Release);
+    video.set_viewer_epoch_for_test(u64::MAX - 1);
     let original = video.subscribe(Some(Arc::new(Capability(true))));
     let before = video.viewers.presence().unwrap();
     assert!(video.viewers.liveness_ready());
@@ -51,7 +51,7 @@ fn t1177_terminal_empty_registry_cannot_restart_continuity() {
     let (video, raw) = video_queue::channel(8, Default::default());
     let prior = video.viewers.presence().unwrap();
     drop(raw);
-    video.viewer_epoch().store(u64::MAX, Ordering::Release);
+    video.set_viewer_epoch_for_test(u64::MAX);
     let notice = video.viewers.changed();
     let denied = video.subscribe(None);
     assert_eq!(
@@ -71,7 +71,7 @@ fn t1177_terminal_empty_registry_cannot_restart_continuity() {
 fn t1177_concurrent_final_admission_reserves_only_one_original() {
     let (video, raw) = video_queue::channel(8, Default::default());
     drop(raw);
-    video.viewer_epoch().store(u64::MAX - 1, Ordering::Release);
+    video.set_viewer_epoch_for_test(u64::MAX - 1);
     let gate = Arc::new(std::sync::Barrier::new(8));
     let workers: Vec<_> = (0..8)
         .map(|_| {
@@ -109,7 +109,7 @@ fn t1177_bounded_wide_oracle_rejects_without_receivers_or_epoch_reuse() {
 fn check_seed(seed: u64) {
     let (video, raw) = video_queue::channel(8, Default::default());
     drop(raw);
-    video.viewer_epoch().store(seed, Ordering::Release);
+    video.set_viewer_epoch_for_test(seed);
     let mut expected = u128::from(seed);
     for _ in 0..20 {
         let receiver = video.subscribe(None);
