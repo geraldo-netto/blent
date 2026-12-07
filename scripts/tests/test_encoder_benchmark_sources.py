@@ -89,3 +89,17 @@ class EncoderBenchmarkSourceTest(unittest.TestCase):
                 with patch.object(probe.subprocess, 'run', side_effect=run):
                     built = probe.build(Path(output).relative_to(Path.cwd()) / 'trial', *variant)
                 self.assertEqual(built.read_bytes(), b'compiled')
+
+    def test_t2087_timing_candidate_build_uses_current_summary(self):
+        timing = load_probe('timing-rust')
+
+        def compile_candidate(command, *, cwd, env, check):
+            self.assertEqual((cwd / 'src/latency_summary.rs').read_bytes(),
+                             (ROOT / 'host/src/latency_summary.rs').read_bytes())
+            binary = Path(env['CARGO_TARGET_DIR']) / 'release/blent-timing-replay'
+            binary.parent.mkdir(parents=True)
+            binary.touch()
+
+        with tempfile.TemporaryDirectory() as output:
+            with patch.object(timing.subprocess, 'run', side_effect=compile_candidate):
+                timing.build(Path(output), 'candidate')

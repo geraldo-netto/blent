@@ -33,7 +33,13 @@ def build(folder, variant):
     text += (ROOT / 'scripts/benchmarks/timing-rust.rs').read_text()
     (folder / 'src/latency.rs').write_text(text)
     shutil.copy2(ROOT / 'scripts/benchmarks/timing-rust-main.rs', folder / 'src/main.rs')
-    (folder / 'Cargo.toml').write_text(MANIFEST)
+    manifest = MANIFEST
+    if variant == 'candidate':
+        shutil.copy2(ROOT / 'host/src/latency_summary.rs', folder / 'src')
+        common = json.dumps(str(ROOT / 'common'))
+        manifest += f'blent-config = {{ path = {common}, default-features = false }}\n'
+        manifest += 'tokio = { version = "1", features = ["sync", "time"] }\n'
+    (folder / 'Cargo.toml').write_text(manifest)
     subprocess.run(['cargo', 'build', '--offline', '--release'], cwd=folder,
                    env=dict(os.environ, CARGO_TARGET_DIR=str((folder / 'target').resolve())), check=True)
     binary = folder / 'timing'
