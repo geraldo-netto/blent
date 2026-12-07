@@ -13,6 +13,7 @@ import release_signing_fixture
 
 REPO = Path(__file__).resolve().parents[2]
 NOTICES = ['LICENSE', 'COPYRIGHT.md', 'THIRD_PARTY_LICENSES.md', 'licenses/libevdi-LGPL-2.1.txt']
+DOC_BUILD_INPUTS = ('scripts/copy-distribution-docs.sh', 'packaging/distribution-docs.txt')
 
 
 def omitted_fixture_inputs(directory, names):
@@ -56,6 +57,8 @@ class NoticeTest(unittest.TestCase):
             run('tar', '-xf', f'dist/blent-{version}-linux-x86_64.tar.gz', '-C', str(extracted))
             docs = extracted / f'blent-{version}'
             self.verify_docs(docs)
+            present = [name for name in DOC_BUILD_INPUTS if os.path.lexists(docs / name)]
+            self.assertEqual(present, [], 'T2057: build inputs shipped in portable tarball')
             self.assertEqual((docs / 'scripts/setup-evdi.sh').read_bytes(), (root / 'scripts/setup-evdi.sh').read_bytes(), 'T269: portable setup missing')
             self.assertEqual((docs / 'scripts/gpu-boot-order.sh').read_bytes(),
                              (root / 'scripts/gpu-boot-order.sh').read_bytes(), 'T700: portable GPU ordering missing')
@@ -70,6 +73,9 @@ class NoticeTest(unittest.TestCase):
                              (root / 'scripts/setup-evdi.sh').read_bytes(), 'T269: AppImage setup missing')
             source = root / f'blent-{version}'
             shutil.copytree(docs, source)
+            # Arch CI overlays the source tree on the extracted portable binaries.
+            for name in DOC_BUILD_INPUTS:
+                shutil.copy2(root / name, source / name)
             (source / 'target/release').mkdir(parents=True)
             (source / 'host/evdi').mkdir(parents=True)
             for name in ['blent', 'blent-gui', 'blent-audio', 'blent-usb-broker', 'blent-usb-io']:
