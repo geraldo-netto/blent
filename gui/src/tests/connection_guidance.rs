@@ -81,6 +81,16 @@ fn t1270_connection_help_matches_each_capability_combination() {
                 direct_usb,
                 "T1270: {text}"
             );
+            assert_eq!(
+                text.contains("On your computer, select Find USB devices"),
+                direct_usb,
+                "T2034: {text}"
+            );
+            assert_eq!(
+                text.contains("approve the matching fingerprints on your tablet"),
+                direct_usb,
+                "T2034: {text}"
+            );
             assert_eq!(text.contains("For an ADB connection"), adb, "T1270: {text}");
             assert_eq!(
                 text.contains("No supported connection route"),

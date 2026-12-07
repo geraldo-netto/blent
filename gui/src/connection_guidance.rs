@@ -3,7 +3,7 @@ use eframe::egui;
 
 pub(super) fn show(ui: &mut egui::Ui, direct_usb: bool, adb: bool) {
     if direct_usb {
-        ui.label("Pair in Connections without USB debugging. Open Blent on your tablet and select Find USB devices.");
+        ui.label("Pair in Connections without USB debugging. On your computer, select Find USB devices. Compare and approve the matching fingerprints on your tablet and computer.");
     }
     if adb {
         ui.small("For an ADB connection, enable USB debugging and authorize this computer on your tablet.");
