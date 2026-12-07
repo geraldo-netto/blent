@@ -28,6 +28,26 @@ class DistributionDocsTest(unittest.TestCase):
                                       'docs/installation.md'], 'T1913: evidence trees were staged')
             self.assertEqual((dest / 'docs/installation.md').read_text(), 'install')
 
+    def test_t2061_evidence_check_rejects_force_added_paths(self):
+        check = REPO / 'scripts/ci/check-evidence.sh'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            subprocess.run(['git', 'init', '-q'], cwd=root, check=True)
+            shutil.copyfile(REPO / '.gitignore', root / '.gitignore')
+            for name in ['docs/benchmarks.md', 'scripts/benchmarks/tool.py',
+                         'docs/reviews/run.md', 'docs/benchmarks/run/results.json']:
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            subprocess.run(['git', 'add', '.'], cwd=root, check=True)
+            subprocess.run(['bash', check], cwd=root, check=True)
+            for name in ['docs/reviews/run.md', 'docs/benchmarks/run/results.json']:
+                subprocess.run(['git', 'add', '-f', name], cwd=root, check=True)
+                result = subprocess.run(['bash', check], cwd=root, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn(name, result.stderr)
+                subprocess.run(['git', 'rm', '--cached', '-q', name], cwd=root, check=True)
+
     def test_t1913_missing_selected_path_fails(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

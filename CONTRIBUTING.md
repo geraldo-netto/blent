@@ -44,6 +44,16 @@ has ended. Retain explicit bounds and record missing evidence.
 
 ## Findings, tests and commits
 
+Keep raw run output, recordings and one-off review or benchmark reports outside
+the checkout. Record concise, decision-relevant results and their workload in
+the ledger or maintained guide. Keep reusable measurement tools and the minimum
+fixtures needed for permanent regressions in the repository. When an open item
+still needs raw evidence, record its external location and retention requirement.
+
+Run `bash scripts/ci/check-evidence.sh` before committing. It checks the Git
+index for evidence staged under `docs/reviews/` or `docs/benchmarks/`. The Linux
+build workflow runs the same check. Never force-push Blent branches or tags.
+
 ```mermaid
 flowchart LR
     Finding[Record finding in TODO] --> Test[Add permanent failing regression]

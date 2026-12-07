@@ -10,6 +10,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check tracked evidence paths (T2061)
+        run: |
+          bash scripts/ci/check-evidence.sh
+          python3 -m unittest discover -s scripts/tests -p test_distribution_docs.py
+
       - name: Allow and verify private test namespaces (T640)
         run: |
           sudo apparmor_parser -r testdata/ci-unshare.apparmor
