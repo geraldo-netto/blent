@@ -7,6 +7,7 @@ import unittest
 from unittest.mock import patch
 
 import kotlin_inventory
+from kotlin_report import function_result
 
 
 class KotlinInventoryTest(unittest.TestCase):
@@ -111,6 +112,23 @@ enum class Kind(val code: Int) { FIRST(1), SECOND(2) }
             constant = root/'Constants.kt'
             constant.write_text('const val fixed = 1\ninterface Empty\nclass Plain\n')
             self.assertEqual(kotlin_inventory.functions(root, [constant]), [])
+
+    def test_t2073_singleton_supercall_owns_instance_counter_only(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root/'Prompt.kt'
+            source.write_text("""sealed class Prompt {
+    object Waiting : Prompt()
+    object Sending : Prompt() { init { System.nanoTime() } }
+}
+""")
+            rows = kotlin_inventory.functions(root, [source])
+            self.assertEqual([(row.first, row.name) for row in rows], [
+                (2, '<init>'), (3, '<clinit>'), (3, '<init>')])
+            methods = [dict(file='Prompt.kt', name='<init>', line=i, covered=1, total=1)
+                       for i in (2, 3)]
+            self.assertEqual([function_result(row, methods, {})['passes'] for row in rows],
+                             [True, False, True])
 
     def test_t848_bounded_initializer_shapes_preserve_single_authored_method(self):
         with tempfile.TemporaryDirectory() as directory:

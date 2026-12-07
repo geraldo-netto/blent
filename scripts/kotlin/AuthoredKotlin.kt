@@ -29,15 +29,19 @@ fun instanceInitialization(element: KtClassOrObject, body: Boolean, base: Boolea
     return if (element.hasExplicitPrimaryConstructor() || body || base) "<init>" else null
 }
 
+// A named object's superclass call executes in <init>; JaCoCo filters INSTANCE setup.
+fun objectInitialization(element: KtObjectDeclaration, body: Boolean, base: Boolean): String? = when {
+    element.isObjectLiteral() && (body || base) -> "<init>"
+    body -> "<clinit>"
+    else -> null
+}
+
 fun classInitialization(element: KtClassOrObject): String? {
     if (element is KtEnumEntry) return null // Entry arguments execute in the enum's static method.
     if (element is KtClass && (element.isInterface() || element.isAnnotation())) return null
     val body = hasInitialization(element.declarations)
     val base = element.superTypeListEntries.any { it is KtSuperTypeCallEntry }
-    if (element is KtObjectDeclaration) {
-        if (!body && !base) return null
-        return if (element.isObjectLiteral()) "<init>" else "<clinit>"
-    }
+    if (element is KtObjectDeclaration) return objectInitialization(element, body, base)
     // Shared property/init code in secondary-only classes is already part of
     // every authored secondary constructor's native method counters.
     return instanceInitialization(element, body, base)
