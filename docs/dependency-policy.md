@@ -9,8 +9,12 @@ owns them; do not expose them through shared domain contracts. Test the contract
 independently and verify each adapter against it. A library upgrade should update
 its adapter and current callers without changing unrelated domain code.
 
-Prefer one resolved version of each library within a shipped target/feature set.
-Whenever adding or upgrading a dependency:
+Owner decision 2026-12-07: target one version of each library per shipped
+target and feature set. Use published upstream releases when upgrading the
+library and its consumers. When published consumers require incompatible
+versions, keep the constraint visible until compatible releases are available.
+
+When adding or upgrading a dependency:
 
 - Inspect direct and transitive normal/build dependency graphs for each shipped
   build. Count distinct versions per package name; distinguish build-only inputs,
