@@ -13,11 +13,13 @@ import org.robolectric.annotation.Config
 class LauncherIconTest {
     @Test fun t1164PackagedLauncherKeepsAdaptiveLayers() {
         val app = RuntimeEnvironment.getApplication()
-        val icon = app.getDrawable(R.mipmap.ic_launcher)
-        assertTrue("T1164 packaged launcher lost its adaptive resource", icon is AdaptiveIconDrawable)
-        val adaptive = icon as AdaptiveIconDrawable
-        assertNotNull(adaptive.background)
-        assertNotNull(adaptive.foreground)
+        for (density in listOf(160, 240, 320, 480, 640)) {
+            val icon = app.resources.getDrawableForDensity(R.mipmap.ic_launcher, density, app.theme)
+            assertTrue("T2046 expected adaptive icon at ${density}dpi", icon is AdaptiveIconDrawable)
+            val adaptive = icon as AdaptiveIconDrawable
+            assertNotNull(adaptive.background)
+            assertNotNull(adaptive.foreground)
+        }
     }
 
     @Test @Config(sdk = [34]) fun t1166PackagedLauncherProvidesMonochromeLayer() {
