@@ -106,19 +106,21 @@ The full installer and native package hooks preserve loaded EVDI devices:
 | Xorg is running, or its process inventory cannot be checked | Defer loading/growth to reboot. |
 | Provisioning fails | Report failure and ask you to check setup and reboot. |
 
-Source/tarball installation, `make setup-system` and Arch package hooks use the
+Source/tarball installation, `make setup-system`, Arch package hooks and GUI setup use the
 same privileged setup transaction (`scripts/setup-system.sh`). They preserve an existing
-`/etc/modprobe.d/blent-evdi.conf` exactly. They write the two-device boot default
-only when that file is absent. Review empty, invalid or externally managed files
+`/etc/modprobe.d/blent-evdi.conf` exactly. When the file is absent, the GUI writes
+its selected tablet capacity (one to four) and the other routes write the two-device
+default. Review empty, invalid or externally managed files
 manually; do not overwrite them blindly. The transaction refreshes Blent’s owned
-uinput rule and boot module list, then reloads/triggers udev. Configuration write
+uinput rule and boot module list, configures physical GPU boot ordering where
+possible, then reloads/triggers udev. Configuration write
 errors stop setup before activation. Unavailable GPU ordering, udev or safe EVDI
 activation produces actionable warnings; installed configuration remains for
 manual activation or reboot. AppImage user registration does no privileged setup.
 
-GUI setup and `make setup-system` share the provisioning script. The GUI saves
-its selected tablet capacity (one to four) for the next boot. If live growth is
-unsafe, it reports failure/reboot while still configuring input permissions.
+GUI setup requests its selected capacity for the current session. If live growth
+is unsafe, it reports deferred EVDI activation while still configuring input
+permissions.
 Under Xorg, the capture helper uses free, pre-created devices and refuses
 automatic hot-add when none are free. Review `initial_device_count` and reboot
 before starting Xorg to make more capacity available. Existing leases/displays
@@ -244,7 +246,7 @@ controls placement.
 
 ## GPU ordering before EVDI (T700)
 
-The full installer, `make setup-system` and Arch hooks run
+The full installer, `make setup-system`, Arch hooks and GUI system setup run
 `scripts/gpu-boot-order.sh` before provisioning EVDI. It writes
 `/etc/modprobe.d/blent-gpu-order.conf`, requesting that bound, loadable physical
 GPU drivers load before EVDI. To run it separately, with those drivers bound:

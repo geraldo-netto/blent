@@ -14,7 +14,7 @@ class SystemSetupTest(unittest.TestCase):
             with self.subTest(route=path):
                 self.assertIn('setup-system.sh', (ROOT / path).read_text())
 
-    def exercise(self, root, fail='', evdi=0, gpu=0):
+    def exercise(self, root, fail='', evdi=0, gpu=0, mode='advisory'):
         program = ROOT / 'scripts/setup-system.sh'
         scripts = root / 'scripts'
         scripts.mkdir(exist_ok=True)
@@ -23,9 +23,9 @@ class SystemSetupTest(unittest.TestCase):
         source = '''source "$1"
 modprobe() { printf 'modprobe %s\\n' "$*" >> "$SETUP_LOG"; [[ $SETUP_FAIL != module ]]; }
 udevadm() { printf 'udevadm %s\\n' "$*" >> "$SETUP_LOG"; [[ $SETUP_FAIL != udev ]]; }
-setup_system "$2/etc" "$3/packaging" "$2/scripts" "$2/drm" "$2/init"
+setup_system "$2/etc" "$3/packaging" "$2/scripts" "$2/drm" "$2/init" 2 "$4"
 '''
-        result = subprocess.run(['bash', '-eu', '-c', source, 'fixture', str(program), str(root), str(ROOT)],
+        result = subprocess.run(['bash', '-eu', '-c', source, 'fixture', str(program), str(root), str(ROOT), mode],
             env=dict(os.environ, SETUP_LOG=str(root/'calls'), SETUP_FAIL=fail),capture_output=True,text=True)
         return result
 
@@ -66,6 +66,14 @@ setup_system "$2/etc" "$3/packaging" "$2/scripts" "$2/drm" "$2/init"
             result=self.exercise(root)
             self.assertNotEqual(result.returncode,0)
             self.assertFalse((root/'calls').exists())
+
+    def test_t2019_interactive_setup_reports_activation_failure(self):
+        for fail, evdi in [('', 0), ('module', 0), ('udev', 0), ('', 1)]:
+            with self.subTest(fail=fail, evdi=evdi), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                result = self.exercise(root, fail=fail, evdi=evdi, mode='strict')
+                self.assertEqual(result.returncode, int(bool(fail or evdi)), result.stderr)
+                self.assertIn('setup-evdi.sh', (root/'calls').read_text())
 
     def test_t1711_entry_validates_arguments_and_passes_literal_paths(self):
         program = ROOT / 'scripts/setup-system.sh'

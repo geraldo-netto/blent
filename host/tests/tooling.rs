@@ -573,16 +573,11 @@ fn system_setup_fixture(name: &str) -> Sandbox {
     sandbox.write("Makefile", &makefile);
     sandbox.write(
         "scripts/gpu-boot-order.sh",
-        &std::fs::read_to_string(repo().join("scripts/gpu-boot-order.sh"))
-            .unwrap()
-            .replace("/sys/", &format!("{}/sys/", sandbox.0.display()))
-            .replace("/etc/", &format!("{}/etc/", sandbox.0.display())),
+        &std::fs::read_to_string(repo().join("scripts/gpu-boot-order.sh")).unwrap(),
     );
     sandbox.write(
         "scripts/setup-evdi.sh",
-        &std::fs::read_to_string(repo().join("scripts/setup-evdi.sh"))
-            .unwrap()
-            .replace("/sys/", &format!("{}/sys/", sandbox.0.display())),
+        &std::fs::read_to_string(repo().join("scripts/setup-evdi.sh")).unwrap(),
     );
     // T2016: `make setup-system` runs the unified privileged transaction.
     let root = sandbox.0.display().to_string();
@@ -593,7 +588,7 @@ fn system_setup_fixture(name: &str) -> Sandbox {
             .replace(
                 "setup_system /etc \"$1\" \"$scripts\" /sys/class/drm /run/systemd/system",
                 &format!(
-                    "setup_system '{root}/etc' \"$1\" \"$scripts\" '{root}/sys/class/drm' '{root}/run/systemd/system'"
+                    "setup_system '{root}/etc' \"$1\" \"$scripts\" '{root}/sys/class/drm' '{root}/run/systemd/system' 2 advisory '{root}/sys/devices/evdi'"
                 ),
             ),
     );

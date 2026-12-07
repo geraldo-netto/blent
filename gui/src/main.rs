@@ -3190,6 +3190,113 @@ esac"#
     }
 
     #[test]
+    fn t2019_gui_setup_preserves_administrator_evdi_options() {
+        let sandbox = Sandbox::new();
+        let evdi = sandbox.0.join("sys/devices/evdi");
+        std::fs::create_dir_all(&evdi).unwrap();
+        std::fs::write(evdi.join("count"), "4").unwrap();
+        let config = sandbox.0.join("etc/modprobe.d/blent-evdi.conf");
+        std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+        let before = b"# administrator managed\noptions evdi initial_device_count=4 loglevel=3\n";
+        std::fs::write(&config, before).unwrap();
+        sandbox.script("bin/modprobe", "exit 0");
+        sandbox.script("bin/udevadm", "exit 0");
+        let output = system_setup_fixture(&sandbox, 2).output().unwrap();
+        assert!(output.status.success(), "{:?}", output.stderr);
+        assert_eq!(std::fs::read(config).unwrap(), before);
+    }
+
+    #[test]
+    fn t2019_gui_setup_preserves_dangling_config_and_orders_gpu_boot() {
+        let sandbox = Sandbox::new();
+        let evdi = sandbox.0.join("sys/devices/evdi");
+        std::fs::create_dir_all(&evdi).unwrap();
+        std::fs::write(evdi.join("count"), "4").unwrap();
+        let modprobe = sandbox.0.join("etc/modprobe.d");
+        std::fs::create_dir_all(&modprobe).unwrap();
+        let config = modprobe.join("blent-evdi.conf");
+        let managed = sandbox.0.join("missing-managed.conf");
+        std::os::unix::fs::symlink(&managed, &config).unwrap();
+        let card = sandbox.0.join("sys/devices/gpu/drm/card0");
+        let driver = sandbox.0.join("sys/devices/gpu/driver");
+        let drm = sandbox.0.join("sys/class/drm");
+        let module = sandbox.0.join("sys/module/amdgpu");
+        for dir in [&card, &driver, &drm, &module] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::os::unix::fs::symlink(&card, drm.join("card0")).unwrap();
+        std::os::unix::fs::symlink(&module, driver.join("module")).unwrap();
+        sandbox.script("bin/modprobe", "exit 0");
+        sandbox.script("bin/udevadm", "exit 0");
+        let output = system_setup_fixture(&sandbox, 2).output().unwrap();
+        assert!(output.status.success(), "{:?}", output.stderr);
+        assert_eq!(std::fs::read_link(config).unwrap(), managed);
+        assert!(!managed.exists());
+        assert_eq!(
+            std::fs::read_to_string(modprobe.join("blent-gpu-order.conf")).unwrap(),
+            "softdep evdi pre: amdgpu\n"
+        );
+    }
+
+    fn system_setup_fixture(sandbox: &Sandbox, count: u32) -> Command {
+        let mut command = Command::new("bash");
+        command
+            .args(["-c", &system_setup_script(count), "blent-system-setup"])
+            .arg(&sandbox.0)
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", sandbox.0.join("bin").display()),
+            );
+        command
+    }
+
+    #[test]
+    fn t2019_gui_launches_shared_setup_through_pkexec() {
+        const FIXTURE: &str = "BLENT_TEST_SETUP_ROOT";
+        const PKEXEC: &str = r#"test "$1" = bash && test "$2" = -c && test "$4" = blent-system-setup || exit 99
+exec "$@" "$BLENT_TEST_SETUP_ROOT""#;
+        if let Some(root) = std::env::var_os(FIXTURE) {
+            let bin = PathBuf::from(root).join("bin");
+            let path = std::env::var_os("PATH").unwrap();
+            assert_eq!(std::env::split_paths(&path).next(), Some(bin.clone()));
+            assert_eq!(
+                std::fs::read_to_string(bin.join("pkexec")).unwrap(),
+                format!("#!/bin/sh\n{PKEXEC}\n")
+            );
+            run_system_setup(3).unwrap();
+            return;
+        }
+        let sandbox = Sandbox::new();
+        let evdi = sandbox.0.join("sys/devices/evdi");
+        std::fs::create_dir_all(&evdi).unwrap();
+        std::fs::write(evdi.join("count"), "4").unwrap();
+        sandbox.script("bin/pkexec", PKEXEC);
+        sandbox.script("bin/modprobe", "exit 0");
+        sandbox.script("bin/udevadm", "exit 0");
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::t2019_gui_launches_shared_setup_through_pkexec",
+            ])
+            .env(FIXTURE, &sandbox.0)
+            .env(
+                "PATH",
+                format!("{}:/usr/bin:/bin", sandbox.0.join("bin").display()),
+            )
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
+        assert_eq!(
+            std::fs::read_to_string(sandbox.0.join("etc/modprobe.d/blent-evdi.conf")).unwrap(),
+            "options evdi initial_device_count=3\n"
+        );
+    }
+
+    #[test]
     fn t1930_uinput_failure_survives_successful_evdi_and_udev_setup() {
         let sandbox = Sandbox::new();
         let evdi = sandbox.0.join("sys/devices/evdi");
@@ -3197,14 +3304,7 @@ esac"#
         std::fs::write(evdi.join("count"), "2").unwrap();
         sandbox.script("bin/modprobe", "test \"$1\" != uinput");
         sandbox.script("bin/udevadm", "exit 0");
-        let result = Command::new("sh")
-            .args(["-c", &system_setup_script(&sandbox.0, 2)])
-            .env(
-                "PATH",
-                format!("{}:/usr/bin:/bin", sandbox.0.join("bin").display()),
-            )
-            .output()
-            .unwrap();
+        let result = system_setup_fixture(&sandbox, 2).output().unwrap();
         assert!(
             !result.status.success(),
             "uinput failure was reported as complete"
@@ -3234,12 +3334,7 @@ esac"#
             "printf '%s\\n' \"$*\" >> \"$BLENT_TEST_TRACE\"",
         );
         let trace = sandbox.0.join("trace");
-        let output = Command::new("sh")
-            .args(["-c", &system_setup_script(&sandbox.0, 2)])
-            .env(
-                "PATH",
-                format!("{}:/usr/bin:/bin", sandbox.0.join("bin").display()),
-            )
+        let output = system_setup_fixture(&sandbox, 2)
             .env("BLENT_TEST_TRACE", &trace)
             .output()
             .unwrap();
@@ -3294,13 +3389,8 @@ esac"#
                 "echo \"$*\" >> \"$BLENT_TEST_ROOT/modules\"",
             );
             sandbox.script("bin/udevadm", "exit 0");
-            let output = Command::new("sh")
-                .args(["-c", &system_setup_script(&sandbox.0, 3)])
+            let output = system_setup_fixture(&sandbox, 3)
                 .env("BLENT_TEST_ROOT", &sandbox.0)
-                .env(
-                    "PATH",
-                    format!("{}:/usr/bin:/bin", sandbox.0.join("bin").display()),
-                )
                 .output()
                 .unwrap();
             assert!(
@@ -3326,7 +3416,9 @@ esac"#
 
     #[test]
     fn t136_setup_adds_missing_devices_and_persists_capacity() {
-        for (existing, wanted) in [(2, 4), (0, 3), (4, 2)] {
+        for (existing, selected, wanted) in
+            [(2, 4, 4), (0, 3, 3), (4, 2, 2), (2, 0, 1), (4, u32::MAX, 4)]
+        {
             let sandbox = Sandbox::new();
             std::fs::create_dir_all(sandbox.0.join("sys/devices/evdi")).unwrap();
             std::fs::write(
@@ -3345,14 +3437,7 @@ count="${1%/*}/count"
 existing=$(cat "$count")
 printf '%s' "$((existing + delta))" > "$count""#,
             );
-            let output = Command::new("sh")
-                .args(["-c", &system_setup_script(&sandbox.0, wanted)])
-                .env(
-                    "PATH",
-                    format!("{}:/usr/bin:/bin", sandbox.0.join("bin").display()),
-                )
-                .output()
-                .unwrap();
+            let output = system_setup_fixture(&sandbox, selected).output().unwrap();
             assert!(
                 output.status.success(),
                 "{}",
@@ -3380,14 +3465,7 @@ printf '%s' "$((existing + delta))" > "$count""#,
         std::fs::write(sandbox.0.join("sys/devices/evdi/count"), "2").unwrap();
         sandbox.script("bin/modprobe", "exit 0");
         sandbox.script("bin/udevadm", "exit 0");
-        let output = Command::new("sh")
-            .args(["-c", &system_setup_script(&sandbox.0, 2)])
-            .env(
-                "PATH",
-                format!("{}:/usr/bin:/bin", sandbox.0.join("bin").display()),
-            )
-            .output()
-            .unwrap();
+        let output = system_setup_fixture(&sandbox, 2).output().unwrap();
         assert!(
             output.status.success(),
             "{}",

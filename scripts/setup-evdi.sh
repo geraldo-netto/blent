@@ -7,13 +7,13 @@ evdi_setup_deferred() {
 }
 
 evdi_device_count() {
-    blent_count=$(cat /sys/devices/evdi/count 2>/dev/null) || return 1
+    blent_count=$(cat "$evdi_sysfs/count" 2>/dev/null) || return 1
     case "$blent_count" in ''|*[!0-9]*) return 1 ;; esac
     printf '%s\n' "$blent_count"
 }
 
 evdi_add_capacity() {
-    printf '%s\n' "$1" | tee /sys/devices/evdi/add >/dev/null 2>&1 \
+    printf '%s\n' "$1" | tee "$evdi_sysfs/add" >/dev/null 2>&1 \
         || evdi_setup_deferred "could not add the missing EVDI devices"
 }
 
@@ -64,7 +64,8 @@ evdi_setup() {
     evdi_complete_capacity "$1"
 }
 
+evdi_sysfs=${2:-/sys/devices/evdi}
 case "${1:-2}" in
     1|2|3|4) evdi_setup "${1:-2}" ;;
-    *) echo "Usage: setup-evdi.sh [1-4]" >&2; exit 2 ;;
+    *) echo "Usage: setup-evdi.sh [1-4 [EVDI_SYSFS]]" >&2; exit 2 ;;
 esac

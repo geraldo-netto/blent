@@ -87,38 +87,41 @@ fn tablet_label(identity: &blent_config::tablets::Identity, text: &str) -> Optio
     )
 }
 
-/// One-time privileged setup via the desktop's graphical password prompt:
-/// Persist boot capacity; reuse devices or provision only when Xorg is absent.
-pub(crate) fn system_setup_script(root: &std::path::Path, max_tablets: u32) -> String {
+/// Stage the compiled setup assets after elevation so the shared transaction
+/// never reads user-writable scripts or resources.
+pub(crate) fn system_setup_script(max_tablets: u32) -> String {
     let count = max_tablets.clamp(1, 4);
-    let script = format!(
-        r#"set -e
-mkdir -p /etc/modprobe.d /etc/modules-load.d
-echo 'options evdi initial_device_count={count}' > /etc/modprobe.d/blent-evdi.conf
-printf 'evdi\nuinput\n' > /etc/modules-load.d/blent.conf
-blent_evdi_status=0
-(
-set -- {count}
-{setup}
-) || blent_evdi_status=$?
-blent_input_status=0
-modprobe uinput || {{
-    echo 'uinput activation failed; activate the module manually before using tablet input.' >&2
-    blent_input_status=1
-}}"#,
-        setup = include_str!("../../../scripts/setup-evdi.sh")
-    );
-    let script = format!("{}\nmkdir -p /etc/udev/rules.d\ncat > /etc/udev/rules.d/60-blent-uinput.rules <<'BLENT_RULE'\n{}BLENT_RULE\nudevadm control --reload\nudevadm trigger --name-match=uinput\nexit \"$((blent_evdi_status || blent_input_status))\"\n", script,
-        include_str!("../../../packaging/60-blent-uinput.rules"));
-    script
-        .replace("/etc/", &format!("{}/etc/", root.display()))
-        .replace("/sys/", &format!("{}/sys/", root.display()))
+    format!(
+        r#"set -euo pipefail
+root=${{1-}}
+stage=$(mktemp -d -- /tmp/blent-system-setup.XXXXXXXX)
+trap 'rm -rf -- "$stage"' EXIT
+cat > "$stage/setup-system.sh" <<'BLENT_SYSTEM'
+{system}BLENT_SYSTEM
+cat > "$stage/gpu-boot-order.sh" <<'BLENT_GPU'
+{gpu}BLENT_GPU
+cat > "$stage/setup-evdi.sh" <<'BLENT_EVDI'
+{evdi}BLENT_EVDI
+cat > "$stage/blent-modules.conf" <<'BLENT_MODULES'
+{modules}BLENT_MODULES
+cat > "$stage/60-blent-uinput.rules" <<'BLENT_UINPUT'
+{rule}BLENT_UINPUT
+printf 'options evdi initial_device_count=%s\n' '{count}' > "$stage/blent-evdi.conf"
+source "$stage/setup-system.sh"
+setup_system "$root/etc" "$stage" "$stage" "$root/sys/class/drm" "$root/run/systemd/system" '{count}' strict "$root/sys/devices/evdi"
+"#,
+        system = include_str!("../../../scripts/setup-system.sh"),
+        gpu = include_str!("../../../scripts/gpu-boot-order.sh"),
+        evdi = include_str!("../../../scripts/setup-evdi.sh"),
+        modules = include_str!("../../../packaging/blent-modules.conf"),
+        rule = include_str!("../../../packaging/60-blent-uinput.rules"),
+    )
 }
 
 pub(crate) fn run_system_setup(max_tablets: u32) -> Result<(), String> {
-    let script = system_setup_script(std::path::Path::new("/"), max_tablets);
+    let script = system_setup_script(max_tablets);
     system_setup_result(
-        Command::new("pkexec").args(["sh", "-c", &script]),
+        Command::new("pkexec").args(["bash", "-c", &script, "blent-system-setup"]),
         Duration::from_secs(120),
     )
 }

@@ -29,24 +29,42 @@ configure_boot_modules() {
 }
 
 configure_uinput() {
-    local config=$1 rule=$2
-    install -Dm644 -- "$rule" "$config/udev/rules.d/60-blent-uinput.rules" || return
-    modprobe uinput 2>/dev/null || setup_warning 'uinput needs manual activation.'
-    udevadm control --reload 2>/dev/null || setup_warning 'Device rules need manual activation: reload your device manager.'
-    udevadm trigger --name-match=uinput 2>/dev/null || setup_warning 'uinput permissions need manual activation: trigger your device manager.'
+    install -Dm644 -- "$2" "$1/udev/rules.d/60-blent-uinput.rules"
+}
+
+activate_uinput() {
+    local failed=0
+    modprobe uinput 2>/dev/null || {
+        setup_warning 'uinput needs manual activation.'
+        failed=1
+    }
+    udevadm control --reload 2>/dev/null || {
+        setup_warning 'Device rules need manual activation: reload your device manager.'
+        failed=1
+    }
+    udevadm trigger --name-match=uinput 2>/dev/null || {
+        setup_warning 'uinput permissions need manual activation: trigger your device manager.'
+        failed=1
+    }
+    return "$failed"
 }
 
 activate_evdi() {
-    bash "$1/setup-evdi.sh" 2 \
-        || setup_warning 'EVDI activation deferred; existing devices were preserved. Reboot after reviewing module setup.'
+    bash "$1/setup-evdi.sh" "$2" "$3" || {
+        setup_warning 'EVDI activation deferred; existing devices were preserved. Reboot after reviewing module setup.'
+        return 1
+    }
 }
 
 setup_system() {
     local config=$1 resources=$2 scripts=$3 drm=$4 init=$5
+    local count=${6:-2} mode=${7:-advisory} evdi=${8:-/sys/devices/evdi} failed=0
     configure_boot_modules "$config" "$resources" "$scripts" "$drm" "$init" || return
     configure_uinput "$config" "$resources/60-blent-uinput.rules" || return
-    activate_evdi "$scripts"
+    activate_uinput || failed=1
+    activate_evdi "$scripts" "$count" "$evdi" || failed=1
     printf 'blent setup: configuration installed; review any activation warnings above.\n'
+    if [[ $mode == strict ]]; then return "$failed"; fi
 }
 
 system_setup_main() {
