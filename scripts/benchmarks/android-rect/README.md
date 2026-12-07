@@ -131,8 +131,6 @@ python3 scripts/benchmarks/rect-power.py \
   --output /tmp/blent-rect-power --seconds 480
 python3 scripts/benchmarks/rect-power-report.py /tmp/blent-rect-power \
   --processor /path/to/trace_processor_shell
-python3 scripts/benchmarks/plot-rect-power.py /tmp/blent-rect-power/summary.json \
-  --output /tmp/blent-rect-power-plots
 ```
 
 Use the new long-duration APK built from current sources. USB remains connected;
@@ -142,8 +140,6 @@ clock conversion, trace errors, counter availability and sampling coverage.
 Positive battery current means net charging, not measured USB input power.
 Check that all ten phases completed before interpreting the balanced result.
 Touch/app switching cancels replay and stops the remaining comparison.
-The plotting command requires the complete matrix and writes standalone SVGs
-showing both repeats and the raw battery timeline.
 
 ## Presentation diagnostics and completed results
 
