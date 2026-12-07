@@ -8,6 +8,7 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
+from subprocess import CompletedProcess
 from unittest.mock import patch
 
 
@@ -31,6 +32,47 @@ def args(result, *options):
 
 
 class CameraScaleTimingTest(unittest.TestCase):
+    def test_t2105_missing_report_waits_for_publication(self):
+        publication = iter((False, True))
+
+        def read(command, **_):
+            if not next(publication):
+                diagnostic = b"cat: files/result.json: No such file or directory"
+                if "exec-out" in command:
+                    return CompletedProcess(command, 0, diagnostic)
+                return CompletedProcess(command, 1, b"", diagnostic)
+            return CompletedProcess(command, 0, json.dumps(REPORT).encode())
+
+        with patch.object(OBSERVER.subprocess, "run", side_effect=read), \
+                patch.object(OBSERVER, "active", side_effect=[True, False]), \
+                patch.object(OBSERVER.time, "sleep"):
+            self.assertEqual(OBSERVER.receive("tablet", CASE), REPORT)
+
+    def test_t2105_reads_final_report_after_retirement_observation(self):
+        published = False
+
+        def retired(_):
+            nonlocal published
+            published = True
+            return False
+
+        def read(command, **_):
+            value = REPORT if published else {"case": "earlier"}
+            return CompletedProcess(command, 0, json.dumps(value).encode())
+
+        with patch.object(OBSERVER.subprocess, "run", side_effect=read), \
+                patch.object(OBSERVER, "active", side_effect=retired):
+            self.assertEqual(OBSERVER.receive("tablet", CASE), REPORT)
+
+    def test_t2105_retired_case_requires_its_own_valid_report(self):
+        for status, data, error in ((1, b"", RuntimeError),
+                                    (0, b'{"case":"earlier"}', RuntimeError),
+                                    (0, b"invalid JSON", json.JSONDecodeError)):
+            with self.subTest(data=data), patch.object(OBSERVER, "active", return_value=False), \
+                    patch.object(OBSERVER.subprocess, "run", return_value=CompletedProcess([], status, data)), \
+                    self.assertRaises(error):
+                OBSERVER.receive("tablet", CASE)
+
     def test_t1971_pattern_rejects_explicit_timing_before_adb(self):
         with tempfile.TemporaryDirectory() as directory:
             result = Path(directory) / 'result.json'

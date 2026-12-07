@@ -22,13 +22,15 @@ def active(serial):
 
 def receive(serial, case):
     while True:
-        result = subprocess.run(["adb", "-s", serial, "exec-out", "run-as", PACKAGE,
+        running = active(serial)
+        # The shell protocol reports cat's exit status when publication is pending.
+        result = subprocess.run(["adb", "-s", serial, "shell", "-T", "run-as", PACKAGE,
                                  "cat", "files/result.json"], capture_output=True)
         if result.returncode == 0:
             report = json.loads(result.stdout)
             if report.get("case") == case:
                 return report
-        if not active(serial):
+        if not running:
             raise RuntimeError("Trial service retired without publishing its result")
         time.sleep(0.25)
 
