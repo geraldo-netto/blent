@@ -4,6 +4,7 @@ import android.content.*
 import android.os.*
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.*
 import org.robolectric.Robolectric
 import org.robolectric.RuntimeEnvironment
@@ -11,7 +12,8 @@ import org.robolectric.RuntimeEnvironment
 /** Real private service/Binder, actor, mux and local TCP. Pairing/USB permission
  * are explicit synthetic authority; process death is simulated, never hardware
  * acceptance. Every protocol mutation shares the actor's synchronization gate. */
-internal class ConnectionJoinedCameraFixture(private val capabilities: Int = 3, private val report: (ConnectionWorkerEvent) -> Unit = {}) {
+internal class ConnectionJoinedCameraFixture(private val capabilities: Int = 3, nfcPort: ConnectionNfcPort? = null,
+    private val report: (ConnectionWorkerEvent) -> Unit = {}) {
     val gate = Any()
     val protocol = TabletSessionRig(capabilities = capabilities, timeout = 60000)
     val presentation = ConnectionPresentation()
@@ -29,12 +31,14 @@ internal class ConnectionJoinedCameraFixture(private val capabilities: Int = 3, 
     val controller = Robolectric.buildService(ConnectionProbeService::class.java).create()
     val service = controller.get()
     private val origin = System.nanoTime()
+    private val clockOffset = AtomicLong()
     private var closed = false
     private var delivered = false
     private val local = ConnectionLocalResources(recordedEndpoints, 4096, ConnectionRunLimits(5000, 1000),
         factory = { now -> opened.incrementAndGet(); LocalEndpointOwner(LocalSocketEndpoint(), now, ConnectionRunLimits(5000, 1000)).also(nativeEndpoints::add) },
         cameraAuthority = protocol.tablet, audioAuthority = protocol.tablet,
-        microphoneAuthority = if (capabilities and 4 != 0) protocol.tablet else null)
+        microphoneAuthority = if (capabilities and 4 != 0) protocol.tablet else null,
+        nfcAuthority = if (nfcPort != null) protocol.tablet else null)
     private val transport = object : ConnectionRun {
         override fun display(): LocalDisplayRoute? = null
         override fun endpoints(): ConnectionEndpoints = protocol.tablet
@@ -51,7 +55,7 @@ internal class ConnectionJoinedCameraFixture(private val capabilities: Int = 3, 
         override fun terminationRequired() = false
     }
     private val joined = ConnectionLocalRun(transport, local)
-    private val serialized = object : ConnectionRun, LocalCameraControl, LocalAudioControl, LocalAudioPermissionControl {
+    private val serialized = object : ConnectionRun, LocalCameraControl, LocalAudioControl, LocalAudioPermissionControl, LocalNfcControl, ConnectionDeadlineSource {
         override fun display() = synchronized(gate) { joined.display() }
         override fun endpoints(): ConnectionEndpoints = object : ConnectionEndpoints by protocol.tablet {
             override fun current(lease: ConnectionResourceLease) = synchronized(gate) { protocol.tablet.current(lease) }
@@ -74,6 +78,9 @@ internal class ConnectionJoinedCameraFixture(private val capabilities: Int = 3, 
         override fun chooseAudio(lease: ConnectionResourceLease, choice: com.blent.MediaLocalConsent, now: Long) =
             synchronized(gate) { joined.chooseAudio(lease, choice, now) }
         override fun audioConsumerRetired(lease: ConnectionResourceLease, now: Long) = synchronized(gate) { joined.audioConsumerRetired(lease, now) }
+        override fun nfc() = synchronized(gate) { joined.nfc() }
+        override fun nfcConsumerRetired(lease: ConnectionResourceLease, now: Long) = synchronized(gate) { joined.nfcConsumerRetired(lease, now) }
+        override fun nextDeadline() = synchronized(gate) { ConnectionDeadline.UNKNOWN.combine(joined.nextDeadline()) }
         override fun pendingAudio() = synchronized(gate) { joined.pendingAudio() }
         override fun audioPermissionResult(prompt: AudioPermissionRequest, granted: Boolean, choice: com.blent.MediaLocalConsent, now: Long) =
             synchronized(gate) { joined.audioPermissionResult(prompt, granted, choice, now) }
@@ -105,7 +112,7 @@ internal class ConnectionJoinedCameraFixture(private val capabilities: Int = 3, 
     val worker = ConnectionAdmissionRun(ConnectionWorkerSpec("template", session = ConnectionSessionLimits(4096),
         io = ConnectionRunLimits(5000, 1000), timerMs = 1), { admission },
         { spec, report -> AndroidConnectionWorkerRun(context, spec, report, bindMillis = 1000, startMillis = 1000, retireMillis = 4000) },
-        { events.add(it); presentation.event(token, it); report(it) }, clock = ::clock)
+        { events.add(it); presentation.event(token, it); report(it) }, clock = ::clock, nfcPort = nfcPort)
     init {
         service.factory = { spec, report ->
             val setup = RuntimeSetup().apply {
@@ -120,7 +127,9 @@ internal class ConnectionJoinedCameraFixture(private val capabilities: Int = 3, 
             }
         }
     }
-    private fun clock() = (System.nanoTime() - origin) / 1_000_000
+    private fun clock() = (System.nanoTime() - origin) / 1_000_000 + clockOffset.get()
+    fun advanceClockBy(milliseconds: Long): Long = clockOffset.addAndGet(milliseconds)
+    fun actorClock(): Long = synchronized(gate) { protocol.now }
     fun send(message: ConnectionManagement.Message) = synchronized(gate) {
         check(protocol.host.offer(ConnectionWire.MANAGEMENT, ConnectionManagement.encode(message)))
     }
@@ -132,5 +141,6 @@ internal class ConnectionJoinedCameraFixture(private val capabilities: Int = 3, 
     fun payload(channel: Int = ConnectionWire.CAMERA) = synchronized(gate) { protocol.payloads.filter { it.first == channel }.flatMap { it.second.toList() }.toByteArray() }
     fun feedback(bytes: ByteArray, channel: Int = ConnectionWire.CAMERA) = synchronized(gate) { protocol.host.offer(channel, bytes) }
     fun retired() = synchronized(gate) { local.retired() }
+    fun loseLink() = synchronized(gate) { transport.stop(clock()) }
     fun cleanup() { service.onDestroy() }
 }

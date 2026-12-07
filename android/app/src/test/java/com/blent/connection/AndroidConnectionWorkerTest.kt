@@ -174,7 +174,7 @@ class AndroidConnectionWorkerTest {
         } finally { worker.cancel(); execution.await() }
     }
 
-    @Test fun t907T932T978DefaultCompositionAdvertisesDisplayCameraSpeakersWithoutMicrophone() = runBlocking {
+    @Test fun t2022DefaultCompositionAdvertisesAllFiveImplementedResources() = runBlocking {
         val setup = RuntimeSetup(); val io = RunnerIo()
         setup.ready = ConnectionSetupReady(io, setup.approval, 4096)
         val worker = AndroidConnectionWorker(spec(), { _, _ -> object : ConnectionSetup by setup {
@@ -188,7 +188,7 @@ class AndroidConnectionWorkerTest {
             val grant = io.write(); io.complete(grant, grant.loan.length)
             until { io.write() !== grant }
             val body = checkNotNull(io.write().loan.second)
-            assertEquals(ConnectionManagement.Capabilities(15),
+            assertEquals(ConnectionManagement.Capabilities(0b1_1111),
                 ConnectionManagement.decode(body.bytes.copyOfRange(body.offset, body.offset + body.length)))
         } finally { worker.cancel(); execution.await(); worker.retire() }
     }

@@ -65,6 +65,14 @@ To start at login, enable **Start Blent with the desktop** in the GUI. The full
 installer enables a user service or desktop login entry; `make install` preserves
 the existing preference. See [autostart and installed paths](docs/installation.md#start-the-host).
 
+### Read an NFC tag
+
+In the Linux desktop app, select the tablet and click **Read NFC tag** in its
+resource workspace. Keep Blent open on the tablet, enable NFC and approve NFC
+sharing if prompted. Hold a tag to the tablet to copy one supported result to
+the desktop clipboard. Use ADB or paired direct USB in builds with accessory
+transport. Physical acceptance remains pending. [NFC tag reading](docs/nfc-plan.md)
+
 ## Settings
 
 [Settings guide](docs/settings.md) explains defaults, scope and each control.

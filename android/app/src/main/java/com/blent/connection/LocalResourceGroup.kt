@@ -24,6 +24,7 @@ internal class LocalResourceGroup(
     private var invitation: LocalDisplayRoute? = null
     private var camera: LocalCameraRoute? = null
     private var audio: LocalAudioRoute? = null
+    private var nfc: LocalNfcRoute? = null
     private var previous = 0L
     private var started = false
     init {
@@ -95,7 +96,8 @@ internal class LocalResourceGroup(
     }
     private fun publish() {
         when (offer.lease.key.resource) {
-            ConnectionManagement.Resource.NFC -> error("NFC route adapter unavailable")
+            ConnectionManagement.Resource.NFC -> nfc = LocalNfcRoute(offer.lease, offer.credential,
+                port(ConnectionWire.NFC), offer.profile as ConnectionManagement.Nfc)
             ConnectionManagement.Resource.DISPLAY -> invitation = LocalDisplayRoute(offer.lease, offer.credential,
                 port(ConnectionWire.CONTROL), port(ConnectionWire.DISPLAY))
             ConnectionManagement.Resource.CAMERA -> camera = LocalCameraRoute(offer.lease, offer.credential,
@@ -115,6 +117,7 @@ internal class LocalResourceGroup(
     override fun route(): LocalDisplayRoute? = if (visible()) invitation else null
     fun cameraRoute(): LocalCameraRoute? = if (visible()) camera else null
     fun audioRoute(): LocalAudioRoute? = if (visible()) audio else null
+    fun nfcRoute(): LocalNfcRoute? = if (visible()) nfc else null
     private fun revoke(now: Long) {
         stop(now)
         endpoints.cancel(offer.lease, ConnectionManagement.Reason.PERMISSION_REVOKED)
@@ -127,7 +130,7 @@ internal class LocalResourceGroup(
     override fun stop(now: Long) {
         time(now)
         if (closing) return
-        closing = true; invitation = null; camera = null; audio = null
+        closing = true; invitation = null; camera = null; audio = null; nfc = null
         for (channel in channels) stopChannel(channel, now)
     }
     private fun stopChannel(channel: Channel, now: Long) {

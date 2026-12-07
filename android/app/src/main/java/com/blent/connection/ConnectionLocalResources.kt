@@ -25,7 +25,8 @@ internal class ConnectionLocalResources(
     private val audioAuthority: ConnectionResourceAuthority? = null,
     private val microphoneAuthority: ConnectionResourceAuthority? = null,
     wake: () -> Unit = {},
-) : LocalConnectionResources, LocalCameraControl, LocalAudioControl, LocalAudioPermissionControl, ConnectionDeadlineSource {
+    private val nfcAuthority: ConnectionResourceAuthority? = null,
+) : LocalConnectionResources, LocalCameraControl, LocalAudioControl, LocalAudioPermissionControl, LocalNfcControl, ConnectionDeadlineSource {
     private val factory = factory ?: { now: Long ->
         LocalEndpointOwner(LocalSocketEndpoint(wake), now, limits, wake)
     }
@@ -66,7 +67,7 @@ internal class ConnectionLocalResources(
     }
     private fun owner(event: ConnectionSessionEvent.Offered): LocalResourceOwnership? = try {
         when (event.lease.key.resource) {
-            ConnectionManagement.Resource.NFC -> null
+            ConnectionManagement.Resource.NFC -> nfcAuthority?.let { LocalNfcOwner(event, endpoints, block, limits, it) }
             ConnectionManagement.Resource.DISPLAY -> if (event.profile == ConnectionManagement.Display)
                 LocalResourceGroup(event, endpoints, block, limits) else null
             ConnectionManagement.Resource.CAMERA -> cameraAuthority?.let {
@@ -91,6 +92,12 @@ internal class ConnectionLocalResources(
         }
     }
     override fun display(): LocalDisplayRoute? = (slots[ConnectionManagement.Resource.DISPLAY.ordinal] as? LocalDisplayProjection)?.route()
+    private fun nfcControl(): LocalNfcControl? = slots[ConnectionManagement.Resource.NFC.ordinal] as? LocalNfcControl
+    override fun nfc(): LocalNfcRoute? = nfcControl()?.nfc()
+    override fun nfcConsumerRetired(lease: ConnectionResourceLease, now: Long): Boolean {
+        time(now)
+        return nfcControl()?.nfcConsumerRetired(lease, now) == true
+    }
     private fun cameraControl(): LocalCameraControl? = slots[ConnectionManagement.Resource.CAMERA.ordinal] as? LocalCameraControl
     override fun offered(): LocalCameraOffer? = cameraControl()?.offered()
     override fun pending(): CameraPermissionRequest? = cameraControl()?.pending()
@@ -148,9 +155,13 @@ internal class ConnectionLocalResources(
 internal class ConnectionLocalRun(
     private val transport: ConnectionRun,
     private val local: LocalConnectionResources,
-) : ConnectionRun, LocalCameraControl, LocalAudioControl, LocalAudioPermissionControl, ConnectionDeadlineSource {
+) : ConnectionRun, LocalCameraControl, LocalAudioControl, LocalAudioPermissionControl, LocalNfcControl, ConnectionDeadlineSource {
     private var stopping = false
     override fun display(): LocalDisplayRoute? = if (stopping) null else local.display()
+    private fun nfcControl(): LocalNfcControl? = local as? LocalNfcControl
+    override fun nfc(): LocalNfcRoute? = if (stopping) null else nfcControl()?.nfc()
+    override fun nfcConsumerRetired(lease: ConnectionResourceLease, now: Long): Boolean =
+        nfcControl()?.nfcConsumerRetired(lease, now) == true
     private fun cameraControl(): LocalCameraControl? = local as? LocalCameraControl
     override fun offered(): LocalCameraOffer? = if (stopping) null else cameraControl()?.offered()
     override fun camera(): LocalCameraRoute? = if (stopping) null else cameraControl()?.camera()

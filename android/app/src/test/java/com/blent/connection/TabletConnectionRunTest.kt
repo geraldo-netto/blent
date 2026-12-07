@@ -80,7 +80,7 @@ class TabletConnectionRunTest {
         session.receive(ConnectionFrame(ConnectionWire.Header(ConnectionWire.CREDIT, ConnectionWire.MANAGEMENT,
             1, 1, 0, 0, 4096), byteArrayOf(), 0, 0), 0)
         val capabilities = checkNotNull(session.nextFrame(0))
-        assertEquals(ConnectionManagement.Capabilities(15), ConnectionManagement.decode(capabilities.bytes.copyOfRange(capabilities.offset, capabilities.offset + capabilities.length)))
+        assertEquals(ConnectionManagement.Capabilities(0b1_1111), ConnectionManagement.decode(capabilities.bytes.copyOfRange(capabilities.offset, capabilities.offset + capabilities.length)))
         session.written(capabilities, 0)
         val bytes = ConnectionManagement.encode(ConnectionManagement.Offer(audioLease().key,
             ConnectionManagement.Credential(ByteArray(32)), ConnectionManagement.Audio(1, 40, false)))

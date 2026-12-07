@@ -76,14 +76,29 @@ internal object NfcTagRecords {
 /** Sends one greeting and outcome to the invited loopback port and requires the
  * host acknowledgement. The credential never appears in logs or exceptions. */
 internal object NfcSocketSender : NfcSender {
-    override fun send(endpoint: NfcEndpoint, outcome: NfcOutcome): Boolean = try {
-        Socket().use { socket ->
-            socket.connect(InetSocketAddress("127.0.0.1", endpoint.port), 2_000)
-            socket.soTimeout = 5_000
-            socket.getOutputStream().apply { write(NfcWire.greeting(endpoint.token) + NfcWire.encode(outcome)); flush() }
-            socket.getInputStream().read() == NfcWire.ACK
+    override fun send(endpoint: NfcEndpoint, outcome: NfcOutcome): Boolean {
+        val socket = Socket()
+        if (!endpoint.lifetime.own(socket)) { socket.close(); return false }
+        var delivered = false
+        try {
+            delivered = exchange(socket, endpoint, outcome)
+            return delivered
+        } catch (_: IOException) { return false }
+        finally {
+            if (!endpoint.usb || !delivered) endpoint.lifetime.release(socket)
         }
-    } catch (_: IOException) {
-        false
+    }
+    private fun exchange(socket: Socket, endpoint: NfcEndpoint, outcome: NfcOutcome): Boolean {
+        socket.connect(InetSocketAddress("127.0.0.1", endpoint.port), 2_000)
+        socket.soTimeout = 5_000
+        val output = socket.getOutputStream()
+        output.write(NfcWire.greeting(endpoint.token) + NfcWire.encode(outcome))
+        output.flush()
+        if (socket.getInputStream().read() != NfcWire.ACK) return false
+        if (endpoint.usb) {
+            output.write(NfcWire.ACK)
+            output.flush()
+        }
+        return true
     }
 }

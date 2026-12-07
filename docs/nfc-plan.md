@@ -1,10 +1,9 @@
 # NFC tag reading scope and implementation plan
 
-Blent is gaining a read-only, one-shot tag-to-computer feature. You click once on
-the computer, the selected tablet reads one NFC tag, and the computer copies the
-result to the clipboard. The bounded read contract and the Linux host session
-are implemented. The tablet reader and desktop control are still in progress, so
-Blent does not offer NFC reading yet.
+The Linux desktop app can request one NFC tag read from the selected tablet and
+copy the result to the clipboard. Use matching desktop and Android builds. ADB
+and paired direct USB with `accessory-transport` have hosted transport and
+lifecycle coverage. Physical NFC and direct-USB acceptance is tracked in T1665.
 
 ```mermaid
 flowchart LR
@@ -75,8 +74,11 @@ not general tag-reading capabilities.
 The direct-USB management contract reserves resource `5` (capability bit `0x10`)
 and mux channel `7`. The offer body contains the 32 credential bytes followed
 by the two-byte big-endian tag wait in seconds (5–120). Commit, channel credit,
-revoke and settlement use the existing exact resource lease. NFC does not use a
-display or audio channel. The wire definitions alone grant no reader access.
+revoke and settlement use the existing exact resource lease. After the host's
+acknowledgement, the tablet echoes byte `1` on this channel and holds its socket
+until the host retires the route. The host checks the echo before releasing the
+channel, so a write into the local broker socket alone cannot complete the
+exchange. ADB uses the original one-way acknowledgement.
 
 ## Host session
 
@@ -84,24 +86,26 @@ The Linux host session lives in `host/src/nfc.rs` and its controller in
 `host/src/nfc_control.rs`. Each Start runs exactly one attempt for the
 explicitly selected tablet:
 
-1. Validate the request: a wait of 5–120 seconds (default 30) and an ADB target.
-   Direct USB is reported unsupported until T2022.
+1. Validate the 5–120-second wait (default 30) and require one selected tablet.
 2. Listen on a fresh loopback port with a fresh 64-character credential.
-3. Create Blent's own temporary ADB reverse mapping. The same ownership rules
-   as camera and audio mappings apply.
-4. Send the invitation to the tablet:
+3. For ADB, own a temporary reverse mapping and send
    `am broadcast -n io.github.geraldo_netto.blent/com.blent.NfcReceiver --es token … --ei port … --ei wait_seconds …`.
    The tablet must acknowledge it with exactly one `result=1` broadcast reply.
-5. Wait up to the requested wait plus 30 seconds for the tablet's answer.
-6. Close the mapping and wait for its actual cleanup before returning.
+   For paired direct USB, register the listener and offer the NFC resource over
+   the authenticated link. No display session is needed.
+4. Allow the requested wait plus 30 seconds for the invitation and exchange.
+5. Close the original reverse mapping or USB registration and wait for its
+   actual cleanup before returning.
 
 Connection handling:
 
-- A connection whose greeting does not arrive within 2 seconds, or does not
-  match the credential, is closed without a reply. It does not end the attempt.
-- The first authenticated connection decides the attempt. Its outcome must arrive
-  within 5 seconds and pass every contract bound before the host acknowledges it.
-  An invalid frame fails the attempt and gets no acknowledgement.
+- ADB connections have 2 seconds to send a matching greeting. The direct-USB
+  broker can connect the host's local socket before the tablet has an outcome.
+  The USB greeting may begin within the whole attempt deadline and has up to
+  2 seconds to finish. A bad greeting closes that socket without an answer.
+- The first authenticated connection decides the attempt. Its outcome and any
+  required receipt must finish within 5 seconds and the overall attempt deadline.
+  An invalid outcome gets no acknowledgement.
 - Stop ends a pending attempt without an outcome.
 - A second Start is rejected until the current attempt ends.
 - A finished attempt publishes its outcome once, with an increasing completion
@@ -113,27 +117,31 @@ The Android reader lives in `NfcReceiver.kt`, `NfcReadOwner.kt`,
 `AndroidNfcReader.kt` and `NfcControls.kt`. It handles one host request at a
 time:
 
-1. `NfcReceiver` accepts only the shell-sent invitation (the receiver requires
-   the `DUMP` permission). It rejects a token that is not 64 lowercase hex
-   characters, a port outside 1–65535 or a wait outside 5–120 seconds. A
-   request is never logged with its credential.
-2. A new request replaces an unfinished one. The replaced request gets no
-   answer, and its callbacks can no longer publish anything.
+1. `NfcReceiver` accepts the ADB invitation through a broadcast protected by the
+   `DUMP` permission. Paired direct USB publishes the NFC route from the private
+   connection worker to the app process only after authenticated admission.
+   Its loopback listener uses the original NFC resource lease. Invitations
+   carry one credential, one valid port and a 5–120-second wait.
+2. A new invitation replaces an unfinished tablet read. A replaced or withdrawn
+   invitation cannot start the reader or publish its result. A new registration
+   waits for the original reader's disable operation to return.
 3. The request waits for a resumed Blent screen. With the screen open, the
    tablet answers at once with `unsupported` (no NFC adapter) or `disabled`
    (NFC switched off).
 4. Sharing needs the setting **Allow the computer to request NFC tag reads**.
-   Without it the tablet asks once: Allow remembers the choice and continues;
-   Decline answers `unauthorized`. Clearing the setting answers `unauthorized`
-   for an active request.
+   Without it the tablet asks once. Allow remembers the choice and continues.
+   Decline or clearing sharing while a read waits answers `unauthorized`.
 5. Reader mode is enabled for NFC-A, -B, -F, -V and barcode tags for at most
    the requested wait. The first tag claims the read and retires reader mode,
    so a second tag is ignored. The `Ndef` read has a 2-second deadline.
 6. The tablet sends one greeting and outcome to the invited loopback port and
-   requires the host's acknowledgement.
+   requires the host's acknowledgement. A USB revoke or link loss cuts off the
+   original invitation and closes its socket. The worker keeps that resource
+   reserved until the original reader and any admitted tag or socket work
+   actually retire.
 
 The read ends with `timed_out` after the wait, and with `cancelled` when the
-user cancels or the screen pauses. Returning to the screen never restarts the
+user cancels or the screen pauses while waiting for a tag. Returning to the screen never restarts the
 read. When neither happens, the request expires 25 seconds after its wait,
 shortly before the host gives up. The dialog then reports whether the computer
 received the result.
@@ -155,7 +163,7 @@ The GUI's resource workspace shows an **NFC tag** card for the selected tablet
   their type and hex payload. Blent never opens, resolves or runs a record.
 - Refusals and reads without records are shown but never copied.
 - The last result is shown only while its own tablet is selected.
-- Connections without NFC transport support (direct USB, until T2022) show
+- Connections without an available NFC transport show
   "NFC reading is unavailable for this connection." and cannot start a read.
 
 ## Verified platform capabilities
@@ -187,11 +195,13 @@ emulation are separate operations, outside this read-only feature.
 The [Tablet NFC sharing backlog](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/TODO.md#tablet-nfc-sharing)
 tracks the remaining steps:
 
-- T1665: end-to-end acceptance.
-- T2022: USB transport.
+T1665 tracks physical acceptance. Hosted tests cover bounded NFC data and
+refusals, the Linux host and Android mux exchange, and exact cleanup on Stop or
+connection loss.
 
-Physical acceptance requires the tablet's NFC switched on, identified tag
-fixtures and someone to present a tag to the tablet. The checks are:
+Native acceptance requires a matched build pair, NFC enabled on a supported
+tablet, identified physical tags and someone to present them. Exercise ADB and
+paired direct USB with a real cable. The checks are:
 
 - Compare the delivered records with the tag's contents.
 - Remove a tag during reading.

@@ -14,9 +14,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * by its resource controller. No media device opens during composition. */
 internal fun tabletConnectionRun(spec: ConnectionWorkerSpec, ready: ConnectionSetupReady, wake: () -> Unit,
     localEndpoints: (TabletSession) -> ConnectionEndpoints): ConnectionRun {
-    val session = TabletSession(ready.approval.ticket, spec.session.copy(capacity = ready.capacity), 15)
+    val session = TabletSession(ready.approval.ticket, spec.session.copy(capacity = ready.capacity), ConnectionManagement.CAPABILITY_MASK)
     return ConnectionLocalRun(ConnectionSessionRunner(session, ready.io, spec.io),
-        ConnectionLocalResources(localEndpoints(session), ready.capacity, spec.io, cameraAuthority = session, audioAuthority = session, microphoneAuthority = session, wake = wake))
+        ConnectionLocalResources(localEndpoints(session), ready.capacity, spec.io, cameraAuthority = session, audioAuthority = session, microphoneAuthority = session, wake = wake, nfcAuthority = session))
 }
 
 /** One connection-process actor. Native opening, crypto and storage belong to
@@ -38,6 +38,7 @@ internal class AndroidConnectionWorker(
     private val commands = Channel<ConnectionWorkerCommand>(32)
     private val completed = CompletableDeferred<Unit>()
     private var displayed: LocalDisplayRoute? = null
+    private var nfcRoute: LocalNfcRoute? = null
     private val camera = ConnectionCameraPublication(report)
     private val microphone = ConnectionAudioPublication(report)
     private val speakers = ConnectionAudioPublication(report)
@@ -91,6 +92,7 @@ internal class AndroidConnectionWorker(
         display(owned)
         camera(owned)
         audio(owned)
+        nfc(owned)
         owned.failure()?.let { throw it }
         check(!owned.terminationRequired()) { "Connection native ownership requires process exit" }
         return owned.retired()
@@ -111,6 +113,14 @@ internal class AndroidConnectionWorker(
         microphone.update(projection?.audioOffered(ConnectionManagement.Resource.MICROPHONE), projection?.audio(ConnectionManagement.Resource.MICROPHONE))
         speakers.update(projection?.audioOffered(ConnectionManagement.Resource.SPEAKERS), projection?.audio(ConnectionManagement.Resource.SPEAKERS))
     }
+    private fun nfc(owned: ConnectionRuntime) {
+        val selected = (owned as? LocalNfcProjection)?.nfc()
+        if (selected == nfcRoute) return
+        val previous = nfcRoute
+        nfcRoute = selected
+        previous?.let { report(ConnectionWorkerEvent.NfcClosed(it.lease)) }
+        selected?.let { report(ConnectionWorkerEvent.NfcRoute(it)) }
+    }
     private suspend fun waitWake(owned: ConnectionRuntime) {
         val deadline = ConnectionDeadline.observe(owned as? ConnectionDeadlineSource)
         val fallback = ConnectionWait.fallback(waitLimits, stopping.get())
@@ -121,7 +131,7 @@ internal class AndroidConnectionWorker(
         owned.stop()
         val result = withTimeoutOrNull(spec.io.retirementTimeoutMs) {
             while (true) {
-                controls(owned); owned.advance(); events(owned); display(owned); camera(owned); audio(owned)
+                controls(owned); owned.advance(); events(owned); display(owned); camera(owned); audio(owned); nfc(owned)
                 if (owned.terminationRequired()) return@withTimeoutOrNull false
                 if (owned.retired()) return@withTimeoutOrNull true
                 waitWake(owned)

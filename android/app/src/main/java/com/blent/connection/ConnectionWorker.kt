@@ -41,6 +41,10 @@ internal sealed interface ConnectionWorkerCommand {
     data class CameraConsumerRetired(override val lease: ConnectionResourceLease) : Camera {
         init { ConnectionLocalLease.validate(lease, ConnectionManagement.Resource.CAMERA) }
     }
+    /** Actual retirement of the exact app-process reader and sender. */
+    data class NfcConsumerRetired(val lease: ConnectionResourceLease) : ConnectionWorkerCommand {
+        init { ConnectionLocalLease.validate(lease, ConnectionManagement.Resource.NFC) }
+    }
     sealed interface Audio : ConnectionWorkerCommand { val lease: ConnectionResourceLease }
     data class AudioChoice(override val lease: ConnectionResourceLease, val choice: MediaLocalConsent) : Audio {
         init { ConnectionAudioLease.validate(lease) }
@@ -58,7 +62,8 @@ internal sealed interface ConnectionWorkerCommand {
 /** Terminal classification grants no authority: original owners still validate
  * exact leases and native completion. Ordinary consent cannot cross Stop. */
 internal fun ConnectionWorkerCommand.isConsumerRetirement(): Boolean =
-    this is ConnectionWorkerCommand.CameraConsumerRetired || this is ConnectionWorkerCommand.AudioConsumerRetired
+    this is ConnectionWorkerCommand.CameraConsumerRetired || this is ConnectionWorkerCommand.AudioConsumerRetired ||
+        this is ConnectionWorkerCommand.NfcConsumerRetired
 
 internal enum class ConnectionWorkerPhase { OPENING, WAITING_APPROVAL, AUTHENTICATED, CLOSING }
 internal sealed interface ConnectionWorkerEvent {
@@ -86,6 +91,10 @@ internal sealed interface ConnectionWorkerEvent {
     data class AudioRoute(val route: LocalAudioRoute) : Audio { override val lease: ConnectionResourceLease get() = route.lease }
     data class AudioClosed(override val lease: ConnectionResourceLease) : Audio {
         init { ConnectionAudioLease.validate(lease) }
+    }
+    data class NfcRoute(val route: LocalNfcRoute) : Media
+    data class NfcClosed(val lease: ConnectionResourceLease) : Media {
+        init { ConnectionLocalLease.validate(lease, ConnectionManagement.Resource.NFC) }
     }
     /** Bounded saved-trust metadata; never a pairing or media authority event. */
     data class SavedComputers(val page: SavedComputersPage) : ConnectionWorkerEvent

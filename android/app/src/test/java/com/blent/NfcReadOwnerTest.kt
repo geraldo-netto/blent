@@ -130,6 +130,37 @@ class NfcReadOwnerTest {
         assertEquals("b".repeat(64), sent.single().first.token)
     }
 
+    @Test fun t2022ClosedInvitationCannotAuthorizeOrOpenReader() {
+        val reader = Reader()
+        val request = NfcEndpoint("a".repeat(64), 4000, 30, usb = true)
+        owner.attach(reader)
+        owner.offer(request)
+        assertSame(NfcPrompt.Authorize, owner.prompt.value)
+        request.lifetime.close()
+        owner.allow()
+        owner.withdraw(request)
+        owner.offer(request)
+        assertFalse(authorization.allowed)
+        assertEquals(0, reader.enabled)
+        assertNull(owner.prompt.value)
+        assertTrue(sent.isEmpty())
+    }
+
+    @Test fun t2022FailedReaderSetupStillSettlesTheOriginalRegistration() {
+        authorization.allowed = true
+        var disabled = 0
+        owner.attach(object : NfcReaderPort {
+            override fun availability() = NfcAvailability.ENABLED
+            override fun enable(onTag: (NfcTagSource) -> Unit) { error("fixture enable failed after exposure") }
+            override fun disable() { disabled++ }
+        })
+        val request = endpoint()
+        owner.offer(request)
+        assertEquals(1, disabled)
+        assertEquals(listOf(NfcStatus.MALFORMED), statuses())
+        assertTrue(request.lifetime.retired())
+    }
+
     @Test fun t1667UnattachedRequestWaitsThenExpiresWithoutAnswer() {
         owner.offer(endpoint())
         assertNull(owner.prompt.value)

@@ -69,6 +69,35 @@ private class AdmissionRunRig {
 class ConnectionAdmissionRunTest {
     private suspend fun until(condition: () -> Boolean) { withTimeout(3000) { while (!condition()) delay(1) } }
     private suspend fun outcome(action: suspend () -> Unit): Exception? = try { action(); null } catch (failure: Exception) { failure }
+
+    @Test fun t2022RejectedNfcSettlementCutsOffTheOriginalWorker() = runBlocking {
+        nfcProofFailure(null, "USB NFC retirement command rejected")
+    }
+
+    @Test fun t2022NfcSettlementTransportFailureCutsOffTheOriginalWorker() = runBlocking {
+        nfcProofFailure(IOException("fixture NFC settlement worker failure"), "fixture NFC settlement worker failure")
+    }
+
+    private suspend fun nfcProofFailure(failure: IOException?, expected: String) = coroutineScope {
+        val rig = AdmissionRunRig()
+        rig.grant()
+        val execution = async { outcome { rig.run.execute() } }
+        rig.worker.executing.await()
+        try {
+            val resource = ConnectionManagement.Resource.NFC
+            val lease = cameraLease().let { it.copy(key = it.key.copy(resource = resource)) }
+            val route = LocalNfcRoute(lease, ConnectionManagement.Credential(ByteArray(32)), 5000,
+                ConnectionManagement.Nfc(30))
+            val report = checkNotNull(rig.callback)
+            report(ConnectionWorkerEvent.NfcRoute(route))
+            rig.worker.stopped = true
+            rig.worker.commandError = failure
+            report(ConnectionWorkerEvent.NfcClosed(lease))
+            assertEquals(expected, execution.await()?.message)
+            assertTrue(rig.admission.gone)
+        } finally { rig.run.cancel(); execution.await(); rig.run.retire() }
+    }
+
     @Test fun t854AdmissionConstructionAndRetirementBeforeExecuteAreInert() = runBlocking {
         val rig = AdmissionRunRig(); rig.run.cancel(); rig.run.retire()
         assertEquals(0, rig.made.get()); assertNull(rig.wake); assertFalse(rig.run.command(rig.command))

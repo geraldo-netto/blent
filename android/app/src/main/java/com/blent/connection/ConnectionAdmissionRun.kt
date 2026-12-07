@@ -16,6 +16,7 @@ internal class ConnectionAdmissionRun(
     private val report: (ConnectionWorkerEvent) -> Unit,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
     private val clock: () -> Long,
+    nfcPort: ConnectionNfcPort? = null,
 ) : ConnectionWorker {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val gate = Any()
@@ -37,6 +38,7 @@ internal class ConnectionAdmissionRun(
     private var capture: ConnectionResourceLease? = null
     private val audioShown = arrayOfNulls<ConnectionResourceLease>(4)
     private val audioConsumers = arrayOfNulls<ConnectionResourceLease>(4)
+    private val nfc: ConnectionNfcRelay = ConnectionNfcRelay(nfcPort, ::nfcSettled)
 
     private fun signal() { wake.trySend(Unit) }
     private fun current(): Boolean {
@@ -66,10 +68,35 @@ internal class ConnectionAdmissionRun(
         } catch (failure: Exception) { failed(failure); false }
     }
     private fun deliver(value: ConnectionWorkerEvent) = synchronized(gate) {
+        if (nfcEvent(value)) return@synchronized
         if (!visible(value)) return@synchronized
         media(value)
         try { report(value) } catch (failure: Exception) { failed(failure) }
     }
+    private fun nfcEvent(value: ConnectionWorkerEvent): Boolean {
+        when (value) {
+            is ConnectionWorkerEvent.NfcRoute -> {
+                if (retired) return true
+                val allowed = current()
+                nfc.admit(value.route, allowed)
+                if (!allowed) cancel()
+            }
+            is ConnectionWorkerEvent.NfcClosed -> { nfc.close(value.lease); nfcSettled() }
+            else -> return false
+        }
+        return true
+    }
+    private fun nfcSettled(): Unit = synchronized(gate) {
+        val lease = nfc.takeRetired() ?: return@synchronized
+        try {
+            if (worker?.command(ConnectionWorkerCommand.NfcConsumerRetired(lease)) != true && current()) {
+                failed(IllegalStateException("USB NFC retirement command rejected"))
+            }
+        } catch (failure: Exception) { failed(failure) }
+        signal()
+    }
+    private fun stopNfc() = synchronized(gate) { nfc.close(); nfcSettled() }
+    private fun nfcRetired(): Boolean = synchronized(gate) { nfc.retired() }
     private fun media(value: ConnectionWorkerEvent) {
         when (value) {
             is ConnectionWorkerEvent.Audio -> audioMedia(value)
@@ -173,7 +200,7 @@ internal class ConnectionAdmissionRun(
         stopping.set(true)
         try { admission?.stop() } catch (failure: Exception) { error.compareAndSet(null, failure) }
         try { worker?.cancel() } catch (failure: Exception) { error.compareAndSet(null, failure) }
-        revokeDisplay(); revokeCamera(); revokeAudio() // Native stop is requested before a synchronous completion callback can relay proof.
+        revokeDisplay(); revokeCamera(); revokeAudio(); stopNfc() // Request native stop before relaying synchronous settlement.
         execution?.cancel()
         signal()
     }
@@ -210,7 +237,7 @@ internal class ConnectionAdmissionRun(
             admission?.advance()
             if (task.isCompleted) {
                 task.await()
-                if (execution?.isCompleted != false && admission?.retired() != false) return
+                if (execution?.isCompleted != false && admission?.retired() != false && nfcRetired()) return
             }
             waitWake()
         }

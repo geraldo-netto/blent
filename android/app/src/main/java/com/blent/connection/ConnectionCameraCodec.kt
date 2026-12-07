@@ -80,6 +80,8 @@ internal object ConnectionMediaCodec {
             is ConnectionWorkerEvent.Camera -> { out.writeByte(9); ConnectionCameraCodec.route(out, value.route) }
             is ConnectionWorkerEvent.CameraClosed -> { out.writeByte(10); ConnectionCameraCodec.closed(out, value.lease) }
             is ConnectionWorkerEvent.Audio -> ConnectionAudioCodec.event(out, value)
+            is ConnectionWorkerEvent.NfcRoute -> { out.writeByte(15); ConnectionNfcCodec.route(out, value.route) }
+            is ConnectionWorkerEvent.NfcClosed -> { out.writeByte(16); ConnectionNfcCodec.lease(out, value.lease) }
         }
     }
     fun read(input: DataInputStream, code: Int): ConnectionWorkerEvent.Media = when (code) {
@@ -88,6 +90,8 @@ internal object ConnectionMediaCodec {
         8 -> ConnectionWorkerEvent.CameraOffered(ConnectionCameraCodec.offered(input))
         9 -> ConnectionWorkerEvent.Camera(ConnectionCameraCodec.route(input))
         10 -> ConnectionWorkerEvent.CameraClosed(ConnectionCameraCodec.closed(input))
+        15 -> ConnectionWorkerEvent.NfcRoute(ConnectionNfcCodec.route(input))
+        16 -> ConnectionWorkerEvent.NfcClosed(ConnectionNfcCodec.lease(input))
         else -> ConnectionAudioCodec.event(input, code)
     }
 }

@@ -41,7 +41,7 @@ internal class NfcReadOwner(
     private val main: (() -> Unit) -> Unit,
 ) {
     private enum class Phase { IDLE, PENDING, AUTHORIZE, READING, SENDING }
-    private class Registration(val port: NfcReaderPort) { var stopping = false }
+    private class Registration(val port: NfcReaderPort, val request: NfcEndpoint) { var stopping = false }
     private val prompts = MutableStateFlow<NfcPrompt?>(null)
     val prompt: StateFlow<NfcPrompt?> = prompts
     private var phase = Phase.IDLE
@@ -54,7 +54,9 @@ internal class NfcReadOwner(
     /** A new request replaces an unfinished one without answering its old port. */
     @Synchronized fun offer(request: NfcEndpoint) {
         require(request.valid())
+        if (!request.lifetime.active()) return
         retire()
+        endpoint?.lifetime?.close()
         generation++
         endpoint = request
         phase = Phase.PENDING
@@ -62,6 +64,13 @@ internal class NfcReadOwner(
         // The host stops waiting after the request wait plus its 30 s launch margin.
         cancelTimers = listOf(timer.schedule((request.waitSeconds + 25) * 1000L) { expire(current) })
         evaluate()
+    }
+
+    /** A link cutoff withdraws only its own invitation, including any queued work. */
+    @Synchronized fun withdraw(request: NfcEndpoint) {
+        request.lifetime.close()
+        if (endpoint !== request) return
+        clearRequest()
     }
 
     @Synchronized fun attach(port: NfcReaderPort) { reader = port; evaluate() }
@@ -73,7 +82,7 @@ internal class NfcReadOwner(
     }
 
     @Synchronized fun allow() {
-        if (phase != Phase.AUTHORIZE) return
+        if (phase != Phase.AUTHORIZE || endpoint?.lifetime?.active() != true) return
         authorization.allowed = true
         phase = Phase.PENDING
         evaluate()
@@ -97,7 +106,7 @@ internal class NfcReadOwner(
 
     private fun evaluate() {
         val port = reader ?: return
-        if (phase != Phase.PENDING || registered != null) return
+        if (phase != Phase.PENDING || registered != null || endpoint?.lifetime?.active() != true) return
         when (port.availability()) {
             NfcAvailability.UNSUPPORTED -> finish(NfcOutcome.Refused(NfcStatus.UNSUPPORTED))
             NfcAvailability.DISABLED -> finish(NfcOutcome.Refused(NfcStatus.DISABLED))
@@ -112,11 +121,13 @@ internal class NfcReadOwner(
 
     private fun startReading(port: NfcReaderPort) {
         val request = checkNotNull(endpoint)
+        if (!request.lifetime.begin()) return
         val current = generation
         phase = Phase.READING
         prompts.value = NfcPrompt.Waiting(request.waitSeconds)
-        registered = Registration(port)
-        port.enable { tag -> discovered(current, tag) }
+        registered = Registration(port, request)
+        try { port.enable { tag -> discovered(current, tag) } }
+        catch (_: RuntimeException) { finish(NfcOutcome.Refused(NfcStatus.MALFORMED)); return }
         cancelTimers = cancelTimers + timer.schedule(request.waitSeconds * 1000L) {
             synchronized(this) { if (current == generation && phase == Phase.READING) finish(NfcOutcome.Refused(NfcStatus.TIMED_OUT)) }
         }
@@ -124,43 +135,55 @@ internal class NfcReadOwner(
 
     /** Reader callback thread: claim the read before IO so a second tag is ignored. */
     private fun discovered(current: Long, tag: NfcTagSource) {
-        synchronized(this) {
+        val request = synchronized(this) {
             if (current != generation || phase != Phase.READING) return
+            val original = checkNotNull(endpoint)
+            if (!original.lifetime.begin()) return
             phase = Phase.SENDING
             prompts.value = NfcPrompt.Sending
-            stopReader()
-            cancelTimers.forEach { it() }
-            cancelTimers = emptyList()
+            retire()
+            original
         }
-        val outcome = try { tag.read() } catch (_: RuntimeException) { NfcOutcome.Refused(NfcStatus.MALFORMED) }
-        deliver(current, outcome)
+        try {
+            val outcome = try { tag.read() } catch (_: RuntimeException) { NfcOutcome.Refused(NfcStatus.MALFORMED) }
+            deliver(request, outcome)
+        } finally { request.lifetime.complete() }
     }
 
     private fun finish(outcome: NfcOutcome) {
+        val request = checkNotNull(endpoint)
+        if (!request.lifetime.begin()) return
         retire()
         phase = Phase.SENDING
         prompts.value = NfcPrompt.Sending
-        val current = generation
-        io { deliver(current, outcome) }
+        io { try { deliver(request, outcome) } finally { request.lifetime.complete() } }
     }
 
-    private fun deliver(current: Long, outcome: NfcOutcome) {
-        val request = synchronized(this) { endpoint.takeIf { current == generation } } ?: return
+    private fun deliver(request: NfcEndpoint, outcome: NfcOutcome) {
+        if (!request.lifetime.active()) return
         val delivered = sender.send(request, outcome)
         synchronized(this) {
-            if (current != generation) return
+            if (endpoint !== request || !request.lifetime.active()) return
             phase = Phase.IDLE
             endpoint = null
             prompts.value = NfcPrompt.Done(message(outcome, delivered))
+            // The USB relay still owns a successfully acknowledged socket until
+            // the host drains the final receipt and closes the original channel.
+            if (!request.usb || !delivered) request.lifetime.close()
         }
     }
 
     private fun expire(current: Long) = synchronized(this) {
         if (current != generation || phase == Phase.SENDING) return@synchronized
-        retire()
+        endpoint?.lifetime?.close()
+        clearRequest()
+    }
+
+    private fun clearRequest() {
         phase = Phase.IDLE
         endpoint = null
         prompts.value = null
+        retire()
     }
 
     private fun retire() {
@@ -180,6 +203,7 @@ internal class NfcReadOwner(
         check(registered === original)
         original.port.disable()
         registered = null
+        original.request.lifetime.complete()
         evaluate()
     }
 

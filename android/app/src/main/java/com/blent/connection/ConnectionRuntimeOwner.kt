@@ -5,7 +5,7 @@ internal class ConnectionRuntimeOwner(
     private val setup: ConnectionSetup,
     private val factory: ConnectionRunFactory,
     private val clock: () -> Long,
-) : ConnectionRuntime, LocalCameraProjection, LocalAudioProjection, ConnectionDeadlineSource {
+) : ConnectionRuntime, LocalCameraProjection, LocalAudioProjection, LocalNfcProjection, ConnectionDeadlineSource {
     private var runner: ConnectionRun? = null
     private var approval: ConnectionApproval? = null
     private var attempted = false
@@ -114,9 +114,20 @@ internal class ConnectionRuntimeOwner(
             is ConnectionWorkerCommand.Revoke -> setup.revoke(command.peer)
             is ConnectionWorkerCommand.Camera -> dispatch { cameraCommand(command) }
             is ConnectionWorkerCommand.Audio -> dispatch { audioCommand(command) }
+            is ConnectionWorkerCommand.NfcConsumerRetired -> dispatch { nfcRetired(command.lease) }
         }
         live()
         return accepted
+    }
+    private fun nfcRetired(lease: ConnectionResourceLease): Boolean {
+        if (approval?.ticket != lease.connection) return false
+        return (runner as? LocalNfcControl)?.nfcConsumerRetired(lease, previous) == true
+    }
+    override fun nfc(): LocalNfcRoute? {
+        time()
+        if (!live()) return null
+        val route = dispatch { (runner as? LocalNfcProjection)?.nfc() } ?: return null
+        return route.takeIf { it.lease.connection == approval?.ticket && raw()?.current(it.lease) == true }
     }
     private fun cameraCommand(value: ConnectionWorkerCommand.Camera): Boolean {
         if (approval?.ticket != value.lease.connection) return false
