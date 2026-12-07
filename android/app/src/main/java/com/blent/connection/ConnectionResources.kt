@@ -69,7 +69,7 @@ internal class ConnectionResources(private val connection: ConnectionTicket) : C
     }
     fun expire(now: Long): Array<Lease?> {
         require(now >= 0)
-        val expired = arrayOfNulls<Lease>(4)
+        val expired = arrayOfNulls<Lease>(slots.size)
         for ((index, slot) in slots.withIndex()) {
             if (slot != null && !slot.closing && slot.stage != Stage.ADMITTED && now >= slot.deadline) {
                 slot.closing = true
