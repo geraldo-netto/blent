@@ -16,12 +16,15 @@ fn t1650_saved_audio_direction_must_match_its_resource() {
             restored.validate().is_err(),
             "T1650: inconsistent audio resource admitted"
         );
-        let directory = tempfile::tempdir().unwrap();
-        let path = directory.path().join("config.toml");
-        assert!(crate::storage::ConfigStore::new(path.clone())
-            .save_edits(&restored, &FileConfig::default())
-            .is_err());
-        assert!(!path.exists());
+        #[cfg(feature = "storage")]
+        {
+            let directory = tempfile::tempdir().unwrap();
+            let path = directory.path().join("config.toml");
+            assert!(crate::storage::ConfigStore::new(path.clone())
+                .save_edits(&restored, &FileConfig::default())
+                .is_err());
+            assert!(!path.exists());
+        }
     }
 }
 
@@ -86,6 +89,7 @@ fn t1553_all_saved_media_serials_reject_invalid_boundaries() {
     }
 }
 
+#[cfg(feature = "storage")]
 #[test]
 fn t1553_invalid_media_save_preserves_the_previous_configuration() {
     let directory = tempfile::tempdir().unwrap();
