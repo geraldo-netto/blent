@@ -53,7 +53,7 @@ impl Capture {
             self.discard();
             return;
         };
-        self.feed(bytes);
+        self.feed(bytes, Instant::now());
     }
     pub(super) fn discard(&mut self) {
         self.filled = 0;
@@ -67,19 +67,20 @@ impl Capture {
         let mut remaining = size as usize;
         while remaining != 0 {
             let count = remaining.min(BYTES);
-            self.feed(&[0; BYTES][..count]);
+            self.feed(&[0; BYTES][..count], Instant::now());
             remaining -= count;
         }
     }
-    fn feed(&mut self, mut bytes: &[u8]) {
-        if self.filled != 0 && self.staged_at.elapsed() > Duration::from_millis(200) {
+    fn feed(&mut self, mut bytes: &[u8], observed: Instant) {
+        if self.filled != 0 && observed.duration_since(self.staged_at) > Duration::from_millis(200)
+        {
             self.filled = 0;
             self.discontinuity = true;
         }
-        self.retry_pending();
+        self.retry_pending(Instant::now);
         while !bytes.is_empty() {
             if self.filled == 0 {
-                self.staged_at = Instant::now();
+                self.staged_at = observed;
             }
             let count = bytes.len().min(BYTES - self.filled);
             self.bytes[self.filled..self.filled + count].copy_from_slice(&bytes[..count]);
@@ -95,17 +96,18 @@ impl Capture {
         let mut block = PcmBlock::from_le_bytes(Direction::Speakers, &self.bytes).unwrap();
         block.discontinuity = std::mem::take(&mut self.discontinuity) || self.pending.is_some();
         block.clock = self.clock.sample();
-        self.pending = Some((self.epoch.elapsed().as_millis() as u64, block));
-        self.retry_pending();
+        let captured_ms = self.staged_at.duration_since(self.epoch).as_millis() as u64;
+        self.pending = Some((captured_ms, block));
+        self.retry_pending(Instant::now);
     }
 
-    fn retry_pending(&mut self) {
+    fn retry_pending(&mut self, clock: impl FnOnce() -> Instant) {
         if self.pending.is_none() {
             return;
         }
         if let Ok(mut queue) = self.queue.try_lock() {
             let (captured, block) = self.pending.take().unwrap();
-            let now = self.epoch.elapsed().as_millis() as u64;
+            let now = clock().duration_since(self.epoch).as_millis() as u64;
             self.discontinuity |= queue.push_captured(block, captured, now).is_err();
         }
     }
@@ -249,6 +251,28 @@ mod tests {
                 .unwrap()
                 .unwrap();
             assert_eq!((block.samples()[0], block.discontinuity), (sample, gap));
+        }
+    }
+
+    #[test]
+    fn t2027_split_capture_retains_first_sample_age_across_contention() {
+        for (start_ms, should_survive) in [(0, false), (100, true)] {
+            let epoch = Instant::now() - Duration::from_millis(190);
+            let queue = Arc::new(Mutex::new(
+                PcmQueue::new(AudioProfile::new(Direction::Speakers)).unwrap(),
+            ));
+            let mut capture = Capture::new(queue.clone(), epoch);
+            let held = queue.lock().unwrap();
+            capture.feed(&[1; BYTES / 2], epoch + Duration::from_millis(start_ms));
+            capture.feed(&[2; BYTES / 2], epoch + Duration::from_millis(190));
+            drop(held);
+            capture.retry_pending(|| epoch + Duration::from_millis(220));
+            let block = queue.lock().unwrap().pop(220).unwrap();
+            assert_eq!(block.is_some(), should_survive, "T2027 start={start_ms}");
+            if let Some(block) = block {
+                assert_eq!(block.samples()[0], 0x0101);
+                assert_eq!(block.samples()[959], 0x0202);
+            }
         }
     }
 
