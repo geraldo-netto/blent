@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from test_evdi_build import copy_helper
 
@@ -220,6 +221,24 @@ exit 0
             self.assertEqual((root / 'arguments').read_text().splitlines(), ['1', notes])
             self.assertFalse((root / 'INJECTED').exists())
 
+    def test_t2085_package_fixture_uses_only_distribution_docs(self):
+        from test_notices import NoticeTest
+        with tempfile.TemporaryDirectory() as directory:
+            source = Path(directory) / 'source'
+            staged = Path(directory) / 'fixture'
+            source.mkdir()
+            NoticeTest().copy_sources(source)
+            for name in ['reviews', 'benchmarks']:
+                raw = source / 'docs' / name / 'raw.log'
+                raw.parent.mkdir()
+                raw.write_text('local evidence')
+            with patch(__name__ + '.REPO', source):
+                self.create_fixture(staged)
+            self.assertEqual((staged / 'docs/benchmarks.md').read_bytes(),
+                             (source / 'docs/benchmarks.md').read_bytes())
+            self.assertFalse((staged / 'docs/reviews').exists())
+            self.assertFalse((staged / 'docs/benchmarks').exists())
+
     def create_fixture(self, root):
         def write(name, body, executable=False):
             path = root / name
@@ -230,10 +249,7 @@ exit 0
         for name in ['packaging/build-packages.sh',
                      'packaging/arch/PKGBUILD', 'packaging/arch/blent.install']:
             write(name, (REPO / name).read_text(), name.endswith('.sh'))
-        for name in ['README.md', 'LICENSE', 'COPYRIGHT.md', 'THIRD_PARTY_LICENSES.md', 'licenses', 'SECURITY.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'docs']:
-            source = REPO / name
-            if source.is_dir(): shutil.copytree(source, root / name)
-            else: shutil.copy(source, root / name)
+        subprocess.run(['bash', REPO / 'scripts/copy-distribution-docs.sh', root], check=True)
         write('scripts/copy-distribution-docs.sh', (REPO / 'scripts/copy-distribution-docs.sh').read_text(), True)
         write('packaging/distribution-docs.txt', (REPO / 'packaging/distribution-docs.txt').read_text())
         write('Makefile', 'VERSION = 1.2.3\n')
