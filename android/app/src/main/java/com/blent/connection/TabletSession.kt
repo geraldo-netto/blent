@@ -31,7 +31,7 @@ internal class TabletSession(
         var deferred: Offer? = null
     }
     init { require(ticket.epoch > 0 && capabilities in 0..ConnectionManagement.CAPABILITY_MASK) }
-    private val resources = ConnectionResources(ConnectionResources.Role.TABLET, ticket)
+    private val resources = ConnectionResources(ticket)
     private val mux = ConnectionMux(1, 1, limits.capacity, limits.messages, limits.quantum)
     private val channels = ConnectionChannelBuffers(limits.capacity)
     private val decoder = ManagementDecoder()
@@ -135,13 +135,13 @@ internal class TabletSession(
     override fun prepared(lease: ConnectionResourceLease, now: Long) {
         binding(lease)
         room()
-        check(resources.prepared(lease, now))
+        resources.prepared(lease, now)
         publications.queue(Prepared(lease.key))
     }
     override fun permissionRequired(lease: ConnectionResourceLease, now: Long) {
         binding(lease)
         room()
-        check(resources.permissionRequired(lease, now))
+        resources.permissionRequired(lease, now)
         publications.queue(ResultMessage(lease.key, Outcome.PERMISSION_REQUIRED))
     }
     override fun reject(lease: ConnectionResourceLease, outcome: Outcome) {
@@ -162,7 +162,7 @@ internal class TabletSession(
             else mux.close(channel, ConnectionWire.CLOSE)
         }
         if (install == ConnectionResources.Install.ACTIVATE) {
-            check(resources.admitted(lease, now))
+            resources.admitted(lease, now)
             publications.queue(ResultMessage(lease.key, Outcome.ADMITTED))
             notice(lease, ConnectionResourceState.ADMITTED)
         } else cancel(lease, Reason.TIMED_OUT)

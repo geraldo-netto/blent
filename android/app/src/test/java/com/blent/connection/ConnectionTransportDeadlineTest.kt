@@ -52,7 +52,7 @@ class ConnectionTransportDeadlineTest {
 
     @Test fun t1093ResourceBudgetsExcludeAdmittedClosingAndDisconnectedSlots() {
         val ticket = LocalPumpRig().lease.connection
-        val resources = ConnectionResources(ConnectionResources.Role.TABLET, ticket)
+        val resources = ConnectionResources(ticket)
         assertEquals(ConnectionDeadline.IDLE, resources.nextDeadline())
         val camera = resources.offer(ConnectionManagement.Key(ConnectionManagement.Resource.CAMERA, 1, 1), 1, 5, 20)
         val display = resources.offer(ConnectionManagement.Key(ConnectionManagement.Resource.DISPLAY, 2, 1), 2, 6, 8)
@@ -67,7 +67,7 @@ class ConnectionTransportDeadlineTest {
     }
 
     @Test fun t1093ResourceDeadlineMaximumAndCancelledEarliestRemainExact() {
-        val resources = ConnectionResources(ConnectionResources.Role.TABLET, LocalPumpRig().lease.connection)
+        val resources = ConnectionResources(LocalPumpRig().lease.connection)
         val first = resources.offer(ConnectionManagement.Key(ConnectionManagement.Resource.CAMERA, 1, 1), 1, 0, 1)
         resources.offer(ConnectionManagement.Key(ConnectionManagement.Resource.DISPLAY, 2, 1), 2, Long.MAX_VALUE - 1, 1)
         assertEquals(ConnectionDeadline.at(1), resources.nextDeadline())

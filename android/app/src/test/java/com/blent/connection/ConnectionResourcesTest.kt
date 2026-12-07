@@ -5,33 +5,32 @@ import com.blent.connection.ConnectionManagement.Outcome
 import com.blent.connection.ConnectionManagement.Resource
 import com.blent.connection.ConnectionResources.Install
 import com.blent.connection.ConnectionResourceLease as Lease
-import com.blent.connection.ConnectionResources.Role
 import org.junit.Assert.*
 import org.junit.Test
 
 class ConnectionResourcesTest {
     private fun connection(epoch: Long = 1) = ConnectionTicket(epoch, ConnectionPeer.parse("ab".repeat(32)))
-    private fun pair() = ConnectionResources(Role.HOST, connection()) to ConnectionResources(Role.TABLET, connection())
+    private fun pair() = HostConnectionResources(connection()) to ConnectionResources(connection())
     private fun rejected(work: () -> Unit) { assertThrows(Exception::class.java) { work() } }
-    private fun offer(h: ConnectionResources, t: ConnectionResources, resource: Resource): Pair<Lease, Lease> {
+    private fun offer(h: HostConnectionResources, t: ConnectionResources, resource: Resource): Pair<Lease, Lease> {
         val a = h.begin(resource, 11, 0, 100)
         val b = t.offer(a.key, 22, 0, 100)
         assertEquals(11L, a.owner); assertEquals(22L, b.owner)
         assertEquals(connection(), a.connection); assertEquals(connection(), b.connection)
         return a to b
     }
-    private fun committed(h: ConnectionResources, t: ConnectionResources, resource: Resource): Pair<Lease, Lease> {
+    private fun committed(h: HostConnectionResources, t: ConnectionResources, resource: Resource): Pair<Lease, Lease> {
         val (a, b) = offer(h, t, resource)
-        assertTrue(t.prepared(b, 1)); assertTrue(h.prepared(a, 2)); h.startCommit(a, 3)
+        t.prepared(b, 1); assertTrue(h.prepared(a, 2)); h.startCommit(a, 3)
         assertEquals(Install.ACTIVATE, h.commit(a, 4)); assertEquals(Install.ACTIVATE, t.commit(b, 5))
         return a to b
     }
-    private fun active(h: ConnectionResources, t: ConnectionResources, resource: Resource): Pair<Lease, Lease> {
+    private fun active(h: HostConnectionResources, t: ConnectionResources, resource: Resource): Pair<Lease, Lease> {
         val (a, b) = committed(h, t, resource)
-        assertTrue(t.admitted(b, 6)); assertTrue(h.admitted(a, 7))
+        t.admitted(b, 6); assertTrue(h.admitted(a, 7))
         assertTrue(h.current(a)); assertTrue(t.current(b)); return a to b
     }
-    private fun finish(h: ConnectionResources, t: ConnectionResources, a: Lease, b: Lease, installed: Boolean) {
+    private fun finish(h: HostConnectionResources, t: ConnectionResources, a: Lease, b: Lease, installed: Boolean) {
         h.revoke(a); h.revokeWritten(a); t.peerRevoke(b); rejected { t.acknowledge(b) }
         t.nativeRetired(b); if (installed) t.channelsRetired(b)
         assertTrue(t.readyToAck(b)); t.acknowledge(b); h.acknowledge(a)
@@ -62,7 +61,7 @@ class ConnectionResourcesTest {
         val (h, t) = pair()
         for (outcome in listOf(Outcome.UNAVAILABLE, Outcome.PERMISSION_DENIED, Outcome.BUSY, Outcome.FAILED)) {
             val (a, b) = offer(h, t, Resource.MICROPHONE)
-            assertTrue(t.permissionRequired(b, 1)); assertTrue(h.permissionRequired(a, 2))
+            t.permissionRequired(b, 1); assertTrue(h.permissionRequired(a, 2))
             rejected { t.permissionRequired(b, 3) }; t.reject(b, outcome); h.reject(a, outcome)
             rejected { t.prepared(b, 4) }; rejected { h.startCommit(a, 4) }
             finish(h, t, a, b, false); assertEquals(1L, a.key.generation)
@@ -79,18 +78,22 @@ class ConnectionResourcesTest {
         h.nativeRetired(a); t.nativeRetired(b); rejected { h.finish(a) }
         h.channelsRetired(a); t.channelsRetired(b); h.finish(a); t.finish(b)
         rejected { h.begin(Resource.SPEAKERS, 11, 0, 100) }
-        val next = ConnectionResources(Role.HOST, connection(2)); val fresh = next.begin(Resource.SPEAKERS, 11, 0, 100)
+        val next = HostConnectionResources(connection(2)); val fresh = next.begin(Resource.SPEAKERS, 11, 0, 100)
         assertNotEquals(fresh, a); rejected { next.prepared(a, 1) }
     }
+    @Test fun t2053ResourceOwnersExposeOnlyTheirProtocolDirection() {
+        val tablet = ConnectionResources::class.java.declaredMethods.map { it.name.substringBefore('$') }
+        assertFalse(tablet.any { it in setOf("begin", "startCommit", "revokeWritten") })
+        assertFalse(HostConnectionResources::class.java.declaredMethods.any { it.name.substringBefore('$') == "offer" })
+    }
     @Test fun t851InvalidBoundsLeaveAdmissionUnchanged() {
-        for (epoch in listOf(Long.MIN_VALUE, 0L)) rejected { ConnectionResources(Role.HOST, connection(epoch)) }
+        for (epoch in listOf(Long.MIN_VALUE, 0L)) rejected { HostConnectionResources(connection(epoch)) }
         val (h, t) = pair()
         for (owner in listOf(Long.MIN_VALUE, 0L)) rejected { h.begin(Resource.DISPLAY, owner, 0, 100) }
         for (now in listOf(-1L, Long.MIN_VALUE, Long.MAX_VALUE)) rejected { h.begin(Resource.DISPLAY, 11, now, 100) }
         for (timeout in listOf(-1L, 0L, 600001L, Long.MAX_VALUE)) rejected { h.begin(Resource.DISPLAY, 11, 0, timeout) }
-        rejected { h.expire(-1) }; rejected { t.begin(Resource.DISPLAY, 22, 0, 100) }
+        rejected { h.expire(-1) }
         val key = Key(Resource.DISPLAY, 1, 1)
-        rejected { h.offer(key, 11, 0, 100) }
         for (invalid in listOf(key.copy(request = 0), key.copy(generation = 0), key.copy(generation = 2))) rejected { t.offer(invalid, 22, 0, 100) }
         val (a, b) = offer(h, t, Resource.DISPLAY); assertEquals(1L, a.key.request)
         finish(h, t, a, b, false); rejected { t.offer(key, 22, 0, 100) }
@@ -98,8 +101,8 @@ class ConnectionResourcesTest {
     @Test fun t851WrongOrderAndStaleCallbacksNeverGainAuthority() {
         val (h, t) = pair(); val (a, b) = offer(h, t, Resource.CAMERA)
         assertFalse(h.readyToAck(a)); assertFalse(t.readyToAck(b))
-        rejected { t.startCommit(b, 1) }; rejected { h.commit(a, 1) }; rejected { t.admitted(b, 1) }
-        rejected { h.nativeRetired(a) }; rejected { h.channelsRetired(a) }; rejected { t.revokeWritten(b) }
+        rejected { h.commit(a, 1) }; rejected { t.admitted(b, 1) }
+        rejected { h.nativeRetired(a) }; rejected { h.channelsRetired(a) }
         for (outcome in listOf(Outcome.ADMITTED, Outcome.PERMISSION_REQUIRED, Outcome.REVOKED)) rejected { t.reject(b, outcome) }
         for (changed in listOf(a.copy(owner = 12), a.copy(connection = connection(2)), a.copy(key = a.key.copy(request = 2)))) {
             assertFalse(h.current(changed)); rejected { h.prepared(changed, 1) }
@@ -120,7 +123,7 @@ class ConnectionResourcesTest {
             finish(h, t, a, b, false)
         }
         val (a, b) = committed(h, t, Resource.DISPLAY)
-        assertTrue(t.admitted(b, 6)); assertFalse(h.admitted(a, 100))
+        t.admitted(b, 6); assertFalse(h.admitted(a, 100))
         assertTrue(t.expire(Long.MAX_VALUE).all { it == null }); finish(h, t, a, b, true)
     }
     @Test fun t851InvalidTimesNeverConsumeATransition() {
@@ -177,15 +180,14 @@ class ConnectionResourcesTest {
     }
     @Test fun t851CounterExhaustionNeverWraps() {
         val (h, t) = pair()
-        val request = ConnectionResources::class.java.getDeclaredField("request").apply { isAccessible = true }
-        request.setLong(h, Long.MAX_VALUE); rejected { h.begin(Resource.DISPLAY, 11, 0, 100) }
-        request.setLong(h, Long.MAX_VALUE - 1)
+        h.request = Long.MAX_VALUE; rejected { h.begin(Resource.DISPLAY, 11, 0, 100) }
+        h.request = Long.MAX_VALUE - 1
         val generations = ConnectionResources::class.java.getDeclaredField("generations").apply { isAccessible = true }
-        (generations.get(h) as LongArray)[0] = Long.MAX_VALUE
+        h.generations[0] = Long.MAX_VALUE
         (generations.get(t) as LongArray)[0] = Long.MAX_VALUE
         val (a, b) = active(h, t, Resource.DISPLAY)
         assertEquals(Long.MAX_VALUE, a.key.request); assertEquals(Long.MAX_VALUE, a.key.generation)
-        finish(h, t, a, b, true); request.setLong(h, 0)
+        finish(h, t, a, b, true); h.request = 0
         rejected { h.begin(Resource.DISPLAY, 11, 0, 100) }
         rejected { t.offer(Key(Resource.DISPLAY, Long.MAX_VALUE, Long.MAX_VALUE), 22, 0, 100) }
     }
