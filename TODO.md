@@ -149,7 +149,6 @@ local, untracked copies (owner decision 2026-12-03, T1913).
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2084 | open | medium | small | GUI startup fixture T1783 reaches adb devices -l and systemctl --user is-enabled blent.service. Isolated replay intercepted both attempts. Isolate these queries so the fixture cannot start the installed ADB server or query the live user service, while retaining the update-request ordering assertion. |
 | T2044 | open | low | small | Remove the .gitignore instruction to run deleted scripts/gen-edid.py. Commit 29309326 replaced it with blent-edid. Point to make edid and preserve generated-output ignore rules. |
 | T2054 | open | low | small | Retire docs/assets/README.md, the shipped placeholder for two unprovided photos. The site source already records their proposed roles. Preserve any unique publication guidance in contributor docs and verify current README/site visuals and links. |
 | T2055 | open | low | small | Fold docs/history.md into docs/benchmarks.md and retarget the README link. The original reports left the tracked tree in T1913; retain the scope and interpretation of historical measurements in one maintained guide. |

@@ -139,6 +139,13 @@ fn startup_window() {
     .unwrap();
 }
 
+fn write_startup_stub(directory: &std::path::Path, command: &str, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    let path = directory.join(command);
+    std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o700)).unwrap();
+}
+
 #[test]
 fn t1783_native_clean_startup_closes_without_a_prompt() {
     if std::env::var_os("BLENT_T1783_PRIVATE").is_some() {
@@ -154,13 +161,31 @@ fn t1783_native_clean_startup_closes_without_a_prompt() {
         "check_updates = true",
     )
     .unwrap();
-    let stub = root.path().join("curl");
-    std::fs::write(
-        &stub,
-        "#!/bin/sh\nprintf '%s' '{\"tag_name\":\"v999.0.0\"}'\n",
-    )
-    .unwrap();
-    std::fs::set_permissions(&stub, std::fs::Permissions::from_mode(0o700)).unwrap();
+    write_startup_stub(
+        root.path(),
+        "curl",
+        "printf '%s' '{\"tag_name\":\"v999.0.0\"}'",
+    );
+    write_startup_stub(
+        root.path(),
+        "adb",
+        "test \"$*\" = 'devices -l' || exit 89\nprintf '%s\\n\\n' 'List of devices attached'",
+    );
+    write_startup_stub(
+        root.path(),
+        "systemctl",
+        "test \"$*\" = '--user is-enabled blent.service' || exit 89\nprintf 'disabled\\n'\nexit 1",
+    );
+    let guard = root.path().join("guard");
+    let trace = root.path().join("unexpected-status-commands");
+    std::fs::create_dir(&guard).unwrap();
+    for command in ["adb", "systemctl"] {
+        write_startup_stub(
+            &guard,
+            command,
+            "printf '%s\\n' \"${0##*/} $*\" >> \"$BLENT_T2084_TRACE\"\nexit 89",
+        );
+    }
     let output = std::process::Command::new("xvfb-run")
         .args([
             "-a",
@@ -175,12 +200,14 @@ fn t1783_native_clean_startup_closes_without_a_prompt() {
             "tests::close_tests::native::t1783_native_clean_startup_closes_without_a_prompt",
         ])
         .env("BLENT_T1783_PRIVATE", "1")
+        .env("BLENT_T2084_TRACE", &trace)
         .env("XDG_RUNTIME_DIR", root.path())
         .env(
             "PATH",
             format!(
-                "{}:{}",
+                "{}:{}:{}",
                 root.path().display(),
+                guard.display(),
                 std::env::var("PATH").unwrap()
             ),
         )
@@ -189,6 +216,11 @@ fn t1783_native_clean_startup_closes_without_a_prompt() {
         .env_remove("WAYLAND_DISPLAY")
         .output()
         .unwrap();
+    assert!(
+        !trace.exists(),
+        "T2084: startup used unmocked status commands: {}",
+        std::fs::read_to_string(&trace).unwrap_or_default()
+    );
     assert!(
         output.status.success(),
         "{}{}",
