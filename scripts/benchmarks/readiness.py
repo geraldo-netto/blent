@@ -42,7 +42,7 @@ pub fn read_frame<T: std::io::Read>(source: &mut T, bytes: &mut [u8], stop: &Sto
 
 
 def source(variant, name):
-    candidate = variant in ['candidate', 'coalesced'] or (variant == 'reader-only' and '/src/' in name) or (variant == 'writer-only' and '/evdi/' in name)
+    candidate = variant == 'candidate' or (variant == 'reader-only' and '/src/' in name) or (variant == 'writer-only' and '/evdi/' in name)
     if candidate:
         return (ROOT / name).read_bytes()
     return subprocess.check_output(['git', 'show', f'{BASE}:{name}'], cwd=ROOT)
@@ -62,10 +62,8 @@ def prepare(folder, variant):
     else:
         reader = reader.replace('#[cfg(feature = "inproc-encoder")]\n', '')
     (folder / 'src/reader.rs').write_text(reader)
-    if variant in ['candidate', 'reader-only', 'coalesced']:
+    if variant in ['candidate', 'reader-only']:
         shutil.copy2(folder / 'encoder_fifo.rs', folder / 'src/encoder_fifo.rs')
-    if variant == 'coalesced':
-        coalesced(folder)
     for name, target in [('readiness.rs', 'src/main.rs'), ('readiness.c', 'bridge.c')]:
         shutil.copy2(ROOT / 'scripts/benchmarks' / name, folder / target)
     (folder / 'Cargo.toml').write_text(MANIFEST)
@@ -79,20 +77,6 @@ def prepare(folder, variant):
     println!("cargo:rerun-if-changed=fifo_writer.c");
 }
 ''')
-
-
-def coalesced(folder):
-    reader = folder / 'src/reader.rs'
-    text = reader.read_text().replace('    Data,', '    Data,\n    Partial,')
-    text = text.replace('if !fifo.wait(waiting, stop)? {', 'let waiting = if waiting == Waiting::Data && filled > 0 { Waiting::Partial } else { waiting };\n                if !fifo.wait(waiting, stop)? {')
-    reader.write_text(text)
-    fifo = folder / 'src/encoder_fifo.rs'
-    text = fifo.read_text().replace('    source: T,', '    source: T,\n    progress: bool,')
-    text = text.replace('Self { source, events }', 'Self { source, events, progress: false }')
-    text = text.replace('waiting == Waiting::Data', 'waiting != Waiting::Writer')
-    text = text.replace('self.source.read(bytes)', 'let result = self.source.read(bytes);\n        if matches!(result, Ok(count) if count > 0) { self.progress = true; }\n        result')
-    text = text.replace('        let mut descriptors = self.descriptors(stop, waiting);', '        let progress = std::mem::take(&mut self.progress);\n        if waiting == Waiting::Partial && progress {\n            return poll_ready(&mut [poll_descriptor(stop.event.as_raw_fd())], 2, stop);\n        }\n        let mut descriptors = self.descriptors(stop, waiting);')
-    fifo.write_text(text)
 
 
 def build(folder, variant):
@@ -133,9 +117,6 @@ def run(args, binaries):
 
 
 def variants_for(args):
-    if args.coalesced:
-        args.control = True
-        return ['baseline', 'candidate', 'coalesced']
     if args.control:
         return ['baseline', 'candidate', 'reader-only', 'writer-only']
     return ['baseline', 'candidate']
@@ -150,7 +131,6 @@ def main():
     parser.add_argument('--build-only', action='store_true')
     parser.add_argument('--reuse', action='store_true')
     parser.add_argument('--control', action='store_true')
-    parser.add_argument('--coalesced', action='store_true')
     args = parser.parse_args()
     if args.trials < 1 or not 1 <= args.frames <= 4096:
         parser.error('trials must be positive; frames must be in 1..4096')
