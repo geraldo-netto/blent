@@ -8,7 +8,8 @@ import java.nio.ByteOrder
 internal object ConnectionManagement {
     const val HEADER_BYTES = 28
     const val MAX_RECORD_BYTES = HEADER_BYTES + 256
-    enum class Resource(val wire: Int) { DISPLAY(1), CAMERA(2), MICROPHONE(3), SPEAKERS(4) }
+    enum class Resource(val wire: Int) { DISPLAY(1), CAMERA(2), MICROPHONE(3), SPEAKERS(4), NFC(5) }
+    val CAPABILITY_MASK = (1 shl Resource.entries.size) - 1
     enum class Outcome { ADMITTED, UNAVAILABLE, PERMISSION_REQUIRED, PERMISSION_DENIED, BUSY, REVOKED, FAILED }
     enum class Reason { REQUESTED, CONNECTION_LOST, WORKER_FAILED, TIMED_OUT, PERMISSION_REVOKED }
     data class Key(val resource: Resource, val request: Long, val generation: Long)
@@ -24,6 +25,7 @@ internal object ConnectionManagement {
         val background: Boolean, val adaptive: Boolean) : Profile
     data class Audio(val processing: Int, val bufferMs: Int, val background: Boolean) : Profile
     sealed interface Message
+    data class Nfc(val waitSeconds: Int) : Profile
     data class Capabilities(val mask: Int) : Message
     data class Offer(val key: Key, val credential: Credential, val profile: Profile) : Message
     data class Prepared(val key: Key) : Message
@@ -33,7 +35,7 @@ internal object ConnectionManagement {
     internal data class Header(val operation: Int, val resource: Int, val request: Long, val generation: Long, val length: Int)
 
     private fun resource(value: Int): Resource {
-        require(value in 1..4)
+        require(value in 1..Resource.entries.size)
         return Resource.entries[value - 1]
     }
     private fun key(message: Message): Key? = when (message) {
@@ -56,6 +58,7 @@ internal object ConnectionManagement {
         1 -> 32
         2 -> 45
         3, 4 -> 36
+        5 -> 34
         else -> throw IllegalArgumentException("Unknown management resource")
     }
     private fun bodyBytes(operation: Int, resource: Int): Int = when (operation) {
@@ -99,7 +102,7 @@ internal object ConnectionManagement {
         val body = bytes.copyOfRange(HEADER_BYTES, bytes.size)
         if (header.operation == 0) {
             val mask = body[0].toInt() and 255
-            require(mask in 0..15)
+            require(mask in 0..CAPABILITY_MASK)
             return Capabilities(mask)
         }
         val key = Key(resource(header.resource), header.request, header.generation)

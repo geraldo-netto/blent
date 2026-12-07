@@ -131,7 +131,7 @@ fn t850_invalid_wire_poisoning_and_bounded_mutations() {
 #[test]
 fn t850_invalid_models_reject_before_modifying_output() {
     let mut invalid = vec![
-        Message::Capabilities(16),
+        Message::Capabilities(32),
         Message::Offer(
             key(Resource::Camera),
             Credential::new([1; 32]),

@@ -38,7 +38,7 @@ pub struct Offer {
     pub connect: Connect,
 }
 pub struct Bridges {
-    entries: [Option<Entry>; 4],
+    entries: [Option<Entry>; Resource::COUNT],
     block: usize,
     timeout: Duration,
 }
@@ -126,7 +126,7 @@ impl Bridges {
         Ok(())
     }
     /// Poll after local readiness AND every wire progress event. Each invocation
-    /// gives all four resources a bounded turn, even when a sibling is pending.
+    /// gives each resource a bounded turn, even when a sibling is pending.
     pub fn poll<S: AsyncRead + AsyncWrite + Unpin>(
         &mut self,
         session: &mut Session<S>,
@@ -198,7 +198,7 @@ impl Entry {
         block: usize,
         timeout: Duration,
     ) -> Result<()> {
-        let channels = members(self.lease.key.resource);
+        let channels = self.lease.key.resource.channels();
         ensure!(streams.len() == channels.len(), "wrong local stream count");
         self.pumps = streams
             .into_iter()
@@ -226,14 +226,5 @@ fn retire<S: AsyncRead + AsyncWrite + Unpin>(
     entry.closing = true;
     Ok(())
 }
-fn members(resource: Resource) -> &'static [Channel] {
-    match resource {
-        Resource::DisplaySession => &[Channel::Display, Channel::Control],
-        Resource::Camera => &[Channel::Camera],
-        Resource::Microphone => &[Channel::Microphone],
-        Resource::Speakers => &[Channel::Speaker],
-    }
-}
-
 #[cfg(test)]
 mod tests;

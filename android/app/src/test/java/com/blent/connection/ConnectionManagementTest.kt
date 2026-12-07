@@ -106,7 +106,7 @@ class ConnectionManagementTest {
         val source = ByteArray(32) { it.toByte() }; val credential = Credential(source)
         source.fill(99); val exported = credential.bytes(); assertEquals(0, exported[0].toInt())
         exported.fill(99); assertEquals(0, credential.bytes()[0].toInt())
-        for (mask in listOf(Int.MIN_VALUE, -1, 16, Int.MAX_VALUE)) rejected { ConnectionManagement.encode(Capabilities(mask)) }
+        for (mask in listOf(Int.MIN_VALUE, -1, 32, Int.MAX_VALUE)) rejected { ConnectionManagement.encode(Capabilities(mask)) }
     }
     @Test fun t850BoundedWireMutationRoundTripsOrRejects() {
         val random = Random(850); val originals = vectors("valid")

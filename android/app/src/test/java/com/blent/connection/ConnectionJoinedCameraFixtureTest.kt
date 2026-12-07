@@ -23,7 +23,7 @@ class ConnectionJoinedCameraFixtureTest {
 
     @Test fun t1004HostOfferCannotMutateTabletBetweenActorTurns() {
         for (resource in ConnectionManagement.Resource.entries) {
-            val rig = ConnectionJoinedCameraFixture(15)
+            val rig = ConnectionJoinedCameraFixture(ConnectionManagement.CAPABILITY_MASK)
             try {
                 rig.send(rig.protocol.invitation(resource))
                 assertNull("T1004 host input bypassed actor advancement", rig.protocol.tablet.nextEvent())
@@ -37,7 +37,7 @@ class ConnectionJoinedCameraFixtureTest {
 
     @Test fun t1004HostCommitCannotHideOfferBeforeActorAdmitsLocalResource() {
         for (resource in ConnectionManagement.Resource.entries) {
-            val rig = ConnectionJoinedCameraFixture(15)
+            val rig = ConnectionJoinedCameraFixture(ConnectionManagement.CAPABILITY_MASK)
             try {
                 val lease = rig.protocol.offered(resource)
                 rig.protocol.tablet.prepared(lease, 0); rig.protocol.pump()

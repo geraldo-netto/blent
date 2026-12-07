@@ -10,7 +10,7 @@ class ConnectionQueueTest {
         assertTrue(queue.offer(1, bytes))
         assertTrue(queue.offer(2, ByteArray(16) { 9 }))
         assertTrue(queue.offer(4, ByteArray(3) { 7 }))
-        val credit = intArrayOf(64, 0, 0, 64, 0, 0)
+        val credit = intArrayOf(64, 0, 0, 64, 0, 0, 0)
         val first = queue.next(credit)!!
         assertSame(bytes, first.bytes)
         assertEquals(1, first.channel); assertEquals(4, first.length); assertEquals(0, first.offset)
@@ -23,7 +23,7 @@ class ConnectionQueueTest {
         queue.finish(true)
         assertEquals(4, queue.next(credit)!!.channel); queue.finish(true)
         assertNull(queue.next(IntArray(ConnectionWire.CHANNELS)))
-        assertEquals(1, queue.next(intArrayOf(0, 1, 0, 0, 0, 0))!!.length); queue.finish(true)
+        assertEquals(1, queue.next(intArrayOf(0, 1, 0, 0, 0, 0, 0))!!.length); queue.finish(true)
         queue.clear(2); assertNull(queue.next(IntArray(ConnectionWire.CHANNELS) { 64 }))
         assertThrows(IllegalStateException::class.java) { queue.finish(true) }
     }
@@ -48,7 +48,7 @@ class ConnectionQueueTest {
             assertThrows(IllegalArgumentException::class.java) { queue.clear(channel) }
         }
         assertThrows(IllegalArgumentException::class.java) { queue.next(IntArray(ConnectionWire.CHANNELS + 1)) }
-        assertThrows(IllegalArgumentException::class.java) { queue.next(intArrayOf(1, 1, -1, 1, 1)) }
+        assertThrows(IllegalArgumentException::class.java) { queue.next(IntArray(ConnectionWire.CHANNELS) { -1 }) }
         assertThrows(IllegalArgumentException::class.java) { queue.next(IntArray(ConnectionWire.CHANNELS) { Int.MAX_VALUE }) }
     }
     @Test fun t846SeededQueuePreservesOrderWithCancellation() {

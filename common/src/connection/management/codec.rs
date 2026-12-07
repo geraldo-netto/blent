@@ -64,6 +64,7 @@ fn offer_length(resource: Resource) -> usize {
         Resource::DisplaySession => 32,
         Resource::Camera => 45,
         Resource::Microphone | Resource::Speakers => 36,
+        Resource::Nfc => 34,
     }
 }
 fn body_length(operation: u8, resource: Option<Resource>) -> Result<usize> {
@@ -78,7 +79,10 @@ impl Message {
     fn header(&self) -> Result<Header> {
         let (operation, key) = match self {
             Self::Capabilities(mask) => {
-                ensure!(*mask <= 15, "invalid capability mask");
+                ensure!(
+                    *mask <= Resource::CAPABILITY_MASK,
+                    "invalid capability mask"
+                );
                 (0, None)
             }
             Self::Offer(key, _, profile) => {
@@ -127,7 +131,10 @@ impl Message {
         );
         let body = &input[HEADER_BYTES..];
         if header.operation == 0 {
-            ensure!(body[0] <= 15, "invalid capability mask");
+            ensure!(
+                body[0] <= Resource::CAPABILITY_MASK,
+                "invalid capability mask"
+            );
             return Ok(Self::Capabilities(body[0]));
         }
         Self::decode_keyed(header, body)
@@ -169,6 +176,7 @@ impl Profile {
         match self {
             Self::Display => {}
             Self::Camera(value) => value.encode(out),
+            Self::Nfc { wait_seconds } => out.copy_from_slice(&wait_seconds.to_be_bytes()),
             Self::Audio(value) => {
                 out[0] = value.processing;
                 out[1..3].copy_from_slice(&value.buffer_ms.to_be_bytes());
@@ -180,6 +188,9 @@ impl Profile {
         let profile = match resource {
             Resource::DisplaySession => Self::Display,
             Resource::Camera => Self::Camera(Camera::decode(input)?),
+            Resource::Nfc => Self::Nfc {
+                wait_seconds: u16::from_be_bytes(input.try_into()?),
+            },
             Resource::Microphone | Resource::Speakers => {
                 ensure!(input[3] <= 1, "invalid background flag");
                 Self::Audio(Audio {

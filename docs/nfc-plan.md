@@ -72,6 +72,12 @@ Android's serialization normalizes records, so a read is record delivery, not a
 byte-identical dump of tag memory. Android protected or payment credentials are
 not general tag-reading capabilities.
 
+The direct-USB management contract reserves resource `5` (capability bit `0x10`)
+and mux channel `7`. The offer body contains the 32 credential bytes followed
+by the two-byte big-endian tag wait in seconds (5–120). Commit, channel credit,
+revoke and settlement use the existing exact resource lease. NFC does not use a
+display or audio channel. The wire definitions alone grant no reader access.
+
 ## Host session
 
 The Linux host session lives in `host/src/nfc.rs` and its controller in

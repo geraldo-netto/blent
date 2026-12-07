@@ -5,7 +5,7 @@ import org.junit.Test
 
 class ConnectionMuxTest {
     private fun mux(capacity: Int = 64, quantum: Int = 4) = ConnectionMux(7, 9, capacity, 16, quantum).also { owner ->
-        for (channel in 1 until ConnectionWire.CHANNELS) owner.activate(channel, 9)
+        for (channel in (1..ConnectionWire.CHANNELS).filter { it != ConnectionWire.MANAGEMENT }) owner.activate(channel, 9)
     }
     private fun rejected(work: () -> Unit) { assertThrows(Exception::class.java) { work() } }
     private fun frame(owner: ConnectionMux): Pair<ConnectionWire.Header, ByteArray>? {
@@ -106,7 +106,7 @@ class ConnectionMuxTest {
     @Test fun t846FairnessSkipsStalledConsumer() {
         val left = mux(); val right = mux(); grant(left, right)
         val sent = IntArray(ConnectionWire.CHANNELS); val rounds = IntArray(ConnectionWire.CHANNELS)
-        repeat(4096) { round ->
+        repeat(4096 * ConnectionWire.CHANNELS / 6) { round ->
             for (channel in 1..ConnectionWire.CHANNELS) left.offer(channel, ByteArray(4) { channel.toByte() })
             val (header, bytes) = checkNotNull(frame(left)); assertEquals(ConnectionWire.DATA, header.kind)
             assertTrue(right.receive(header)); val index = header.channel - 1; sent[index] += bytes.size
@@ -115,7 +115,7 @@ class ConnectionMuxTest {
                 right.release(header.channel, header.length); left.receive(checkNotNull(frame(right)).first)
             }
         }
-        assertEquals(64, sent[1]); for (index in listOf(0, 2, 3, 4, 5)) assertTrue(sent[index] > 3000)
+        assertEquals(64, sent[1]); for (index in sent.indices.filter { it != 1 }) assertTrue(sent[index] > 3000)
     }
     @Test fun t846InvalidBoundsAndFailedWritesRetireConnection() {
         for (capacity in listOf(Int.MIN_VALUE, 0, ConnectionWire.MAX_CREDIT + 1, Int.MAX_VALUE)) {
@@ -167,7 +167,7 @@ class ConnectionMuxTest {
         assertTrue(left.offer(3, ByteArray(4) { 7 })); val (header, bytes) = checkNotNull(frame(left))
         assertEquals(10L, header.generation); assertArrayEquals(ByteArray(4) { 7 }, bytes)
         assertTrue(right.receive(header)); right.release(3, 4)
-        for (channel in listOf(0, 7, Int.MAX_VALUE)) {
+        for (channel in listOf(0, ConnectionWire.CHANNELS + 1, Int.MAX_VALUE)) {
             rejected { left.consumerRetired(channel, 10) }; rejected { left.replaceChannel(channel, 11) }
         }
     }
@@ -175,8 +175,8 @@ class ConnectionMuxTest {
         val owner = ConnectionMux(7, 9, 64, 16, 4)
         val management = checkNotNull(frame(owner)).first
         assertEquals(6, management.channel)
-        for (channel in listOf(Int.MIN_VALUE, 0, 7, Int.MAX_VALUE)) rejected { owner.activate(channel, 9) }
-        for (channel in 1 until ConnectionWire.CHANNELS) {
+        for (channel in listOf(Int.MIN_VALUE, 0, ConnectionWire.CHANNELS + 1, Int.MAX_VALUE)) rejected { owner.activate(channel, 9) }
+        for (channel in (1..ConnectionWire.CHANNELS).filter { it != ConnectionWire.MANAGEMENT }) {
             for (generation in listOf(Long.MIN_VALUE, 0L, 8L, 10L, Long.MAX_VALUE)) rejected { owner.activate(channel, generation) }
             val credit = management.copy(channel = channel)
             rejected { owner.receive(credit) }
@@ -204,7 +204,7 @@ class ConnectionMuxTest {
         for (generation in listOf(Long.MIN_VALUE, 0L, 8L, 10L, Long.MAX_VALUE)) {
             assertFalse(owner.acceptsData(1, generation))
         }
-        for (channel in listOf(Int.MIN_VALUE, 0, 7, Int.MAX_VALUE)) {
+        for (channel in listOf(Int.MIN_VALUE, 0, ConnectionWire.CHANNELS + 1, Int.MAX_VALUE)) {
             rejected { owner.acceptsData(channel, 9) }
         }
         owner.close(1, ConnectionWire.CLOSE); assertFalse(owner.acceptsData(1, 9))

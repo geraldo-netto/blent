@@ -4,7 +4,7 @@
 use anyhow::{ensure, Result};
 use blent_config::connection::{
     mux::Multiplexer,
-    wire::{Channel, Header, HEADER_BYTES, MAX_PAYLOAD},
+    wire::{Channel, Header, CHANNELS, HEADER_BYTES, MAX_PAYLOAD},
 };
 use std::{
     pin::Pin,
@@ -41,7 +41,7 @@ pub struct Transport<S> {
     failed: bool,
     ready: bool,
     read_first: bool,
-    held: [Option<u64>; 5],
+    held: [Option<u64>; CHANNELS as usize],
 }
 impl<S: AsyncRead + AsyncWrite + Unpin> Transport<S> {
     pub fn new(stream: S, mux: Multiplexer, timeout: Duration) -> Result<Self> {
@@ -58,7 +58,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Transport<S> {
             failed: false,
             ready: false,
             read_first: false,
-            held: [None; 5],
+            held: [None; CHANNELS as usize],
         })
     }
     /// Serialize lifecycle/credit/queue transitions between events. The caller

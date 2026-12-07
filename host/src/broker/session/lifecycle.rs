@@ -1,7 +1,7 @@
 use super::*;
 impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
     pub(super) fn notice(&mut self, lease: &Lease, state: State) {
-        // At most four leases and a bounded publication queue. Commands reserve
+        // At most one lease per resource and a bounded publication queue. Commands reserve
         // status headroom before transition; peer duplicates are rejected.
         self.events.push_back(Event::State(lease.clone(), state));
     }

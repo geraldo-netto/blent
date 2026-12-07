@@ -29,12 +29,12 @@ class AoaSecureEchoTest {
     }
     private fun prefix(frames: Int = 1): ByteArray {
         val mux = ConnectionMux(7, 9, 1048576, 64, 65536).also { owner ->
-            for (channel in 1 until ConnectionWire.CHANNELS) owner.activate(channel, 9)
+            for (channel in (1..ConnectionWire.CHANNELS).filter { it != ConnectionWire.MANAGEMENT }) owner.activate(channel, 9)
         }
         val result = ByteArrayOutputStream().apply { write(drain(mux)) }
         repeat(frames) { sequence ->
-            val length = intArrayOf(1, 64, 512, 4096, 16384, 65536)[(sequence / 6) % 6]
-            result.write(header(sequence % 6 + 1, ConnectionWire.DATA, (sequence / 6 + 1).toLong(), length))
+            val length = intArrayOf(1, 64, 512, 4096, 16384, 65536)[(sequence / ConnectionWire.CHANNELS) % 6]
+            result.write(header(sequence % ConnectionWire.CHANNELS + 1, ConnectionWire.DATA, (sequence / ConnectionWire.CHANNELS + 1).toLong(), length))
             result.write(ByteArray(length) { (it * 31 + sequence * 17).toByte() })
         }
         return result.toByteArray()
@@ -77,12 +77,13 @@ class AoaSecureEchoTest {
     @Test fun t846FinalReceiptAllowsCreditAndRejectsExcessMetadata() {
         val credit = header(1, ConnectionWire.CREDIT, 2, 0, 1)
         assertEquals(1L, AoaSecureEcho(frames = 1).exchange(ByteArrayInputStream(prefix() + credit + receipt()), ByteArrayOutputStream()))
+        val frames = ConnectionWire.CHANNELS + 1
         val credits = ByteArrayOutputStream()
-        repeat(6) { credits.write(header(1, ConnectionWire.CREDIT, it + 3L, 0, 1)) }
-        assertEquals(70L, AoaSecureEcho(frames = 7).exchange(ByteArrayInputStream(prefix(7) + credits.toByteArray() + receipt(sequence = 2)), ByteArrayOutputStream()))
-        credits.write(header(1, ConnectionWire.CREDIT, 9, 0, 1))
+        for (channel in 1..ConnectionWire.CHANNELS) credits.write(header(channel, ConnectionWire.CREDIT, if (channel == 1) 3 else 2, 0, 1))
+        assertEquals(ConnectionWire.CHANNELS + 64L, AoaSecureEcho(frames = frames).exchange(ByteArrayInputStream(prefix(frames) + credits.toByteArray() + receipt(sequence = 3)), ByteArrayOutputStream()))
+        credits.write(header(1, ConnectionWire.CREDIT, 4, 0, 1))
         val error = assertThrows(IllegalStateException::class.java) {
-            AoaSecureEcho(frames = 7).exchange(ByteArrayInputStream(prefix(7) + credits.toByteArray() + receipt(sequence = 2)), ByteArrayOutputStream())
+            AoaSecureEcho(frames = frames).exchange(ByteArrayInputStream(prefix(frames) + credits.toByteArray() + receipt(sequence = 3)), ByteArrayOutputStream())
         }
         assertEquals("Host completion receipt exceeded metadata bound", error.message)
         for (frames in listOf(0, -1, 4097, Int.MAX_VALUE)) assertThrows(IllegalArgumentException::class.java) { AoaSecureEcho(frames) }

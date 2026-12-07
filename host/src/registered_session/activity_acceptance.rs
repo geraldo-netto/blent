@@ -96,6 +96,7 @@ fn auxiliary(resource: Resource) -> (Rig, MediaRegistration) {
                 .unwrap()
                 .1,
         ),
+        Resource::Nfc => Profile::Nfc { wait_seconds: 30 },
         Resource::DisplaySession => panic!("T1016 auxiliary fixture requires media resource"),
     };
     let rig = authenticated();

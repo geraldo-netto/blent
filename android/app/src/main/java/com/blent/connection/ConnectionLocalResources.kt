@@ -30,7 +30,7 @@ internal class ConnectionLocalResources(
         LocalEndpointOwner(LocalSocketEndpoint(wake), now, limits, wake)
     }
     private val block = minOf(capacity, ConnectionWire.MAX_PAYLOAD)
-    private val slots = arrayOfNulls<LocalResourceOwnership>(4)
+    private val slots = arrayOfNulls<LocalResourceOwnership>(ConnectionManagement.Resource.entries.size)
     private var stopped = false
     private var previous = 0L
     init { ConnectionWindow.validate(capacity) }
@@ -66,6 +66,7 @@ internal class ConnectionLocalResources(
     }
     private fun owner(event: ConnectionSessionEvent.Offered): LocalResourceOwnership? = try {
         when (event.lease.key.resource) {
+            ConnectionManagement.Resource.NFC -> null
             ConnectionManagement.Resource.DISPLAY -> if (event.profile == ConnectionManagement.Display)
                 LocalResourceGroup(event, endpoints, block, limits) else null
             ConnectionManagement.Resource.CAMERA -> cameraAuthority?.let {

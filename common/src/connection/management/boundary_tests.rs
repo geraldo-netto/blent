@@ -8,6 +8,7 @@ fn t981_every_resource_byte_accepts_only_the_fixed_wire_mapping() {
         (2, Resource::Camera),
         (3, Resource::Microphone),
         (4, Resource::Speakers),
+        (5, Resource::Nfc),
     ];
     for raw in 0..=u8::MAX {
         let expected = known

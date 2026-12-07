@@ -412,7 +412,7 @@ async fn t1821_display_frame_capacity_matches_short_reads() {
     let mut endpoint = Channel::new();
     endpoint.capacity = 262144;
     let mut schedule = Scheduler::new(262144, 128, 65536).unwrap();
-    let credit = [262144; 6];
+    let credit = [262144; blent_config::connection::wire::CHANNELS as usize];
     let input = vec![0x5a; 1024];
     let start = std::time::Instant::now();
     let (retained, counts) = crate::allocation_probe::measure(|| {

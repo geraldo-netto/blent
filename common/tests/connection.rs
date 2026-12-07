@@ -175,12 +175,15 @@ fn t846_credit_boundaries_and_independent_channel_retirement() {
 fn t846_fair_queue_skips_stalls_and_borrows_buffers() {
     use blent_config::connection::queue::Scheduler;
     let mut queue = Scheduler::new(64, 4, 4).unwrap();
+    let mut credit = [0; CHANNELS as usize];
+    credit[Channel::Control as usize - 1] = 64;
+    credit[Channel::Microphone as usize - 1] = 64;
     let control = vec![1, 2, 3, 4, 5, 6];
     let address = control.as_ptr();
     queue.offer(Channel::Control, control).unwrap();
     queue.offer(Channel::Display, vec![9; 16]).unwrap();
     queue.offer(Channel::Microphone, vec![7; 3]).unwrap();
-    let chunk = queue.next(&[64, 0, 0, 64, 0, 0]).unwrap().unwrap();
+    let chunk = queue.next(&credit).unwrap().unwrap();
     assert_eq!(chunk.channel, Channel::Control);
     assert_eq!(chunk.bytes, &[1, 2, 3, 4]);
     assert_eq!(chunk.bytes.as_ptr(), address); // no staging copy
@@ -188,18 +191,20 @@ fn t846_fair_queue_skips_stalls_and_borrows_buffers() {
     assert!(queue.clear(Channel::Control).is_err());
     queue.clear(Channel::Camera).unwrap();
     queue.finish(true).unwrap();
-    let chunk = queue.next(&[64, 0, 0, 64, 0, 0]).unwrap().unwrap();
+    let chunk = queue.next(&credit).unwrap().unwrap();
     assert_eq!(chunk.channel, Channel::Microphone);
     assert_eq!(chunk.bytes, &[7; 3]);
     queue.finish(false).unwrap(); // cancellation does not drop bytes
-    let chunk = queue.next(&[64, 0, 0, 64, 0, 0]).unwrap().unwrap();
+    let chunk = queue.next(&credit).unwrap().unwrap();
     assert_eq!(chunk.bytes, &[5, 6]);
     queue.finish(true).unwrap();
-    let chunk = queue.next(&[64, 0, 0, 64, 0, 0]).unwrap().unwrap();
+    let chunk = queue.next(&credit).unwrap().unwrap();
     assert_eq!(chunk.bytes, &[7; 3]);
     queue.finish(true).unwrap();
     assert!(queue.next(&[0; CHANNELS as usize]).unwrap().is_none());
-    let chunk = queue.next(&[0, 1, 0, 0, 0, 0]).unwrap().unwrap();
+    credit.fill(0);
+    credit[Channel::Display as usize - 1] = 1;
+    let chunk = queue.next(&credit).unwrap().unwrap();
     assert_eq!(chunk.bytes, &[9]);
     queue.finish(true).unwrap();
     queue.clear(Channel::Display).unwrap();

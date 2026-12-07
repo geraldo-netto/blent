@@ -53,10 +53,13 @@ fn t1103_invalid_and_overflowing_deadlines_publish_no_resource() {
             .begin(Resource::DisplaySession, 1, 10, 37)
             .unwrap();
         assert_eq!(lease.key.request, 1);
-        assert_eq!(resources.expire(46).unwrap(), [None, None, None, None]);
+        assert_eq!(
+            resources.expire(46).unwrap(),
+            [None, None, None, None, None]
+        );
         assert_eq!(
             resources.expire(47).unwrap(),
-            [Some(lease), None, None, None]
+            [Some(lease), None, None, None, None]
         );
     }
 }
@@ -105,11 +108,11 @@ fn t1103_tablet_offers_preserve_selected_timeout_boundaries() {
         let lease = tablet.offer(key(), 17, 10, milliseconds).unwrap();
         assert_eq!(
             tablet.expire(10 + milliseconds - 1).unwrap(),
-            [None, None, None, None]
+            [None, None, None, None, None]
         );
         assert_eq!(
             tablet.expire(10 + milliseconds).unwrap(),
-            [Some(lease), None, None, None]
+            [Some(lease), None, None, None, None]
         );
     }
     let mut host = resources();
@@ -136,8 +139,11 @@ fn t1103_invalid_tablet_offers_reject_without_consuming_request_identity() {
         assert!(tablet.offer(key(), 17, now, timeout).is_err());
         let lease = tablet.offer(key(), 17, 0, 1).unwrap();
         assert_eq!(lease.key, key());
-        assert_eq!(tablet.expire(0).unwrap(), [None, None, None, None]);
-        assert_eq!(tablet.expire(1).unwrap(), [Some(lease), None, None, None]);
+        assert_eq!(tablet.expire(0).unwrap(), [None, None, None, None, None]);
+        assert_eq!(
+            tablet.expire(1).unwrap(),
+            [Some(lease), None, None, None, None]
+        );
     }
     let mut tablet = tablet();
     let mut invalid = key();
@@ -158,7 +164,10 @@ fn t1773_deadline_tracks_earliest_pending_original() {
     assert_eq!(resources.admission_deadline(), Some(15));
     assert!(resources.revoke(&camera).unwrap());
     assert_eq!(resources.admission_deadline(), Some(30));
-    assert_eq!(resources.expire(29).unwrap(), [None, None, None, None]);
+    assert_eq!(
+        resources.expire(29).unwrap(),
+        [None, None, None, None, None]
+    );
     assert_eq!(
         resources
             .expire(30)

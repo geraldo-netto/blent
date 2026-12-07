@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 
 /** T1667: one host-invited NFC read. The credential is session-only and never logged. */
 internal class NfcEndpoint(val token: String, val port: Int, val waitSeconds: Int) {
-    fun valid(): Boolean = NFC_TOKEN.matches(token) && port in 1..65535 && waitSeconds in 5..120
+    fun valid(): Boolean = NFC_TOKEN.matches(token) && port in 1..65535 && waitSeconds in NfcWire.MIN_WAIT_SECONDS..NfcWire.MAX_WAIT_SECONDS
     override fun toString() = "NfcEndpoint(port=$port, waitSeconds=$waitSeconds)"
 }
 

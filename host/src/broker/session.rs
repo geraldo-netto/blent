@@ -8,7 +8,10 @@ use blent_config::connection::{
     mux::Multiplexer,
     pairing::Ticket,
     resources::{Install, Lease, Resources, Role},
-    wire::{Channel, Header, Kind, AUTHENTICATED_SESSION, MAX_COUNTER, MAX_CREDIT, MAX_PAYLOAD},
+    wire::{
+        Channel, Header, Kind, AUTHENTICATED_SESSION, CHANNELS, MAX_COUNTER, MAX_CREDIT,
+        MAX_PAYLOAD,
+    },
 };
 use std::{
     collections::VecDeque,
@@ -70,14 +73,14 @@ struct Binding {
 pub struct Session<S> {
     transport: Option<Transport<S>>,
     resources: Resources,
-    slots: [Option<Binding>; 4],
+    slots: [Option<Binding>; Resource::COUNT],
     channels: Channels,
     decoder: Decoder,
     publications: VecDeque<Publication>,
     active: Option<Publication>,
     events: VecDeque<Event>,
     capabilities: Option<u8>,
-    readable: [Option<Key>; 5],
+    readable: [Option<Key>; CHANNELS as usize],
     readable_cursor: usize,
 }
 impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
@@ -101,14 +104,14 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
         Ok(Self {
             transport: Some(transport),
             resources: Resources::new(Role::Host, ticket)?,
-            slots: [None, None, None, None],
+            slots: std::array::from_fn(|_| None),
             channels: Channels::new(limits.channel_bytes),
             decoder: Decoder::new(),
             publications: VecDeque::new(),
             active: None,
             events: VecDeque::new(),
             capabilities: None,
-            readable: [None; 5],
+            readable: [None; CHANNELS as usize],
             readable_cursor: 0,
         })
     }

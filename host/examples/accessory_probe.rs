@@ -93,7 +93,7 @@ mod linux {
     }
     async fn exchange(stream: &mut dyn Stream) -> Result<()> {
         let mut mux = Multiplexer::new(7, 9, 1048576, 64, 65536)?;
-        for id in 1..CHANNELS {
+        for id in (1..=CHANNELS).filter(|id| *id != Channel::Management as u8) {
             mux.activate(Channel::try_from(id)?, 9)?;
         }
         flush(stream, &mut mux).await?;
@@ -136,7 +136,7 @@ mod linux {
         flush(stream, &mut mux).await?;
         finish(stream, &mut mux).await?;
         eprintln!(
-            "PASS: 4096 TLS-authenticated patterned echoes across six channels in {:.3}s",
+            "PASS: 4096 TLS-authenticated patterned echoes across {CHANNELS} channels in {:.3}s",
             start.elapsed().as_secs_f64()
         );
         Ok(())

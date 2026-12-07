@@ -88,6 +88,7 @@ internal class LocalResourceGroup(
     }
     private fun publish() {
         when (offer.lease.key.resource) {
+            ConnectionManagement.Resource.NFC -> error("NFC route adapter unavailable")
             ConnectionManagement.Resource.DISPLAY -> invitation = LocalDisplayRoute(offer.lease, offer.credential,
                 port(ConnectionWire.CONTROL), port(ConnectionWire.DISPLAY))
             ConnectionManagement.Resource.CAMERA -> camera = LocalCameraRoute(offer.lease, offer.credential,

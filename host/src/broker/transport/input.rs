@@ -33,7 +33,7 @@ impl Input {
         mut stream: Pin<&mut S>,
         mux: &mut Multiplexer,
         timeout: Duration,
-        held: &[Option<u64>; 5],
+        held: &[Option<u64>; CHANNELS as usize],
     ) -> Poll<Result<(Header, bool)>> {
         self.timer.poll(cx, "receive frame deadline")?;
         if self.header.is_none() {

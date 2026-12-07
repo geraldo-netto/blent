@@ -9,12 +9,14 @@ internal object ConnectionChannels {
     private val camera = listOf(ConnectionWire.CAMERA)
     private val microphone = listOf(ConnectionWire.MICROPHONE)
     private val speakers = listOf(ConnectionWire.SPEAKER)
+    private val nfc = listOf(ConnectionWire.NFC)
 
     fun members(resource: Resource): List<Int> = when (resource) {
         Resource.DISPLAY -> display
         Resource.CAMERA -> camera
         Resource.MICROPHONE -> microphone
         Resource.SPEAKERS -> speakers
+        Resource.NFC -> nfc
     }
     fun belongs(resource: Resource, channel: Int): Boolean = members(resource).contains(channel)
     fun resource(channel: Int): Resource = when (channel) {
@@ -22,6 +24,7 @@ internal object ConnectionChannels {
         ConnectionWire.CAMERA -> Resource.CAMERA
         ConnectionWire.MICROPHONE -> Resource.MICROPHONE
         ConnectionWire.SPEAKER -> Resource.SPEAKERS
+        ConnectionWire.NFC -> Resource.NFC
         else -> throw IllegalArgumentException("Not a media channel")
     }
 }

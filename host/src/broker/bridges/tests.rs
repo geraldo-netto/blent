@@ -218,7 +218,7 @@ async fn t853_all_resource_streams_route_in_descriptor_order_after_admission() {
         Resource::Microphone,
         Resource::Speakers,
     ] {
-        let channels = members(resource);
+        let channels = resource.channels();
         let (connect, probe) = connector(channels.len(), false, false);
         let lease = register(&mut bridges, &mut rig, resource, connect);
         assert!(poll(&mut bridges, &mut rig).is_pending());
@@ -249,7 +249,7 @@ async fn t853_all_resource_streams_route_in_descriptor_order_after_admission() {
     assert!(bridges.entries.iter().all(Option::is_none));
 }
 fn queue_channel_data(rig: &mut Rig, resource: Resource, probe: &Probe) {
-    for (index, channel) in members(resource).iter().enumerate() {
+    for (index, channel) in resource.channels().iter().enumerate() {
         rig.peer.offer(*channel, vec![*channel as u8; 11]).unwrap();
         probe.sockets[index]
             .lock()
@@ -259,7 +259,7 @@ fn queue_channel_data(rig: &mut Rig, resource: Resource, probe: &Probe) {
     }
 }
 fn assert_channel_data(rig: &Rig, resource: Resource, probe: &Probe) {
-    for (index, channel) in members(resource).iter().enumerate() {
+    for (index, channel) in resource.channels().iter().enumerate() {
         assert_eq!(
             probe.sockets[index].lock().unwrap().output,
             vec![*channel as u8; 11]

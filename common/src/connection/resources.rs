@@ -92,9 +92,9 @@ pub struct Resources {
     connection: Ticket,
     connected: bool,
     request: u64,
-    last_requests: [u64; 4],
-    generations: [u64; 4],
-    slots: [Option<Slot>; 4],
+    last_requests: [u64; Resource::COUNT],
+    generations: [u64; Resource::COUNT],
+    slots: [Option<Slot>; Resource::COUNT],
 }
 impl Resources {
     pub fn new(role: Role, connection: Ticket) -> Result<Self> {
@@ -107,9 +107,9 @@ impl Resources {
             connection,
             connected: true,
             request: 0,
-            last_requests: [0; 4],
-            generations: [1; 4],
-            slots: [None, None, None, None],
+            last_requests: [0; Resource::COUNT],
+            generations: [1; Resource::COUNT],
+            slots: std::array::from_fn(|_| None),
         })
     }
     pub fn begin(
@@ -197,9 +197,9 @@ impl Resources {
             .min()
     }
 
-    pub fn expire(&mut self, now: i64) -> Result<[Option<Lease>; 4]> {
+    pub fn expire(&mut self, now: i64) -> Result<[Option<Lease>; Resource::COUNT]> {
         ensure!(now >= 0, "invalid monotonic time");
-        let mut expired = [None, None, None, None];
+        let mut expired = std::array::from_fn(|_| None);
         for (index, slot) in self.slots.iter_mut().enumerate() {
             if let Some(slot) = slot {
                 if slot

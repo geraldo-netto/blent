@@ -6,7 +6,7 @@ import java.nio.ByteOrder
 /** T846 portable envelope. Parsing grants no peer identity or media consent. */
 internal object ConnectionWire {
     const val HEADER_BYTES = 40
-    const val CHANNELS = 6
+    const val CHANNELS = 7
     const val MAX_PAYLOAD = 65536
     const val MAX_CREDIT = 1048576
     const val DATA = 0
@@ -19,6 +19,7 @@ internal object ConnectionWire {
     const val MICROPHONE = 4
     const val SPEAKER = 5
     const val MANAGEMENT = 6
+    const val NFC = 7
 
     data class Header(
         val kind: Int, val channel: Int, val session: Long, val generation: Long,
@@ -26,7 +27,7 @@ internal object ConnectionWire {
     )
 
     fun validate(header: Header) {
-        require(header.kind in DATA..RESET && header.channel in CONTROL..MANAGEMENT)
+        require(header.kind in DATA..RESET && header.channel in 1..CHANNELS)
         require(header.session > 0 && header.generation > 0 && header.sequence >= 0)
         validateBody(header)
     }

@@ -9,7 +9,7 @@ fn mux() -> Multiplexer {
 }
 fn configured_mux(capacity: u32, quantum: u32) -> Multiplexer {
     let mut owner = Multiplexer::new(7, 9, capacity, 16, quantum).unwrap();
-    for id in 1..CHANNELS {
+    for id in (1..=CHANNELS).filter(|id| *id != Channel::Management as u8) {
         owner.activate(Channel::try_from(id).unwrap(), 9).unwrap();
     }
     owner
@@ -108,7 +108,7 @@ fn t846_mux_bounded_fairness_and_stalled_consumer() {
     // Display never releases its receive bytes; control/audio/camera keep progressing.
     let mut sent = [0; CHANNELS as usize];
     let mut rounds = [0; CHANNELS as usize];
-    for round in 0..4096 {
+    for round in 0..(4096 * CHANNELS as usize / 6) {
         for id in 1..=CHANNELS {
             let channel = Channel::try_from(id).unwrap();
             let _ = left.offer(channel, vec![id; 4]);
@@ -256,7 +256,7 @@ fn t849_activation_rejects_stale_duplicate_closed_and_failed_without_mutation() 
     let mut owner = Multiplexer::new(7, 9, 64, 16, 4).unwrap();
     let management = frame(&mut owner).unwrap().0;
     assert_eq!(management.channel, Channel::Management);
-    for id in 1..CHANNELS {
+    for id in (1..=CHANNELS).filter(|id| *id != Channel::Management as u8) {
         let channel = Channel::try_from(id).unwrap();
         for generation in [0, 8, 10, i64::MAX as u64, u64::MAX] {
             assert!(owner.activate(channel, generation).is_err());

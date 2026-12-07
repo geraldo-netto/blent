@@ -1,11 +1,9 @@
 use super::*;
-const DISPLAY: &[Channel] = &[Channel::Control, Channel::Display];
 pub(super) fn members(resource: Resource) -> &'static [Channel] {
-    match resource {
-        Resource::DisplaySession => DISPLAY,
-        Resource::Camera => &[Channel::Camera],
-        Resource::Microphone => &[Channel::Microphone],
-        Resource::Speakers => &[Channel::Speaker],
+    if resource == Resource::DisplaySession {
+        &[Channel::Control, Channel::Display]
+    } else {
+        resource.channels()
     }
 }
 pub(super) fn belongs(resource: Resource, channel: Channel) -> bool {
@@ -17,6 +15,7 @@ pub(super) fn resource(channel: Channel) -> Result<Resource> {
         Channel::Camera => Resource::Camera,
         Channel::Microphone => Resource::Microphone,
         Channel::Speaker => Resource::Speakers,
+        Channel::Nfc => Resource::Nfc,
         Channel::Management => anyhow::bail!("management has no media consumer"),
     })
 }
@@ -26,7 +25,7 @@ struct Buffer {
     revision: u64,
 }
 pub(super) struct Channels {
-    buffers: [Option<Buffer>; 5],
+    buffers: [Option<Buffer>; CHANNELS as usize],
     capacity: usize,
 }
 impl Channels {

@@ -30,15 +30,15 @@ internal class TabletSession(
         var acknowledged = false
         var deferred: Offer? = null
     }
-    init { require(ticket.epoch > 0 && capabilities in 0..15) }
+    init { require(ticket.epoch > 0 && capabilities in 0..ConnectionManagement.CAPABILITY_MASK) }
     private val resources = ConnectionResources(ConnectionResources.Role.TABLET, ticket)
     private val mux = ConnectionMux(1, 1, limits.capacity, limits.messages, limits.quantum)
     private val channels = ConnectionChannelBuffers(limits.capacity)
     private val decoder = ManagementDecoder()
     private val publications = ConnectionPublications()
-    private val slots = arrayOfNulls<Binding>(4)
+    private val slots = arrayOfNulls<Binding>(ConnectionManagement.Resource.entries.size)
     private val events = ArrayDeque<ConnectionSessionEvent>()
-    private val readable = arrayOfNulls<ConnectionResourceLease>(5)
+    private val readable = arrayOfNulls<ConnectionResourceLease>(ConnectionWire.CHANNELS)
     private var cursor = 0
     private var owner = 0L
     private var connected = true
@@ -62,8 +62,8 @@ internal class TabletSession(
         check(events.size < 28) { "Session event consumer stalled" }
     }
     private fun notice(lease: ConnectionResourceLease, state: ConnectionResourceState) {
-        // Normal admission stops at 28; four slots each need Closing and Retired.
-        check(events.size < 36) { "Session event capacity exhausted" }
+        // Normal admission stops at 28; each slot may need Closing and Retired.
+        check(events.size < 28 + 2 * slots.size) { "Session event capacity exhausted" }
         events.addLast(ConnectionSessionEvent.State(lease, state))
     }
     override fun owns(lease: ConnectionResourceLease, now: Long): Boolean =

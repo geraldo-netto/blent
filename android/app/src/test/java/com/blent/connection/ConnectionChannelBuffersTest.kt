@@ -9,10 +9,10 @@ class ConnectionChannelBuffersTest {
     private fun rejected(work: () -> Unit) { assertThrows(Exception::class.java) { work() } }
     private fun contents(read: ConnectionChannelRead) = read.bytes.copyOfRange(read.offset, read.offset + read.length)
 
-    @Test fun t882AllResourcesUseFiveIndependentMediaSlots() {
+    @Test fun t882AllResourcesHaveIndependentMediaSlots() {
         val buffers = ConnectionChannelBuffers(32)
         val all = Resource.entries.flatMap(ConnectionChannels::members)
-        assertEquals(listOf(1, 2, 3, 4, 5), all)
+        assertEquals(listOf(1, 2, 3, 4, 5, 7), all)
         for (resource in Resource.entries) {
             buffers.install(resource)
             for (channel in ConnectionChannels.members(resource)) {

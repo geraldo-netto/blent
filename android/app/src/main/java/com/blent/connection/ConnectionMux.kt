@@ -8,7 +8,7 @@ internal class ConnectionMux(private val session: Long, generation: Long, privat
     private val consumerRetired = BooleanArray(ConnectionWire.CHANNELS)
     private val flows = Array(ConnectionWire.CHANNELS) { ConnectionFlow(session, generation, it + 1, capacity) }
     private val queue = ConnectionQueue(capacity, messages, quantum)
-    private val enabled = BooleanArray(ConnectionWire.CHANNELS) { it == ConnectionWire.CHANNELS - 1 }
+    private val enabled = BooleanArray(ConnectionWire.CHANNELS) { it == ConnectionWire.MANAGEMENT - 1 }
     private val credit = IntArray(ConnectionWire.CHANNELS) { if (enabled[it]) capacity else 0 }
     // Scratch view only: flows remain authoritative. The serialized next call
     // refreshes every entry; ConnectionQueue borrows it only during that call.

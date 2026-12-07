@@ -13,6 +13,22 @@ pub enum Resource {
     Camera = 2,
     Microphone = 3,
     Speakers = 4,
+    Nfc = 5,
+}
+impl Resource {
+    pub const COUNT: usize = Self::Nfc as usize;
+    pub const CAPABILITY_MASK: u8 = (1 << Self::COUNT) - 1;
+
+    pub fn channels(self) -> &'static [super::wire::Channel] {
+        use super::wire::Channel;
+        match self {
+            Self::DisplaySession => &[Channel::Display, Channel::Control],
+            Self::Camera => &[Channel::Camera],
+            Self::Microphone => &[Channel::Microphone],
+            Self::Speakers => &[Channel::Speaker],
+            Self::Nfc => &[Channel::Nfc],
+        }
+    }
 }
 impl TryFrom<u8> for Resource {
     type Error = anyhow::Error;
@@ -22,6 +38,7 @@ impl TryFrom<u8> for Resource {
             2 => Self::Camera,
             3 => Self::Microphone,
             4 => Self::Speakers,
+            5 => Self::Nfc,
             _ => anyhow::bail!("unknown resource"),
         })
     }
@@ -117,6 +134,7 @@ pub enum Profile {
     Display,
     Camera(Camera),
     Audio(Audio),
+    Nfc { wait_seconds: u16 },
 }
 impl Profile {
     pub fn validate(&self, resource: Resource) -> Result<()> {
@@ -124,6 +142,7 @@ impl Profile {
             (Self::Display, Resource::DisplaySession) => Ok(()),
             (Self::Camera(value), Resource::Camera) => value.validate(),
             (Self::Audio(value), Resource::Microphone | Resource::Speakers) => value.validate(),
+            (Self::Nfc { wait_seconds }, Resource::Nfc) => crate::nfc::validate_wait(*wait_seconds),
             _ => anyhow::bail!("profile does not match resource"),
         }
     }

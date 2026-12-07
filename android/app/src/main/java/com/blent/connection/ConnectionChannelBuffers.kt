@@ -2,7 +2,7 @@ package com.blent.connection
 
 import com.blent.connection.ConnectionManagement.Resource
 
-/** Five fixed lazy rings. Outer Session owns resource authority and serializes
+/** Fixed lazy rings per resource channel. Outer Session owns resource authority and serializes
  * calls. A Read is one exact native-output loan, never proof of its completion.
  * Its array range remains unchanged while pending, including concurrent pushes.
  * Caller must not mutate it and must acknowledge only after write AND flush.
@@ -15,7 +15,7 @@ internal class ConnectionChannelBuffers(private val capacity: Int) {
         var pending: ConnectionChannelRead? = null
     }
     init { require(capacity in 1..ConnectionWire.MAX_CREDIT) }
-    private val rings = arrayOfNulls<Ring>(5)
+    private val rings = arrayOfNulls<Ring>(ConnectionWire.CHANNELS)
 
     fun install(resource: Resource) {
         val channels = ConnectionChannels.members(resource)
@@ -23,7 +23,7 @@ internal class ConnectionChannelBuffers(private val capacity: Int) {
         for (channel in channels) rings[channel - 1] = Ring(capacity)
     }
     private fun ring(channel: Int): Ring {
-        require(channel in ConnectionWire.CONTROL..ConnectionWire.SPEAKER)
+        ConnectionChannels.resource(channel)
         return checkNotNull(rings[channel - 1]) { "Media consumer not installed" }
     }
     fun push(channel: Int, bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset) {

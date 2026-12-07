@@ -11,7 +11,7 @@ class TabletSessionBoundaryTest {
         for (epoch in listOf(Long.MIN_VALUE, -1, 0)) {
             rejected { TabletSession(ticket(epoch), ConnectionSessionLimits(), 0) }
         }
-        for (mask in listOf(Int.MIN_VALUE, -1, 16, Int.MAX_VALUE)) {
+        for (mask in listOf(Int.MIN_VALUE, -1, 32, Int.MAX_VALUE)) {
             rejected { TabletSession(ticket(), ConnectionSessionLimits(), mask) }
         }
         val owner = session(); assertNull(owner.nextEvent()); rejected { owner.nextFrame(-1) }

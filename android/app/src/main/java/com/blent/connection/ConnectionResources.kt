@@ -28,9 +28,9 @@ internal class ConnectionResources(private val role: Role, private val connectio
     }
     private var connected = true
     private var request = 0L
-    private val lastRequests = LongArray(4)
-    private val generations = LongArray(4) { 1 }
-    private val slots = arrayOfNulls<Slot>(4)
+    private val lastRequests = LongArray(ConnectionManagement.Resource.entries.size)
+    private val generations = LongArray(ConnectionManagement.Resource.entries.size) { 1 }
+    private val slots = arrayOfNulls<Slot>(ConnectionManagement.Resource.entries.size)
     init { require(connection.epoch > 0) }
 
     fun begin(resource: Resource, owner: Long, now: Long, timeout: Long): Lease {

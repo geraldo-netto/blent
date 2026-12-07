@@ -6,6 +6,7 @@ import org.junit.Test
 import java.util.Random
 
 class TabletSessionModelTest {
+    private val channels = Resource.entries.flatMap(ConnectionChannels::members)
     private fun consume(rig: TabletSessionRig, lease: ConnectionResourceLease, channel: Int, expected: ByteArray) {
         var offset = 0
         while (offset < expected.size) {
@@ -23,7 +24,7 @@ class TabletSessionModelTest {
         val leases = Resource.entries.associateWith { rig.admit(it, it.ordinal + 1L) }
         val random = Random(882)
         repeat(512) {
-            val channel = random.nextInt(5) + 1
+            val channel = channels[random.nextInt(channels.size)]
             val lease = checkNotNull(leases[ConnectionChannels.resource(channel)])
             val bytes = ByteArray(random.nextInt(127) + 1).also(random::nextBytes)
             assertTrue(rig.host.offer(channel, bytes)); rig.pump()
@@ -36,10 +37,10 @@ class TabletSessionModelTest {
     @Test fun t882ReadinessCoalescesAndRotatesAcrossResourceLanes() {
         val rig = TabletSessionRig()
         val leases = Resource.entries.associateWith { rig.admit(it, it.ordinal + 1L) }
-        for (channel in 1..5) { assertTrue(rig.host.offer(channel, byteArrayOf(channel.toByte()))) }
+        for (channel in channels) { assertTrue(rig.host.offer(channel, byteArrayOf(channel.toByte()))) }
         rig.pump()
         val events = rig.events().map { it as ConnectionSessionEvent.Readable }
-        assertEquals((1..5).toList(), events.map { it.channel })
+        assertEquals(channels, events.map { it.channel })
         for (event in events) {
             assertEquals(leases[ConnectionChannels.resource(event.channel)], event.lease)
             consume(rig, event.lease, event.channel, byteArrayOf(event.channel.toByte()))

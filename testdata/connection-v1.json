@@ -452,8 +452,8 @@
     "valid": false
   },
   {
-    "name": "invalid-channel-7",
-    "hex": "424c4e54010007000123456789abcdef000000000000000200000000000000030000001000000000",
+    "name": "invalid-channel-8",
+    "hex": "424c4e54010008000123456789abcdef000000000000000200000000000000030000001000000000",
     "valid": false
   },
   {
@@ -592,6 +592,78 @@
     "valid": true,
     "kind": 3,
     "channel": 6,
+    "session": 81985529216486895,
+    "generation": 2,
+    "sequence": 3,
+    "length": 0,
+    "credit": 0
+  },
+  {
+    "name": "channel-7-kind-0-length-1-credit-0",
+    "hex": "424c4e54010007000123456789abcdef000000000000000200000000000000030000000100000000",
+    "valid": true,
+    "kind": 0,
+    "channel": 7,
+    "session": 81985529216486895,
+    "generation": 2,
+    "sequence": 3,
+    "length": 1,
+    "credit": 0
+  },
+  {
+    "name": "channel-7-kind-0-length-65536-credit-0",
+    "hex": "424c4e54010007000123456789abcdef000000000000000200000000000000030001000000000000",
+    "valid": true,
+    "kind": 0,
+    "channel": 7,
+    "session": 81985529216486895,
+    "generation": 2,
+    "sequence": 3,
+    "length": 65536,
+    "credit": 0
+  },
+  {
+    "name": "channel-7-kind-1-length-0-credit-1",
+    "hex": "424c4e54010107000123456789abcdef000000000000000200000000000000030000000000000001",
+    "valid": true,
+    "kind": 1,
+    "channel": 7,
+    "session": 81985529216486895,
+    "generation": 2,
+    "sequence": 3,
+    "length": 0,
+    "credit": 1
+  },
+  {
+    "name": "channel-7-kind-1-length-0-credit-1048576",
+    "hex": "424c4e54010107000123456789abcdef000000000000000200000000000000030000000000100000",
+    "valid": true,
+    "kind": 1,
+    "channel": 7,
+    "session": 81985529216486895,
+    "generation": 2,
+    "sequence": 3,
+    "length": 0,
+    "credit": 1048576
+  },
+  {
+    "name": "channel-7-kind-2-length-0-credit-0",
+    "hex": "424c4e54010207000123456789abcdef000000000000000200000000000000030000000000000000",
+    "valid": true,
+    "kind": 2,
+    "channel": 7,
+    "session": 81985529216486895,
+    "generation": 2,
+    "sequence": 3,
+    "length": 0,
+    "credit": 0
+  },
+  {
+    "name": "channel-7-kind-3-length-0-credit-0",
+    "hex": "424c4e54010307000123456789abcdef000000000000000200000000000000030000000000000000",
+    "valid": true,
+    "kind": 3,
+    "channel": 7,
     "session": 81985529216486895,
     "generation": 2,
     "sequence": 3,

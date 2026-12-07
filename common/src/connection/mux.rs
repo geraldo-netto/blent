@@ -45,6 +45,7 @@ impl Multiplexer {
             Flow::new(session, generation, Channel::Microphone, capacity)?,
             Flow::new(session, generation, Channel::Speaker, capacity)?,
             Flow::new(session, generation, Channel::Management, capacity)?,
+            Flow::new(session, generation, Channel::Nfc, capacity)?,
         ];
         Ok(Self {
             session,
@@ -53,8 +54,14 @@ impl Multiplexer {
             consumer_retired: [false; CHANNELS as usize],
             flows,
             queue: Scheduler::new(capacity, messages, quantum)?,
-            credit: [0, 0, 0, 0, 0, capacity],
-            enabled: [false, false, false, false, false, true],
+            credit: std::array::from_fn(|i| {
+                if i + 1 == Channel::Management as usize {
+                    capacity
+                } else {
+                    0
+                }
+            }),
+            enabled: std::array::from_fn(|i| i + 1 == Channel::Management as usize),
             terminal: [None; CHANNELS as usize],
             closing: [false; CHANNELS as usize],
             active: None,

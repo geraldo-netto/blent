@@ -29,6 +29,14 @@ pub const MIN_WAIT_SECONDS: u16 = 5;
 pub const MAX_WAIT_SECONDS: u16 = 120;
 pub const DEFAULT_WAIT_SECONDS: u16 = 30;
 
+pub fn validate_wait(wait_seconds: u16) -> Result<()> {
+    ensure!(
+        (MIN_WAIT_SECONDS..=MAX_WAIT_SECONDS).contains(&wait_seconds),
+        "NFC wait must be 5–120 seconds"
+    );
+    Ok(())
+}
+
 /// Explicit one-shot outcomes. Codes are wire values shared with Android.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[repr(u8)]
@@ -252,10 +260,7 @@ impl NfcProfile {
         crate::connection::media::Target::parse(self.serial.as_deref(), self.usb_peer.as_deref())
     }
     pub fn validate(&self) -> Result<()> {
-        ensure!(
-            (MIN_WAIT_SECONDS..=MAX_WAIT_SECONDS).contains(&self.wait_seconds),
-            "NFC wait must be 5–120 seconds"
-        );
+        validate_wait(self.wait_seconds)?;
         self.target()?;
         Ok(())
     }

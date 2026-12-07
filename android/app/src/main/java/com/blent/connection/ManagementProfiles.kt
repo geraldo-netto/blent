@@ -1,5 +1,6 @@
 package com.blent.connection
 
+import com.blent.NfcWire
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import com.blent.connection.ConnectionManagement.Audio
@@ -10,6 +11,7 @@ import com.blent.connection.ConnectionManagement.Credential
 import com.blent.connection.ConnectionManagement.Display
 import com.blent.connection.ConnectionManagement.Key
 import com.blent.connection.ConnectionManagement.Message
+import com.blent.connection.ConnectionManagement.Nfc
 import com.blent.connection.ConnectionManagement.Offer
 import com.blent.connection.ConnectionManagement.Prepared
 import com.blent.connection.ConnectionManagement.Resource
@@ -20,7 +22,7 @@ import com.blent.connection.ConnectionManagement.Revoke
 internal object ManagementProfiles {
     fun encode(message: Message): ByteArray = when (message) {
         is Capabilities -> {
-            require(message.mask in 0..15)
+            require(message.mask in 0..ConnectionManagement.CAPABILITY_MASK)
             byteArrayOf(message.mask.toByte())
         }
         is Offer -> offer(message)
@@ -31,6 +33,7 @@ internal object ManagementProfiles {
     private fun offer(message: Offer): ByteArray {
         val profile = when (val value = message.profile) {
             Display -> { require(message.key.resource == Resource.DISPLAY); ByteArray(0) }
+            is Nfc -> { require(message.key.resource == Resource.NFC); nfc(value) }
             is Camera -> { require(message.key.resource == Resource.CAMERA); camera(value) }
             is Audio -> {
                 require(message.key.resource == Resource.MICROPHONE || message.key.resource == Resource.SPEAKERS)
@@ -38,6 +41,13 @@ internal object ManagementProfiles {
             }
         }
         return message.credential.bytes() + profile
+    }
+    private fun nfc(value: Nfc): ByteArray {
+        validateNfc(value)
+        return ByteBuffer.allocate(2).putShort(value.waitSeconds.toShort()).array()
+    }
+    private fun validateNfc(value: Nfc) {
+        require(value.waitSeconds in NfcWire.MIN_WAIT_SECONDS..NfcWire.MAX_WAIT_SECONDS)
     }
     private fun validateCamera(value: Camera) {
         require(value.width in 160..1920 && value.width % 2 == 0)
@@ -71,6 +81,7 @@ internal object ManagementProfiles {
         val profile = when (key.resource) {
             Resource.DISPLAY -> Display
             Resource.CAMERA -> readCamera(buffer)
+            Resource.NFC -> Nfc(buffer.short.toInt() and 65535).also(::validateNfc)
             Resource.MICROPHONE, Resource.SPEAKERS -> readAudio(buffer)
         }
         return Offer(key, credential, profile)

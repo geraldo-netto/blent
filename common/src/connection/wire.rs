@@ -7,7 +7,7 @@ use anyhow::{ensure, Result};
 /// the complete local pairing/resource lease. TLS resumption remains disabled.
 pub const AUTHENTICATED_SESSION: u64 = 1;
 pub const HEADER_BYTES: usize = 40;
-pub const CHANNELS: u8 = 6;
+pub const CHANNELS: u8 = 7;
 pub const MAX_PAYLOAD: u32 = 65_536;
 pub const MAX_CREDIT: u32 = 1_048_576;
 pub const MAX_COUNTER: u64 = i64::MAX as u64;
@@ -22,6 +22,7 @@ pub enum Channel {
     Microphone = 4,
     Speaker = 5,
     Management = 6,
+    Nfc = 7,
 }
 impl TryFrom<u8> for Channel {
     type Error = anyhow::Error;
@@ -33,6 +34,7 @@ impl TryFrom<u8> for Channel {
             4 => Self::Microphone,
             5 => Self::Speaker,
             6 => Self::Management,
+            7 => Self::Nfc,
             _ => anyhow::bail!("unknown connection channel"),
         })
     }

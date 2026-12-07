@@ -114,7 +114,7 @@ class ConnectionResourcesTest {
     @Test fun t851LateResultsAndRepeatedBoundedSessionsStayIsolated() {
         val (h, t) = pair()
         repeat(1024) { iteration ->
-            val resource = Resource.entries[iteration % 4]; val (a, b) = offer(h, t, resource)
+            val resource = Resource.entries[iteration % Resource.entries.size]; val (a, b) = offer(h, t, resource)
             t.permissionRequired(b, 1); assertFalse(h.permissionRequired(a, 100))
             assertFalse(h.prepared(a, 101)); rejected { t.permissionRequired(b, 100) }
             finish(h, t, a, b, false)
