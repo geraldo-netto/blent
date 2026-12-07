@@ -24,6 +24,7 @@ import time
 import tracemalloc
 
 ROOT = Path(__file__).resolve().parents[2]
+BASE = '4ee97cbfbd07f3a6d7b78201dcb21ac3ea5e1a9c'
 WORKLOADS = {'large': (2 * 1024 * 1024, 4096), 'tiny_fragments': (512 * 1024, 64)}
 
 
@@ -145,14 +146,15 @@ def host_metadata():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--baseline-ref', default='d8141d5')
+    parser.add_argument('--baseline-ref', help='Git revision containing scripts/fake-tablet.py')
     parser.add_argument('--repeats', type=int, default=3)
     parser.add_argument('--frames', type=int, default=8)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    baseline = subprocess.check_output(['git', 'show', f'{args.baseline_ref}:scripts/fake-tablet.py'], cwd=ROOT)
+    spec = f'{args.baseline_ref}:scripts/fake-tablet.py' if args.baseline_ref else BASE
+    baseline = subprocess.check_output(['git', 'cat-file', 'blob', spec], cwd=ROOT)
     candidate = ROOT / 'scripts/fake-tablet.py'
-    metadata = dict(**host_metadata(), baseline=args.baseline_ref, python=platform.python_version(),
+    metadata = dict(**host_metadata(), baseline=args.baseline_ref or BASE, python=platform.python_version(),
                     platform=platform.platform(), frames=args.frames,
                     baseline_sha256=hashlib.sha256(baseline).hexdigest(),
                     candidate_sha256=hashlib.sha256(candidate.read_bytes()).hexdigest(),

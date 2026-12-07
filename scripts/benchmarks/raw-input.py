@@ -10,7 +10,7 @@ import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = '8c3279b'
+BASE = '428f630efbd22968b2787b9d26b4c6fc76cead08'
 FILES = ['host/src/encoder_frame.rs', 'host/src/encoder_io.rs', 'host/src/encoder_fifo.rs']
 
 
@@ -22,7 +22,7 @@ def prepare(folder):
         data = (ROOT / name).read_bytes()
         (folder / 'originals' / Path(name).name).write_bytes(data)
         (folder / 'src' / Path(name).name).write_bytes(data)
-    source = subprocess.check_output(['git', '-c', f'safe.directory={ROOT}', 'show', f'{BASE}:host/src/encoder.rs'], cwd=ROOT, text=True)
+    source = subprocess.check_output(['git', '-c', f'safe.directory={ROOT}', 'cat-file', 'blob', BASE], cwd=ROOT, text=True)
     (folder / 'originals/baseline_encoder.rs').write_text(source)
     copy = source[source.index('fn copy_plane('):source.index('/// Read whole NV12 frames')]
     (folder / 'src/baseline_copy.rs').write_text(copy.replace('fn copy_plane(', 'fn baseline_copy_plane('))

@@ -10,7 +10,7 @@ import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = '0533724'
+BASE = '0dfe5c2c259c1b8aeb410db3b4949b407fa3e03a'
 MANIFEST = '''[package]
 name = "blent-timing-replay"
 version = "0.0.0"
@@ -24,7 +24,7 @@ tracing = "0.1"
 
 def build(folder, variant):
     (folder / 'src').mkdir(parents=True)
-    text = (subprocess.check_output(['git', 'show', f'{BASE}:host/src/latency.rs'], cwd=ROOT, text=True)
+    text = (subprocess.check_output(['git', 'cat-file', 'blob', BASE], cwd=ROOT, text=True)
             if variant == 'baseline' else (ROOT / 'host/src/latency.rs').read_text())
     (folder / 'original.rs.txt').write_text(text)
     lookup = ('state.sent.iter().position(|(candidate, _)| *candidate == sequence)'

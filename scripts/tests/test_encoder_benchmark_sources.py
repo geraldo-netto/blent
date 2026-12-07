@@ -1,6 +1,8 @@
 """T2043: encoder benchmarks compile the production FIFO reader module."""
+import hashlib
 import importlib.util
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 
@@ -40,3 +42,25 @@ class EncoderBenchmarkSourceTest(unittest.TestCase):
             directory = Path(output) / 'raw-input'
             raw_input.prepare(directory)
             self.assert_production_reader(directory / 'src', 'encoder_io.rs')
+
+    def test_t2064_single_file_baselines_retain_the_original_bytes(self):
+        for probe, digest in (
+            ('timing-rust', '5703cc650c56df50dd5e06ae7467b38e7f808c106d045ec8e2fc5d9d356f687d'),
+            ('raw-input', '8bf28f59eaadef267741f20f554ba7e27c4f2d92284f61d48fb6cf679c0eae72'),
+            ('fake-tablet', '264b3f0c1439c3d47fb3a7763ba10fef54c849543946b0766444ddba4412613d'),
+        ):
+            with self.subTest(probe=probe):
+                blob = load_probe(probe).BASE
+                data = subprocess.check_output(['git', 'cat-file', 'blob', blob], cwd=ROOT)
+                self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
+
+    def test_t2064_readiness_baseline_retains_original_reader_and_writer(self):
+        readiness = load_probe('readiness')
+        for path, digest in (
+            ('host/src/encoder_io.rs', 'a26bcad05b0c8313d744fd54e8057663e23c5d4bac8a49cda871230c27febc79'),
+            ('host/evdi/fifo_writer.c', '01eeec362ddc97d37d2fa6ad3ba84d71197477000c16cb4ff7ca19809ca3fc02'),
+            ('host/evdi/fifo_writer.h', 'a3250e9f7a8214054be0447640d49cd040e366d942803d346e59ed392ce21078'),
+        ):
+            with self.subTest(path=path):
+                data = readiness.source('baseline', path)
+                self.assertEqual(hashlib.sha256(data).hexdigest(), digest)

@@ -11,7 +11,7 @@ import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
-BASE = '48e9427'
+BASE = 'a7c06a8105384224c3c8c208a2e8b092e5da7416'  # Historical host/ tree
 FILES = ['host/src/encoder_io.rs', 'host/src/encoder_fifo.rs',
          'host/evdi/fifo_writer.c', 'host/evdi/fifo_writer.h']
 MANIFEST = '''[package]
@@ -48,7 +48,7 @@ def source(variant, name):
     candidate = variant == 'candidate' or (variant == 'reader-only' and '/src/' in name) or (variant == 'writer-only' and '/evdi/' in name)
     if candidate:
         return (ROOT / name).read_bytes()
-    return subprocess.check_output(['git', 'show', f'{BASE}:{name}'], cwd=ROOT)
+    return subprocess.check_output(['git', 'show', f'{BASE}:{name.removeprefix("host/")}'], cwd=ROOT)
 
 
 def baseline_reader(source):
