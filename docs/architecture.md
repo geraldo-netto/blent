@@ -571,10 +571,11 @@ device acquisition, signals and ordered teardown. The module test links the C
 files separately, while the existing injected-syscall harness retains the full
 helper regressions, including sanitizer checks and FIFO recovery integration.
 
-T405 replaces avoidable periodic checks with event or deadline waits. Capture
-polls until its next work deadline or the pending-update watchdog. Consecutive
-empty recoveries double its interval from 250 ms to one second (T1607); an
-update notification or non-empty grab restores 250 ms. EVDI events wake it earlier. A writer with a cached frame waits
+T405 replaces avoidable periodic checks with event or deadline waits. Capture reads dirty rectangles from registered buffer 0 at the configured FPS.
+After 250 ms of empty reads, idle checks back off through 250, 500 and 1000 ms.
+A changed frame or a cursor, mode, power or resume event restores the active cadence.
+A change without such an event can take up to one idle interval to be sampled.
+A writer with a cached frame waits
 until the 200 ms keepalive deadline, while one without a cached frame waits for
 publication or shutdown. Native FIFO writes try nonblocking output first and
 wait on `POLLOUT` only after `EAGAIN`; the one-second continuous-stall limit and
@@ -1373,13 +1374,11 @@ of extra memory and copying; BGRA capture uses one source buffer in either mode.
 Unknown values fail startup before device access. Neither option changes NV12
 color arithmetic, buffer leases or damage-history ownership.
 
-EVDI request pacing uses the configured FPS's ceiling millisecond period for
-both immediate and asynchronous results. A ready callback acknowledges GRAB
-immediately and preserves the original request deadline; only overdue requests
-can follow without waiting. Request-rate enforcement is always enabled and
-prevents callbacks from bypassing
-Blent's rate cap; it does not guarantee stock-driver snapshot atomicity or exact
-presentation cadence.
+EVDI dirty reads acknowledge pending flips synchronously. Blent keeps its one
+registered framebuffer for the mode lifetime. It arms no native one-shot update:
+EVDI can keep such a request pending indefinitely on a static screen. Capture
+uses an absolute nanosecond deadline and skips missed periods. Activity wakes
+cannot bypass the configured FPS cap for scheduled reads.
 
 ### Native C ownership contracts
 

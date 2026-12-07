@@ -119,7 +119,6 @@ static long long mock_monotonic_ms = -1;
 static long long mock_monotonic_ns = -1;
 static int mock_grab_calls = -1;
 static int t623_request_calls = -1;
-static int t623_ready = 0;
 static int mock_clock_gettime(clockid_t clock, struct timespec *value)
 {
     if (clock == CLOCK_MONOTONIC && mock_monotonic_ns >= 0)
@@ -249,7 +248,7 @@ void evdi_close(evdi_handle handle)
     free(handle);
 }
 static int mock_disconnect_calls;
-static int t497_capture_events, t497_event_count, t497_immediate, t497_rectangles;
+static int t497_capture_events, t497_event_count, t497_rectangles;
 static void t497_dispatch(struct evdi_event_context *context);
 void evdi_disconnect(evdi_handle handle) { (void)handle; mock_disconnect_calls++; }
 void evdi_connect(evdi_handle handle, const unsigned char *edid, unsigned int length, uint32_t limit) {
@@ -265,13 +264,15 @@ void evdi_handle_events(evdi_handle handle, struct evdi_event_context *context) 
     if (t497_capture_events) { t497_dispatch(context); return; }
     assert(0 && "failed event channel must not dispatch EVDI events");
 }
-bool evdi_request_update(evdi_handle handle, int buffer) {
-    (void)handle; (void)buffer;
-    if (t623_request_calls >= 0) { t623_request_calls++; return t623_ready; }
-    if (t497_capture_events) return t497_immediate;
-    assert(0 && "failed event channel must not request a capture");
+/* Independent EVDI oracle: a quiet display would leave this request armed. */
+bool evdi_request_update(evdi_handle handle, int buffer)
+{
+    (void)handle;
+    assert(buffer == 0 && t623_request_calls >= 0);
+    t623_request_calls++;
     return false;
 }
+
 static struct evdi_buffer t752_registered;
 static int t752_grabs, t752_count;
 static struct evdi_rect t752_rects[16];
@@ -1060,65 +1061,22 @@ static void test_t750_period(void)
     assert(capture_period_ns(g_capture.fps) == 1);
 }
 
-/* T623: preserve retry recovery, but coalesce watchdog/fallback on one tick. */
-static void test_t623(void)
-{
-    g_capture.have_mode = 1;
-    g_capture.update_pending = 0;
-    g_capture.cadence.last_request_ms = 0;
-    mock_monotonic_ms = 1000;
-    mock_grab_calls = 0;
-    t623_request_calls = 0;
-    long long fallback = 0;
-    request_capture_if_due(&g_capture, g_capture.handle, (1000) * 1000000LL, 16000000);
-    assert(t623_request_calls == 1 && g_capture.update_pending);
-    mock_monotonic_ms = 1250;
-    recover_capture_if_stalled(&g_capture, 1250, &fallback);
-    assert(mock_grab_calls == 1 && "T623 watchdog and fallback must not grab twice on the same tick");
-    assert(fallback == 1250 && !g_capture.update_pending);
-    request_capture_if_due(&g_capture, g_capture.handle, (1250) * 1000000LL, 16000000);
-    assert(t623_request_calls == 2 && g_capture.update_pending);
-    /* Driver sent readiness but its event was lost. Retry must restart capture. */
-    t623_ready = 1;
-    mock_monotonic_ms = 1750;
-    recover_capture_if_stalled(&g_capture, 1750, &fallback);
-    request_capture_if_due(&g_capture, g_capture.handle, (1750) * 1000000LL, 16000000);
-    assert(t623_request_calls == 3 && !g_capture.update_pending);
-    assert(mock_grab_calls == 3 && "T623 lost readiness still recovers to immediate captures");
-    t623_ready = 0;
-    request_capture_if_due(&g_capture, g_capture.handle, (1766) * 1000000LL, 16000000);
-    assert(g_capture.update_pending);
-    on_update_ready(0, &g_capture);
-    assert(!g_capture.update_pending && mock_grab_calls == 4);
-    recover_capture_if_stalled(&g_capture, 2750, &fallback);
-    assert(mock_grab_calls == 5 && "T623 independent one-second fallback remains available");
-    mock_monotonic_ms = -1;
-    mock_grab_calls = -1;
-    t623_request_calls = -1;
-}
-
 static void test_t294(void)
 {
     g_capture.have_mode = 1;
     for (long long elapsed = 249; elapsed <= 251; elapsed++)
     {
-        g_capture.cadence.watchdog_ms = 250;
-        mock_grab_calls = 0;
-        g_capture.update_pending = 1;
-        g_capture.cadence.last_request_ms = 1000;
+        g_capture.cadence = (capture_cadence_t){.idle_until_ns = 1250000000};
         mock_monotonic_ms = 1000 + elapsed;
-        long long last_fallback = mock_monotonic_ms;
-        const int expired = elapsed >= 250;
+        mock_grab_calls = 0;
+        int expired = elapsed >= 250;
         assert(capture_poll_timeout(&g_capture) == (expired ? 0 : 1));
-        recover_capture_if_stalled(&g_capture, mock_monotonic_ms, &last_fallback);
-        assert(g_capture.update_pending == !expired &&
-               "T294: zero-timeout polling cannot retain an expired request");
+        long long now = mock_monotonic_ms * 1000000;
+        capture_if_due(&g_capture, now, 16000000);
+        capture_if_due(&g_capture, now, 16000000);
         assert(mock_grab_calls == expired);
-        recover_capture_if_stalled(&g_capture, mock_monotonic_ms, &last_fallback);
-        assert(mock_grab_calls == expired && "T294: watchdog must not grab twice");
+        assert(capture_poll_timeout(&g_capture) > 0);
     }
-    mock_monotonic_ms = -1;
-    mock_grab_calls = -1;
 }
 
 static void test_t405_writable_fifo(void) {
@@ -1140,7 +1098,6 @@ static void test_t405_capture_deadline(void)
 {
     mock_monotonic_ms = 1000;
     g_capture.have_mode = 1;
-    g_capture.update_pending = 0;
     g_capture.cadence.next_request_ns = 1016000000;
     assert(capture_poll_timeout(&g_capture) == 16 &&
            "T405: capture must wait for its deadline; events wake poll immediately");
@@ -1183,7 +1140,6 @@ static void test_t290(void)
     {
         mock_monotonic_ms = uptimes[i];
         g_capture.have_mode = 1;
-        g_capture.update_pending = 0;
         g_capture.cadence.next_request_ns = 0; /* first request, or an overdue request after a long wait */
         assert(capture_poll_timeout(&g_capture) == 0 && "T290: overdue pipeline capture gained a poll delay");
         g_capture.cadence.next_request_ns = mock_monotonic_ms * 1000000 + 16000000;
@@ -1193,11 +1149,11 @@ static void test_t290(void)
         assert(capture_poll_timeout(&g_capture) == 1);
         g_capture.cadence.next_request_ns = mock_monotonic_ms * 1000000;
         assert(capture_poll_timeout(&g_capture) == 0);
-        g_capture.update_pending = 1;
-        g_capture.cadence.last_request_ms = mock_monotonic_ms - 100;
+        g_capture.cadence.idle_until_ns = (mock_monotonic_ms + 150) * 1000000;
         assert(capture_poll_timeout(&g_capture) == 150);
-        g_capture.cadence.last_request_ms = mock_monotonic_ms - 251;
+        g_capture.cadence.idle_until_ns = (mock_monotonic_ms - 1) * 1000000;
         assert(capture_poll_timeout(&g_capture) == 0);
+        g_capture.cadence.idle_until_ns = 0;
         g_capture.have_mode = 0;
         assert(capture_poll_timeout(&g_capture) == 100);
     }
@@ -1644,6 +1600,7 @@ int main(int argc, char **argv)
     assert(argc == 2);
     canonical_format_fixture(argv[1]);
     static const struct { const char *id; void (*run)(void); } cases[] = {
+        {"T2025", test_t2025_quiet_capture},
         {"T1607", test_t1607_empty_watchdog},
         {"T1688", test_t1688_regular_grabs},
         {"T1690", test_t1690_sample_window},

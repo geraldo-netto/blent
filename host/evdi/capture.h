@@ -43,14 +43,9 @@ typedef struct {
     int scale;
     int fps;
     long long grab_us;
-    int update_pending;
     long long grab_count;
-    long long req_us;
-    long long wait_sum_us;
-    int wait_n;
     long long grab_sum_us;
     int grab_n;
-    int immediate_n;
     int empty_n;
     capture_cadence_t cadence;
     capture_progress_trace_t display_progress_trace;

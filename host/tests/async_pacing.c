@@ -1,35 +1,23 @@
-/* T750: ready callbacks acknowledge immediately, without resetting the rate cap. */
+/* T750: asynchronous activity can wake idle capture but cannot bypass its FPS cap. */
 static void t750_async_case(int fps, int delay)
 {
     g_capture.fps = fps;
     g_capture.have_mode = 1;
-    g_capture.update_pending = 0;
-    g_capture.cadence.last_request_ms = 0;
-    g_capture.cadence.next_request_ns = 0;
+    g_capture.cadence = (capture_cadence_t){0};
     mock_monotonic_ms = 1000;
     mock_grab_calls = 0;
-    t623_request_calls = 0;
-    t623_ready = 0;
-    long long period = capture_period_ns(g_capture.fps);
-    request_capture_if_due(&g_capture, g_capture.handle, 1000000000, period);
-    assert(t623_request_calls == 1 && g_capture.update_pending);
+    long long period = capture_period_ns(fps);
+    capture_if_due(&g_capture, 1000000000, period);
     mock_monotonic_ms += delay;
-    int waits = g_capture.wait_n;
-    on_update_ready(0, &g_capture);
-    assert(mock_grab_calls == 1 && !g_capture.update_pending && g_capture.wait_n == waits + 1);
-    assert(g_capture.cadence.last_request_ms == 1000 &&
-           "T750: early ready callback erased the capture rate deadline");
-    long long remaining_ns = period - (long long)delay * 1000000;
-    int remaining = remaining_ns > 0 ? (int)((remaining_ns + 999999) / 1000000) : 0;
-    assert(capture_poll_timeout(&g_capture) == remaining);
-    /* Duplicate/late readiness still gets GRAB acknowledgement; no second wait. */
-    on_update_ready(0, &g_capture);
-    assert(mock_grab_calls == 2 && g_capture.wait_n == waits + 1);
-    request_capture_if_due(&g_capture, g_capture.handle, mock_monotonic_ms * 1000000, period);
-    assert(t623_request_calls == (remaining ? 1 : 2));
-    mock_monotonic_ms += remaining;
-    request_capture_if_due(&g_capture, g_capture.handle, mock_monotonic_ms * 1000000, period);
-    assert(t623_request_calls == 2 && g_capture.update_pending);
+    long long now = mock_monotonic_ms * 1000000;
+    capture_cadence_wake(&g_capture.cadence);
+    long long left = period - (long long)delay * 1000000;
+    int wait = left > 0 ? (int)((left + 999999) / 1000000) : 0;
+    assert(capture_poll_timeout(&g_capture) == wait);
+    capture_if_due(&g_capture, now, period);
+    assert(mock_grab_calls == (wait ? 1 : 2));
+    capture_if_due(&g_capture, now + wait * 1000000LL, period);
+    assert(mock_grab_calls == 2);
 }
 
 static void test_t750_async(void)

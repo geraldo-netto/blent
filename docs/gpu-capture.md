@@ -103,7 +103,7 @@ explicit opt-in again.
 
 The retained Linux EVDI owner converts BGRA to NV12 only while its FIFO has a
 reader. GPU capture leaves that FIFO unread, so conversion workers stay asleep;
-EVDI continues requesting updates, grabbing pixels and acknowledging flips.
+EVDI continues reading dirty pixels and acknowledging flips.
 On FIFO fallback, opening the reader wakes the capture loop through an eventfd
 and forces a complete conversion of the current framebuffer, even on a static
 desktop. Mode/reader generation checks discard conversions that cross a

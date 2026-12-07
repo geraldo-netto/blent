@@ -48,34 +48,36 @@ static void periods(void)
     assert(capture_period_ns(INT_MAX) == 1);
 }
 
-static void watchdog(void)
+static void idle_deadlines(void)
 {
-    capture_cadence_t cadence = {.last_request_ms = 1000};
-    const int values[] = {INT_MIN, -1, 0, 249, 250, 500, 1000, 1001, INT_MAX};
-    const int expected[] = {250, 250, 250, 250, 250, 500, 1000, 1000, 1000};
-    for (unsigned i = 0; i < sizeof(values) / sizeof(values[0]); i++)
-    {
-        cadence.watchdog_ms = values[i];
-        assert(capture_watchdog_delay(&cadence) == expected[i]);
-        assert(!capture_watchdog_due(&cadence, 1000 + expected[i] - 1));
-        assert(capture_watchdog_due(&cadence, 1000 + expected[i]));
-        capture_cadence_backoff(&cadence);
-        assert(cadence.watchdog_ms == (expected[i] < 500 ? 500 : 1000));
-    }
+    capture_cadence_t cadence = {0};
+    capture_cadence_empty(&cadence, 1000000000);
+    capture_cadence_empty(&cadence, 1249999999);
+    assert(cadence.idle_until_ns == 0);
+    capture_cadence_empty(&cadence, 1250000000);
+    assert(capture_request_wait_ms(&cadence, 1250000000) == 250);
+    capture_cadence_empty(&cadence, 1500000000);
+    assert(capture_request_wait_ms(&cadence, 1500000000) == 500);
+    capture_cadence_empty(&cadence, 2000000000);
+    assert(capture_request_wait_ms(&cadence, 2000000000) == 1000);
+    capture_cadence_empty(&cadence, 3000000000);
+    assert(capture_request_wait_ms(&cadence, 3000000000) == 1000);
+    cadence.next_request_ns = 4010000000;
+    capture_cadence_wake(&cadence);
+    assert(capture_request_wait_ms(&cadence, 4000000000) == 10);
 }
 
-static void polls(void)
+static void idle_bounds(void)
 {
-    capture_cadence_t cadence = {.last_request_ms = 1000, .next_request_ns = 1500000000};
-    const int times[] = {999, 1000, 1100, 1249, 1250, 1251, 1500};
-    const int expected[] = {250, 250, 150, 1, 0, 0, 0};
-    for (unsigned i = 0; i < sizeof(times) / sizeof(times[0]); i++)
-        assert(capture_cadence_poll(&cadence, times[i] * 1000000LL, 1) == expected[i]);
-    assert(capture_cadence_poll(&cadence, 1499000001, 0) == 1);
-    assert(capture_cadence_poll(&cadence, 1500000000, 0) == 0);
-    assert(!capture_fallback_due(1000, 1999));
-    assert(capture_fallback_due(1000, 2000));
-    assert(capture_fallback_due(1000, 2001));
+    const int values[] = {INT_MIN, -1, 0, 249, 250, 499, 500, 999, 1000, INT_MAX};
+    const int expected[] = {250, 250, 250, 250, 500, 500, 1000, 1000, 1000, 1000};
+    for (unsigned i = 0; i < sizeof(values) / sizeof(values[0]); i++)
+    {
+        capture_cadence_t cadence = {.idle_delay_ms = values[i]};
+        capture_cadence_empty(&cadence, 0);
+        capture_cadence_empty(&cadence, 250000000);
+        assert(capture_request_wait_ms(&cadence, 250000000) == expected[i]);
+    }
 }
 
 static void publication(void)
@@ -100,8 +102,8 @@ int main(void)
 {
     periods();
     t1689_poll_rounding();
-    watchdog();
-    polls();
+    idle_deadlines();
+    idle_bounds();
     publication();
     return 0;
 }

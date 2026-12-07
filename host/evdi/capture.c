@@ -36,6 +36,7 @@ static int cmp_int(const void *a, const void *b) {
 
 static void on_dpms(int dpms_mode, void *user_data) {
     capture_context_t *capture = user_data;
+    capture_cadence_wake(&capture->cadence);
     capture->dpms_on = (dpms_mode == 0) ? 1 : 0;
     fprintf(stderr, "[evdi-helper] DPMS: %d (%s)\n", dpms_mode, capture->dpms_on ? "ON" : "OFF");
 }
@@ -192,7 +193,7 @@ static int configure_mode_geometry(capture_context_t *capture, struct evdi_mode 
     if (capture->buffer_registered && new_w == capture->mode_w && new_h == capture->mode_h
             && new_bpp == capture->mode_bpp && new_swap_rb == capture->swap_rb) {
         fprintf(stderr, "[evdi-helper] Mode unchanged, keeping buffer\n");
-        capture->update_pending = 0;
+        capture_cadence_wake(&capture->cadence);
         return 0;
     }
 
@@ -306,7 +307,7 @@ static void on_mode_changed(struct evdi_mode mode, void *user_data) {
     publish_frame(capture);
 
     capture->have_mode = 1;
-    capture->update_pending = 0;
+    capture_cadence_wake(&capture->cadence);
     fprintf(stderr, "[evdi-helper] Buffer 0 registered: %dx%d stride=%d (row_bytes=%d)\n",
             capture->mode_w, capture->mode_h, buf.stride, capture->mode_w * capture->mode_bpp);
 }
@@ -378,7 +379,7 @@ static void grab_snapshot(capture_context_t *capture, int full)
         capture->empty_n++;
     if (num_rects > 0)
     {
-        capture->cadence.watchdog_ms = 250;
+        capture_cadence_wake(&capture->cadence);
         capture->grab_count++;
         capture->grab_us = grabbed_us;
         /* Under the swap lock: the writer thread reassigns the mask pointers
@@ -395,25 +396,6 @@ static void grab_snapshot(capture_context_t *capture, int full)
 static void grab_now(capture_context_t *capture)
 {
     grab_snapshot(capture, 0);
-}
-
-static void on_update_ready(int buffer_to_be_updated, void *user_data)
-{
-    capture_context_t *capture = user_data;
-    (void)buffer_to_be_updated;
-    if (capture->capture_failed || !capture_active(capture))
-        return;
-    if (capture->update_pending)
-    {
-        capture->wait_sum_us += capture_now_us() - capture->req_us;
-        capture->wait_n++;
-    }
-    capture->update_pending = 0;
-    capture->cadence.watchdog_ms = 250;
-    grab_now(capture);
-    /* GRABPIX acknowledges the pending flip before any subsequent request
-       (T599). Keep the request's deadline: an early ready callback must not
-       bypass the configured rate (T750). Overdue requests remain immediate. */
 }
 
 static void on_crtc_state(int state, void *user_data) {
@@ -435,7 +417,9 @@ static int cursor_event_image(struct evdi_cursor_set event, cursor_image_t *imag
     return 1;
 }
 
-static void publish_cursor(capture_context_t *capture) {
+static void publish_cursor(capture_context_t *capture)
+{
+    capture_cadence_wake(&capture->cadence);
     draw_cursor(capture);
     capture->grab_us = capture_now_us();
     publish_frame(capture);
@@ -478,64 +462,22 @@ static int capture_poll_timeout(capture_context_t *capture)
     /* Quiescent or modeless capture waits only for native notifications. */
     if (!capture_active(capture) || !capture->have_mode)
         return 100;
-    return capture_cadence_poll(&capture->cadence, capture_now_ns(), capture->update_pending);
+    return capture_request_wait_ms(&capture->cadence, capture_now_ns());
 }
 
-static void request_capture_if_due(capture_context_t *capture, evdi_handle handle, long long now,
-                                   long long request_period_ns)
+/* The helper registers only buffer 0. Read its accumulated dirty rectangles
+ * directly at the deadline, as for paused flip service and resume. An EVDI
+ * one-shot request can survive arbitrarily long without damage and has no
+ * query or cancel operation. Mixing it with timed reads violates its contract. */
+static void capture_if_due(capture_context_t *capture, long long now_ns, long long period_ns)
 {
-    /* Core capture cycle: request a fresh frame from the compositor at
-       the target fps. If the kernel says pixels are ready right away,
-       grab immediately; otherwise update_ready will fire and grab. */
-    if (!capture->update_pending && now >= capture->cadence.next_request_ns)
-    {
-        capture_cadence_schedule(&capture->cadence, now, request_period_ns);
-        capture->cadence.last_request_ms = now / 1000000;
-        capture->req_us = capture_now_us();
-        if (evdi_request_update(handle, 0))
-        {
-            capture->cadence.watchdog_ms = 250;
-            capture->immediate_n++;
-            grab_now(capture);
-        }
-        else
-        {
-            capture->update_pending = 1;
-        }
-    }
-}
-
-static void recover_pending_update(capture_context_t *capture)
-{
+    if (capture_request_wait_ms(&capture->cadence, now_ns) > 0)
+        return;
+    capture_cadence_schedule(&capture->cadence, now_ns, period_ns);
     long long previous = capture->grab_count;
-    capture->update_pending = 0;
     grab_now(capture);
     if (capture->grab_count == previous)
-    {
-        capture_cadence_backoff(&capture->cadence);
-    }
-}
-
-static void recover_capture_if_stalled(capture_context_t *capture, long long now,
-                                       long long *last_fallback_grab_ms)
-{
-    /* Watchdog: if a request got lost (compositor hiccup), don't stay
-       stuck waiting for update_ready forever. */
-    if (capture->update_pending && capture_watchdog_due(&capture->cadence, now))
-    {
-        recover_pending_update(capture);
-        /* This recovery also satisfies the fallback deadline. A second grab
-         * on the same tick has no intervening update and only repeats work. */
-        (*last_fallback_grab_ms) = now;
-    }
-
-    /* Fallback grab once a second in case no events flow at all */
-    if (capture_fallback_due(*last_fallback_grab_ms, now))
-    {
-        (*last_fallback_grab_ms) = now;
-        if (!capture->update_pending)
-            grab_now(capture);
-    }
+        capture_cadence_empty(&capture->cadence, now_ns);
 }
 
 /* Empirical inverse-CDF rank: first sorted sample whose cumulative fraction
@@ -551,14 +493,14 @@ static void report_capture_stats(capture_context_t *capture, long long now, long
 {
     double elapsed = (now - (*last_stats_ms)) / 1000.0;
     long long grabs = capture->grab_count - (*stats_grab_base);
-    fprintf(stderr, "[evdi-helper] %.1f grabs/s (total %lld), mode:%d dpms:%d pending:%d\n",
-            elapsed > 0 ? grabs / elapsed : 0,
-            capture->grab_count, capture->have_mode, capture->dpms_on, capture->update_pending);
-    fprintf(stderr, "[evdi-helper] cycle: request→ready avg %.1fms (%d waited, %d immediate), grab avg %.1fms (%d, %d empty)\n",
-            capture->wait_n ? capture->wait_sum_us / 1000.0 / capture->wait_n : 0.0, capture->wait_n, capture->immediate_n,
-            capture->grab_n ? capture->grab_sum_us / 1000.0 / capture->grab_n : 0.0, capture->grab_n, capture->empty_n);
-    capture->wait_sum_us = 0; capture->wait_n = 0; capture->grab_sum_us = 0; capture->grab_n = 0;
-    capture->immediate_n = 0; capture->empty_n = 0;
+    fprintf(stderr, "[evdi-helper] %.1f grabs/s (total %lld), mode:%d dpms:%d\n",
+            elapsed > 0 ? grabs / elapsed : 0, capture->grab_count, capture->have_mode, capture->dpms_on);
+    fprintf(stderr, "[evdi-helper] cycle: grab avg %.1fms (%d reads, %d empty)\n",
+            capture->grab_n ? capture->grab_sum_us / 1000.0 / capture->grab_n : 0.0,
+            capture->grab_n, capture->empty_n);
+    capture->grab_sum_us = 0;
+    capture->grab_n = 0;
+    capture->empty_n = 0;
 
     /* Capture-side latency: grab → convert → into the encoder's FIFO. */
     int snapshot[LAT_SAMPLES];
@@ -590,8 +532,7 @@ static void resume_capture(capture_context_t *capture)
         return;
     mark_all_dirty(capture);
     frame_exchange_set_ready(capture->frames, 1);
-    capture->update_pending = 0;
-    capture->cadence.last_request_ms = capture_now_ms();
+    capture_cadence_wake(&capture->cadence);
     capture->cadence.next_request_ns = capture_now_ns() + capture_period_ns(capture->fps);
     capture->publication.sent_us = 0;
     long long previous = capture->grab_count;
@@ -739,7 +680,7 @@ static int shared_poll_timeout(capture_context_t *capture, int timeout_ms)
     return due < timeout_ms ? due : timeout_ms;
 }
 
-static int capture_tick(capture_context_t *capture, evdi_handle handle, long long request_period_ns,
+static int capture_tick(capture_context_t *capture, long long request_period_ns,
                         long long *last_stats_ms, long long *stats_grab_base)
 {
     if (!capture_active(capture))
@@ -747,8 +688,7 @@ static int capture_tick(capture_context_t *capture, evdi_handle handle, long lon
     if (!capture->have_mode)
         return 1;
     long long now = capture_now_ms();
-    request_capture_if_due(capture, handle, capture_now_ns(), request_period_ns);
-    recover_capture_if_stalled(capture, now, &capture->cadence.last_fallback_grab_ms);
+    capture_if_due(capture, capture_now_ns(), request_period_ns);
     if (now - *last_stats_ms >= 5000)
         report_capture_stats(capture, now, last_stats_ms, stats_grab_base);
     return publish_shared_capture(capture);
@@ -802,7 +742,6 @@ int capture_run(capture_context_t *capture, evdi_handle handle)
     struct evdi_event_context evtctx = {
         .dpms_handler = on_dpms,
         .mode_changed_handler = on_mode_changed,
-        .update_ready_handler = on_update_ready,
         .crtc_state_handler = on_crtc_state,
         .cursor_set_handler = on_cursor_set,
         .cursor_move_handler = on_cursor_move,
@@ -838,7 +777,7 @@ int capture_run(capture_context_t *capture, evdi_handle handle)
         if (!service_shared_capture(capture, fds[1].revents))
             return 1;
 
-        if (!capture_tick(capture, handle, request_period_ns, &last_stats_ms, &stats_grab_base))
+        if (!capture_tick(capture, request_period_ns, &last_stats_ms, &stats_grab_base))
             return 1;
     }
     return capture->capture_failed;

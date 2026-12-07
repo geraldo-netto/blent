@@ -9,12 +9,17 @@ use std::{path::PathBuf, process::Command};
 struct Harness(tempfile::TempDir);
 
 #[test]
+fn t2025_static_capture_avoids_premature_grabs_and_duplicate_requests() {
+    Harness::build("T1607").run("T2025");
+}
+
+#[test]
 fn t1688_regular_grabs_suppress_redundant_fallbacks() {
     Harness::build("T1688").run("T1688");
 }
 
 #[test]
-fn t1607_empty_capture_watchdog_backs_off_without_losing_recovery() {
+fn t1607_empty_reads_back_off_to_one_per_second() {
     Harness::build("T1607").run("T1607");
 }
 
@@ -490,7 +495,7 @@ fn t293_nv12_preserves_neutral_gray_and_bt709_colors() {
 }
 
 #[test]
-fn t294_capture_watchdog_recovers_at_poll_deadline() {
+fn t294_capture_services_expired_deadline_once() {
     Harness::build("T294").run("T294");
 }
 
@@ -596,7 +601,7 @@ fn t418_shared_capture_ownership_pacing_and_control_fuzz() {
 }
 
 #[test]
-fn t623_watchdog_coalesces_grabs_and_recovers_lost_events() {
+fn t623_capture_recovers_dirty_pixels_without_ready_events() {
     Harness::build("T623").run("T623");
 }
 
@@ -661,7 +666,7 @@ fn t783_native_framebuffer_avoids_swizzle_and_preserves_mode_lifetime() {
 }
 
 #[test]
-fn t750_ready_callbacks_acknowledge_without_erasing_rate_deadlines() {
+fn t750_asynchronous_wakes_respect_frame_deadlines() {
     Harness::build("T750-async").run("T750-async");
 }
 

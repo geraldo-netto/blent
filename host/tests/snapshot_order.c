@@ -29,10 +29,10 @@ static void t750_check_latest(unsigned wanted) {
 
 static void t750_publish_batch(unsigned frame) {
     t752_grabs=1;
-    on_update_ready(0,&g_capture);
+    grab_now(&g_capture);
     t750_check_latest(frame);
-    /* Duplicate ready callback with empty damage must preserve the snapshot. */
-    t752_count=0;on_update_ready(0,&g_capture);t750_check_latest(frame);
+    /* Repeated read with empty damage must preserve the snapshot. */
+    t752_count=0;grab_now(&g_capture);t750_check_latest(frame);
 }
 
 static void t750_oracle_mutations(unsigned char *pixels) {

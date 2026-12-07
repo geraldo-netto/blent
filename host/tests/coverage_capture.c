@@ -11,7 +11,7 @@ static void t497_dispatch(struct evdi_event_context *context) {
     context->cursor_set_handler((struct evdi_cursor_set){0}, context->user_data);
     context->cursor_move_handler((struct evdi_cursor_move){0}, context->user_data);
     mock_monotonic_ms += 1000;
-    context->update_ready_handler(0, context->user_data);
+    assert(context->update_ready_handler == NULL);
     if (++t497_event_count == 6) g_running = 0;
 }
 
@@ -32,7 +32,6 @@ static void test_t497_callbacks(void) {
     assert(pipe(channel) == 0 && write(channel[1], "x", 1) == 1);
     struct evdi_device_context handle = {.fd = channel[0]};
     g_capture.handle = &handle;
-    t497_immediate = 1;
     t497_rectangles = 1;
     g_frames.latency_count = 3;
     g_frames.latency[0] = 3000; g_frames.latency[1] = 1000; g_frames.latency[2] = 2000;
@@ -42,13 +41,9 @@ static void test_t497_callbacks(void) {
     t497_rectangles = 128; /* Report overflow without writing past the driver buffer. */
     grab_now(&g_capture);
     assert(g_frames.latest_valid);
-    g_capture.update_pending = 0;
-    t497_immediate = 0;
-    request_capture_if_due(&g_capture, &handle, (10000) * 1000000LL, 16000000);
-    assert(g_capture.update_pending);
-    long long fallback = 0;
-    recover_capture_if_stalled(&g_capture, 11000, &fallback);
-    assert(!g_capture.update_pending && fallback == 11000);
+    int previous = g_capture.grab_n;
+    capture_if_due(&g_capture, 10000000000, 16000000);
+    assert(g_capture.grab_n == previous + 1);
     writer_state_t state = {.last_write_ms = 6000};
     g_frames.writer_busy = 1;
     assert(!writer_frame_due(&g_writer, &state, 0));
@@ -68,7 +63,7 @@ static void test_t497_main(void) {
     FILE *file = fopen(edid, "wb"); assert(file);
     assert(fwrite(fixture_edid, 1, sizeof(fixture_edid), file) == sizeof(fixture_edid));
     assert(fclose(file) == 0);
-    t497_capture_events = 1; t497_immediate = 0; t497_rectangles = 0;
+    t497_capture_events = 1; t497_rectangles = 0;
     mock_monotonic_ms = 0;
     g_running = 1;
     int found = -1;

@@ -9,9 +9,10 @@
  * acknowledgements remain the capture adapter's responsibility. */
 typedef struct
 {
-    long long last_request_ms;
+    long long idle_threshold_ns;
+    long long idle_until_ns;
     long long next_request_ns;
-    int watchdog_ms;
+    int idle_delay_ms;
     long long last_fallback_grab_ms;
 } capture_cadence_t;
 
@@ -24,11 +25,10 @@ typedef struct
 long long capture_period_ns(int fps);
 void capture_cadence_schedule(capture_cadence_t *cadence, long long now_ns, long long period_ns);
 int capture_request_wait_ms(const capture_cadence_t *cadence, long long now_ns);
-int capture_watchdog_delay(const capture_cadence_t *cadence);
-void capture_cadence_backoff(capture_cadence_t *cadence);
-int capture_cadence_poll(const capture_cadence_t *cadence, long long now_ns, int update_pending);
-int capture_watchdog_due(const capture_cadence_t *cadence, long long now_ms);
-int capture_fallback_due(long long last_grab_ms, long long now_ms);
+/* Active dirty reads run at the configured FPS. After 250 ms without damage,
+ * idle reads back off to one per second. Activity restores the frame clock. */
+void capture_cadence_wake(capture_cadence_t *cadence);
+void capture_cadence_empty(capture_cadence_t *cadence, long long now_ns);
 long long capture_publication_interval_us(const capture_publication_t *publication, int fps);
 int capture_publication_wait_ms(const capture_publication_t *publication, int fps, long long now_us);
 

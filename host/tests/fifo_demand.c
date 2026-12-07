@@ -26,9 +26,8 @@ static void test_t580_no_reader(void) {
            "T580: no FIFO reader must mean no NV12 conversion jobs");
     t497_capture_events = 1;
     t497_rectangles = 1;
-    g_capture.update_pending = 1;
-    on_update_ready(0, &g_capture);
-    assert(!g_capture.update_pending && g_capture.grab_count == 1);
+    grab_now(&g_capture);
+    assert(g_capture.grab_count == 1);
     assert(g_conversion.last_jobs == 0 && !g_frames.latest_valid);
     t580_stop_writer(writer);
     assert(unlink(path) == 0 && rmdir(directory) == 0);

@@ -13,6 +13,13 @@ from summarize import battery_summary, cpu_delta, load_lines, window_values
 
 
 class BaselineMeasurementTests(unittest.TestCase):
+    def test_t2025_dirty_read_window(self):
+        logs = [dict(message='[evdi-helper] cycle: grab avg 0.3ms (8 reads, 5 empty)')]
+        result = window_values(logs)['capture_cycle_window']
+        self.assertEqual(result['grab_mean_ms']['minimum'], 0.3)
+        self.assertEqual(result['reads']['minimum'], 8)
+        self.assertEqual(result['empty_reads']['minimum'], 5)
+
     def test_t1690_capture_window_preserves_sample_count_and_capacity(self):
         logs = [dict(message='capture→fifo p50 127.0ms p95 243.0ms (first 256 samples; cap 256 per report)'),
                 dict(message='capture→fifo p50 7.0ms p95 8.0ms (first 2 samples; cap 256 per report)')]
