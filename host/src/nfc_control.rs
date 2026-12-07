@@ -6,6 +6,7 @@ use blent_config::nfc::{
     control::{describe, NfcController, NfcState, NfcStatus},
     NfcProfile, Outcome,
 };
+use blent_config::retirement::observations::{Observations, Reservation};
 use std::{
     future::Future,
     sync::{Arc, Mutex},
@@ -15,37 +16,27 @@ use tokio::sync::watch;
 #[derive(Clone)]
 pub struct Report {
     status: watch::Sender<NfcStatus>,
-    // One temporary ADB reverse lease per attempt.
-    retirement: Arc<Mutex<Option<blent_config::retirement::Completion>>>,
+    // One original ADB mapping or USB registration per attempt.
+    retirement: Arc<Mutex<Observations<1>>>,
 }
 
 impl Report {
     pub fn new(status: watch::Sender<NfcStatus>) -> Self {
         Self {
             status,
-            retirement: Arc::new(Mutex::new(None)),
+            retirement: Arc::default(),
         }
     }
-    /// Record proof immediately after native creation. Observation owns nothing.
-    pub fn retain(&self, completion: blent_config::retirement::Completion) -> Result<()> {
-        let mut slot = self.lock();
-        ensure!(
-            slot.as_ref()
-                .is_none_or(blent_config::retirement::Completion::is_complete),
-            "NFC retirement observation capacity retained"
-        );
-        *slot = Some(completion);
-        Ok(())
+    pub(crate) fn reserve_native(&self) -> std::io::Result<Reservation> {
+        self.lock().reserve()
     }
-    fn lock(&self) -> std::sync::MutexGuard<'_, Option<blent_config::retirement::Completion>> {
+    fn lock(&self) -> std::sync::MutexGuard<'_, Observations<1>> {
         self.retirement
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
     pub(crate) fn native_retired(&self) -> bool {
-        self.lock()
-            .as_ref()
-            .is_none_or(blent_config::retirement::Completion::is_complete)
+        self.lock().complete()
     }
     pub(crate) async fn wait_native(&self) {
         if self.native_retired() {

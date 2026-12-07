@@ -206,7 +206,7 @@ async fn t1668_silent_peer_cannot_hold_authentication() {
 async fn t1668_missing_tablet_answer_fails_at_the_deadline() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_millis(50);
-    let error = protocol::receive(&listener, &token(), deadline)
+    let error = protocol::receive(&listener, &token(), deadline, Target::Adb(None))
         .await
         .unwrap_err();
     assert!(format!("{error:#}").contains("did not answer"));
@@ -221,7 +221,7 @@ async fn t1668_missing_tablet_answer_fails_at_the_deadline() {
         tokio::time::sleep(Duration::from_millis(500)).await;
     });
     let deadline = tokio::time::Instant::now() + Duration::from_millis(200);
-    let error = protocol::receive(&listener, &token(), deadline)
+    let error = protocol::receive(&listener, &token(), deadline, Target::Adb(None))
         .await
         .unwrap_err();
     assert!(format!("{error:#}").contains("did not finish"));
@@ -266,8 +266,16 @@ async fn t1668_stopped_usb_and_invalid_requests_never_start_native_work() {
         usb_peer: Some("a".repeat(64)),
         ..NfcProfile::default()
     };
-    let error = run_attempt(usb, stop.clone(), &report).await.unwrap_err();
-    assert!(format!("{error:#}").contains("not implemented"));
+    let (_sender, stopped) = watch::channel(true);
+    assert_eq!(
+        run_attempt(usb.clone(), stopped, &report).await.unwrap(),
+        None
+    );
+    #[cfg(not(feature = "accessory-transport"))]
+    {
+        let error = run_attempt(usb, stop.clone(), &report).await.unwrap_err();
+        assert!(format!("{error:#}").contains("requires accessory-transport"));
+    }
     let invalid = NfcProfile {
         wait_seconds: 4,
         ..NfcProfile::default()
@@ -277,7 +285,7 @@ async fn t1668_stopped_usb_and_invalid_requests_never_start_native_work() {
         transport_capabilities(),
         Transports {
             adb: true,
-            usb: false
+            usb: cfg!(feature = "accessory-transport")
         }
     );
     assert!(report.native_retired());
@@ -288,7 +296,7 @@ async fn t1668_run_waits_for_retained_native_cleanup() {
     let native = blent_config::retirement::Pool::new(1).unwrap();
     let owner = native.reserve().unwrap();
     let report = report();
-    report.retain(owner.completion()).unwrap();
+    report.reserve_native().unwrap().bind(owner.completion());
     let (_stop, stopped) = watch::channel(true);
     let released = Arc::new(AtomicUsize::new(0));
     let observed = released.clone();
@@ -465,3 +473,4 @@ fn t1668_adb_read_uses_its_own_mapping_and_cleans_it_up() {
         String::from_utf8_lossy(&result.stderr)
     );
 }
+mod usb;

@@ -165,10 +165,10 @@ fn t1668_completion_waits_for_retained_native_cleanup_and_capacity() {
     let native = blent_config::retirement::Pool::new(2).unwrap();
     let owner = native.reserve().unwrap();
     let report = Report::new(watch::channel(NfcStatus::default()).0);
-    report.retain(owner.completion()).unwrap();
+    report.reserve_native().unwrap().bind(owner.completion());
     let second = native.reserve().unwrap();
     assert!(
-        report.retain(second.completion()).is_err(),
+        report.reserve_native().is_err(),
         "T1668 replaced live proof"
     );
     assert!(!report.native_retired());
@@ -184,7 +184,7 @@ fn t1668_completion_waits_for_retained_native_cleanup_and_capacity() {
     runtime.block_on(waiting.wait_native());
     assert_eq!(report.status().state, NfcState::Stopping);
     assert!(report.native_retired());
-    report.retain(second.completion()).unwrap();
+    report.reserve_native().unwrap().bind(second.completion());
     released.join().unwrap();
 }
 

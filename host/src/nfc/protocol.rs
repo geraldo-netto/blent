@@ -1,16 +1,18 @@
 //! T1668: authenticate one tablet connection and read exactly one bounded outcome.
-use anyhow::{Context, Result};
+use anyhow::{ensure, Context, Result};
+use blent_config::connection::media::Target;
 use blent_config::nfc::{wire, Outcome, ACK, FRAME_HEADER_BYTES, GREETING_BYTES};
+use futures_util::{stream::FuturesUnordered, StreamExt};
 use std::time::Duration;
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    net::TcpListener,
+    net::{TcpListener, TcpStream},
     time::Instant,
 };
 
-/// A connection must authenticate promptly; unauthenticated peers cannot hold the session.
+/// USB starts this budget at the first byte. ADB starts it at accept.
 pub(super) const GREETING_DEADLINE: Duration = Duration::from_secs(2);
-/// The tablet connects only after it holds the complete outcome.
+/// After the greeting the tablet holds its complete outcome.
 pub(super) const OUTCOME_DEADLINE: Duration = Duration::from_secs(5);
 
 /// Unauthenticated or stale connections are discarded; the first authenticated
@@ -19,24 +21,52 @@ pub(super) async fn receive(
     listener: &TcpListener,
     token: &str,
     deadline: Instant,
+    target: Target<'_>,
 ) -> Result<Outcome> {
-    loop {
-        let (mut socket, _) = tokio::time::timeout_at(
-            deadline,
-            crate::listener_retry::transient(|| listener.accept()),
-        )
+    let usb = matches!(target, Target::Usb(_));
+    let mut socket = tokio::time::timeout_at(deadline, authenticated_socket(listener, token, usb))
         .await
         .context("The tablet did not answer the NFC request in time")??;
-        let greeting = (Instant::now() + GREETING_DEADLINE).min(deadline);
-        if let Ok(Ok(())) =
-            tokio::time::timeout_at(greeting, authenticate(&mut socket, token)).await
-        {
-            let complete = (Instant::now() + OUTCOME_DEADLINE).min(deadline);
-            return tokio::time::timeout_at(complete, outcome(&mut socket))
-                .await
-                .context("The tablet did not finish sending its NFC result")?;
+    let complete = (Instant::now() + OUTCOME_DEADLINE).min(deadline);
+    tokio::time::timeout_at(complete, async {
+        let result = outcome(&mut socket).await?;
+        if usb {
+            ensure!(
+                socket.read_u8().await? == ACK,
+                "Invalid NFC acknowledgement receipt"
+            );
+        }
+        Ok(result)
+    })
+    .await
+    .context("The tablet did not finish sending its NFC result")?
+}
+
+/// One eager broker socket can wait for the user to present a tag. A bounded
+/// set lets the original peer proceed alongside stale loopback connections.
+/// Dropping the attempt releases every candidate socket and its greeting.
+async fn authenticated_socket(listener: &TcpListener, token: &str, usb: bool) -> Result<TcpStream> {
+    const MAX_CANDIDATES: usize = 4;
+    let mut candidates = FuturesUnordered::new();
+    loop {
+        tokio::select! {
+            biased;
+            Some(candidate) = candidates.next(), if !candidates.is_empty() => {
+                if let Ok(socket) = candidate { return Ok(socket); }
+            }
+            accepted = crate::listener_retry::transient(|| listener.accept()), if candidates.len() < MAX_CANDIDATES => {
+                candidates.push(candidate(accepted?.0, token, usb));
+            }
         }
     }
+}
+
+async fn candidate(mut socket: TcpStream, token: &str, usb: bool) -> Result<TcpStream> {
+    if usb {
+        ensure!(socket.peek(&mut [0]).await? > 0, "Closed NFC connection");
+    }
+    tokio::time::timeout(GREETING_DEADLINE, authenticate(&mut socket, token)).await??;
+    Ok(socket)
 }
 
 pub(super) async fn authenticate(socket: &mut (impl AsyncRead + Unpin), token: &str) -> Result<()> {
