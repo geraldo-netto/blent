@@ -91,7 +91,7 @@ mod linux {
         );
         Ok((header, bytes))
     }
-    async fn exchange(stream: &mut dyn Stream) -> Result<()> {
+    async fn bootstrap(stream: &mut dyn Stream) -> Result<Multiplexer> {
         let mut mux = Multiplexer::new(7, 9, 1048576, 64, 65536)?;
         for id in (1..=CHANNELS).filter(|id| *id != Channel::Management as u8) {
             mux.activate(Channel::try_from(id)?, 9)?;
@@ -101,6 +101,10 @@ mod linux {
             let (header, _) = receive(stream, &mut mux).await?;
             ensure!(header.kind == Kind::Credit, "initial credit missing");
         }
+        Ok(mux)
+    }
+    async fn exchange(stream: &mut dyn Stream) -> Result<()> {
+        let mut mux = bootstrap(stream).await?;
         println!("sequence,channel,payload_bytes,echo_roundtrip_ns");
         let start = std::time::Instant::now();
         for sequence in 0..4096usize {
