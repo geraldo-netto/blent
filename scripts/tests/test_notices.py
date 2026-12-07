@@ -6,11 +6,21 @@ import shutil
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 from urllib.parse import unquote, urlsplit
 import release_signing_fixture
 
 REPO = Path(__file__).resolve().parents[2]
 NOTICES = ['LICENSE', 'COPYRIGHT.md', 'THIRD_PARTY_LICENSES.md', 'licenses/libevdi-LGPL-2.1.txt']
+
+
+def omitted_fixture_inputs(directory, names):
+    relative = Path(directory).relative_to(REPO)
+    if relative == Path('docs'):
+        return {'reviews', 'benchmarks'}.intersection(names)
+    if relative == Path('scripts/rust-source'):
+        return {'target', '__pycache__'}.intersection(names)
+    return {'__pycache__'}.intersection(names)
 
 
 class NoticeTest(unittest.TestCase):
@@ -70,6 +80,22 @@ class NoticeTest(unittest.TestCase):
             self.assertEqual((root / 'arch/usr/share/blent/gpu-boot-order.sh').read_bytes(),
                              (REPO / 'scripts/gpu-boot-order.sh').read_bytes(), 'T700: Arch GPU ordering missing')
 
+    def test_t2081_fixture_does_not_copy_local_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            source, staged = Path(directory) / 'source', Path(directory) / 'staged'
+            staged.mkdir()
+            for name in ['docs/reviews/raw', 'docs/benchmarks/raw', 'docs/benchmarks.md',
+                         'docs/assets/guide.svg', 'scripts/benchmarks/current.py',
+                         'scripts/rust-source/target/debug/tool', 'scripts/tests/__pycache__/test.pyc']:
+                path = source / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text('fixture')
+            (source / 'Makefile').write_text('VERSION = fixture\n')
+            with patch(__name__ + '.REPO', source):
+                self.copy_sources(staged)
+            self.assertEqual(sorted(p.relative_to(staged).as_posix() for p in staged.rglob('*') if p.is_file()),
+                             ['Makefile', 'docs/assets/guide.svg', 'docs/benchmarks.md', 'scripts/benchmarks/current.py'])
+
     def copy_sources(self, root):
         for name in ['Makefile', 'README.md', 'LICENSE', 'COPYRIGHT.md', 'THIRD_PARTY_LICENSES.md', 'SECURITY.md',
                      'CHANGELOG.md', 'CONTRIBUTING.md', 'scripts', 'packaging', 'docs', 'licenses']:
@@ -77,7 +103,7 @@ class NoticeTest(unittest.TestCase):
             if not source.exists():
                 continue
             if source.is_dir():
-                shutil.copytree(source, root / name)
+                shutil.copytree(source, root / name, ignore=omitted_fixture_inputs)
             else:
                 shutil.copy(source, root / name)
 
