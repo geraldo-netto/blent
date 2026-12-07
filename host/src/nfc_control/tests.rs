@@ -82,19 +82,21 @@ fn t1668_stop_cancels_a_pending_read_without_an_outcome() {
     wait(|| controller.start(NfcProfile::default()).is_ok());
 }
 
+fn simulated_outcome(mode: usize) -> Result<Option<Outcome>> {
+    match mode {
+        0 => Err(anyhow::anyhow!("adb unavailable")),
+        1 => Ok(Some(Outcome::refused(Status::Disabled)?)),
+        _ => panic!("T1668 backend panic"),
+    }
+}
+
 #[test]
 fn t1668_failures_and_refusals_are_explicit_and_release_admission() {
     let mode = Arc::new(AtomicUsize::new(0));
     let selected = mode.clone();
     let controller = Controller::with_pool(pool(), move |_, _, _| {
         let mode = selected.load(Ordering::SeqCst);
-        async move {
-            match mode {
-                0 => Err(anyhow::anyhow!("adb unavailable")),
-                1 => Ok(Some(Outcome::refused(Status::Disabled)?)),
-                _ => panic!("T1668 backend panic"),
-            }
-        }
+        async move { simulated_outcome(mode) }
     })
     .unwrap();
     controller.start(NfcProfile::default()).unwrap();
