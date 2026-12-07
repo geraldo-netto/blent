@@ -1033,7 +1033,7 @@ Rejected config replies also echo the submitted fields in `requested`; Android
 ignores replies superseded by newer requests and checks queued UI callbacks
 against the current request and connection generation. A matching rejection
 restores confirmed preferences, corrects reconnect parameters and shows the
-reason in the settings sheet. Older clients may ignore this added status.
+reason in the settings sheet.
 
 The Android client marks its control connection authenticated only after
 `status: "connected"` from the current socket. Disconnects clear that state;
@@ -1107,10 +1107,12 @@ original-owner checks and cleanup barriers.
 
 The monitor supplies actual ADB transport to each attachment generation. The
 accepted control lease snapshots that route into an optional `transport` greeting
-field (`usb` or `network`), independently of physical identity. Android resets it
-on connection retirement; old hosts or unknown values remain conservative. The
-loopback socket address and USB charging state never determine the route. Network
-ADB can use a medium other than Wi-Fi; this metadata does not identify the radio.
+field (`usb` or `network`), independently of physical identity. The host omits the
+field when the route is unknown. Android treats missing or unrecognized values as
+unknown and resets the observation on connection retirement. Active media on an
+unknown route retains Wi-Fi wake demand in battery saver. The loopback socket
+address and USB charging state never determine the route. Network ADB can use a
+medium other than Wi-Fi; this metadata does not identify the radio.
 
 ### Android decoder lifetime
 
