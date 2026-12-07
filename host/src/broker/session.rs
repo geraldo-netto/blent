@@ -7,7 +7,7 @@ use blent_config::connection::{
     management::{Credential, Decoder, Key, Message, Outcome, Profile, Reason, Resource},
     mux::Multiplexer,
     pairing::Ticket,
-    resources::{Install, Lease, Resources, Role},
+    resources::{Install, Lease, Resources},
     wire::{
         Channel, Header, Kind, AUTHENTICATED_SESSION, CHANNELS, MAX_COUNTER, MAX_CREDIT,
         MAX_PAYLOAD,
@@ -103,7 +103,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
         let transport = Transport::new(stream, mux, limits.io_timeout)?;
         Ok(Self {
             transport: Some(transport),
-            resources: Resources::new(Role::Host, ticket)?,
+            resources: Resources::new(ticket)?,
             slots: std::array::from_fn(|_| None),
             channels: Channels::new(limits.channel_bytes),
             decoder: Decoder::new(),

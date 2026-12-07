@@ -11,15 +11,12 @@ use super::{
     wire::MAX_COUNTER,
 };
 use anyhow::{ensure, Result};
+#[cfg(test)]
+mod tablet_peer;
 mod timeout;
 mod transitions;
 pub use timeout::AdmissionTimeout;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Role {
-    Host,
-    Tablet,
-}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Install {
     Activate,
@@ -88,26 +85,30 @@ impl Slot {
 /// A closing slot remains quarantined indefinitely if actual retirement cannot
 /// be established; it cannot stall allocation of another resource's slot.
 pub struct Resources {
-    role: Role,
+    #[cfg(test)]
+    tablet_peer: bool,
     connection: Ticket,
     connected: bool,
     request: u64,
-    last_requests: [u64; Resource::COUNT],
+    #[cfg(test)]
+    last_offers: [u64; Resource::COUNT],
     generations: [u64; Resource::COUNT],
     slots: [Option<Slot>; Resource::COUNT],
 }
 impl Resources {
-    pub fn new(role: Role, connection: Ticket) -> Result<Self> {
+    pub fn new(connection: Ticket) -> Result<Self> {
         ensure!(
             (1..=MAX_COUNTER).contains(&connection.epoch),
             "invalid connection epoch"
         );
         Ok(Self {
-            role,
+            #[cfg(test)]
+            tablet_peer: false,
             connection,
             connected: true,
             request: 0,
-            last_requests: [0; Resource::COUNT],
+            #[cfg(test)]
+            last_offers: [0; Resource::COUNT],
             generations: [1; Resource::COUNT],
             slots: std::array::from_fn(|_| None),
         })
@@ -119,10 +120,9 @@ impl Resources {
         now: i64,
         timeout: i64,
     ) -> Result<Lease> {
-        ensure!(
-            self.role == Role::Host && self.request < MAX_COUNTER,
-            "host request unavailable"
-        );
+        #[cfg(test)]
+        ensure!(!self.tablet_peer, "host request unavailable");
+        ensure!(self.request < MAX_COUNTER, "host request unavailable");
         let key = Key {
             resource,
             request: self.request + 1,
@@ -131,10 +131,6 @@ impl Resources {
         let lease = self.insert(key, owner, now, timeout)?;
         self.request = key.request;
         Ok(lease)
-    }
-    pub fn offer(&mut self, key: Key, owner: u64, now: i64, timeout: i64) -> Result<Lease> {
-        ensure!(self.role == Role::Tablet, "only tablet accepts offers");
-        self.insert(key, owner, now, timeout)
     }
     fn insert(&mut self, key: Key, owner: u64, now: i64, timeout: i64) -> Result<Lease> {
         key.validate()?;
@@ -149,17 +145,12 @@ impl Resources {
             .ok_or_else(|| anyhow::anyhow!("deadline overflow"))?;
         let index = key.resource as usize - 1;
         ensure!(self.slots[index].is_none(), "resource still owned");
-        ensure!(
-            key.request > self.last_requests[index] && key.generation == self.generations[index],
-            "stale offer"
-        );
         let lease = Lease {
             connection: self.connection.clone(),
             key,
             owner,
         };
         self.slots[index] = Some(Slot::new(lease.clone(), deadline));
-        self.last_requests[index] = key.request;
         Ok(lease)
     }
     fn slot(&mut self, lease: &Lease) -> Result<&mut Slot> {
@@ -260,18 +251,20 @@ impl Resources {
 }
 
 #[cfg(test)]
+mod paired_tests;
+#[cfg(test)]
+mod mux_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::connection::pairing::PeerId;
     #[test]
     fn t851_request_and_generation_exhaustion_never_wrap() {
-        let mut resources = Resources::new(
-            Role::Host,
-            Ticket {
-                epoch: 1,
-                peer: PeerId::parse("ab".repeat(32)).unwrap(),
-            },
-        )
+        let mut resources = Resources::new(Ticket {
+            epoch: 1,
+            peer: PeerId::parse("ab".repeat(32)).unwrap(),
+        })
         .unwrap();
         resources.request = MAX_COUNTER - 1;
         resources.generations[0] = MAX_COUNTER;

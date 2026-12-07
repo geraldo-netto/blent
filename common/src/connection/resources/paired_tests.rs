@@ -1,5 +1,5 @@
 //! T851: authority, ordering and actual-retirement contract.
-use blent_config::connection::{
+use crate::connection::{
     management::{Key, Outcome, Resource},
     pairing::{PeerId, Ticket as Connection},
     resources::*,
@@ -12,8 +12,8 @@ fn connection(epoch: u64) -> Connection {
 }
 fn pair() -> (Resources, Resources) {
     (
-        Resources::new(Role::Host, connection(1)).unwrap(),
-        Resources::new(Role::Tablet, connection(1)).unwrap(),
+        Resources::new(connection(1)).unwrap(),
+        Resources::new_tablet(connection(1)).unwrap(),
     )
 }
 fn offer(host: &mut Resources, tablet: &mut Resources, resource: Resource) -> (Lease, Lease) {
@@ -132,7 +132,7 @@ fn t851_deadline_is_absolute_and_disconnect_does_not_prove_retirement() {
     h.finish(&a).unwrap();
     t.finish(&b).unwrap();
     assert!(h.begin(Resource::Speakers, 11, 0, 100).is_err());
-    let mut next = Resources::new(Role::Host, connection(2)).unwrap();
+    let mut next = Resources::new(connection(2)).unwrap();
     let fresh = next.begin(Resource::Speakers, 11, 0, 100).unwrap();
     assert_ne!(fresh, a);
     assert!(next.prepared(&a, 1).is_err());
@@ -171,8 +171,8 @@ fn t851_late_prepared_permission_and_admission_cannot_restore_authority() {
 }
 #[test]
 fn t851_invalid_bounds_roles_keys_and_out_of_order_events() {
-    assert!(Resources::new(Role::Host, connection(0)).is_err());
-    assert!(Resources::new(Role::Tablet, connection(u64::MAX)).is_err());
+    assert!(Resources::new(connection(0)).is_err());
+    assert!(Resources::new_tablet(connection(u64::MAX)).is_err());
     let (mut h, mut t) = pair();
     for (owner, now, timeout) in [
         (0, 0, 1),

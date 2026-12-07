@@ -2,17 +2,14 @@ use super::*;
 use crate::connection::{
     management::Resource,
     pairing::{PeerId, Ticket},
-    resources::{Resources, Role},
+    resources::Resources,
 };
 
 fn resources() -> Resources {
-    Resources::new(
-        Role::Host,
-        Ticket {
-            epoch: 1,
-            peer: PeerId::parse("ab".repeat(32)).unwrap(),
-        },
-    )
+    Resources::new(Ticket {
+        epoch: 1,
+        peer: PeerId::parse("ab".repeat(32)).unwrap(),
+    })
     .unwrap()
 }
 #[test]
@@ -85,13 +82,10 @@ fn t1103_late_peer_preparation_cannot_grant_expired_resource() {
 }
 
 fn tablet() -> Resources {
-    Resources::new(
-        Role::Tablet,
-        Ticket {
-            epoch: 1,
-            peer: PeerId::parse("ab".repeat(32)).unwrap(),
-        },
-    )
+    Resources::new_tablet(Ticket {
+        epoch: 1,
+        peer: PeerId::parse("ab".repeat(32)).unwrap(),
+    })
     .unwrap()
 }
 fn key() -> crate::connection::management::Key {

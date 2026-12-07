@@ -1,20 +1,16 @@
 //! T851: compose policy with real mux credits/terminals, not mock retirement.
-use blent_config::connection::{
+use crate::connection::{
     management::Resource,
     mux::Multiplexer,
     pairing::{PeerId, Ticket},
-    resources::{Install, Resources, Role},
+    resources::{Install, Resources},
     wire::{Channel, Kind},
 };
-fn resource_owner(role: Role) -> Resources {
-    Resources::new(
-        role,
-        Ticket {
-            epoch: 1,
-            peer: PeerId::parse("ab".repeat(32)).unwrap(),
-        },
-    )
-    .unwrap()
+fn ticket() -> Ticket {
+    Ticket {
+        epoch: 1,
+        peer: PeerId::parse("ab".repeat(32)).unwrap(),
+    }
 }
 fn transfer(source: &mut Multiplexer, target: &mut Multiplexer) -> bool {
     let Some(frame) = source.next_frame().unwrap() else {
@@ -45,7 +41,10 @@ fn exchange(left: &mut Multiplexer, right: &mut Multiplexer) {
 }
 #[test]
 fn t851_crossing_commit_drains_real_credits_and_preserves_display() {
-    let (mut host, mut tablet) = (resource_owner(Role::Host), resource_owner(Role::Tablet));
+    let (mut host, mut tablet) = (
+        Resources::new(ticket()).unwrap(),
+        Resources::new_tablet(ticket()).unwrap(),
+    );
     let mut left = Multiplexer::new(1, 1, 64, 4, 64).unwrap();
     let mut right = Multiplexer::new(1, 1, 64, 4, 64).unwrap();
     left.activate(Channel::Display, 1).unwrap();
