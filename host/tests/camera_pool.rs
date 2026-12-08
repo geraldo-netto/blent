@@ -1,6 +1,10 @@
 //! T816: paired allocation/CPU/latency measurements over the actual pool.
 #![cfg(target_os = "linux")]
 #[path = "../src/camera_live.rs"]
+#[allow(
+    dead_code,
+    reason = "T2114: this target includes only part of the module; its owner uses every item"
+)]
 mod camera_live;
 #[path = "../src/camera/frame_pool.rs"]
 mod frame_pool;

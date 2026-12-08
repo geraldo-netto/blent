@@ -35,8 +35,16 @@ async fn t1189_current_camera_probe_compiles_with_native_retirement_contract() {
 }
 
 #[path = "../examples/camera-feedback-probe/ownership.rs"]
+#[allow(
+    dead_code,
+    reason = "T2114: this target includes only part of the module; its owner uses every item"
+)]
 mod ownership;
 #[path = "../examples/camera-feedback-probe/quality.rs"]
+#[allow(
+    dead_code,
+    reason = "T2114: this target includes only part of the module; its owner uses every item"
+)]
 mod quality;
 
 #[tokio::test]

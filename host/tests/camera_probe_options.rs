@@ -2,6 +2,10 @@
 #[path = "../examples/camera-feedback-probe/options.rs"]
 mod options;
 #[path = "../examples/camera-feedback-probe/samples.rs"]
+#[allow(
+    dead_code,
+    reason = "T2114: this target includes only part of the module; its owner uses every item"
+)]
 mod samples;
 use clap::Parser;
 use options::Options;
