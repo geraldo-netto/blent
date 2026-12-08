@@ -28,7 +28,12 @@ If the module is loaded but has too few devices, use GUI system setup and
 follow its reboot guidance. Setup reuses existing devices and refuses live growth
 under Xorg (or when it cannot determine whether Xorg is running). Review
 `initial_device_count` in `/etc/modprobe.d/blent-evdi.conf` before rebooting;
-preserve other options and administrator-managed settings.
+preserve other options and administrator-managed settings. Setup never changes
+an existing file, so a lower count there persists after every reboot. If the
+count is right but `cat /sys/devices/evdi/count` still reports fewer devices
+after a restart, the initramfs may hold an older copy. Follow
+[change the number of tablet displays](installation.md#change-the-number-of-tablet-displays)
+to check and rebuild it.
 
 **Do not unload EVDI or write directly to `/sys/devices/evdi/add` in a running
 Xorg session.** Driver changes can disrupt the desktop. The installer preserves

@@ -115,7 +115,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2110 | open | low | small | Document Linux EVDI capacity in the Markdown settings and troubleshooting guides. Link the installation instructions from the tablet limit setting. Cover the one-display default, selecting more slots, preserving existing boot options, when to rebuild the initramfs, and checking the device count after reboot. Verify the instructions against the T2109 setup behavior. |
 | T2107 | open | low | small | docs/settings.md presents **Position** (`right` default, `left`, `above`, `below`) as placing the tablet relative to the real screens on every desktop. The code applies it only on KDE Wayland: host/src/capture/placement.rs::enable_named_evdi_display returns early otherwise (t224), and Position is consumed only by host/src/kscreen.rs. docs/compatibility.md and docs/troubleshooting.md already state that X11 and other desktops skip placement. Observed Dec 8 on Cinnamon X11: configured `right`, Cinnamon placed the tablet at +0+1360. Resolve by stating the KDE-Wayland-only scope in docs/settings.md, or implement placement on other desktops. |
 
 ## Installation and distribution

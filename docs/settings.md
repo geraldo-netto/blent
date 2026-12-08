@@ -256,7 +256,10 @@ refresh discovery. An unreadable USB configuration shows **USB availability
 unknown** and also disables Connect. The native helper rechecks the selected
 device before any mode switch, reset, or interface claim.
 
-- **Several tablets** — `max_tablets` supports 1–4 slots. Historical testing
+- **Several tablets** — `max_tablets` supports 1–4 slots. On Linux each slot
+  needs an EVDI device. Setup prepares one by default; see
+  [change the number of tablet displays](installation.md#change-the-number-of-tablet-displays)
+  before selecting more. Historical testing
   used one physical tablet plus a simulated client. Automated tests cover
   independent slots and busy-card fallback. Multiple physical tablets have not
   been validated; maintainer testing of that setup is outside the current scope (T382).
