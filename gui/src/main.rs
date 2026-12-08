@@ -13,6 +13,7 @@ mod appearance_contract;
 mod audio_settings;
 mod camera_preview;
 mod camera_settings;
+mod capacity_guidance;
 mod connection_guidance;
 mod connection_settings;
 mod conversion_settings;
@@ -723,18 +724,11 @@ impl App {
     }
 
     fn show_system_setup(&mut self, ui: &mut egui::Ui, status: &Status) {
-        use blent_config::display_capacity::Assessment;
-        ui.label(match display_capacity(status, &self.cfg) {
-            Assessment::Unavailable { .. } => {
-                "The EVDI kernel module is not loaded (install evdi/evdi-dkms)."
-            }
-            Assessment::Short { .. } => {
-                "More virtual display devices are needed for the configured tablet count."
-            }
-            Assessment::Ready { .. } => {
-                "Touch and pen input need permission to access /dev/uinput."
-            }
-        });
+        let capacity = display_capacity(status, &self.cfg);
+        ui.label(capacity_guidance::setup_reason(capacity));
+        if let Some(note) = capacity_guidance::setup_note(capacity) {
+            ui.label(egui::RichText::new(note).small().weak());
+        }
         if ui
             .add_enabled(
                 !self.busy(),
@@ -745,7 +739,7 @@ impl App {
             let max_tablets = self.cfg.max_tablets;
             self.run_action(FeedbackArea::Setup, "Set up display and input", move || {
                 run_system_setup(max_tablets)
-                    .map(|_| "System setup complete".into())
+                    .map(|outcome| capacity_guidance::setup_message(&outcome))
                     .unwrap_or_else(|e| e)
             });
         }
@@ -962,18 +956,16 @@ impl App {
         ui.end_row();
     }
 
-    fn setting_tablets(&mut self, ui: &mut egui::Ui) {
+    fn setting_tablets(&mut self, ui: &mut egui::Ui, status: &Status) {
         ui.label("Tablets");
         ui.vertical(|ui| {
             ui.add(egui::Slider::new(&mut self.cfg.max_tablets, 1..=4).text("at once"));
-            ui.label(
-                egui::RichText::new(
-                    "Each tablet becomes its own screen. Needs that many EVDI devices \
-                 (see blent doctor). Linux setup defaults to one.",
-                )
-                .small()
-                .weak(),
-            );
+            let note = if capabilities().system_setup {
+                capacity_guidance::tablets_note(display_capacity(status, &self.cfg))
+            } else {
+                "Each tablet becomes its own screen.".into()
+            };
+            ui.label(egui::RichText::new(note).small().weak());
         });
         ui.end_row();
     }
@@ -1276,9 +1268,9 @@ impl App {
         }
     }
 
-    fn show_display_settings(&mut self, ui: &mut egui::Ui) {
+    fn show_display_settings(&mut self, ui: &mut egui::Ui, status: &Status) {
         settings_grid(ui, ("settings", Tab::Display), |ui| {
-            self.setting_tablets(ui);
+            self.setting_tablets(ui, status);
             self.setting_position(ui);
             self.setting_mode(ui);
             self.setting_input_devices(ui);
@@ -1339,7 +1331,7 @@ impl App {
             Tab::About => self.show_about(ui, status),
             Tab::Audio(direction) => self.show_audio_settings(ui, direction),
             Tab::Camera => self.camera.show(ui, &mut self.cfg.camera.options),
-            Tab::Display => self.show_display_settings(ui),
+            Tab::Display => self.show_display_settings(ui, status),
             Tab::Settings => self.show_general_settings(ui, status),
         }
     }
@@ -1450,6 +1442,7 @@ mod tests {
     mod appearance;
     mod audio_tabs;
     mod busy_controls;
+    mod capacity_guidance;
     mod close_tests;
     mod connection_guidance;
     mod coverage;
@@ -3220,6 +3213,7 @@ esac"#
         let result = system_setup_result(
             Command::new("sh").args(["-c", "exec sleep 1"]),
             Duration::from_millis(50),
+            1,
         )
         .unwrap_err();
         assert!(result.contains("Setup may still be running"), "{result}");

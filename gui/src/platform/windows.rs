@@ -1,7 +1,7 @@
 //! Interactive-user Windows lifecycle and per-user login preferences.
 use blent_config::windows::{autostart, lifecycle, runtime};
 use std::time::Duration;
-fn unsupported() -> Result<(), String> {
+fn unsupported<T>() -> Result<T, String> {
     Err("System setup is not implemented on Windows".into())
 }
 pub(crate) fn autostart_enabled() -> bool {
@@ -33,7 +33,9 @@ pub(crate) fn stop_daemon() -> Result<(), String> {
 pub(crate) fn restart_daemon() -> Result<(), String> {
     blent_config::lifecycle::restart(stop_daemon, start_daemon)
 }
-pub(crate) fn run_system_setup(_max_tablets: u32) -> Result<(), String> {
+pub(crate) fn run_system_setup(
+    _max_tablets: u32,
+) -> Result<crate::capacity_guidance::SetupOutcome, String> {
     unsupported()
 }
 pub(crate) fn os_release_name() -> String {

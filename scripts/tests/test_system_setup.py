@@ -75,6 +75,37 @@ setup_system "$2/etc" "$3/packaging" "$2/scripts" "$2/drm" "$2/init" 2 "$4"
                 self.assertEqual(result.returncode, int(bool(fail or evdi)), result.stderr)
                 self.assertIn('setup-evdi.sh', (root/'calls').read_text())
 
+    def test_t2111_setup_reports_structured_result_and_boot_capacity(self):
+        cases = [
+            ('', 0, None, 'uinput=ok evdi=ready boot-capacity=1'),
+            ('', 1, None, 'uinput=ok evdi=deferred boot-capacity=1'),
+            ('udev', 1, None, 'uinput=failed evdi=deferred boot-capacity=1'),
+            ('', 1, 'options evdi initial_device_count=4 initial_loglevel=3\n', 'uinput=ok evdi=deferred boot-capacity=4'),
+            ('', 0, '# options evdi initial_device_count=9\noptions evdi initial_loglevel=3\n', 'uinput=ok evdi=ready boot-capacity=unknown'),
+            ('', 0, 'options evdi initial_device_count=x\n', 'uinput=ok evdi=ready boot-capacity=unknown'),
+            ('', 0, 'options evdi initial_device_count=-1\n', 'uinput=ok evdi=ready boot-capacity=unknown'),
+            ('', 0, 'options other initial_device_count=3\n', 'uinput=ok evdi=ready boot-capacity=unknown'),
+            ('', 0, 'options evdi initial_device_count=2\noptions evdi initial_device_count=3\n', 'uinput=ok evdi=ready boot-capacity=3'),
+            ('', 0, '', 'uinput=ok evdi=ready boot-capacity=unknown'),
+        ]
+        for fail, evdi, existing, expected in cases:
+            with self.subTest(fail=fail, evdi=evdi, existing=existing), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                if existing is not None:
+                    config = root/'etc/modprobe.d/blent-evdi.conf'
+                    config.parent.mkdir(parents=True)
+                    config.write_text(existing)
+                result = self.exercise(root, fail=fail, evdi=evdi, mode='strict')
+                self.assertEqual(result.stdout.splitlines()[-1], 'blent-setup-result: ' + expected, result.stderr)
+
+    def test_t2111_unreadable_boot_configuration_is_unknown(self):
+        from system_setup_fixture import SOURCE
+        with tempfile.TemporaryDirectory() as directory:
+            command = SOURCE + 'evdi_boot_capacity "$1"\n'
+            for path in [Path(directory)/'missing.conf', Path(directory)]:
+                result = subprocess.run(['bash', '-eu', '-c', command, 'fixture', str(path)], capture_output=True, text=True)
+                self.assertEqual((result.returncode, result.stdout), (0, 'unknown\n'), result.stderr)
+
     def test_t1711_entry_validates_arguments_and_passes_literal_paths(self):
         program = ROOT / 'scripts/setup-system.sh'
         for args in [[], ['one', 'two']]:

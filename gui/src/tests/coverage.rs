@@ -216,13 +216,14 @@ fn t497_setup_errors_preserve_the_program_failure() {
     let error = system_setup_result(
         &mut Command::new("/nonexistent/t497-pkexec"),
         Duration::from_secs(1),
+        1,
     )
     .unwrap_err();
     assert!(error.contains("pkexec failed to run"));
     let mut command = Command::new("/bin/sh");
     command.args(["-c", "echo 'fixture rejection' >&2; exit 42"]);
     assert_eq!(
-        system_setup_result(&mut command, Duration::from_secs(1)).unwrap_err(),
+        system_setup_result(&mut command, Duration::from_secs(1), 1).unwrap_err(),
         "Setup failed: fixture rejection"
     );
     let mut command = Command::new("/bin/sh");
@@ -336,7 +337,10 @@ fn autostart_actions(app: &mut App, ctx: &egui::Context) {
 fn isolated_actions() {
     let sandbox = Sandbox::new();
     let log = sandbox.0.join("actions");
-    sandbox.script("pkexec", "echo setup >> \"$BLENT_T497_GUI_ACTIONS\"");
+    sandbox.script(
+        "pkexec",
+        "echo setup >> \"$BLENT_T497_GUI_ACTIONS\"; echo 'blent-setup-result: uinput=ok evdi=ready boot-capacity=1'",
+    );
     sandbox.script(
         "systemctl",
         "printf '%s\\n' \"$*\" >> \"$BLENT_T497_GUI_ACTIONS\"; case \"$*\" in *LoadState*) echo loaded;; esac",

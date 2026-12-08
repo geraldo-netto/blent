@@ -1,5 +1,6 @@
 //! Linux lifecycle, session status and privileged setup adapters.
 use super::find_blent_bin;
+use crate::capacity_guidance::SetupOutcome;
 use crate::Status;
 use blent_config::{
     commands::{daemon_command_timeout, SyncCommandExt},
@@ -118,15 +119,75 @@ setup_system "$root/etc" "$stage" "$stage" "$root/sys/class/drm" "$root/run/syst
     )
 }
 
-pub(crate) fn run_system_setup(max_tablets: u32) -> Result<(), String> {
+pub(crate) fn run_system_setup(max_tablets: u32) -> Result<SetupOutcome, String> {
     let script = system_setup_script(max_tablets);
     system_setup_result(
         Command::new("pkexec").args(["bash", "-c", &script, "blent-system-setup"]),
         Duration::from_secs(120),
+        max_tablets.clamp(1, 4),
     )
 }
 
-pub(crate) fn system_setup_result(command: &mut Command, timeout: Duration) -> Result<(), String> {
+/// T2111: the `blent-setup-result:` line printed by scripts/setup-system.sh.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub(crate) struct SetupReport {
+    uinput_ok: bool,
+    evdi_deferred: bool,
+    boot_capacity: Option<u32>,
+}
+
+pub(crate) fn setup_report(stdout: &str) -> Option<SetupReport> {
+    let line = stdout
+        .lines()
+        .rev()
+        .find_map(|line| line.strip_prefix("blent-setup-result: "))?;
+    let fields: Vec<_> = line.split(' ').collect();
+    let [uinput, evdi, boot] = fields.as_slice() else {
+        return None;
+    };
+    Some(SetupReport {
+        uinput_ok: setup_field(uinput, "uinput=", ["ok", "failed"])? == "ok",
+        evdi_deferred: setup_field(evdi, "evdi=", ["deferred", "ready"])? == "deferred",
+        boot_capacity: match boot.strip_prefix("boot-capacity=")? {
+            "unknown" => None,
+            count => Some(count.parse().ok()?),
+        },
+    })
+}
+
+fn setup_field<'a>(field: &'a str, key: &str, allowed: [&str; 2]) -> Option<&'a str> {
+    field
+        .strip_prefix(key)
+        .filter(|value| allowed.contains(value))
+}
+
+/// Failed input activation stays a failure; capacity guidance needs a
+/// confirmed boot configuration.
+pub(crate) fn setup_outcome(
+    report: &SetupReport,
+    success: bool,
+    requested: u32,
+) -> Option<SetupOutcome> {
+    if !report.uinput_ok {
+        return None;
+    }
+    match report.boot_capacity.filter(|count| *count >= requested) {
+        None => Some(SetupOutcome::BootCapacityShort {
+            boot_capacity: report.boot_capacity,
+            requested,
+        }),
+        Some(boot_capacity) if report.evdi_deferred => {
+            Some(SetupOutcome::RebootRequired { boot_capacity })
+        }
+        Some(_) => success.then_some(SetupOutcome::Complete),
+    }
+}
+
+pub(crate) fn system_setup_result(
+    command: &mut Command,
+    timeout: Duration,
+    requested: u32,
+) -> Result<SetupOutcome, String> {
     let out = command
         .output_timeout(timeout)
         .map_err(|e| {
@@ -136,14 +197,14 @@ pub(crate) fn system_setup_result(command: &mut Command, timeout: Duration) -> R
                 format!("pkexec failed to run: {e}")
             }
         })?;
-    if out.status.success() {
-        Ok(())
-    } else {
-        Err(format!(
-            "Setup failed: {}",
-            String::from_utf8_lossy(&out.stderr).trim()
-        ))
-    }
+    setup_report(&String::from_utf8_lossy(&out.stdout))
+        .and_then(|report| setup_outcome(&report, out.status.success(), requested))
+        .ok_or_else(|| {
+            format!(
+                "Setup failed: {}",
+                String::from_utf8_lossy(&out.stderr).trim()
+            )
+        })
 }
 
 pub(crate) fn daemon_command(bin: &std::path::Path, action: &str, managed: bool) -> Command {

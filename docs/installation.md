@@ -120,7 +120,11 @@ manual activation or reboot. AppImage user registration does no privileged setup
 
 GUI setup requests its selected capacity for the current session. If live growth
 is unsafe, it reports deferred EVDI activation while still configuring input
-permissions.
+permissions. When `/etc/modprobe.d/blent-evdi.conf` provides the selected count,
+the GUI asks you to restart. When a preserved file provides fewer devices, the GUI
+names its `initial_device_count` and asks you to raise it before restarting.
+The shared setup transaction ends with one
+`blent-setup-result: uinput=… evdi=… boot-capacity=…` line for this purpose.
 Under Xorg, the capture helper uses free, pre-created devices and refuses
 automatic hot-add when none are free. Review `initial_device_count` and reboot
 before starting Xorg to make more capacity available. Existing leases/displays

@@ -56,14 +56,26 @@ activate_evdi() {
     }
 }
 
+# T2111: the last initial_device_count on an `options evdi` line, else unknown.
+evdi_boot_capacity() {
+    [[ -f $1 && -r $1 ]] || { printf 'unknown\n'; return 0; }
+    local match='$1 == "options" && $2 == "evdi" { for (i = 3; i <= NF; i++) if ($i ~ /^initial_device_count=[0-9]+$/) count = substr($i, 22) }'
+    local result='END { print (count == "" ? "unknown" : count) }'
+    awk "$match $result" "$1"
+}
+
 setup_system() {
     local config=$1 resources=$2 scripts=$3 drm=$4 init=$5
     local count=${6:-} mode=${7:-advisory} evdi=${8:-/sys/devices/evdi} failed=0
+    local uinput=ok activation=ready
     configure_boot_modules "$config" "$resources" "$scripts" "$drm" "$init" || return
     configure_uinput "$config" "$resources/60-blent-uinput.rules" || return
-    activate_uinput || failed=1
-    activate_evdi "$scripts" "$count" "$evdi" || failed=1
+    activate_uinput || { failed=1; uinput=failed; }
+    activate_evdi "$scripts" "$count" "$evdi" || { failed=1; activation=deferred; }
     printf 'blent setup: configuration installed; review any activation warnings above.\n'
+    # T2111: one machine-readable summary line for the GUI.
+    printf 'blent-setup-result: uinput=%s evdi=%s boot-capacity=%s\n' "$uinput" "$activation" \
+        "$(evdi_boot_capacity "$config/modprobe.d/blent-evdi.conf")"
     if [[ $mode == strict ]]; then return "$failed"; fi
 }
 
