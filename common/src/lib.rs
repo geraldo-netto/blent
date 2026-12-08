@@ -7,6 +7,7 @@ pub mod auxiliary_activity;
 pub mod camera;
 pub mod capture_activity;
 pub mod capture_capacity;
+pub mod desktop;
 pub mod direct_input;
 pub mod display;
 pub mod display_activity;

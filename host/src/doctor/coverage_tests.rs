@@ -1,5 +1,6 @@
 //! T497: diagnostics describe supplied state without changing system settings.
 use super::*;
+use blent_config::desktop::Desktop;
 
 #[test]
 fn t497_process_inventory_failure_is_unknown_not_an_empty_success() {
@@ -323,7 +324,7 @@ fn t497_display_report_follows_mode_position_and_actual_dimensions() {
                 ..Default::default()
             };
             let mut report = Report::new();
-            report_configured_display(&mut report, &cfg);
+            report_configured_display(&mut report, &cfg, Desktop::KdeWayland);
             report_output_mode(&mut report, &cfg, "fixture", 640, 480);
             assert_eq!(report.warnings, u32::from(!enabled));
             assert_eq!(report.failures, 0);
@@ -331,6 +332,23 @@ fn t497_display_report_follows_mode_position_and_actual_dimensions() {
             assert_eq!(text.contains("follows the tablet"), enabled);
             assert_eq!(text.contains("no display is streamed"), enabled);
         }
+    }
+}
+
+/// T2118: doctor states that Position is applied only on KDE Wayland.
+#[test]
+fn t2118_position_report_names_desktop_scope() {
+    for (desktops, session, applied) in [("KDE", "wayland", true), ("X-Cinnamon", "x11", false)] {
+        let mut report = Report::new();
+        report_configured_display(
+            &mut report,
+            &FileConfig::default(),
+            Desktop::detect(desktops, session),
+        );
+        let text = report.messages.borrow().join("\n");
+        assert!(text.contains("right of the other screens"), "{text}");
+        assert_eq!(!text.contains("not applied on this desktop"), applied, "{text}");
+        assert_eq!(report.warnings + report.failures, 0);
     }
 }
 

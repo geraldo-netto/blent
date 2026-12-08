@@ -1,0 +1,60 @@
+//! Desktop session kind, parsed from freedesktop session variables. Adapters,
+//! diagnostics and settings share it (T2118).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Desktop {
+    KdeWayland,
+    X11,
+    Other,
+}
+
+impl Desktop {
+    pub fn current() -> Self {
+        Self::detect(
+            &std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
+            &std::env::var("XDG_SESSION_TYPE").unwrap_or_default(),
+        )
+    }
+
+    pub fn detect(desktops: &str, session: &str) -> Self {
+        if session.eq_ignore_ascii_case("x11") {
+            Self::X11
+        } else if session.eq_ignore_ascii_case("wayland")
+            && desktops
+                .split(':')
+                .any(|desktop| desktop.eq_ignore_ascii_case("KDE"))
+        {
+            Self::KdeWayland
+        } else {
+            Self::Other
+        }
+    }
+
+    /// T2118: only KDE Plasma Wayland applies the configured Position
+    /// (through KScreen); other desktops keep their own placement.
+    pub fn applies_position(self) -> bool {
+        self == Self::KdeWayland
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t2118_only_kde_wayland_applies_position() {
+        for (desktops, session, kind) in [
+            ("KDE", "wayland", Desktop::KdeWayland),
+            ("Plasma:kde", "Wayland", Desktop::KdeWayland),
+            ("X-Cinnamon", "x11", Desktop::X11),
+            ("KDE", "x11", Desktop::X11),
+            ("GNOME", "wayland", Desktop::Other),
+            ("KDEX", "wayland", Desktop::Other),
+            ("", "", Desktop::Other),
+            ("KDE", "tty", Desktop::Other),
+        ] {
+            let detected = Desktop::detect(desktops, session);
+            assert_eq!(detected, kind, "{desktops} {session}");
+            assert_eq!(detected.applies_position(), kind == Desktop::KdeWayland);
+        }
+    }
+}

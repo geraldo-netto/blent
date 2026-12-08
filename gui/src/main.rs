@@ -970,8 +970,22 @@ impl App {
         ui.end_row();
     }
 
-    fn setting_position(&mut self, ui: &mut egui::Ui) {
+    fn setting_position(&mut self, ui: &mut egui::Ui, desktop: blent_config::desktop::Desktop) {
         ui.label("Position");
+        ui.vertical(|ui| {
+            self.position_selector(ui);
+            // T2118: only KDE Plasma Wayland applies Position.
+            let scope = if desktop.applies_position() {
+                "Applied on KDE Plasma Wayland."
+            } else {
+                "Not applied on this desktop. Arrange the tablet in its display settings."
+            };
+            ui.label(egui::RichText::new(scope).small().weak());
+        });
+        ui.end_row();
+    }
+
+    fn position_selector(&mut self, ui: &mut egui::Ui) {
         egui::ComboBox::from_id_salt("position")
             .selected_text(match self.cfg.position.as_str() {
                 "left" => "Left of the other screens",
@@ -989,7 +1003,6 @@ impl App {
                     ui.selectable_value(&mut self.cfg.position, v.to_string(), label);
                 }
             });
-        ui.end_row();
     }
 
     fn setting_colour_depth(&mut self, ui: &mut egui::Ui) {
@@ -1271,7 +1284,7 @@ impl App {
     fn show_display_settings(&mut self, ui: &mut egui::Ui, status: &Status) {
         settings_grid(ui, ("settings", Tab::Display), |ui| {
             self.setting_tablets(ui, status);
-            self.setting_position(ui);
+            self.setting_position(ui, blent_config::desktop::Desktop::current());
             self.setting_mode(ui);
             self.setting_input_devices(ui);
         });
@@ -1448,6 +1461,7 @@ mod tests {
     mod coverage;
     mod media_validation;
     mod overview;
+    mod position_scope;
     mod video_snapshot;
     use super::*;
     use crate::test_shapes::collect_text_rects;

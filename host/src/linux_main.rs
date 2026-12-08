@@ -20,7 +20,6 @@ mod daemon_instance;
 mod daemon_pid;
 mod daemon_shutdown;
 mod daemon_supervision;
-mod desktop;
 use blent::device_tasks;
 mod discovery;
 mod doctor;

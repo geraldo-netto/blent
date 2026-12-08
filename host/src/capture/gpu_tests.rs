@@ -1,5 +1,6 @@
 use super::*;
-use crate::{desktop::Desktop, vdisplay::EvdiConnector};
+use crate::vdisplay::EvdiConnector;
+use blent_config::desktop::Desktop;
 
 fn connectors() -> Vec<EvdiConnector> {
     vec![EvdiConnector {

@@ -8,13 +8,13 @@ pub(super) struct Adapter {
     helper: Option<PathBuf>,
     active: bool,
     failed: bool,
-    inspect: fn() -> (Vec<crate::vdisplay::EvdiConnector>, crate::desktop::Desktop),
+    inspect: fn() -> (Vec<crate::vdisplay::EvdiConnector>, blent_config::desktop::Desktop),
 }
 
-fn native_target() -> (Vec<crate::vdisplay::EvdiConnector>, crate::desktop::Desktop) {
+fn native_target() -> (Vec<crate::vdisplay::EvdiConnector>, blent_config::desktop::Desktop) {
     (
         crate::vdisplay::evdi_connectors(),
-        crate::desktop::Desktop::current(),
+        blent_config::desktop::Desktop::current(),
     )
 }
 
@@ -79,7 +79,7 @@ impl Adapter {
         mode: (u32, u32),
         card: Option<u32>,
         connectors: &[crate::vdisplay::EvdiConnector],
-        desktop: crate::desktop::Desktop,
+        desktop: blent_config::desktop::Desktop,
     ) -> anyhow::Result<Child> {
         let connector = supported_connector(config, card, connectors, desktop)?;
         Child::spawn(&mut command(program, config, mode, &connector)).map_err(Into::into)
@@ -106,9 +106,9 @@ fn supported_connector(
     config: &CaptureConfig,
     card: Option<u32>,
     connectors: &[crate::vdisplay::EvdiConnector],
-    desktop: crate::desktop::Desktop,
+    desktop: blent_config::desktop::Desktop,
 ) -> anyhow::Result<String> {
-    anyhow::ensure!(desktop == crate::desktop::Desktop::X11, "requires X11");
+    anyhow::ensure!(desktop == blent_config::desktop::Desktop::X11, "requires X11");
     anyhow::ensure!(
         config.encoder == "h264_vaapi_baseline",
         "requires H.264 VAAPI Baseline"

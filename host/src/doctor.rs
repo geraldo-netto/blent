@@ -98,6 +98,7 @@ async fn output_of(program: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).to_string())
 }
 
+use blent_config::desktop::Desktop;
 use blent_config::display_capacity::{Assessment, Observation};
 use blent_config::linux::display_capacity::observe_evdi;
 use blent_config::linux::programs::command_exists;
@@ -764,10 +765,10 @@ async fn check_osk(r: &mut Report, cfg: &FileConfig) {
         );
         return;
     }
-    match crate::desktop::Desktop::current() {
-        crate::desktop::Desktop::X11 => report_x11_mapping_tools(r),
-        crate::desktop::Desktop::KdeWayland => check_kwin_input(r).await,
-        crate::desktop::Desktop::Other => {
+    match Desktop::current() {
+        Desktop::X11 => report_x11_mapping_tools(r),
+        Desktop::KdeWayland => check_kwin_input(r).await,
+        Desktop::Other => {
             r.line(
                 Level::Warn,
                 "input mapping",
@@ -1111,7 +1112,7 @@ fn check_config(r: &mut Report, cfg: &FileConfig) {
     // no longer act on it.
     let on_disk = read_config_report(r, &path);
     check_tablet_capacity(r, cfg);
-    report_configured_display(r, cfg);
+    report_configured_display(r, cfg, Desktop::current());
     report_configured_input(r, cfg);
     report_input_dependencies(r, cfg);
     report_configured_bitrate(r, cfg, on_disk.as_ref());
@@ -1158,17 +1159,20 @@ fn report_tablet_capacity(r: &mut Report, assessment: Assessment) {
     hint_evdi_setup(r, assessment.requested());
 }
 
-fn report_configured_display(r: &mut Report, cfg: &FileConfig) {
-    r.line(
-        Level::Ok,
-        "screen position",
-        match cfg.position.as_str() {
-            "left" => "left of the other screens",
-            "above" => "above the other screens",
-            "below" => "below the other screens",
-            _ => "right of the other screens",
-        },
-    );
+fn report_configured_display(r: &mut Report, cfg: &FileConfig, desktop: Desktop) {
+    let position = match cfg.position.as_str() {
+        "left" => "left of the other screens",
+        "above" => "above the other screens",
+        "below" => "below the other screens",
+        _ => "right of the other screens",
+    };
+    // T2118: only KDE Plasma Wayland applies Position.
+    let scope = if desktop.applies_position() {
+        ""
+    } else {
+        " (not applied on this desktop; arrange the tablet in its display settings)"
+    };
+    r.line(Level::Ok, "screen position", &format!("{position}{scope}"));
     r.line(
         Level::Ok,
         "mode",
@@ -1372,7 +1376,7 @@ mod tests {
                 expected > 0,
                 "T234: queried KWin without a KDE input requirement"
             );
-            if enabled && crate::desktop::Desktop::current() == crate::desktop::Desktop::Other {
+            if enabled && Desktop::current() == Desktop::Other {
                 assert!(report.warnings > 0);
                 assert!(report
                     .messages
