@@ -46,11 +46,11 @@ setup_system "$2/etc" "$3/packaging" "$2/scripts" "$2/drm" "$2/init" 2 "$4"
     def test_t1711_reinstall_preserves_evdi_but_updates_owned_rule(self):
         with tempfile.TemporaryDirectory() as directory:
             root=Path(directory);config=root/'etc/modprobe.d/blent-evdi.conf'
-            config.parent.mkdir(parents=True);config.write_text('options evdi initial_device_count=4 loglevel=3\n')
+            config.parent.mkdir(parents=True);config.write_text('options evdi initial_device_count=4 initial_loglevel=5\n')
             rule=root/'etc/udev/rules.d/60-blent-uinput.rules';rule.parent.mkdir(parents=True);rule.write_text('obsolete owned rule')
             result=self.exercise(root)
             self.assertEqual(result.returncode,0,result.stderr)
-            self.assertEqual(config.read_text(),'options evdi initial_device_count=4 loglevel=3\n')
+            self.assertEqual(config.read_text(),'options evdi initial_device_count=4 initial_loglevel=5\n')
             self.assertEqual(rule.read_bytes(),(ROOT/'packaging/60-blent-uinput.rules').read_bytes())
 
     def test_t1711_native_activation_failures_are_reported(self):

@@ -3242,6 +3242,24 @@ esac"#
         }));
     }
 
+    /// T2113: both EVDI writers emit the same options, and shipped comments
+    /// name no device count that a preserved file could later contradict.
+    #[test]
+    fn t2113_evdi_writers_share_options_and_count_free_comments() {
+        let shipped = include_str!("../../packaging/blent-evdi.conf");
+        let (comments, options): (Vec<_>, Vec<_>) =
+            shipped.lines().partition(|line| line.starts_with('#'));
+        assert_eq!(
+            options,
+            ["options evdi initial_device_count=1 initial_loglevel=3"]
+        );
+        assert!(comments
+            .iter()
+            .all(|line| !line.chars().any(|c| c.is_ascii_digit())));
+        assert!(system_setup_script(1)
+            .contains("printf 'options evdi initial_device_count=%s initial_loglevel=3\\n' '1'"));
+    }
+
     #[test]
     fn t2019_gui_setup_preserves_administrator_evdi_options() {
         let sandbox = Sandbox::new();
@@ -3250,7 +3268,8 @@ esac"#
         std::fs::write(evdi.join("count"), "4").unwrap();
         let config = sandbox.0.join("etc/modprobe.d/blent-evdi.conf");
         std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-        let before = b"# administrator managed\noptions evdi initial_device_count=4 loglevel=3\n";
+        let before =
+            b"# administrator managed\noptions evdi initial_device_count=4 initial_loglevel=5\n";
         std::fs::write(&config, before).unwrap();
         sandbox.script("bin/modprobe", "exit 0");
         sandbox.script("bin/udevadm", "exit 0");
@@ -3345,7 +3364,7 @@ exec "$@" "$BLENT_TEST_SETUP_ROOT""#;
         );
         assert_eq!(
             std::fs::read_to_string(sandbox.0.join("etc/modprobe.d/blent-evdi.conf")).unwrap(),
-            "options evdi initial_device_count=3\n"
+            "options evdi initial_device_count=3 initial_loglevel=3\n"
         );
     }
 
@@ -3481,7 +3500,7 @@ exec "$@" "$BLENT_TEST_SETUP_ROOT""#;
                 std::fs::read_to_string(sandbox.0.join("etc/modprobe.d/blent-evdi.conf"))
                     .unwrap()
                     .trim(),
-                "options evdi initial_device_count=3"
+                "options evdi initial_device_count=3 initial_loglevel=3"
             );
             assert_eq!(
                 std::fs::read_to_string(sandbox.0.join("modules"))
@@ -3525,7 +3544,7 @@ printf '%s' "$((existing + delta))" > "$count""#,
                 std::fs::read_to_string(sandbox.0.join("etc/modprobe.d/blent-evdi.conf")).unwrap();
             assert_eq!(
                 boot.trim(),
-                format!("options evdi initial_device_count={wanted}")
+                format!("options evdi initial_device_count={wanted} initial_loglevel=3")
             );
             let added = std::fs::read_to_string(sandbox.0.join("sys/devices/evdi/add"));
             if wanted > existing {

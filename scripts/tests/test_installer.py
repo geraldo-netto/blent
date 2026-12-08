@@ -322,7 +322,7 @@ install_debian_deps
             root = Path(directory)
             result = SystemSetupTest().exercise(root)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn('options evdi initial_device_count=1', (root/'etc/modprobe.d/blent-evdi.conf').read_text())
+            self.assertIn('options evdi initial_device_count=1 initial_loglevel=3\n', (root/'etc/modprobe.d/blent-evdi.conf').read_text())
             self.assertEqual((root/'etc/modules-load.d/blent.conf').read_text(), 'evdi\nuinput\n')
             for expected in ['modprobe uinput', 'gpu-boot-order.sh', 'setup-evdi.sh']:
                 self.assertIn(expected, (root/'calls').read_text())

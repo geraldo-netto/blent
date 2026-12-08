@@ -107,7 +107,7 @@ cat > "$stage/blent-modules.conf" <<'BLENT_MODULES'
 {modules}BLENT_MODULES
 cat > "$stage/60-blent-uinput.rules" <<'BLENT_UINPUT'
 {rule}BLENT_UINPUT
-printf 'options evdi initial_device_count=%s\n' '{count}' > "$stage/blent-evdi.conf"
+printf 'options evdi initial_device_count=%s initial_loglevel=3\n' '{count}' > "$stage/blent-evdi.conf"
 source "$stage/setup-system.sh"
 setup_system "$root/etc" "$stage" "$stage" "$root/sys/class/drm" "$root/run/systemd/system" '{count}' strict "$root/sys/devices/evdi"
 "#,

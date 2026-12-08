@@ -27,7 +27,7 @@ class InstallerBootCapacityTest(unittest.TestCase):
                 root = Path(directory)
                 config = root / 'etc/modprobe.d/blent-evdi.conf'
                 config.parent.mkdir(parents=True)
-                before = f'# local configuration\noptions evdi initial_device_count={count} loglevel=3\nsoftdep evdi pre: amdgpu\n'
+                before = f'# local configuration\noptions evdi initial_device_count={count} initial_loglevel=5\nsoftdep evdi pre: amdgpu\n'
                 config.write_text(before)
                 self.configure(root)
                 self.assertEqual(config.read_text(), before, 'T709: installer overwrote provisioned boot settings')
@@ -39,7 +39,7 @@ class InstallerBootCapacityTest(unittest.TestCase):
             self.assertEqual((root / 'etc/modprobe.d/blent-evdi.conf').read_text(),
                              (REPO / 'packaging/blent-evdi.conf').read_text())
             self.assertEqual((root / 'etc/modprobe.d/blent-evdi.conf').read_text().splitlines()[-1],
-                             'options evdi initial_device_count=1')
+                             'options evdi initial_device_count=1 initial_loglevel=3')
 
     def test_t709_existing_empty_or_unrecognized_configuration_is_not_replaced(self):
         for content in ['', '# intentionally managed elsewhere\n', 'options evdi initial_device_count=invalid\n']:

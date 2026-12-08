@@ -254,7 +254,7 @@ fn t035_setup_installs_udev_rule_and_one_boot_device() {
     let evdi = std::fs::read_to_string(sandbox.0.join("etc/modprobe.d/blent-evdi.conf")).unwrap();
     assert!(
         evdi.lines()
-            .any(|line| line == "options evdi initial_device_count=1"),
+            .any(|line| line == "options evdi initial_device_count=1 initial_loglevel=3"),
         "{evdi}"
     );
     assert_eq!(
@@ -643,7 +643,7 @@ fn t097_make_setup_creates_missing_configuration_directories() {
     );
     assert!(installed
         .lines()
-        .any(|line| line == "options evdi initial_device_count=1"));
+        .any(|line| line == "options evdi initial_device_count=1 initial_loglevel=3"));
     assert!(sandbox.0.join("etc/modprobe.d/blent-evdi.conf").is_file());
     assert!(sandbox.0.join("etc/modules-load.d/blent.conf").is_file());
     assert!(sandbox
@@ -669,7 +669,7 @@ fn t711_make_setup_preserves_existing_capacity_and_options() {
         .iter()
         .map(|count| {
             format!(
-                "# administrator managed\noptions evdi initial_device_count={count} loglevel=3\n"
+                "# administrator managed\noptions evdi initial_device_count={count} initial_loglevel=5\n"
             )
         })
         .collect();
@@ -693,7 +693,7 @@ fn t711_make_setup_preserves_managed_and_dangling_links() {
         let config = sandbox.0.join("etc/modprobe.d/blent-evdi.conf");
         std::fs::create_dir_all(config.parent().unwrap()).unwrap();
         let target = sandbox.0.join("managed.conf");
-        let before = "# external manager\noptions evdi initial_device_count=4 loglevel=3\n";
+        let before = "# external manager\noptions evdi initial_device_count=4 initial_loglevel=5\n";
         if present {
             std::fs::write(&target, before).unwrap();
         }

@@ -110,8 +110,12 @@ Source/tarball installation, `make setup-system`, Arch package hooks and GUI set
 same privileged setup transaction (`scripts/setup-system.sh`). They preserve an existing
 `/etc/modprobe.d/blent-evdi.conf` exactly. When the file is absent, the GUI writes
 its selected tablet capacity (one to four) and the other routes write the one-display
-default. Review empty, invalid or externally managed files
-manually; do not overwrite them blindly. The transaction refreshes Blent’s owned
+default. Both also set `initial_loglevel=3`, which keeps EVDI kernel warnings and
+errors but drops its informational messages (the driver default is 4). EVDI 1.14.15
+and 1.15.1 provide this parameter. Review empty, invalid or externally managed files
+manually; do not overwrite them blindly. Setup never edits a preserved file,
+including its comments. Only its `options evdi` line takes effect, so a comment
+that names a different count is stale. Correct or remove that comment by hand. The transaction refreshes Blent’s owned
 uinput rule and boot module list, configures physical GPU boot ordering where
 possible, then reloads/triggers udev. Configuration write
 errors stop setup before activation. Unavailable GPU ordering, udev or safe EVDI
