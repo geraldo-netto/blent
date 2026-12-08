@@ -102,14 +102,14 @@ The full installer and native package hooks preserve loaded EVDI devices:
 | Situation | Setup behavior |
 | --- | --- |
 | Enough devices already exist | Reuse them immediately. |
-| More are needed; Xorg is absent | Load the module if needed and add missing capacity, normally up to two devices. |
+| More are needed; Xorg is absent | Load the module if needed and add only the missing devices. The default is one display. |
 | Xorg is running, or its process inventory cannot be checked | Defer loading/growth to reboot. |
 | Provisioning fails | Report failure and ask you to check setup and reboot. |
 
 Source/tarball installation, `make setup-system`, Arch package hooks and GUI setup use the
 same privileged setup transaction (`scripts/setup-system.sh`). They preserve an existing
 `/etc/modprobe.d/blent-evdi.conf` exactly. When the file is absent, the GUI writes
-its selected tablet capacity (one to four) and the other routes write the two-device
+its selected tablet capacity (one to four) and the other routes write the one-display
 default. Review empty, invalid or externally managed files
 manually; do not overwrite them blindly. The transaction refreshes Blent’s owned
 uinput rule and boot module list, configures physical GPU boot ordering where

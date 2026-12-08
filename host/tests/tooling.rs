@@ -242,7 +242,7 @@ fn t034_ci_propagates_helper_build_failure_and_ships_helper() {
 }
 
 #[test]
-fn t035_setup_installs_udev_rule_and_two_boot_devices() {
+fn t035_setup_installs_udev_rule_and_one_boot_device() {
     // T2016: the Make target elevates the unified setup transaction once.
     let sandbox = system_setup_fixture("setup");
     run_system_setup(&sandbox);
@@ -254,7 +254,7 @@ fn t035_setup_installs_udev_rule_and_two_boot_devices() {
     let evdi = std::fs::read_to_string(sandbox.0.join("etc/modprobe.d/blent-evdi.conf")).unwrap();
     assert!(
         evdi.lines()
-            .any(|line| line == "options evdi initial_device_count=2"),
+            .any(|line| line == "options evdi initial_device_count=1"),
         "{evdi}"
     );
     assert_eq!(
@@ -588,7 +588,7 @@ fn system_setup_fixture(name: &str) -> Sandbox {
             .replace(
                 "setup_system /etc \"$1\" \"$scripts\" /sys/class/drm /run/systemd/system",
                 &format!(
-                    "setup_system '{root}/etc' \"$1\" \"$scripts\" '{root}/sys/class/drm' '{root}/run/systemd/system' 2 advisory '{root}/sys/devices/evdi'"
+                    "setup_system '{root}/etc' \"$1\" \"$scripts\" '{root}/sys/class/drm' '{root}/run/systemd/system' '' advisory '{root}/sys/devices/evdi'"
                 ),
             ),
     );
@@ -643,7 +643,7 @@ fn t097_make_setup_creates_missing_configuration_directories() {
     );
     assert!(installed
         .lines()
-        .any(|line| line == "options evdi initial_device_count=2"));
+        .any(|line| line == "options evdi initial_device_count=1"));
     assert!(sandbox.0.join("etc/modprobe.d/blent-evdi.conf").is_file());
     assert!(sandbox.0.join("etc/modules-load.d/blent.conf").is_file());
     assert!(sandbox

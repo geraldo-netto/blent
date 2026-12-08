@@ -58,7 +58,7 @@ activate_evdi() {
 
 setup_system() {
     local config=$1 resources=$2 scripts=$3 drm=$4 init=$5
-    local count=${6:-2} mode=${7:-advisory} evdi=${8:-/sys/devices/evdi} failed=0
+    local count=${6:-} mode=${7:-advisory} evdi=${8:-/sys/devices/evdi} failed=0
     configure_boot_modules "$config" "$resources" "$scripts" "$drm" "$init" || return
     configure_uinput "$config" "$resources/60-blent-uinput.rules" || return
     activate_uinput || failed=1

@@ -87,7 +87,7 @@ class BuildOutputTest(unittest.TestCase):
                 write(root, 'tools/sudo', '#!/bin/sh\nprintf "%s\\n" "$*" >> "' + str(root / 'sudo.log') + '"\ncase "$*" in *setup-evdi.sh*) exit ' + str(status) + ';; esac\n', True)
                 result = subprocess.run(['make', 'run'], cwd=root, env=env, capture_output=True, text=True)
                 calls = (root / 'sudo.log').read_text()
-                self.assertIn('sh scripts/setup-evdi.sh 2', calls, 'T757: run bypassed safe setup')
+                self.assertIn('sh scripts/setup-evdi.sh', calls.splitlines(), 'T757: run bypassed safe setup')
                 self.assertNotIn('modprobe -q evdi', calls)
                 self.assertEqual(result.returncode == 0, status == 0)
                 self.assertEqual('fresh-blent start' in result.stdout, status == 0)

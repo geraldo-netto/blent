@@ -65,7 +65,8 @@ evdi_setup() {
 }
 
 evdi_sysfs=${2:-/sys/devices/evdi}
-case "${1:-2}" in
-    1|2|3|4) evdi_setup "${1:-2}" ;;
+evdi_requested=${1:-1}
+case "$evdi_requested" in
+    1|2|3|4) evdi_setup "$evdi_requested" ;;
     *) echo "Usage: setup-evdi.sh [1-4 [EVDI_SYSFS]]" >&2; exit 2 ;;
 esac

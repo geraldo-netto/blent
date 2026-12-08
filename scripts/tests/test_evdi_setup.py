@@ -42,8 +42,9 @@ elif name not in ['touch', 'udevadm', 'gtk-update-icon-cache', 'pgrep']:
 
 
 def setup_program(entry):
-    if entry == 'script':
-        return (REPO / 'scripts/setup-evdi.sh').read_text(), ['2']
+    if entry in ('script', 'two_devices'):
+        args = ['2'] if entry == 'two_devices' else []
+        return (REPO / 'scripts/setup-evdi.sh').read_text(), args
     if entry == 'system_setup':
         return ('source "$1/setup-system.sh"\nsetup_system "$BLENT_SETUP_FIXTURE/etc" "$2/packaging" "$1" "$BLENT_SETUP_FIXTURE/drm" "$BLENT_SETUP_FIXTURE/init"\n', [str(REPO/'scripts'),str(REPO)])
     if entry == 'installer':
@@ -89,7 +90,7 @@ bash() {
 
     def test_t751_xorg_defers_module_loading_and_capacity_growth(self):
         for entry in ['script', 'installer', 'system_setup', 'post_install', 'post_upgrade']:
-            for count in [None, 0, 1]:
+            for count in [None, 0]:
                 with self.subTest(entry=entry, count=count):
                     result, trace, final = self.run_setup(entry, count, 'XORG_PRESENT')
                     self.assertNotIn(['modprobe', 'evdi'], trace, 'T751: Xorg must not gain a DRM driver')
@@ -98,7 +99,7 @@ bash() {
                     self.assertIn('reboot', result.stdout + result.stderr)
 
     def test_t751_existing_capacity_needs_no_process_probe(self):
-        for count in [2, 3, 4]:
+        for count in [1, 2, 3, 4]:
             result, trace, final = self.run_setup('script', count, 'XORG_QUERY_FAIL')
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
             self.assertFalse(any(command[0] in ['pgrep', 'modprobe', 'tee'] for command in trace))
@@ -106,7 +107,7 @@ bash() {
 
     def test_t751_failed_process_inventory_defers_device_mutation(self):
         for count in [None, 0, 1]:
-            result, trace, final = self.run_setup('script', count, 'XORG_QUERY_FAIL')
+            result, trace, final = self.run_setup('two_devices', count, 'XORG_QUERY_FAIL')
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(any(command[0] in ['modprobe', 'tee'] for command in trace))
             self.assertEqual(final, None if count is None else str(count))
@@ -119,9 +120,17 @@ bash() {
                     result, trace, final = self.run_setup(entry, count)
                     self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                     self.assertNotIn(['modprobe', '-r', 'evdi'], trace, 'T269: live device removed')
-                    self.assertEqual(int(final), max(count or 0, 2), 'T269: required capacity missing')
-                    if count is not None and count >= 2:
+                    self.assertEqual(int(final), max(count or 0, 1), 'T269: required capacity missing')
+                    if count is not None and count >= 1:
                         self.assertNotIn(['tee', '/sys/devices/evdi/add'], trace)
+
+    def test_t2109_explicit_second_device_obeys_xorg_guard(self):
+        for xorg, expected in [('', '2'), ('XORG_PRESENT', '1')]:
+            with self.subTest(xorg=xorg):
+                result, trace, final = self.run_setup('two_devices', 1, xorg)
+                self.assertEqual(result.returncode == 0, not xorg)
+                self.assertEqual(final, expected)
+                self.assertEqual(['tee', '/sys/devices/evdi/add'] in trace, not xorg)
 
     def test_t269_setup_failure_defers_to_reboot_without_unloading(self):
         for entry in ['script', 'installer', 'system_setup', 'post_install', 'post_upgrade']:

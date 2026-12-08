@@ -58,7 +58,7 @@ setup-system:
 	sudo bash scripts/setup-system.sh packaging
 
 run: build
-	sudo sh scripts/setup-evdi.sh 2
+	sudo sh scripts/setup-evdi.sh
 	sudo modprobe -q uinput || true
 	./target/release/blent start
 

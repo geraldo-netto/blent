@@ -957,7 +957,7 @@ impl App {
             ui.label(
                 egui::RichText::new(
                     "Each tablet becomes its own screen. Needs that many EVDI devices \
-                 (see blent doctor); the installer prepares two.",
+                 (see blent doctor). Linux setup defaults to one.",
                 )
                 .small()
                 .weak(),

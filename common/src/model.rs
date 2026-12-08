@@ -167,8 +167,8 @@ pub struct FileConfig {
     /// manager. One HTTPS request a day to api.github.com.
     pub check_updates: bool,
     /// How many tablets may be attached at once, each as its own virtual
-    /// screen. Installers prepare two EVDI devices by default; GUI system
-    /// setup provisions the configured count now and at subsequent boots.
+    /// screen. Linux setup requests one EVDI device by default. GUI setup requests
+    /// the selected count and preserves existing boot options.
     pub max_tablets: u32,
     /// The tablet's address on the network, as `ip:port`, remembered by
     /// `blent wifi`. When the cable is not plugged in the daemon tries to
