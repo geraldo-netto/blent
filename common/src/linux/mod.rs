@@ -2,6 +2,7 @@
 pub mod appimage;
 pub mod autostart;
 pub mod daemon;
+pub mod display_capacity;
 pub mod display_control;
 pub mod gpu;
 pub mod pipe;

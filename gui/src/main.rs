@@ -70,8 +70,8 @@ struct Status {
     display: Option<blent_config::display_control::Snapshot>,
     display_error: Option<String>,
     inventory_error: Option<String>,
-    /// -1 = evdi module not loaded, otherwise the device count
-    evdi_count: i32,
+    /// T2112: display devices observed by the platform adapter.
+    evdi: blent_config::display_capacity::Observation,
     ffmpeg_ok: bool,
     adb_ok: bool,
     autostart: Option<bool>,
@@ -81,9 +81,16 @@ struct Status {
     diagnostics: Option<Arc<blent_config::diagnostics::Report>>,
 }
 
+fn display_capacity(
+    status: &Status,
+    config: &FileConfig,
+) -> blent_config::display_capacity::Assessment {
+    blent_config::display_capacity::Assessment::new(config.max_tablets, status.evdi)
+}
+
 fn needs_system_setup(status: &Status, config: &FileConfig) -> bool {
     capabilities().system_setup
-        && (status.evdi_count < config.max_tablets.clamp(1, 4) as i32
+        && (display_capacity(status, config).needs_setup()
             || ((config.input_touch || config.input_pen) && !status.uinput_ok))
 }
 
@@ -716,12 +723,17 @@ impl App {
     }
 
     fn show_system_setup(&mut self, ui: &mut egui::Ui, status: &Status) {
-        ui.label(if status.evdi_count < 0 {
-            "The EVDI kernel module is not loaded (install evdi/evdi-dkms)."
-        } else if status.evdi_count < self.cfg.max_tablets as i32 {
-            "More virtual display devices are needed for the configured tablet count."
-        } else {
-            "Touch and pen input need permission to access /dev/uinput."
+        use blent_config::display_capacity::Assessment;
+        ui.label(match display_capacity(status, &self.cfg) {
+            Assessment::Unavailable { .. } => {
+                "The EVDI kernel module is not loaded (install evdi/evdi-dkms)."
+            }
+            Assessment::Short { .. } => {
+                "More virtual display devices are needed for the configured tablet count."
+            }
+            Assessment::Ready { .. } => {
+                "Touch and pen input need permission to access /dev/uinput."
+            }
         });
         if ui
             .add_enabled(
@@ -1775,7 +1787,7 @@ mod tests {
                     daemon_running: true,
                     ffmpeg_ok: true,
                     adb_ok: true,
-                    evdi_count: 4,
+                    evdi: blent_config::display_capacity::Observation::Devices(4),
                     uinput_ok: true,
                     ..Default::default()
                 })),
@@ -3404,7 +3416,7 @@ exec "$@" "$BLENT_TEST_SETUP_ROOT""#;
     #[test]
     fn t136_setup_readiness_requires_all_configured_tablets() {
         let status = Status {
-            evdi_count: 2,
+            evdi: blent_config::display_capacity::Observation::Devices(2),
             uinput_ok: true,
             ..Default::default()
         };
@@ -3422,6 +3434,31 @@ exec "$@" "$BLENT_TEST_SETUP_ROOT""#;
                 ..Default::default()
             }
         ));
+    }
+
+    /// T2112: settings and `blent doctor` share one capacity assessment; the
+    /// doctor regression uses the same cases.
+    #[test]
+    fn t2112_settings_capacity_agrees_with_shared_assessment() {
+        use blent_config::display_capacity::Observation;
+        for (tablets, evdi, ready) in [
+            (1, Observation::Devices(1), true),
+            (2, Observation::Devices(1), false),
+            (1, Observation::Devices(0), false),
+            (1, Observation::Unavailable, false),
+        ] {
+            let status = Status {
+                evdi,
+                uinput_ok: true,
+                ..Default::default()
+            };
+            let config = FileConfig {
+                max_tablets: tablets,
+                ..Default::default()
+            };
+            assert_eq!(display_capacity(&status, &config).needs_setup(), !ready);
+            assert_eq!(needs_system_setup(&status, &config), !ready);
+        }
     }
 
     #[test]
@@ -3530,7 +3567,7 @@ printf '%s' "$((existing + delta))" > "$count""#,
     #[test]
     fn t015_unwritable_uinput_is_visible_even_when_evdi_is_ready() {
         let mut status = Status {
-            evdi_count: 2,
+            evdi: blent_config::display_capacity::Observation::Devices(2),
             uinput_ok: false,
             ..Default::default()
         };

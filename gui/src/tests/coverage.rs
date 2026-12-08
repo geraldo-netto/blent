@@ -241,9 +241,14 @@ fn t497_setup_and_lifecycle_actions_use_private_stub_commands() {
     }
     let (_settings_directory, mut app) = settings_test_app(Tab::Settings);
     let ctx = egui::Context::default();
-    for count in [-1, 0, 4] {
+    use blent_config::display_capacity::Observation;
+    for evdi in [
+        Observation::Unavailable,
+        Observation::Devices(0),
+        Observation::Devices(4),
+    ] {
         *app.status.lock().unwrap() = Status {
-            evdi_count: count,
+            evdi,
             ..Default::default()
         };
         let labels = setup_frame(&mut app, &ctx, vec![]);

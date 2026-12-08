@@ -96,7 +96,9 @@ mod tests {
                 ffmpeg_ok: caps.ffmpeg,
                 adb_ok: caps.adb,
                 autostart: caps.autostart,
-                evdi_count: self.dynamic_calls as i32,
+                evdi: blent_config::display_capacity::Observation::Devices(
+                    self.dynamic_calls as u32,
+                ),
                 ..Status::default()
             }
         }
@@ -110,7 +112,10 @@ mod tests {
         let start = Instant::now();
         for index in 0..30 {
             let status = sampler.poll(start + Duration::from_secs(index * 2), false);
-            assert_eq!(status.evdi_count, index as i32 + 1);
+            assert_eq!(
+                status.evdi,
+                blent_config::display_capacity::Observation::Devices(index as u32 + 1)
+            );
         }
         assert_eq!(sampler.source.static_calls, 6);
         assert_eq!(sampler.source.dynamic_calls, 30);

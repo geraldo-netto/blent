@@ -98,6 +98,8 @@ async fn output_of(program: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).to_string())
 }
 
+use blent_config::display_capacity::{Assessment, Observation};
+use blent_config::linux::display_capacity::observe_evdi;
 use blent_config::linux::programs::command_exists;
 
 fn check_modules(r: &mut Report, cfg: &FileConfig) {
@@ -105,18 +107,16 @@ fn check_modules(r: &mut Report, cfg: &FileConfig) {
 }
 
 fn check_modules_at(r: &mut Report, cfg: &FileConfig, root: &Path) {
-    match std::fs::read_to_string(root.join("sys/devices/evdi/count")) {
-        Ok(text) => {
-            let count: i32 = text.trim().parse().unwrap_or(-1);
-            if count > 0 {
-                r.line(Level::Ok, "evdi module", &format!("{} device(s)", count));
-            } else {
-                r.line(Level::Fail, "evdi module", "loaded, but no device created");
-                hint_evdi_setup(r, cfg.max_tablets);
-            }
+    match observe_evdi(root) {
+        Observation::Devices(count) if count > 0 => {
+            r.line(Level::Ok, "evdi module", &format!("{} device(s)", count));
         }
-        Err(_) => {
-            r.line(Level::Fail, "evdi module", "not loaded");
+        Observation::Devices(_) => {
+            r.line(Level::Fail, "evdi module", "loaded, but no device created");
+            hint_evdi_setup(r, cfg.max_tablets);
+        }
+        Observation::Unavailable => {
+            r.line(Level::Fail, "evdi module", "not loaded or device count unreadable");
             r.hint("install a stock EVDI module compatible with the running kernel");
             hint_evdi_setup(r, cfg.max_tablets);
         }
@@ -1119,10 +1119,12 @@ fn check_config(r: &mut Report, cfg: &FileConfig) {
 }
 
 fn check_tablet_capacity(r: &mut Report, cfg: &FileConfig) {
-    if cfg.max_tablets > 1 {
-        let cards = crate::vdisplay::evdi_cards().len() as u32;
-        report_tablet_capacity(r, cfg.max_tablets, cards);
-    }
+    check_tablet_capacity_at(r, cfg, Path::new("/"));
+}
+
+/// T2112: the same assessment as the host settings setup prompt.
+fn check_tablet_capacity_at(r: &mut Report, cfg: &FileConfig, root: &Path) {
+    report_tablet_capacity(r, Assessment::new(cfg.max_tablets, observe_evdi(root)));
 }
 
 fn hint_evdi_setup(r: &mut Report, wanted: u32) {
@@ -1134,21 +1136,26 @@ fn hint_evdi_setup(r: &mut Report, wanted: u32) {
     ));
 }
 
-fn report_tablet_capacity(r: &mut Report, wanted: u32, cards: u32) {
-    if cards >= wanted {
-        r.line(
-            Level::Ok,
-            "tablet slots",
-            &format!("{} (EVDI devices: {})", wanted, cards),
-        );
-    } else {
-        r.line(
-            Level::Warn,
-            "tablet slots",
-            &format!("{} wanted, but only {} EVDI device(s) exist", wanted, cards),
-        );
-        hint_evdi_setup(r, wanted);
-    }
+fn report_tablet_capacity(r: &mut Report, assessment: Assessment) {
+    let message = match assessment {
+        Assessment::Ready { requested, devices } => {
+            r.line(
+                Level::Ok,
+                "tablet slots",
+                &format!("{} (EVDI devices: {})", requested, devices),
+            );
+            return;
+        }
+        Assessment::Short { requested, devices } => format!(
+            "{} wanted, but only {} EVDI device(s) exist",
+            requested, devices
+        ),
+        Assessment::Unavailable { requested } => {
+            format!("{} wanted, but EVDI devices cannot be observed", requested)
+        }
+    };
+    r.line(Level::Warn, "tablet slots", &message);
+    hint_evdi_setup(r, assessment.requested());
 }
 
 fn report_configured_display(r: &mut Report, cfg: &FileConfig) {

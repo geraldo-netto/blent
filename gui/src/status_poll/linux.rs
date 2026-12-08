@@ -51,10 +51,7 @@ impl Source for Platform {
             diagnostics: capabilities.diagnostics.clone(),
             daemon_running: pid.is_some(),
             daemon_pid: pid.unwrap_or_default(),
-            evdi_count: std::fs::read_to_string("/sys/devices/evdi/count")
-                .ok()
-                .and_then(|text| text.trim().parse().ok())
-                .unwrap_or(-1),
+            evdi: blent_config::linux::display_capacity::observe_evdi(std::path::Path::new("/")),
             uinput_ok: std::fs::OpenOptions::new()
                 .write(true)
                 .open("/dev/uinput")

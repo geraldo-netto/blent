@@ -10,6 +10,7 @@ pub mod capture_capacity;
 pub mod direct_input;
 pub mod display;
 pub mod display_activity;
+pub mod display_capacity;
 pub mod display_control;
 pub mod edid;
 pub mod encoder_workers;

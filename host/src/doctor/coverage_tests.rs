@@ -69,7 +69,7 @@ fn t497_module_diagnostics_use_supplied_files_without_loading_drivers() {
     let mut report = Report::new();
     check_modules_at(&mut report, &cfg, root);
     assert_eq!(report.failures, 2);
-    for count in ["2", "0", "-1", "invalid", "2147483648"] {
+    for count in ["2", "0", "-1", "invalid", "4294967296"] {
         std::fs::write(root.join("sys/devices/evdi/count"), count).unwrap();
         std::fs::write(root.join("dev/uinput"), "").unwrap();
         let mut report = Report::new();
@@ -107,9 +107,42 @@ fn t497_disabled_input_and_missing_capacity_are_diagnostics_not_system_changes()
     assert_eq!(report.failures, 1);
     for (wanted, cards) in [(2, 0), (8, 2), (128, 128), (u32::MAX, 0), (2, u32::MAX)] {
         let mut report = Report::new();
-        report_tablet_capacity(&mut report, wanted, cards);
-        assert_eq!(report.warnings, u32::from(cards < wanted));
+        report_tablet_capacity(&mut report, Assessment::new(wanted, Observation::Devices(cards)));
+        assert_eq!(report.warnings, u32::from(cards < wanted.clamp(1, 4)));
         assert_eq!(report.failures, 0);
+    }
+}
+
+/// T2112: `blent doctor` and the host settings setup prompt agree. The GUI
+/// regression t2112_settings_capacity_agrees_with_shared_assessment uses the
+/// same cases.
+#[test]
+fn t2112_doctor_capacity_agrees_with_shared_assessment() {
+    for (tablets, count, ready) in [
+        (1, Some("1"), true),
+        (2, Some("1"), false),
+        (1, Some("0"), false),
+        (1, None, false),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        if let Some(count) = count {
+            std::fs::create_dir_all(directory.path().join("sys/devices/evdi")).unwrap();
+            std::fs::write(directory.path().join("sys/devices/evdi/count"), count).unwrap();
+        }
+        let cfg = FileConfig {
+            max_tablets: tablets,
+            ..Default::default()
+        };
+        let mut report = Report::new();
+        check_tablet_capacity_at(&mut report, &cfg, directory.path());
+        let messages = report.messages.borrow().join("\n");
+        assert!(messages.contains("tablet slots"), "{messages}");
+        assert_eq!(report.warnings, u32::from(!ready), "{messages}");
+        assert_eq!(report.failures, 0);
+        assert_eq!(
+            Assessment::new(tablets, observe_evdi(directory.path())).needs_setup(),
+            !ready
+        );
     }
 }
 
@@ -373,7 +406,7 @@ fn t757_evdi_hints_preserve_live_displays() {
         Some("0"),
         Some("invalid"),
         Some("-1"),
-        Some("2147483648"),
+        Some("4294967296"),
     ] {
         if let Some(value) = value {
             std::fs::write(&count, value).unwrap();
@@ -383,9 +416,9 @@ fn t757_evdi_hints_preserve_live_displays() {
         assert_safe_evdi_hint(&report);
     }
     for wanted in [1, 2, 4, 0, 5, u32::MAX] {
-        let mut report = Report::new();
-        report_tablet_capacity(&mut report, wanted, 0);
-        if wanted > 0 {
+        for observation in [Observation::Devices(0), Observation::Unavailable] {
+            let mut report = Report::new();
+            report_tablet_capacity(&mut report, Assessment::new(wanted, observation));
             assert_safe_evdi_hint(&report);
         }
     }

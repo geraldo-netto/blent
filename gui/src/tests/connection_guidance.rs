@@ -56,7 +56,7 @@ fn t1270_optional_adb_does_not_hide_display_prerequisites() {
         let mut status = app.status.lock().unwrap();
         status.adb_ok = false;
         status.ffmpeg_ok = false;
-        status.evdi_count = 0;
+        status.evdi = blent_config::display_capacity::Observation::Devices(0);
     }
     let text = rendered(&mut app, |app, ui| {
         let status = app.status.lock().unwrap().clone();
