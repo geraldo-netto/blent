@@ -33,13 +33,16 @@ class ScriptLifecycleTests(unittest.TestCase):
             root = Path(directory)
             package = REPO/'packaging/arch/PKGBUILD'
             version = re.search(r'^pkgver=(.+)$', package.read_text(), re.M)[1]
+            # T2115: the recipe pins the v1.15.0 release commit, not the tag name.
+            pin = re.search(r'^_evdi=([0-9a-f]{40})$', package.read_text(), re.M)[1]
             source = root/('blent-' + version)
             (source/'host/evdi').mkdir(parents=True)
-            (root/'evdi-1.15.0/library').mkdir(parents=True)
+            library = root/('evdi-' + pin)/'library'
+            library.mkdir(parents=True)
             bin = root/'bin'
             bin.mkdir()
             for name in ['cargo', 'make', 'gcc']:
-                executable(bin/name, 'printf "%s|%s|%s\\n" "${0##*/}" "$PWD" "$*" >> "$T497_COMMANDS"\n')
+                executable(bin/name, 'printf "%s|%s|%s|%s\\n" "${0##*/}" "$PWD" "$*" "${EVDI_LIBRARY_DIR-}" >> "$T497_COMMANDS"\n')
             environment = dict(os.environ, PATH=str(bin) + os.pathsep + os.environ['PATH'], T497_COMMANDS=str(root/'commands'))
             result = subprocess.run(['bash', '-c', 'set -e; source "$1"; srcdir="$2"; build', 't497', str(package), str(root)],
                                     cwd=root, env=environment, capture_output=True, text=True)
@@ -49,10 +52,10 @@ class ScriptLifecycleTests(unittest.TestCase):
             self.assertTrue(all(f'|{source}|' in command for command in commands))
             self.assertIn('--target-dir target --manifest-path host/Cargo.toml', commands[0])
             self.assertIn('--target-dir target --manifest-path gui/Cargo.toml', commands[1])
-            self.assertEqual(commands[2], f'make|{source}|--always-make -C host/accessory OUTPUT=../../target/release/blent-usb-io')
-            self.assertIn('evdi-1.15.0/library', commands[3])
-            self.assertIn('-levdi -lpthread -Wl,-rpath,$ORIGIN', commands[4])
-            self.assertIn('host/evdi/frame_exchange.c host/evdi/fifo_writer.c', commands[4])
+            self.assertEqual(commands[2], f'make|{source}|--always-make -C host/accessory OUTPUT=../../target/release/blent-usb-io|')
+            self.assertEqual(commands[3], f'make|{source}|-C {library}|')
+            # The helper links the freshly built, replaceable library.
+            self.assertEqual(commands[4], f'make|{source}|--always-make -C host/evdi|{library}')
 
     def test_t497_gui_cleanup_reaps_owned_children_and_tolerates_empty_state(self):
         with tempfile.TemporaryDirectory() as directory:
