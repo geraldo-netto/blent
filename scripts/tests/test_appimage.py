@@ -64,6 +64,30 @@ class AppImageTest(unittest.TestCase):
                                  [str(self.app / 'usr/bin' / program), str(outer), '1', 'unset'])
         self.assertIn(str(self.app / 'AppRun'), self.invoke('status').stdout)
 
+    def test_t2117_posix_launcher_dispatches_identically_under_bash(self):
+        # The collector traces Bash only; AppRun's /bin/sh runs stay untraced.
+        script = '#!/bin/sh\nprintf "%s\\n" "$0" "$BLENT_APPIMAGE_LAUNCHER" "$APPDIR"\n'
+        for name in ('blent', 'blent-gui'):
+            self.write(self.app / 'usr/bin' / name, script)
+        outer = self.write(self.root / 'outer.AppImage', '#!/bin/sh\nexit 0\n')
+        for appdir, launcher in [(str(self.app), str(outer)),
+                                 (str(self.root / 'elsewhere'), str(self.app / 'AppRun')),
+                                 (None, str(self.app / 'AppRun'))]:
+            with self.subTest(appdir=appdir):
+                env = dict(self.env, APPIMAGE=str(outer))
+                if appdir is None:
+                    env.pop('APPDIR')
+                else:
+                    env['APPDIR'] = appdir
+                outputs = [subprocess.run([*shell, str(self.app / 'AppRun'), 'status'], env=env,
+                                          capture_output=True, text=True, timeout=20)
+                           for shell in (['sh'], ['bash'])]
+                for result in outputs:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(outputs[0].stdout, outputs[1].stdout)
+                self.assertEqual(outputs[1].stdout.splitlines(),
+                                 [str(self.app / 'usr/bin/blent'), launcher, str(self.app)])
+
     def installer_fixture(self):
         build.stage_metadata(REPO, self.app)
         self.assertEqual((self.app / 'usr/share/blent/gpu-boot-order.sh').read_bytes(),
