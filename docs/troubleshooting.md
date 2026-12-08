@@ -39,6 +39,42 @@ to check and rebuild it.
 Xorg session.** Driver changes can disrupt the desktop. The installer preserves
 existing devices and boot configuration; see [safe capacity changes](installation.md#evdi-setup-and-safe-capacity-changes).
 
+## `update-initramfs` prints depthcharge messages
+
+When you rebuild the initramfs, you may see:
+
+```text
+Cannot build depthcharge images when no board is specified.
+Not booted with depthcharge, so ignoring that.
+```
+
+These lines come from the `depthcharge-tools` package, not from Blent. That
+package writes kernel images for Chromebook (ChromeOS) firmware. Its hook runs
+after every `update-initramfs`. On other computers it writes nothing and exits
+successfully, so the initramfs is still built correctly.
+
+To stop the messages on a computer that is not a Chromebook, remove the package.
+First confirm that `grep cros_secure /proc/cmdline` prints nothing; on a
+Chromebook booted by depthcharge, keep the package. Then check that nothing else
+needs it:
+
+```sh
+apt-get -s purge depthcharge-tools
+```
+
+The simulation should list only `depthcharge-tools` under "will be REMOVED".
+Then remove it:
+
+```sh
+sudo apt purge depthcharge-tools
+```
+
+This removes its initramfs, kernel and boot-service hooks. Afterwards, apt may
+report packages it pulled in (such as `cgpt`, `lz4`, `vboot-kernel-utils` and
+`vboot-utils`) as no longer needed. Before running `sudo apt autoremove`, review
+the list from `apt-get -s autoremove`. If your initramfs uses lz4 compression
+(`COMPRESS=lz4` in `/etc/initramfs-tools/initramfs.conf`), keep `lz4`.
+
 ## "Failed to open /dev/uinput"
 
 Check whether the module is loaded and the current desktop seat has access.
