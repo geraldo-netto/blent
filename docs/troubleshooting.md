@@ -31,7 +31,7 @@ under Xorg (or when it cannot determine whether Xorg is running). Review
 preserve other options and administrator-managed settings. Setup never changes
 an existing file, so a lower count there persists after every reboot. If the
 count is right but `cat /sys/devices/evdi/count` still reports fewer devices
-after a restart, the initramfs may hold an older copy. Follow
+after a restart, check whether the initramfs loads EVDI with an older copy. Follow
 [change the number of tablet displays](installation.md#change-the-number-of-tablet-displays)
 to check and rebuild it.
 

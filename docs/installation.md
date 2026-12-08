@@ -155,11 +155,14 @@ matches the default **Tablets** limit of 1. To use more tablets at once:
    selected, the GUI names it. Edit the `options evdi` line yourself, for example
    `options evdi initial_device_count=2 initial_loglevel=3`, and keep any other
    options on that line.
-5. Rebuild the initramfs only if it contains EVDI configuration. Check with
-   `lsinitramfs /boot/initrd.img-$(uname -r) | grep -i evdi` on Debian/Ubuntu
-   or `lsinitcpio /boot/initramfs-linux.img | grep -i evdi` on Arch. If that
-   lists EVDI files, run `sudo update-initramfs -u` or `sudo mkinitcpio -P`.
-   Otherwise the module reads `/etc/modprobe.d` when it loads after boot.
+5. Rebuild the initramfs only if it contains the EVDI module itself. Check with
+   `lsinitramfs /boot/initrd.img-$(uname -r) | grep 'evdi\.ko'` on Debian/Ubuntu
+   or `lsinitcpio /boot/initramfs-linux.img | grep 'evdi\.ko'` on Arch. If that
+   lists the module, run `sudo update-initramfs -u` or `sudo mkinitcpio -P`.
+   Otherwise EVDI loads after the root filesystem is mounted and reads
+   `/etc/modprobe.d` directly. Debian-family images may also hold a copy of
+   `blent-evdi.conf` without the module. That copy is unused, and a rebuild only
+   refreshes it.
 6. After restarting, check `cat /sys/devices/evdi/count` and `blent doctor`.
    The **tablet slots** line reports the selected and available devices, and
    the **Tablets** setting shows the same assessment.
