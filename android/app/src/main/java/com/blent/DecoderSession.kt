@@ -44,6 +44,7 @@ internal class DecoderSession(
     private var callbackDecoder: DecoderInputConsumer? = null
     var callbackFactory: DecoderCallbackFactory? = null
     var outputDriver = defaultDecoderOutputDriver()
+    var smoothVideo = false
     private val diagnosticState = MutableStateFlow(DecoderDiagnostics())
     val diagnostics = diagnosticState.asStateFlow()
 
@@ -59,7 +60,7 @@ internal class DecoderSession(
 
     /** Called on the receiver's I/O worker. Native setup never owns monitor. */
     fun setupCodec(surface: Surface, parameters: DecoderFormat, valid: () -> Boolean = { true }): Boolean {
-        val attempt = reserveStartup(valid) ?: return false
+        val attempt = reserveStartup(parameters.fps, valid) ?: return false
         var published = false
         try {
             val codec = createCodec(parameters)
@@ -79,12 +80,14 @@ internal class DecoderSession(
         }
     }
 
-    private fun reserveStartup(valid: () -> Boolean): Startup? = synchronized(monitor) {
+    private fun reserveStartup(fps: Int, valid: () -> Boolean): Startup? = synchronized(monitor) {
         if (!valid() || startup != null || mediaCodec != null || retiring?.finished == false) return null
         if (!CodecLifetime.beginStartup()) return null
         retiring = null
         outputWatchdog.restarted(outputClock())
-        Startup(timing.beginEpoch(), outputDriver, formatCodec, callbackFactory, outputWatchdog.lowLatencyHints, valid).also { startup = it }
+        val epoch = timing.beginEpoch()
+        val driver = if (smoothVideo) videoPacingDriver(fps, timing, epoch) else outputDriver
+        Startup(epoch, driver, formatCodec, callbackFactory, outputWatchdog.lowLatencyHints, valid).also { startup = it }
     }
 
     private fun startupCurrent(attempt: Startup): Boolean = synchronized(monitor) {

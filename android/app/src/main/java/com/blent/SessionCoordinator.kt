@@ -46,6 +46,7 @@ internal data class SettingsValues(
     val checkUpdates: Boolean = true,
     val batterySaver: Boolean = false,
     val streamError: String? = null,
+    val smoothVideo: Boolean = false,
     val controlQueueBytes: Int = ControlCapacity.DEFAULT,
     val streamOverrides: StreamOverrides = StreamOverrides(),
 ) {
@@ -55,7 +56,7 @@ internal data class SettingsValues(
             return SettingsValues(overrides.bitrateKbps ?: Prefs.DEFAULT_BITRATE_KBPS,
                 overrides.fps ?: Prefs.DEFAULT_FPS, prefs.brightnessPercent, prefs.displayRefreshRate,
                 prefs.orientation, prefs.showStats, prefs.checkUpdates, prefs.batterySaver,
-                controlQueueBytes = prefs.controlQueueBytes, streamOverrides = overrides)
+                smoothVideo = prefs.smoothVideo, controlQueueBytes = prefs.controlQueueBytes, streamOverrides = overrides)
         }
     }
 }
@@ -66,6 +67,7 @@ internal sealed interface SettingsEvent {
     data class Mode(val penOnly: Boolean) : SettingsEvent
     data class Orientation(val value: Int) : SettingsEvent
     data class Brightness(val value: Int) : SettingsEvent
+    data class SmoothVideo(val value: Boolean) : SettingsEvent
     data class RefreshRate(val value: Float) : SettingsEvent
     data class ShowStats(val value: Boolean) : SettingsEvent
     data class BatterySaver(val value: Boolean) : SettingsEvent
@@ -148,6 +150,10 @@ internal class SessionCoordinator(
         when (event) {
             is SettingsEvent.Orientation -> prefs.orientation = event.value
             is SettingsEvent.Brightness -> prefs.brightnessPercent = event.value
+            is SettingsEvent.SmoothVideo -> {
+                prefs.smoothVideo = event.value
+                videoReceiver?.smoothVideo = event.value
+            }
             is SettingsEvent.RefreshRate -> prefs.displayRefreshRate = event.value
             is SettingsEvent.ShowStats -> prefs.showStats = event.value
             is SettingsEvent.BatterySaver -> prefs.batterySaver = event.value
@@ -236,6 +242,7 @@ internal class SessionCoordinator(
                 dispatchUi { showThanks = true }
             }
         }
+        videoReceiver?.smoothVideo = settings.smoothVideo
         videoReceiver?.streamFps = settings.fps
         connectSettingsCallbacks()
         connectFormatCallbacks()

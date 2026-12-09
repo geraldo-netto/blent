@@ -37,6 +37,12 @@ with the closest supported rate as a fallback. Choose **System default** to
 let Android select the refresh rate. Android may override a requested mode.
 These controls are separate from the stream's frame rate and bitrate.
 
+**Can Blent smooth video without changing the desktop or tablet refresh rate?**
+Open the tablet gear menu and enable **Video stream → Smooth video**. Changing the
+setting reconnects the display. Blent schedules regularly arriving pictures up to
+50 ms ahead to absorb small timing variations. Leave it off for immediate pointer
+and drawing feedback. Longer gaps in incoming pictures still show on screen.
+
 **Can I use it without the cable?**
 Yes, through the ADB route. Install `adb`, enable USB debugging and authorize
 the computer first. Join the tablet to the same trusted network as the computer.
@@ -107,7 +113,7 @@ offers paired direct USB or ADB over USB for video and input. This comparison
 does not imply that Sunshine/Moonlight lacks stylus support.
 
 **What latency should I expect?**
-Historical upstream results on the reference hardware: 18–22 ms median with H.264, 15–18 ms with
+Historical upstream results on the reference hardware: 18–31 ms median with H.264, 15–18 ms with
 HEVC, over USB, measured from encoded packet readiness to receipt of the
 render acknowledgement. Capture, encoding and packetizer assembly are excluded;
 see [measurement boundaries](benchmarks.md#how-latency-is-measured).

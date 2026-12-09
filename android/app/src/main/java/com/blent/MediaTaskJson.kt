@@ -61,7 +61,7 @@ internal object MediaTaskJson {
         require(f.codecPrivate == null) { "Codec bytes belong to the video transport" }
         return JSONObject().put("kind", "display").put("token", task.routes.token).put("routeRevision", task.routes.revision)
             .put("videoPort", task.routes.videoPort).put("controlPort", task.routes.controlPort).put("mime", f.mimeType)
-            .put("width", f.width).put("height", f.height).put("fps", f.fps).put("selection", selection(f.selection))
+            .put("smoothVideo", task.smoothVideo).put("width", f.width).put("height", f.height).put("fps", f.fps).put("selection", selection(f.selection))
     }
     private fun readDisplay(v: JSONObject): MediaTask.Display {
         val token = v.getString("token")
@@ -72,7 +72,7 @@ internal object MediaTaskJson {
         val routes = DisplayRoutes(routeNumber(v, "routeRevision", Long.MAX_VALUE), token,
             routeNumber(v, "videoPort", 65535).toInt(), routeNumber(v, "controlPort", 65535).toInt())
         require(!v.has("liveness")) { "Obsolete display worker field" }
-        return MediaTask.Display(routes, format)
+        return MediaTask.Display(routes, format, requireNotNull(v.get("smoothVideo") as? Boolean) { "Expected a boolean smoothVideo setting" })
     }
     private fun routeNumber(value: JSONObject, name: String, maximum: Long): Long {
         val number = value.get(name)

@@ -19,6 +19,29 @@ import org.robolectric.annotation.LooperMode
 class SettingsControlContractTest {
     @get:Rule val compose = createComposeRule()
 
+    @Test fun t2121VideoPacingSwitchPersistsAndRestoresTheReceiverChoice() {
+        val prefs = Prefs(RuntimeEnvironment.getApplication())
+        val receiver = VideoReceiver()
+        val session = SessionCoordinator(prefs, { it() }, receiver, null)
+        try {
+            compose.setContent { BlentTheme { SmoothVideoControl(session.settings.smoothVideo, session::handle) } }
+            val control = compose.onNodeWithContentDescription("Smooth video")
+            control.assertIsOff().performClick()
+            control.assertIsOn()
+            compose.runOnIdle {
+                assertTrue(receiver.smoothVideo)
+                assertTrue(SettingsValues.read(prefs).smoothVideo)
+                val restored = VideoReceiver()
+                try {
+                    SessionCoordinator(prefs, { it() }, restored, null)
+                    assertTrue(restored.smoothVideo)
+                } finally { restored.stop() }
+            }
+            control.performClick().assertIsOff()
+            compose.runOnIdle { assertFalse(receiver.smoothVideo) }
+        } finally { receiver.stop() }
+    }
+
     @Test fun t497_displayChoicesExcludeNonfiniteNegativeAndDuplicatePanelModes() {
         val events = mutableListOf<SettingsEvent>()
         val rates = listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY, -1f, 0f, 60f, 120f, 60f)

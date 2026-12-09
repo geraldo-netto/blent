@@ -78,6 +78,7 @@ internal fun SettingsSheet(
 
             if (!penOnly) {
                 SettingsSection("Video stream")
+                SmoothVideoControl(settings.smoothVideo, onSettingsEvent)
                 StreamControls(bitrateMbps, fpsChoice,
                     { edited = edited.copy(bitrateKbps = (it * 1000).roundToInt()) },
                     { edited = edited.copy(fps = it) })
@@ -129,6 +130,13 @@ internal fun SettingsSection(title: String) {
     Text(title, style = MaterialTheme.typography.titleMedium, color = Color.White,
         modifier = Modifier.semantics { heading() })
     Spacer(Modifier.height(12.dp))
+}
+
+@Composable
+internal fun SmoothVideoControl(enabled: Boolean, onEvent: (SettingsEvent) -> Unit) {
+    SettingsSwitch("Smooth video", "Smooth regular playback by scheduling frames up to 50 ms ahead. Changing this setting reconnects the display.", enabled) {
+        onEvent(SettingsEvent.SmoothVideo(it))
+    }
 }
 
 @Composable

@@ -71,6 +71,13 @@ internal class FrameTiming(private val clock: () -> Long = System::nanoTime) {
         }
     }
 
+    /** A retired epoch or overwritten entry can never pace a subsequent picture. */
+    @Synchronized fun arrivalFor(seq: Int, expectedEpoch: Epoch): Long? {
+        if (epoch !== expectedEpoch) return null
+        val slot = find(seq)
+        return if (slot < 0) null else arrivalNanos[slot]
+    }
+
     fun noteReleased(seq: Int, expectedEpoch: Epoch = epoch) {
         // Sample before locking, then validate identity while publishing. A
         // delayed callback must not stamp a slot overwritten while it waited.

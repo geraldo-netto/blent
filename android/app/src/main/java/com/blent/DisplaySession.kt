@@ -8,6 +8,7 @@ internal interface DisplaySession<S> {
     var routes: DisplayRoutes?
     var token: String?
     var mimeType: String
+    var smoothVideo: Boolean
     var streamFps: Int
     var onFrameRendered: ((RenderAcknowledgement) -> Unit)?
     val startupStatus: StateFlow<String?>

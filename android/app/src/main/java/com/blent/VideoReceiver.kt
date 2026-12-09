@@ -105,6 +105,16 @@ internal class VideoReceiver(initialRoutes: DisplayRoutes? = AdbDisplayRoutes.cr
     @Volatile var formatHeight = 1080
     @Volatile private var decoderSelection: DecoderSelection? = null
 
+    override var smoothVideo: Boolean
+        get() = synchronized(this) { decoder.smoothVideo }
+        set(value) = synchronized(this) {
+            if (decoder.smoothVideo == value) return
+            val restart = isRunning
+            if (restart) stop()
+            decoder.smoothVideo = value
+            if (restart) start()
+        }
+
     /** Frame rate the host is configured to send, used to size decoder hints. */
     @Volatile override var streamFps = Prefs.DEFAULT_FPS
         set(value) {

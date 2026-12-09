@@ -268,6 +268,34 @@ class RemoteDisplayTest {
             native.cancel(); native.retire()
         } finally { surface.release() }
     }
+    @Test fun t2121PacingChangeWaitsForOriginalDisplayWorker() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val texture = SurfaceTexture(0)
+        val surface = Surface(texture)
+        val requests = mutableListOf<MediaTask.Display>()
+        val retired = CompletableDeferred<Unit>()
+        val receiver = RemoteDisplay(RuntimeEnvironment.getApplication(), scope) { task, _, _ ->
+            requests.add(task)
+            object : LifecycleRun {
+                override suspend fun execute() = awaitCancellation()
+                override fun cancel() {}
+                override suspend fun retire() { retired.await() }
+            }
+        }
+        try {
+            receiver.token = "a".repeat(64)
+            receiver.setSurface(view(surface))
+            receiver.start()
+            assertFalse(requests.single().smoothVideo)
+            receiver.smoothVideo = true
+            receiver.smoothVideo = true
+            assertEquals(1, requests.size)
+            retired.complete(Unit)
+            withTimeout(2000) { while (requests.size < 2) delay(1) }
+            assertEquals(requests.first().copy(smoothVideo = true), requests.last())
+        } finally { retired.complete(Unit); receiver.stop(); scope.cancel(); surface.release(); texture.release() }
+    }
+
     @Test fun t1039_formatChangeReplacesDisplayOnlyAfterOriginalNativeRetirement() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val requests = mutableListOf<MediaTask.Display>()

@@ -33,6 +33,12 @@ internal class RemoteDisplay(context: Context,
     override var mimeType: String
         get() = format.mimeType
         set(value) { setStreamFormat(format.copy(mimeType = value)) }
+    override var smoothVideo: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            replace()
+        }
     override var streamFps: Int
         get() = format.fps
         set(value) { if (value in 10..90) setStreamFormat(format.copy(fps = value)) }
@@ -95,7 +101,7 @@ internal class RemoteDisplay(context: Context,
             return
         }
         startupStatus.value = "Starting isolated display worker…"
-        val request = MediaTask.Display(selected, format)
+        val request = MediaTask.Display(selected, format, smoothVideo)
         val status = retirementStatus
         try {
             workers.replace(checkNotNull(client), { events -> worker(request, output, events) },

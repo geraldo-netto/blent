@@ -1326,8 +1326,16 @@ for reporting but never signals processes.
 
 The benchmark-only `DecodedOutputDrainer` policy decodes all input and can release
 older already-decoded outputs without presentation, with a four-output batch cap.
-Production uses `PresentDecodedOutput` and does not include this policy: the cadence and burst experiments
-found no ready-output backlog or latency advantage. Capture retains its 200 ms
+Production uses `PresentDecodedOutput` and releases each buffer once inside its codec borrow.
+Interactive display requests immediate presentation. The optional **Smooth video** setting
+uses the negotiated capture frequency and the tablet's monotonic clock. The first picture after startup or a gap over
+120 ms is released immediately. During continuous playback the clock builds a 45 ms
+reserve from packet arrival over three frames. For intervals near a whole capture tick, it
+adjusts that reserve by up to 5 ms in either direction. A hold longer than two
+ticks is never extended by the tick correction. A late decoder output, an expired arrival
+record or a missing sequence requests immediate presentation. The clock
+retains scalar timing state for one decoder output thread. The display surface controls
+actual presentation and buffer return. Capture retains its 200 ms
 keepalive. The T492 live sparse checks
 found two-second CLI keyframe gaps at one input/s and about one-second ACK
 delay for H.264 High; Constrained Baseline stayed responsive. Lower idle work
