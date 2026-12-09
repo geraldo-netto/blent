@@ -534,7 +534,11 @@ mod encoder_policy_tests {
             assert_eq!(value("-profile:v"), Some("constrained_baseline"));
             assert_eq!(value("-coder"), Some("cavlc"));
             assert_eq!(value("-vaapi_device"), Some("/dev/dri/renderD129"));
-            assert_eq!(value("-vf"), Some("settb=1/1000000,setpts='if(isnan(PREV_OUTPTS),PTS,max(PTS,PREV_OUTPTS+1))',format=nv12,hwupload"));
+            let filter = format!(
+                "{},format=nv12,hwupload",
+                crate::ffmpeg_args::CAPTURE_TIMING
+            );
+            assert_eq!(value("-vf"), Some(filter.as_str()));
             assert_eq!(value("-async_depth"), supported.then_some("1"));
             assert_eq!(value("-f"), Some("tee"));
             assert_eq!(args.last().copied(), Some(crate::ffmpeg_args::TEE_OUTPUT));
@@ -684,8 +688,7 @@ mod encoder_policy_tests {
                 );
                 let depth = ten_bit && encoder.starts_with("hevc");
                 let filter = expected_filter(encoder.ends_with("_vaapi"), depth);
-                let timing =
-                    "settb=1/1000000,setpts='if(isnan(PREV_OUTPTS),PTS,max(PTS,PREV_OUTPTS+1))'";
+                let timing = crate::ffmpeg_args::CAPTURE_TIMING;
                 let full = value("-vf").expect("T421: all codecs need monotonic timestamps");
                 let suffix = full
                     .strip_prefix(timing)

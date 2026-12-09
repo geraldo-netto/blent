@@ -104,7 +104,9 @@ the relevant topic when implementing or diagnosing that part.
    retains FIFO. Other VAAPI profiles, VP9 and AV1 remain unavailable in this
    optional build; use the default FFmpeg child path for those profiles.
 4. **Keyframes and delivery.** The FFmpeg CLI requests a random-access keyframe each second of
-   capture wall-clock time, including the five-fps idle floor. Actual recovery
+   elapsed capture time, including the five-fps idle floor. After a backward
+   host-clock step, the CLI preserves subsequent positive input intervals.
+   Pictures sharing a timestamp stay ordered one microsecond apart. Actual recovery
    also waits for capture, encoding, packetization and transport. The software
    regression checks recovery under 1.6 seconds at idle. The optional native
    encoder can honor a next-frame keyframe request; its periodic GOP counts

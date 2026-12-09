@@ -39,7 +39,7 @@ def command(profile, meta, render_node):
              '-color_primaries', 'bt709', '-color_trc', 'bt709', '-colorspace', 'bt709', '-color_range', 'tv',
              '-f', 'rawvideo', '-pix_fmt', 'nv12', '-s', f'{meta["width"]}x{meta["height"]}',
              '-framerate', str(meta['fps']), '-use_wallclock_as_timestamps', '1', '-i', 'pipe:0']
-    timing = "settb=1/1000000,setpts='if(isnan(PREV_OUTPTS),PTS,max(PTS,PREV_OUTPTS+1))'"
+    timing = (ROOT / 'host/src/capture-timing.ffgraph').read_text().rstrip()
     args += ['-vf', timing + (',format=nv12,hwupload' if vaapi else ''), '-enc_time_base', '1:1000000',
              '-c:v', encoder, '-fps_mode', 'passthrough', '-force_key_frames',
              'expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+1))']

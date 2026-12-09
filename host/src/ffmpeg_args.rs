@@ -131,12 +131,15 @@ impl Settings {
     }
 }
 
+// The stock encoder and the USB replay benchmark use the same filter graph.
+// One setpts instance owns register 0 (the input-to-output offset) until EOF.
+// Keep duplicates and backward samples at the last logical time. On forward
+// progress, rebase only if the existing offset would still stall the clock.
+// A second setpts orders ties without accumulating microseconds in that offset.
+pub const CAPTURE_TIMING: &str = include_str!("capture-timing.ffgraph").trim_ascii_end();
+
 fn video_filter(vaapi: bool, ten_bit: bool) -> String {
-    // T421: rawvideo quantizes wall-clock timestamps to 1/fps. Catch-up
-    // frames can share PTS, and CLOCK_REALTIME may move backwards. Keep
-    // their order with a minimum one-microsecond step, preserving sparse
-    // wall-time gaps for periodic IDRs. These filters change metadata only.
-    let timing = "settb=1/1000000,setpts='if(isnan(PREV_OUTPTS),PTS,max(PTS,PREV_OUTPTS+1))'";
+    let timing = CAPTURE_TIMING;
     // Conversion/upload retains the single 8-bit NV12 FIFO contract.
     let conversion = match (vaapi, ten_bit) {
         (true, true) => ",format=p010le,hwupload",

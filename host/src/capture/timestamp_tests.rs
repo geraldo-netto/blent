@@ -4,7 +4,7 @@ use blent_config::commands::AsyncCommandExt;
 
 const SOURCE: &str = "nullsrc=size=64x64:rate=60,geq=lum='16+4*N':cb=128:cr=128,format=nv12,settb=1/1000000,setpts='if(lt(N,10),0,if(lt(N,20),1100000,if(lt(N,30),500000,2200000)))'";
 
-async fn encode(path: &std::path::Path, encoder: &str) -> std::process::Output {
+async fn encode(path: &std::path::Path, encoder: &str, source: &str) -> std::process::Output {
     let config = CaptureConfig {
         encoder: encoder.into(),
         fps: 60,
@@ -36,7 +36,7 @@ async fn encode(path: &std::path::Path, encoder: &str) -> std::process::Output {
             "-f",
             "lavfi",
             "-i",
-            SOURCE,
+            source,
             "-frames:v",
             "40",
         ])
@@ -119,7 +119,7 @@ async fn t421_vp9_and_av1_keep_monotonic_picture_timing() {
 async fn verify_stream(encoder: &str) {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("timestamps.nut");
-    let result = encode(&path, encoder).await;
+    let result = encode(&path, encoder, SOURCE).await;
     let log = String::from_utf8_lossy(&result.stderr).to_lowercase();
     assert!(result.status.success(), "T421: {log}");
     assert!(
@@ -152,7 +152,7 @@ async fn verify_stream(encoder: &str) {
 async fn t588_vp9_timing_fixture_preserves_every_luma_sample() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("lossless-timing.nut");
-    assert!(encode(&path, "libvpx-vp9").await.status.success());
+    assert!(encode(&path, "libvpx-vp9", SOURCE).await.status.success());
     let decoded = Command::new("ffmpeg")
         .args(["-v", "error", "-i"])
         .arg(path)
@@ -184,5 +184,45 @@ async fn t588_vp9_timing_fixture_preserves_every_luma_sample() {
             "T588: lossy encoding corrupted timing marker {index}"
         );
         assert!(frame[64 * 64..].iter().all(|&value| value == 128));
+    }
+}
+
+#[tokio::test]
+async fn t2122_sparse_keyframes_resume_after_a_sustained_clock_rollback() {
+    // Capture at 5 fps on a 60 fps stream. Picture 10 steps the clock back
+    // 3336 seconds. Every later picture arrives 200 ms after its predecessor.
+    let source = "nullsrc=size=64x64:rate=60,geq=lum='16+4*N':cb=128:cr=128,format=nv12,settb=1/1000000,setpts='N*200000-if(gte(N,10),3336000000,0)'";
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("rollback.nut");
+    let result = encode(&path, "libx264", source).await;
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    verify_frames(&path).await;
+    let packets = packets(&path).await;
+    assert_eq!(packets.len(), 40);
+    let time = |p: &serde_json::Value| p["pts_time"].as_str().unwrap().parse::<f64>().unwrap();
+    for pair in packets[10..].windows(2) {
+        let elapsed = time(&pair[1]) - time(&pair[0]);
+        assert!(
+            (elapsed - 0.2).abs() < 0.00001,
+            "T2122: 200 ms became {elapsed} s"
+        );
+    }
+    let keys: Vec<_> = packets
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p["flags"].as_str().unwrap().contains('K'))
+        .map(|(index, _)| index)
+        .collect();
+    // Exactly one ambiguous interval at the clock step. A key must reach
+    // every following second of sparse input (five pictures).
+    for start in 11..=35 {
+        assert!(
+            keys.iter().any(|i| (start..start + 5).contains(i)),
+            "T2122: missing key in window {start}: {keys:?}"
+        );
     }
 }

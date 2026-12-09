@@ -701,14 +701,9 @@ async fn t055_hevc_vaapi_supports_eight_and_ten_bit_output() {
             .filter(|p| p[0] == "-vf")
             .map(|p| p[1].as_str())
             .collect();
-        assert_eq!(
-            filters,
-            [if ten_bit {
-                "settb=1/1000000,setpts='if(isnan(PREV_OUTPTS),PTS,max(PTS,PREV_OUTPTS+1))',format=p010le,hwupload"
-            } else {
-                "settb=1/1000000,setpts='if(isnan(PREV_OUTPTS),PTS,max(PTS,PREV_OUTPTS+1))',format=nv12,hwupload"
-            }]
-        );
+        let format = if ten_bit { "p010le" } else { "nv12" };
+        let timing = crate::ffmpeg_args::CAPTURE_TIMING;
+        assert_eq!(filters, [format!("{timing},format={format},hwupload")]);
     }
 }
 #[tokio::test]
