@@ -1397,7 +1397,8 @@ cannot bypass the configured FPS cap for scheduled reads.
 On composited X11 desktops, the active EVDI encoder session presents the mouse in a
 click-through ARGB window on its uniquely identified tablet output. The host samples
 the pointer at up to 60 Hz and follows the XFixes cursor image and hotspot. Other
-outputs use the native pointer. A single X connection owns the replacement window
+outputs use the native pointer. If the output layout changes during discovery,
+Blent restores the native pointer and retries with a fresh layout. A single X connection owns the replacement window
 and its cursor hide. Capture retirement stops the worker, and closing that connection
 restores the native cursor. Set `BLENT_X11_CURSOR=native` in the daemon environment
 to use native drawing on the tablet as well. The default is `surface`.

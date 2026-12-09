@@ -74,12 +74,12 @@ impl Display {
 
     fn refresh_target(&mut self, c: &X, edid: &[u8]) -> Result<()> {
         if self.topology_dirty {
-            self.target = if c.get_selection_owner(self.compositor)?.reply()?.owner != 0 {
-                Target::read(c, self.root, self.edid_atom, edid)?
+            let snapshot = if c.get_selection_owner(self.compositor)?.reply()?.owner != 0 {
+                Target::read(c, self.root, self.edid_atom, edid)
             } else {
-                Target::default()
+                Ok(Some(Target::default()))
             };
-            self.topology_dirty = false;
+            self.topology_dirty = !self.target.refresh(snapshot)?;
         }
         Ok(())
     }
@@ -164,7 +164,13 @@ pub(super) fn run(edid: &[u8]) -> Result<()> {
     while owner_present(wait)? {
         let start = Instant::now();
         display.tick(&c, edid)?;
-        wait = Duration::from_secs_f64(1.0 / 60.0).saturating_sub(start.elapsed());
+        // While X is reconfiguring, the native pointer is visible and the
+        // overlay has no valid geometry. Give the layout time to settle.
+        wait = if display.topology_dirty {
+            Duration::from_millis(100)
+        } else {
+            Duration::from_secs_f64(1.0 / 60.0).saturating_sub(start.elapsed())
+        };
     }
     display.visible(&c, false)
 }
