@@ -286,13 +286,13 @@ class RemoteDisplayTest {
             receiver.token = "a".repeat(64)
             receiver.setSurface(view(surface))
             receiver.start()
-            assertFalse(requests.single().smoothVideo)
-            receiver.smoothVideo = true
-            receiver.smoothVideo = true
+            assertTrue(requests.single().smoothVideo)
+            receiver.smoothVideo = false
+            receiver.smoothVideo = false
             assertEquals(1, requests.size)
             retired.complete(Unit)
             withTimeout(2000) { while (requests.size < 2) delay(1) }
-            assertEquals(requests.first().copy(smoothVideo = true), requests.last())
+            assertEquals(requests.first().copy(smoothVideo = false), requests.last())
         } finally { retired.complete(Unit); receiver.stop(); scope.cancel(); surface.release(); texture.release() }
     }
 

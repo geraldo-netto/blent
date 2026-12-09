@@ -38,10 +38,11 @@ let Android select the refresh rate. Android may override a requested mode.
 These controls are separate from the stream's frame rate and bitrate.
 
 **Can Blent smooth video without changing the desktop or tablet refresh rate?**
-Open the tablet gear menu and enable **Video stream → Smooth video**. Changing the
-setting reconnects the display. Blent schedules regularly arriving pictures up to
-50 ms ahead to absorb small timing variations. Leave it off for immediate pointer
-and drawing feedback. Longer gaps in incoming pictures still show on screen.
+**Smooth video** is enabled by default. Blent schedules regularly arriving pictures
+up to 50 ms ahead to absorb small timing variations. For immediate pointer and
+drawing feedback, turn off **Video stream → Smooth video** in the tablet gear menu.
+Changing the setting reconnects the display. Blent remembers your choice. Longer
+gaps in incoming pictures still show on screen.
 
 **Can I use it without the cable?**
 Yes, through the ADB route. Install `adb`, enable USB debugging and authorize

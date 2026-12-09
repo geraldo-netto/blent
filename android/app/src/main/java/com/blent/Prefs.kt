@@ -66,7 +66,7 @@ class Prefs(context: Context) {
         set(v) = sp.edit().putBoolean("battery_saver", v).apply()
 
     var smoothVideo: Boolean
-        get() = sp.getBoolean("smooth_video", false)
+        get() = sp.getBoolean("smooth_video", DEFAULT_SMOOTH_VIDEO)
         set(value) = sp.edit().putBoolean("smooth_video", value).apply()
 
     var showStats: Boolean

@@ -2,6 +2,8 @@ package com.blent
 
 import kotlinx.coroutines.flow.StateFlow
 
+internal const val DEFAULT_SMOOTH_VIDEO = true
+
 /** Presentation contract. S is the platform boundary's borrowed display handle;
  * implementations own native execution and never destroy the caller's handle. */
 internal interface DisplaySession<S> {

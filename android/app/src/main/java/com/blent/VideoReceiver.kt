@@ -98,7 +98,7 @@ internal class VideoReceiver(initialRoutes: DisplayRoutes? = AdbDisplayRoutes.cr
         override fun invalidated() {
             transport.interrupt()
         }
-    }, { statistics })
+    }, { statistics }).apply { smoothVideo = DEFAULT_SMOOTH_VIDEO }
 
     /** Initial decoder format hint; the decoder adapts to the SPS anyway. */
     @Volatile var formatWidth = 1920

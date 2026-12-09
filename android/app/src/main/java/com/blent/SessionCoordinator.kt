@@ -46,7 +46,7 @@ internal data class SettingsValues(
     val checkUpdates: Boolean = true,
     val batterySaver: Boolean = false,
     val streamError: String? = null,
-    val smoothVideo: Boolean = false,
+    val smoothVideo: Boolean = DEFAULT_SMOOTH_VIDEO,
     val controlQueueBytes: Int = ControlCapacity.DEFAULT,
     val streamOverrides: StreamOverrides = StreamOverrides(),
 ) {

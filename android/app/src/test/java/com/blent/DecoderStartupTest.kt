@@ -135,6 +135,7 @@ class DecoderStartupTest {
         StartupCodecShadow.stage = ""
         val surface = Surface(SurfaceTexture(1))
         val receiver = VideoReceiver { error("T1751 no transport") }
+        receiver.smoothVideo = false
         org.robolectric.util.ReflectionHelpers.setField(receiver, "isRunning", true)
         val policyCreated = java.util.concurrent.CountDownLatch(1)
         val original = defaultDecoderOutputDriver()

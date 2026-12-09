@@ -24,21 +24,23 @@ class SettingsControlContractTest {
         val receiver = VideoReceiver()
         val session = SessionCoordinator(prefs, { it() }, receiver, null)
         try {
+            assertTrue(SettingsValues().smoothVideo)
+            assertTrue(receiver.smoothVideo)
             compose.setContent { BlentTheme { SmoothVideoControl(session.settings.smoothVideo, session::handle) } }
             val control = compose.onNodeWithContentDescription("Smooth video")
-            control.assertIsOff().performClick()
-            control.assertIsOn()
+            control.assertIsOn().performClick()
+            control.assertIsOff()
             compose.runOnIdle {
-                assertTrue(receiver.smoothVideo)
-                assertTrue(SettingsValues.read(prefs).smoothVideo)
+                assertFalse(receiver.smoothVideo)
+                assertFalse(SettingsValues.read(prefs).smoothVideo)
                 val restored = VideoReceiver()
                 try {
                     SessionCoordinator(prefs, { it() }, restored, null)
-                    assertTrue(restored.smoothVideo)
+                    assertFalse(restored.smoothVideo)
                 } finally { restored.stop() }
             }
-            control.performClick().assertIsOff()
-            compose.runOnIdle { assertFalse(receiver.smoothVideo) }
+            control.performClick().assertIsOn()
+            compose.runOnIdle { assertTrue(receiver.smoothVideo) }
         } finally { receiver.stop() }
     }
 

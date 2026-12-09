@@ -1327,8 +1327,8 @@ for reporting but never signals processes.
 The benchmark-only `DecodedOutputDrainer` policy decodes all input and can release
 older already-decoded outputs without presentation, with a four-output batch cap.
 Production uses `PresentDecodedOutput` and releases each buffer once inside its codec borrow.
-Interactive display requests immediate presentation. The optional **Smooth video** setting
-uses the negotiated capture frequency and the tablet's monotonic clock. The first picture after startup or a gap over
+**Smooth video** is enabled by default. Turning it off requests immediate presentation.
+When enabled, the setting uses the negotiated capture frequency and the tablet's monotonic clock. The first picture after startup or a gap over
 120 ms is released immediately. During continuous playback the clock builds a 45 ms
 reserve from packet arrival over three frames. For intervals near a whole capture tick, it
 adjusts that reserve by up to 5 ms in either direction. A hold longer than two

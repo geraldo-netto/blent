@@ -33,7 +33,7 @@ internal class RemoteDisplay(context: Context,
     override var mimeType: String
         get() = format.mimeType
         set(value) { setStreamFormat(format.copy(mimeType = value)) }
-    override var smoothVideo: Boolean = false
+    override var smoothVideo: Boolean = DEFAULT_SMOOTH_VIDEO
         set(value) {
             if (field == value) return
             field = value
