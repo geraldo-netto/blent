@@ -18,7 +18,7 @@ import profile_process as owned
 from profile_usb_wire import TeePackets
 
 ROOT = Path(__file__).resolve().parents[2]
-VARIANTS = [('current', 200, '1'), ('two', 500, '1'), ('coordinated', 500, '0.9')]
+VARIANTS = [('current', 200, 1_000_000), ('two', 500, 1_000_000), ('coordinated', 500, 900_000)]
 
 
 def dump(path, value):
@@ -148,11 +148,10 @@ def publication_delays(events, writes):
     return observations
 
 
-def trial(folder, binary, profile, fps, mixed, threshold, render_node):
+def trial(folder, binary, profile, fps, mixed, key_interval_us, render_node):
     folder.mkdir()
-    command = pipeline.command(profile, dict(width=1280, height=800, fps=fps), render_node)
-    index = command.index('-force_key_frames') + 1
-    command[index] = f'expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+{threshold}))'
+    command = pipeline.command(profile, dict(width=1280, height=800, fps=fps), render_node,
+                               key_interval_us=key_interval_us)
     dump(folder / 'command.json', command)
     packets = execute(binary, command, fps, mixed, folder)
     probe(folder, packets)
@@ -189,10 +188,10 @@ def run(args):
     dump(args.output / 'metadata.json', provenance(builds, policies))
     results = []
     for number in range(args.rounds):
-        for fps, mixed, encoder, (name, _, threshold) in cases(number, args.encoders):
+        for fps, mixed, encoder, (name, _, key_interval_us) in cases(number, args.encoders):
             label = f'{number}-{fps}-{int(mixed)}-{encoder}-{name}'
             row = trial(args.output / label, args.output / name / 'writer', policies[fps][encoder],
-                        fps, mixed, threshold, args.vaapi_device)
+                        fps, mixed, key_interval_us, args.vaapi_device)
             results.append(dict(label=label, fps=fps, mixed=mixed, encoder=encoder, variant=name, **row))
             dump(args.output / 'results.json', results)
             print(label, row['frames'], round(row['max_keyframe_gap_ms'], 2), flush=True)

@@ -1,0 +1,1 @@
+expr:if(isnan(prev_forced_t),1,gte(round((t-prev_forced_t)*1000000),INTERVAL_US))

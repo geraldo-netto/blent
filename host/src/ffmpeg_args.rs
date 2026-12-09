@@ -83,6 +83,11 @@ impl Settings {
             input.to_owned(),
         ]);
 
+        let interval_us = if self.adaptive_idle {
+            "900000"
+        } else {
+            "1000000"
+        };
         encoder_args.extend_from_slice(&[
             "-vf".into(),
             video_filter(encoder.ends_with("_vaapi"), ten_bit).into(),
@@ -93,11 +98,10 @@ impl Settings {
             "-fps_mode".into(),
             "passthrough".into(),
             "-force_key_frames".into(),
-            if self.adaptive_idle {
-                "expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+0.9))".into()
-            } else {
-                "expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+1))".into()
-            },
+            include_str!("keyframe-deadline.ffexpr")
+                .trim_end()
+                .replace("INTERVAL_US", interval_us)
+                .into(),
         ]);
 
         let mut quality_args = Vec::new();

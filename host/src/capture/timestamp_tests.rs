@@ -4,9 +4,15 @@ use blent_config::commands::AsyncCommandExt;
 
 const SOURCE: &str = "nullsrc=size=64x64:rate=60,geq=lum='16+4*N':cb=128:cr=128,format=nv12,settb=1/1000000,setpts='if(lt(N,10),0,if(lt(N,20),1100000,if(lt(N,30),500000,2200000)))'";
 
-async fn encode(path: &std::path::Path, encoder: &str, source: &str) -> std::process::Output {
+async fn encode(
+    path: &std::path::Path,
+    encoder: &str,
+    source: &str,
+    adaptive_idle: bool,
+) -> std::process::Output {
     let config = CaptureConfig {
         encoder: encoder.into(),
+        adaptive_idle,
         fps: 60,
         instance: u32::MAX,
         ..Default::default()
@@ -119,7 +125,7 @@ async fn t421_vp9_and_av1_keep_monotonic_picture_timing() {
 async fn verify_stream(encoder: &str) {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("timestamps.nut");
-    let result = encode(&path, encoder, SOURCE).await;
+    let result = encode(&path, encoder, SOURCE, false).await;
     let log = String::from_utf8_lossy(&result.stderr).to_lowercase();
     assert!(result.status.success(), "T421: {log}");
     assert!(
@@ -152,7 +158,10 @@ async fn verify_stream(encoder: &str) {
 async fn t588_vp9_timing_fixture_preserves_every_luma_sample() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("lossless-timing.nut");
-    assert!(encode(&path, "libvpx-vp9", SOURCE).await.status.success());
+    assert!(encode(&path, "libvpx-vp9", SOURCE, false)
+        .await
+        .status
+        .success());
     let decoded = Command::new("ffmpeg")
         .args(["-v", "error", "-i"])
         .arg(path)
@@ -194,7 +203,7 @@ async fn t2122_sparse_keyframes_resume_after_a_sustained_clock_rollback() {
     let source = "nullsrc=size=64x64:rate=60,geq=lum='16+4*N':cb=128:cr=128,format=nv12,settb=1/1000000,setpts='N*200000-if(gte(N,10),3336000000,0)'";
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("rollback.nut");
-    let result = encode(&path, "libx264", source).await;
+    let result = encode(&path, "libx264", source, false).await;
     assert!(
         result.status.success(),
         "{}",
@@ -224,5 +233,32 @@ async fn t2122_sparse_keyframes_resume_after_a_sustained_clock_rollback() {
             keys.iter().any(|i| (start..start + 5).contains(i)),
             "T2122: missing key in window {start}: {keys:?}"
         );
+    }
+}
+
+#[tokio::test]
+async fn t2125_keyframe_deadline_includes_exact_microsecond_and_excludes_previous_one() {
+    for (idle, period_us) in [(false, 1_000_000), (true, 900_000)] {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("deadlines.nut");
+        // First forced key at 1.15 s. Each later pair straddles the next
+        // deadline by one encoder tick (one microsecond).
+        let source = format!("nullsrc=size=64x64:rate=60,format=nv12,settb=1/1000000,setpts='if(eq(N,0),0,1150000+floor(N/2)*{period_us}-eq(mod(N,2),0))'");
+        let result = encode(&path, "libx264", &source, idle).await;
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let packets = packets(&path).await;
+        assert_eq!(packets.len(), 40);
+        for (i, packet) in packets.iter().enumerate() {
+            assert_eq!(
+                packet["flags"].as_str().unwrap().contains('K'),
+                i == 0 || i % 2 == 1,
+                "T2125: idle={idle}, picture {i}, pts={}",
+                packet["pts_time"]
+            );
+        }
     }
 }

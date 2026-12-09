@@ -106,7 +106,9 @@ the relevant topic when implementing or diagnosing that part.
 4. **Keyframes and delivery.** The FFmpeg CLI requests a random-access keyframe each second of
    elapsed capture time, including the five-fps idle floor. After a backward
    host-clock step, the CLI preserves subsequent positive input intervals.
-   Pictures sharing a timestamp stay ordered one microsecond apart. Actual recovery
+   Pictures sharing a timestamp stay ordered one microsecond apart. FFmpeg compares
+   elapsed time at that same microsecond resolution, so a picture exactly at
+   the keyframe deadline qualifies. Actual recovery
    also waits for capture, encoding, packetization and transport. The software
    regression checks recovery under 1.6 seconds at idle. The optional native
    encoder can honor a next-frame keyframe request; its periodic GOP counts

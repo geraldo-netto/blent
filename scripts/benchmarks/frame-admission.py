@@ -36,11 +36,12 @@ def trial(args, meta, scene, rate):
     source = args.corpus / scene['path']
     raw, encoded, decoded = folder / 'selected.nv12', folder / 'encoded.mkv', folder / 'decoded.nv12'
     select_raw(source, raw, frame_bytes, meta['frames'], step)
+    deadline = (Path(__file__).resolve().parents[2] / 'host/src/keyframe-deadline.ffexpr').read_text().strip()
     command = ['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'warning', '-f', 'rawvideo', '-pixel_format', 'nv12',
         '-video_size', f'{meta["width"]}x{meta["height"]}', '-framerate', str(rate), '-i', str(raw),
         '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-crf', '18', '-threads', '8',
         '-g', '60', '-bf', '0', '-x264-params', 'scenecut=0',
-        '-force_key_frames', 'expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+1))', str(encoded)]
+        '-force_key_frames', deadline.replace('INTERVAL_US', '1000000'), str(encoded)]
     start = time.monotonic()
     result = subprocess.run(command, check=True, capture_output=True, timeout=120)
     elapsed = time.monotonic() - start

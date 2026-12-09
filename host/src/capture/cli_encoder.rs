@@ -684,7 +684,7 @@ mod encoder_policy_tests {
                 };
                 assert_eq!(
                     value("-force_key_frames"),
-                    Some("expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+1))")
+                    Some("expr:if(isnan(prev_forced_t),1,gte(round((t-prev_forced_t)*1000000),1000000))")
                 );
                 let depth = ten_bit && encoder.starts_with("hevc");
                 let filter = expected_filter(encoder.ends_with("_vaapi"), depth);

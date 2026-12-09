@@ -29,7 +29,7 @@ def policies(fps, bitrate, quality):
         str(fps), str(bitrate), str(quality)], cwd=ROOT))
 
 
-def command(profile, meta, render_node):
+def command(profile, meta, render_node, *, key_interval_us=1_000_000):
     encoder = profile['encoder']
     vaapi = encoder.endswith('_vaapi')
     args = ['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error']
@@ -40,9 +40,10 @@ def command(profile, meta, render_node):
              '-f', 'rawvideo', '-pix_fmt', 'nv12', '-s', f'{meta["width"]}x{meta["height"]}',
              '-framerate', str(meta['fps']), '-use_wallclock_as_timestamps', '1', '-i', 'pipe:0']
     timing = (ROOT / 'host/src/capture-timing.ffgraph').read_text().rstrip()
+    deadline = (ROOT / 'host/src/keyframe-deadline.ffexpr').read_text().strip()
     args += ['-vf', timing + (',format=nv12,hwupload' if vaapi else ''), '-enc_time_base', '1:1000000',
              '-c:v', encoder, '-fps_mode', 'passthrough', '-force_key_frames',
-             'expr:if(isnan(prev_forced_t),1,gte(t,prev_forced_t+1))']
+             deadline.replace('INTERVAL_US', str(key_interval_us))]
     args += [value for pair in profile['options'] for value in pair]
     return args + ['-map', '0:v:0', '-f', 'tee',
                    '[f=framecrc:flush_packets=1]pipe:1|[f=data:flush_packets=1]pipe:1']

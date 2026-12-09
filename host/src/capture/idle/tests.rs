@@ -405,7 +405,7 @@ fn t492_helper_and_encoder_share_explicit_idle_option() {
             .windows(2)
             .find(|pair| pair[0] == "-force_key_frames")
             .unwrap()[1];
-        assert_eq!(expression.to_string_lossy().contains("+0.9"), enabled);
+        assert_eq!(expression.to_string_lossy().contains(",900000))"), enabled);
     }
 }
 
