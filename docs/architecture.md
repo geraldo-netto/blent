@@ -1050,7 +1050,10 @@ settings events and observable state for that Activity instance.
 An unexpectedly ended display worker retries while the display is still wanted,
 with delays from 500 ms to 30 seconds. Connected display status resets the delay.
 The application-owned worker lane still requires original native retirement
-before starting a replacement. Stop, lost surface, changed routes and a newer
+before starting a replacement. If the original process exits after receiving
+the surface and before confirming its release, the next display admission
+recreates that SurfaceView. A normal release keeps the current surface.
+Stop, lost surface, changed routes and a newer
 Activity cancel or supersede the old retry; no retry grants new display consent.
 Worker-event mailboxes keep 32 ordered events within a 512 KiB encoded-text
 budget and one replaceable rendered receipt within its own 512 KiB encoded-text

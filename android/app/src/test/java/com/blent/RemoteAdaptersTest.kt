@@ -146,6 +146,35 @@ class RemoteAdaptersTest {
             assertTrue("T963 fixture threads not retired", pool.awaitTermination(3, java.util.concurrent.TimeUnit.SECONDS))
         }
     }
+    @Test fun t2103AbruptDeathRequiresFreshSurfaceAfterOriginalUnbind() = runBlocking {
+        val endpoint = Endpoint()
+        val context = App(endpoint)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val receiver = RemoteDisplay(context, scope, workers = DisplayWorkerOwner(scope))
+        val host = DisplaySurfaceHost(context, receiver::setSurface, receiver::onSurfaceDestroyed)
+        val original = host.getChildAt(0) as SurfaceView
+        val texture = SurfaceTexture(0)
+        val surface = Surface(texture)
+        val holder = object : org.robolectric.shadows.ShadowSurfaceView.FakeSurfaceHolder() {
+            override fun getSurface() = surface
+        }
+        holder.addCallback(Shadows.shadowOf(original).fakeSurfaceHolder.callbacks.single())
+        ReflectionHelpers.setField(Shadows.shadowOf(original), "fakeSurfaceHolder", holder)
+        try {
+            receiver.token = "a".repeat(64)
+            holder.callbacks.single().surfaceCreated(holder)
+            receiver.start()
+            endpoint.started.await()
+            assertSame(original, host.getChildAt(0))
+            endpoint.alive = false
+            endpoint.deaths.toList().forEach { it.binderDied() }
+            until { endpoint.unlinked == 1 }
+            until { host.getChildAt(0) !== original || endpoint.commands.count { it == WorkerIpc.START } > 1 }
+            assertNotSame("T2103 retired producer still owns retry surface", original, host.getChildAt(0))
+            assertEquals(1, endpoint.commands.count { it == WorkerIpc.START })
+        } finally { receiver.stop(); scope.cancel(); surface.release(); texture.release() }
+    }
+
     @Test fun t809_defaultRemoteDisplayFactoryUsesBinderAndReleasesIt() = runBlocking {
         val endpoint = Endpoint()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)

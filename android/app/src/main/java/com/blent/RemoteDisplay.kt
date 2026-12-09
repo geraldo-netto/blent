@@ -13,8 +13,10 @@ internal class RemoteDisplay(context: Context,
     initialGeneration: Long = 0,
     private val workers: DisplayWorkerOwner = (context.applicationContext as BlentApplication).displayWorkers,
     private val retryWait: suspend (Long) -> Unit = { delay(it) },
-    private val worker: (MediaTask.Display, Surface, (WorkerEvent) -> Unit) -> LifecycleRun = { task, surface, events -> AndroidWorkerRun(context, task, surface, events) },
+    private val worker: ((MediaTask.Display, Surface, (WorkerEvent) -> Unit) -> LifecycleRun)? = null,
 ) : DisplaySession<SurfaceView> {
+    private val app = context.applicationContext
+    private var surfaceGeneration: DisplaySurfaceHost.Generation? = null
     private var format = DecoderFormat(VideoWire.MIME_TYPE, 1920, 1080, Prefs.DEFAULT_FPS)
     private var configuredRoutes: DisplayRoutes? = AdbDisplayRoutes.create()
     private var routeRevision = 1L
@@ -71,11 +73,13 @@ internal class RemoteDisplay(context: Context,
     override fun setSurface(surfaceView: SurfaceView) {
         val value = surfaceView.holder.surface
         if (value?.isValid != true) return
-        if (surface === value) return
+        val generation = (surfaceView.parent as? DisplaySurfaceHost)?.generation
+        if (surface === value && surfaceGeneration === generation) return
+        surfaceGeneration = generation
         surface = value
         replace()
     }
-    override fun onSurfaceDestroyed() { surface = null; replace() }
+    override fun onSurfaceDestroyed() { surface = null; surfaceGeneration = null; replace() }
     override fun start() {
         if (wanted && workers.owns(client) && retry == null) return
         client = workers.open()
@@ -102,13 +106,21 @@ internal class RemoteDisplay(context: Context,
         }
         startupStatus.value = "Starting isolated display worker…"
         val request = MediaTask.Display(selected, format, smoothVideo)
+        val original = surfaceGeneration
         val status = retirementStatus
         try {
-            workers.replace(checkNotNull(client), { events -> worker(request, output, events) },
+            workers.replace(checkNotNull(client), { events -> openWorker(request, output, original, events) },
                 { event -> receive(revision, event) }, { failure -> ended(revision, failure) },
                 { status.value = it })
         } catch (error: Exception) { startupStatus.value = error.message }
     }
+    private fun openWorker(request: MediaTask.Display, output: Surface, original: DisplaySurfaceHost.Generation?,
+        events: (WorkerEvent) -> Unit): LifecycleRun {
+        if (original?.renewIfLost() == true) throw CancellationException("Waiting for fresh display surface")
+        return worker?.invoke(request, output, events)
+            ?: AndroidWorkerRun(app, request, output, events, onUncleanExit = { original?.producerLost() })
+    }
+
     private fun current(revision: Long): Boolean = generations.current(revision) && workers.owns(client)
     private fun ended(revision: Long, failure: Exception?) {
         scope.launch {

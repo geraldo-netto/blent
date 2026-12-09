@@ -135,32 +135,8 @@ internal fun BlentMain(
 
 @Composable
 private fun StreamSurface(onSurfaceReady: (SurfaceView) -> Unit, onSurfaceDestroyed: () -> Unit) {
-    // Video surface — fills entire screen
-    AndroidView(
-        factory = { ctx ->
-            SurfaceView(ctx).apply {
-                holder.setFormat(android.graphics.PixelFormat.OPAQUE)
-                holder.addCallback(
-                    object : android.view.SurfaceHolder.Callback {
-                        override fun surfaceCreated(holder: android.view.SurfaceHolder) {
-                            onSurfaceReady(this@apply)
-                        }
-                        override fun surfaceChanged(
-                            holder: android.view.SurfaceHolder,
-                            format: Int, width: Int, height: Int
-                        ) {
-                            onSurfaceReady(this@apply)
-                        }
-                        override fun surfaceDestroyed(holder: android.view.SurfaceHolder) {
-                            onSurfaceDestroyed()
-                        }
-                    }
-                )
-            }
-        },
-        modifier = Modifier.fillMaxSize()
-    )
-
+    AndroidView(factory = { DisplaySurfaceHost(it, onSurfaceReady, onSurfaceDestroyed) },
+        modifier = Modifier.fillMaxSize())
 }
 
 @Composable

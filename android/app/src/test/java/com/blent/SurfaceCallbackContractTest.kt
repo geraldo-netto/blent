@@ -60,6 +60,38 @@ class SurfaceCallbackContractTest {
         }
     }
 
+    @Test fun t2103LateHolderAndWorkerCallbacksCannotReplaceTheNextSurface() {
+        var ready: SurfaceView? = null
+        var destroyed = 0
+        withSurface({ BlentMain({ ready = it }, onSurfaceDestroyed = { destroyed++ }) }) { view, holder ->
+            val host = view.parent as DisplaySurfaceHost
+            val old = host.generation
+            assertFalse(old.renewIfLost())
+            val callback = holder.callbacks.single()
+            callback.surfaceDestroyed(holder)
+            callback.surfaceCreated(holder)
+            old.producerLost()
+            assertTrue(old.renewIfLost())
+            assertSame(view, host.getChildAt(0))
+
+            val used = host.generation
+            used.producerLost()
+            assertTrue(used.renewIfLost())
+            val fresh = host.getChildAt(0) as SurfaceView
+            assertNotSame(view, fresh)
+            val freshHolder = fresh.holder as FakeSurfaceHolder
+            freshHolder.callbacks.single().surfaceCreated(freshHolder)
+            val count = destroyed
+            callback.surfaceChanged(holder, android.graphics.PixelFormat.OPAQUE, 800, 600)
+            callback.surfaceDestroyed(holder)
+            assertSame(fresh, ready)
+            assertEquals(count, destroyed)
+            assertTrue(used.renewIfLost())
+            assertSame(fresh, host.getChildAt(0))
+            assertFalse(host.generation.renewIfLost())
+        }
+    }
+
     private fun surface(view: View): SurfaceView? {
         if (view is SurfaceView) return view
         if (view !is ViewGroup) return null

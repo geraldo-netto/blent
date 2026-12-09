@@ -15,6 +15,7 @@ internal class AndroidWorkerRun(
     private val report: (WorkerEvent) -> Unit = {},
     private val graceMillis: Long = 500, private val exitMillis: Long = 3000,
     generations: WorkerGenerations = sharedGenerations,
+    private val onUncleanExit: () -> Unit = {},
 ) : LifecycleRun {
     companion object { private val sharedGenerations = WorkerGenerations() }
     private val generation = generations.next()
@@ -110,6 +111,8 @@ internal class AndroidWorkerRun(
     override suspend fun retire() {
         cancel()
         process.retire(exitMillis, original = { outgoing?.join() })
+        // A terminal event follows worker-side release of the borrowed output.
+        if (process.startExposed && !process.ended.isCompleted) onUncleanExit()
     }
     internal fun serviceClass(value: MediaTask): Class<out MediaWorkerService> = when (value) {
         is MediaTask.Display -> DisplayWorkerService::class.java
