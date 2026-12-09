@@ -291,3 +291,36 @@ async fn t1036_invalid_sdk_worker_jobs_close_unexposed_generation_before_retry()
     encoder.stop();
     assert!(encoder.ensure_retired().is_ok());
 }
+
+#[tokio::test]
+async fn t2124_cursor_requires_an_active_generation_and_card() {
+    // Set desktop policy only in this test's subprocess. A unit-test executable
+    // cannot dispatch the production worker or modify the user's X display.
+    const FIXTURE: &str = "BLENT_CURSOR_GENERATION_FIXTURE";
+    if std::env::var_os(FIXTURE).is_none() {
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "capture::encoding::generation_tests::t2124_cursor_requires_an_active_generation_and_card"])
+            .env(FIXTURE, "1")
+            .env("XDG_SESSION_TYPE", "x11")
+            .env("BLENT_X11_CURSOR", "surface")
+            .status()
+            .unwrap();
+        assert!(status.success());
+        return;
+    }
+    let mut encoder = EncoderProcess::default();
+    assert!(encoder.display_cursor(None).is_none());
+    let scope = encoder.begin_generation().unwrap();
+    encoder.generation.activate(scope);
+    assert!(encoder.display_cursor(None).is_none());
+    // On an EVDI host, exercise admission and retire each original worker.
+    for card in crate::vdisplay::evdi_cards() {
+        if let Some(worker) = encoder.display_cursor(Some(card)) {
+            let completion = worker.completion();
+            worker.retire(Duration::ZERO).await;
+            assert!(completion.is_complete());
+        }
+    }
+    encoder.stop();
+    assert!(encoder.ensure_retired().is_ok());
+}

@@ -1,5 +1,20 @@
 //! Discovery of the EVDI virtual display through sysfs.
 
+use blent_config::edid::{BLOCK_BYTES, MAX_EDID_BYTES};
+
+/// A complete bounded EDID with valid block checksums can identify a connector.
+pub fn valid_edid(bytes: &[u8]) -> bool {
+    (BLOCK_BYTES..=MAX_EDID_BYTES).contains(&bytes.len())
+        && bytes.len().is_multiple_of(BLOCK_BYTES)
+        && bytes.starts_with(&[0, 255, 255, 255, 255, 255, 255, 0])
+        && (usize::from(bytes[126]) + 1) * BLOCK_BYTES == bytes.len()
+        && bytes
+            .as_chunks::<BLOCK_BYTES>()
+            .0
+            .iter()
+            .all(|block| block.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)) == 0)
+}
+
 /// DRM card indices backed by the EVDI driver, read from sysfs.
 ///
 /// Matching on the connector name alone ("contains DVI") is not safe: a real

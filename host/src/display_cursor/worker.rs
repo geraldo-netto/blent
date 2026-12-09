@@ -1,0 +1,222 @@
+//! All overlay state belongs to this single X11 client. Closing its connection
+//! destroys its window and balances its XFixes hide even on abrupt process loss.
+use super::{sprite::Sprite, target::Target, X};
+use anyhow::Result;
+use std::time::{Duration, Instant};
+use x11rb::{
+    connection::Connection,
+    protocol::{
+        randr::{self, ConnectionExt as _},
+        shape,
+        xfixes::{self, ConnectionExt as _},
+        xproto::ConnectionExt as _,
+        Event,
+    },
+};
+
+struct Display {
+    root: u32,
+    edid_atom: u32,
+    compositor: u32,
+    target: Target,
+    sprite: Sprite,
+    topology_dirty: bool,
+    image_dirty: bool,
+    usable: bool,
+    visible: bool,
+}
+impl Display {
+    fn new(c: &X, screen: usize) -> Result<Self> {
+        let root = c.setup().roots[screen].root;
+        let version = c.xfixes_query_version(5, 0)?.reply()?;
+        anyhow::ensure!(version.major_version >= 4, "cursor visibility unavailable");
+        let shape = shape::query_version(c)?.reply()?;
+        anyhow::ensure!(
+            (shape.major_version, shape.minor_version) >= (1, 1),
+            "click-through windows unavailable"
+        );
+        c.randr_query_version(1, 3)?.reply()?;
+        let compositor = c
+            .intern_atom(false, format!("_NET_WM_CM_S{screen}").as_bytes())?
+            .reply()?
+            .atom;
+        let edid_atom = c.intern_atom(false, b"EDID")?.reply()?.atom;
+        subscribe(c, root, compositor)?;
+        Ok(Self {
+            root,
+            edid_atom,
+            compositor,
+            target: Target::default(),
+            sprite: Sprite::new(c, screen)?,
+            topology_dirty: true,
+            image_dirty: true,
+            usable: false,
+            visible: false,
+        })
+    }
+
+    fn observe(&mut self, c: &X) -> Result<()> {
+        for _ in 0..128 {
+            match c.poll_for_event()? {
+                None => break,
+                Some(Event::XfixesCursorNotify(_)) => self.image_dirty = true,
+                Some(
+                    Event::RandrNotify(_)
+                    | Event::RandrScreenChangeNotify(_)
+                    | Event::XfixesSelectionNotify(_),
+                ) => self.topology_dirty = true,
+                Some(Event::Error(e)) => anyhow::bail!("X11 cursor error: {e:?}"),
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn refresh_target(&mut self, c: &X, edid: &[u8]) -> Result<()> {
+        if self.topology_dirty {
+            self.target = if c.get_selection_owner(self.compositor)?.reply()?.owner != 0 {
+                Target::read(c, self.root, self.edid_atom, edid)?
+            } else {
+                Target::default()
+            };
+            self.topology_dirty = false;
+        }
+        Ok(())
+    }
+
+    fn tick(&mut self, c: &X, edid: &[u8]) -> Result<()> {
+        self.observe(c)?;
+        self.refresh_target(c, edid)?;
+        let p = c.query_pointer(self.root)?.reply()?;
+        if !p.same_screen || !self.target.contains(p.root_x, p.root_y) {
+            return self.visible(c, false);
+        }
+        if self.image_dirty {
+            self.usable = self.sprite.refresh(c)?;
+            self.image_dirty = false;
+        }
+        if self.usable {
+            self.sprite.place(c, p.root_x, p.root_y)?;
+        }
+        self.visible(c, self.usable)
+    }
+
+    fn visible(&mut self, c: &X, show: bool) -> Result<()> {
+        if self.visible != show {
+            if show {
+                self.sprite.show(c, self.root)?;
+            } else {
+                self.sprite.hide(c, self.root)?;
+            }
+            self.visible = show;
+        }
+        Ok(())
+    }
+}
+fn subscribe(c: &X, root: u32, cm: u32) -> Result<()> {
+    use randr::NotifyMask as R;
+    c.randr_select_input(
+        root,
+        R::SCREEN_CHANGE | R::CRTC_CHANGE | R::OUTPUT_CHANGE | R::OUTPUT_PROPERTY,
+    )?
+    .check()?;
+    c.xfixes_select_cursor_input(root, xfixes::CursorNotifyMask::DISPLAY_CURSOR)?
+        .check()?;
+    use xfixes::SelectionEventMask as S;
+    c.xfixes_select_selection_input(
+        root,
+        cm,
+        S::SET_SELECTION_OWNER | S::SELECTION_CLIENT_CLOSE | S::SELECTION_WINDOW_DESTROY,
+    )?
+    .check()?;
+    Ok(())
+}
+// The daemon owns the only writing end. Readability (including EOF) is cutoff.
+fn owner_present(wait: Duration) -> std::io::Result<bool> {
+    let mut pipe = libc::pollfd {
+        fd: 0,
+        events: libc::POLLIN,
+        revents: 0,
+    };
+    let result = unsafe { libc::poll(&mut pipe, 1, wait.as_nanos().div_ceil(1_000_000) as i32) };
+    if result >= 0 {
+        return Ok(result == 0);
+    }
+    let e = std::io::Error::last_os_error();
+    if e.kind() == std::io::ErrorKind::Interrupted {
+        Ok(true)
+    } else {
+        Err(e)
+    }
+}
+pub(super) fn run(edid: &[u8]) -> Result<()> {
+    // Arm before checking the pipe: death during startup either closes the
+    // sole writer first or signals this worker, even during a blocked X request.
+    if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    if !owner_present(Duration::ZERO)? {
+        return Ok(());
+    }
+    let (c, screen) = X::connect(None)?;
+    let mut display = Display::new(&c, screen)?;
+    let mut wait = Duration::ZERO;
+    while owner_present(wait)? {
+        let start = Instant::now();
+        display.tick(&c, edid)?;
+        wait = Duration::from_secs_f64(1.0 / 60.0).saturating_sub(start.elapsed());
+    }
+    display.visible(&c, false)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::{Command, Stdio};
+
+    extern "C" fn wake(_: libc::c_int) {}
+
+    #[test]
+    fn t2124_interrupted_owner_wait_preserves_live_pipe() {
+        const CHILD: &str = "BLENT_CURSOR_SIGNAL_FIXTURE";
+        if std::env::var_os(CHILD).is_some() {
+            interrupted();
+            return;
+        }
+        let mut child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "display_cursor::worker::tests::t2124_interrupted_owner_wait_preserves_live_pipe",
+            ])
+            .env(CHILD, "1")
+            .stdin(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let writer = child.stdin.take().unwrap();
+        assert!(child.wait().unwrap().success());
+        drop(writer);
+    }
+
+    fn interrupted() {
+        // This subprocess owns its signal disposition. Target only the test thread.
+        let target = unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = wake as *const () as usize;
+            libc::sigemptyset(&mut action.sa_mask);
+            assert_eq!(
+                libc::sigaction(libc::SIGUSR1, &action, std::ptr::null_mut()),
+                0
+            );
+            libc::pthread_self()
+        };
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                std::thread::sleep(Duration::from_millis(40));
+                assert_eq!(unsafe { libc::pthread_kill(target, libc::SIGUSR1) }, 0);
+            });
+            let start = Instant::now();
+            assert!(owner_present(Duration::from_secs(2)).unwrap());
+            assert!(start.elapsed() < Duration::from_secs(2));
+        });
+    }
+}

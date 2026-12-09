@@ -38,6 +38,22 @@ impl EncoderProcess {
             ..Default::default()
         }
     }
+    pub(super) fn display_cursor(&self, card: Option<u32>) -> Option<Child> {
+        #[cfg(not(feature = "inproc-encoder"))]
+        if self.gpu.is_active() {
+            return None;
+        }
+        if !crate::display_cursor::enabled(
+            std::env::var_os("XDG_SESSION_TYPE").as_deref(),
+            std::env::var_os("BLENT_X11_CURSOR").as_deref(),
+        ) {
+            return None;
+        }
+        let report = self.generation.report()?;
+        let child = crate::display_cursor::start(card, crate::vdisplay::evdi_connectors)?;
+        report.retain(child.completion());
+        Some(child)
+    }
     pub(super) fn begin_generation(&mut self) -> Result<Scope> {
         anyhow::ensure!(self.child.is_none(), "encoder child still owned");
         process::ensure_retired(&self.pending)?;

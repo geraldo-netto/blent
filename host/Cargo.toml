@@ -64,7 +64,7 @@ pipewire = { version = "0.10.1", optional = true }
 ffmpeg-next = { version = "9", optional = true }
 libc = "0.2"
 zbus = { version = "5.16", default-features = false, features = ["async-io"] }
-x11rb = { version = "0.13.2", features = ["randr", "xinput"] }
+x11rb = { version = "0.13.2", features = ["randr", "xinput", "xfixes"] }
 # Share async-io across the host, tray and AccessKit. Enabling zbus Tokio
 # makes AccessKit's dedicated worker panic without a Tokio reactor.
 ksni = { version = "0.3", default-features = false, features = ["async-io"] }

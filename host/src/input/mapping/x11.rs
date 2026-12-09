@@ -1,23 +1,11 @@
 //! Match DRM ownership to RandR EDID, never Xorg's provider-dependent names.
-use crate::vdisplay::EvdiConnector;
-use blent_config::edid::{BLOCK_BYTES, MAX_EDID_BYTES};
+use crate::vdisplay::{valid_edid, EvdiConnector};
+use blent_config::edid::MAX_EDID_BYTES;
 
 pub(super) struct Output<'a> {
     pub name: &'a str,
     primary: bool,
     edid: Vec<u8>,
-}
-
-fn valid_edid(bytes: &[u8]) -> bool {
-    (BLOCK_BYTES..=MAX_EDID_BYTES).contains(&bytes.len())
-        && bytes.len().is_multiple_of(BLOCK_BYTES)
-        && bytes.starts_with(&[0, 255, 255, 255, 255, 255, 255, 0])
-        && (usize::from(bytes[126]) + 1) * BLOCK_BYTES == bytes.len()
-        && bytes
-            .as_chunks::<BLOCK_BYTES>()
-            .0
-            .iter()
-            .all(|block| block.iter().fold(0u8, |sum, byte| sum.wrapping_add(*byte)) == 0)
 }
 
 fn property_edid(lines: &[&str]) -> Vec<u8> {

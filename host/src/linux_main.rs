@@ -14,6 +14,7 @@ mod annex_b;
 use blent::attachment;
 use blent::camera;
 mod capture;
+mod display_cursor;
 use blent::config;
 mod daemon_activity;
 mod daemon_instance;
@@ -90,6 +91,9 @@ fn main() -> Result<()> {
         return result;
     }
     if let Some(result) = blent::dpms_probe::dispatch(std::env::args_os().skip(1)) {
+        return result;
+    }
+    if let Some(result) = display_cursor::dispatch(std::env::args_os().skip(1)) {
         return result;
     }
     #[cfg(feature = "inproc-encoder")]

@@ -1390,6 +1390,14 @@ EVDI can keep such a request pending indefinitely on a static screen. Capture
 uses an absolute nanosecond deadline and skips missed periods. Activity wakes
 cannot bypass the configured FPS cap for scheduled reads.
 
+On composited X11 desktops, the active EVDI encoder session presents the mouse in a
+click-through ARGB window on its uniquely identified tablet output. The host samples
+the pointer at up to 60 Hz and follows the XFixes cursor image and hotspot. Other
+outputs use the native pointer. A single X connection owns the replacement window
+and its cursor hide. Capture retirement stops the worker, and closing that connection
+restores the native cursor. Set `BLENT_X11_CURSOR=native` in the daemon environment
+to use native drawing on the tablet as well. The default is `surface`.
+
 ### Native C ownership contracts
 
 Pixel conversion jobs and exchange leases are public, portable C data contracts.

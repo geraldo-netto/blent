@@ -97,6 +97,10 @@ impl Adapter {
         true
     }
 
+    pub(super) fn is_active(&self) -> bool {
+        self.active
+    }
+
     pub(super) fn stopped(&mut self) {
         self.active = false;
     }
