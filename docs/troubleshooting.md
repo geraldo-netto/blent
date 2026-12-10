@@ -205,6 +205,23 @@ If the keyboard remains disabled, inspect the log and restore your desired mode
 in **System Settings → Virtual Keyboard**. Repair a damaged saved state before
 retrying; simply restarting the daemon is not a guaranteed recovery.
 
+## Video stutters when the mouse crosses between the tablet and a monitor
+
+On composited X11 with EVDI, set `BLENT_X11_CURSOR=continuous` in the Blent
+daemon environment. For a systemd user installation, run
+`systemctl --user edit blent.service` and add these lines to the override.
+
+```ini
+[Service]
+Environment=BLENT_X11_CURSOR=continuous
+```
+
+Restart the user service when ready to reconnect the tablet. The cursor on all
+monitors sharing the tablet’s X11 screen then follows Blent’s sampling rate
+of up to 60 Hz. Keep any AMDGPU `SWcursor` setting needed for desktop
+stability. To return to tablet-only drawing, remove that environment line and
+restart the user service.
+
 ## Wi-Fi is stuttery
 
 The historical locked-radio test had a median close to USB, but much longer

@@ -7,6 +7,7 @@ use std::{
 };
 use tokio::process::Command;
 use x11rb::rust_connection::RustConnection as X;
+mod selection;
 mod sprite;
 mod target;
 mod worker;
@@ -17,7 +18,11 @@ pub(crate) fn dispatch(mut args: impl Iterator<Item = OsString>) -> Option<Resul
     if args.next()?.to_str() != Some(FLAG) {
         return None;
     }
-    Some(parse(args).and_then(|edid| worker::run(&edid)))
+    Some(parse(args).and_then(|edid| {
+        let mode = Mode::from_setting(std::env::var_os("BLENT_X11_CURSOR").as_deref())
+            .context("display cursor worker disabled")?;
+        worker::run(&edid, mode)
+    }))
 }
 fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Vec<u8>> {
     let arg = args
@@ -49,18 +54,28 @@ fn owned_edid(card: u32, connectors: Vec<crate::vdisplay::EvdiConnector>) -> Opt
     let edid = active.next()?.edid;
     (active.next().is_none() && crate::vdisplay::valid_edid(&edid)).then_some(edid)
 }
-pub(crate) fn enabled(session: Option<&OsStr>, setting: Option<&OsStr>) -> bool {
-    if session != Some(OsStr::new("x11")) {
-        return false;
-    }
-    match setting.map(OsStr::to_str) {
-        None | Some(Some("surface")) => true,
-        Some(Some("native")) => false,
-        _ => {
-            tracing::warn!("Unknown BLENT_X11_CURSOR; using native pointer");
-            false
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Surface,
+    Continuous,
+}
+
+impl Mode {
+    fn from_setting(setting: Option<&OsStr>) -> Option<Self> {
+        match setting.map(OsStr::to_str) {
+            None | Some(Some("surface")) => Some(Self::Surface),
+            Some(Some("continuous")) => Some(Self::Continuous),
+            Some(Some("native")) => None,
+            _ => {
+                tracing::warn!("Unknown BLENT_X11_CURSOR; using native pointer");
+                None
+            }
         }
     }
+}
+
+pub(crate) fn enabled(session: Option<&OsStr>, setting: Option<&OsStr>) -> bool {
+    session == Some(OsStr::new("x11")) && Mode::from_setting(setting).is_some()
 }
 pub(crate) fn start(
     card: Option<u32>,
@@ -105,6 +120,7 @@ mod tests {
     fn t2124_cursor_policy_and_identity() {
         let x = Some(OsStr::new("x11"));
         assert!(enabled(x, None));
+        assert!(enabled(x, Some(OsStr::new("continuous"))));
         assert!(enabled(x, Some(OsStr::new("surface"))));
         assert!(!enabled(x, Some(OsStr::new("native"))));
         assert!(!enabled(x, Some(OsStr::new("unknown"))));

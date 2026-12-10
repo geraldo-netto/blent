@@ -1397,14 +1397,23 @@ EVDI can keep such a request pending indefinitely on a static screen. Capture
 uses an absolute nanosecond deadline and skips missed periods. Activity wakes
 cannot bypass the configured FPS cap for scheduled reads.
 
-On composited X11 desktops, the active EVDI encoder session presents the mouse in a
-click-through ARGB window on its uniquely identified tablet output. The host samples
-the pointer at up to 60 Hz and follows the XFixes cursor image and hotspot. Other
-outputs use the native pointer. If the output layout changes during discovery,
-Blent restores the native pointer and retries with a fresh layout. A single X connection owns the replacement window
-and its cursor hide. Capture retirement stops the worker, and closing that connection
-restores the native cursor. Set `BLENT_X11_CURSOR=native` in the daemon environment
-to use native drawing on the tablet as well. The default is `surface`.
+On composited X11 desktops, the active EVDI encoder can present the mouse in a
+click-through ARGB window. The host samples the pointer at up to 60 Hz and
+follows its XFixes image and hotspot. The daemon environment variable
+`BLENT_X11_CURSOR` selects the scope.
+
+| Value | Cursor drawing |
+| --- | --- |
+| `surface` (default) | Blent draws on its uniquely identified tablet output. Other outputs use the native pointer. |
+| `continuous` | One worker draws across the whole X11 screen, including physical monitors, while its compositor and uniquely identified tablet output are present. |
+| `native` | The X server draws the pointer. |
+
+In continuous mode the owner keeps the same window and XFixes hide across
+monitor boundaries. Its sprite window owns a per-screen X selection. Other
+workers stand by while that selection is held. When a tablet disappears or
+the compositor exits, the owner restores native drawing before releasing its
+selection. On worker loss, X releases its selection, window and cursor hide
+when its connection closes. Other eligible workers can then take over.
 
 ### Native C ownership contracts
 

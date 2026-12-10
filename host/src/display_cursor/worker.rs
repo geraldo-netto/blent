@@ -1,6 +1,11 @@
 //! All overlay state belongs to this single X11 client. Closing its connection
 //! destroys its window and balances its XFixes hide even on abrupt process loss.
-use super::{sprite::Sprite, target::Target, X};
+use super::{
+    selection::Selection,
+    sprite::Sprite,
+    target::{Area, Target},
+    Mode, X,
+};
 use anyhow::Result;
 use std::time::{Duration, Instant};
 use x11rb::{
@@ -15,6 +20,9 @@ use x11rb::{
 };
 
 struct Display {
+    mode: Mode,
+    selection: Selection,
+    area: Area,
     root: u32,
     edid_atom: u32,
     compositor: u32,
@@ -26,7 +34,7 @@ struct Display {
     visible: bool,
 }
 impl Display {
-    fn new(c: &X, screen: usize) -> Result<Self> {
+    fn new(c: &X, screen: usize, mode: Mode) -> Result<Self> {
         let root = c.setup().roots[screen].root;
         let version = c.xfixes_query_version(5, 0)?.reply()?;
         anyhow::ensure!(version.major_version >= 4, "cursor visibility unavailable");
@@ -41,13 +49,18 @@ impl Display {
             .reply()?
             .atom;
         let edid_atom = c.intern_atom(false, b"EDID")?.reply()?.atom;
-        subscribe(c, root, compositor)?;
+        let sprite = Sprite::new(c, screen)?;
+        let selection = Selection::new(c, screen, sprite.win)?;
+        subscribe(c, root, compositor, selection.atom)?;
         Ok(Self {
             root,
             edid_atom,
             compositor,
             target: Target::default(),
-            sprite: Sprite::new(c, screen)?,
+            sprite,
+            mode,
+            selection,
+            area: Area::Standby,
             topology_dirty: true,
             image_dirty: true,
             usable: false,
@@ -80,7 +93,21 @@ impl Display {
                 Ok(Some(Target::default()))
             };
             self.topology_dirty = !self.target.refresh(snapshot)?;
+            self.refresh_area(c)?;
         }
+        Ok(())
+    }
+
+    fn refresh_area(&mut self, c: &X) -> Result<()> {
+        let claim = self.mode == Mode::Continuous && self.target.identified();
+        if self.area == Area::Desktop && !claim {
+            self.visible(c, false)?;
+        }
+        self.area = match self.selection.reconcile(c, claim)? {
+            x11rb::NONE => Area::Tablet,
+            owner if owner == self.sprite.win => Area::Desktop,
+            _ => Area::Standby,
+        };
         Ok(())
     }
 
@@ -88,7 +115,7 @@ impl Display {
         self.observe(c)?;
         self.refresh_target(c, edid)?;
         let p = c.query_pointer(self.root)?.reply()?;
-        if !p.same_screen || !self.target.contains(p.root_x, p.root_y) {
+        if !p.same_screen || !self.area.includes(&self.target, p.root_x, p.root_y) {
             return self.visible(c, false);
         }
         if self.image_dirty {
@@ -113,7 +140,7 @@ impl Display {
         Ok(())
     }
 }
-fn subscribe(c: &X, root: u32, cm: u32) -> Result<()> {
+fn subscribe(c: &X, root: u32, cm: u32, desktop: u32) -> Result<()> {
     use randr::NotifyMask as R;
     c.randr_select_input(
         root,
@@ -123,12 +150,11 @@ fn subscribe(c: &X, root: u32, cm: u32) -> Result<()> {
     c.xfixes_select_cursor_input(root, xfixes::CursorNotifyMask::DISPLAY_CURSOR)?
         .check()?;
     use xfixes::SelectionEventMask as S;
-    c.xfixes_select_selection_input(
-        root,
-        cm,
-        S::SET_SELECTION_OWNER | S::SELECTION_CLIENT_CLOSE | S::SELECTION_WINDOW_DESTROY,
-    )?
-    .check()?;
+    let mask = S::SET_SELECTION_OWNER | S::SELECTION_CLIENT_CLOSE | S::SELECTION_WINDOW_DESTROY;
+    for selection in [cm, desktop] {
+        c.xfixes_select_selection_input(root, selection, mask)?
+            .check()?;
+    }
     Ok(())
 }
 // The daemon owns the only writing end. Readability (including EOF) is cutoff.
@@ -149,7 +175,7 @@ fn owner_present(wait: Duration) -> std::io::Result<bool> {
         Err(e)
     }
 }
-pub(super) fn run(edid: &[u8]) -> Result<()> {
+pub(super) fn run(edid: &[u8], mode: Mode) -> Result<()> {
     // Arm before checking the pipe: death during startup either closes the
     // sole writer first or signals this worker, even during a blocked X request.
     if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) } != 0 {
@@ -159,7 +185,7 @@ pub(super) fn run(edid: &[u8]) -> Result<()> {
         return Ok(());
     }
     let (c, screen) = X::connect(None)?;
-    let mut display = Display::new(&c, screen)?;
+    let mut display = Display::new(&c, screen, mode)?;
     let mut wait = Duration::ZERO;
     while owner_present(wait)? {
         let start = Instant::now();
@@ -179,6 +205,39 @@ pub(super) fn run(edid: &[u8]) -> Result<()> {
 mod tests {
     use super::*;
     use std::process::{Command, Stdio};
+
+    #[test]
+    fn t2123_invalid_cursor_resources_report_errors_and_leave_selection_free() {
+        const CHILD: &str = "BLENT_CURSOR_INVALID_X11_FIXTURE";
+        if std::env::var_os(CHILD).is_none() {
+            let status = Command::new("xvfb-run")
+                .arg("-a")
+                .arg(std::env::current_exe().unwrap())
+                .args(["--exact", std::thread::current().name().unwrap()])
+                .env(CHILD, "1")
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
+        let (c, screen) = X::connect(None).unwrap();
+        let root = c.setup().roots[screen].root;
+        c.randr_query_version(1, 3).unwrap().reply().unwrap();
+        c.xfixes_query_version(5, 0).unwrap().reply().unwrap();
+        let never_created = c.generate_id().unwrap();
+        let selection = Selection::new(&c, screen, never_created).unwrap();
+        assert!(selection.reconcile(&c, true).is_err());
+        assert_eq!(
+            c.get_selection_owner(selection.atom)
+                .unwrap()
+                .reply()
+                .unwrap()
+                .owner,
+            0
+        );
+        assert!(subscribe(&c, never_created, selection.atom, selection.atom).is_err());
+        subscribe(&c, root, selection.atom, selection.atom).unwrap();
+    }
 
     extern "C" fn wake(_: libc::c_int) {}
 

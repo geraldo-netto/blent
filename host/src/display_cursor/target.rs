@@ -1,4 +1,4 @@
-//! Only a unique active RandR output with the owned EVDI EDID may replace the pointer.
+//! Cursor scope is anchored to a unique active RandR output with the owned EVDI EDID.
 use super::X;
 use anyhow::Result;
 use x11rb::errors::ReplyError;
@@ -7,6 +7,23 @@ use x11rb::protocol::{
     xproto::{AtomEnum, Rectangle},
     ErrorKind,
 };
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Area {
+    Tablet,
+    Desktop,
+    Standby,
+}
+
+impl Area {
+    pub(super) fn includes(self, target: &Target, x: i16, y: i16) -> bool {
+        match self {
+            Self::Tablet => target.contains(x, y),
+            Self::Desktop => target.identified(),
+            Self::Standby => false,
+        }
+    }
+}
 
 #[derive(Default)]
 pub(super) struct Target {
@@ -21,6 +38,10 @@ fn contains(r: Rectangle, x: i16, y: i16) -> bool {
 }
 
 impl Target {
+    pub(super) fn identified(&self) -> bool {
+        self.owned.is_some()
+    }
+
     /// Returns true when the snapshot has settled.
     pub(super) fn refresh(&mut self, snapshot: Result<Option<Self>>) -> Result<bool> {
         let next = match snapshot {
@@ -166,6 +187,32 @@ mod tests {
             target.contains(200, 0),
             "fresh output did not resume cursor"
         );
+    }
+
+    #[test]
+    fn t2123_continuous_cursor_crosses_both_ways_without_releasing() {
+        let tablet = Rectangle {
+            x: 0,
+            y: 120,
+            width: 1280,
+            height: 800,
+        };
+        let monitor = Rectangle {
+            x: 1280,
+            y: 0,
+            width: 1920,
+            height: 1080,
+        };
+        let layout = Target {
+            owned: Some(tablet),
+            other: vec![monitor],
+        };
+        for x in [1278, 1279, 1280, 1281, 1280, 1279] {
+            assert!(Area::Desktop.includes(&layout, x, 500));
+            assert_eq!(Area::Tablet.includes(&layout, x, 500), x < 1280);
+            assert!(!Area::Standby.includes(&layout, x, 500));
+            assert!(!Area::Desktop.includes(&Target::default(), x, 500));
+        }
     }
 
     #[test]

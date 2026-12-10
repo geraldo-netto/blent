@@ -13,7 +13,7 @@ use x11rb::{
 };
 
 pub(super) struct Sprite {
-    win: u32,
+    pub(super) win: u32,
     gc: u32,
     hotspot: (u16, u16),
     position: Option<(i32, i32)>,
