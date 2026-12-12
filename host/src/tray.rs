@@ -207,11 +207,13 @@ fn settings_command() -> anyhow::Result<std::process::Command> {
     // Next to this binary first. Under systemd --user the PATH usually lacks
     // ~/.local/bin, where install.sh puts both binaries, so a bare name would
     // fail for exactly the installs that start the daemon at login.
-    let sibling = std::env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(|d| d.join("blent-gui")))
-        .filter(|p| p.exists());
-    let program = sibling.unwrap_or_else(|| std::path::PathBuf::from("blent-gui"));
+    let program = blent_config::platform::programs::find_sibling_or_in(
+        std::env::current_exe().ok().as_deref(),
+        "blent-gui",
+        &std::env::var_os("PATH").unwrap_or_default(),
+        std::path::Path::exists,
+    )
+    .unwrap_or_else(|| std::path::PathBuf::from("blent-gui"));
     Ok(blent::independent_process::command(program.as_os_str()))
 }
 

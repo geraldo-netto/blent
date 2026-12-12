@@ -64,16 +64,9 @@ pub(crate) fn find_blent_bin_in(
     installed: PathBuf,
     path: &std::ffi::OsStr,
 ) -> Option<PathBuf> {
-    use blent_config::platform::programs::{find_in, is_executable};
-    if let Some(sibling) = exe.and_then(|exe| {
-        exe.parent()
-            .map(|dir| dir.join(blent_config::platform::executable_name("blent")))
-    }) {
-        if is_executable(&sibling) {
-            return Some(sibling);
-        }
-    }
-    find_in("blent", path).or_else(|| is_executable(&installed).then_some(installed))
+    use blent_config::platform::programs::{find_sibling_or_in, is_executable};
+    find_sibling_or_in(exe.as_deref(), "blent", path, is_executable)
+        .or_else(|| is_executable(&installed).then_some(installed))
 }
 
 #[cfg(all(test, target_os = "linux"))]

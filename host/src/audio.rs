@@ -113,14 +113,14 @@ fn executable(name: &str) -> Result<PathBuf> {
 }
 fn helper() -> Result<PathBuf> {
     let current = std::env::current_exe()?;
-    let sibling = current
-        .parent()
-        .context("missing executable directory")?
-        .join("blent-audio");
-    if sibling.is_file() {
-        return Ok(sibling);
-    }
-    executable("blent-audio")
+    current.parent().context("missing executable directory")?;
+    blent_config::platform::programs::find_sibling_or_in(
+        Some(&current),
+        "blent-audio",
+        &std::env::var_os("PATH").unwrap_or_default(),
+        Path::is_file,
+    )
+    .context("Audio requires blent-audio")
 }
 
 /// Linux session orchestration depends on the independent typed connection port;

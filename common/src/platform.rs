@@ -1,9 +1,12 @@
 //! Shared service entry points. Capabilities mean implemented backends, not
 //! successful permission, device or driver detection on the current machine.
 #[cfg(target_os = "linux")]
-pub use crate::linux::{programs, runtime};
+pub use crate::linux::runtime;
 #[cfg(windows)]
-pub use crate::windows::{programs, runtime};
+pub use crate::windows::runtime;
+
+#[cfg(any(target_os = "linux", windows))]
+pub mod programs;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Capabilities {
