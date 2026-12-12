@@ -122,6 +122,9 @@ class CameraTargetBindingTest {
             assertTrue(second.claims.single().proofs.isEmpty())
             external.release.complete(Unit)
             assertEquals(listOf(ResourceRetirement.RETIRED), second.claims.single().proofs)
+            assertNull("T2391 a retained ADB invitation cannot restart capture after USB withdrawal", rig.binding.selected)
+            assertEquals(2, rig.workers.size)
+            rig.binding.choose(CameraLens.REAR)
             assertEquals(CameraLens.REAR, rig.workers.last().lens)
             assertEquals(12346, rig.workers.last().endpoint.port)
         }

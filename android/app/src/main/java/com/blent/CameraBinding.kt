@@ -62,7 +62,7 @@ internal class CameraBinding(
         pending = null
         status = if (value == null) "Start camera sharing on your computer." else "Camera sharing is off."
         val lens = value?.requestedLens
-        if (lens == null) background(false) else choose(lens)
+        if (lens != null && source.startOnSelection) choose(lens) else background(false)
     }
 
     fun choose(lens: CameraLens?) {
