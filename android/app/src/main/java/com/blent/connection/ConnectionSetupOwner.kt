@@ -10,7 +10,7 @@ internal class ConnectionSetupOwner(
     private val clock: () -> Long,
     private val limits: ConnectionSetupLimits = ConnectionSetupLimits(),
     private val wake: () -> Unit = {},
-    private val threads: (String, Runnable) -> Thread = { name, body -> Thread(body, name).apply { isDaemon = true } },
+    threads: (String, Runnable) -> Thread = ::nativeWorkerThread,
 ) : ConnectionSetup, ConnectionDeadlineSource {
     private class Decision(val ticket: ConnectionTicket, val approved: Boolean, val remember: Boolean)
     private val lock = Object()
@@ -19,22 +19,17 @@ internal class ConnectionSetupOwner(
     private var decision: Decision? = null
     private var candidate: ConnectionTicket? = null
     private var waiting = false
-    private var stopped = false
     private var terminal = false
     private var error: Exception? = null
-    private var closeError: Exception? = null
     private var approval: ConnectionApproval? = null
     private var ready: ConnectionSetupReady? = null
     private var ownedIo: ConnectionIo? = null
     private var lastTime = checkedTime()
     private var deadline = until(lastTime, limits.nativeTimeoutMs)
-    private var stopDeadline = Long.MAX_VALUE
-    private var worker: Thread? = null
-    private var closer: Thread? = null
-    private var closeFinished = false
-    private var startFinished = false
 
-    init { start() }
+    private val workers = NativeWorkerPair(lock, limits.retirementTimeoutMs, threads, ::signal)
+
+    init { workers.start("blent-setup-close", "blent-setup-authority", ::closeNative, ::runNative, ::fail) }
 
     private fun checkedTime(): Long = clock().also { require(it >= 0) }
     private fun until(now: Long, duration: Long): Long {
@@ -43,16 +38,6 @@ internal class ConnectionSetupOwner(
     }
     private fun now(): Long = synchronized(lock) {
         checkedTime().also { require(it >= lastTime); lastTime = it }
-    }
-
-    private fun start() {
-        try {
-            closer = threads("blent-setup-close", Runnable { closeNative() })
-            checkNotNull(closer).start()
-            worker = threads("blent-setup-authority", Runnable { runNative() })
-            checkNotNull(worker).start()
-        } catch (failure: Exception) { fail(failure) }
-        finally { synchronized(lock) { startFinished = true }; signal() }
     }
 
     private fun signal() {
@@ -67,12 +52,9 @@ internal class ConnectionSetupOwner(
         signal()
     }
 
-    private fun stopLocked() {
-        if (stopped) return
-        stopped = true; approval = null; ready = null
-        val time = stopTime()
-        stopDeadline = time + minOf(limits.retirementTimeoutMs, Long.MAX_VALUE - time)
-        lock.notifyAll()
+    private fun stopLocked() = workers.stop {
+        approval = null; ready = null
+        stopTime()
     }
 
     private fun stopTime(): Long = try { now() }
@@ -86,14 +68,14 @@ internal class ConnectionSetupOwner(
         try {
             val time = now()
             synchronized(lock) {
-                if (!stopped && time >= deadline) failLocked(IllegalStateException("Setup deadline expired"))
+                if (!workers.stopped && time >= deadline) failLocked(IllegalStateException("Setup deadline expired"))
             }
         } catch (failure: Exception) { fail(failure) }
     }
 
     override fun decide(ticket: ConnectionTicket, approved: Boolean, remember: Boolean): Boolean {
         synchronized(lock) {
-            if (stopped || !waiting || candidate != ticket || decision != null) return false
+            if (workers.stopped || !waiting || candidate != ticket || decision != null) return false
             decision = Decision(ticket, approved, remember)
             if (!approved) stopLocked()
             lock.notifyAll()
@@ -103,7 +85,7 @@ internal class ConnectionSetupOwner(
 
     override fun revoke(peer: ConnectionPeer): Boolean {
         synchronized(lock) {
-            if (stopped || terminal || revokes.size == 32) return false
+            if (workers.stopped || terminal || revokes.size == 32) return false
             if (revokes.contains(peer)) return false
             revokes.addLast(peer)
             if (candidate?.peer == peer) stopLocked()
@@ -112,21 +94,19 @@ internal class ConnectionSetupOwner(
         signal(); return true
     }
 
-    override fun current(approval: ConnectionApproval): Boolean = synchronized(lock) { !stopped && this.approval == approval }
+    override fun current(approval: ConnectionApproval): Boolean = synchronized(lock) { !workers.stopped && this.approval == approval }
     override fun takeReady(): ConnectionSetupReady? = synchronized(lock) { ready.also { ready = null } }
     override fun poll(): ConnectionWorkerEvent? = synchronized(lock) { events.pollFirst() }
-    override fun failure(): Exception? = synchronized(lock) { error ?: closeError }
+    override fun failure(): Exception? = synchronized(lock) { error ?: workers.closeError }
     override fun retired(): Boolean = synchronized(lock) {
-        startFinished && stopped && closeFinished && worker?.isAlive != true && closer?.isAlive != true &&
-            ownedIo?.retired() != false && backend.retired()
+        workers.retired { ownedIo?.retired() != false && backend.retired() }
     }
-    override fun terminationRequired(): Boolean {
-        val overdue = synchronized(lock) { stopped && lastTime >= stopDeadline }
-        return synchronized(lock) { closeError != null } || (overdue && !retired())
+    override fun terminationRequired(): Boolean = synchronized(lock) {
+        workers.closeError != null || (workers.retirementExpired(lastTime) && !retired())
     }
 
     private fun live() { synchronized(lock) {
-        check(!stopped) { "Setup cancelled" }
+        check(!workers.stopped) { "Setup cancelled" }
         check(now() < deadline) { "Setup deadline expired" }
     } }
     private fun stage(duration: Long, phase: ConnectionWorkerPhase) {
@@ -193,7 +173,7 @@ internal class ConnectionSetupOwner(
         synchronized(lock) { waiting = true }
         event(ConnectionWorkerEvent.Pairing(ticket, local))
         val selected = synchronized(lock) {
-            while (!stopped && decision == null) lock.wait()
+            while (!workers.stopped && decision == null) lock.wait()
             waiting = false
             checkNotNull(decision)
         }
@@ -205,7 +185,7 @@ internal class ConnectionSetupOwner(
         val io = backend.io(::signal)
         synchronized(lock) {
             ownedIo = io
-            if (stopped) { io.stop(); return }
+            if (workers.stopped) { io.stop(); return }
             live()
             approval = approved
             ready = ConnectionSetupReady(io, approved, capacity)
@@ -218,7 +198,7 @@ internal class ConnectionSetupOwner(
     private fun service(trust: ConnectionTrust, pairing: ConnectionPairing) {
         while (true) {
             val revoke = synchronized(lock) {
-                while (!stopped && revokes.isEmpty()) lock.wait()
+                while (!workers.stopped && revokes.isEmpty()) lock.wait()
                 revokes.pollFirst()
             }
             if (revoke == null) return
@@ -231,13 +211,13 @@ internal class ConnectionSetupOwner(
         trust.revoke(pairing, peer)
         event(ConnectionWorkerEvent.Trust(peer, false))
         synchronized(lock) {
-            if (bounded && !stopped) { live(); deadline = Long.MAX_VALUE }
+            if (bounded && !workers.stopped) { live(); deadline = Long.MAX_VALUE }
         }
     }
 
     private fun mutationDeadline(): Boolean {
         val bounded = synchronized(lock) {
-            if (stopped) return@synchronized false
+            if (workers.stopped) return@synchronized false
             live()
             deadline = until(now(), limits.nativeTimeoutMs)
             true
@@ -267,21 +247,12 @@ internal class ConnectionSetupOwner(
     }
 
     private fun closeNative() {
-        try {
-            synchronized(lock) { while (!stopped) lock.wait() }
-            synchronized(lock) { ownedIo }?.stop()
-            backend.close()
-        } catch (failure: Exception) { synchronized(lock) { closeError = failure } }
-        finally { synchronized(lock) { closeFinished = true }; signal() }
+        synchronized(lock) { ownedIo }?.stop()
+        backend.close()
     }
+
     // MAX may be either the existing clock limit or a real stage budget.
     override fun nextDeadline(): ConnectionDeadline = synchronized(lock) {
-        when {
-            !stopped -> ConnectionDeadline.at(deadline)
-            closeError != null -> ConnectionDeadline.IDLE
-            lastTime >= stopDeadline -> ConnectionDeadline.IDLE
-            retired() -> ConnectionDeadline.IDLE
-            else -> ConnectionDeadline.at(stopDeadline)
-        }
+        workers.nextDeadline(lastTime, deadline, ::retired)
     }
 }

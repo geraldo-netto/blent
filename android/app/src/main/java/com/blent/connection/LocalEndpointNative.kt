@@ -30,7 +30,7 @@ internal class LocalEndpointOwner(
     private val startedAt: Long,
     private val limits: ConnectionRunLimits = ConnectionRunLimits(),
     private val wake: () -> Unit = {},
-    private val threads: (String, Runnable) -> Thread = { name, work -> Thread(work, name).apply { isDaemon = true } },
+    threads: (String, Runnable) -> Thread = ::nativeWorkerThread,
 ) : LocalEndpoint, ConnectionDeadlineSource {
     private val gate = Object()
     private var previous = startedAt
@@ -38,27 +38,18 @@ internal class LocalEndpointOwner(
     private var ready: ConnectionIo? = null
     private var accepted = false
     private var acceptBy: Long? = null
-    private var stoppedAt: Long? = null
     private var error: Exception? = null
-    private var closeError: Exception? = null
-    private var worker: Thread? = null
-    private var closer: Thread? = null
-    private var startFinished = false
-    private var closeFinished = false
 
-    init { time(startedAt); start() }
+    private val workers = NativeWorkerPair(gate, limits.retirementTimeoutMs, threads, ::signal)
+
+    init {
+        time(startedAt)
+        workers.start("blent-local-close", "blent-local-open", native::close, ::openNative,
+            { synchronized(gate) { fail(it) } }, ::fail)
+    }
     private fun time(now: Long) {
         require(now >= 0 && now >= previous && now <= Long.MAX_VALUE - maxOf(limits.ioTimeoutMs, limits.retirementTimeoutMs))
         previous = now
-    }
-    private fun start() {
-        try {
-            closer = threads("blent-local-close", Runnable { closeNative() })
-            checkNotNull(closer).start()
-            worker = threads("blent-local-open", Runnable { openNative() })
-            checkNotNull(worker).start()
-        } catch (failure: Exception) { synchronized(gate) { fail(failure) } }
-        finally { synchronized(gate) { startFinished = true }; signal() }
     }
     private fun signal() {
         try { wake() } catch (failure: Exception) { synchronized(gate) { fail(failure) } }
@@ -67,67 +58,54 @@ internal class LocalEndpointOwner(
         if (error == null) error = failure
         stopLocked()
     }
-    private fun stopLocked() {
-        if (stoppedAt != null) return
-        stoppedAt = previous
+    private fun stopLocked() = workers.stop {
         bound = null; ready = null
-        gate.notifyAll()
+        previous
     }
     private fun openNative() {
         try {
-            synchronized(gate) { check(stoppedAt == null) { "Local endpoint cancelled" } }
+            synchronized(gate) { check(!workers.stopped) { "Local endpoint cancelled" } }
             val port = native.bind()
             require(port in 1..65535) { "Invalid local listener port" }
             synchronized(gate) {
-                check(stoppedAt == null) { "Local bind completed after cancellation" }
+                check(!workers.stopped) { "Local bind completed after cancellation" }
                 bound = port
             }
             signal()
             val io = native.accept()
             synchronized(gate) {
-                check(stoppedAt == null) { "Local accept completed after cancellation" }
+                check(!workers.stopped) { "Local accept completed after cancellation" }
                 ready = io; accepted = true
             }
         } catch (failure: Exception) { synchronized(gate) { fail(failure) } }
         finally { signal() }
     }
-    private fun closeNative() {
-        try {
-            synchronized(gate) { while (stoppedAt == null) gate.wait() }
-            native.close()
-        } catch (failure: Exception) { synchronized(gate) { closeError = failure; fail(failure) } }
-        finally { synchronized(gate) { closeFinished = true }; signal() }
-    }
     override fun advance(now: Long) = synchronized(gate) {
         time(now)
-        if (stoppedAt != null) return@synchronized
+        if (workers.stopped) return@synchronized
         val deadline = startupDeadline() ?: return@synchronized
         if (now >= deadline) fail(IllegalStateException("Local endpoint startup deadline expired"))
     }
     override fun admit(now: Long, acceptTimeoutMs: Long) = synchronized(gate) {
         time(now)
-        check(stoppedAt == null && bound != null && acceptBy == null)
+        check(!workers.stopped && bound != null && acceptBy == null)
         require(acceptTimeoutMs in 1..600_000 && acceptTimeoutMs <= Long.MAX_VALUE - now)
         acceptBy = now + acceptTimeoutMs
     }
     override fun port(): Int? = synchronized(gate) { bound }
     override fun takeIo(): ConnectionIo? = synchronized(gate) { ready.also { ready = null } }
     override fun stop(now: Long) { synchronized(gate) { time(now); stopLocked() }; signal() }
-    override fun failure(): Exception? = synchronized(gate) { error ?: closeError }
+    override fun failure(): Exception? = synchronized(gate) { error ?: workers.closeError }
     override fun retired(): Boolean = synchronized(gate) {
-        startFinished && stoppedAt != null && closeFinished && closeError == null &&
-            worker?.isAlive != true && closer?.isAlive != true && native.retired()
+        workers.retired(requireSuccessfulClose = true, backendRetired = native::retired)
     }
     override fun quarantined(): Boolean = synchronized(gate) {
-        val stopped = stoppedAt ?: return@synchronized false
-        !retired() && (closeError != null || previous - stopped >= limits.retirementTimeoutMs)
+        workers.stopped && !retired() && (workers.closeError != null || workers.retirementExpired(previous))
     }
     override fun nextDeadline(): ConnectionDeadline = synchronized(gate) {
-        val stopped = stoppedAt
-        if (stopped != null) {
-            val expired = previous - stopped >= limits.retirementTimeoutMs
-            return@synchronized if (retired() || closeError != null || expired) ConnectionDeadline.IDLE
-                else ConnectionDeadline.at(stopped + limits.retirementTimeoutMs)
+        if (workers.stopped) {
+            return@synchronized if (retired() || workers.closeError != null || workers.retirementExpired(previous))
+                ConnectionDeadline.IDLE else workers.retirementDeadline()
         }
         startupDeadline()?.let(ConnectionDeadline::at) ?: ConnectionDeadline.IDLE
     }
