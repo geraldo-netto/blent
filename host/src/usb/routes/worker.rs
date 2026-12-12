@@ -81,8 +81,8 @@ impl<C: Commands> State<C> {
         let serial = self.control.serial.lock().unwrap().clone();
         let observed = self.adb.transport_state(|device| device == serial).await;
         ensure!(
-            observed.state?.is_some(),
-            "Display route tablet absent; original cleanup retained"
+            observed.state? == Some(true),
+            "Display route tablet absent or unready; original cleanup retained"
         );
         self.check_identity(&serial).await?;
         Ok(serial)

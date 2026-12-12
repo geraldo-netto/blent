@@ -469,10 +469,18 @@ async fn t525_monitor_reconnect_uses_shared_authenticated_protocol_and_retires_o
     adb.0 .0.lock().unwrap().inventory = "malformed".into();
     monitor.poll().await;
     assert_eq!(monitor.sessions().len(), 1);
-    adb.0 .0.lock().unwrap().inventory = "List of devices attached\nUSB\toffline\n".into();
+    let offline = adb.0 .0.lock().unwrap().calls.len();
+    set_inventory(&adb, "List of devices attached\nUSB\toffline\n");
     monitor.poll().await;
     assert!(monitor.sessions().is_empty());
-    assert!(adb.0 .0.lock().unwrap().routes.is_empty());
+    let owned = BTreeMap::from([(8890, ports.0), (8891, ports.1)]);
+    {
+        let state = adb.0 .0.lock().unwrap();
+        assert_eq!(state.routes, owned, "T2362: offline routes remain owned");
+        assert!(state.calls[offline..]
+            .iter()
+            .all(|(args, _)| args == &["devices"]));
+    }
     let old = tokio::time::timeout(Duration::from_secs(2), socket.next())
         .await
         .unwrap();
@@ -480,8 +488,29 @@ async fn t525_monitor_reconnect_uses_shared_authenticated_protocol_and_retires_o
         old,
         Some(Ok(tokio_tungstenite::tungstenite::Message::Text(_)))
     ));
-    adb.0 .0.lock().unwrap().inventory = "List of devices attached\nUSB\tdevice\n".into();
+    let reconnect = adb.0 .0.lock().unwrap().calls.len();
+    set_inventory(&adb, "List of devices attached\nUSB\tdevice\n");
     monitor.poll().await;
+    {
+        let state = adb.0 .0.lock().unwrap();
+        let mutations: Vec<_> = state.calls[reconnect..]
+            .iter()
+            .filter_map(|(args, _)| args.strip_prefix(&["-s".into(), "USB".into(), "reverse".into()]))
+            .filter(|args| args[0] != "--list")
+            .map(|args| args.join(" "))
+            .collect();
+        assert_eq!(
+            mutations,
+            [
+                "--remove tcp:8890".to_owned(),
+                "--remove tcp:8891".to_owned(),
+                format!("--no-rebind tcp:8890 tcp:{}", ports.0),
+                format!("--no-rebind tcp:8891 tcp:{}", ports.1),
+            ],
+            "T2362: old endpoints must retire before reuse"
+        );
+        assert_eq!(state.routes, owned);
+    }
     assert_ne!(delivered(&adb), token);
     let mut old = control(ports.1, &token).await;
     let response = tokio::time::timeout(Duration::from_secs(2), old.next())
@@ -492,6 +521,7 @@ async fn t525_monitor_reconnect_uses_shared_authenticated_protocol_and_retires_o
         Some(Ok(tokio_tungstenite::tungstenite::Message::Text(_)))
     ));
     monitor.shutdown().await.unwrap();
+    assert!(adb.0 .0.lock().unwrap().routes.is_empty());
     tokio::net::TcpListener::bind(("127.0.0.1", ports.0))
         .await
         .unwrap();
@@ -540,10 +570,15 @@ async fn t702_offline_route_failure_releases_slot_and_preserves_cleanup_ownershi
         response,
         Some(Ok(tokio_tungstenite::tungstenite::Message::Text(_)))
     ));
+    // T2362: the failed per-device listing is reachable only after readiness.
+    set_inventory(&adb, "List of devices attached\nUSB\tdevice\nB\tdevice\n");
+    let retry = adb.0 .0.lock().unwrap().calls.len();
+    monitor.poll().await;
     {
         let mut state = adb.0 .0.lock().unwrap();
+        assert!(state.calls[retry..].iter().any(|(args, _)| args == &["-s", "USB", "reverse", "--list"]));
+        assert_eq!(state.routes, BTreeMap::from([(8890, ports.0), (8891, ports.1)]));
         state.fail = None;
-        state.inventory = "List of devices attached\nUSB\tdevice\nB\tdevice\n".into();
         // A foreign owner replaced one old mapping while USB was unavailable.
         state.routes.insert(8890, 12345);
         state.routes.insert(9999, 12346);

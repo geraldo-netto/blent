@@ -199,3 +199,21 @@ async fn t1656_serial_only_owner_rejects_retarget_before_device_queries() {
     assert_eq!(state.adb.0.calls.lock().unwrap().len(), 1);
     assert!(state.adb.0.mapped.load(Ordering::Acquire));
 }
+
+#[tokio::test]
+async fn t2362_unready_device_never_authorizes_display_cleanup() {
+    for status in ["offline", "unauthorized", "recovery"] {
+        let (mut state, released) = fixture(vec![
+            inventory(&format!("USB\t{status}\n")),
+            inventory("USB\tdevice\n"),
+            inventory("USB\tdevice\n"),
+        ]);
+        assert!(state.cleanup_once().await.is_err());
+        assert_eq!(state.adb.0.calls.lock().unwrap().len(), 1);
+        assert!(state.adb.0.mapped.load(Ordering::Acquire));
+        assert!(!released.load(Ordering::Acquire));
+        assert!(!state.cleanup_once().await.unwrap());
+        assert!(state.cleanup_once().await.unwrap());
+        assert!(!state.adb.0.mapped.load(Ordering::Acquire));
+    }
+}

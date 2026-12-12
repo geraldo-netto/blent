@@ -144,14 +144,26 @@ async fn t1657_inventory_child_holds_original_endpoints_after_caller_loss() {
 }
 
 #[tokio::test]
-async fn t1657_nonready_inventory_and_exact_size_boundary_are_present() {
+async fn t2362_t1657_only_ready_inventory_allows_queries_at_exact_size_boundary() {
     for status in ["offline", "unauthorized", "device"] {
         let root = fixture();
         let bridge = bridge(&root).await;
         let mut inventory = format!("List of devices attached\noriginal\t{status}\n");
         inventory.extend(std::iter::repeat_n(' ', 65536 - inventory.len()));
         std::fs::write(root.path().join("inventory"), inventory).unwrap();
-        bridge.close().await.unwrap();
+        if status != "device" {
+            let count = calls(root.path()).len();
+            assert!(bridge.close().await.is_err());
+            assert!(!root.retired() && !empty(root.path()));
+            assert!(calls(root.path())[count..]
+                .iter()
+                .all(|(_, args)| args == &["devices"]));
+            std::fs::remove_file(root.path().join("inventory")).unwrap();
+            drop(bridge);
+            until(|| root.retired()).await;
+        } else {
+            bridge.close().await.unwrap();
+        }
         assert!(root.retired());
         assert!(empty(root.path()));
     }

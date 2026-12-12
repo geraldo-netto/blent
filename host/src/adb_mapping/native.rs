@@ -28,8 +28,8 @@ pub(super) async fn present(control: &Control) -> Result<()> {
         .transport_state(|serial| serial == control.target.serial)
         .await;
     ensure!(
-        observed.state?.is_some(),
-        "ADB media tablet absent; original cleanup retained"
+        observed.state? == Some(true),
+        "ADB media tablet absent or unready; original cleanup retained"
     );
     Ok(())
 }

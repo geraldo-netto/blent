@@ -321,7 +321,7 @@ and unrelated mappings remain externally owned. Network aliases require a physic
 tablet identity before admission, and cleanup rechecks that identity. Stable USB
 serial ownership remains available when the device exposes no separate identity.
 Retained display cleanup checks a validated ADB inventory before device-specific
-identity and mapping queries. An absent selected serial retains every obligation
+identity and mapping queries. An absent or unready serial retains every obligation
 without those device queries. Failed or unsettled cleanup backs off from 100 ms
 through 200, 400, 800, 1600 and 3200 ms to a five-second cap, plus command time;
 a returning device can wait up to five seconds for its next observation. Every
