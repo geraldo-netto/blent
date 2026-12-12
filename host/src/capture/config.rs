@@ -148,9 +148,16 @@ impl CaptureConfig {
         match self.raw_transport {
             RawTransport::Fifo => false,
             RawTransport::SharedMemory => true,
-            RawTransport::Auto => cfg!(feature = "inproc-encoder") && encoder == "libx264",
+            RawTransport::Auto => encoder == "libx264" && automatic_shared_available(),
         }
     }
+}
+
+fn automatic_shared_available() -> bool {
+    #[cfg(feature = "inproc-encoder")]
+    return crate::raw_memory::validate_native_layout().is_ok();
+    #[cfg(not(feature = "inproc-encoder"))]
+    false
 }
 
 impl Default for CaptureConfig {

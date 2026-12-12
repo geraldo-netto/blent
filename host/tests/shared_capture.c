@@ -19,9 +19,28 @@ static void t418_drain(int socket) {
     }
 }
 
-static void test_t418_ring(void) {
+static void t2296_mapping_alignment(int socket)
+{
+    const long sizes[] = {-1, 3, 4096, 16384, 65536, 131072};
+    for (size_t i = 0; i < sizeof(sizes) / sizeof(*sizes); i++)
+    {
+        raw_ring_t ring = RAW_RING_INITIALIZER;
+        mock_page_size = sizes[i];
+        int supported = sizes[i] >= 4096 && sizes[i] <= 65536;
+        assert(raw_ring_init(&ring, socket) == supported);
+        if (supported)
+            assert(RAW_CONTROL_BYTES % sizes[i] == 0);
+        else
+            assert(ring.socket == -1);
+    }
+    mock_page_size = 0;
+}
+
+static void test_t418_ring(void)
+{
     raw_ring_t ring = RAW_RING_INITIALIZER;
     int pair[2]; assert(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK, 0, pair) == 0);
+    t2296_mapping_alignment(pair[0]);
     assert(!raw_ring_init(&ring, -1));
     int unconnected = socket(AF_UNIX, SOCK_SEQPACKET, 0);
     assert(unconnected >= 0 && !raw_ring_init(&ring, unconnected));

@@ -3,7 +3,19 @@ use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
 
 pub const MESSAGE_BYTES: usize = 96;
-pub const CONTROL_BYTES: usize = 4096;
+// Protect the entire pixel region at once. Only its start needs page
+// alignment, independently of the padding between individual slots.
+pub const CONTROL_BYTES: usize = 65_536;
+const VERSION: u32 = 2;
+
+pub fn validate_page_size(bytes: usize) -> Result<()> {
+    ensure!(
+        bytes != 0 && CONTROL_BYTES.is_multiple_of(bytes),
+        "shared_memory cannot protect pixels with page size {bytes} and {CONTROL_BYTES} control bytes; use fifo"
+    );
+    Ok(())
+}
+
 pub const SLOT_CONTROL_BYTES: usize = 32;
 pub const MAX_SLOTS: u32 = 8;
 pub const SLOT_COUNTS: std::ops::RangeInclusive<u32> = 2..=MAX_SLOTS;
@@ -87,7 +99,7 @@ impl Message {
         let mut bytes = [0; MESSAGE_BYTES];
         for (offset, value) in [
             (0, 0x52435355u32),
-            (4, 1),
+            (4, VERSION),
             (8, self.kind),
             (12, 0x3231564e),
             (32, self.layout.width),
@@ -119,7 +131,7 @@ impl Message {
         let u32_at = |offset| u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap());
         let u64_at = |offset| u64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap());
         ensure!(
-            u32_at(0) == 0x52435355 && u32_at(4) == 1,
+            u32_at(0) == 0x52435355 && u32_at(4) == VERSION,
             "unknown raw protocol"
         );
         ensure!(u32_at(12) == 0x3231564e, "unsupported raw pixel format");
@@ -168,6 +180,21 @@ mod tests {
             slot: 0,
             captured_us: 0,
         }
+    }
+
+    #[test]
+    fn t2296_pixel_protection_starts_at_a_native_page_boundary() {
+        let descriptor = message();
+        for page_size in [4_096, 16_384, 65_536] {
+            validate_page_size(page_size).unwrap();
+            assert_eq!(descriptor.layout.slot_offset(0).unwrap() % page_size, 0);
+        }
+        for size in [0, 3, 4095, 65_535, 65_537, 131_072, usize::MAX] {
+            assert!(validate_page_size(size).is_err());
+        }
+        let mut obsolete = descriptor.encode();
+        obsolete[60..64].copy_from_slice(&4096u32.to_le_bytes());
+        assert!(Message::decode(&obsolete).is_err());
     }
 
     #[test]

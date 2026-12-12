@@ -6,7 +6,8 @@
 #include "pixel_span.h"
 
 #define RAW_MESSAGE_BYTES 96
-#define RAW_CONTROL_BYTES 4096
+#define RAW_CONTROL_BYTES 65536
+#define RAW_VERSION 2
 #define RAW_SLOT_CONTROL_BYTES 32
 #define RAW_SLOTS 4
 #define RAW_MAX_SLOTS 8

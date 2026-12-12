@@ -9,6 +9,11 @@ use std::sync::{
     Arc,
 };
 
+pub(crate) fn validate_native_layout() -> Result<()> {
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+    validate_page_size(usize::try_from(page).context("cannot determine raw mapping page size")?)
+}
+
 pub(crate) struct Mapping {
     pointer: NonNull<u8>,
     pub descriptor: Message,
@@ -23,6 +28,7 @@ impl Mapping {
     pub fn open(descriptor: Message, fd: OwnedFd, socket: Socket) -> Result<Arc<Self>> {
         ensure!(descriptor.kind == DESCRIPTOR, "expected raw descriptor");
         Message::decode(&descriptor.encode())?;
+        validate_native_layout()?;
         let mut stat: libc::stat = unsafe { std::mem::zeroed() };
         ensure!(
             unsafe { libc::fstat(fd.as_raw_fd(), &mut stat) } == 0,
@@ -185,6 +191,7 @@ impl Reader {
         nonce: u64,
     ) -> Result<Self> {
         ensure!(nonce != 0, "invalid raw nonce");
+        validate_native_layout()?;
         let layout = Layout::new(dimensions.0, dimensions.1, slots)?;
         socket.send(
             Message {

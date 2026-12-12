@@ -534,6 +534,10 @@ before starting capture. Shared NVENC capture remains unvalidated on hardware. B
 select `shared_memory`; Auto retains FIFO. The T787 evaluation
 measured the removed pipe boundary and validated native shared-slot encoding.
 VAAPI still uploads CPU pixels; this is not CPU-to-GPU zero-copy.
+Shared capture requires a native page size that divides the 64 KiB control
+region. Auto uses FIFO when that check fails. Explicit shared capture rejects
+the layout before helper startup. Build the helper and host together because
+version 2 descriptors reject the old 4 KiB control region.
 `raw_slots` accepts 2–8 (default 4); more slots allow more retained input frames
 and consume more memory, without guaranteeing lower latency. Configuration loading
 clamps this range; direct validation rejects values outside it. Full slots coalesce

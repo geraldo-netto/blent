@@ -193,7 +193,12 @@ static int mock_sched_getaffinity(pid_t pid, size_t size, cpu_set_t *set) {
     return 0;
 }
 
-static long mock_sysconf(int name) {
+static long mock_page_size;
+
+static long mock_sysconf(int name)
+{
+    if (name == _SC_PAGESIZE && mock_page_size)
+        return mock_page_size;
     return name == _SC_NPROCESSORS_ONLN ? 8 : sysconf(name);
 }
 static int mock_poll(struct pollfd *fds, nfds_t n, int timeout)

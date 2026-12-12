@@ -9,6 +9,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <errno.h>
+#include <stdio.h>
 #include <string.h>
 #include <endian.h>
 
@@ -31,7 +32,7 @@ static uint32_t raw_read32(const unsigned char *message, int offset) {
 static void raw_message(const raw_ring_t *ring, unsigned char *message, uint32_t kind,
                         uint32_t slot, uint64_t captured_us) {
     memset(message, 0, RAW_MESSAGE_BYTES);
-    raw_u32(message, 0, 0x52435355); raw_u32(message, 4, 1);
+    raw_u32(message, 0, 0x52435355); raw_u32(message, 4, RAW_VERSION);
     raw_u32(message, 8, kind); raw_u32(message, 12, 0x3231564e);
     raw_u64(message, 16, ring->generation); raw_u64(message, 24, ring->nonce);
     raw_u32(message, 32, ring->width); raw_u32(message, 36, ring->height);
@@ -74,6 +75,12 @@ static void raw_retire(raw_ring_t *ring) {
 
 int raw_ring_init(raw_ring_t *ring, int socket)
 {
+    long page = sysconf(_SC_PAGESIZE);
+    if (page <= 0 || RAW_CONTROL_BYTES % page != 0)
+    {
+        fprintf(stderr, "[evdi-helper] Unsupported raw mapping page size %ld\n", page);
+        return 0;
+    }
     if (!admit_packet_socket(socket))
         return 0;
     ring->socket = socket;

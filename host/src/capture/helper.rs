@@ -289,6 +289,8 @@ impl HelperProcess {
         crate::config::validate_encoder_for_build(&config.encoder)?;
         if config.shared_raw() {
             blent_config::raw_frame::Layout::new(2, 2, config.raw_slots)?;
+            #[cfg(feature = "inproc-encoder")]
+            crate::raw_memory::validate_native_layout()?;
         }
         anyhow::ensure!(!config.shared_raw() || cfg!(feature = "inproc-encoder"), "shared_memory raw transport requires --features inproc-encoder; use fifo with stock FFmpeg CLI/VAAPI");
         let fifo = fifo_path_for(config.instance)?;
