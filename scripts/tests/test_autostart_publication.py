@@ -14,7 +14,7 @@ class AutostartPublicationTest(unittest.TestCase):
             (root / 'blent-service-autostart.desktop').write_text('new\n')
             (root / 'write-desktop-entry.sh').write_text('printf "new\\n"\n')
             command = ('install_autostart_entry printf "new\\n"' if adapter == 'source'
-                       else 'update_autostart')
+                       else 'register_autostart "$TOOLS" "$ENTRY" retarget')
             result = execute(root, adapter, command, overrides)
             self.assertEqual(staging(root), [])
             return result, retained.read_text(), entry.is_symlink()
@@ -40,7 +40,7 @@ class AutostartPublicationTest(unittest.TestCase):
         self.assertEqual(contents, 'new\n')
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            result = execute(root, 'appimage', 'update_autostart', 'systemctl() { return 1; }')
+            result = execute(root, 'appimage', 'register_autostart "$TOOLS" "$ENTRY" retarget', 'systemctl() { return 1; }')
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertFalse((root / 'autostart').exists())
 

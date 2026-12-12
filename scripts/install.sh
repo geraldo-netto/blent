@@ -7,14 +7,8 @@ PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 . "$PROJECT_DIR/packaging/linux-payload.conf"
 BIN_DIR="${HOME}/.local/bin"
 
-# Match the configuration adapter: unset, empty or relative XDG values use
-# HOME defaults. A relative value must not install files into the checkout.
-xdg_base() {
-    case "$1" in
-        /*) printf '%s' "$1" ;;
-        *) printf '%s' "$2" ;;
-    esac
-}
+. "$SCRIPT_DIR/user-registration.sh"
+registration_staging=:
 DATA_BASE=$(xdg_base "${XDG_DATA_HOME:-}" "$HOME/.local/share")
 CONFIG_BASE=$(xdg_base "${XDG_CONFIG_HOME:-}" "$HOME/.config")
 APP_DIR="$DATA_BASE/applications"
@@ -270,58 +264,23 @@ install_binaries() (
 )
 
 install_desktop_entry() {
-    # Absolute path: the app menu does not necessarily have ~/.local/bin on
-    # its PATH, so a bare "blent-gui" can be a menu entry that does nothing.
-    local staged
-    staged=$(mktemp "$APP_DIR/.blent-desktop.XXXXXXXX") || return
-    if bash "$SCRIPT_DIR/write-desktop-entry.sh" "$BIN_DIR/blent-gui" "$SCRIPT_DIR/blent.desktop" > "$staged" \
-        && mv -fT -- "$staged" "$APP_DIR/blent.desktop"; then
-        info "Desktop entry installed (Blent in the app menu)"
-        return 0
-    fi
-    rm -f -- "$staged"
-    return 1
+    publish_file "$APP_DIR/blent.desktop" 600 bash "$SCRIPT_DIR/write-desktop-entry.sh" \
+        "$BIN_DIR/blent-gui" "$SCRIPT_DIR/blent.desktop" || return
+    info "Desktop entry installed (Blent in the app menu)"
 }
 
 install_icons() {
-    # The menu entry and the tray look the icon up by name in the hicolor
-    # theme; without this they fall back to a generic or blank picture.
-    local ICON_DIR="$DATA_BASE/icons/hicolor/scalable/apps"
-    if [ -f "$PROJECT_DIR/packaging/icons/blent.svg" ]; then
-        mkdir -p "$ICON_DIR"
-        cp "$PROJECT_DIR/packaging/icons/blent.svg" "$PROJECT_DIR/packaging/icons/blent-pen.svg" "$ICON_DIR/"
-        # KDE keys its icon cache on the theme directory's mtime.
-        touch "${ICON_DIR%/scalable/apps}" 2>/dev/null || true
-        command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t "${ICON_DIR%/scalable/apps}" 2>/dev/null || true
-        command -v kbuildsycoca6 >/dev/null 2>&1 && kbuildsycoca6 >/dev/null 2>&1 || true
-    fi
+    local theme="$DATA_BASE/icons/hicolor" source="$PROJECT_DIR/packaging/icons"
+    [[ -f $source/blent.svg ]] || return 0
+    register_icons "$source" || return
+    # KDE watches the theme directory's mtime. Cache refresh is best effort.
+    touch -- "$theme" 2>/dev/null || true
+    command -v gtk-update-icon-cache >/dev/null && gtk-update-icon-cache -q -t "$theme" 2>/dev/null || true
+    command -v kbuildsycoca6 >/dev/null && kbuildsycoca6 >/dev/null 2>&1 || true
 }
 
 write_user_service() {
     bash "$SCRIPT_DIR/write-systemd-service.sh" "$BIN_DIR/blent" "$SCRIPT_DIR/blent.service" "$BIN_DIR/evdi_helper"
-}
-
-write_installed_user_service() {
-    mkdir -p "$CONFIG_BASE/systemd/user" || return
-    local staged
-    staged=$(mktemp "$CONFIG_BASE/systemd/user/.blent.XXXXXXXX") || return
-    if write_user_service > "$staged" && [ ! -d "$CONFIG_BASE/systemd/user/blent.service" ] && mv -fT "$staged" "$CONFIG_BASE/systemd/user/blent.service"; then
-        :
-    else
-        rm -f "$staged"
-        return 1
-    fi
-}
-
-install_autostart_entry() {
-    local directory="$CONFIG_BASE/autostart" staged
-    mkdir -p "$directory" || return
-    staged=$(mktemp "$directory/.blent.XXXXXXXX") || return
-    if "$@" > "$staged" && [ ! -d "$directory/blent.desktop" ] && mv -fT "$staged" "$directory/blent.desktop"; then
-        return 0
-    fi
-    rm -f "$staged"
-    return 1
 }
 
 install_desktop_autostart() {
@@ -332,31 +291,16 @@ install_desktop_autostart() {
     install_autostart_entry bash "$SCRIPT_DIR/write-desktop-entry.sh" "$BIN_DIR/blent" "$SCRIPT_DIR/blent-autostart.desktop" start
 }
 
-retarget_direct_autostart() {
-    # T1942: a direct entry names the daemon path. Keep the preference and the
-    # entry's other keys, but start the program from this installation.
-    local entry="$CONFIG_BASE/autostart/blent.desktop" service
-    [ -f "$entry" ] || return 0
-    service=$(grep '^Exec=' "$SCRIPT_DIR/blent-service-autostart.desktop") || return
-    grep -qxF -- "$service" "$entry" && return 0
-    install_autostart_entry bash "$SCRIPT_DIR/write-desktop-entry.sh" "$BIN_DIR/blent" "$entry" start
-}
-
 configure_managed_autostart() {
     if [ "${1:-enable}" = enable ]; then
         systemctl --user enable blent.service || return
     fi
-    # Repair existing enabled installations even when preserving the preference.
-    if systemctl --user is-enabled --quiet blent.service 2>/dev/null; then
-        install_autostart_entry cat "$SCRIPT_DIR/blent-service-autostart.desktop" || return
-    else
-        retarget_direct_autostart || return
-    fi
+    register_autostart "$SCRIPT_DIR" "$BIN_DIR/blent" preserve-service || return
     info "User service installed; desktop login follows the autostart preference. Start now with: systemctl --user start blent"
 }
 
 install_user_service() {
-    write_installed_user_service || return
+    register_service write_user_service || return
     # A successful reload proves a usable user manager. No process is started
     # here: module/uinput setup still follows in a full installation.
     if systemctl --user daemon-reload 2>/dev/null; then
@@ -365,20 +309,9 @@ install_user_service() {
         install_desktop_autostart || return
         info "Desktop autostart enabled (no systemd user manager); start now with: blent start"
     else
-        retarget_direct_autostart || return
+        retarget_direct_autostart "$SCRIPT_DIR" "$BIN_DIR/blent" preserve-service || return
         info "No systemd user manager; desktop autostart preference unchanged. Enable it in Blent settings."
     fi
-}
-
-# T1962: one owner for the shared menu, icon, service and login registration.
-# The AppImage installer takes the same lock; children inherit it until exit.
-lock_registration() {
-    mkdir -p "$DATA_BASE/blent" || return
-    exec {REGISTRATION_LOCK_FD}> "$DATA_BASE/blent/.install.lock" || return
-    flock -n "$REGISTRATION_LOCK_FD" || {
-        error "Another Blent installation owns user registration; retry after it finishes."
-        return 1
-    }
 }
 
 install_files() {

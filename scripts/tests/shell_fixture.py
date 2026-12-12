@@ -13,6 +13,7 @@ def run(source, args=(), **options):
         (project/'packaging').mkdir()
         manifest = Path(__file__).resolve().parents[2]/'packaging/linux-payload.conf'
         shutil.copy(manifest, project/'packaging')
+        shutil.copy(manifest.parents[1]/'scripts/user-registration.sh', project/'scripts')
         script = project/'scripts/fixture.sh'
         script.write_text(re.sub(r'(?ms)^\[\(\) \{.*?^\}', test_override, source))
         return subprocess.run(['bash', str(script), *map(str, args)], **options)

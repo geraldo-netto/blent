@@ -132,7 +132,8 @@ class MakeTest(unittest.TestCase):
             self.native_make_fixtures(root)
             (root / 'Makefile').write_text((REPO / 'Makefile').read_text())
             (root / 'scripts').mkdir()
-            (root / 'scripts/install.sh').write_text((REPO / 'scripts/install.sh').read_text())
+            for name in ['scripts/install.sh', 'scripts/user-registration.sh']:
+                shutil.copy(REPO / name, root / name)
             source = root / 'target/release'
             source.mkdir(parents=True)
             installed = root / 'installed bin'

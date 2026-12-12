@@ -12,7 +12,7 @@ class ServicePublicationTest(unittest.TestCase):
             root = Path(temporary)
             _, retained = destination(root, 'systemd/user/blent.service', kind)
             (root / 'write-systemd-service.sh').write_text(writer)
-            command = ('write_installed_user_service' if adapter == 'source' else 'install_service')
+            command = ('register_service write_user_service' if adapter == 'source' else 'register_service write_service')
             result = execute(root, adapter, command, overrides)
             self.assertEqual(staging(root), [])
             return result, retained.read_text()

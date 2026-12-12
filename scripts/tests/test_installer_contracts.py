@@ -75,7 +75,7 @@ check_path
 mkdir -p "$CONFIG_BASE/systemd/user"
 echo original > "$CONFIG_BASE/systemd/user/blent.service"
 write_user_service() { echo partial; return 7; }
-if write_installed_user_service; then exit 8; fi
+if register_service write_user_service; then exit 8; fi
 [[ $(cat "$CONFIG_BASE/systemd/user/blent.service") == original ]]
 shopt -s nullglob
 staged=("$CONFIG_BASE/systemd/user/".blent.*)

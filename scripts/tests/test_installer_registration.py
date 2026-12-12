@@ -51,6 +51,7 @@ class RegistrationLockTest(unittest.TestCase):
         (self.project / 'scripts').mkdir()
         (self.project / 'packaging').mkdir()
         (self.project / 'packaging/linux-payload.conf').write_bytes((REPO / 'packaging/linux-payload.conf').read_bytes())
+        (self.project / 'scripts/user-registration.sh').write_bytes((REPO / 'scripts/user-registration.sh').read_bytes())
         (self.project / 'scripts/source-install.sh').write_text(SOURCE + SOURCE_INSTALL)
         self.gate = self.root / 'gate'
         self.gate.mkdir()

@@ -5,11 +5,11 @@ set -euo pipefail
 umask 077
 [[ ${HOME:-} = /* ]] || { echo "HOME must be absolute." >&2; exit 2; }
 
-absolute_base() {
-    case "$1" in /*) printf '%s' "$1" ;; *) printf '%s' "$2" ;; esac
-}
-DATA_BASE=$(absolute_base "${XDG_DATA_HOME:-}" "$HOME/.local/share")
-CONFIG_BASE=$(absolute_base "${XDG_CONFIG_HOME:-}" "$HOME/.config")
+installer=$(readlink -f -- "${BASH_SOURCE[0]}")
+. "${installer%/*}/user-registration.sh"
+registration_staging=record_staging
+DATA_BASE=$(xdg_base "${XDG_DATA_HOME:-}" "$HOME/.local/share")
+CONFIG_BASE=$(xdg_base "${XDG_CONFIG_HOME:-}" "$HOME/.config")
 DEST="$DATA_BASE/blent/appimage"
 REGISTRATION="$DEST/.registration.in-progress"
 
@@ -28,18 +28,6 @@ record_staging() {
     if [[ -d $REGISTRATION ]]; then printf '%s\0' "$1" >> "$REGISTRATION/staging"; fi
 }
 
-# This subshell owns staging through renderer failure, interruption and rename.
-# -T protects the exact destination even if its type changes after inspection.
-publish_file() (
-    local destination=$1 mode=$2 temporary
-    shift 2
-    temporary=$(mktemp "${destination%/*}/.blent.XXXXXXXX") || exit
-    trap 'rm -f -- "$temporary"' EXIT
-    record_staging "$temporary" || return
-    "$@" > "$temporary" && chmod "$mode" "$temporary" &&
-        [[ ! -d "$destination" ]] && mv -fT -- "$temporary" "$destination"
-)
-
 check_stopped() {
     local state
     state=$("$APPDIR/usr/bin/blent" status)
@@ -47,18 +35,6 @@ check_stopped() {
         *'blent is not running'*) ;;
         *) echo 'Stop the running Blent daemon before installing this AppImage.' >&2; exit 1 ;;
     esac
-}
-
-# Keep the same lock inode through registration. Children inherit the lock so
-# caller loss cannot admit a replacement while an original command still runs.
-# T1962: source installs take the same user registration lock.
-lock_installation() {
-    mkdir -p -- "$DEST" || return
-    exec {INSTALL_LOCK_FD}> "$DATA_BASE/blent/.install.lock" || return
-    flock -n "$INSTALL_LOCK_FD" || {
-        echo 'Another Blent installation owns user registration; retry after it finishes.' >&2
-        return 1
-    }
 }
 
 registration_paths() {
@@ -198,17 +174,9 @@ write_service() {
     bash "$TOOLS/write-systemd-service.sh" "$ENTRY" "$TOOLS/blent.service"
 }
 
-install_service() {
-    mkdir -p -- "$CONFIG_BASE/systemd/user" || return
-    publish_file "$CONFIG_BASE/systemd/user/blent.service" 600 write_service
-}
-
 install_icons() {
-    local theme="$DATA_BASE/icons/hicolor" icon
-    mkdir -p -- "$theme/scalable/apps" || return
-    for icon in blent.svg blent-pen.svg; do
-        publish_file "$theme/scalable/apps/$icon" 644 cat "$APPDIR/usr/share/icons/hicolor/scalable/apps/$icon" || return
-    done
+    local theme="$DATA_BASE/icons/hicolor"
+    register_icons "$APPDIR/usr/share/icons/hicolor/scalable/apps" || return
     # A running desktop watches the theme root. Indexed GTK themes also need
     # their cache rebuilt when icons are added to an existing subdirectory.
     touch -- "$theme" || return
@@ -281,17 +249,6 @@ install_entry() {
     ENTRY="$DEST/blent"
 }
 
-update_autostart() {
-    local entry="$CONFIG_BASE/autostart/blent.desktop"
-    if systemctl --user is-enabled blent.service >/dev/null 2>&1; then
-        mkdir -p -- "$CONFIG_BASE/autostart" || return
-        publish_file "$entry" 600 cat "$TOOLS/blent-service-autostart.desktop"
-    else
-        [[ -f "$entry" ]] || return 0
-        publish_file "$entry" 600 bash "$TOOLS/write-desktop-entry.sh" "$ENTRY" "$entry" start
-    fi
-}
-
 check_destination() {
     local destination
     destination=$(realpath -m -- "$DEST")
@@ -303,7 +260,8 @@ check_destination() {
 configure_application_directory
 check_stopped
 check_destination
-lock_installation
+lock_registration
+mkdir -p -- "$DEST"
 # State may have changed between the first check and acquiring the destination.
 check_stopped
 if [[ -n ${APPIMAGE:-} && -f $APPIMAGE ]]; then
@@ -314,9 +272,9 @@ else
     install_extracted
 fi
 install_entry
-install_service
+register_service write_service
 install_desktop
-update_autostart
+register_autostart "$TOOLS" "$ENTRY" retarget
 keep_gui_backup
 touch "$REGISTRATION/committed"
 systemctl --user daemon-reload 2>/dev/null || true

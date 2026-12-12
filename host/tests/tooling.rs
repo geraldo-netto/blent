@@ -29,6 +29,11 @@ impl Sandbox {
         std::fs::create_dir_all(&root).unwrap();
         Self(root)
     }
+    fn install_inputs(&self) {
+        for name in ["packaging/linux-payload.conf", "scripts/user-registration.sh"] {
+            self.write(name, &std::fs::read_to_string(repo().join(name)).unwrap());
+        }
+    }
     fn write(&self, name: &str, contents: &str) -> PathBuf {
         let path = self.0.join(name);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -366,6 +371,7 @@ fn t103_t242_fake_tablet_handles_partial_io_and_runtime_paths() {
 #[test]
 fn t095_source_installs_rebuild_all_inputs_but_release_uses_shipped_files() {
     let sandbox = Sandbox::new("source-rebuild");
+    sandbox.install_inputs();
     let source = std::fs::read_to_string(repo().join("scripts/install.sh")).unwrap();
     let source = source.strip_suffix("main \"$@\"\n").unwrap();
     let script = sandbox.script(
@@ -407,6 +413,7 @@ fn t095_source_installs_rebuild_all_inputs_but_release_uses_shipped_files() {
 fn t141_installers_launch_desktop_paths_with_reserved_characters() {
     for installer in ["source", "make"] {
         let sandbox = Sandbox::new(&format!("desktop-escaping-{installer}"));
+        sandbox.install_inputs();
         let home = sandbox
             .0
             .join("home spaces & 'quotes' \\\" $dollar `tick` %percent | semi;");
@@ -491,6 +498,7 @@ fn t141_installers_launch_desktop_paths_with_reserved_characters() {
 #[test]
 fn t096_desktop_launches_installed_gui_with_stale_path() {
     let sandbox = Sandbox::new("desktop-install");
+    sandbox.install_inputs();
     sandbox.script(
         "scripts/install.sh",
         &std::fs::read_to_string(repo().join("scripts/install.sh")).unwrap(),
