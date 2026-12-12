@@ -103,6 +103,25 @@ class DisplayRoutesTest {
             current = false; assertNull(transport.connect(1, socket, route(3)))
         } finally { transport.retire(socket); transport.stop() }
     }
+    @Test fun t2207DisconnectObserverCannotRollBackANewerVideoRoute() {
+        for (outer in listOf(route(3), null)) {
+            val receiver = VideoReceiver(initialRoutes = route(2))
+            val generation: AtomicLong = ReflectionHelpers.getField(receiver, "sessionGeneration")
+            try {
+                receiver.start()
+                val original = generation.get()
+                receiver.onDisconnected = {
+                    receiver.onDisconnected = null
+                    receiver.routes = route(4)
+                }
+                receiver.routes = outer
+                assertEquals(route(4), receiver.routes)
+                assertTrue(generation.get() > original)
+                rejected { receiver.routes = route(3) }
+            } finally { receiver.stop() }
+        }
+    }
+
     @Test fun t856VideoRouteChangesRetireGenerationWithoutImplicitFallback() {
         val receiver = VideoReceiver(initialRoutes = route()) { error("No surface; no socket should be admitted") }
         val generation: AtomicLong = ReflectionHelpers.getField(receiver, "sessionGeneration")

@@ -97,22 +97,20 @@ internal class ControlSession(
     /// receiver or initial token Activity. The token store updates a running
     /// session without requiring another Activity launch. It must be the first
     /// socket message; otherwise the host closes the connection unanswered.
-    @Volatile private var configuredRoutes: DisplayRoutes? = AdbDisplayRoutes.create()
-    private var routeRevision = 1L
+    private val routeSlot = DisplayRouteSlot(AdbDisplayRoutes.create())
     var routes: DisplayRoutes?
-        get() = configuredRoutes
+        get() = routeSlot.current
         set(value) = synchronized(lock) {
-            if (configuredRoutes == value) return@synchronized
-            require(value == null || value.revision > routeRevision)
-            val restart = connectionWanted
-            disconnect()
-            configuredRoutes = value
-            if (value != null) routeRevision = value.revision
-            if (restart && value != null) connect()
+            routeSlot.change(value) { publish ->
+                val restart = connectionWanted
+                disconnect()
+                publish()
+                if (restart && routeSlot.current != null) connect()
+            }
         }
     var token: String?
-        get() = configuredRoutes?.token
-        set(value) = synchronized(lock) { configuredRoutes = configuredRoutes?.copy(token = value) }
+        get() = routeSlot.token
+        set(value) = synchronized(lock) { routeSlot.token = value }
     // Protected by lock: bind authentication to this socket attempt, including
     // tokenless startup. Publishing replacement credentials cannot retarget it.
     private var connectionRoutes: DisplayRoutes? = null
@@ -411,7 +409,7 @@ internal class ControlSession(
     }
 
     private fun connectWebSocket(): Unit = synchronized(lock) {
-        val selected = configuredRoutes ?: return@synchronized
+        val selected = routeSlot.current ?: return@synchronized
         if (!connectionEpoch.acquire()) {
             connectionWanted = false
             isConnected = false

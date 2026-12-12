@@ -12,6 +12,32 @@ internal data class DisplayRoutes(val revision: Long, val token: String?, val vi
     override fun toString() = "DisplayRoutes(revision=$revision, videoPort=$videoPort, controlPort=$controlPort, credential=${token != null})"
 }
 
+/** The owner serializes mutations. Readers may borrow an immutable published snapshot. */
+internal class DisplayRouteSlot(initial: DisplayRoutes?) {
+    @Volatile var current = initial
+        private set
+    private var revision = initial?.revision ?: 0L
+
+    var token: String?
+        get() = current?.token
+        set(value) { current = current?.copy(token = value) }
+
+    /** Validate before stopping the owner. Its synchronous transition publishes once, before restart. */
+    fun change(next: DisplayRoutes?, transition: (publish: () -> Unit) -> Unit) {
+        val original = current
+        if (next == original) return
+        val originalRevision = revision
+        require(next == null || next.revision > originalRevision)
+        transition {
+            // Stopping the receiver may synchronously select or clear another route.
+            if (current === original && revision == originalRevision) {
+                current = next
+                if (next != null) revision = next.revision
+            }
+        }
+    }
+}
+
 /** Optional ADB composition adapter. Calling create is explicit route selection. */
 internal object AdbDisplayRoutes {
     private const val VIDEO_PORT = 8890

@@ -72,22 +72,17 @@ internal class VideoReceiver(initialRoutes: DisplayRoutes? = AdbDisplayRoutes.cr
 
     /// Session token; written as the first 64 bytes on the socket. The host
     /// sends nothing until it has seen it.
-    @Volatile private var configuredRoutes = initialRoutes
-    private var routeRevision = initialRoutes?.revision ?: 0
+    private val routeSlot = DisplayRouteSlot(initialRoutes)
     override var routes: DisplayRoutes?
-        get() = configuredRoutes
+        get() = routeSlot.current
         set(value) = synchronized(this) {
-            if (configuredRoutes == value) return@synchronized
-            require(value == null || value.revision > routeRevision)
-            val restart = isRunning
-            stop()
-            configuredRoutes = value
-            if (value != null) routeRevision = value.revision
-            if (restart && value != null) start()
+            routeSlot.change(value) { publish ->
+                reconfigure(retireIdle = true, change = publish)
+            }
         }
     override var token: String?
-        get() = configuredRoutes?.token
-        set(value) = synchronized(this) { configuredRoutes = configuredRoutes?.copy(token = value) }
+        get() = routeSlot.token
+        set(value) = synchronized(this) { routeSlot.token = value }
 
     internal val transport = VideoTransport(this, ::isCurrent, createSocket)
     internal val timing = FrameTiming()
@@ -109,10 +104,7 @@ internal class VideoReceiver(initialRoutes: DisplayRoutes? = AdbDisplayRoutes.cr
         get() = synchronized(this) { decoder.smoothVideo }
         set(value) = synchronized(this) {
             if (decoder.smoothVideo == value) return
-            val restart = isRunning
-            if (restart) stop()
-            decoder.smoothVideo = value
-            if (restart) start()
+            reconfigure { decoder.smoothVideo = value }
         }
 
     /** Frame rate the host is configured to send, used to size decoder hints. */
@@ -121,24 +113,28 @@ internal class VideoReceiver(initialRoutes: DisplayRoutes? = AdbDisplayRoutes.cr
             if (value !in 10..90) return
             synchronized(this) {
                 if (field == value) return
-                val restart = isRunning
-                if (restart) stop()
-                field = value
-                if (restart) start()
+                reconfigure { field = value }
             }
         }
 
     /** Retire once, then publish all format fields before a replacement worker starts. */
     @Synchronized override fun setStreamFormat(format: DecoderFormat) {
         if (format == DecoderFormat(mimeType, formatWidth, formatHeight, streamFps, selection = decoderSelection)) return
+        reconfigure(retireIdle = true) {
+            mimeType = format.mimeType
+            formatWidth = format.width
+            formatHeight = format.height
+            decoderSelection = format.selection
+            streamFps = format.fps
+        }
+    }
+
+    /** Called under this receiver's monitor. Only an originally running worker may restart. */
+    private inline fun reconfigure(retireIdle: Boolean = false, change: () -> Unit) {
         val restart = isRunning
-        stop()
-        mimeType = format.mimeType
-        formatWidth = format.width
-        formatHeight = format.height
-        decoderSelection = format.selection
-        streamFps = format.fps
-        if (restart) start()
+        if (restart || retireIdle) stop()
+        change()
+        if (restart && routeSlot.current != null) start()
     }
 
     @Volatile private var statistics = ReceiverStatistics()
@@ -198,7 +194,7 @@ internal class VideoReceiver(initialRoutes: DisplayRoutes? = AdbDisplayRoutes.cr
     override fun start() {
         synchronized(this) {
             if (isRunning) return
-            val sessionRoutes = configuredRoutes ?: return
+            val sessionRoutes = routeSlot.current ?: return
             val previous = sessionGeneration.get()
             check(previous in 0 until Long.MAX_VALUE) { "Video session generations exhausted" }
             val generation = previous + 1

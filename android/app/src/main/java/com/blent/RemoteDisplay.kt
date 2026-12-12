@@ -18,20 +18,16 @@ internal class RemoteDisplay(context: Context,
     private val app = context.applicationContext
     private var surfaceGeneration: DisplaySurfaceHost.Generation? = null
     private var format = DecoderFormat(VideoWire.MIME_TYPE, 1920, 1080, Prefs.DEFAULT_FPS)
-    private var configuredRoutes: DisplayRoutes? = AdbDisplayRoutes.create()
-    private var routeRevision = 1L
+    private val routeSlot = DisplayRouteSlot(AdbDisplayRoutes.create())
     override var routes: DisplayRoutes?
-        get() = configuredRoutes
-        set(value) {
-            if (configuredRoutes == value) return
-            require(value == null || value.revision > routeRevision)
-            configuredRoutes = value
-            if (value != null) routeRevision = value.revision
+        get() = routeSlot.current
+        set(value) = routeSlot.change(value) { publish ->
+            publish()
             replace()
         }
     override var token: String?
-        get() = configuredRoutes?.token
-        set(value) { configuredRoutes = configuredRoutes?.copy(token = value) }
+        get() = routeSlot.token
+        set(value) { routeSlot.token = value }
     override var mimeType: String
         get() = format.mimeType
         set(value) { setStreamFormat(format.copy(mimeType = value)) }
@@ -95,7 +91,7 @@ internal class RemoteDisplay(context: Context,
         workers.clear(client)
         disconnect()
         val output = surface ?: return
-        val selected = configuredRoutes ?: return
+        val selected = routeSlot.current ?: return
         if (selected.token == null) return
         if (!wanted || !workers.owns(client)) return
         val revision = generations.acquire()
