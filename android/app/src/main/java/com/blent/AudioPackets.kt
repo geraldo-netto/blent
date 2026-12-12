@@ -9,18 +9,24 @@ internal data class AudioBlock(val samples: ShortArray, val discontinuity: Boole
 
 /** Atomic, bounded receive state for one authenticated connection. */
 internal class AudioPackets(private val generation: Long, private val direction: Int) {
-    private var previous: Pair<Long, Long>? = null
+    private var previousSequence = -1L
+    private var previousTimestamp = 0L
     init { require(generation != 0L && direction in 1..2) }
     private val payload = ByteArray(960 * direction)
     private val pcm = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
     fun read(source: BufferedSource): AudioBlock {
         source.timeout().timeout(250, TimeUnit.MILLISECONDS).deadline(250, TimeUnit.MILLISECONDS)
         try {
-            val fields = header(source.readByteArray(28))
+            require(source.readLong() == generation) { "Stale audio session." }
+            val sequence = source.readLong()
+            val timestamp = source.readLong()
+            checkFormat(source)
+            val discontinuity = discontinuity(sequence, timestamp)
             val clock = AudioClockSample.fromCounters(source.readLong(), source.readLong(), source.readLong())
             val samples = readSamples(source)
-            previous = fields.first to fields.second
-            return AudioBlock(samples, fields.third, clock)
+            previousSequence = sequence
+            previousTimestamp = timestamp
+            return AudioBlock(samples, discontinuity, clock)
         } finally { source.timeout().clearDeadline() }
     }
     private fun readSamples(source: BufferedSource): ShortArray {
@@ -31,17 +37,20 @@ internal class AudioPackets(private val generation: Long, private val direction:
         return samples
     }
 
-    private fun header(bytes: ByteArray): Triple<Long, Long, Boolean> {
-        val header = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
-        require(header.long == generation) { "Stale audio session." }
-        val sequence = header.long; val timestamp = header.long
+    private fun checkFormat(source: BufferedSource) {
+        require(source.readShort().toInt() == 960 * direction + 24 &&
+            source.readByte().toInt() == direction && source.readByte().toInt() == 0) { "Invalid audio frame format." }
+    }
+
+    private fun discontinuity(sequence: Long, timestamp: Long): Boolean {
         require(sequence != -1L) { "Audio sequence exhausted." }
-        require(header.short.toInt() == 960 * direction + 24 && header.get().toInt() == direction && header.get().toInt() == 0) { "Invalid audio frame format." }
-        val last = previous
-        if (last == null) { require(sequence == 0L); return Triple(sequence, timestamp, false) }
-        require(java.lang.Long.compareUnsigned(sequence, last.first) > 0 &&
-            java.lang.Long.compareUnsigned(timestamp, last.second) > 0) { "Replayed or reordered audio." }
-        return Triple(sequence, timestamp, sequence != last.first + 1)
+        if (previousSequence == -1L) {
+            require(sequence == 0L)
+            return false
+        }
+        require(java.lang.Long.compareUnsigned(sequence, previousSequence) > 0 &&
+            java.lang.Long.compareUnsigned(timestamp, previousTimestamp) > 0) { "Replayed or reordered audio." }
+        return sequence != previousSequence + 1
     }
 }
 

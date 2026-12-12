@@ -25,8 +25,10 @@ class AudioPacketsTest {
     @Test fun t797_payloadStagingDoesNotAllocatePerPacketOrAliasOwnedPcm() {
         val source = Buffer().write(packet(0, 1)).write(packet(1, 2))
         var payloadCopies = 0
+        var headerCopies = 0
         val counted = java.lang.reflect.Proxy.newProxyInstance(okio.BufferedSource::class.java.classLoader,
             arrayOf(okio.BufferedSource::class.java)) { _, method, args ->
+            if (method.name == "readByteArray" && args?.firstOrNull() == 28L) headerCopies++
             if (method.name == "readByteArray" && args?.firstOrNull() == 1920L) payloadCopies++
             try { method.invoke(source, *(args ?: emptyArray())) }
             catch (error: java.lang.reflect.InvocationTargetException) { throw error.targetException }
@@ -39,6 +41,7 @@ class AudioPacketsTest {
         assertNotSame(first.samples, second.samples)
         second.samples.fill(0)
         assertArrayEquals(saved, first.samples)
+        assertEquals("T2324 allocates header byte arrays", 0, headerCopies)
         assertEquals("T797 allocates payload bytes before owned PCM", 0, payloadCopies)
     }
 
