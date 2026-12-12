@@ -1,6 +1,42 @@
 use super::*;
 
 #[tokio::test]
+async fn t2422_start_reports_missing_identity_until_the_stopped_tablet_returns() {
+    let mut state = crate::monitor::tests::fixture();
+    let owner = "e".repeat(64);
+    let serial = "192.0.2.8:5555";
+    let target = DisplayOwner::Adb(serial.into());
+    state.probe_ready(serial.into(), Some("original".into()));
+    let ticket = state.slots.reserve(target.clone(), 0).unwrap();
+    let stop = Command::Set {
+        owner: owner.clone(),
+        target: target.clone(),
+        enabled: false,
+        expected: Some(ticket.lease()),
+    };
+    apply(&mut state, &owner, &stop).unwrap();
+    state.slots.retired(ticket).unwrap();
+    state.probe_ready(serial.into(), None);
+    let start = Command::Set {
+        owner: owner.clone(),
+        target,
+        enabled: true,
+        expected: None,
+    };
+    let error = apply(&mut state, &owner, &start).unwrap_err();
+    assert!(error.to_string().contains("identity"));
+    assert!(!state.slots.adb_enabled(serial, None));
+    state.probe_ready(serial.into(), Some("replacement".into()));
+    apply(&mut state, &owner, &start).unwrap();
+    assert!(state.slots.adb_enabled(serial, Some("replacement")));
+    assert!(!state.slots.adb_enabled(serial, Some("original")));
+    state.probe_ready(serial.into(), Some("original".into()));
+    apply(&mut state, &owner, &start).unwrap();
+    assert!(state.slots.adb_enabled(serial, Some("original")));
+    state.stop().await;
+}
+
+#[tokio::test]
 async fn t1275_manual_usb_control_preserves_full_primary_assignment() {
     let mut state = crate::monitor::tests::fixture();
     state.slots = Slots::new(1).unwrap();
