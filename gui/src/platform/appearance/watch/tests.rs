@@ -33,9 +33,6 @@ fn t1795_latest_update_replaces_pending_value_with_one_wake() {
     latest.publish(Err("next".into()), &notify);
     assert_eq!(wakes.load(Ordering::Relaxed), 2);
 }
-fn completion(worker: &blent::control_workers::Worker) -> blent_config::retirement::Completion {
-    worker.completion()
-}
 fn settled(done: blent_config::retirement::Completion) {
     let end = std::time::Instant::now() + Duration::from_secs(5);
     while !done.is_complete() {
@@ -52,7 +49,7 @@ fn t1795_spawn_rejection_is_reported_and_original_worker_joins() {
     .unwrap();
     notified.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(watch.take().unwrap().is_err());
-    let done = completion(&watch._worker);
+    let done = watch._worker.completion();
     drop(watch);
     settled(done);
 }
@@ -78,7 +75,7 @@ fn t1795_native_stream_coalesces_identical_updates_and_cancels_original_child() 
         .unwrap()
         .clone();
     assert!(!native.is_complete());
-    let done = completion(&watch._worker);
+    let done = watch._worker.completion();
     drop(watch);
     settled(done);
     settled(native);

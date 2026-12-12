@@ -17,6 +17,8 @@ mod linux;
 #[cfg(target_os = "linux")]
 pub(crate) mod placement;
 #[cfg(target_os = "linux")]
+mod reader_worker;
+#[cfg(target_os = "linux")]
 pub(crate) use linux::*;
 #[cfg(windows)]
 mod windows;

@@ -1,5 +1,6 @@
 //! One asynchronous socket reader. GUI teardown cancels it; the existing process
 //! retirement registry retains its worker and original socket until native join.
+use crate::platform::reader_worker::ReaderWorker;
 use std::{
     io,
     os::unix::net::UnixDatagram,
@@ -12,42 +13,31 @@ use tokio::sync::oneshot;
 
 pub(crate) struct Wake {
     pending: Arc<AtomicBool>,
-    stop: Option<oneshot::Sender<()>>,
-    _worker: blent::control_workers::Worker,
+    _worker: ReaderWorker,
 }
 impl Wake {
     pub(super) fn start(
         socket: UnixDatagram,
         notify: impl Fn() + Send + 'static,
     ) -> io::Result<Self> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_io()
-            .build()?;
         let pending = Arc::new(AtomicBool::new(false));
         let event = pending.clone();
-        let (stop, cancelled) = oneshot::channel();
-        let pool = blent::control_workers::WorkerPool::new(1)?;
-        let worker =
-            blent::control_workers::Worker::spawn(pool, "blent-gui-activation", move || {
-                if let Err(error) = runtime.block_on(receive(socket, cancelled, event, notify)) {
+        let worker = ReaderWorker::start(
+            "blent-gui-activation",
+            tokio::runtime::Builder::enable_io,
+            move |cancelled| async move {
+                if let Err(error) = receive(socket, cancelled, event, notify).await {
                     eprintln!("Blent activation reader failed: {error}");
                 }
-            })?;
+            },
+        )?;
         Ok(Self {
             pending,
-            stop: Some(stop),
             _worker: worker,
         })
     }
     pub(crate) fn requested(&self) -> bool {
         self.pending.swap(false, Ordering::AcqRel)
-    }
-}
-impl Drop for Wake {
-    fn drop(&mut self) {
-        if let Some(stop) = self.stop.take() {
-            let _ = stop.send(());
-        }
     }
 }
 async fn receive(

@@ -2,6 +2,7 @@
 //! snapshot. Drop cancels reads; the original child and worker retain their
 //! independent retirement admissions until native reap/join completes.
 use super::{font, parse, Appearance};
+use crate::platform::reader_worker::ReaderWorker;
 use std::{
     io,
     process::Stdio,
@@ -30,8 +31,7 @@ impl Latest {
 }
 pub(crate) struct Watch {
     latest: Arc<Latest>,
-    stop: Option<oneshot::Sender<()>>,
-    _worker: blent::control_workers::Worker,
+    _worker: ReaderWorker,
 }
 impl Watch {
     pub(crate) fn start(notify: impl Fn() + Send + 'static) -> io::Result<Self> {
@@ -44,35 +44,24 @@ impl Watch {
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
         let latest = Arc::new(Latest::default());
         let output = latest.clone();
-        let (stop, cancelled) = oneshot::channel();
-        let pool = blent::control_workers::WorkerPool::new(1)?;
-        let worker = blent::control_workers::Worker::spawn(pool, "blent-appearance", move || {
-            let result = runtime.block_on(run(command, cancelled, &output, &notify));
-            if let Err(error) = result {
-                output.publish(Err(error.to_string()), &notify);
-            }
-        })?;
+        let worker = ReaderWorker::start(
+            "blent-appearance",
+            tokio::runtime::Builder::enable_all,
+            move |cancelled| async move {
+                if let Err(error) = run(command, cancelled, &output, &notify).await {
+                    output.publish(Err(error.to_string()), &notify);
+                }
+            },
+        )?;
         Ok(Self {
             latest,
-            stop: Some(stop),
             _worker: worker,
         })
     }
     pub(crate) fn take(&self) -> Option<Update> {
         self.latest.take()
-    }
-}
-impl Drop for Watch {
-    fn drop(&mut self) {
-        if let Some(stop) = self.stop.take() {
-            let _ = stop.send(());
-        }
-        // Worker::drop transfers its original join to the process retirement owner.
     }
 }
 async fn run(
