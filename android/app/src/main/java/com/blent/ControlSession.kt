@@ -13,6 +13,8 @@ import okio.utf8Size
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
+internal const val CONTROL_LOG_TAG = "BlentTouch"
+
 internal fun defaultControlClient(): OkHttpClient = OkHttpClient.Builder()
     .readTimeout(0, TimeUnit.SECONDS)
     .connectTimeout(5, TimeUnit.SECONDS)
@@ -28,8 +30,6 @@ internal interface ControlInputState {
     fun setDirectInput(status: JSONObject?) {}
 }
 
-internal data class RejectedStreamSettings(val reason: String, val bitrate: Int, val fps: Int, val requestSnapshot: ControlNotice, val overrides: StreamOverrides)
-
 /** Owns authentication, host metadata and socket lifetime; never interprets MotionEvents. */
 internal class ControlSession(
     private val lock: Any,
@@ -37,10 +37,10 @@ internal class ControlSession(
     private val client: WebSocket.Factory,
     initialConnectionGeneration: Long = 0,
     initialSettingsGeneration: Long = 0,
-    private val decoderCapabilities: suspend (Int, Int, Int) -> JSONObject = DecoderCapabilities::report,
+    decoderCapabilities: suspend (Int, Int, Int) -> JSONObject = DecoderCapabilities::report,
 ) {
     private companion object {
-        const val TAG = TouchCapture.TAG
+        const val TAG = CONTROL_LOG_TAG
         const val RECONNECT_DELAY_MS = TouchCapture.RECONNECT_DELAY_MS
     }
 
@@ -66,32 +66,28 @@ internal class ControlSession(
         queueBudget = bytes
     }
     @Volatile private var isConnected = false
-    private val calibration = MutableStateFlow(false)
-    val calibrating = calibration.asStateFlow()
     private val authenticatedControl = MutableStateFlow(false)
     val controlConnected = authenticatedControl.asStateFlow()
     private val connection = MutableStateFlow(ControlConnection())
     val connectionState = connection.asStateFlow()
-    private val observedSettings = MutableStateFlow<HostSettingsObservation?>(null)
-    val hostSettings = observedSettings.asStateFlow()
     private var reconnectJob: Job? = null
-    private var capabilityJob: Job? = null
-    private data class CapabilityRequest(val format: Triple<Int, Int, Int>, val scope: String)
-    private var capabilityRequest: CapabilityRequest? = null
-    private var capabilityScope: String? = null
-    private var streamFormat: DecoderFormat? = null
-    private var formatReceived = false
+    private val greeting = ControlGreeting(input, ::enqueueGreeting)
+    private val settings = ControlSettings(initialSettingsGeneration, connectionEpoch::snapshot, ::enqueueGreeting)
 
-    /** Set from the host's greeting: it is using us as a graphics tablet for
-     *  its own screen, so no video will arrive and none should be waited for. */
-    @Volatile var isPenOnly = false
-        private set
-    var onModeKnown: ((penOnly: Boolean) -> Unit)? = null
-    var onStreamFormat: ((DecoderFormat?) -> Unit)? = null
-    var onSettingsRejected: ((RejectedStreamSettings) -> Unit)? = null
-    private val settingsEpoch = ControlEpoch(initialSettingsGeneration)
-    val settingsSnapshot get() = settingsEpoch.snapshot()
-    fun isCurrentSettings(original: ControlNotice): Boolean = settingsEpoch.current(original)
+    val calibrating get() = greeting.calibrating
+    val hostSettings get() = settings.hostSettings
+    val isPenOnly get() = greeting.isPenOnly
+    var onModeKnown: ((Boolean) -> Unit)?
+        get() = greeting.onModeKnown
+        set(value) { greeting.onModeKnown = value }
+    var onStreamFormat: ((DecoderFormat?) -> Unit)?
+        get() = greeting.onStreamFormat
+        set(value) { greeting.onStreamFormat = value }
+    var onSettingsRejected: ((RejectedStreamSettings) -> Unit)?
+        get() = settings.onRejected
+        set(value) { settings.onRejected = value }
+    val settingsSnapshot get() = settings.snapshot
+    fun isCurrentSettings(original: ControlNotice): Boolean = settings.current(original)
 
     /// Attachment token from the host, delivered through the protected ADB
     /// receiver or initial token Activity. The token store updates a running
@@ -115,9 +111,6 @@ internal class ControlSession(
     // tokenless startup. Publishing replacement credentials cannot retarget it.
     private var connectionRoutes: DisplayRoutes? = null
 
-    // Protected by lock: retained intent and the last actual request have different lifetimes.
-    private var retainedSettings = StreamOverrides()
-    private var submittedSettings: StreamOverrides? = null
     @Volatile private var pendingMode: JSONObject? = null
 
     /** Physical panel pixels and millimetres from the same display observation. */
@@ -146,6 +139,9 @@ internal class ControlSession(
     }
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val capabilities = ControlCapabilityReports(lock, scope, decoderCapabilities) { source, report ->
+        if (webSocket === source && isConnected) enqueue(report)
+    }
 
     private val wsListener = object : WebSocketListener() {
         override fun onOpen(webSocket: WebSocket, response: Response) {
@@ -155,7 +151,7 @@ internal class ControlSession(
                 Log.i(TAG, "Connected")
                 if (!sendAuthentication()) return
                 if (!sendResolution()) return
-                if (!resendSettings()) return
+                if (!settings.resend()) return
                 flushPendingMode()
             }
         }
@@ -175,9 +171,7 @@ internal class ControlSession(
         override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
             synchronized(lock) {
                 if (isStale(webSocket)) return
-                connectionEpoch.revoke()
-                isConnected = false
-                resetGreeting()
+                retireSocket(detach = false)
                 webSocket.close(1000, null)
             }
         }
@@ -185,10 +179,7 @@ internal class ControlSession(
         override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
             synchronized(lock) {
                 if (isStale(webSocket)) return
-                this@ControlSession.webSocket = null
-                connectionEpoch.revoke()
-                isConnected = false
-                resetGreeting()
+                retireSocket()
                 scheduleReconnect()
             }
         }
@@ -196,10 +187,7 @@ internal class ControlSession(
         override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
             synchronized(lock) {
                 if (isStale(webSocket)) return
-                this@ControlSession.webSocket = null
-                connectionEpoch.revoke()
-                isConnected = false
-                resetGreeting()
+                retireSocket()
                 Log.w(TAG, "Connection failed: ${t.message}")
                 scheduleReconnect()
             }
@@ -217,18 +205,18 @@ internal class ControlSession(
 
     // Process one original control message; hints do not grant authentication.
     private fun receiveControl(source: WebSocket, message: JSONObject) {
-        if (message.optString("status") == "settings_rejected") { applySettingsRejection(message); return }
-        applyInputGreeting(message)
+        if (message.optString("status") == "settings_rejected") { settings.reject(message); return }
+        greeting.applyInput(message)
         if (source !== webSocket) return
         val activityChanged = receiveDisplayActivity(message) ?: return
         // Retire on a valid stop even if later unrelated metadata is malformed.
         if (activityChanged) notifyDisplayActivity()
-        if (message.has("calibrating")) calibration.value = message.opt("calibrating") == true
-        receiveHostSettings(message)
-        applyCapabilityGreeting(message)
-        applyDecoderGreeting(message)
-        requestDecoderCapabilities(source, streamFormat)
-        applyModeGreeting(message)
+        greeting.applyCalibration(message)
+        settings.observe(message)
+        capabilities.applyOffer(message)
+        greeting.applyDecoder(message, settings.fallbackFps)
+        capabilities.request(source, greeting.streamFormat)
+        greeting.applyMode(message)
         acceptGreeting(source, message)
         // Fresh authentication can now admit otherwise eligible retained intent.
         if (activityChanged) notifyDisplayActivity()
@@ -274,18 +262,13 @@ internal class ControlSession(
 
     private fun resetGreeting() {
         queuedPanelResolution = null
-        observedSettings.value = null
+        settings.resetObservation()
         activity.close()
         activityHints.value = activity.update
         notifyDisplayActivity()
-        calibration.value = false
-        input.setDirectInput(null)
-        capabilityJob?.cancel()
-        capabilityJob = null
-        capabilityRequest = null
-        capabilityScope = null
-        streamFormat = null
-        formatReceived = false
+        greeting.resetInput()
+        capabilities.reset()
+        greeting.resetFormat()
         connection.value = ControlConnection()
         authenticatedControl.value = false
     }
@@ -295,103 +278,6 @@ internal class ControlSession(
         if (!sendResolution()) return
         connection.value = ControlConnection(true, StreamTransport.from(message.optString("transport")))
         authenticatedControl.value = true
-    }
-
-    private fun applyInputGreeting(o: JSONObject) {
-        if (o.has("direct_input")) {
-            applyDirectGreeting(o)
-            return
-        }
-        if (o.has("touch")) {
-            input.setTouchEnabled(o.getBoolean("touch"))
-        }
-        if (o.has("pen")) input.setPenEnabled(o.getBoolean("pen"))
-    }
-
-    private fun applyDirectGreeting(o: JSONObject) {
-        val direct = o.optJSONObject("direct_input")
-        input.setDirectInput(direct)
-        if (o.optString("status") == "connected" && direct?.optInt("protocol") == 1) {
-            enqueue(JSONObject().put("type", "direct_input").put("command", JSONObject().put("type", "negotiate").put("version", 1)))
-        }
-    }
-
-    private fun requestDecoderCapabilities(source: WebSocket, format: DecoderFormat?) {
-        val offeredScope = capabilityScope
-        if (format == null || offeredScope == null) {
-            capabilityJob?.cancel()
-            capabilityRequest = null
-            return
-        }
-        val request = CapabilityRequest(Triple(format.width, format.height, format.fps), offeredScope)
-        if (capabilityRequest == request) return
-        capabilityRequest = request
-        capabilityJob?.cancel()
-        capabilityJob = scope.launch {
-            val (width, height, fps) = request.format
-            val available = awaitCapabilities(query = { decoderCapabilities(width, height, fps) })
-            val report = scopedCapabilities(available, request.scope)
-            synchronized(lock) {
-                if (isActive && webSocket === source && isConnected && capabilityRequest == request) {
-                    enqueue(JSONObject().put("type", "decoders").put("capabilities", report))
-                }
-            }
-        }
-    }
-
-    private fun receiveHostSettings(message: JSONObject) {
-        if (!message.has("bitrate") && !message.has("fps")) return
-        observedSettings.value = HostStreamSettingsJson.read(message)?.let {
-            HostSettingsObservation(it, connectionEpoch.snapshot())
-        }
-    }
-
-    private fun applyCapabilityGreeting(message: JSONObject) {
-        if (!message.has("decoder_protocol") && !message.has("video_width") && message.optString("status") != "connected") return
-        val version = message.opt("decoder_protocol")
-        val candidate = message.opt("decoder_scope") as? String
-        capabilityScope = candidate?.takeIf {
-            version == 2 && it.length in 1..96 && it.all { char -> char.code in 33..126 }
-        }
-    }
-
-    private fun scopedCapabilities(report: JSONObject, scope: String): JSONObject =
-        report.put("protocol", 2).put("scope", scope)
-            .put("software", ProfileSoftware.fingerprint(android.os.Build.FINGERPRINT, ProfileBuild.SOURCE_ID))
-
-    private fun matchesPendingConfig(requested: JSONObject): Boolean {
-        val original = submittedSettings ?: return false
-        return StreamOverridesJson.read(requested) == original
-    }
-
-    private fun applySettingsRejection(message: JSONObject) {
-        val requested = message.optJSONObject("requested")
-        if (requested != null && !matchesPendingConfig(requested)) return
-        val current = HostStreamSettingsJson.read(message) ?: return
-        retainedSettings = retainedSettings.confirmed(current)
-        receiveHostSettings(message)
-        onSettingsRejected?.invoke(RejectedStreamSettings(
-            message.optString("error", "Unsupported stream settings"), current.bitrateKbps,
-            current.fps, settingsEpoch.snapshot(), retainedSettings))
-    }
-
-    private fun applyDecoderGreeting(o: JSONObject) {
-        if (formatReceived && listOf("codec", "fps", "video_width", "video_height").none(o::has)) return
-        streamFormat = StreamFormat.read(o, streamFormat,
-            retainedSettings.fps ?: Prefs.DEFAULT_FPS)
-        formatReceived = true
-        onStreamFormat?.invoke(streamFormat)
-    }
-
-    private fun applyModeGreeting(o: JSONObject) {
-        if (o.has("pen_only")) {
-            val pen = o.getBoolean("pen_only")
-            if (pen != isPenOnly) {
-                isPenOnly = pen
-                Log.i(TAG, "Host mode: ${if (pen) "pen-only" else "display"}")
-            }
-            onModeKnown?.invoke(pen)
-        }
     }
 
     fun connect(): Unit = synchronized(lock) {
@@ -446,32 +332,11 @@ internal class ControlSession(
         }
     }
 
-    /** Send only this edit; retain explicit fields for future reconnects. */
     fun sendConfig(bitrateKbps: Int?, fps: Int?): Unit = synchronized(lock) {
-        val change = StreamOverrides(bitrateKbps, fps)
-        if (change.empty) return@synchronized
-        if (!settingsEpoch.acquire()) {
-            retainedSettings = StreamOverrides()
-            submittedSettings = null
-            Log.w(TAG, "Settings request capacity reached; reopen Blent to change stream settings")
-            return@synchronized
-        }
-        retainedSettings = retainedSettings.merge(change)
-        submittedSettings = change
-        enqueue(StreamOverridesJson.config(change))
+        settings.send(StreamOverrides(bitrateKbps, fps))
     }
 
-    fun clearConfig(): Unit = synchronized(lock) {
-        settingsEpoch.revoke()
-        retainedSettings = StreamOverrides()
-        submittedSettings = null
-    }
-
-    private fun resendSettings(): Boolean {
-        if (retainedSettings.empty) return true
-        submittedSettings = retainedSettings
-        return enqueue(StreamOverridesJson.config(retainedSettings))
-    }
+    fun clearConfig(): Unit = synchronized(lock) { settings.clear() }
 
     /**
      * Acknowledge the render callback for frame [seq]. The host starts timing
@@ -520,6 +385,8 @@ internal class ControlSession(
         enqueue(message, sampleTimeMs)
     }
 
+    private fun enqueueGreeting(message: JSONObject): Boolean = enqueue(message)
+
     // Caller holds the same lock as handshake, input translation and settings.
     private fun enqueue(message: JSONObject, sampleTimeMs: Long? = null): Boolean {
         if (!isConnected) return false
@@ -534,10 +401,7 @@ internal class ControlSession(
         // this socket, causing the host to release its controller's devices.
         // Never buffer/replay a partial stroke on a replacement connection.
         Log.w(TAG, "Control send rejected; reconnecting (queued_bytes=${socket.queueSize()})")
-        webSocket = null
-        connectionEpoch.revoke()
-        isConnected = false
-        resetGreeting()
+        retireSocket()
         input.forgetTouches()
         socket.cancel()
         scheduleReconnect()
@@ -552,12 +416,18 @@ internal class ControlSession(
         if (webSocket != null) Log.i(TAG, "Control statistics: ${statistics()}")
         connectionWanted = false
         input.forgetTouches()
-        connectionEpoch.revoke()
         reconnectJob?.cancel()
-        val previous = webSocket
-        webSocket = null
+        retireSocket()?.close(1000, "Client closing")
+    }
+
+    /** Invalidate the current attempt under the input lock. Closing keeps the
+     * socket identity installed until its terminal listener schedules retry. */
+    private fun retireSocket(detach: Boolean = true): WebSocket? {
+        val original = webSocket
+        if (detach) webSocket = null
+        connectionEpoch.revoke()
         isConnected = false
         resetGreeting()
-        previous?.close(1000, "Client closing")
+        return original
     }
 }

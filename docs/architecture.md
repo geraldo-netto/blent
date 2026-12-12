@@ -1192,8 +1192,10 @@ latency improvement on the measured tablet. Direct buffers remove one applicatio
 copy here; they do not establish kernel-to-decoder zero-copy.
 
 Android's `TouchCapture` is the Activity-facing facade. `ControlSession` owns
-socket generations, authentication, reconnects, host greetings and pending
-settings. `MotionTranslator` owns pointer slots and ordered Android samples;
+socket generations, authentication and reconnects. `ControlGreeting` reads
+host input, format and mode observations. `ControlSettings` retains stream
+settings across reconnects, and `ControlCapabilityReports` uploads decoder
+capabilities for the original socket. `MotionTranslator` owns pointer slots and ordered Android samples;
 `PenMessage` and `TouchMessage` own their JSON field layouts. Connection callbacks
 and touch handling share the facade monitor so input cannot overtake the opening
 handshake. The control session accepts a WebSocket factory for isolated tests.

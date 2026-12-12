@@ -55,7 +55,8 @@ class ActivityUiContractTest {
             controller = Robolectric.buildActivity(MainActivity::class.java).create()
             val activity = controller.get()
             val original = ReflectionHelpers.getField<TouchCapture>(activity.session, "touchCapture")
-            remoteCapabilities = ReflectionHelpers.getField(original.control, "decoderCapabilities")
+            val reports = ReflectionHelpers.getField<ControlCapabilityReports>(original.control, "capabilities")
+            remoteCapabilities = ReflectionHelpers.getField(reports, "query")
             capture = TouchCapture(WebSocket.Factory { _, _ -> socket })
             receiver = VideoReceiver { error("T497 no physical video connection") }
             activity.session.stop()
