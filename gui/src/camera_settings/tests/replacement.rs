@@ -112,3 +112,27 @@ fn t1549_immediate_retirement_preserves_successor_failure_feedback() {
     panel.state();
     assert_eq!(panel.error(), Some("successor unavailable"));
 }
+
+#[test]
+fn t2289_terminal_release_preserves_original_fence_and_pending_receipt() {
+    let (mut panel, admission) = prepared();
+    let (start, receipt) = Start::pending();
+    panel
+        .owner
+        .admit(Some(Identity::Adb("first".into())), start);
+    let context = egui::Context::default();
+    panel.maintain_start(&context);
+    assert!(panel.backend.is_some());
+    receipt.acknowledge();
+    panel.maintain_start(&context);
+    assert!(panel.backend.is_none());
+    assert_eq!(panel.state(), CameraState::Stopping);
+    assert_eq!(panel.target(), Some(&Identity::Adb("first".into())));
+    panel.start(options()).unwrap();
+    assert!(panel.backend.is_none());
+    assert!(panel.pending.is_some());
+    drop(admission);
+    panel.maintain_start(&context);
+    assert_eq!(panel.target(), Some(&Identity::Adb("second".into())));
+    panel.stop();
+}

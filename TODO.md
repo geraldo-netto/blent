@@ -28,7 +28,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2289 | open | medium | small | Release a settled terminal media controller while preserving its status and retirement fence. With one control worker, a failed camera must allow audio to start. See gui/src/media_session.rs. |
 
 ## Desktop interface
 

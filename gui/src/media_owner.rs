@@ -18,6 +18,14 @@ impl Owner {
     ) -> bool {
         !self.activity(observed).is_active() && self.admitted && self.target != *target
     }
+    pub(super) fn admitted(&self) -> bool {
+        self.admitted
+    }
+
+    pub(super) fn retiring(&self) -> bool {
+        self.fence.is_some()
+    }
+
     pub(super) fn target(&self) -> Option<&Identity> {
         self.target.as_ref()
     }
