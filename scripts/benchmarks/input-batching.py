@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """T406: compare the recorded immediate emitter with the current batch writer."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from native_benchmark import compiler_version, host_provenance, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT / 'scripts/benchmarks/fixtures/input-batching-baseline-event-writer.rs.txt'
@@ -36,13 +36,13 @@ def build(root, variant):
         command += ['--features', 'baseline']
     subprocess.run(command, cwd=folder, env=dict(os.environ, CARGO_TARGET_DIR=str(folder / 'target')), check=True)
     binary = folder / 'target/release/blent-input-batching-replay'
-    return binary, hashlib.sha256(source.read_bytes()).hexdigest()
+    return binary, sha256(source)
 
 
 def run(root, rounds):
     builds = {variant: build(root, variant) for variant in ['baseline', 'candidate']}
-    result = dict(source_sha256={variant: data[1] for variant, data in builds.items()},
-                  compiler=subprocess.check_output(['rustc', '--version'], text=True).strip(), trials=[])
+    result = dict(**host_provenance(), source_sha256={variant: data[1] for variant, data in builds.items()},
+                  compiler=compiler_version('rustc').strip(), trials=[])
     for sessions in [1, 2, 4]:
         expected = None
         for variant, (binary, _) in builds.items():
@@ -51,7 +51,7 @@ def run(root, rounds):
             if expected is not None and signatures != expected:
                 raise RuntimeError('native-byte stream or count changed')
             expected = signatures
-            row.update(variant=variant, binary_sha256=hashlib.sha256(binary.read_bytes()).hexdigest())
+            row.update(variant=variant, binary_sha256=sha256(binary))
             result['trials'].append(row)
     return result
 

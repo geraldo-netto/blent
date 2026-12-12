@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """T404: actual Rust timing lookup and report-storage replay, no media device."""
 import argparse
-import hashlib
 import itertools
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+from native_benchmark import compiler_version, host_provenance, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = '0dfe5c2c259c1b8aeb410db3b4949b407fa3e03a'
@@ -53,8 +53,8 @@ def cases(count):
 
 
 def run(args, binaries):
-    result = dict(baseline=BASE, compiler=subprocess.check_output(['rustc', '--version'], text=True).strip(),
-                  sources={name: hashlib.sha256((binary.parent / 'original.rs.txt').read_bytes()).hexdigest() for name, binary in binaries.items()}, trials=[])
+    result = dict(baseline=BASE, **host_provenance(), compiler=compiler_version('rustc').strip(),
+                  sources={name: sha256(binary.parent / 'original.rs.txt') for name, binary in binaries.items()}, trials=[])
     checksums = {}
     for number, (sessions, mode, count) in enumerate(cases(args.count)):
         for trial in range(args.trials):

@@ -146,7 +146,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2280 | open | low | small | Share compiler, platform, CPU affinity and source-digest reporting across native benchmark comparisons. Exercise provenance with actual compiler output and file bytes. Establish the common provenance fields before integrating the per-language builders in T2260. |
 | T2281 | open | low | small | Share native trial ordering and result persistence. Preserve seeded shuffles, reversed pair order, per-driver timeouts, progress supervision and readable partial results after interruption. Define ordering and persistence independently of the selected native compiler. |
 | T2278 | open | low | small | Share native benchmark scratch-crate construction for raw input, timing, readiness, batching, runtime and shared encode. Preserve manifest inputs, features and per-variant target isolation. Keep existing historical variants and adapters intact pending T2271. |
 | T2279 | open | low | small | Share C benchmark builds in pipe-capacity.py, io-uring.py, raw-ring.py and conversion.py. Verify each driver’s flags, source digests and baseline/candidate checksum comparison. |

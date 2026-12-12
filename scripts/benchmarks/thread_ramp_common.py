@@ -1,11 +1,9 @@
 """T600: shared metadata and ordering for bounded, single-session thread ramps."""
-import hashlib
 import json
-import os
 from pathlib import Path
-import platform
 import random
 import subprocess
+from native_benchmark import host_provenance, source_hashes
 
 ROOT = Path(__file__).resolve().parents[2]
 LEVELS = [1, 2, 4, 8, 12, 16, 24, 32]
@@ -23,11 +21,6 @@ def order(repeats=3):
             yield repeat, workers
 
 
-def identity(paths):
-    return {str(p): hashlib.sha256(p.read_bytes()).hexdigest() for p in paths}
-
-
 def metadata(paths):
     return dict(revision=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
-                platform=platform.platform(), affinity=sorted(os.sched_getaffinity(0)),
-                sources=identity(paths), levels=LEVELS, ordering='seeded shuffle, seeds 600+repeat')
+                **host_provenance(), sources=source_hashes(paths), levels=LEVELS, ordering='seeded shuffle, seeds 600+repeat')

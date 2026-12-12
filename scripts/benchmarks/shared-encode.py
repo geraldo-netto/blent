@@ -4,12 +4,13 @@
 No EVDI attach, Android activity switch, USB, or physical-display claim.
 """
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
 import shutil
 import subprocess
+
+from native_benchmark import compiler_version, host_provenance, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 # Copy native private adapters verbatim; use the production library for shared
@@ -28,8 +29,9 @@ def build(folder):
     manifest = {}
     for name in FILES:
         data = (ROOT / 'host/src' / name).read_bytes()
-        (folder / 'src' / name).write_bytes(data)
-        manifest[name] = hashlib.sha256(data).hexdigest()
+        target = folder / 'src' / name
+        target.write_bytes(data)
+        manifest[name] = sha256(target)
     with (folder / 'src/encoder.rs').open('a') as source:
         source.write((ROOT / 'scripts/benchmarks/shared-encode.rs').read_text())
     modules = ['encoder', 'encoder_io', 'raw_memory', 'raw_socket']
@@ -68,6 +70,7 @@ blent-config = { path = ''' + json.dumps(str(ROOT / 'common')) + ' }\n' +
 def run(args):
     binary = target_directory(args.directory) / 'release/blent-shared-encode-bench'
     rows = []
+    compiler = compiler_version('rustc').strip()
     for repeat in range(args.repeats):
         for mode in (['fifo', 'shared'] if repeat % 2 == 0 else ['shared', 'fifo']):
             prefix = args.directory / f'{repeat}-{mode}'
@@ -79,7 +82,7 @@ def run(args):
             row['repeat'] = repeat
             prefix.with_suffix('.json').write_text(json.dumps(row, indent=2) + '\n')
             rows.append(row)
-            args.output.write_text(json.dumps(dict(affinity=sorted(os.sched_getaffinity(0)), trials=rows), indent=2) + '\n')
+            args.output.write_text(json.dumps(dict(**host_provenance(), compiler=compiler, trials=rows), indent=2) + '\n')
             print(repeat, mode, len(row['frames']), 'frames', flush=True)
 
 

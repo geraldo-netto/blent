@@ -1,13 +1,12 @@
 #!/usr/bin/env python3
 """T389: build actual raw-input code and replay isolated FIFOs into AVFrame planes."""
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
-import platform
 import shutil
 import subprocess
+from native_benchmark import compiler_version, host_provenance, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = '428f630efbd22968b2787b9d26b4c6fc76cead08'
@@ -54,9 +53,9 @@ def build(folder):
 
 
 def run(args, binary):
-    result = dict(baseline=BASE, platform=platform.platform(), affinity=sorted(os.sched_getaffinity(0)),
-                  compiler=subprocess.check_output(['rustc', '--version'], text=True).strip(),
-                  sha256=hashlib.sha256(binary.read_bytes()).hexdigest(), trials=[])
+    result = dict(baseline=BASE, **host_provenance(),
+                  compiler=compiler_version('rustc').strip(),
+                  sha256=sha256(binary), trials=[])
     cases = [(w, h, n) for w, h in [(1280, 800), (1920, 1080), (3840, 2160), (1282, 800)] for n in [1, 2, 4]]
     for case, (width, height, sessions) in enumerate(cases):
         for repeat in range(args.trials):

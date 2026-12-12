@@ -2,13 +2,11 @@
 """T389: measure a bounded shared-memory prototype and ordinary-page fallbacks."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-import hashlib
 import json
-import os
 from pathlib import Path
-import platform
 import shutil
 import subprocess
+from native_benchmark import compiler_version, host_provenance, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 VARIANTS = [('fifo', 'aligned'), ('fifo', 'anon'), ('fifo', 'thp'), ('ring', 'anon'), ('ring', 'thp')]
@@ -33,9 +31,9 @@ def replay(binary, size, frames, sessions, transport, allocation):
 
 
 def run(args, binary):
-    result = dict(platform=platform.platform(), affinity=sorted(os.sched_getaffinity(0)),
-                  compiler=subprocess.check_output(['cc', '--version'], text=True),
-                  sha256=hashlib.sha256(binary.read_bytes()).hexdigest(), trials=[])
+    result = dict(**host_provenance(),
+                  compiler=compiler_version('cc'),
+                  sha256=sha256(binary), trials=[])
     for path in ['enabled', 'shmem_enabled', 'defrag']:
         result[path] = Path('/sys/kernel/mm/transparent_hugepage', path).read_text().strip()
     for case, (size, sessions) in enumerate([(size, n) for size in [1536000, 12441600] for n in [1, 4]]):

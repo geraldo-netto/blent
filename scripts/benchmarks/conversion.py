@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
 """T383: public C pool/damage replay, no EVDI, encoder or desktop attachment."""
 import argparse
-import hashlib
 import itertools
 import json
 import os
 from pathlib import Path
-import platform
 import subprocess
 import sys
 import tempfile
@@ -15,6 +13,7 @@ from conversion_sources import copy_sources
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mutation'))
 from monitor import supervise
+from native_benchmark import compiler_version, host_provenance, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 DAMAGE = ['empty', 'sparse', 'overlap', 'full']
@@ -82,12 +81,12 @@ def run(args, temporary):
     variants = {'candidate': build(temporary / 'candidate')}
     if args.scalar:
         variants['scalar'] = build(temporary / 'scalar', scalar=True)
-    affinity = sorted(os.sched_getaffinity(0))
-    result = dict(platform=platform.platform(), compiler=subprocess.check_output(['cc', '--version'], text=True).splitlines()[0],
+    host = host_provenance()
+    result = dict(**host, compiler=compiler_version('cc').splitlines()[0],
                   parent=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
-                  harness_sha256=hashlib.sha256((ROOT / 'scripts/benchmarks/conversion.c').read_bytes()).hexdigest(),
+                  harness_sha256=sha256(ROOT / 'scripts/benchmarks/conversion.c'),
                   sources={name: value[1] for name, value in variants.items()}, trials=[])
-    for number, case in enumerate(cases(affinity, args.quick, args.large, args.native)):
+    for number, case in enumerate(cases(host['affinity'], args.quick, args.large, args.native)):
         for trial in range(args.trials):
             names = list(variants) if (number + trial) % 2 else list(reversed(variants))
             for name in names:

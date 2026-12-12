@@ -3,6 +3,7 @@
 import conversion
 import argparse
 from pathlib import Path
+from native_benchmark import compiler_version
 import thread_ramp_common as C
 
 
@@ -12,7 +13,7 @@ def run(args):
     results = []
     info = C.metadata([Path(__file__), Path(C.__file__), Path(conversion.__file__),
                        C.ROOT / 'scripts/benchmarks/conversion.c'])
-    info.update(production_sources=sources, width=args.width, height=args.height,
+    info.update(compiler=compiler_version('cc').splitlines()[0], production_sources=sources, width=args.width, height=args.height,
                 boundary='scale-1 isolated unpaced conversion; no encode/USB/render', samples=256)
     C.save(args.output / 'metadata.json', info)
     for repeat, workers in C.order():

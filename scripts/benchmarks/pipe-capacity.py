@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """T405/T389: pipe-capacity ramp; run in an isolated CAP_SYS_RESOURCE container."""
 import argparse
-import hashlib
 import itertools
 import json
-import os
 from pathlib import Path
-import platform
 import random
 import subprocess
 import tempfile
+from native_benchmark import compiler_version, host_provenance, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'scripts/benchmarks/pipe-capacity.c'
@@ -29,10 +27,10 @@ def measure(binary, capacity, size, sessions, mode, frames):
 
 def metadata(command):
     sysctls = ['pipe-max-size', 'pipe-user-pages-soft', 'pipe-user-pages-hard']
-    return dict(platform=platform.platform(), cpus=sorted(os.sched_getaffinity(0)), build=command,
-                compiler=subprocess.check_output(['cc', '--version'], text=True).splitlines()[0],
-                source_sha256=hashlib.sha256(SOURCE.read_bytes()).hexdigest(),
-                controller_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
+    return dict(**host_provenance('cpus'), build=command,
+                compiler=compiler_version('cc').splitlines()[0],
+                source_sha256=sha256(SOURCE),
+                controller_sha256=sha256(Path(__file__)),
                 sysctls={name: Path('/proc/sys/fs', name).read_text().strip() for name in sysctls},
                 seed=405389, trials=[])
 

@@ -1,14 +1,12 @@
 #!/usr/bin/env python3
 """T405: compare readiness I/O and ordinary io_uring on local pipes/TCP."""
 import argparse
-import hashlib
 import itertools
 import json
-import os
 from pathlib import Path
-import platform
 import subprocess
 import tempfile
+from native_benchmark import compiler_version, host_provenance, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'scripts/benchmarks/io-uring.c'
@@ -36,9 +34,10 @@ def measure(binary, cpus, backend, transport, sessions, paced):
 
 def run(args, binary):
     command = build(binary, args)
-    cpus = sorted(os.sched_getaffinity(0))
-    result = dict(platform=platform.platform(), build=command, cpus=cpus,
-                  source_sha256=hashlib.sha256(SOURCE.read_bytes()).hexdigest(), trials=[])
+    host = host_provenance('cpus')
+    cpus = host['cpus']
+    result = dict(**host, build=command, compiler=compiler_version('cc').splitlines()[0],
+                  source_sha256=sha256(SOURCE), trials=[])
     cases = itertools.product(['pipe', 'tcp'], [1, 2, 4], [0, 1])
     for index, case in enumerate(cases):
         for trial in range(args.trials):

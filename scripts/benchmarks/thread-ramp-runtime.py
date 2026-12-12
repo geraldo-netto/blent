@@ -5,6 +5,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+from native_benchmark import compiler_version
 import thread_ramp_common as C
 
 
@@ -37,6 +38,7 @@ def run(args):
     args.output.mkdir(parents=True)
     binary, paths = build(args.output / 'build')
     info = C.metadata([*paths, Path(__file__), Path(__file__).with_suffix('.rs'), Path(C.__file__)])
+    info['compiler'] = compiler_version('rustc').strip()
     info['boundary'] = 'synthetic 64KiB 60Hz production queue/storage to loopback; excludes full daemon and Android'
     C.save(args.output / 'metadata.json', info)
     if args.build_only:

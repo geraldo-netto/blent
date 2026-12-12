@@ -1,14 +1,13 @@
 #!/usr/bin/env python3
 """T405: build exact baseline/candidate FIFO reader/writer sources and replay."""
 import argparse
-import hashlib
 import itertools
 import json
 import os
 from pathlib import Path
-import platform
 import shutil
 import subprocess
+from native_benchmark import compiler_version, host_provenance, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = 'a7c06a8105384224c3c8c208a2e8b092e5da7416'  # Historical host/ tree
@@ -117,9 +116,9 @@ def cases(frames, control):
 
 
 def run(args, binaries):
-    result = dict(baseline=BASE, platform=platform.platform(), affinity=sorted(os.sched_getaffinity(0)),
-                  compiler=subprocess.check_output(['rustc', '--version'], text=True).strip(),
-                  binary_sha256={name: hashlib.sha256(path.read_bytes()).hexdigest() for name, path in binaries.items()}, trials=[])
+    result = dict(baseline=BASE, **host_provenance(),
+                  compiler=compiler_version('rustc').strip(),
+                  binary_sha256={name: sha256(path) for name, path in binaries.items()}, trials=[])
     assert len(set(result['binary_sha256'].values())) == len(binaries)
     for number, (size, sessions, frames, mode) in enumerate(cases(args.frames, args.control)):
         for trial in range(args.trials):
