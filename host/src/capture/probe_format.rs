@@ -1,12 +1,11 @@
 //! Inspect a bounded sample of stock encoder output; wrapper defaults are not proof.
-use crate::media::{Codec, VideoPacket};
+use crate::{
+    command_output::{filter, OutputLimit},
+    media::{Codec, VideoPacket},
+};
 use anyhow::{ensure, Context, Result};
 use blent_config::negotiation::{Profile, StreamProfile};
-use std::{process::Stdio, time::Duration};
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    process::Command,
-};
+use std::time::Duration;
 
 pub async fn inspect(
     codec: Codec,
@@ -107,9 +106,9 @@ pub(crate) async fn inspect_bytes(
     if codec == Codec::Hevc {
         ensure!(hevc_main_tier(bytes), "Unknown or unsupported HEVC tier");
     }
-    let mut command = Command::new(program);
-    command
-        .args([
+    let data = filter(
+        program,
+        &[
             "-v",
             "error",
             "-f",
@@ -119,31 +118,17 @@ pub(crate) async fn inspect_bytes(
             "-of",
             "json",
             "pipe:0",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    let mut child = scope.spawn(&mut command)?;
-    let mut input = child.take_stdin().unwrap();
-    let output = child.take_stdout().unwrap();
-    let write = async {
-        input.write_all(bytes).await?;
-        input.shutdown().await?;
-        drop(input);
-        Ok::<_, anyhow::Error>(())
-    };
-    let read = async {
-        let mut data = Vec::new();
-        output.take(65537).read_to_end(&mut data).await?;
-        ensure!(data.len() <= 65536, "Oversized format probe");
-        Ok::<_, anyhow::Error>(data)
-    };
-    let ((), data) = tokio::try_join!(write, read)?;
-    ensure!(
-        child.finish(Duration::from_secs(2)).await?.success(),
-        "Format probe failed"
-    );
+        ],
+        Some(scope),
+        Some(bytes),
+        OutputLimit {
+            size: 0..=65536,
+            error: "Oversized format probe",
+        },
+        Some(Duration::from_secs(2)),
+        "Format probe failed",
+    )
+    .await?;
     parse(&data, codec, width, height)
 }
 

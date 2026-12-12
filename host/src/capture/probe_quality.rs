@@ -1,11 +1,8 @@
 //! A cheap synthetic first-frame fidelity gate, not a perceptual quality claim.
 use crate::media::{Codec, VideoPacket};
-use anyhow::{ensure, Context, Result};
-use std::{process::Stdio, time::Duration};
-use tokio::{
-    io::{AsyncReadExt, AsyncWriteExt},
-    process::Command,
-};
+use anyhow::{Context, Result};
+use blent::command_output::{filter, OutputLimit};
+use std::{ffi::OsStr, time::Duration};
 
 pub(super) async fn inspect(
     codec: Codec,
@@ -30,9 +27,9 @@ async fn decode(
     reference: &[u8],
     scope: &blent::native_scope::Scope,
 ) -> Result<f64> {
-    let mut command = Command::new("ffmpeg");
-    command
-        .args([
+    let pixels = filter(
+        OsStr::new("ffmpeg"),
+        &[
             "-v",
             "error",
             "-xerror",
@@ -49,34 +46,17 @@ async fn decode(
             "-f",
             "rawvideo",
             "pipe:1",
-        ])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .kill_on_drop(true);
-    let mut child = scope.spawn(&mut command)?;
-    let mut input = child.stdin.take().unwrap();
-    let output = child.stdout.take().unwrap();
-    let write = async {
-        input.write_all(bytes).await?;
-        input.shutdown().await?;
-        drop(input);
-        Ok::<_, anyhow::Error>(())
-    };
-    let read = async {
-        let mut data = Vec::new();
-        output
-            .take(reference.len() as u64 + 1)
-            .read_to_end(&mut data)
-            .await?;
-        ensure!(
-            data.len() == reference.len(),
-            "Unexpected decoded probe size"
-        );
-        Ok::<_, anyhow::Error>(data)
-    };
-    let ((), pixels) = tokio::try_join!(write, read)?;
-    ensure!(child.wait().await?.success(), "Probe decode failed");
+        ],
+        Some(scope),
+        Some(bytes),
+        OutputLimit {
+            size: reference.len()..=reference.len(),
+            error: "Unexpected decoded probe size",
+        },
+        None,
+        "Probe decode failed",
+    )
+    .await?;
     Ok(psnr(reference, &pixels))
 }
 

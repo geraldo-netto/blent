@@ -104,7 +104,7 @@ mod launch_policy;
 pub mod transport;
 pub mod wifi;
 
-mod command_output;
+pub mod command_output;
 pub mod update;
 
 pub mod bounded_line;
