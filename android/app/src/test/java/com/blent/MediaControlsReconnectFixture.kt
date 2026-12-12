@@ -33,8 +33,10 @@ internal class MediaControlsReconnectFixture : AutoCloseable {
     val connection = ConnectionBinding(scope, { _, report -> Transport(report).also(transports::add) })
     val runs = List(3) { CopyOnWriteArrayList<NativeRun>() }
     var microphonePermission = true
+    val adbCamera = MutableStateFlow<CameraEndpoint?>(null)
+    val adbAudio = List(2) { MutableStateFlow<AudioEndpoint?>(null) }
     val camera = CameraBinding({ 0 }, { error("T1242 unexpected legacy permission") }, { true },
-        { _, _, _, report -> native(0, report) }, MutableStateFlow(null), scope, {})
+        { _, _, _, report -> native(0, report) }, adbCamera, scope, {})
     val microphone = audio(1)
     val speakers = audio(2)
     val prompts = LocalPermissionPrompts()
@@ -64,7 +66,7 @@ internal class MediaControlsReconnectFixture : AutoCloseable {
 
     private fun audio(direction: Int) = AudioBinding(AudioPreferences(),
         { error("T1242 unexpected legacy permission") }, { direction == 2 || microphonePermission },
-        { _, _, report -> native(direction, report) }, MutableStateFlow(null), scope, {}, direction, {})
+        { _, _, report -> native(direction, report) }, adbAudio[direction - 1], scope, {}, direction, {})
 
     fun connect(): Transport {
         connection.connect(ConnectionWorkerSpec("T1242 synthetic transport"))

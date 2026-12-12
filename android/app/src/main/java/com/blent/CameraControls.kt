@@ -11,6 +11,8 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun CameraControls(binding: CameraBinding, access: MediaAccessControls<CameraAccessOffer>? = null) {
     MediaControls(access, legacy = { LegacyCameraControls(binding) }) { owner, view ->
+        val state by binding.state.collectAsState()
+        AdbSessionControls("camera", state.status, state.adbRevision, binding::stopAdb)
         CameraConsentControls(owner, view)
     }
 }

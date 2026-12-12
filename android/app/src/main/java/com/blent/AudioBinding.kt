@@ -32,7 +32,7 @@ internal class AudioBinding(
         private set(value) { mutableState.update { it.copy(status = value) } }
     var sharing: Boolean
         get() = mutableState.value.sharing
-        private set(value) { mutableState.update { it.copy(sharing = value) } }
+        private set(value) { mutableState.update { it.copy(sharing = value, adbRevision = null) } }
     var permissionPending: AudioCapturePermission? = null
         private set
     var pending: AudioEndpoint?
@@ -113,7 +113,7 @@ internal class AudioBinding(
             val settings = preferences
             if (endpoint.background) runs.startBackground()
             runs.checkCurrent(revision)
-            sharing = true
+            mutableState.update { it.copy(sharing = true, adbRevision = revision.takeIf { owner == null }) }
             status = "Starting $label…"
             runs.replace(revision, claim, permission, { report -> createRun(endpoint, settings, report) }) { failure ->
                 runs.stopTarget(authority)
@@ -123,6 +123,10 @@ internal class AudioBinding(
             }
         }
     }
+    fun stopAdb(revision: Long) {
+        if (state.value.adbRevision == revision) stopSharing()
+    }
+
     fun stopSharing() {
         runs.revoke()
         pending = null

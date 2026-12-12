@@ -50,6 +50,26 @@ class MediaControlsReconnectTest {
         compose.waitUntil { rig.runs.all { it.size == 1 } }
     }
 
+    @Test fun t2390PendingUsbOffersLeaveEachRunningAdbSessionVisibleAndStoppable() {
+        MediaControlsReconnectFixture().use { rig ->
+            val token = "a".repeat(64)
+            rig.adbCamera.value = CameraEndpoint(token, 12345, 640, 480, 30, 2000, requestedLens = CameraLens.FRONT)
+            for (direction in 1..2) rig.adbAudio[direction - 1].value = AudioEndpoint(token, 12345, direction, 1, 40, false)
+            compose.waitUntil(5000) { rig.runs.all { it.singleOrNull()?.started == true } }
+            rig.connect()
+            render(rig)
+            for ((index, name) in names.withIndex()) {
+                rig.runs[index].single().report("ADB worker status $index")
+                compose.onNodeWithText("ADB worker status $index").performScrollTo().assertExists()
+                click("Stop ADB", index)
+                compose.waitUntil { rig.runs[index].single().cancellations.get() > 0 }
+                compose.onNodeWithText("Stop ADB $name").assertDoesNotExist()
+                compose.onNodeWithText("Start $name").performScrollTo().assertIsEnabled()
+                assertTrue(rig.runs.drop(index + 1).all { it.single().cancellations.get() == 0 })
+            }
+        }
+    }
+
     @Test fun t1242RenderedStopsKeepSiblingConsumersAndRequireOriginalRetirement() {
         MediaControlsReconnectFixture().use { rig ->
             val worker = rig.connect()

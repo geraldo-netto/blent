@@ -16,7 +16,7 @@ internal fun AudioConsentControls(binding: AudioBinding, access: MediaAccessCont
     val label = binding.label
     val text = MediaConsentText(
         label = label,
-        statusNoun = "Audio",
+        statusNoun = "USB audio",
         activity = "playback/capture",
         request = "USB $label request.",
         advice = "Pairing does not grant audio access. Changing tablet settings stops the session.",

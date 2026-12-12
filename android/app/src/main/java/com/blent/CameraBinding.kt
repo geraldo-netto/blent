@@ -23,7 +23,7 @@ internal class CameraBinding(
         private set(value) { mutableState.update { it.copy(endpoint = value) } }
     var selected: CameraLens?
         get() = mutableState.value.selected
-        private set(value) { mutableState.update { it.copy(selected = value) } }
+        private set(value) { mutableState.update { it.copy(selected = value, adbRevision = null) } }
     var status: String
         get() = mutableState.value.status
         private set(value) { mutableState.update { it.copy(status = value) } }
@@ -87,6 +87,10 @@ internal class CameraBinding(
         }
     }
 
+    fun stopAdb(revision: Long) {
+        if (state.value.adbRevision == revision) choose(null)
+    }
+
     /** Serialized with selection on the media UI dispatcher; never starts an idle camera. */
     fun rotationChanged() {
         val lens = selected ?: return
@@ -144,7 +148,7 @@ internal class CameraBinding(
         val angle = rotation()
         require(angle in 0..3) { "Invalid display rotation" }
         requestedRotation = angle
-        selected = lens
+        mutableState.update { it.copy(selected = lens, adbRevision = revision.takeIf { source.target == null }) }
         status = "${lens.label} camera selected."
         val authority = source.target?.authority
         runs.withClaim(authority) { claim ->

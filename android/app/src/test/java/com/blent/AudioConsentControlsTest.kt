@@ -90,7 +90,7 @@ class AudioConsentControlsTest {
         val original = rig.offer(Authority()); rig.policy.observe(original); render(rig)
         val stale = compose.onNodeWithText("Start speakers").performScrollTo().fetchSemanticsNode().config[SemanticsActions.OnClick].action!!
         compose.onNodeWithText("Start speakers").performClick()
-        compose.onNodeWithText("Audio requested; waiting for admission.").performScrollTo().assertExists()
+        compose.onNodeWithText("USB audio requested; waiting for admission.").performScrollTo().assertExists()
         compose.onNodeWithText("Stop speakers").performScrollTo().performClick()
         compose.runOnIdle { assertFalse(rig.policy.state.value.enabled); assertTrue(rig.requested.isEmpty()) }
         compose.runOnIdle {
@@ -98,7 +98,7 @@ class AudioConsentControlsTest {
             assertFalse(rig.policy.state.value.enabled); assertFalse(rig.binding.sharing)
         }
         compose.onNodeWithText("Start speakers").performScrollTo().performClick()
-        compose.onNodeWithText("Audio admitted; playback/capture follows local permission and lifecycle.").performScrollTo().assertExists()
+        compose.onNodeWithText("USB audio admitted; playback/capture follows local permission and lifecycle.").performScrollTo().assertExists()
         compose.runOnIdle { rig.policy.observe(null) }
         compose.onNodeWithText("Allow speakers").performScrollTo().assertIsNotEnabled()
     }
@@ -129,12 +129,12 @@ class AudioConsentControlsTest {
         rig.permission = false
         val offer = rig.offer(Authority(), permission = true); rig.policy.observe(offer); render(rig)
         compose.onNodeWithText("Start microphone").performScrollTo().performClick()
-        compose.onNodeWithText("Audio requested; waiting for Android permission.").performScrollTo().assertExists()
+        compose.onNodeWithText("USB audio requested; waiting for Android permission.").performScrollTo().assertExists()
         compose.runOnIdle {
             assertEquals(1, rig.requested.size); assertTrue(rig.prompts.result(rig.requested.single(), false))
             assertFalse(rig.policy.state.value.enabled); assertFalse(rig.binding.sharing)
         }
-        compose.onNodeWithText("Audio is off. Start locally to accept this request.").performScrollTo().assertExists()
+        compose.onNodeWithText("USB audio is off. Start locally to accept this request.").performScrollTo().assertExists()
     }
     @Test fun t985EmptyConsentDoesNotRenderAnyResourceOrGrantPermission(): Unit = Rig().use { rig ->
         compose.setContent { BlentTheme { AudioConsentControls(rig.binding, rig.policy, MediaConsentView()) } }

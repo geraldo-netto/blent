@@ -13,10 +13,12 @@ internal data class AudioLifecycleState(
     val status: String,
     val sharing: Boolean = false,
     val pending: AudioEndpoint? = null,
+    val adbRevision: Long? = null,
 )
 
 internal data class CameraLifecycleState(
     val endpoint: CameraEndpoint? = null,
     val selected: CameraLens? = null,
+    val adbRevision: Long? = null,
     val status: String = "Start camera sharing on your computer.",
 )

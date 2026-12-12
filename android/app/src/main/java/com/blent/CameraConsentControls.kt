@@ -12,7 +12,7 @@ internal fun CameraConsentControls(access: MediaAccessControls<CameraAccessOffer
     val lens = if (offer.lens == CameraLens.FRONT) "Front" else "Rear"
     val text = MediaConsentText(
         label = "camera",
-        statusNoun = "Camera",
+        statusNoun = "USB camera",
         activity = "capture",
         request = "USB camera request: $lens.",
         advice = "Choose lens and profile on your computer. Pairing does not grant camera permission.",

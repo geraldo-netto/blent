@@ -35,6 +35,17 @@ internal fun <O : MediaAccessOffer> MediaControls(
     if (access != null && view?.offer != null) consent(access, view) else legacy()
 }
 
+/** Captured Stop belongs only to the ADB run shown alongside the USB request. */
+@Composable
+internal fun AdbSessionControls(label: String, status: String, revision: Long?, stop: (Long) -> Unit) {
+    if (revision == null) return
+    key(revision) {
+        SettingsSection("ADB $label")
+        Text(status, style = MaterialTheme.typography.bodySmall)
+        OutlinedButton(onClick = { stop(revision) }) { Text("Stop ADB $label") }
+    }
+}
+
 /** One original owner keeps its control nodes across metadata publications.
  * Replacement owners get separate nodes, so retained actions cannot follow a
  * reused callback into new consent. The domain still validates each offer. */

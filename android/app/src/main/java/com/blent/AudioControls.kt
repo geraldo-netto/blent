@@ -14,6 +14,8 @@ import kotlin.math.roundToInt
 @Composable
 internal fun AudioControls(binding: AudioBinding, access: MediaAccessControls<AudioAccessOffer>? = null) {
     MediaControls(access, legacy = { LegacyAudioControls(binding) }) { owner, view ->
+        val state by binding.state.collectAsState()
+        AdbSessionControls(binding.label, state.status, state.adbRevision, binding::stopAdb)
         AudioConsentControls(binding, owner, view)
     }
     AudioSettings(binding)

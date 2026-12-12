@@ -157,7 +157,7 @@ class CameraConsentControlsTest {
             compose.onNodeWithText("Start camera").assertIsNotEnabled()
             compose.runOnIdle { rig.policy.foreground(true) }
             compose.onNodeWithText("Start camera").performClick()
-            compose.onNodeWithText("Camera admitted; capture follows local permission and lifecycle.").assertExists()
+            compose.onNodeWithText("USB camera admitted; capture follows local permission and lifecycle.").assertExists()
             compose.onNodeWithContentDescription("Allow camera in background").performClick()
             compose.runOnIdle { rig.policy.foreground(false); assertFalse(rig.policy.state.value.enabled) }
         }
@@ -171,7 +171,7 @@ class CameraConsentControlsTest {
             compose.setContent { BlentTheme { CameraControls(rig.binding, rig.policy) } }
             compose.onNodeWithContentDescription("Allow camera in background").assertIsNotEnabled()
             compose.onNodeWithText("Start camera").performClick()
-            compose.onNodeWithText("Camera requested; waiting for admission.").assertExists()
+            compose.onNodeWithText("USB camera requested; waiting for admission.").assertExists()
             compose.runOnIdle {
                 authority.live = false; rig.policy.observe(null)
                 assertFalse(rig.policy.state.value.enabled)
