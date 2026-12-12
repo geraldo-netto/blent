@@ -1,14 +1,10 @@
 //! Read-only Linux autostart observations for doctor. Nonzero systemctl exits
 //! can carry valid states; absence and unavailable observations remain distinct.
-use blent_config::commands::AsyncCommandExt;
 use blent_config::linux::autostart::{desktop_at, desktop_path};
+use blent_config::linux::user_service::Query;
 
 pub(super) async fn state() -> Option<String> {
-    let output = tokio::process::Command::new("systemctl")
-        .args(["--user", "is-enabled", "blent.service"])
-        .output_bounded()
-        .await
-        .ok()?;
+    let output = Query::Enabled.output_async().await.ok()?;
     state_text(&output.stdout)
 }
 

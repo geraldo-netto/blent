@@ -1,11 +1,9 @@
 //! Stable outer invocation supplied by AppRun, never a temporary mount path.
-use crate::commands::SyncCommandExt;
 use anyhow::{ensure, Result};
 use std::{
     ffi::OsStr,
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 pub const LAUNCHER: &str = "BLENT_APPIMAGE_LAUNCHER";
@@ -50,16 +48,7 @@ pub fn permits_service() -> bool {
 }
 
 fn service_matches(path: &Path) -> bool {
-    let unit = Command::new("systemctl")
-        .args([
-            "--user",
-            "show",
-            "-p",
-            "FragmentPath",
-            "--value",
-            "blent.service",
-        ])
-        .output_bounded();
+    let unit = super::user_service::Query::FragmentPath.output();
     let Ok(unit) = unit else {
         return false;
     };

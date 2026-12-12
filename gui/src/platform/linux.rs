@@ -151,9 +151,7 @@ pub(crate) fn system_setup_result(
 
 pub(crate) fn daemon_command(bin: &std::path::Path, action: &str, managed: bool) -> Command {
     if managed {
-        let mut command = Command::new("systemctl");
-        command.args(["--user", action, "blent.service"]);
-        command
+        blent_config::linux::user_service::action(action)
     } else {
         let mut command = Command::new(bin);
         command.arg(action);
@@ -169,9 +167,8 @@ pub(crate) fn service_managed_with(running: impl FnOnce() -> bool) -> bool {
     if !blent_config::linux::appimage::permits_service() {
         return false;
     }
-    if Command::new("systemctl")
-        .args(["--user", "is-active", "--quiet", "blent.service"])
-        .output_bounded()
+    if blent_config::linux::user_service::Query::Active
+        .output()
         .is_ok_and(|output| output.status.success())
     {
         return true;

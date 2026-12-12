@@ -803,19 +803,13 @@ async fn check_kwin_input(r: &mut Report) {
 /// Whether plugging the cable in is actually enough on its own.
 async fn check_autostart(r: &mut Report) {
     let enabled = autostart::state().await;
-    let load_state = output_of(
-        "systemctl",
-        &[
-            "--user",
-            "show",
-            "blent.service",
-            "-p",
-            "LoadState",
-            "--value",
-        ],
-    )
-    .await
-    .unwrap_or_default();
+    let load_state = blent_config::linux::user_service::Query::LoadState
+        .output_async()
+        .await
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
+        .unwrap_or_default();
     report_autostart(r, load_state.trim(), enabled, autostart::desktop());
 }
 

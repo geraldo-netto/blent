@@ -5,7 +5,6 @@ use std::{
     io::{self, Read, Write},
     os::unix::fs::OpenOptionsExt,
     path::{Path, PathBuf},
-    process::Command,
 };
 
 const MAX_DESKTOP_BYTES: u64 = 64 * 1024;
@@ -18,23 +17,14 @@ pub fn systemd_available() -> bool {
     if !super::appimage::permits_service() {
         return false;
     }
-    Command::new("systemctl")
-        .args([
-            "--user",
-            "show",
-            "-p",
-            "LoadState",
-            "--value",
-            "blent.service",
-        ])
-        .output_bounded()
+    super::user_service::Query::LoadState
+        .output()
         .is_ok_and(|out| out.status.success() && out.stdout.trim_ascii() == b"loaded")
 }
 
 fn systemd_enabled() -> bool {
-    Command::new("systemctl")
-        .args(["--user", "is-enabled", "blent.service"])
-        .output_bounded()
+    super::user_service::Query::Enabled
+        .output()
         .is_ok_and(|out| out.status.success() && out.stdout.trim_ascii() == b"enabled")
 }
 
@@ -153,8 +143,7 @@ fn write_desktop_entry(entry: &str) -> Result<()> {
 pub fn set_enabled(on: bool, binary: &Path) -> Result<()> {
     if systemd_available() {
         let verb = if on { "enable" } else { "disable" };
-        let out = Command::new("systemctl")
-            .args(["--user", verb, "blent.service"])
+        let out = super::user_service::action(verb)
             .output_bounded()
             .context("configure systemd autostart")?;
         anyhow::ensure!(
@@ -187,6 +176,7 @@ pub fn set_enabled(on: bool, binary: &Path) -> Result<()> {
 mod tests {
     use super::*;
     use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
 
     #[test]
     fn t231_shell_and_gui_entries_agree_and_launch_literal_paths() {
