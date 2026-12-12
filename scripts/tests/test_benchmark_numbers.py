@@ -6,10 +6,10 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'benchmarks'))
-import profile_usb_pipeline as pipeline
+import damage_replay
 
 ROOT = Path(__file__).resolve().parents[2]
-SHARED = pipeline.module('shared-damage')
+SHARED = damage_replay
 
 
 def compile_harness(folder, name):

@@ -6,9 +6,9 @@ import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'benchmarks'))
-import profile_usb_pipeline as pipeline
+import damage_replay as pipeline
 
-SHARED = pipeline.module('shared-damage')
+SHARED = pipeline
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -21,13 +21,13 @@ class SharedDamageNativeTest(unittest.TestCase):
                 exe.write_text('#!/bin/sh\necho "BLENT_PROGRESS 400" >&2\n'
                                """echo '{"samples":400,"scale":1,"mode":0,"checksum":"same"}'\n""")
                 exe.chmod(0o700)
-            rows = SHARED.pair(root, 0, 1, 0)
+            rows = SHARED.pair(root, 0, 1, 0, 'shared_damage')
             self.assertEqual([r['variant'] for r in rows], ['full', 'damage'])
             self.assertTrue((root/'0-1-0-full.log').is_file())
             (root/'damage').write_text('#!/bin/sh\necho "BLENT_PROGRESS 10" >&2\n'
                                       'echo "BLENT_STALLED no producer" >&2\nexit 1\n')
             with self.assertRaisesRegex(ValueError, 'stalled'):
-                SHARED.pair(root, 1, 1, 0)
+                SHARED.pair(root, 1, 1, 0, 'shared_damage')
             self.assertIn('BLENT_PROGRESS 10', (root/'1-1-0-damage.log').read_text())
 
     def test_t1720_historical_baseline_option_is_rejected(self):
@@ -42,7 +42,7 @@ class SharedDamageNativeTest(unittest.TestCase):
 
     def test_t1288_current_policy_variants_build(self):
         with tempfile.TemporaryDirectory(prefix='blent-t1288-build-') as temporary:
-            SHARED.build(Path(temporary))
+            SHARED.build('shared_damage', Path(temporary))
 
     def test_t1288_bounded_replay_matches_independent_pixels_and_checksum(self):
         with tempfile.TemporaryDirectory(prefix='blent-t1288-replay-') as temporary:

@@ -14,7 +14,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'scripts/benchmarks'))
 import conversion
-import damage_regions
+import damage_replay
 
 
 class ConversionSourcesTests(unittest.TestCase):
@@ -60,17 +60,17 @@ class ConversionSourcesTests(unittest.TestCase):
     def test_t576_current_damage_replays_match_pixels_for_rows_and_spans(self):
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
-            damage_regions.build(folder)
+            damage_replay.build('damage_regions', folder)
             for scale in (1, 4):
                 for case in (0, 1, 4):
-                    rows = damage_regions.run_pair(folder, 0, scale, case)
+                    rows = damage_replay.pair(folder, 0, scale, case, 'damage_regions')
                     self.assertEqual(rows[0]['checksum'], rows[1]['checksum'])
 
     def test_t1839_damage_replay_rejects_revision_selection(self):
         with tempfile.TemporaryDirectory() as directory, contextlib.redirect_stderr(io.StringIO()):
             with patch.object(sys, 'argv', ['damage_regions', directory + '/out', '--baseline', 'not-a-revision']):
                 with self.assertRaises(SystemExit) as failure:
-                    damage_regions.main()
+                    damage_replay.main('damage_regions')
                 self.assertEqual(failure.exception.code, 2)
 
 
