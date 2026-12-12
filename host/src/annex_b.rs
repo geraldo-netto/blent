@@ -1,4 +1,9 @@
 //! Incremental Annex B access-unit assembly, using shared NAL scanning.
+use crate::annex_scan::{
+    self, HEVC_NAL_AUD, HEVC_NAL_IRAP_MAX, HEVC_NAL_IRAP_MIN, HEVC_NAL_PPS, HEVC_NAL_PREFIX_SEI,
+    HEVC_NAL_SPS, HEVC_NAL_VCL_MAX, HEVC_NAL_VPS, NAL_TYPE_AUD, NAL_TYPE_IDR, NAL_TYPE_NON_IDR,
+    NAL_TYPE_PPS, NAL_TYPE_SEI, NAL_TYPE_SPS,
+};
 use crate::media::{Codec, EncoderGeneration, VideoPacket};
 use crate::media_storage::MediaBytes as Bytes;
 use crate::video_queue::{MAX_CONFIG_BYTES, MAX_FRAME_BYTES};
@@ -21,20 +26,6 @@ macro_rules! copied {
     };
 }
 
-// NAL unit types. Only the CLI path parses the bitstream itself; with the
-// in-process encoder libavcodec hands back one complete access unit per frame.
-//
-// HEVC types are from H.265 Table 7-1. IRAP covers every type a decoder may
-// start from, not only IDR: a stream may open on a CRA.
-const HEVC_NAL_VCL_MAX: u8 = 31;
-const HEVC_NAL_IRAP_MIN: u8 = 16;
-const HEVC_NAL_IRAP_MAX: u8 = 23;
-const HEVC_NAL_VPS: u8 = 32;
-const HEVC_NAL_SPS: u8 = 33;
-const HEVC_NAL_PPS: u8 = 34;
-const HEVC_NAL_AUD: u8 = 35;
-const HEVC_NAL_PREFIX_SEI: u8 = 39;
-
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum NalKind {
     Sps,
@@ -44,12 +35,6 @@ enum NalKind {
     Other,
 }
 
-const NAL_TYPE_NON_IDR: u8 = 1;
-const NAL_TYPE_IDR: u8 = 5;
-const NAL_TYPE_SEI: u8 = 6;
-const NAL_TYPE_AUD: u8 = 9;
-const NAL_TYPE_SPS: u8 = 7;
-const NAL_TYPE_PPS: u8 = 8;
 pub(crate) struct AnnexBPacketizer {
     #[cfg(test)]
     buffer: Vec<u8>,
@@ -211,12 +196,7 @@ impl AnnexBPacketizer {
     }
 
     fn config_ready(&self) -> bool {
-        let required: &[u8] = match self.codec {
-            Codec::H264 => &[NAL_TYPE_SPS, NAL_TYPE_PPS],
-            Codec::Vp9 | Codec::Av1 => unreachable!("Framed codecs use IVF"),
-            Codec::Hevc => &[HEVC_NAL_VPS, HEVC_NAL_SPS, HEVC_NAL_PPS],
-        };
-        required
+        annex_scan::parameter_set_types(self.codec)
             .iter()
             .all(|kind| self.parameter_sets.contains_key(kind))
     }
@@ -291,17 +271,18 @@ impl AnnexBPacketizer {
         let Some(&header) = trailing.get(offset) else {
             return false;
         };
-        let (kind, _) = self.classify_nal(header);
+        let kind = annex_scan::nal_type(self.codec, header).expect("Annex B codec");
+        let (kind, _) = self.classify_nal(kind);
         let vcl = kind == NalKind::Vcl;
         let prefix = matches!(kind, NalKind::Sps | NalKind::Pps | NalKind::Prefix);
         prefix || (vcl && self.starts_new_picture(trailing, offset))
     }
 
-    fn classify_nal(&self, header: u8) -> (NalKind, bool) {
+    fn classify_nal(&self, kind: u8) -> (NalKind, bool) {
         match self.codec {
-            Codec::H264 => Self::classify_h264(header & 0x1f),
+            Codec::H264 => Self::classify_h264(kind),
             Codec::Vp9 | Codec::Av1 => unreachable!("Framed codecs use IVF"),
-            Codec::Hevc => Self::classify_hevc((header >> 1) & 0x3f),
+            Codec::Hevc => Self::classify_hevc(kind),
         }
     }
 
@@ -339,9 +320,10 @@ impl AnnexBPacketizer {
         let Some(header_offset) = nal_header_offset(nal, 0) else {
             return Ok(());
         };
-        match self.classify_nal(nal[header_offset]) {
+        let kind = annex_scan::nal_type(self.codec, nal[header_offset]).expect("Annex B codec");
+        match self.classify_nal(kind) {
             (NalKind::Sps | NalKind::Pps, _) => {
-                self.remember_parameter_set(nal, header_offset, out)
+                self.remember_parameter_set(&nal[header_offset..], kind, out)
             }
             (NalKind::Prefix, _) => {
                 if self.pending_has_vcl {
@@ -356,21 +338,15 @@ impl AnnexBPacketizer {
 
     fn remember_parameter_set(
         &mut self,
-        nal: &[u8],
-        header_offset: usize,
+        payload: &[u8],
+        nal_type: u8,
         out: &mut Vec<VideoPacket>,
     ) -> Result<()> {
         // Flush with the original configuration before replacing it.
         if self.pending_has_vcl {
             self.emit_pending_access_unit(out);
         }
-        let nal_type = match self.codec {
-            Codec::H264 => nal[header_offset] & 0x1f,
-            Codec::Vp9 | Codec::Av1 => unreachable!("Framed codecs use IVF"),
-            Codec::Hevc => (nal[header_offset] >> 1) & 0x3f,
-        };
         let previous = self.parameter_sets.get(&nal_type);
-        let payload = &nal[header_offset..];
         if previous.is_some_and(|set| &set[4..] == payload) {
             return Ok(());
         }

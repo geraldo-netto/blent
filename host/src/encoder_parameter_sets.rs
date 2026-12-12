@@ -1,15 +1,13 @@
 //! Annex B parameter-set extraction for complete in-process access units.
-use crate::annex_scan::annex_b_starts;
+use crate::annex_scan::{annex_b_starts, nal_type, parameter_set_types};
 use crate::media::Codec;
 use crate::media_storage::MediaBytes as Bytes;
 
 fn parameter_set_slot(header: u8, codec: Codec) -> Option<usize> {
-    let (kind, types): (u8, &[u8]) = match codec {
-        Codec::H264 => (header & 0x1f, &[7, 8]),
-        Codec::Vp9 | Codec::Av1 => return None,
-        Codec::Hevc => ((header >> 1) & 0x3f, &[32, 33, 34]),
-    };
-    types.iter().position(|&candidate| candidate == kind)
+    let kind = nal_type(codec, header)?;
+    parameter_set_types(codec)
+        .iter()
+        .position(|&candidate| candidate == kind)
 }
 
 /// Collect the complete decoder configuration from an Annex B access unit.
@@ -27,7 +25,10 @@ pub(crate) fn extract_parameter_sets(au: &[u8], codec: Codec) -> Option<Bytes> {
         };
         sets[slot] = Some(&au[start..end]);
     }
-    let count = if codec == Codec::Hevc { 3 } else { 2 };
+    let count = parameter_set_types(codec).len();
+    if count == 0 {
+        return None;
+    }
     let mut config = Vec::new();
     for set in &sets[..count] {
         config.extend_from_slice((*set)?);

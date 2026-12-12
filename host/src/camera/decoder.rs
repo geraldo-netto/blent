@@ -190,11 +190,13 @@ async fn write_access_unit(
     let picture = crate::annex_scan::annex_b_offsets(packet).any(|(_, offset)| {
         packet
             .get(offset)
-            .is_some_and(|header| matches!(header & 0x9f, 1..=5))
+            .is_some_and(|header| crate::annex_scan::valid_h264_picture_header(*header))
     });
     if picture {
         // AUD with primary_pic_type=7 (all slice types), then rbsp_stop_one_bit.
-        input.write_all(&[0, 0, 0, 1, 9, 0xf0]).await?;
+        input
+            .write_all(&[0, 0, 0, 1, crate::annex_scan::NAL_TYPE_AUD, 0xf0])
+            .await?;
     }
     Ok(())
 }

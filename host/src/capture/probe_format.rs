@@ -30,10 +30,10 @@ pub async fn inspect(
 pub(crate) fn hevc_main_tier(bytes: &[u8]) -> bool {
     let mut seen = false;
     for (_, offset) in crate::annex_scan::annex_b_offsets(bytes) {
-        if bytes
-            .get(offset)
-            .is_none_or(|header| (header >> 1) & 63 != 33)
-        {
+        if bytes.get(offset).is_none_or(|header| {
+            crate::annex_scan::nal_type(Codec::Hevc, *header)
+                != Some(crate::annex_scan::HEVC_NAL_SPS)
+        }) {
             continue;
         }
         // SPS: two-byte NAL header, one byte of VPS/sublayer/nesting fields,
