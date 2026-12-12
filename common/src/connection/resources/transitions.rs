@@ -7,14 +7,8 @@ impl Resources {
         unexpected: &'static str,
         accepts: impl FnOnce(&Slot) -> bool,
     ) -> Result<&mut Slot> {
-        #[cfg(test)]
-        let tablet = self.tablet_peer;
         let slot = self.online(lease)?;
         ensure!(accepts(slot), unexpected);
-        #[cfg(test)]
-        if tablet {
-            slot.live(now)?;
-        }
         ensure!(now >= 0, "invalid monotonic time");
         Ok(slot)
     }
@@ -47,15 +41,11 @@ impl Resources {
             ),
             "not a rejection"
         );
-        #[cfg(test)]
-        let tablet = self.tablet_peer;
         let slot = self.online(lease)?;
         ensure!(
             slot.stage == Stage::Offered && !slot.rejected,
             "unexpected rejection"
         );
-        #[cfg(test)]
-        ensure!(!tablet || !slot.closing, "local result revoked");
         slot.rejected = true;
         slot.closing = true;
         Ok(())
@@ -63,8 +53,6 @@ impl Resources {
     /// Reserve output before this call. Cancellation cannot remove/reorder a
     /// started Commit; process its whole-record completion before host Revoke.
     pub fn start_commit(&mut self, lease: &Lease, now: i64) -> Result<()> {
-        #[cfg(test)]
-        ensure!(!self.tablet_peer, "only host commits");
         let slot = self.online(lease)?;
         slot.live(now)?;
         ensure!(slot.stage == Stage::Prepared, "resource not prepared");
@@ -74,10 +62,6 @@ impl Resources {
     /// The whole Commit was written before processing subsequent peer events.
     /// Install Drain closes an inactive generation without granting authority.
     pub fn commit(&mut self, lease: &Lease, now: i64) -> Result<Install> {
-        #[cfg(test)]
-        if self.tablet_peer {
-            return self.receive_tablet_commit(lease, now);
-        }
         let slot = self.online(lease)?;
         ensure!(slot.stage == Stage::Committing, "unexpected Commit");
         slot.install(now)
@@ -102,8 +86,6 @@ impl Resources {
     /// Host's terminal coordination record, ordered after any Commit. Tablet
     /// replies only after its own actual retirement, never merely kill request.
     pub fn revoke_written(&mut self, lease: &Lease) -> Result<()> {
-        #[cfg(test)]
-        ensure!(!self.tablet_peer, "only host coordinates settlement");
         let slot = self.online(lease)?;
         ensure!(
             slot.closing && slot.stage != Stage::Committing && !slot.revoke_written,
@@ -112,19 +94,13 @@ impl Resources {
         slot.revoke_written = true;
         Ok(())
     }
-    /// Tablet: call after whole Result(Revoked) record finishes. Host: call on
-    /// receipt, behind revoke_written. Tablet must check ready_to_ack BEFORE
-    /// queuing the ACK; this method checks again before releasing the tombstone.
+    /// Consume the peer acknowledgement only after the original revoke write completes.
     pub fn acknowledge(&mut self, lease: &Lease) -> Result<()> {
         ensure!(self.ready_to_ack(lease)?, "settlement not ready");
         self.online(lease)?.settled = true;
         Ok(())
     }
     pub fn ready_to_ack(&mut self, lease: &Lease) -> Result<bool> {
-        #[cfg(test)]
-        if self.tablet_peer {
-            return self.tablet_ready_to_ack(lease);
-        }
         let slot = self.online(lease)?;
         Ok(slot.closing && slot.revoke_written)
     }

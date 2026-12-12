@@ -85,13 +85,9 @@ impl Slot {
 /// A closing slot remains quarantined indefinitely if actual retirement cannot
 /// be established; it cannot stall allocation of another resource's slot.
 pub struct Resources {
-    #[cfg(test)]
-    tablet_peer: bool,
     connection: Ticket,
     connected: bool,
     request: u64,
-    #[cfg(test)]
-    last_offers: [u64; Resource::COUNT],
     generations: [u64; Resource::COUNT],
     slots: [Option<Slot>; Resource::COUNT],
 }
@@ -102,13 +98,9 @@ impl Resources {
             "invalid connection epoch"
         );
         Ok(Self {
-            #[cfg(test)]
-            tablet_peer: false,
             connection,
             connected: true,
             request: 0,
-            #[cfg(test)]
-            last_offers: [0; Resource::COUNT],
             generations: [1; Resource::COUNT],
             slots: std::array::from_fn(|_| None),
         })
@@ -120,8 +112,6 @@ impl Resources {
         now: i64,
         timeout: i64,
     ) -> Result<Lease> {
-        #[cfg(test)]
-        ensure!(!self.tablet_peer, "host request unavailable");
         ensure!(self.request < MAX_COUNTER, "host request unavailable");
         let key = Key {
             resource,
@@ -251,9 +241,9 @@ impl Resources {
 }
 
 #[cfg(test)]
-mod paired_tests;
-#[cfg(test)]
 mod mux_tests;
+#[cfg(test)]
+mod paired_tests;
 
 #[cfg(test)]
 mod tests {

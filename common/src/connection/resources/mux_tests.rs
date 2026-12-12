@@ -1,4 +1,5 @@
 //! T851: compose policy with real mux credits/terminals, not mock retirement.
+use crate::connection::resources::tablet_peer::Tablet;
 use crate::connection::{
     management::Resource,
     mux::Multiplexer,
@@ -43,7 +44,7 @@ fn exchange(left: &mut Multiplexer, right: &mut Multiplexer) {
 fn t851_crossing_commit_drains_real_credits_and_preserves_display() {
     let (mut host, mut tablet) = (
         Resources::new(ticket()).unwrap(),
-        Resources::new_tablet(ticket()).unwrap(),
+        Tablet::new(ticket()).unwrap(),
     );
     let mut left = Multiplexer::new(1, 1, 64, 4, 64).unwrap();
     let mut right = Multiplexer::new(1, 1, 64, 4, 64).unwrap();

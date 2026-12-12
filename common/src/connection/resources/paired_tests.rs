@@ -1,4 +1,5 @@
 //! T851: authority, ordering and actual-retirement contract.
+use crate::connection::resources::tablet_peer::Tablet;
 use crate::connection::{
     management::{Key, Outcome, Resource},
     pairing::{PeerId, Ticket as Connection},
@@ -10,18 +11,18 @@ fn connection(epoch: u64) -> Connection {
         peer: PeerId::parse("ab".repeat(32)).unwrap(),
     }
 }
-fn pair() -> (Resources, Resources) {
+fn pair() -> (Resources, Tablet) {
     (
         Resources::new(connection(1)).unwrap(),
-        Resources::new_tablet(connection(1)).unwrap(),
+        Tablet::new(connection(1)).unwrap(),
     )
 }
-fn offer(host: &mut Resources, tablet: &mut Resources, resource: Resource) -> (Lease, Lease) {
+fn offer(host: &mut Resources, tablet: &mut Tablet, resource: Resource) -> (Lease, Lease) {
     let host_lease = host.begin(resource, 11, 0, 100).unwrap();
     let tablet_lease = tablet.offer(host_lease.key, 22, 0, 100).unwrap();
     (host_lease, tablet_lease)
 }
-fn active(host: &mut Resources, tablet: &mut Resources, resource: Resource) -> (Lease, Lease) {
+fn active(host: &mut Resources, tablet: &mut Tablet, resource: Resource) -> (Lease, Lease) {
     let (h, t) = offer(host, tablet, resource);
     tablet.prepared(&t, 1).unwrap();
     host.prepared(&h, 2).unwrap();
@@ -34,7 +35,7 @@ fn active(host: &mut Resources, tablet: &mut Resources, resource: Resource) -> (
     assert!(tablet.current(&t));
     (h, t)
 }
-fn finish(host: &mut Resources, tablet: &mut Resources, h: &Lease, t: &Lease, installed: bool) {
+fn finish(host: &mut Resources, tablet: &mut Tablet, h: &Lease, t: &Lease, installed: bool) {
     host.revoke(h).unwrap();
     host.revoke_written(h).unwrap();
     tablet.peer_revoke(t).unwrap();
@@ -172,7 +173,7 @@ fn t851_late_prepared_permission_and_admission_cannot_restore_authority() {
 #[test]
 fn t851_invalid_bounds_roles_keys_and_out_of_order_events() {
     assert!(Resources::new(connection(0)).is_err());
-    assert!(Resources::new_tablet(connection(u64::MAX)).is_err());
+    assert!(Tablet::new(connection(u64::MAX)).is_err());
     let (mut h, mut t) = pair();
     for (owner, now, timeout) in [
         (0, 0, 1),
@@ -189,8 +190,7 @@ fn t851_invalid_bounds_roles_keys_and_out_of_order_events() {
         request: 1,
         generation: 1,
     };
-    assert!(h.offer(key, 1, 0, 1).is_err());
-    assert!(t.begin(Resource::Camera, 1, 0, 1).is_err());
+
     for key in [
         Key { request: 0, ..key },
         Key {
@@ -220,7 +220,7 @@ fn t851_invalid_bounds_roles_keys_and_out_of_order_events() {
     assert!(h.admitted(&a, 1).is_err());
     assert!(h.start_commit(&a, 1).is_err());
     assert!(h.revoke_written(&a).is_err());
-    assert!(t.revoke_written(&b).is_err());
+
     assert!(h.acknowledge(&a).is_err());
     assert!(h.native_retired(&a).is_err());
     assert!(h.channels_retired(&a).is_err());
@@ -242,7 +242,7 @@ fn t851_invalid_bounds_roles_keys_and_out_of_order_events() {
     assert!(h.permission_required(&a, -1).is_err());
     t.prepared(&b, 1).unwrap();
     h.prepared(&a, 2).unwrap();
-    assert!(t.start_commit(&b, 3).is_err());
+
     assert!(h.prepared(&a, 3).is_err());
     assert!(h.reject(&a, Outcome::Failed).is_err());
     h.start_commit(&a, 3).unwrap();
@@ -308,4 +308,22 @@ fn t851_bounded_invalid_callback_fuzz_preserves_active_resource() {
         assert!(h.current(&a));
     }
     finish(&mut h, &mut t, &a, &b, true);
+}
+
+#[test]
+fn t2234_wrong_role_operations_are_unavailable_at_compile_time() {
+    // Inherent methods take precedence over trait methods. A role gaining any
+    // forbidden transition breaks its function signature assertion here.
+    trait Absent {
+        fn offer() {}
+        fn begin() {}
+        fn start_commit() {}
+        fn revoke_written() {}
+    }
+    impl Absent for Tablet {}
+    impl Absent for Resources {}
+    let _: fn() = Resources::offer;
+    let _: fn() = Tablet::begin;
+    let _: fn() = Tablet::start_commit;
+    let _: fn() = Tablet::revoke_written;
 }

@@ -1,4 +1,5 @@
 use super::*;
+use crate::connection::resources::tablet_peer::Tablet;
 use crate::connection::{
     management::Resource,
     pairing::{PeerId, Ticket},
@@ -81,8 +82,8 @@ fn t1103_late_peer_preparation_cannot_grant_expired_resource() {
     }
 }
 
-fn tablet() -> Resources {
-    Resources::new_tablet(Ticket {
+fn tablet() -> Tablet {
+    Tablet::new(Ticket {
         epoch: 1,
         peer: PeerId::parse("ab".repeat(32)).unwrap(),
     })
@@ -110,7 +111,7 @@ fn t1103_tablet_offers_preserve_selected_timeout_boundaries() {
         );
     }
     let mut host = resources();
-    assert!(host.offer(key(), 17, 0, 37).is_err());
+
     assert_eq!(
         host.begin(Resource::DisplaySession, 17, 0, 37)
             .unwrap()
