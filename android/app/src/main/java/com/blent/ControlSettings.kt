@@ -74,12 +74,16 @@ internal class ControlSettings(
 
     fun reject(message: JSONObject) {
         val current = HostStreamSettingsJson.read(message) ?: return
-        val requested = message.optJSONObject("requested")
-        val matching = if (requested == null) retained else {
-            val rejected = StreamOverridesJson.read(requested) ?: return
-            matching(rejected).takeUnless { it.empty } ?: return
+        when (message.optString("operation")) {
+            "config" -> {
+                val requested = message.optJSONObject("requested") ?: return
+                val fields = StreamOverridesJson.read(requested) ?: return
+                val matching = matching(fields).takeUnless { it.empty } ?: return
+                retained = retained.merge(matching.confirmed(current))
+            }
+            "mode", "resolution" -> Unit
+            else -> return
         }
-        retained = retained.merge(matching.confirmed(current))
         observe(message)
         onRejected?.invoke(RejectedStreamSettings(
             message.optString("error", "Unsupported stream settings"), retained.bitrateKbps ?: current.bitrateKbps,

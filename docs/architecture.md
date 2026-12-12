@@ -1043,6 +1043,7 @@ remain the fallback. These requested sizes do not confirm display attachment.
 An invalid resolution/FPS update leaves the settings watch unchanged, so it
 cannot retire the working capture session. The requesting control socket receives
 `status: "settings_rejected"`, an `error` string and the current `fps`/`bitrate`.
+The operation field identifies config, resolution, or mode. Only a config refusal rolls back stream overrides.
 Rejected config replies also echo the submitted fields in `requested`; Android
 checks the echoed request against the last submission for each affected field
 and checks the connection generation again when the UI callback runs. A matching

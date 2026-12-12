@@ -156,7 +156,7 @@ class ControlGenerationTest {
             fun reject(fps: Int, bitrate: Int, requested: Int = 20000) {
                 socket.listener.onMessage(socket, JSONObject().put("status", "settings_rejected")
                     .put("fps", fps).put("bitrate", bitrate)
-                    .put("requested", JSONObject().put("bitrate", requested).put("fps", 60)).toString())
+                    .put("operation", "config").put("requested", JSONObject().put("bitrate", requested).put("fps", 60)).toString())
             }
             reject(30, 9000, 12000)
             reject(9, 9000)
@@ -228,9 +228,9 @@ class ControlGenerationTest {
             rig.control.onSettingsRejected = { notices.add(it) }
             val socket = rig.sockets.last()
             val rejected = JSONObject().put("status", "settings_rejected").put("bitrate", 25005).put("fps", 60)
-            socket.listener.onMessage(socket, rejected.put("requested", JSONObject().put("fps", 90).put("bitrate", 25005)).toString())
+            socket.listener.onMessage(socket, rejected.put("operation", "config").put("requested", JSONObject().put("fps", 90).put("bitrate", 25005)).toString())
             assertTrue(notices.isEmpty())
-            socket.listener.onMessage(socket, rejected.put("requested", JSONObject().put("fps", 90).put("bitrate", JSONObject.NULL)).toString())
+            socket.listener.onMessage(socket, rejected.put("operation", "config").put("requested", JSONObject().put("fps", 90).put("bitrate", JSONObject.NULL)).toString())
             assertEquals(StreamOverrides(fps = 60), notices.single().overrides)
             rig.control.disconnect(); rig.open()
             val replay = JSONObject(rig.sockets.last().sent.last())
@@ -248,7 +248,7 @@ class ControlGenerationTest {
             val notices = mutableListOf<RejectedStreamSettings>()
             rig.control.onSettingsRejected = { notices.add(it) }
             val socket = rig.sockets.last()
-            socket.listener.onMessage(socket, "{\"status\":\"settings_rejected\",\"error\":\"geometry\",\"fps\":60,\"bitrate\":20000}")
+            socket.listener.onMessage(socket, "{\"status\":\"settings_rejected\",\"operation\":\"resolution\",\"error\":\"geometry\",\"fps\":60,\"bitrate\":20000}")
             assertEquals("geometry", notices.single().reason)
             assertTrue(notices.single().overrides.empty)
             rig.control.disconnect(); rig.open()

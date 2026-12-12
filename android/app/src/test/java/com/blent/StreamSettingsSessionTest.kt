@@ -51,13 +51,27 @@ class StreamSettingsSessionTest {
         }
     }
 
+    @Test fun t2320GeometryRejectionsPreservePendingStreamOverrides() {
+        for (operation in listOf("mode", "resolution")) Rig().use { rig ->
+            rig.start()
+            rig.session.handle(SettingsEvent.Stream(15000, 90))
+            rig.sockets.last().message(JSONObject().put("status", "settings_rejected").put("operation", operation)
+                .put("fps", 60).put("bitrate", 25005).put("error", "geometry rejected"))
+            rig.flush()
+            assertEquals(StreamOverrides(15000, 90), rig.prefs.streamOverrides)
+            assertEquals("geometry rejected", rig.session.settings.streamError)
+            rig.session.stop(); rig.start()
+            assertEquals(90, rig.sockets.last().configs().single().getInt("fps"))
+        }
+    }
+
     @Test fun t2290RejectedFpsDoesNotReplaceNewerBitrateOrReplayOnReconnect() {
         Rig().use { rig ->
             rig.start()
             rig.session.handle(SettingsEvent.Stream(null, 90))
             rig.session.handle(SettingsEvent.Stream(15000, null))
             rig.sockets.last().message(JSONObject().put("status", "settings_rejected").put("bitrate", 25005).put("fps", 60)
-                .put("requested", JSONObject().put("fps", 90)))
+                .put("operation", "config").put("requested", JSONObject().put("fps", 90)))
             rig.flush()
             assertEquals(StreamOverrides(15000, 60), rig.prefs.streamOverrides)
             assertEquals(15000, rig.session.settings.bitrateKbps)
@@ -73,7 +87,7 @@ class StreamSettingsSessionTest {
             rig.start()
             rig.session.handle(SettingsEvent.Stream(null, 90))
             rig.sockets.last().message(JSONObject().put("status", "settings_rejected").put("bitrate", 25005).put("fps", 60)
-                .put("requested", JSONObject().put("fps", 90)))
+                .put("operation", "config").put("requested", JSONObject().put("fps", 90)))
             rig.session.handle(SettingsEvent.Stream(15000, null))
             rig.flush()
             assertEquals(StreamOverrides(15000, 60), rig.prefs.streamOverrides)
@@ -88,7 +102,7 @@ class StreamSettingsSessionTest {
             socket.greet(25005, 60); rig.flush()
             rig.session.handle(SettingsEvent.Stream(null, 90))
             socket.message(JSONObject().put("status", "settings_rejected").put("bitrate", 25005).put("fps", 60)
-                .put("requested", JSONObject().put("fps", 90)))
+                .put("operation", "config").put("requested", JSONObject().put("fps", 90)))
             rig.session.handle(SettingsEvent.ClearStreamOverrides)
             rig.flush()
             assertTrue(rig.prefs.streamOverrides.empty)
@@ -105,7 +119,7 @@ class StreamSettingsSessionTest {
             rig.start()
             rig.session.handle(SettingsEvent.Stream(null, 90))
             rig.sockets.last().message(JSONObject().put("status", "settings_rejected").put("bitrate", 25005).put("fps", 60)
-                .put("requested", JSONObject().put("fps", 90)))
+                .put("operation", "config").put("requested", JSONObject().put("fps", 90)))
             rig.flush()
             assertEquals(StreamOverrides(fps = 60), rig.prefs.streamOverrides)
             assertEquals(25005, rig.session.settings.bitrateKbps)

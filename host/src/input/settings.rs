@@ -13,6 +13,7 @@ pub(super) trait SettingsSink: Sync {
 }
 
 struct SettingsRejection {
+    operation: &'static str,
     reason: String,
     requested: Option<serde_json::Value>,
 }
@@ -58,7 +59,7 @@ impl SessionSettings<'_> {
         let rejected = self.rejection.lock().unwrap().take()?;
         let current = self.settings.as_ref()?.borrow();
         let mut reply = serde_json::json!({
-            "status": "settings_rejected", "error": rejected.reason,
+            "status": "settings_rejected", "operation": rejected.operation, "error": rejected.reason,
             "fps": current.fps, "bitrate": current.bitrate,
         });
         if let Some(requested) = rejected.requested {
@@ -81,6 +82,7 @@ impl SettingsSink for SessionSettings<'_> {
         let rejection =
             apply_tablet_resolution(self.settings, pixels, millimetres, (self.auto_resolution)());
         *self.rejection.lock().unwrap() = rejection.map(|reason| SettingsRejection {
+            operation: "resolution",
             reason,
             requested: None,
         });
@@ -89,6 +91,7 @@ impl SettingsSink for SessionSettings<'_> {
         let requested = serde_json::json!({ "bitrate": bitrate, "fps": fps, "encoder": encoder });
         let rejection = apply_tablet_config(self.settings, bitrate, fps, encoder);
         *self.rejection.lock().unwrap() = rejection.map(|reason| SettingsRejection {
+            operation: "config",
             reason,
             requested: Some(requested),
         });
@@ -118,6 +121,7 @@ impl SettingsSink for SessionSettings<'_> {
     fn mode(&self, pen_only: bool) {
         if self.fixed_mode.is_some_and(|fixed| fixed != pen_only) {
             *self.rejection.lock().unwrap() = Some(SettingsRejection {
+                operation: "mode",
                 reason: "Display mode unavailable".into(),
                 requested: None,
             });
@@ -368,6 +372,7 @@ mod coverage_tests {
             let reply: serde_json::Value =
                 serde_json::from_str(&adapter.rejection_reply().unwrap()).unwrap();
             assert_eq!(reply["status"], "settings_rejected");
+            assert_eq!(reply["operation"], "resolution");
             assert!(reply.get("requested").is_none());
             assert!(!updates.has_changed().unwrap());
         }

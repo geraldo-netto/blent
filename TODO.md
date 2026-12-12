@@ -98,7 +98,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2320 | open | medium | small | host/src/input/settings.rs:81 and :119 emit untagged resolution/mode rejections. ControlSettings.kt:77 treats those as rejecting all retained FPS/bitrate edits, even a later edit already queued. Identify the rejected operation explicitly and preserve unrelated edits, preferences and reconnect intent. Cover an interleaved mode or resolution refusal followed by an FPS edit. |
 | T2373 | open | medium | small | SessionCoordinator.kt:180–191 restores displayed host FPS after Use host settings, while applyStreamSettings at :352–357 has already set the decoder hint to the requested FPS. If the cleared request is subsequently rejected, ControlSettings.kt:77–82 ignores that old submission and the decoder can keep a different FPS from the UI until another format arrives. Apply a current host observation consistently to the UI and decoder. Verify edit, clear, late refusal and later accepted host changes without undoing host-side edits. |
 | T2363 | open | low | small | android/app/src/main/java/com/blent/HttpReleaseChecks.kt:67–76 makes a whole-buffer ByteArray and builds another response body after checking EOF and the byte limit. Decode from the admitted original source with the same BOM and charset handling. Verify declared and unknown lengths, rejection, cleanup and allocation counts. |
 
