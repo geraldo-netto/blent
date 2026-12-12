@@ -82,7 +82,7 @@ internal class SessionCoordinator(
     private var videoReceiver: DisplaySession<android.view.SurfaceView>? = VideoReceiver(),
     private var touchCapture: TouchCapture? = TouchCapture(),
     releaseChecks: ReleaseChecks = UpdateCheck.requests,
-    private val routeSequence: DisplayRouteSequence = DisplayRouteSequence(),
+    routeSequence: DisplayRouteSequence = DisplayRouteSequence(),
 ) : DisplayRouteTarget {
     var penOnlyMode by mutableStateOf(false); private set
     var showThanks by mutableStateOf(false); private set
@@ -97,8 +97,6 @@ internal class SessionCoordinator(
     private var started by mutableStateOf(false)
     private var stopTokenObservation: (() -> Unit)? = null
     private var decoderAvailable by mutableStateOf(true)
-    private var externalDisplay = !prefs.adbDeliveryPermitted
-    private var externalAvailable = false
     val presentation = StreamPresentation(videoReceiver, touchCapture)
 
     private data class WakeLocal(
@@ -125,8 +123,13 @@ internal class SessionCoordinator(
     private fun powerValues(local: WakeLocal, connection: ControlConnection, state: DisplayWakeState) =
         StreamingPower(local.saver, connection.authenticated && (local.video || local.pen), connection.transport, state)
 
+    private val routeSelector = DisplayRouteSelector(
+        prefs, { touchCapture }, { videoReceiver }, routeSequence, { started }, ::connectControl,
+        ::restartRouteVideo, ::resetRouteVideo, { settings = settings.copy(streamError = it) },
+    )
+
     init {
-        if (externalDisplay) clearRoutes()
+        routeSelector.clearInitialExternalRoutes()
         touchCapture?.setQueueBudget(prefs.controlQueueBytes)
         applyToken(false)
         connectStreamCallbacks()
@@ -326,80 +329,20 @@ internal class SessionCoordinator(
         }
     }
 
-    fun applyToken(restart: Boolean) {
-        val token = prefs.hostToken
-        if (externalDisplay) { adbAfterExternal(token); return }
-        if (token == null) { retireToken(); return }
-        val changed = touchCapture?.token != token
-        touchCapture?.token = token
-        videoReceiver?.token = token
-        // Active reconnect loops also captured the previous token. Retire them
-        // even when control is temporarily disconnected. Background sessions
-        // stay stopped; onStart connects with the updated credentials.
-        if (started && restart && changed) {
-            Log.i("Blent", "New session token — reconnecting")
-            touchCapture?.disconnect()
-            touchCapture?.connect()
-            if (!penOnlyMode && decoderAvailable) {
-                videoReceiver?.stop()
-                reconcileDisplay()
-            }
+    private fun restartRouteVideo() {
+        if (!penOnlyMode && decoderAvailable) {
+            videoReceiver?.stop()
+            reconcileDisplay()
         }
     }
 
-    override fun selectDisplay(endpoint: DisplayEndpoint?) {
-        externalDisplay = true
-        externalAvailable = false
-        try {
-            clearRoutes()
-            if (endpoint == null) {
-                adbAfterExternal(prefs.hostToken)
-                return
-            }
-            installRoutes(routeSequence.next(endpoint.token, endpoint.videoPort, endpoint.controlPort))
-            externalAvailable = true
-        } catch (failure: Exception) { routeFailure(failure) }
-    }
-    private fun clearRoutes() {
-        val failures = cleanupAll({ touchCapture?.routes = null }, { videoReceiver?.routes = null },
-            { touchCapture?.disconnect() }, { videoReceiver?.stop() })
-        check(failures.isEmpty()) { "Display route cleanup incomplete" }
-    }
-    private fun installRoutes(routes: DisplayRoutes) {
-        touchCapture?.routes = routes
-        videoReceiver?.routes = routes
-        // Codec and mode come from the new control greeting before video starts.
+    private fun resetRouteVideo() {
         decoderAvailable = true
-        settings = settings.copy(streamError = null)
-        if (started) connectControl()
-    }
-    private fun routeFailure(failure: Exception) {
-        cleanupAll({ touchCapture?.routes = null }, { videoReceiver?.routes = null },
-            { touchCapture?.disconnect() }, { videoReceiver?.stop() })
-        externalAvailable = false
-        settings = settings.copy(streamError = failure.message ?: "Display route unavailable")
-    }
-    private fun adbAfterExternal(token: String?) {
-        // Only a protected delivery accepted after the latest USB cutoff can
-        // select ADB. Launcher/resume events cannot manufacture this authority.
-        if (externalAvailable || !prefs.adbDeliveryPermitted || token == null) return
-        try {
-            clearRoutes()
-            val adb = AdbDisplayRoutes.create(token)
-            installRoutes(routeSequence.next(token, adb.videoPort, adb.controlPort))
-            externalDisplay = false
-        } catch (failure: Exception) { routeFailure(failure) }
     }
 
-    private fun retireToken() {
-        // Null at initial ADB startup still permits its token-delivery handshake.
-        // Once credentials existed, clearing them must retire their captured work.
-        if (touchCapture?.token == null && videoReceiver?.token == null) return
-        touchCapture?.disconnect()
-        videoReceiver?.stop()
-        touchCapture?.token = null
-        videoReceiver?.token = null
-    }
+    fun applyToken(restart: Boolean) = routeSelector.applyToken(restart)
+
+    override fun selectDisplay(endpoint: DisplayEndpoint?) = routeSelector.selectDisplay(endpoint)
 
 }
 

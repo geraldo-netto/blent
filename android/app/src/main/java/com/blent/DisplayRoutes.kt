@@ -1,5 +1,7 @@
 package com.blent
 
+import android.util.Log
+import android.view.SurfaceView
 /** Immutable local registration snapshot, not remote authority or backend support.
  * Ports are assigned by a local adapter; management messages cannot choose them.
  * Null credentials preserve the existing ADB startup handshake. Credential
@@ -72,4 +74,103 @@ internal class DisplayRouteSequence(initial: Long = 1) {
         check(revision < Long.MAX_VALUE) { "Display route revisions exhausted" }
         return DisplayRoutes(revision + 1, token, videoPort, controlPort).also { revision = it.revision }
     }
+}
+
+/** Activity-owned route arbitration. Session endpoints retain their own stop
+ * and publication boundaries as the selected route is cleared or replaced. */
+internal class DisplayRouteSelector(
+    private val prefs: Prefs,
+    private val controlSession: () -> TouchCapture?,
+    private val displaySession: () -> DisplaySession<SurfaceView>?,
+    private val routeSequence: DisplayRouteSequence,
+    private val started: () -> Boolean,
+    private val connectControl: () -> Unit,
+    private val restartVideo: () -> Unit,
+    private val resetVideo: () -> Unit,
+    private val streamError: (String?) -> Unit,
+) : DisplayRouteTarget {
+    private val touchCapture get() = controlSession()
+    private val videoReceiver get() = displaySession()
+    private var externalDisplay = !prefs.adbDeliveryPermitted
+    private var externalAvailable = false
+
+    fun clearInitialExternalRoutes() {
+        if (externalDisplay) clearRoutes()
+    }
+
+    private fun cleanupRoutes() = cleanupAll(
+        { touchCapture?.routes = null }, { videoReceiver?.routes = null },
+        { touchCapture?.disconnect() }, { videoReceiver?.stop() },
+    )
+
+    fun applyToken(restart: Boolean) {
+        val token = prefs.hostToken
+        if (externalDisplay) { adbAfterExternal(token); return }
+        if (token == null) { retireToken(); return }
+        val changed = touchCapture?.token != token
+        touchCapture?.token = token
+        videoReceiver?.token = token
+        // Active reconnect loops also captured the previous token. Retire them
+        // even when control is temporarily disconnected. Background sessions
+        // stay stopped; onStart connects with the updated credentials.
+        if (started() && restart && changed) {
+            Log.i("Blent", "New session token — reconnecting")
+            touchCapture?.disconnect()
+            touchCapture?.connect()
+            restartVideo()
+        }
+    }
+
+    override fun selectDisplay(endpoint: DisplayEndpoint?) {
+        externalDisplay = true
+        externalAvailable = false
+        try {
+            clearRoutes()
+            if (endpoint == null) {
+                adbAfterExternal(prefs.hostToken)
+                return
+            }
+            installRoutes(routeSequence.next(endpoint.token, endpoint.videoPort, endpoint.controlPort))
+            externalAvailable = true
+        } catch (failure: Exception) { routeFailure(failure) }
+    }
+    private fun clearRoutes() {
+        val failures = cleanupRoutes()
+        check(failures.isEmpty()) { "Display route cleanup incomplete" }
+    }
+    private fun installRoutes(routes: DisplayRoutes) {
+        touchCapture?.routes = routes
+        videoReceiver?.routes = routes
+        // Codec and mode come from the new control greeting before video starts.
+        resetVideo()
+        streamError(null)
+        if (started()) connectControl()
+    }
+    private fun routeFailure(failure: Exception) {
+        cleanupRoutes()
+        externalAvailable = false
+        streamError(failure.message ?: "Display route unavailable")
+    }
+    private fun adbAfterExternal(token: String?) {
+        // Only a protected delivery accepted after the latest USB cutoff can
+        // select ADB. Launcher/resume events cannot manufacture this authority.
+        if (externalAvailable || !prefs.adbDeliveryPermitted || token == null) return
+        try {
+            clearRoutes()
+            val adb = AdbDisplayRoutes.create(token)
+            installRoutes(routeSequence.next(token, adb.videoPort, adb.controlPort))
+            externalDisplay = false
+        } catch (failure: Exception) { routeFailure(failure) }
+    }
+
+    private fun retireToken() {
+        // Null at initial ADB startup still permits its token-delivery handshake.
+        // Once credentials existed, clearing them must retire their captured work.
+        if (touchCapture?.token == null && videoReceiver?.token == null) return
+        touchCapture?.disconnect()
+        videoReceiver?.stop()
+        touchCapture?.token = null
+        videoReceiver?.token = null
+    }
+
 }
