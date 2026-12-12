@@ -1,0 +1,213 @@
+#define _GNU_SOURCE
+#include <dirent.h>
+#include <limits.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/file.h>
+#include <unistd.h>
+
+#include "device.h"
+
+static int choose_card_after(const char *name, int after, int found)
+{
+    const char *digits = name + 4;
+    char *end = NULL;
+    long card = strtol(digits, &end, 10);
+    if (end != digits && *end == '\0' && card > after && card <= INT_MAX
+            && (found < 0 || card < found))
+{
+        found = (int)card;
+    }    return found;
+}
+
+static int find_card_after(const char *drm_path, int after, int found)
+{
+    DIR *drm_dir = opendir(drm_path);
+    if (!drm_dir) return found;
+
+    struct dirent *drm_entry;
+    while ((drm_entry = readdir(drm_dir)) != NULL)
+    {
+        if (strncmp(drm_entry->d_name, "card", 4) != 0)
+            continue;
+        found = choose_card_after(drm_entry->d_name, after, found);
+    }
+    closedir(drm_dir);
+    return found;
+}
+
+static int find_evdi_device_after(const char *root, int after)
+{
+    DIR *dir = opendir(root);
+    if (!dir) return -1;
+
+    struct dirent *entry;
+    int found = -1;
+    while ((entry = readdir(dir)) != NULL)
+    {
+        if (strncmp(entry->d_name, "evdi.", 5) != 0)
+            continue;
+
+        char drm_path[4096];
+        snprintf(drm_path, sizeof(drm_path), "%s/%s/drm", root, entry->d_name);
+
+        found = find_card_after(drm_path, after, found);
+    }
+    closedir(dir);
+    return found;
+}
+
+static int find_evdi_device_in(const char *root)
+{
+    return find_evdi_device_after(root, -1);
+}
+
+static int connector_status_connected(const char *path, const char *name)
+{
+    int connected = 0;
+    char status_path[8192];
+    snprintf(status_path, sizeof(status_path), "%s/%s/status", path, name);
+    FILE *status = fopen(status_path, "r");
+    if (status)
+{
+        char value[32] = {0};
+        if (fgets(value, sizeof(value), status) && strcmp(value, "connected\n") == 0) connected = 1;
+        fclose(status);
+    }    return connected;
+}
+
+static int directory_has_connected_output(const char *path)
+{
+    DIR *connectors = opendir(path);
+    if (!connectors) return 0;
+    int connected = 0;
+    struct dirent *connector;
+    while ((connector = readdir(connectors)) != NULL)
+    {
+        if (strncmp(connector->d_name, "card", 4) != 0 || !strchr(connector->d_name, '-')) continue;
+        if (connector_status_connected(path, connector->d_name)) connected = 1;
+    }
+    closedir(connectors);
+    return connected;
+}
+
+static int card_connected_in(const char *root, int card)
+{
+    DIR *devices = opendir(root);
+    if (!devices) return 0;
+    int connected = 0;
+    struct dirent *device;
+    while (!connected && (device = readdir(devices)) != NULL)
+    {
+        if (strncmp(device->d_name, "evdi.", 5) != 0) continue;
+        char path[4096];
+        snprintf(path, sizeof(path), "%s/%s/drm/card%d", root, device->d_name, card);
+        connected = directory_has_connected_output(path);
+    }
+    closedir(devices);
+    return connected;
+}
+
+static evdi_handle open_available_device_in(const char *root, int pinned, int *index)
+{
+    int card = pinned >= 0 ? pinned : find_evdi_device_in(root);
+    while (card >= 0)
+    {
+        *index = card;
+        if (!card_connected_in(root, card))
+        {
+            evdi_handle handle = evdi_open(card);
+            if (handle != EVDI_INVALID_HANDLE)
+            {
+                /* libevdi permits multiple opens. Hold a kernel-backed lease
+                   on the DRM inode until evdi_close closes this handle. */
+                if (flock(evdi_get_event_ready(handle), LOCK_EX | LOCK_NB) == 0 &&
+                        !card_connected_in(root, card)) return handle;
+                evdi_close(handle);
+            }
+        }
+        if (pinned >= 0) break;
+        card = find_evdi_device_after(root, card);
+    }
+    return EVDI_INVALID_HANDLE;
+}
+
+/* Automatic sessions keep their previous card when it is still free. A
+   strict --card pin never falls back; all paths use the same exclusive lease. */
+static evdi_handle open_session_device_in(const char *root, int pinned, int preferred, int *index)
+{
+    if (pinned >= 0) return open_available_device_in(root, pinned, index);
+    if (preferred >= 0 && find_evdi_device_after(root, preferred - 1) == preferred)
+    {
+        evdi_handle handle = open_available_device_in(root, preferred, index);
+        if (handle != EVDI_INVALID_HANDLE) return handle;
+    }
+    return open_available_device_in(root, -1, index);
+}
+
+static int request_evdi_device(void)
+{
+    if (Xorg_running())
+    {
+        fprintf(stderr, "[evdi-helper] No free pre-created EVDI device; refusing DRM hot-add while Xorg is running.\n"
+                        "[evdi-helper] Increase evdi initial_device_count in your boot configuration and reboot.\n");
+        return 0;
+    }
+    int written = evdi_add_device();
+    if (written <= 0)
+    {
+        fprintf(stderr, "[evdi-helper] Failed to add EVDI device (result=%d); check module and sysfs permissions with blent doctor\n", written);
+        return 0;
+    }
+    return 1;
+}
+
+static evdi_handle wait_for_available_device(const char *root, int timeout_ms,
+                                             const atomic_int *running, int *index)
+{
+    for (int waited = 0; waited < timeout_ms && *running; waited += 100)
+    {
+        evdi_handle handle = open_available_device_in(root, -1, index);
+        if (handle != EVDI_INVALID_HANDLE) return handle;
+        usleep(100000);
+    }
+    return EVDI_INVALID_HANDLE;
+}
+
+evdi_handle acquire_capture_device_in(const char *root, int pinned, int preferred,
+                                     const atomic_int *running, int *index)
+{
+    /* Reuse an existing EVDI device if one is free (e.g. from a previous
+       run) — adding a new DRM card on every restart floods the compositor
+       with display hotplug events. */
+    evdi_handle handle = open_session_device_in(root, pinned, preferred, index);
+    if (handle != EVDI_INVALID_HANDLE)
+    {
+        fprintf(stderr, "[evdi-helper] Reusing EVDI device /dev/dri/card%d\n", (*index));
+    }
+
+    if (handle == EVDI_INVALID_HANDLE)
+    {
+        if (pinned >= 0)
+        {
+            fprintf(stderr, "[evdi-helper] Assigned card%d is unavailable; refusing another slot's card\n", pinned);
+            return EVDI_INVALID_HANDLE;
+        }
+        fprintf(stderr, "[evdi-helper] Creating EVDI device...\n");
+        if (!request_evdi_device()) return EVDI_INVALID_HANDLE;
+
+        fprintf(stderr, "[evdi-helper] Waiting for EVDI device...\n");
+        handle = wait_for_available_device(root, 5000, running, index);
+        if (handle == EVDI_INVALID_HANDLE)
+        {
+            fprintf(stderr, "[evdi-helper] No free EVDI device appeared within timeout.\n"
+                            "[evdi-helper] Check module availability and configured device capacity.\n"
+                            "[evdi-helper] Use scripts/setup-evdi.sh for guarded setup that preserves existing configuration.\n"
+                            "[evdi-helper] Keep the live module loaded. If adding fails, reboot after checking evdi-dkms; see docs/installation.md.\n");
+            return EVDI_INVALID_HANDLE;
+        }
+        fprintf(stderr, "[evdi-helper] Found EVDI device at /dev/dri/card%d\n", (*index));
+    }
+    return handle;
+}

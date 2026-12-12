@@ -17,7 +17,7 @@ static void test_t580_no_reader(void) {
     assert(mkfifo(path, 0600) == 0);
     frame_exchange_init(&g_frames);
     pthread_t writer;
-    assert(start_capture_writer(path, &writer));
+    assert(start_capture_writer(path, 0, &writer));
     g_conversion.last_jobs = 0; /* Reset the pool's diagnostic initializer. */
     struct evdi_mode mode = {8, 8, 60, 32, 0x34325258};
     on_mode_changed(mode, &g_capture);
@@ -46,7 +46,7 @@ static void t580_start(t580_fifo_t *fixture) {
     snprintf(fixture->path, sizeof(fixture->path), "%s/frames", fixture->directory);
     assert(mkfifo(fixture->path, 0600) == 0);
     frame_exchange_init(&g_frames);
-    assert(start_capture_writer(fixture->path, &fixture->writer));
+    assert(start_capture_writer(fixture->path, 0, &fixture->writer));
 }
 
 static void t580_finish(t580_fifo_t *fixture) {

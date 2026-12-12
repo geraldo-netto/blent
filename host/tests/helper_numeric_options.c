@@ -1,26 +1,29 @@
 /* T1610: independent product bounds, before any native admission. */
-static void t1610_numeric_range(const char *name, int *target, int low, int high)
+static void t1610_numeric_range(const char *name, unsigned field, int low, int high, int initial)
 {
     for (int number = -4; number <= 260; number++)
     {
         char value[32];
         snprintf(value, sizeof(value), "%d", number);
         char *args[] = {"helper", (char *)name, value};
-        *target = 42;
         helper_options_t options = parse_helper_options(3, args);
         int valid = number >= low && number <= high;
         assert(options.invalid == !valid);
-        assert(*target == (valid ? number : 42));
+        const int fields[] = {
+            options.fps, options.scale, options.conversion_threads,
+            options.pinned_card, options.preferred_card,
+        };
+        assert(fields[field] == (valid ? number : initial));
     }
 }
 
 static void test_t1610_numeric_options(void)
 {
-    t1610_numeric_range("--fps", &g_capture.fps, 10, 90);
-    t1610_numeric_range("--scale", &g_capture.scale, 1, 4);
-    t1610_numeric_range("--conversion-threads", &g_conversion_threads, 0, 128);
-    t1610_numeric_range("--card", &g_pin_card, -1, INT_MAX);
-    t1610_numeric_range("--preferred-card", &g_preferred_card, -1, INT_MAX);
+    t1610_numeric_range("--fps", 0, 10, 90, 60);
+    t1610_numeric_range("--scale", 1, 1, 4, 1);
+    t1610_numeric_range("--conversion-threads", 2, 0, 128, 0);
+    t1610_numeric_range("--card", 3, -1, INT_MAX, -1);
+    t1610_numeric_range("--preferred-card", 4, -1, INT_MAX, -1);
 }
 
 static void test_t1610_descriptor_options(void)

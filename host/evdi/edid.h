@@ -30,4 +30,8 @@ static inline bool edid_structurally_valid(const unsigned char *bytes, size_t le
     return true;
 }
 
+/* Return an owned, structurally valid allocation of at most EDID_MAX_BYTES.
+ * The caller frees it. On failure return NULL and leave size untouched. */
+unsigned char *read_edid_file(const char *edid_path, long *size);
+
 #endif

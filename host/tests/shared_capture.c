@@ -138,15 +138,16 @@ static void test_t418_capture(void)
 }
 
 static void test_t418_startup(void) {
-    assert(configure_raw_socket(NULL));
+    assert(configure_raw_socket(0));
     const char *invalid[] = {"", "-1", "999999999999999999999999", "3x", "2147483648"};
-    for (unsigned i = 0; i < sizeof(invalid)/sizeof(invalid[0]); i++) assert(!configure_raw_socket(invalid[i]));
+    for (unsigned i = 0; i < sizeof(invalid)/sizeof(invalid[0]); i++) {
+        char *args[] = {"helper", "--capture-socket-fd", (char *)invalid[i]};
+        assert(parse_helper_options(3, args).invalid);
+    }
     int pair[2]; assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, pair) == 0);
-    char text[30]; snprintf(text, sizeof(text), "%d", pair[0]);
-    assert(configure_raw_socket(text));
+    assert(configure_raw_socket(pair[0]));
     pthread_t writer = 0;
-    g_conversion_threads = 1;
-    assert(start_capture_writer(NULL, &writer) && writer == 0);
+    assert(start_capture_writer(NULL, 1, &writer) && writer == 0);
     conv_pool_destroy(&g_conversion);
     raw_ring_close(&g_raw_ring); close(pair[1]);
 }

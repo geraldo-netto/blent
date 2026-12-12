@@ -58,6 +58,9 @@ static void t779_counted_copy(unsigned char *destination, const unsigned char *s
 #undef add_period
 #include "../evdi/idle_control.c"
 #include "../evdi/writer.c"
+#include "../evdi/device.c"
+#include "../evdi/edid.c"
+#include "../evdi/options.c"
 #include "../evdi/evdi_helper.c"
 #undef main
 #undef pthread_create
@@ -480,29 +483,27 @@ static void test_stalled_fifo(int cancel) {
 
 static void test_helper_options(void)
 {
-    g_capture.fps = 60;
-    g_capture.scale = 2;
     char *args[] = {"helper", "--unknown", "--edid", "sample.edid", "--capture-fifo", "/tmp/sample.fifo",
         "--fps", "999", "--scale", "9", "--card", "4", "--edid"};
     helper_options_t options = parse_helper_options((int)(sizeof(args) / sizeof(args[0])), args);
     assert(strcmp(options.edid_path, "sample.edid") == 0);
     assert(strcmp(options.fifo_path, "/tmp/sample.fifo") == 0);
-    assert(g_capture.fps == 60);
+    assert(options.fps == 60);
     assert(options.invalid);
-    assert(g_capture.scale == 2);
-    assert(g_pin_card == 4);
+    assert(options.scale == 1);
+    assert(options.pinned_card == 4);
     char *low[] = {"helper", "--scale", "0", "--fps", "0", "--card", "-1"};
     options = parse_helper_options((int)(sizeof(low) / sizeof(low[0])), low);
     assert(options.edid_path == NULL);
     assert(options.fifo_path == NULL);
     assert(options.invalid);
-    assert(g_capture.scale == 2);
-    assert(g_capture.fps == 60);
-    assert(g_pin_card == -1);
+    assert(options.scale == 1);
+    assert(options.fps == 60);
+    assert(options.pinned_card == -1);
     char *preferred[] = {"helper", "--preferred-card", "7"};
-    parse_helper_options((int)(sizeof(preferred) / sizeof(preferred[0])), preferred);
-    assert(g_preferred_card == 7);
-    assert(g_pin_card == -1);
+    options = parse_helper_options((int)(sizeof(preferred) / sizeof(preferred[0])), preferred);
+    assert(options.preferred_card == 7);
+    assert(options.pinned_card == -1);
 }
 
 static void assert_external_card_preserved(const char *root) {
@@ -605,12 +606,12 @@ static void test_t751(void) {
     snprintf(mock_card_root, sizeof(mock_card_root), "%s", root);
     t751_xorg_running = 1;
     int index = -1;
-    assert(acquire_capture_device_in(root, &index) == EVDI_INVALID_HANDLE);
+    assert(acquire_capture_device_in(root, -1, -1, &g_running, &index) == EVDI_INVALID_HANDLE);
     assert(mock_add_calls == 0 && "T751: exhausted Xorg capacity must not add a DRM card");
     make_test_card(root, 17);
-    evdi_handle reused = acquire_capture_device_in(root, &index);
+    evdi_handle reused = acquire_capture_device_in(root, -1, -1, &g_running, &index);
     assert(reused && index == 17 && mock_add_calls == 0);
-    assert(acquire_capture_device_in(root, &index) == EVDI_INVALID_HANDLE);
+    assert(acquire_capture_device_in(root, -1, -1, &g_running, &index) == EVDI_INVALID_HANDLE);
     assert(mock_add_calls == 0 && "T751: leased Xorg capacity must not trigger hot-add");
     evdi_close(reused);
     snprintf(path, sizeof(path), "%s/card17", root); unlink(path);
@@ -722,7 +723,7 @@ static void test_t383_affinity(void) {
         pid_t child = fork();
         assert(child >= 0);
         if (child == 0) {
-            conv_pool_init();
+            conv_pool_init(0);
             assert(g_conversion.count == expected[i] && "T383: worker budget ignores allowed CPUs");
             conv_pool_destroy(&g_conversion);
             _exit(0);
@@ -745,10 +746,10 @@ static void t474_capacity_case(const char *request, int effective, int failure)
         helper_options_t options = parse_helper_options(3, args);
         if (options.invalid)
         {
-            assert(effective == 0 && g_conversion_threads == 0);
+            assert(effective == 0 && options.conversion_threads == 0);
             _exit(0);
         }
-        conv_pool_init();
+        conv_pool_init(options.conversion_threads);
         assert(g_conversion.count == effective && "T474: explicit capacity ignored or incorrect failure accounting");
         test_conversion(8, 8, 1);
         conv_pool_destroy(&g_conversion);
@@ -774,7 +775,7 @@ static void test_t474_capacity(void)
 
 static void test_t047(void) {
     fail_worker = 2;
-    conv_pool_init();
+    conv_pool_init(0);
     assert(g_conversion.count == 2 && "T047: count only successfully created workers");
     test_conversion(8, 8, 1);
     stop_test_pool();
@@ -922,7 +923,7 @@ static void test_t254(void)
     g_capture.mode_w = g_capture.mode_h = g_frames.width = g_frames.height = 8;
     g_capture.mode_stride = 8 * 4;
     g_capture.scale = 1;
-    conv_pool_init();
+    conv_pool_init(0);
     assert(g_conversion.count > 1);
     for (int frame = 0; frame < 4; frame++)
     {
@@ -1352,9 +1353,11 @@ static void test_t343(void) {
    The Rust daemon fixture starts concurrent helpers and owns their lifetime. */
 static int t330_command_lease(int argc, char **argv, const char *root) {
     snprintf(mock_card_root, sizeof(mock_card_root), "%s", root);
-    parse_helper_options(argc, argv);
+    helper_options_t options = parse_helper_options(argc, argv);
+    assert(!options.invalid);
     int card = -1;
-    evdi_handle handle = acquire_capture_device_in(root, &card);
+    evdi_handle handle = acquire_capture_device_in(root, options.pinned_card, options.preferred_card,
+                                                   &g_running, &card);
     if (handle == EVDI_INVALID_HANDLE) return 1;
     printf("EVDI_CONNECTED card%d\n", card);
     fflush(stdout);
@@ -1433,6 +1436,7 @@ static void t226_requests(const char *root, int *live, int *stale) {
 static int t226_command(int argc, char **argv, const char *root) {
     helper_options_t options = parse_helper_options(argc, argv);
     assert(options.fifo_path);
+    apply_helper_options(&options);
     g_fifo.path = options.fifo_path;
     signal(SIGTERM, handle_signal);
     signal(SIGPIPE, SIG_IGN);
@@ -1485,7 +1489,8 @@ static void test_t415_open(void) {
     snprintf(fifo, sizeof(fifo), "%s/frames", root);
     snprintf(request, sizeof(request), "%s/request", root);
     char *args[] = {"helper", "--pipe-size-file", request};
-    parse_helper_options(3, args);
+    helper_options_t options = parse_helper_options(3, args);
+    apply_helper_options(&options);
     assert(mkfifo(fifo, 0600) == 0);
     int reader = open(fifo, O_RDONLY | O_NONBLOCK);
     assert(reader >= 0);

@@ -95,7 +95,8 @@ static void test_t492_idle(void)
     assert(idle_control_begin(&state.idle, path));
     t492_publish(path, text, (size_t)size);
     char *args[] = {"helper", "--idle-control-file", path};
-    parse_helper_options(3, args);
+    helper_options_t options = parse_helper_options(3, args);
+    apply_helper_options(&options);
     g_fifo.fd = ends[1];
     frame_exchange_init(&g_frames);
     assert(!writer_frame_due(&g_writer, &state, 0) &&

@@ -225,20 +225,21 @@ static void test_t1021_boundaries(void)
     for (size_t length = 0; length <= 32; length++)
         t1021_invalid_length(length);
     t1021_blocked_ack();
-    assert(configure_capture_control(NULL));
-    helper_options_t bad_raw = {.socket_fd = "-1"};
+    assert(configure_capture_control(0));
+    helper_options_t bad_raw = {.socket_fd = -1};
     assert(!configure_capture_channels(&bad_raw));
     const char *invalid[] = {"", "junk", "2", "-1", "2147483648", "3tail"};
     for (size_t i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++)
-        assert(!configure_capture_control(invalid[i]));
+    {
+        char *args[] = {"helper", "--capture-activity-fd", (char *)invalid[i]};
+        assert(parse_helper_options(3, args).invalid);
+    }
     char *argv[] = {"helper", "--edid", "/unused", "--capture-activity-fd", "-1"};
     assert(evdi_helper_main(5, argv) == 2);
     assert(!mock_open_calls && !mock_add_calls);
     capture_control_t control;
     int peer = t1021_pair(&control);
-    char value[32];
-    snprintf(value, sizeof(value), "%d", control.fd);
-    assert(configure_capture_control(value));
+    assert(configure_capture_control(control.fd));
     assert(g_capture.control == &g_control && g_control.fd == control.fd);
     close(peer);
     close(control.fd);

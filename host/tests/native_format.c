@@ -53,9 +53,10 @@ static void test_t783_native_cursor(void) {
 }
 
 static void test_t783_format_options(void) {
-    assert(configure_capture_format(NULL) && !g_capture.normalize_rgba);
-    assert(configure_capture_format("canonical") && g_capture.normalize_rgba);
-    assert(configure_capture_format("native") && !g_capture.normalize_rgba);
+    int normalize_rgba;
+    assert(parse_helper_format(NULL, &normalize_rgba) && !normalize_rgba);
+    assert(parse_helper_format("canonical", &normalize_rgba) && normalize_rgba);
+    assert(parse_helper_format("native", &normalize_rgba) && !normalize_rgba);
     const char *invalid[] = {"", "junk", "NATIVE", "canonical-tail", "-1", " native"};
     for (unsigned i=0;i<sizeof(invalid)/sizeof(invalid[0]);i++) {
         assert(!setenv("BLENT_CAPTURE_FORMAT", invalid[i], 1));

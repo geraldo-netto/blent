@@ -67,7 +67,7 @@ static void test_t497_main(void) {
     mock_monotonic_ms = 0;
     g_running = 1;
     int found = -1;
-    evdi_handle available = wait_for_available_device(root, 1, &found);
+    evdi_handle available = wait_for_available_device(root, 1, &g_running, &found);
     assert(available != EVDI_INVALID_HANDLE && found == 17);
     evdi_close(available);
     long size = 0;
@@ -77,7 +77,7 @@ static void test_t497_main(void) {
     char *args[] = {"helper", "--edid", edid, "--conversion-threads", "128"};
     assert(evdi_helper_main(5, args) == 0);
     assert(mock_disconnect_calls == 1 && t497_event_count == 6);
-    assert(g_conversion_threads == 128);
+    assert(parse_helper_options(5, args).conversion_threads == 128);
     unlink(edid);
     char path[4096];
     snprintf(path, sizeof(path), "%s/card17", root); unlink(path);
@@ -85,10 +85,10 @@ static void test_t497_main(void) {
     snprintf(path, sizeof(path), "%s/evdi.17/drm", root); rmdir(path);
     snprintf(path, sizeof(path), "%s/evdi.17", root); rmdir(path);
     add_result = 1;
-    assert(acquire_capture_device_in(root, &found) == EVDI_INVALID_HANDLE);
+    assert(acquire_capture_device_in(root, -1, -1, &g_running, &found) == EVDI_INVALID_HANDLE);
     assert(mock_add_calls == 1);
     g_running = 1;
-    assert(wait_for_available_device(root, 1, &found) == EVDI_INVALID_HANDLE);
+    assert(wait_for_available_device(root, 1, &g_running, &found) == EVDI_INVALID_HANDLE);
     rmdir(root);
 }
 
@@ -160,10 +160,7 @@ static void test_t1936_distinct_capture_channels_retire(void)
     int raw[2], control[2];
     assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, raw) == 0);
     assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, control) == 0);
-    char raw_text[32], control_text[32];
-    snprintf(raw_text, sizeof(raw_text), "%d", raw[0]);
-    snprintf(control_text, sizeof(control_text), "%d", control[0]);
-    helper_options_t options = {.socket_fd = raw_text, .activity_fd = control_text};
+    helper_options_t options = {.socket_fd = raw[0], .activity_fd = control[0]};
     assert(configure_capture_channels(&options));
     int placeholder = open("/dev/null", O_RDONLY);
     assert(placeholder >= 0);
@@ -183,10 +180,7 @@ static void test_t1936_failed_control_retires_raw_endpoint(void)
     assert(socketpair(AF_UNIX, SOCK_SEQPACKET, 0, raw) == 0);
     int bad = open("/dev/null", O_RDONLY);
     assert(bad >= 3);
-    char raw_text[32], control_text[32];
-    snprintf(raw_text, sizeof(raw_text), "%d", raw[0]);
-    snprintf(control_text, sizeof(control_text), "%d", bad);
-    helper_options_t options = {.socket_fd = raw_text, .activity_fd = control_text};
+    helper_options_t options = {.socket_fd = raw[0], .activity_fd = bad};
     assert(!configure_capture_channels(&options));
     assert(!g_capture.raw_ring && !g_capture.control);
     assert(fcntl(raw[0], F_GETFD) == -1 && errno == EBADF);
@@ -220,6 +214,13 @@ static void test_t1947_reads_complete_extended_edid(void)
     assert(unlink(path) == 0);
 }
 
+static int parsed_conversion_capacity(const char *text)
+{
+    char *args[] = {"helper", "--conversion-threads", (char *)text};
+    helper_options_t options = parse_helper_options(3, args);
+    return options.invalid ? -1 : options.conversion_threads;
+}
+
 static void t497_mutate_capacities(void)
 {
     unsigned seed = 497;
@@ -232,7 +233,7 @@ static void t497_mutate_capacities(void)
             text[j] = (char)(33 + seed % 94);
         }
         text[64] = 0;
-        int value = conversion_capacity(text);
+        int value = parsed_conversion_capacity(text);
         assert(value >= -1 && value <= MAX_CONV_THREADS);
     }
 }
@@ -240,10 +241,9 @@ static void t497_mutate_capacities(void)
 static void t497_writer_startup(void) {
     frame_exchange_init(&g_frames);
     g_running = 0; /* Real thread exits immediately; never opens the sentinel path. */
-    g_conversion_threads = 2;
     pthread_t writer = 0;
     t497_fail_writer = 1;
-    assert(!start_capture_writer("/unopened-t497-fifo", &writer));
+    assert(!start_capture_writer("/unopened-t497-fifo", 2, &writer));
     assert(!writer && g_fifo.fd == -1);
     conv_pool_destroy(&g_conversion);
     t497_fail_writer = 0;
@@ -252,7 +252,7 @@ static void t497_writer_startup(void) {
     assert(pthread_mutex_init(&g_conversion.mutex, NULL) == 0);
     assert(pthread_cond_init(&g_conversion.done, NULL) == 0);
     assert(!g_conversion.shutdown && "T763: each startup owns a fresh conversion pool");
-    assert(start_capture_writer("/unopened-t497-fifo", &writer));
+    assert(start_capture_writer("/unopened-t497-fifo", 2, &writer));
     assert(pthread_join(writer, NULL) == 0 && g_fifo.fd == -1);
     conv_pool_destroy(&g_conversion);
     frame_exchange_free(&g_frames);
@@ -281,12 +281,12 @@ static void test_t497_bounds(void)
     /* Numeric capacities never wrap into an accepted worker count. */
     const char *invalid[] = {"", "-1", "129", "1junk", "128\n", "9999999999999999999999999999999999"};
     for (unsigned i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++)
-        assert(conversion_capacity(invalid[i]) == -1);
+        assert(parsed_conversion_capacity(invalid[i]) == -1);
     for (int n = -1024; n < 1024; n++)
     {
         char text[32]; snprintf(text, sizeof(text), "%d", n);
         int expected = n >= 0 && n <= MAX_CONV_THREADS ? n : -1;
-        assert(conversion_capacity(text) == expected);
+        assert(parsed_conversion_capacity(text) == expected);
     }
     t497_mutate_capacities();
     t497_writer_startup();

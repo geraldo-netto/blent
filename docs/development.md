@@ -253,7 +253,10 @@ host/              Rust daemon
     frame_exchange.c triple buffers, dirty histories and generation-tagged leases
     fifo_writer.c    nonblocking writes and damaged-inode quarantine
     writer.c         lease ownership, pacing and idle keepalives
-    evdi_helper.c    options, device acquisition, signals and teardown
+    device.c         discovery and exclusive DRM handle lease
+    edid.c           bounded EDID loading and validation
+    options.c        CLI and environment options
+    evdi_helper.c    capture assembly, signals and teardown
 common/            settings, commands, version parsing, runtime session ledger
   src/cli.rs         Current shared CLI grammar
   src/edid.rs        shared fixed-porch EDID encoder and scalar request contract

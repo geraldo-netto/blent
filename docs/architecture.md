@@ -570,8 +570,10 @@ descriptor and quarantined inode/descriptor, retaining the same `FIFO_RESET`
 contract with the Rust supervisor. Shutdown joins the writer and conversion
 workers before freeing their buffers. These ownership interfaces retain mutexes,
 condition variables and atomics; moving state into contexts does not replace
-synchronization. `evdi_helper.c` remains the process composition root for options,
-device acquisition, signals and ordered teardown. The module test links the C
+synchronization. `evdi_helper.c` applies parsed options, loads the EDID before
+device acquisition and owns signals and ordered teardown. `options.c` parses the
+CLI and environment, `edid.c` loads and validates the EDID, and `device.c` acquires
+an exclusive DRM handle lease. The module test links the C
 files separately, while the existing injected-syscall harness retains the full
 helper regressions, including sanitizer checks and FIFO recovery integration.
 
