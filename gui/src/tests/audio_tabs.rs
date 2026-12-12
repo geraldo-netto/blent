@@ -5,7 +5,7 @@ use super::*;
 fn t1664_microphone_and_speakers_have_separate_navigation_and_controls() {
     let (_root, mut app) = settings_test_app(Tab::Settings);
     let context = egui::Context::default();
-    let draft = app.cfg.clone();
+    let draft = app.draft.edited.clone();
     for (title, heading, other) in [
         ("Microphone", "Microphone sharing", "Speakers sharing"),
         ("Speakers", "Speakers sharing", "Microphone sharing"),
@@ -19,7 +19,7 @@ fn t1664_microphone_and_speakers_have_separate_navigation_and_controls() {
         let labels = window_test_frame(&mut app, &context, vec![]);
         assert!(labels.iter().any(|(text, _)| text == heading));
         assert!(!labels.iter().any(|(text, _)| text == other));
-        assert_eq!(app.cfg, draft);
+        assert_eq!(app.draft.edited, draft);
         assert!(app.microphone.backend.is_none());
         assert!(app.speakers.backend.is_none());
     }

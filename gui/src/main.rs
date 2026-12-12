@@ -20,6 +20,7 @@ mod conversion_settings;
 mod cursor_settings;
 #[cfg(any(windows, test))]
 mod direct_input_settings;
+mod draft;
 mod draft_scope;
 mod gpu_settings;
 mod media_owner;
@@ -149,11 +150,8 @@ struct App {
     #[cfg(windows)]
     _monitor_worker: Option<monitor_inventory::Worker>,
     store: ConfigStore,
-    save: Option<settings::PendingSave>,
+    draft: draft::Draft,
     close_intent: window_lifecycle::CloseIntent,
-    cfg: FileConfig,
-    saved_cfg: FileConfig,
-    config_observed_after: Option<std::time::Instant>,
     status: Arc<Mutex<Status>>,
     message: String,
     feedback_area: FeedbackArea,
@@ -338,11 +336,9 @@ impl App {
             nfc: nfc_panel::Panel::default(),
             _status_worker: Some(worker),
             store,
-            save: None,
+
             close_intent: Default::default(),
-            config_observed_after: None,
-            saved_cfg: cfg.clone(),
-            cfg,
+            draft: draft::Draft::new(cfg.clone(), cfg),
             status,
             message: String::new(),
             feedback_area: FeedbackArea::default(),
@@ -369,57 +365,10 @@ impl App {
         }
     }
 
-    fn apply(&mut self, restart: bool) {
-        if self.busy() {
-            return;
-        }
-        let restart = (restart && self.cfg.requires_restart_from(&self.saved_cfg))
-            .then(|| Box::new(restart_daemon) as settings::Restart);
-        self.save = Some(settings::PendingSave::start(
-            self.store.clone(),
-            self.cfg.clone(),
-            self.saved_cfg.clone(),
-            restart,
-        ));
-        self.feedback_area = FeedbackArea::Settings;
-        self.message = "Saving…".into();
-    }
-
     fn busy(&self) -> bool {
-        self.action.is_some() || self.save.is_some()
+        self.action.is_some() || self.draft.pending.is_some()
     }
 
-    fn discard_draft(&mut self) {
-        let camera_changed = self.cfg.camera.options != self.saved_cfg.camera.options;
-        self.cfg = self.saved_cfg.clone();
-        if camera_changed {
-            if let Some(error) = self.camera.restore_adjustments(&self.cfg.camera.options) {
-                self.feedback_area = FeedbackArea::Settings;
-                self.message = format!("Camera settings could not be restored: {error}");
-            }
-        }
-    }
-
-    fn poll_save(&mut self) {
-        if !self.save.as_ref().is_some_and(|save| save.is_finished()) {
-            return;
-        }
-        let save = self.save.take().unwrap();
-        let submitted = save.submitted.clone();
-        match save.finish() {
-            Ok(saved) => {
-                self.message = saved.message();
-                // Only edits made after submission override the committed
-                // snapshot, including concurrent disk changes merged by it.
-                if let Ok(edited) = self.cfg.merge_edits(&submitted, saved.config.clone()) {
-                    self.cfg = edited;
-                }
-                self.saved_cfg = saved.config;
-                self.config_observed_after = Some(std::time::Instant::now());
-            }
-            Err(error) => self.message = error,
-        }
-    }
 }
 
 fn change_service_state(running: bool) -> String {
@@ -505,7 +454,7 @@ impl App {
         self.placement.apply(ctx);
         self.poll_action();
         let status = self.status.lock().map(|s| s.clone()).unwrap_or_default();
-        self.refresh_config(status.config.as_ref());
+        self.draft.refresh(status.config.as_ref());
         if self.footer_visible() {
             self.show_footer(ctx, &status);
         }
@@ -598,69 +547,6 @@ impl App {
         }
     }
 
-    fn show_validation_error(&self, ui: &mut egui::Ui) -> bool {
-        match self.cfg.validate() {
-            Ok(()) => true,
-            Err(error) => {
-                ui.label(
-                    egui::RichText::new(format!("{error:#}")).color(ui.visuals().error_fg_color),
-                );
-                false
-            }
-        }
-    }
-
-    fn footer_visible(&self) -> bool {
-        self.cfg != self.saved_cfg || self.busy() || self.tab.section() == Tab::Settings
-    }
-
-    fn show_footer(&mut self, ctx: &egui::Context, status: &Status) {
-        // Keep actions visible and aligned with the bounded settings page.
-        egui::TopBottomPanel::bottom("footer").show(ctx, |ui| {
-            workspace_style::content(ui, workspace_style::FORM_WIDTH, |ui| {
-                self.footer_content(ui, status);
-            });
-        });
-    }
-
-    fn footer_content(&mut self, ui: &mut egui::Ui, status: &Status) {
-        ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
-        ui.add_space(8.0);
-        let dirty = self.cfg != self.saved_cfg;
-        let valid = self.show_validation_error(ui);
-        self.footer_actions(ui, status, dirty, valid);
-        if dirty && status.daemon_running && self.cfg.requires_restart_from(&self.saved_cfg) {
-            ui.small("Saving restarts display sharing for every tablet.");
-        }
-        if !self.message.is_empty() {
-            ui.add_space(8.0);
-            self.show_feedback(ui, self.feedback_area);
-        }
-        ui.add_space(2.0);
-    }
-
-    fn footer_actions(&mut self, ui: &mut egui::Ui, status: &Status, dirty: bool, valid: bool) {
-        ui.horizontal_wrapped(|ui| {
-            let label = settings::apply_label(status.daemon_running, &self.cfg, &self.saved_cfg);
-            if ui
-                .add_enabled(dirty && valid && !self.busy(), egui::Button::new(label))
-                .clicked()
-            {
-                self.apply(status.daemon_running);
-            }
-            if dirty
-                && ui
-                    .add_enabled(!self.busy(), egui::Button::new("Discard"))
-                    .clicked()
-            {
-                self.discard_draft();
-            }
-            if let Some(page) = draft_scope::show(ui, &self.cfg, &self.saved_cfg) {
-                self.tab = page;
-            }
-        });
-    }
-
     fn show_feedback(&self, ui: &mut egui::Ui, area: FeedbackArea) {
         if self.feedback_area != area || self.message.is_empty() {
             return;
@@ -698,7 +584,7 @@ impl App {
             if ui.button("Report compatibility").on_hover_text(
                 "Opens a GitHub issue pre-filled with your setup. Nothing is sent until you submit it.").clicked()
             {
-                let url = compatibility_url(&os_release_name(), &self.cfg.encoder,
+                let url = compatibility_url(&os_release_name(), &self.draft.edited.encoder,
                     &status.tablets.iter().map(|device| device.name()).collect::<Vec<_>>().join(", "), env!("CARGO_PKG_VERSION"));
                 ui.ctx().open_url(egui::OpenUrl::new_tab(url));
             }
@@ -725,7 +611,7 @@ impl App {
     }
 
     fn show_system_setup(&mut self, ui: &mut egui::Ui, status: &Status) {
-        let capacity = display_capacity(status, &self.cfg);
+        let capacity = display_capacity(status, &self.draft.edited);
         ui.label(capacity_guidance::setup_reason(capacity));
         if let Some(note) = capacity_guidance::setup_note(capacity) {
             ui.label(egui::RichText::new(note).small().weak());
@@ -737,7 +623,7 @@ impl App {
             )
             .clicked()
         {
-            let max_tablets = self.cfg.max_tablets;
+            let max_tablets = self.draft.edited.max_tablets;
             self.run_action(FeedbackArea::Setup, "Set up display and input", move || {
                 run_system_setup(max_tablets)
                     .map(|outcome| capacity_guidance::setup_message(&outcome))
@@ -758,7 +644,7 @@ impl App {
             });
             return;
         }
-        let needs_setup = needs_system_setup(status, &self.cfg);
+        let needs_setup = needs_system_setup(status, &self.draft.edited);
         let missing_pkgs = !status.ffmpeg_ok;
         if needs_setup || missing_pkgs {
             let background = ui.visuals().panel_fill;
@@ -856,25 +742,25 @@ impl App {
 
     fn setting_encoder(&mut self, ui: &mut egui::Ui) {
         let label = ui.label("Encoder").id;
-        let selected = if self.cfg.encoder == "auto" {
+        let selected = if self.draft.edited.encoder == "auto" {
             "Automatic (measure compatible encoders)"
         } else {
-            blent_config::encoding::find(&self.cfg.encoder)
+            blent_config::encoding::find(&self.draft.edited.encoder)
                 .map(|encoder| encoder.label)
-                .unwrap_or(&self.cfg.encoder)
+                .unwrap_or(&self.draft.edited.encoder)
         };
         let value = selected.to_owned();
         let response = egui::ComboBox::from_id_salt("encoder")
             .selected_text(selected)
             .show_ui(ui, |ui| {
                 ui.selectable_value(
-                    &mut self.cfg.encoder,
+                    &mut self.draft.edited.encoder,
                     "auto".to_string(),
                     "Automatic (measure compatible encoders)",
                 );
                 for encoder in blent_config::encoding::ENCODERS {
                     ui.selectable_value(
-                        &mut self.cfg.encoder,
+                        &mut self.draft.edited.encoder,
                         encoder.name.to_string(),
                         encoder.label,
                     );
@@ -891,13 +777,13 @@ impl App {
             // sharper — while the stored value is the encoder's
             // quantiser, where lower is better.
             let mut sharpness =
-                (MAX_QUALITY - self.cfg.quality.clamp(MIN_QUALITY, MAX_QUALITY)) as f32;
+                (MAX_QUALITY - self.draft.edited.quality.clamp(MIN_QUALITY, MAX_QUALITY)) as f32;
             let span = (MAX_QUALITY - MIN_QUALITY) as f32;
             if ui
                 .add(egui::Slider::new(&mut sharpness, 0.0..=span).show_value(false))
                 .changed()
             {
-                self.cfg.quality = MAX_QUALITY - sharpness.round() as u32;
+                self.draft.edited.quality = MAX_QUALITY - sharpness.round() as u32;
             }
             ui.label(
                 egui::RichText::new("This, not the bitrate, sets how sharp text looks")
@@ -909,11 +795,11 @@ impl App {
     }
 
     fn setting_bitrate(&mut self, ui: &mut egui::Ui) {
-        let uncapped = blent_config::encoding::find(&self.cfg.encoder)
+        let uncapped = blent_config::encoding::find(&self.draft.edited.encoder)
             .is_some_and(|encoder| encoder.backend == blent_config::encoding::Backend::Vaapi);
         let explanation = if uncapped {
             "Unused with VAAPI: constant quality (CQP) has no bitrate cap. Adjust Quality above."
-        } else if self.cfg.encoder == "auto" {
+        } else if self.draft.edited.encoder == "auto" {
             "Auto may select VAAPI, which ignores this limit. Other encoders use their own rate control."
         } else {
             "Encoder rate-control setting; actual output depends on quality and content."
@@ -924,7 +810,7 @@ impl App {
             "Bitrate"
         });
         ui.vertical(|ui| {
-            ui.add_enabled_ui(!uncapped, |ui| bitrate_slider(ui, &mut self.cfg.bitrate));
+            ui.add_enabled_ui(!uncapped, |ui| bitrate_slider(ui, &mut self.draft.edited.bitrate));
             ui.label(egui::RichText::new(explanation).weak().size(11.0));
         });
         ui.end_row();
@@ -932,14 +818,14 @@ impl App {
 
     fn setting_frame_rate(&mut self, ui: &mut egui::Ui) {
         let label = ui.label("Frame rate").id;
-        let value = format!("{} fps", self.cfg.fps);
+        let value = format!("{} fps", self.draft.edited.fps);
         // Blent supports at most 90 FPS. Validation also checks the
         // selected resolution/FPS against the generated EDID clock limit.
         let response = egui::ComboBox::from_id_salt("fps")
-            .selected_text(format!("{} fps", self.cfg.fps))
+            .selected_text(format!("{} fps", self.draft.edited.fps))
             .show_ui(ui, |ui| {
                 for f in [30u32, 60, 90] {
-                    ui.selectable_value(&mut self.cfg.fps, f, format!("{} fps", f));
+                    ui.selectable_value(&mut self.draft.edited.fps, f, format!("{} fps", f));
                 }
             });
         accessibility::combo(response.response, label, &value);
@@ -955,7 +841,7 @@ impl App {
     fn setting_updates(&mut self, ui: &mut egui::Ui) {
         ui.label("Updates");
         ui.checkbox(
-            &mut self.cfg.check_updates,
+            &mut self.draft.edited.check_updates,
             "Check for a newer release on start",
         );
         ui.end_row();
@@ -964,9 +850,9 @@ impl App {
     fn setting_tablets(&mut self, ui: &mut egui::Ui, status: &Status) {
         ui.label("Tablets");
         ui.vertical(|ui| {
-            ui.add(egui::Slider::new(&mut self.cfg.max_tablets, 1..=4).text("at once"));
+            ui.add(egui::Slider::new(&mut self.draft.edited.max_tablets, 1..=4).text("at once"));
             let note = if capabilities().system_setup {
-                capacity_guidance::tablets_note(display_capacity(status, &self.cfg))
+                capacity_guidance::tablets_note(display_capacity(status, &self.draft.edited))
             } else {
                 "Each tablet becomes its own screen.".into()
             };
@@ -992,7 +878,7 @@ impl App {
 
     fn position_selector(&mut self, ui: &mut egui::Ui) {
         egui::ComboBox::from_id_salt("position")
-            .selected_text(match self.cfg.position.as_str() {
+            .selected_text(match self.draft.edited.position.as_str() {
                 "left" => "Left of the other screens",
                 "above" => "Above the other screens",
                 "below" => "Below the other screens",
@@ -1005,7 +891,7 @@ impl App {
                     ("above", "Above the other screens"),
                     ("below", "Below the other screens"),
                 ] {
-                    ui.selectable_value(&mut self.cfg.position, v.to_string(), label);
+                    ui.selectable_value(&mut self.draft.edited.position, v.to_string(), label);
                 }
             });
     }
@@ -1013,11 +899,11 @@ impl App {
     fn setting_colour_depth(&mut self, ui: &mut egui::Ui) {
         ui.label("Colour depth");
         ui.vertical(|ui| {
-            let hevc = blent_config::video::Codec::from_encoder(&self.cfg.encoder)
+            let hevc = blent_config::video::Codec::from_encoder(&self.draft.edited.encoder)
                 == blent_config::video::Codec::Hevc;
             ui.add_enabled(
                 hevc,
-                egui::Checkbox::new(&mut self.cfg.ten_bit, "10-bit (HEVC Main10)"),
+                egui::Checkbox::new(&mut self.draft.edited.ten_bit, "10-bit (HEVC Main10)"),
             );
             ui.label(
                 egui::RichText::new(if hevc {
@@ -1036,27 +922,27 @@ impl App {
     fn setting_resolution(&mut self, ui: &mut egui::Ui) {
         ui.label("Resolution");
         ui.vertical(|ui| {
-            ui.checkbox(&mut self.cfg.auto_resolution, "Auto (match the tablet)");
+            ui.checkbox(&mut self.draft.edited.auto_resolution, "Auto (match the tablet)");
             ui.horizontal(|ui| {
                 ui.add_enabled(
-                    !self.cfg.auto_resolution,
-                    egui::DragValue::new(&mut self.cfg.width)
+                    !self.draft.edited.auto_resolution,
+                    egui::DragValue::new(&mut self.draft.edited.width)
                         .range(640..=MAX_DIMENSION)
                         .speed(8),
                 );
                 ui.label("×");
                 ui.add_enabled(
-                    !self.cfg.auto_resolution,
-                    egui::DragValue::new(&mut self.cfg.height)
+                    !self.draft.edited.auto_resolution,
+                    egui::DragValue::new(&mut self.draft.edited.height)
                         .range(480..=MAX_DIMENSION)
                         .speed(8),
                 );
             });
-            if self.cfg.auto_resolution {
+            if self.draft.edited.auto_resolution {
                 ui.label(
                     egui::RichText::new(format!(
                         "currently {} × {}",
-                        self.cfg.width, self.cfg.height
+                        self.draft.edited.width, self.draft.edited.height
                     ))
                     .weak()
                     .size(11.0),
@@ -1076,9 +962,9 @@ impl App {
         ui.vertical(|ui| {
             ui.set_min_width(250.0);
             ui.add_enabled(
-                self.cfg.input_pen || self.cfg.pen_only,
+                self.draft.edited.input_pen || self.draft.edited.pen_only,
                 egui::Checkbox::new(
-                    &mut self.cfg.pen_only,
+                    &mut self.draft.edited.pen_only,
                     "Graphics tablet instead of a second screen",
                 ),
             );
@@ -1107,7 +993,7 @@ impl App {
         #[cfg(windows)]
         {
             let snapshot = self.monitors.read();
-            direct_input_settings::show(ui, &mut self.cfg, snapshot.monitors());
+            direct_input_settings::show(ui, &mut self.draft.edited, snapshot.monitors());
             if let Some(notice) = snapshot.notice(std::time::Instant::now()) {
                 ui.label(notice);
             }
@@ -1123,22 +1009,22 @@ impl App {
         ui.label("Input devices");
         ui.vertical(|ui| {
             ui.checkbox(
-                &mut self.cfg.input_touch,
+                &mut self.draft.edited.input_touch,
                 "Touchscreen (taps on the tablet)",
             );
             ui.add_enabled(
-                !self.cfg.pen_only || !self.cfg.input_pen,
+                !self.draft.edited.pen_only || !self.draft.edited.input_pen,
                 egui::Checkbox::new(
-                    &mut self.cfg.input_pen,
+                    &mut self.draft.edited.input_pen,
                     "Pen tablet (stylus, pressure, tilt)",
                 ),
             );
             // Preserve the dormant preference. The daemon creates a pointer
             // only when both pen and pointer are enabled.
             ui.add_enabled(
-                self.cfg.input_pen,
+                self.draft.edited.input_pen,
                 egui::Checkbox::new(
-                    &mut self.cfg.input_pointer,
+                    &mut self.draft.edited.input_pointer,
                     "Pointer that stays where the pen lifted",
                 ),
             );
@@ -1160,14 +1046,14 @@ impl App {
         ui.label("Stream detail");
         ui.vertical(|ui| {
             egui::ComboBox::from_id_salt("stream_scale")
-                .selected_text(match self.cfg.stream_scale {
+                .selected_text(match self.draft.edited.stream_scale {
                     1 => "Full — sharpest",
                     2 => "Half — fewer pixels",
                     n => scale_label(n),
                 })
                 .show_ui(ui, |ui| {
-                    ui.selectable_value(&mut self.cfg.stream_scale, 1, "Full — sharpest");
-                    ui.selectable_value(&mut self.cfg.stream_scale, 2, "Half — fewer pixels");
+                    ui.selectable_value(&mut self.draft.edited.stream_scale, 1, "Full — sharpest");
+                    ui.selectable_value(&mut self.draft.edited.stream_scale, 2, "Half — fewer pixels");
                 });
             ui.label(
                 egui::RichText::new(
@@ -1177,7 +1063,7 @@ impl App {
                 .weak()
                 .size(11.0),
             );
-            stream_settings::low_resolutions(ui, &mut self.cfg);
+            stream_settings::low_resolutions(ui, &mut self.draft.edited);
         });
         ui.end_row();
     }
@@ -1186,7 +1072,7 @@ impl App {
         ui.label("Plug & play");
         ui.vertical(|ui| {
             ui.checkbox(
-                &mut self.cfg.auto_launch_app,
+                &mut self.draft.edited.auto_launch_app,
                 "Open the app when a tablet attaches",
             );
             self.login_startup_control(ui, status.autostart);
@@ -1232,11 +1118,11 @@ impl App {
 
     fn setting_calibration(&mut self, ui: &mut egui::Ui) {
         ui.label("Automatic profiles");
-        let available = self.cfg.calibration_generation < u32::MAX;
+        let available = self.draft.edited.calibration_generation < u32::MAX;
         if ui.add_enabled(available, egui::Button::new("Recalibrate display"))
             .on_hover_text("Tune automatic profiles again on next Save & restart all displays. Saved profiles otherwise survive reconnects and reboots. Manual encoder choices take precedence.")
             .clicked() {
-            self.cfg.request_recalibration();
+            self.draft.edited.request_recalibration();
         }
         if !available {
             ui.label("Recalibration limit reached.");
@@ -1246,7 +1132,7 @@ impl App {
 
     fn setting_adaptive_idle(&mut self, ui: &mut egui::Ui) {
         ui.label("Idle capture");
-        ui.checkbox(&mut self.cfg.adaptive_idle, "Reduce idle updates when measured safe")
+        ui.checkbox(&mut self.draft.edited.adaptive_idle, "Reduce idle updates when measured safe")
             .on_hover_text("Experimental Linux CLI capture option. Automatic profiles only. Tests 2 idle updates/s for the current measured encoder and named Android decoder, with automatic fallback to 5. Motion keeps your selected FPS. Save & restart all displays to change.");
         ui.end_row();
     }
@@ -1254,7 +1140,7 @@ impl App {
     fn show_video_settings(&mut self, ui: &mut egui::Ui, status: &Status) {
         settings_grid(ui, "video-basics", |ui| {
             self.setting_encoder(ui);
-            gpu_settings::show(ui, &mut self.cfg, status);
+            gpu_settings::show(ui, &mut self.draft.edited, status);
             self.setting_frame_rate(ui);
             self.setting_resolution(ui);
         });
@@ -1278,11 +1164,11 @@ impl App {
         self.setting_colour_depth(ui);
         self.setting_stream_detail(ui);
         if capabilities().conversion_pool {
-            conversion_settings::show(ui, &mut self.cfg.conversion_threads);
-            conversion_settings::encoder_workers(ui, &mut self.cfg.encoder_workers);
+            conversion_settings::show(ui, &mut self.draft.edited.conversion_threads);
+            conversion_settings::encoder_workers(ui, &mut self.draft.edited.encoder_workers);
         }
         if capabilities().pipe_capacity {
-            pipe_settings::show(ui, &mut self.cfg.pipe_capacity_mib, status);
+            pipe_settings::show(ui, &mut self.draft.edited.pipe_capacity_mib, status);
         }
     }
 
@@ -1291,7 +1177,7 @@ impl App {
             self.setting_tablets(ui, status);
             let desktop = blent_config::desktop::Desktop::current();
             self.setting_position(ui, desktop);
-            cursor_settings::show(ui, &mut self.cfg.cursor_scope, desktop);
+            cursor_settings::show(ui, &mut self.draft.edited.cursor_scope, desktop);
             self.setting_mode(ui);
             self.setting_input_devices(ui);
         });
@@ -1319,10 +1205,10 @@ impl App {
         ui.label("CPU scheduling");
         ui.vertical(|ui| {
             egui::ComboBox::from_id_salt("scheduling-priority")
-                .selected_text(format!("{:?}", self.cfg.scheduling_priority))
+                .selected_text(format!("{:?}", self.draft.edited.scheduling_priority))
                 .show_ui(ui, |ui| {
                     for priority in [Priority::High, Priority::Normal] {
-                        ui.selectable_value(&mut self.cfg.scheduling_priority, priority, format!("{priority:?}"));
+                        ui.selectable_value(&mut self.draft.edited.scheduling_priority, priority, format!("{priority:?}"));
                     }
                 });
             ui.small("High requests more CPU time under load. OS permissions can limit it; smoother playback is not guaranteed. Reopen settings to update this window's priority.");
@@ -1350,7 +1236,7 @@ impl App {
             Tab::Connections => self.show_connections(ui, status),
             Tab::About => self.show_about(ui, status),
             Tab::Audio(direction) => self.show_audio_settings(ui, direction),
-            Tab::Camera => self.camera.show(ui, &mut self.cfg.camera.options),
+            Tab::Camera => self.camera.show(ui, &mut self.draft.edited.camera.options),
             Tab::Display => self.show_display_settings(ui, status),
             Tab::Settings => self.show_general_settings(ui, status),
         }
@@ -1379,11 +1265,11 @@ impl App {
         match direction {
             AudioDirection::Microphone => {
                 self.microphone
-                    .show(ui, &mut self.cfg.audio.microphone, direction)
+                    .show(ui, &mut self.draft.edited.audio.microphone, direction)
             }
             AudioDirection::Speakers => {
                 self.speakers
-                    .show(ui, &mut self.cfg.audio.speakers, direction)
+                    .show(ui, &mut self.draft.edited.audio.speakers, direction)
             }
         }
     }
@@ -1626,8 +1512,8 @@ mod tests {
     fn t1195_terminal_recalibration_clicks_preserve_original_cache_identity() {
         for initial in [u32::MAX - 1, u32::MAX] {
             let (_directory, mut app) = settings_test_app(Tab::Video);
-            app.cfg.calibration_generation = initial;
-            app.cfg.encoder = "h264_vaapi_baseline".into();
+            app.draft.edited.calibration_generation = initial;
+            app.draft.edited.encoder = "h264_vaapi_baseline".into();
             let ctx = egui::Context::default();
             for attempt in 1..=3u64 {
                 click_settings_text(
@@ -1638,11 +1524,11 @@ mod tests {
                 );
                 let expected = (u64::from(initial) + attempt).min(u64::from(u32::MAX));
                 assert_eq!(
-                    u64::from(app.cfg.calibration_generation),
+                    u64::from(app.draft.edited.calibration_generation),
                     expected,
                     "T1195: recalibration reused an old cache identity"
                 );
-                assert_eq!(app.cfg.encoder, "h264_vaapi_baseline");
+                assert_eq!(app.draft.edited.encoder, "h264_vaapi_baseline");
             }
             let text = calibration_test_frame(&mut app, &ctx, Vec::new());
             assert!(text
@@ -1661,14 +1547,14 @@ mod tests {
         let (_settings_directory, mut app) = settings_test_app(Tab::Video);
         app.store = ConfigStore::new(directory.path().join("config.toml"));
         let ctx = egui::Context::default();
-        assert_eq!(app.cfg.calibration_generation, 0);
+        assert_eq!(app.draft.edited.calibration_generation, 0);
         click_settings_text(
             &mut app,
             &ctx,
             "Recalibrate display",
             calibration_test_frame,
         );
-        assert_eq!(app.cfg.calibration_generation, 1);
+        assert_eq!(app.draft.edited.calibration_generation, 1);
         app.apply(false);
         wait_for_work(&mut app);
         assert_eq!(app.store.load().calibration_generation, 1);
@@ -1678,15 +1564,15 @@ mod tests {
             "Recalibrate display",
             calibration_test_frame,
         );
-        assert_eq!(app.cfg.calibration_generation, 2);
-        app.cfg.calibration_generation = u32::MAX;
+        assert_eq!(app.draft.edited.calibration_generation, 2);
+        app.draft.edited.calibration_generation = u32::MAX;
         click_settings_text(
             &mut app,
             &ctx,
             "Recalibrate display",
             calibration_test_frame,
         );
-        assert_eq!(app.cfg.calibration_generation, u32::MAX);
+        assert_eq!(app.draft.edited.calibration_generation, u32::MAX);
         app.apply(false);
         wait_for_work(&mut app);
         assert_eq!(app.store.load().calibration_generation, u32::MAX);
@@ -1717,7 +1603,7 @@ mod tests {
         let (_settings_directory, mut app) = settings_test_app(Tab::Video);
         let ctx = egui::Context::default();
         ctx.style_mut(|style| style.animation_time = 0.0);
-        let before = app.cfg.clone();
+        let before = app.draft.edited.clone();
         let labels = video_test_frame(&mut app, &ctx, vec![]);
         assert!(labels.iter().any(|(text, _)| text == "Encoder"));
         assert!(
@@ -1727,7 +1613,7 @@ mod tests {
         click_settings_text(&mut app, &ctx, "Advanced video settings", video_test_frame);
         let labels = video_test_frame(&mut app, &ctx, vec![]);
         assert!(labels.iter().any(|(text, _)| text == "Capture pipe buffer"));
-        assert_eq!(app.cfg, before);
+        assert_eq!(app.draft.edited, before);
         click_settings_text(&mut app, &ctx, "Advanced video settings", video_test_frame);
         assert!(!video_test_frame(&mut app, &ctx, vec![])
             .iter()
@@ -1774,11 +1660,11 @@ mod tests {
     #[test]
     fn t894_usb_tab_is_lazy_and_keeps_existing_settings_independent() {
         let (_directory, mut app) = settings_test_app(Tab::Connections);
-        let original = app.cfg.clone();
+        let original = app.draft.edited.clone();
         let ctx = egui::Context::default();
         let labels = window_test_frame(&mut app, &ctx, vec![]);
         assert!(labels.iter().any(|(text, _)| text == "Find USB devices"));
-        assert_eq!(app.cfg, original);
+        assert_eq!(app.draft.edited, original);
         for tab in [
             Tab::Video,
             Tab::Display,
@@ -1790,7 +1676,7 @@ mod tests {
             app.tab = tab;
             window_test_frame(&mut app, &ctx, vec![]);
         }
-        assert_eq!(app.cfg, original);
+        assert_eq!(app.draft.edited, original);
     }
 
     pub(super) fn settings_test_app(tab: Tab) -> (tempfile::TempDir, App) {
@@ -1818,11 +1704,9 @@ mod tests {
                 #[cfg(windows)]
                 _monitor_worker: None,
                 store,
-                save: None,
+
                 close_intent: Default::default(),
-                cfg,
-                saved_cfg,
-                config_observed_after: None,
+                draft: draft::Draft::new(cfg, saved_cfg),
                 tab,
                 message: String::new(),
                 feedback_area: FeedbackArea::default(),
@@ -1891,13 +1775,13 @@ mod tests {
         });
         let (_settings_directory, mut app) = settings_test_app(Tab::Video);
         app.store = store;
-        app.cfg.fps = 30;
+        app.draft.edited.fps = 30;
         let started = std::time::Instant::now();
         app.apply(false);
         let elapsed = started.elapsed();
         // Stay inside the same range enforced by the real quality slider.
-        app.cfg.quality = MIN_QUALITY + 1;
-        app.cfg.fps = 45;
+        app.draft.edited.quality = MIN_QUALITY + 1;
+        app.draft.edited.fps = 45;
         app.apply(false); // A pending save must not enqueue another transaction.
                           // The fixture owns the lock: simulate a separate disk edit before the
                           // queued GUI transaction is allowed to read/merge it.
@@ -1913,21 +1797,21 @@ mod tests {
             "T378: apply blocked for {elapsed:?}"
         );
         wait_for_save(&mut app);
-        assert_eq!(app.saved_cfg.fps, 30);
-        assert_eq!(app.saved_cfg.position, "left");
+        assert_eq!(app.draft.saved.fps, 30);
+        assert_eq!(app.draft.saved.position, "left");
         assert_eq!(
-            app.cfg.quality,
+            app.draft.edited.quality,
             MIN_QUALITY + 1,
             "T378: edits made during save survive"
         );
-        assert_eq!(app.cfg.fps, 45);
-        assert_ne!(app.cfg, app.saved_cfg);
-        assert_eq!(app.store.load(), app.saved_cfg);
+        assert_eq!(app.draft.edited.fps, 45);
+        assert_ne!(app.draft.edited, app.draft.saved);
+        assert_eq!(app.store.load(), app.draft.saved);
     }
 
     fn wait_for_save(app: &mut App) {
         wait_for_work(app);
-        assert_eq!(app.saved_cfg.fps, 30, "{}", app.message);
+        assert_eq!(app.draft.saved.fps, 30, "{}", app.message);
     }
 
     pub(super) fn wait_for_work(app: &mut App) {
@@ -1946,18 +1830,18 @@ mod tests {
         std::fs::write(&path, "invalid = [").unwrap();
         let (_settings_directory, mut app) = settings_test_app(Tab::Video);
         app.store = ConfigStore::new(path.clone());
-        let baseline = app.saved_cfg.clone();
-        app.cfg.fps = 30;
-        let edits = app.cfg.clone();
+        let baseline = app.draft.saved.clone();
+        app.draft.edited.fps = 30;
+        let edits = app.draft.edited.clone();
         app.apply(false);
         wait_for_work(&mut app);
         assert!(app.message.starts_with("Save failed:"), "{}", app.message);
-        assert_eq!(app.saved_cfg, baseline);
-        assert_eq!(app.cfg, edits);
+        assert_eq!(app.draft.saved, baseline);
+        assert_eq!(app.draft.edited, edits);
         std::fs::write(&path, "").unwrap();
         app.apply(false);
         wait_for_save(&mut app);
-        assert_eq!(app.saved_cfg, app.cfg);
+        assert_eq!(app.draft.saved, app.draft.edited);
     }
 
     pub(super) fn settings_test_frame(
@@ -2041,9 +1925,9 @@ mod tests {
         {
             let (_settings_directory, mut app) = settings_test_app(Tab::Video);
             app.status.lock().unwrap().daemon_running = false;
-            app.cfg.width = width;
-            app.cfg.height = height;
-            app.cfg.fps = fps;
+            app.draft.edited.width = width;
+            app.draft.edited.height = height;
+            app.draft.edited.fps = fps;
             let ctx = egui::Context::default();
             let text = window_test_frame(&mut app, &ctx, Vec::new());
             assert!(
@@ -2052,7 +1936,7 @@ mod tests {
             );
             click_settings_text(&mut app, &ctx, "Save", window_test_frame);
             assert!(
-                app.save.is_none(),
+                app.draft.pending.is_none(),
                 "T332/T321: invalid draft must not start saving"
             );
         }
@@ -2065,20 +1949,20 @@ mod tests {
         let pen = "Pen tablet (stylus, pressure, tilt)";
         let mode = "Graphics tablet instead of a second screen";
         click_settings_text(&mut app, &ctx, pen, input_test_frame);
-        assert!(!app.cfg.input_pen);
+        assert!(!app.draft.edited.input_pen);
         click_settings_text(&mut app, &ctx, mode, input_test_frame);
-        assert!(!app.cfg.pen_only, "T288: mode needs a pen");
+        assert!(!app.draft.edited.pen_only, "T288: mode needs a pen");
         click_settings_text(&mut app, &ctx, pen, input_test_frame);
         click_settings_text(&mut app, &ctx, mode, input_test_frame);
-        assert!(app.cfg.pen_only);
+        assert!(app.draft.edited.pen_only);
         click_settings_text(&mut app, &ctx, pen, input_test_frame);
         assert!(
-            app.cfg.input_pen,
+            app.draft.edited.input_pen,
             "T288: leave mode before disabling its pen"
         );
         click_settings_text(&mut app, &ctx, mode, input_test_frame);
         click_settings_text(&mut app, &ctx, pen, input_test_frame);
-        assert!(!app.cfg.input_pen);
+        assert!(!app.draft.edited.input_pen);
     }
 
     #[test]
@@ -2110,12 +1994,12 @@ mod tests {
         std::fs::write(&path, "pen_only = true\ninput_pen = false\n").unwrap();
         let (_settings_directory, mut app) = settings_test_app(Tab::Display);
         app.store = ConfigStore::new(path.clone());
-        app.cfg = app.store.load();
-        app.saved_cfg = app.cfg.clone();
+        app.draft.edited = app.store.load();
+        app.draft.saved = app.draft.edited.clone();
         let ctx = egui::Context::default();
         let text = input_test_frame(&mut app, &ctx, Vec::new());
         assert_eq!(
-            app.cfg, app.saved_cfg,
+            app.draft.edited, app.draft.saved,
             "T288: do not silently change an invalid file"
         );
         assert!(text.iter().any(|(text, _)| text.contains("requires Pen")));
@@ -2143,12 +2027,12 @@ mod tests {
     fn t344_idle_input_settings_preserve_dormant_pointer_preference() {
         for pointer in [false, true] {
             let (_settings_directory, mut app) = settings_test_app(Tab::Display);
-            app.cfg.input_pen = false;
-            app.cfg.input_pointer = pointer;
-            app.saved_cfg = app.cfg.clone();
+            app.draft.edited.input_pen = false;
+            app.draft.edited.input_pointer = pointer;
+            app.draft.saved = app.draft.edited.clone();
             input_test_frame(&mut app, &egui::Context::default(), Vec::new());
             assert_eq!(
-                app.cfg, app.saved_cfg,
+                app.draft.edited, app.draft.saved,
                 "T344: displaying settings is not an edit"
             );
         }
@@ -2159,7 +2043,7 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let (_settings_directory, mut app) = settings_test_app(Tab::Display);
         app.store = ConfigStore::new(root.path().join("config.toml"));
-        app.saved_cfg = app.cfg.clone();
+        app.draft.saved = app.draft.edited.clone();
         let ctx = egui::Context::default();
         click_settings_text(
             &mut app,
@@ -2167,9 +2051,9 @@ mod tests {
             "Pen tablet (stylus, pressure, tilt)",
             input_test_frame,
         );
-        assert!(!app.cfg.input_pen);
+        assert!(!app.draft.edited.input_pen);
         assert!(
-            app.cfg.input_pointer,
+            app.draft.edited.input_pointer,
             "T344: disabling pen must retain preference"
         );
         app.apply(false);
@@ -2183,12 +2067,12 @@ mod tests {
             "Pen tablet (stylus, pressure, tilt)",
             input_test_frame,
         );
-        assert!(app.cfg.input_pen);
-        assert!(app.cfg.input_pointer);
+        assert!(app.draft.edited.input_pen);
+        assert!(app.draft.edited.input_pointer);
         click_settings_text(&mut app, &ctx, "Discard", window_test_frame);
-        assert_eq!(app.cfg, app.saved_cfg);
-        assert!(!app.cfg.input_pen);
-        assert!(app.cfg.input_pointer);
+        assert_eq!(app.draft.edited, app.draft.saved);
+        assert!(!app.draft.edited.input_pen);
+        assert!(app.draft.edited.input_pointer);
     }
 
     #[cfg(target_os = "linux")]
@@ -2231,11 +2115,11 @@ mod tests {
     #[test]
     fn t727_video_exposes_encoding_gpu_without_changing_existing_choice() {
         let (_settings_directory, mut app) = settings_test_app(Tab::Video);
-        app.cfg.vaapi_device = "/dev/dri/by-path/pci-existing-render".into();
-        let before = app.cfg.clone();
+        app.draft.edited.vaapi_device = "/dev/dri/by-path/pci-existing-render".into();
+        let before = app.draft.edited.clone();
         let labels = video_test_frame(&mut app, &egui::Context::default(), vec![]);
         assert!(labels.iter().any(|(label, _)| label == "Encoding GPU"));
-        assert_eq!(app.cfg, before);
+        assert_eq!(app.draft.edited, before);
     }
 
     fn gpu_test_frame(
@@ -2244,7 +2128,7 @@ mod tests {
         events: Vec<egui::Event>,
     ) -> Vec<(String, egui::Rect)> {
         settings_test_frame(app, ctx, events, |app, ui| {
-            gpu_settings::show(ui, &mut app.cfg, &app.status.lock().unwrap());
+            gpu_settings::show(ui, &mut app.draft.edited, &app.status.lock().unwrap());
         })
     }
 
@@ -2276,16 +2160,16 @@ mod tests {
             gpu_test_frame,
         );
         click_settings_text(&mut app, &ctx, "First GPU", gpu_test_frame);
-        assert_eq!(app.cfg.encoding_gpu, "stable-one");
-        assert!(app.cfg.requires_restart_from(&app.saved_cfg));
+        assert_eq!(app.draft.edited.encoding_gpu, "stable-one");
+        assert!(app.draft.edited.requires_restart_from(&app.draft.saved));
         app.apply(false);
         wait_for_work(&mut app);
         assert_eq!(app.store.load().encoding_gpu, "stable-one");
-        assert!(!app.cfg.requires_restart_from(&app.saved_cfg));
+        assert!(!app.draft.edited.requires_restart_from(&app.draft.saved));
         click_settings_text(&mut app, &ctx, "First GPU", gpu_test_frame);
         click_settings_text(&mut app, &ctx, "CPU (software encoders)", gpu_test_frame);
-        assert_eq!(app.cfg.encoding_gpu, "software");
-        app.cfg.encoder = "h264_nvenc".into();
+        assert_eq!(app.draft.edited.encoding_gpu, "software");
+        app.draft.edited.encoder = "h264_nvenc".into();
         app.status.lock().unwrap().active_gpus =
             vec!["Active encoder: libx264 · CPU / software".into()];
         let labels = gpu_test_frame(&mut app, &ctx, vec![]);
@@ -2298,12 +2182,12 @@ mod tests {
         assert!(labels
             .iter()
             .any(|(label, _)| label.contains("Active encoder: libx264")));
-        app.cfg.encoding_gpu = "stale".into();
+        app.draft.edited.encoding_gpu = "stale".into();
         let labels = gpu_test_frame(&mut app, &ctx, vec![]);
         assert!(labels
             .iter()
             .any(|(label, _)| label.contains("Unavailable saved GPU: stale")));
-        assert_eq!(app.cfg.encoding_gpu, "stale");
+        assert_eq!(app.draft.edited.encoding_gpu, "stale");
         app.status.lock().unwrap().gpus = Default::default();
         let labels = gpu_test_frame(&mut app, &ctx, vec![]);
         assert!(labels
@@ -2337,7 +2221,7 @@ mod tests {
     ) -> Vec<(String, egui::Rect)> {
         settings_test_frame(app, ctx, events, |app, ui| {
             let status = app.status.lock().unwrap().clone();
-            pipe_settings::show(ui, &mut app.cfg.pipe_capacity_mib, &status);
+            pipe_settings::show(ui, &mut app.draft.edited.pipe_capacity_mib, &status);
         })
     }
 
@@ -2362,18 +2246,18 @@ mod tests {
         use blent_config::scheduling::Priority;
         let (_settings_directory, mut app) = settings_test_app(Tab::Settings);
         let ctx = egui::Context::default();
-        assert_eq!(app.cfg.scheduling_priority, Priority::High);
+        assert_eq!(app.draft.edited.scheduling_priority, Priority::High);
         let labels = scheduling_test_frame(&mut app, &ctx, vec![]);
         assert!(labels
             .iter()
             .any(|(text, _)| text.contains("High priority active")));
         click_settings_text(&mut app, &ctx, "High", scheduling_test_frame);
         click_settings_text(&mut app, &ctx, "Normal", scheduling_test_frame);
-        assert_eq!(app.cfg.scheduling_priority, Priority::Normal);
-        assert!(app.cfg.requires_restart_from(&app.saved_cfg));
+        assert_eq!(app.draft.edited.scheduling_priority, Priority::Normal);
+        assert!(app.draft.edited.requires_restart_from(&app.draft.saved));
         click_settings_text(&mut app, &ctx, "Normal", scheduling_test_frame);
         click_settings_text(&mut app, &ctx, "High", scheduling_test_frame);
-        assert_eq!(app.cfg.scheduling_priority, Priority::High);
+        assert_eq!(app.draft.edited.scheduling_priority, Priority::High);
         app.scheduling_status = "This process: High priority unavailable; using OS settings".into();
         let labels = scheduling_test_frame(&mut app, &ctx, vec![]);
         assert!(labels
@@ -2384,26 +2268,26 @@ mod tests {
     #[test]
     fn t492_idle_option_is_explicit_and_keeps_motion_fps() {
         let (_settings_directory, mut app) = settings_test_app(Tab::Video);
-        app.cfg = app.saved_cfg.clone();
-        let fps = app.cfg.fps;
+        app.draft.edited = app.draft.saved.clone();
+        let fps = app.draft.edited.fps;
         let ctx = egui::Context::default();
-        assert!(!app.cfg.adaptive_idle);
+        assert!(!app.draft.edited.adaptive_idle);
         click_settings_text(
             &mut app,
             &ctx,
             "Reduce idle updates when measured safe",
             idle_test_frame,
         );
-        assert!(app.cfg.adaptive_idle);
-        assert_eq!(app.cfg.fps, fps);
-        assert!(app.cfg.requires_restart_from(&app.saved_cfg));
+        assert!(app.draft.edited.adaptive_idle);
+        assert_eq!(app.draft.edited.fps, fps);
+        assert!(app.draft.edited.requires_restart_from(&app.draft.saved));
         click_settings_text(
             &mut app,
             &ctx,
             "Reduce idle updates when measured safe",
             idle_test_frame,
         );
-        assert_eq!(app.cfg, app.saved_cfg);
+        assert_eq!(app.draft.edited, app.draft.saved);
     }
 
     fn encoder_workers_test_frame(
@@ -2412,25 +2296,25 @@ mod tests {
         events: Vec<egui::Event>,
     ) -> Vec<(String, egui::Rect)> {
         settings_test_frame(app, ctx, events, |app, ui| {
-            conversion_settings::encoder_workers(ui, &mut app.cfg.encoder_workers);
+            conversion_settings::encoder_workers(ui, &mut app.draft.edited.encoder_workers);
         })
     }
 
     #[test]
     fn t612_worker_control_preserves_manual_capacity_and_auto() {
         let (_settings_directory, mut app) = settings_test_app(Tab::Video);
-        app.cfg = app.saved_cfg.clone();
+        app.draft.edited = app.draft.saved.clone();
         let ctx = egui::Context::default();
         click_settings_text(&mut app, &ctx, "Auto", encoder_workers_test_frame);
         click_settings_text(&mut app, &ctx, "Manual", encoder_workers_test_frame);
-        assert_eq!(app.cfg.encoder_workers, 1);
-        assert!(app.cfg.requires_restart_from(&app.saved_cfg));
-        app.cfg.encoder_workers = 64;
+        assert_eq!(app.draft.edited.encoder_workers, 1);
+        assert!(app.draft.edited.requires_restart_from(&app.draft.saved));
+        app.draft.edited.encoder_workers = 64;
         encoder_workers_test_frame(&mut app, &ctx, vec![]);
-        assert_eq!(app.cfg.encoder_workers, 64);
+        assert_eq!(app.draft.edited.encoder_workers, 64);
         click_settings_text(&mut app, &ctx, "Manual", encoder_workers_test_frame);
         click_settings_text(&mut app, &ctx, "Auto", encoder_workers_test_frame);
-        assert_eq!(app.cfg, app.saved_cfg);
+        assert_eq!(app.draft.edited, app.draft.saved);
     }
 
     fn conversion_test_frame(
@@ -2439,29 +2323,29 @@ mod tests {
         events: Vec<egui::Event>,
     ) -> Vec<(String, egui::Rect)> {
         settings_test_frame(app, ctx, events, |app, ui| {
-            conversion_settings::show(ui, &mut app.cfg.conversion_threads);
+            conversion_settings::show(ui, &mut app.draft.edited.conversion_threads);
         })
     }
 
     #[test]
     fn t474_conversion_control_switches_auto_manual_and_preserves_custom_capacity() {
         let (_settings_directory, mut app) = settings_test_app(Tab::Video);
-        app.cfg = app.saved_cfg.clone();
+        app.draft.edited = app.draft.saved.clone();
         let ctx = egui::Context::default();
         click_settings_text(&mut app, &ctx, "Auto", conversion_test_frame);
         click_settings_text(&mut app, &ctx, "Manual", conversion_test_frame);
-        assert_eq!(app.cfg.conversion_threads, 1);
-        assert!(app.cfg.requires_restart_from(&app.saved_cfg));
-        app.cfg.conversion_threads = 128;
+        assert_eq!(app.draft.edited.conversion_threads, 1);
+        assert!(app.draft.edited.requires_restart_from(&app.draft.saved));
+        app.draft.edited.conversion_threads = 128;
         let text = conversion_test_frame(&mut app, &ctx, vec![]);
         assert!(
             text.iter().any(|(label, _)| label.contains("128")),
             "T474: {text:?}"
         );
-        assert_eq!(app.cfg.conversion_threads, 128);
+        assert_eq!(app.draft.edited.conversion_threads, 128);
         click_settings_text(&mut app, &ctx, "Manual", conversion_test_frame);
         click_settings_text(&mut app, &ctx, "Auto", conversion_test_frame);
-        assert_eq!(app.cfg, app.saved_cfg);
+        assert_eq!(app.draft.edited, app.draft.saved);
     }
 
     type SettingsFrame =
@@ -2504,7 +2388,7 @@ mod tests {
     #[test]
     fn t415_dropdown_has_exact_choices_and_shows_effective_per_tablet_capacity() {
         let (_settings_directory, mut app) = settings_test_app(Tab::Video);
-        app.cfg = app.saved_cfg.clone();
+        app.draft.edited = app.draft.saved.clone();
         {
             let mut status = app.status.lock().unwrap();
             status.pipe_capacities = vec![(0, Some(1048576)), (1, Some(65536))];
@@ -2512,7 +2396,7 @@ mod tests {
         }
         let ctx = egui::Context::default();
         for mib in [2, 4, 8, 1] {
-            let current = format!("{} MiB", app.cfg.pipe_capacity_mib);
+            let current = format!("{} MiB", app.draft.edited.pipe_capacity_mib);
             click_settings_text(&mut app, &ctx, &current, pipe_test_frame);
             let text = pipe_test_frame(&mut app, &ctx, vec![]);
             for label in ["1 MiB", "2 MiB", "4 MiB", "8 MiB"] {
@@ -2523,8 +2407,8 @@ mod tests {
             }
             assert!(!text.iter().any(|(value, _)| value == "16 MiB"));
             click_settings_text(&mut app, &ctx, &format!("{mib} MiB"), pipe_test_frame);
-            assert_eq!(app.cfg.pipe_capacity_mib, mib);
-            assert!(!app.cfg.requires_restart_from(&app.saved_cfg));
+            assert_eq!(app.draft.edited.pipe_capacity_mib, mib);
+            assert!(!app.draft.edited.requires_restart_from(&app.draft.saved));
         }
         click_settings_text(&mut app, &ctx, "Linux pipe limits", pipe_test_frame);
         let text = pipe_test_frame(&mut app, &ctx, vec![]);
@@ -2546,10 +2430,10 @@ mod tests {
         let (_settings_directory, mut app) = settings_test_app(Tab::Video);
         app.store = ConfigStore::new(root.path().join("config.toml"));
         let ctx = egui::Context::default();
-        assert_eq!(app.cfg.encoder, "auto");
+        assert_eq!(app.draft.edited.encoder, "auto");
         click_encoder_text(&mut app, &ctx, "Automatic (measure compatible encoders)");
         click_encoder_text(&mut app, &ctx, "Software AV1 (libaom)");
-        assert_eq!(app.cfg.encoder, "libaom-av1");
+        assert_eq!(app.draft.edited.encoder, "libaom-av1");
         app.apply(false);
         wait_for_work(&mut app);
         assert_eq!(app.store.load().encoder, "libaom-av1");
@@ -2565,13 +2449,13 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let (_settings_directory, mut app) = settings_test_app(Tab::Video);
         app.store = ConfigStore::new(root.path().join("config.toml"));
-        app.cfg.vaapi_device = "/dev/dri/renderD129".into();
+        app.draft.edited.vaapi_device = "/dev/dri/renderD129".into();
         // Preserve this regression's explicit NVIDIA-to-VAAPI transition.
-        app.cfg.encoder = "h264_nvenc".into();
+        app.draft.edited.encoder = "h264_nvenc".into();
         let ctx = egui::Context::default();
         click_encoder_text(&mut app, &ctx, "NVIDIA H.264 (NVENC)");
         click_encoder_text(&mut app, &ctx, "AMD / Intel H.264 low latency (VAAPI)");
-        assert_eq!(app.cfg.encoder, "h264_vaapi_baseline");
+        assert_eq!(app.draft.edited.encoder, "h264_vaapi_baseline");
         app.apply(false);
         wait_for_work(&mut app);
         let saved = app.store.load();
@@ -2585,18 +2469,18 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let (_settings_directory, mut app) = settings_test_app(Tab::Video);
         app.store = ConfigStore::new(root.path().join("config.toml"));
-        app.cfg.vaapi_device = "/dev/dri/renderD129".into();
+        app.draft.edited.vaapi_device = "/dev/dri/renderD129".into();
         // Preserve this regression's explicit NVIDIA-to-VAAPI transition.
-        app.cfg.encoder = "h264_nvenc".into();
+        app.draft.edited.encoder = "h264_nvenc".into();
         let ctx = egui::Context::default();
         click_encoder_text(&mut app, &ctx, "NVIDIA H.264 (NVENC)");
         click_encoder_text(&mut app, &ctx, "AMD / Intel HEVC (VAAPI)");
         assert_eq!(
-            app.cfg.encoder, "hevc_vaapi",
+            app.draft.edited.encoder, "hevc_vaapi",
             "T240: selection did not apply"
         );
         click_encoder_text(&mut app, &ctx, "10-bit (HEVC Main10)");
-        assert!(app.cfg.ten_bit, "T240: HEVC depth control is disabled");
+        assert!(app.draft.edited.ten_bit, "T240: HEVC depth control is disabled");
         app.apply(false);
         wait_for_work(&mut app);
         assert_eq!(app.message, "Settings saved");
@@ -2604,7 +2488,7 @@ mod tests {
         assert_eq!(saved.encoder, "hevc_vaapi");
         assert!(saved.ten_bit);
         assert_eq!(saved.vaapi_device, "/dev/dri/renderD129");
-        app.cfg = saved;
+        app.draft.edited = saved;
         let text = encoder_test_frame(&mut app, &ctx, Vec::new());
         assert!(text
             .iter()
@@ -2617,7 +2501,7 @@ mod tests {
         events: Vec<egui::Event>,
     ) -> Vec<(String, egui::Rect)> {
         settings_test_frame(app, ctx, events, |app, ui| {
-            app.camera.show(ui, &mut app.cfg.camera.options);
+            app.camera.show(ui, &mut app.draft.edited.camera.options);
         })
     }
 
@@ -2640,16 +2524,16 @@ esac"#;
             format!("#!/bin/sh\n{SYSTEMCTL}\n")
         );
         let (_directory, mut app) = settings_test_app(Tab::Camera);
-        app.cfg = app.saved_cfg.clone();
+        app.draft.edited = app.draft.saved.clone();
         let ctx = egui::Context::default();
-        app.cfg.camera.options.sensor.exposure = 75;
+        app.draft.edited.camera.options.sensor.exposure = 75;
         for (label, mode) in [
             ("Auto tune", ImageMode::Auto),
             ("Manual tuning", ImageMode::Manual),
         ] {
             click_settings_text(&mut app, &ctx, label, camera_test_frame);
-            assert_eq!(app.cfg.camera.options.image_mode, mode);
-            assert_eq!(app.cfg.camera.options.sensor.exposure, 75);
+            assert_eq!(app.draft.edited.camera.options.image_mode, mode);
+            assert_eq!(app.draft.edited.camera.options.sensor.exposure, 75);
             let labels = camera_test_frame(&mut app, &ctx, vec![]);
             assert_eq!(
                 labels
@@ -2657,11 +2541,11 @@ esac"#;
                     .any(|(text, _)| text == "Tablet image adjustments"),
                 mode == ImageMode::Manual
             );
-            assert!(!app.cfg.requires_restart_from(&app.saved_cfg));
+            assert!(!app.draft.edited.requires_restart_from(&app.draft.saved));
             app.apply(true);
             wait_for_work(&mut app);
             assert_eq!(app.message, "Settings saved", "T2080: camera-only apply");
-            assert_eq!(app.store.load().camera.options, app.cfg.camera.options);
+            assert_eq!(app.store.load().camera.options, app.draft.edited.camera.options);
         }
     }
 
@@ -2699,8 +2583,8 @@ esac"#;
     #[test]
     fn t1229_low_camera_resolutions_save_without_start_or_display_changes() {
         let (_directory, mut app) = settings_test_app(Tab::Camera);
-        app.cfg = app.saved_cfg.clone();
-        let original = app.cfg.clone();
+        app.draft.edited = app.draft.saved.clone();
+        let original = app.draft.edited.clone();
         let ctx = egui::Context::default();
         ctx.style_mut(|style| style.animation_time = 0.0);
         click_settings_text(
@@ -2718,7 +2602,7 @@ esac"#;
         ] {
             let current = format!(
                 "{1}p ({0} × {1})",
-                app.cfg.camera.options.width, app.cfg.camera.options.height
+                app.draft.edited.camera.options.width, app.draft.edited.camera.options.height
             );
             click_settings_text(&mut app, &ctx, &current, camera_test_frame);
             click_settings_text(
@@ -2728,13 +2612,13 @@ esac"#;
                 camera_test_frame,
             );
             assert_eq!(
-                (app.cfg.camera.options.width, app.cfg.camera.options.height),
+                (app.draft.edited.camera.options.width, app.draft.edited.camera.options.height),
                 (width, height)
             );
-            app.cfg.camera.options.validate().unwrap();
-            assert!(!app.cfg.requires_restart_from(&original));
+            app.draft.edited.camera.options.validate().unwrap();
+            assert!(!app.draft.edited.requires_restart_from(&original));
             assert_eq!(
-                (app.cfg.width, app.cfg.height),
+                (app.draft.edited.width, app.draft.edited.height),
                 (original.width, original.height)
             );
             assert!(
@@ -2743,7 +2627,7 @@ esac"#;
             );
             app.apply(true);
             wait_for_work(&mut app);
-            assert_eq!(app.store.load().camera.options, app.cfg.camera.options);
+            assert_eq!(app.store.load().camera.options, app.draft.edited.camera.options);
         }
     }
 
@@ -2781,7 +2665,7 @@ esac"#;
         }
         let directory = tempfile::tempdir().unwrap();
         let (_settings_directory, mut app) = settings_test_app(Tab::Camera);
-        app.cfg = app.saved_cfg.clone();
+        app.draft.edited = app.draft.saved.clone();
         app.store = ConfigStore::new(directory.path().join("config.toml"));
         let calls = Rc::new(RefCell::new((CameraState::Stopped, Vec::new())));
         app.camera.backend = Some(Box::new(Backend(calls.clone())));
@@ -2811,7 +2695,7 @@ esac"#;
             &ctx,
             vec![egui::Event::Text(" tablet-543 ".into())],
         );
-        assert_eq!(app.cfg.camera.options.serial.as_deref(), Some("tablet-543"));
+        assert_eq!(app.draft.edited.camera.options.serial.as_deref(), Some("tablet-543"));
         assert!(
             calls.borrow().1.is_empty(),
             "T543 preference editing started camera"
@@ -2827,12 +2711,12 @@ esac"#;
         assert_eq!(calls.borrow().1.len(), 2);
         click_settings_text(&mut app, &ctx, "Stop camera", camera_test_frame);
         assert_eq!(calls.borrow().0, CameraState::Stopped);
-        assert!(!app.cfg.requires_restart_from(&app.saved_cfg));
+        assert!(!app.draft.edited.requires_restart_from(&app.draft.saved));
         app.apply(true); // must not call the display daemon adapter
         wait_for_work(&mut app);
         assert_eq!(app.message, "Settings saved");
         assert_eq!(app.store.load().camera.options, profile);
-        assert_eq!(app.cfg.width, app.saved_cfg.width);
+        assert_eq!(app.draft.edited.width, app.draft.saved.width);
     }
 
     #[test]
@@ -2840,8 +2724,8 @@ esac"#;
         let (_settings_directory, mut app) = settings_test_app(Tab::Camera);
         let directory = tempfile::tempdir().unwrap();
         app.store = ConfigStore::new(directory.path().join("config.toml"));
-        app.cfg = app.saved_cfg.clone();
-        app.cfg.camera.options.serial = Some("old-adb-tablet".into());
+        app.draft.edited = app.draft.saved.clone();
+        app.draft.edited.camera.options.serial = Some("old-adb-tablet".into());
         let ctx = egui::Context::default();
         ctx.style_mut(|style| style.animation_time = 0.0);
         click_settings_text(
@@ -2851,27 +2735,27 @@ esac"#;
             camera_test_frame,
         );
         click_settings_text(&mut app, &ctx, "Direct USB", camera_test_frame);
-        assert_eq!(app.cfg.camera.options.serial, None);
-        assert_eq!(app.cfg.camera.options.usb_peer.as_deref(), Some(""));
+        assert_eq!(app.draft.edited.camera.options.serial, None);
+        assert_eq!(app.draft.edited.camera.options.usb_peer.as_deref(), Some(""));
         assert!(app.camera.backend.is_none());
-        assert!(app.cfg.camera.options.validate().is_err());
+        assert!(app.draft.edited.camera.options.validate().is_err());
         click_settings_text(&mut app, &ctx, "Paste fingerprint", camera_test_frame);
         let peer = "ab".repeat(32);
         camera_test_frame(&mut app, &ctx, vec![egui::Event::Text(peer.clone())]);
         assert_eq!(
-            app.cfg.camera.options.usb_peer.as_deref(),
+            app.draft.edited.camera.options.usb_peer.as_deref(),
             Some(peer.as_str())
         );
-        assert!(!app.cfg.requires_restart_from(&app.saved_cfg));
+        assert!(!app.draft.edited.requires_restart_from(&app.draft.saved));
         app.apply(true);
         wait_for_work(&mut app);
         assert_eq!(app.message, "Settings saved");
         assert_eq!(app.store.load().camera.options.usb_peer, Some(peer));
-        assert_eq!(app.cfg.width, app.saved_cfg.width);
+        assert_eq!(app.draft.edited.width, app.draft.saved.width);
         assert!(app.camera.backend.is_none());
         click_settings_text(&mut app, &ctx, "ADB", camera_test_frame);
-        assert_eq!(app.cfg.camera.options.usb_peer, None);
-        assert_eq!(app.cfg.camera.options.serial, None);
+        assert_eq!(app.draft.edited.camera.options.usb_peer, None);
+        assert_eq!(app.draft.edited.camera.options.serial, None);
     }
 
     #[test]
@@ -3784,11 +3668,11 @@ printf '%s' "$((existing + delta))" > "$count""#,
             "vp9_vaapi",
             "av1_vaapi",
         ] {
-            app.cfg.encoder = name.into();
-            app.cfg.bitrate = 20_000;
+            app.draft.edited.encoder = name.into();
+            app.draft.edited.bitrate = 20_000;
             drag_bitrate_value(&mut app, &egui::Context::default());
             assert_eq!(
-                app.cfg.bitrate, 20_000,
+                app.draft.edited.bitrate, 20_000,
                 "T259: {name} control must be disabled"
             );
         }
@@ -3800,14 +3684,14 @@ printf '%s' "$((existing + delta))" > "$count""#,
             "auto",
             "vaapih264enc",
         ] {
-            app.cfg.encoder = name.into();
+            app.draft.edited.encoder = name.into();
             assert_eq!(
-                app.cfg.bitrate, 20_000,
+                app.draft.edited.bitrate, 20_000,
                 "T259: preserve preference across encoder changes"
             );
             drag_bitrate_value(&mut app, &egui::Context::default());
-            assert_ne!(app.cfg.bitrate, 20_000, "T259: {name} must allow edits");
-            app.cfg.bitrate = 20_000;
+            assert_ne!(app.draft.edited.bitrate, 20_000, "T259: {name} must allow edits");
+            app.draft.edited.bitrate = 20_000;
         }
     }
 
@@ -3862,7 +3746,7 @@ printf '%s' "$((existing + delta))" > "$count""#,
             ui.vertical(|ui| {
                 app.microphone.show(
                     ui,
-                    &mut app.cfg.audio.microphone,
+                    &mut app.draft.edited.audio.microphone,
                     blent_config::audio::Direction::Microphone,
                 )
             });
@@ -3883,7 +3767,7 @@ printf '%s' "$((existing + delta))" > "$count""#,
             ui.vertical(|ui| {
                 app.speakers.show(
                     ui,
-                    &mut app.cfg.audio.speakers,
+                    &mut app.draft.edited.audio.speakers,
                     blent_config::audio::Direction::Speakers,
                 )
             });
@@ -3910,8 +3794,8 @@ printf '%s' "$((existing + delta))" > "$count""#,
         direction: blent_config::audio::Direction,
     ) -> &mut blent_config::audio::AudioOptions {
         match direction {
-            blent_config::audio::Direction::Microphone => &mut app.cfg.audio.microphone,
-            blent_config::audio::Direction::Speakers => &mut app.cfg.audio.speakers,
+            blent_config::audio::Direction::Microphone => &mut app.draft.edited.audio.microphone,
+            blent_config::audio::Direction::Speakers => &mut app.draft.edited.audio.speakers,
         }
     }
 
@@ -3948,7 +3832,7 @@ printf '%s' "$((existing + delta))" > "$count""#,
         }
         let directory = tempfile::tempdir().unwrap();
         let (_settings_directory, mut app) = settings_test_app(Tab::Audio(direction));
-        app.cfg = app.saved_cfg.clone();
+        app.draft.edited = app.draft.saved.clone();
         app.store = ConfigStore::new(directory.path().join("config.toml"));
         let calls = Rc::new(RefCell::new((AudioState::Stopped, Vec::new())));
         let (frame, label) = if direction == Direction::Microphone {
@@ -3985,7 +3869,7 @@ printf '%s' "$((existing + delta))" > "$count""#,
                 Some(peer.as_str())
             );
             assert!(calls.borrow().1.is_empty());
-            assert!(!app.cfg.requires_restart_from(&app.saved_cfg));
+            assert!(!app.draft.edited.requires_restart_from(&app.draft.saved));
         }
         click_settings_text(&mut app, &context, "Raw", frame);
         click_settings_text(
@@ -4001,11 +3885,11 @@ printf '%s' "$((existing + delta))" > "$count""#,
         assert!(calls.borrow().1[0].profile.background);
         click_settings_text(&mut app, &context, &format!("Stop {label}"), frame);
         assert_eq!(calls.borrow().0, AudioState::Stopped);
-        assert!(!app.cfg.requires_restart_from(&app.saved_cfg));
+        assert!(!app.draft.edited.requires_restart_from(&app.draft.saved));
         app.apply(false);
         wait_for_work(&mut app);
         assert_eq!(app.message, "Settings saved");
-        assert_eq!(app.store.load().audio, app.cfg.audio);
+        assert_eq!(app.store.load().audio, app.draft.edited.audio);
     }
     #[test]
     fn t1085_paused_camera_stop_is_available_and_preferences_remain_passive() {
@@ -4038,7 +3922,7 @@ printf '%s' "$((existing + delta))" > "$count""#,
             }
         }
         let (_directory, mut app) = settings_test_app(Tab::Camera);
-        let preferences = app.cfg.clone();
+        let preferences = app.draft.edited.clone();
         let state = Rc::new(RefCell::new(CameraState::Paused));
         app.camera.backend = Some(Box::new(Backend(state.clone())));
         let context = egui::Context::default();
@@ -4049,7 +3933,7 @@ printf '%s' "$((existing + delta))" > "$count""#,
         assert_eq!(*state.borrow(), CameraState::Paused);
         click_settings_text(&mut app, &context, "Stop camera", camera_test_frame);
         assert_eq!(*state.borrow(), CameraState::Stopped);
-        assert_eq!(app.cfg, preferences);
+        assert_eq!(app.draft.edited, preferences);
     }
 
     #[test]
@@ -4087,7 +3971,7 @@ printf '%s' "$((existing + delta))" > "$count""#,
             }
         }
         let (_directory, mut app) = settings_test_app(Tab::Audio(direction));
-        let preferences = app.cfg.clone();
+        let preferences = app.draft.edited.clone();
         let state = Rc::new(RefCell::new(AudioState::Paused));
         let (frame, label) = match direction {
             Direction::Microphone => {
@@ -4108,6 +3992,6 @@ printf '%s' "$((existing + delta))" > "$count""#,
         );
         click_settings_text(&mut app, &context, &format!("Stop {label}"), frame);
         assert_eq!(*state.borrow(), AudioState::Stopped);
-        assert_eq!(app.cfg, preferences);
+        assert_eq!(app.draft.edited, preferences);
     }
 }

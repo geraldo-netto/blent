@@ -4,15 +4,15 @@ use super::*;
 fn invalid_media(resource: u8, app: &mut App) -> &'static str {
     match resource {
         0 => {
-            app.cfg.camera.options.usb_peer = Some(String::new());
+            app.draft.edited.camera.options.usb_peer = Some(String::new());
             "Camera settings"
         }
         1 => {
-            app.cfg.audio.microphone.usb_peer = Some(String::new());
+            app.draft.edited.audio.microphone.usb_peer = Some(String::new());
             "Microphone settings"
         }
         2 => {
-            app.cfg.audio.speakers.usb_peer = Some(String::new());
+            app.draft.edited.audio.speakers.usb_peer = Some(String::new());
             "Speaker settings"
         }
         _ => panic!("invalid fixture resource"),
@@ -45,7 +45,7 @@ fn t1553_save_discloses_invalid_media_target_and_remains_disabled() {
             "T1553 resource={resource}: missing actionable error"
         );
         let nodes = output.platform_output.accesskit_update.unwrap().nodes;
-        let label = settings::apply_label(status.daemon_running, &app.cfg, &app.saved_cfg);
+        let label = settings::apply_label(status.daemon_running, &app.draft.edited, &app.draft.saved);
         let save = nodes
             .iter()
             .find(|(_, node)| node.label() == Some(label))

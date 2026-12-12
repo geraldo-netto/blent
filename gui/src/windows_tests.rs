@@ -15,11 +15,8 @@ fn app(store: ConfigStore) -> App {
         monitors: Default::default(),
         _monitor_worker: None,
         store,
-        save: None,
         close_intent: Default::default(),
-        cfg: cfg.clone(),
-        saved_cfg: cfg,
-        config_observed_after: None,
+        draft: draft::Draft::new(cfg.clone(), cfg),
         status: Arc::new(Mutex::new(Status::default())),
         message: String::new(),
         feedback_area: FeedbackArea::default(),
@@ -83,9 +80,9 @@ fn t495_shared_settings_save_in_unicode_directory() {
     let root = tempfile::tempdir().unwrap();
     let store = ConfigStore::new(root.path().join("settings café 東京/config.toml"));
     let mut app = app(store.clone());
-    app.cfg.fps = 30;
+    app.draft.edited.fps = 30;
     app.apply(false);
-    let saved = app.save.take().unwrap().finish().unwrap();
+    let saved = app.draft.pending.take().unwrap().finish().unwrap();
     assert_eq!(store.load().fps, 30);
     assert_eq!(saved.message(), "Settings saved");
     assert!(saved.restart.is_none());

@@ -57,8 +57,8 @@ fn t1268_assignments_have_individual_rows_even_with_commas_in_names() {
 #[test]
 fn t1268_navigation_retains_drafts_without_starting_media() {
     let (_root, mut app) = settings_test_app(Tab::default());
-    let draft = app.cfg.clone();
-    let saved = app.saved_cfg.clone();
+    let draft = app.draft.edited.clone();
+    let saved = app.draft.saved.clone();
     let context = egui::Context::default();
     click_settings_text(&mut app, &context, "Open Connections", window_test_frame);
     assert!(app.tab == Tab::Connections);
@@ -73,8 +73,8 @@ fn t1268_navigation_retains_drafts_without_starting_media() {
         "Tablets",
     ] {
         click_settings_text(&mut app, &context, title, window_test_frame);
-        assert_eq!(app.cfg, draft);
-        assert_eq!(app.saved_cfg, saved);
+        assert_eq!(app.draft.edited, draft);
+        assert_eq!(app.draft.saved, saved);
         assert!(!app.busy());
         assert!(app.camera.backend.is_none());
         assert!(app.microphone.backend.is_none());

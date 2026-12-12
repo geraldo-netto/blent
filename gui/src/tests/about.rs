@@ -21,8 +21,8 @@ fn t1276_navigation_position_does_not_depend_on_selected_page() {
 #[test]
 fn t1276_about_is_reachable_and_owns_project_links() {
     let (_root, mut app) = settings_test_app(Tab::Overview);
-    app.cfg = app.saved_cfg.clone();
-    let draft = app.cfg.clone();
+    app.draft.edited = app.draft.saved.clone();
+    let draft = app.draft.edited.clone();
     let context = egui::Context::default();
     window_test_frame(&mut app, &context, vec![]);
     click_settings_text(&mut app, &context, "About", window_test_frame);
@@ -32,7 +32,7 @@ fn t1276_about_is_reachable_and_owns_project_links() {
     }
     assert!(!labels.iter().any(|(text, _)| text.starts_with("Save")));
     assert!(!labels.iter().any(|(text, _)| text == "Video"));
-    assert_eq!(app.cfg, draft);
+    assert_eq!(app.draft.edited, draft);
     assert!(!app.busy());
     click_settings_text(&mut app, &context, "Settings", window_test_frame);
     let labels = window_test_frame(&mut app, &context, vec![]);

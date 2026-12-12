@@ -255,15 +255,15 @@ impl App {
         use blent_config::audio::Direction;
         match resource {
             Resource::Display => self.display_action(status, selected, true),
-            Resource::Camera => self.camera.start_for(selected, &self.cfg.camera.options),
+            Resource::Camera => self.camera.start_for(selected, &self.draft.edited.camera.options),
             Resource::Microphone => self.microphone.start_for(
                 selected,
-                &self.cfg.audio.microphone,
+                &self.draft.edited.audio.microphone,
                 Direction::Microphone,
             ),
             Resource::Speakers => {
                 self.speakers
-                    .start_for(selected, &self.cfg.audio.speakers, Direction::Speakers)
+                    .start_for(selected, &self.draft.edited.audio.speakers, Direction::Speakers)
             }
         }
     }

@@ -31,7 +31,7 @@ impl crate::App {
         if self.close_intent == CloseIntent::Approved {
             return;
         }
-        if self.cfg != self.saved_cfg || self.busy() {
+        if self.draft.edited != self.draft.saved || self.busy() {
             context.send_viewport_cmd(egui::ViewportCommand::CancelClose);
             if self.close_intent != CloseIntent::Saving {
                 self.close_intent = CloseIntent::Review;
@@ -62,7 +62,7 @@ impl crate::App {
 
     pub(super) fn show_close_dialog(&mut self, context: &egui::Context) {
         if self.close_intent == CloseIntent::Saving && !self.busy() {
-            if self.cfg == self.saved_cfg {
+            if self.draft.edited == self.draft.saved {
                 self.finish_window_close(context);
             } else {
                 self.close_intent = CloseIntent::Review;
@@ -104,7 +104,7 @@ impl crate::App {
             ui.label(&self.message);
         }
         let valid = self.show_validation_error(ui);
-        close_buttons(ui, !self.busy(), valid && self.cfg != self.saved_cfg)
+        close_buttons(ui, !self.busy(), valid && self.draft.edited != self.draft.saved)
     }
 }
 

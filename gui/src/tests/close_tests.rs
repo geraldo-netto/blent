@@ -44,7 +44,7 @@ fn close_frame(app: &mut App, context: &egui::Context) -> egui::FullOutput {
 #[test]
 fn t1669_close_preserves_camera_and_reactivation_restores_original_state() {
     let (_root, mut app) = settings_test_app(Tab::Overview);
-    app.cfg = app.saved_cfg.clone();
+    app.draft.edited = app.draft.saved.clone();
     let drops = Rc::new(Cell::new(0));
     app.camera.backend = Some(Box::new(Camera(drops.clone(), CameraState::Streaming)));
     let context = egui::Context::default();
@@ -82,7 +82,7 @@ fn t1669_close_retains_camera_intent_and_allows_terminal_states_to_exit() {
         CameraState::Failed("fixture".into()),
     ] {
         let (_root, mut app) = settings_test_app(Tab::Overview);
-        app.cfg = app.saved_cfg.clone();
+        app.draft.edited = app.draft.saved.clone();
         let active = state.is_active();
         app.camera.backend = Some(Box::new(Camera(Rc::new(Cell::new(0)), state)));
         let output = close_frame(&mut app, &egui::Context::default());
@@ -127,7 +127,7 @@ fn t1669_close_preserves_each_audio_direction_independently() {
             AudioState::Failed,
         ] {
             let (_root, mut app) = settings_test_app(Tab::Overview);
-            app.cfg = app.saved_cfg.clone();
+            app.draft.edited = app.draft.saved.clone();
             let panel = match direction {
                 Direction::Microphone => &mut app.microphone,
                 Direction::Speakers => &mut app.speakers,
@@ -147,7 +147,7 @@ fn t1669_close_preserves_each_audio_direction_independently() {
 #[test]
 fn t1669_ordinary_frames_do_not_minimize_or_schedule_close_work() {
     let (_root, mut app) = settings_test_app(Tab::Overview);
-    app.cfg = app.saved_cfg.clone();
+    app.draft.edited = app.draft.saved.clone();
     app.camera.backend = Some(Box::new(Camera(
         Rc::new(Cell::new(0)),
         CameraState::Streaming,
@@ -167,7 +167,7 @@ fn t1783_dirty_or_pending_preferences_cancel_native_close() {
         let (_root, mut app) = settings_test_app(Tab::Settings);
         let (sender, receiver) = std::sync::mpsc::channel();
         if pending {
-            app.cfg = app.saved_cfg.clone();
+            app.draft.edited = app.draft.saved.clone();
             app.action = Some(action_feedback::Job::new(
                 FeedbackArea::Settings,
                 "Pending fixture",
@@ -193,12 +193,12 @@ fn t1783_keep_editing_and_discard_are_explicit_choices() {
     close_frame(&mut app, &context);
     click_settings_text(&mut app, &context, "Keep editing", window_test_frame);
     assert!(app.close_intent == window_lifecycle::CloseIntent::None);
-    assert!(app.cfg != app.saved_cfg);
+    assert!(app.draft.edited != app.draft.saved);
     close_frame(&mut app, &context);
     click_settings_text(&mut app, &context, "Discard and close", window_test_frame);
     assert!(app.close_intent == window_lifecycle::CloseIntent::Approved);
-    assert_eq!(app.cfg, app.saved_cfg);
-    assert!(app.save.is_none());
+    assert_eq!(app.draft.edited, app.draft.saved);
+    assert!(app.draft.pending.is_none());
     let output = close_frame(&mut app, &context);
     assert!(!output.viewport_output[&egui::ViewportId::ROOT]
         .commands
@@ -220,7 +220,7 @@ fn t1783_save_on_close_waits_and_does_not_restart_displays() {
     window_test_frame(&mut app, &context, vec![]);
     assert!(app.close_intent == window_lifecycle::CloseIntent::Approved);
     assert_eq!(app.message, "Settings saved");
-    assert_eq!(app.cfg, app.store.load());
+    assert_eq!(app.draft.edited, app.store.load());
 }
 
 #[test]
@@ -240,10 +240,10 @@ fn t1783_failed_save_keeps_dialog_and_draft_for_retry() {
     wait_for_work(&mut app);
     window_test_frame(&mut app, &context, vec![]);
     assert!(app.close_intent == window_lifecycle::CloseIntent::Review);
-    assert!(app.cfg != app.saved_cfg);
+    assert!(app.draft.edited != app.draft.saved);
     assert!(app.message.starts_with("Save failed:"));
     click_settings_text(&mut app, &context, "Keep editing", window_test_frame);
-    app.cfg.fps = 0;
+    app.draft.edited.fps = 0;
     close_frame(&mut app, &context);
     click_settings_text(
         &mut app,
@@ -251,7 +251,7 @@ fn t1783_failed_save_keeps_dialog_and_draft_for_retry() {
         "Save preferences and close",
         window_test_frame,
     );
-    assert!(app.save.is_none());
+    assert!(app.draft.pending.is_none());
 }
 
 #[test]
@@ -279,5 +279,5 @@ fn t1783_pending_save_cannot_be_discarded_or_duplicated_on_close() {
     wait_for_work(&mut app);
     window_test_frame(&mut app, &context, vec![]);
     assert!(app.close_intent == window_lifecycle::CloseIntent::None);
-    assert_eq!(app.cfg, app.store.load());
+    assert_eq!(app.draft.edited, app.store.load());
 }

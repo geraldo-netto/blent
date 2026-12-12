@@ -41,7 +41,7 @@ impl eframe::App for Probe {
 fn run_window() {
     use winit::platform::x11::EventLoopBuilderExtX11;
     let (root, mut app) = settings_test_app(Tab::Overview);
-    app.cfg = app.saved_cfg.clone();
+    app.draft.edited = app.draft.saved.clone();
     let drops = Rc::new(Cell::new(0));
     app.camera.backend = Some(Box::new(Camera(drops.clone(), CameraState::Streaming)));
     let stage = Rc::new(Cell::new(0));
@@ -108,7 +108,7 @@ struct Startup(crate::App);
 impl eframe::App for Startup {
     fn update(&mut self, context: &egui::Context, _: &mut eframe::Frame) {
         self.0.show_window(context);
-        assert!(self.0.cfg == self.0.saved_cfg);
+        assert!(self.0.draft.edited == self.0.draft.saved);
         assert!(self.0.close_intent == crate::window_lifecycle::CloseIntent::None);
         if self.0.update.lock().unwrap().is_some() {
             context.send_viewport_cmd(egui::ViewportCommand::Close);

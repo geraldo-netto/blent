@@ -37,8 +37,8 @@ fn install_backend(app: &mut App, resource: Resource) -> Rc<RefCell<Vec<AudioOpt
 
 fn mismatch(app: &mut App, resource: Resource) {
     match resource {
-        Resource::Microphone => app.cfg.audio.microphone.profile.direction = Direction::Speakers,
-        Resource::Speakers => app.cfg.audio.speakers.profile.direction = Direction::Microphone,
+        Resource::Microphone => app.draft.edited.audio.microphone.profile.direction = Direction::Speakers,
+        Resource::Speakers => app.draft.edited.audio.speakers.profile.direction = Direction::Microphone,
         _ => panic!("invalid fixture resource"),
     }
 }

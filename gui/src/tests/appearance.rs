@@ -43,7 +43,7 @@ fn t1780_validation_text_meets_normal_text_contrast() {
     let (_root, mut app) = settings_test_app(Tab::Video);
     let context = egui::Context::default();
     workspace_style::configure(&context);
-    app.cfg.fps = 0;
+    app.draft.edited.fps = 0;
     for _ in 0..2 {
         let output = context.run(Default::default(), |context| {
             egui::CentralPanel::default()
@@ -60,7 +60,7 @@ fn t1780_validation_text_meets_normal_text_contrast() {
             }
         }
     }
-    app.cfg.fps = 60;
+    app.draft.edited.fps = 60;
     let _ = context.run(Default::default(), |context| {
         egui::CentralPanel::default().show(context, |ui| assert!(app.show_validation_error(ui)));
     });
@@ -157,7 +157,7 @@ fn t1792_advanced_app_settings_retain_scheduling_controls() {
 fn t1782_hidden_changes_remain_visible_and_name_restart_scope() {
     let (_root, mut app) = settings_test_app(Tab::About);
     let context = egui::Context::default();
-    app.cfg.camera.options.mirror = !app.saved_cfg.camera.options.mirror;
+    app.draft.edited.camera.options.mirror = !app.draft.saved.camera.options.mirror;
     window_test_frame(&mut app, &context, vec![]);
     let labels = window_test_frame(&mut app, &context, vec![]);
     assert!(
@@ -180,14 +180,14 @@ fn t1782_hidden_changes_remain_visible_and_name_restart_scope() {
     assert!(labels.iter().any(|(text, _)| text == "Video · width"));
     click_settings_text(&mut app, &context, "Video · width", window_test_frame);
     assert!(app.tab == Tab::Video);
-    assert!(app.cfg != app.saved_cfg);
+    assert!(app.draft.edited != app.draft.saved);
 }
 
 #[test]
 fn t1782_invalid_hidden_field_keeps_save_disabled_and_reachable() {
     let (_root, mut app) = settings_test_app(Tab::Camera);
-    app.cfg = app.saved_cfg.clone();
-    app.cfg.fps = 0;
+    app.draft.edited = app.draft.saved.clone();
+    app.draft.edited.fps = 0;
     let context = egui::Context::default();
     click_settings_text(
         &mut app,
@@ -203,7 +203,7 @@ fn t1782_invalid_hidden_field_keeps_save_disabled_and_reachable() {
         "Save & restart all displays",
         window_test_frame,
     );
-    assert!(app.save.is_none());
+    assert!(app.draft.pending.is_none());
     click_settings_text(
         &mut app,
         &context,
@@ -231,5 +231,5 @@ fn t1782_failed_save_preserves_named_pending_changes() {
     assert!(labels
         .iter()
         .any(|(text, _)| text.starts_with("Save failed:")));
-    assert!(app.cfg != app.saved_cfg);
+    assert!(app.draft.edited != app.draft.saved);
 }

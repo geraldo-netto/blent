@@ -164,7 +164,7 @@ fn t1273_tablet_workspace_retains_drafts_and_stops_only_selected_resource() {
         status.tablets = devices();
         status.display = Some(display());
     }
-    let draft = app.cfg.clone();
+    let draft = app.draft.edited.clone();
     let context = egui::Context::default();
     click_settings_text(&mut app, &context, "Start camera", window_test_frame);
     click_settings_text(&mut app, &context, "Start microphone", window_test_frame);
@@ -188,7 +188,7 @@ fn t1273_tablet_workspace_retains_drafts_and_stops_only_selected_resource() {
     assert!(app.camera.backend.is_none());
     assert!(app.microphone.backend.is_some());
     assert!(app.speakers.backend.is_some());
-    assert_eq!(app.cfg, draft);
+    assert_eq!(app.draft.edited, draft);
     assert_eq!(app.status.lock().unwrap().display, status.display);
     assert!(!app.busy());
     app.resource_action(
@@ -339,7 +339,7 @@ fn t1273_workspace_selection_and_configuration_preserve_unrelated_settings() {
     let catalog = app.workspace_devices(&status);
     app.reconcile_selection(&catalog);
     let first = app.selected.clone().unwrap();
-    let draft = app.cfg.clone();
+    let draft = app.draft.edited.clone();
     for (resource, tab) in [
         (Resource::Display, Tab::Display),
         (Resource::Camera, Tab::Camera),
@@ -348,7 +348,7 @@ fn t1273_workspace_selection_and_configuration_preserve_unrelated_settings() {
     ] {
         app.resource_action(&status, &first, resource, Action::Configure);
         assert!(app.tab == tab);
-        assert_eq!(app.cfg, draft);
+        assert_eq!(app.draft.edited, draft);
     }
     app.selected = Some(Identity::Adb("lost-tablet".into()));
     let catalog = app.workspace_devices(&Status::default());
@@ -365,7 +365,7 @@ fn t1273_workspace_is_adaptive_without_save_controls_on_home() {
         egui::vec2(1040.0, 740.0),
     ] {
         let (_root, mut app) = settings_test_app(Tab::Overview);
-        app.cfg = app.saved_cfg.clone();
+        app.draft.edited = app.draft.saved.clone();
         app.status.lock().unwrap().tablets = devices();
         let context = egui::Context::default();
         sized_window_frame(&mut app, &context, vec![], size);
@@ -574,14 +574,14 @@ fn t1664_overview_configure_opens_the_selected_audio_resource() {
     let (_root, mut app) = settings_test_app(Tab::Overview);
     let selected = Identity::Adb("T1664-tablet".into());
     let status = Status::default();
-    let draft = app.cfg.clone();
+    let draft = app.draft.edited.clone();
     for (resource, title) in [
         (Resource::Microphone, "Microphone"),
         (Resource::Speakers, "Speakers"),
     ] {
         app.resource_action(&status, &selected, resource, Action::Configure);
         assert_eq!(app.tab.title(), title);
-        assert_eq!(app.cfg, draft);
+        assert_eq!(app.draft.edited, draft);
         assert!(app.microphone.backend.is_none());
         assert!(app.speakers.backend.is_none());
     }
@@ -596,8 +596,8 @@ fn t1789_configure_camera_carries_target_without_editing_preferences() {
         ),
     ] {
         let (_root, mut app) = settings_test_app(Tab::Overview);
-        app.cfg.camera.options.serial = Some("first".into());
-        let original = app.cfg.clone();
+        app.draft.edited.camera.options.serial = Some("first".into());
+        let original = app.draft.edited.clone();
         let received = Arc::new(Mutex::new(Vec::new()));
         app.camera.backend = Some(Box::new(Camera(received.clone(), Mutex::new(None))));
         app.resource_action(
@@ -607,7 +607,7 @@ fn t1789_configure_camera_carries_target_without_editing_preferences() {
             Action::Configure,
         );
         assert!(app.tab == Tab::Camera);
-        assert_eq!(app.cfg, original, "navigation must not edit defaults");
+        assert_eq!(app.draft.edited, original, "navigation must not edit defaults");
         click_settings_text(
             &mut app,
             &egui::Context::default(),
@@ -627,7 +627,7 @@ fn t1789_configure_camera_carries_target_without_editing_preferences() {
 #[test]
 fn t1789_saved_target_can_be_restored_without_starting_camera() {
     let (_root, mut app) = settings_test_app(Tab::Camera);
-    let original = app.cfg.clone();
+    let original = app.draft.edited.clone();
     app.camera
         .configure_target(Identity::Adb("chosen".into()), "Chosen tablet".into());
     let context = egui::Context::default();
@@ -640,16 +640,16 @@ fn t1789_saved_target_can_be_restored_without_starting_camera() {
         crate::tests::settings_test_frame(app, context, events, |app, ui| {
             egui::Grid::new("t1789-target").show(ui, |ui| {
                 app.camera
-                    .connection_controls(ui, &mut app.cfg.camera.options)
+                    .connection_controls(ui, &mut app.draft.edited.camera.options)
             });
         })
     }
     click_settings_text(&mut app, &context, "Use saved target", frame);
     assert_eq!(
-        app.camera.next_profile(&app.cfg.camera.options),
+        app.camera.next_profile(&app.draft.edited.camera.options),
         original.camera.options
     );
-    assert_eq!(app.cfg, original);
+    assert_eq!(app.draft.edited, original);
     assert!(app.camera.backend.is_none());
     frame(&mut app, &context, vec![]);
 }

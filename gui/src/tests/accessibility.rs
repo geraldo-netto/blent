@@ -79,10 +79,10 @@ fn tall_camera(
 #[test]
 fn t1787_camera_fields_retain_values_and_explain_disabled_controls() {
     let (_root, mut app) = settings_test_app(Tab::Camera);
-    app.cfg.camera.options.shadow_mode = blent_config::camera::ShadowMode::Off;
-    app.cfg.camera.options.adaptive_bitrate = false;
-    app.cfg.camera.options.width = 704;
-    app.cfg.camera.options.height = 396;
+    app.draft.edited.camera.options.shadow_mode = blent_config::camera::ShadowMode::Off;
+    app.draft.edited.camera.options.adaptive_bitrate = false;
+    app.draft.edited.camera.options.width = 704;
+    app.draft.edited.camera.options.height = 396;
     let context = egui::Context::default();
     context.enable_accesskit();
     click_settings_text(&mut app, &context, "Advanced camera settings", tall_camera);

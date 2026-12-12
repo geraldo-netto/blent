@@ -265,11 +265,11 @@ mod tests {
     fn assert_gui_adopts_published_settings(pending: PendingSave) {
         use crate::tests::{settings_test_app, wait_for_work};
         let (_root, mut app) = settings_test_app(crate::Tab::Settings);
-        app.cfg = pending.submitted.clone();
-        app.save = Some(pending);
+        app.draft.edited = pending.submitted.clone();
+        app.draft.pending = Some(pending);
         wait_for_work(&mut app);
-        assert_eq!(app.saved_cfg.pipe_capacity_mib, 8);
-        assert!(app.cfg == app.saved_cfg);
+        assert_eq!(app.draft.saved.pipe_capacity_mib, 8);
+        assert!(app.draft.edited == app.draft.saved);
         assert!(app
             .message
             .contains("Disk durability is unconfirmed: directory sync fixture"));

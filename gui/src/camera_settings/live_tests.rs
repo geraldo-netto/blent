@@ -126,8 +126,8 @@ fn discard_hidden_camera(mode: u8) {
         Some(admitted.clone()),
         blent_config::media_start::Start::acknowledged(),
     );
-    let saved_mirror = app.saved_cfg.camera.options.mirror;
-    app.cfg.camera.options.mirror = !saved_mirror;
+    let saved_mirror = app.draft.saved.camera.options.mirror;
+    app.draft.edited.camera.options.mirror = !saved_mirror;
     window_test_frame(&mut app, &context, Vec::new());
     assert_eq!(last.borrow().as_ref().unwrap().mirror, !saved_mirror);
     app.tab = crate::Tab::Video;
@@ -180,10 +180,10 @@ fn t1548_overview_target_survives_live_adjustment_and_camera_tab_restart() {
         let (_root, mut app) = settings_test_app(crate::Tab::Camera);
         let (controller, pool, received) = target_controller();
         app.camera.backend = Some(Box::new(controller));
-        let profile = app.cfg.camera.options.clone();
+        let profile = app.draft.edited.camera.options.clone();
         app.camera.start_for(&selected, &profile);
         let admitted = received.recv_timeout(Duration::from_secs(2)).unwrap();
-        app.cfg.camera.options.mirror = !profile.mirror;
+        app.draft.edited.camera.options.mirror = !profile.mirror;
         let context = egui::Context::default();
         let text = window_test_frame(&mut app, &context, Vec::new());
         let adjusted = text
@@ -203,7 +203,7 @@ fn t1548_overview_target_survives_live_adjustment_and_camera_tab_restart() {
         assert_eq!(restarted.target().unwrap(), admitted.target().unwrap());
         assert_eq!(restarted.mirror, !profile.mirror);
         assert_eq!(
-            app.cfg.camera.options.target().unwrap(),
+            app.draft.edited.camera.options.target().unwrap(),
             profile.target().unwrap()
         );
     }
