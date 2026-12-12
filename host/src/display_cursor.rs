@@ -37,7 +37,9 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<Vec<u8>> {
     );
     let edid = arg
         .as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|p| Ok(u8::from_str_radix(std::str::from_utf8(p)?, 16)?))
         .collect::<Result<Vec<_>>>()?;
     anyhow::ensure!(
