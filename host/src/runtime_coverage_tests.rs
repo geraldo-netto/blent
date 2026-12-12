@@ -95,8 +95,8 @@ fn config_contract() {
     let path = config::config_path().unwrap();
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(&path, "fps = 0\n").unwrap();
-    let settings = blent_config::storage::ConfigStore::default().load();
-    heal_config(&settings);
+    let (settings, needs_repair) = blent_config::storage::ConfigStore::default().load_for_repair();
+    heal_config(needs_repair);
     let raw: config::FileConfig = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(raw.fps, settings.fps);
     assert!(crate::test_logging::text().contains("Rewrote out-of-range settings"));
@@ -104,7 +104,7 @@ fn config_contract() {
     let lock = path.with_extension("lock");
     std::fs::remove_file(&lock).unwrap();
     std::fs::create_dir(&lock).unwrap();
-    heal_config(&settings);
+    heal_config(needs_repair);
     std::fs::remove_dir(&lock).unwrap();
     assert!(crate::test_logging::text().contains("Could not rewrite the config file"));
     assert_eq!(std::fs::read_to_string(path).unwrap(), "fps = 0\n");
@@ -237,4 +237,51 @@ async fn t590_extra_session_releases_idle_ports_without_opening_devices() {
     for port in [ports.0, ports.1] {
         std::net::TcpListener::bind(("0.0.0.0", port)).expect("T590: session leaked a listener");
     }
+}
+
+#[test]
+fn t2488_startup_repair_uses_only_the_bounded_snapshot() {
+    use std::os::unix::ffi::OsStrExt;
+    use std::os::unix::fs::FileTypeExt;
+    if crate::test_logging::isolated(
+        "runtime_coverage_tests::t2488_startup_repair_uses_only_the_bounded_snapshot",
+    ) {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    std::env::set_var("XDG_CONFIG_HOME", root.path());
+    let store = config::storage::ConfigStore::default();
+    let path = store.path().unwrap();
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let startup = || {
+        let (saved, needs_repair) = store.load_for_repair();
+        heal_config(needs_repair);
+        saved
+    };
+
+    let oversized = format!("fps = 0\n#{}", "x".repeat(1024 * 1024));
+    std::fs::write(path, &oversized).unwrap();
+    assert_eq!(startup(), config::FileConfig::default());
+    assert_eq!(std::fs::read_to_string(path).unwrap(), oversized);
+    assert!(!crate::test_logging::text().contains("Could not rewrite"));
+    assert!(!path.with_extension("lock").exists());
+
+    std::fs::remove_file(path).unwrap();
+    let fifo = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    assert_eq!(startup(), config::FileConfig::default());
+    assert!(path.metadata().unwrap().file_type().is_fifo());
+    std::fs::remove_file(path).unwrap();
+
+    let valid = "# preserve comments\nfps = 30\n";
+    std::fs::write(path, valid).unwrap();
+    assert_eq!(startup().fps, 30);
+    assert_eq!(std::fs::read_to_string(path).unwrap(), valid);
+    assert!(!path.with_extension("lock").exists());
+
+    std::fs::write(path, "fps = 0\n").unwrap();
+    let repaired = startup();
+    let raw: config::FileConfig = toml::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert_ne!(raw.fps, 0);
+    assert_eq!(raw, repaired);
 }

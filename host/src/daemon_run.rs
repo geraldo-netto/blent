@@ -32,7 +32,7 @@ where
         settings.saved.scheduling_priority,
         publication,
     )?;
-    settings_persistence::heal_config(&settings.saved);
+    settings_persistence::heal_config(settings.needs_repair);
     blent_config::linux::pipe::publish_current()?;
     let mut capture =
         capture::CaptureConfig::for_daemon(&settings.effective, helper, cli.edid.clone());

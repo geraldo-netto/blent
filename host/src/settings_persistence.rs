@@ -27,15 +27,9 @@ pub(crate) fn effective_config(cli: &Cli, saved: &config::FileConfig) -> config:
     effective
 }
 
-pub(crate) fn heal_config(file_cfg: &config::FileConfig) {
-    // `load()` clamps unusable values, but leaving the bad number on disk means
-    // the GUI keeps showing it and writes it straight back. Heal the file once,
-    // here, so every tool agrees on what the settings actually are.
-    let raw: Option<config::FileConfig> = config::config_path()
-        .ok()
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|t| toml::from_str(&t).ok());
-    if raw.is_some_and(|r| &r != file_cfg) {
+pub(crate) fn heal_config(needs_repair: bool) {
+    // Sanitize the latest contents under lock so intervening edits survive.
+    if needs_repair {
         match blent_config::storage::ConfigStore::default().update(|_| Ok(())) {
             Ok(_) => info!(
                 "Rewrote out-of-range settings in {:?}",

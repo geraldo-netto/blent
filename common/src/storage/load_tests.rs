@@ -85,3 +85,11 @@ fn t1916_fifo_is_refused_without_waiting_for_a_writer() {
         .update(|_| panic!("FIFO reached the editor"))
         .is_err());
 }
+
+#[test]
+fn t2488_unavailable_config_path_never_requests_repair() {
+    let store = ConfigStore {
+        path: Err("no configured home".into()),
+    };
+    assert_eq!(store.load_for_repair(), (FileConfig::default(), false));
+}

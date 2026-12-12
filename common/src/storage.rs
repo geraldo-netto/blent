@@ -43,7 +43,23 @@ impl ConfigStore {
     }
 
     pub fn load(&self) -> FileConfig {
-        self.path().map(load_at).unwrap_or_else(|error| {
+        let mut config = self.read();
+        config.sanitize();
+        config
+    }
+
+    /// Return the sanitized startup settings and whether this same bounded
+    /// snapshot needed correction. No second open is needed to decide on repair.
+    pub fn load_for_repair(&self) -> (FileConfig, bool) {
+        let original = self.read();
+        let mut config = original.clone();
+        config.sanitize();
+        let changed = config != original;
+        (config, changed)
+    }
+
+    fn read(&self) -> FileConfig {
+        self.path().map(read_at).unwrap_or_else(|error| {
             tracing::warn!("Cannot locate configuration: {error}");
             FileConfig::default()
         })
@@ -147,7 +163,13 @@ impl crate::persistence_contract::SettingsEdits for ConfigStore {
 }
 
 pub fn load_at(path: &Path) -> FileConfig {
-    let mut cfg = match observe::read_snapshot(path) {
+    let mut cfg = read_at(path);
+    cfg.sanitize();
+    cfg
+}
+
+fn read_at(path: &Path) -> FileConfig {
+    match observe::read_snapshot(path) {
         Ok(text) => toml::from_str(&text).unwrap_or_else(|e| {
             tracing::warn!("Invalid config at {:?}: {} — using defaults", path, e);
             FileConfig::default()
@@ -161,9 +183,7 @@ pub fn load_at(path: &Path) -> FileConfig {
             );
             FileConfig::default()
         }
-    };
-    cfg.sanitize();
-    cfg
+    }
 }
 
 fn lock_at(path: &Path) -> Result<std::fs::File> {

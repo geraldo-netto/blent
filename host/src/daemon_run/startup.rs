@@ -11,6 +11,7 @@ use std::{
 
 pub(super) struct Settings {
     pub saved: config::FileConfig,
+    pub needs_repair: bool,
     pub effective: config::FileConfig,
     pub stop_budget: Duration,
     pub package_interval: Duration,
@@ -18,7 +19,8 @@ pub(super) struct Settings {
 impl Settings {
     pub(super) fn load(cli: &Cli) -> Result<Self> {
         // Validate the complete effective range before claiming resources.
-        let file_cfg = blent_config::storage::ConfigStore::default().load();
+        let (file_cfg, needs_repair) =
+            blent_config::storage::ConfigStore::default().load_for_repair();
         let effective = effective_config(cli, &file_cfg);
         effective.validate()?;
         let stop_budget = config::retirement_limits::daemon_drain_budget()?;
@@ -33,6 +35,7 @@ impl Settings {
         ))?;
         Ok(Self {
             saved: file_cfg,
+            needs_repair,
             effective,
             stop_budget,
             package_interval: Duration::from_millis(package_ms as u64),
