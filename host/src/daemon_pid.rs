@@ -1,28 +1,18 @@
 //! T1428/T1509: entry owns the PID publication through workflow and exit drain.
-use std::{
-    io::{self, Write},
-    path::{Path, PathBuf},
-};
-
+use blent_config::linux::daemon::PidFile;
+use std::io;
 pub(crate) struct Publication {
-    path: PathBuf,
+    file: PidFile,
     pid: u32,
     _instance: crate::daemon_instance::Lease,
 }
 
 impl Publication {
-    pub(crate) fn new(path: PathBuf, instance: crate::daemon_instance::Lease) -> io::Result<Self> {
+    pub(crate) fn new(file: PidFile, instance: crate::daemon_instance::Lease) -> io::Result<Self> {
         let pid = std::process::id();
-        let parent = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty());
-        let mut pending = tempfile::NamedTempFile::new_in(parent.unwrap_or(Path::new(".")))?;
-        pending
-            .as_file_mut()
-            .write_all(pid.to_string().as_bytes())?;
-        pending.persist(&path).map_err(|error| error.error)?;
+        file.publish(pid)?;
         Ok(Self {
-            path,
+            file,
             pid,
             _instance: instance,
         })
@@ -31,20 +21,21 @@ impl Publication {
 
 impl Drop for Publication {
     fn drop(&mut self) {
-        crate::remove_pid_file_if_ours(&self.path, self.pid);
+        self.file.remove_if_ours(self.pid);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::path::PathBuf;
 
     #[test]
     fn t1428_publication_removes_only_its_own_pid() {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("daemon.pid");
         let publication = Publication::new(
-            path.clone(),
+            PidFile::at(path.clone()),
             crate::daemon_instance::Lease::acquire(root.path()).unwrap(),
         )
         .unwrap();
@@ -55,7 +46,7 @@ mod tests {
         drop(publication);
         assert!(!path.exists());
         let publication = Publication::new(
-            path.clone(),
+            PidFile::at(path.clone()),
             crate::daemon_instance::Lease::acquire(root.path()).unwrap(),
         )
         .unwrap();
@@ -68,14 +59,14 @@ mod tests {
     fn t1428_failed_publication_and_unwind_leave_no_owned_pid() {
         let root = tempfile::tempdir().unwrap();
         assert!(Publication::new(
-            root.path().join("missing/daemon.pid"),
+            PidFile::at(root.path().join("missing/daemon.pid")),
             crate::daemon_instance::Lease::acquire(root.path()).unwrap()
         )
         .is_err());
         let path = root.path().join("daemon.pid");
         let result = std::panic::catch_unwind(|| {
             let _publication = Publication::new(
-                path.clone(),
+                PidFile::at(path.clone()),
                 crate::daemon_instance::Lease::acquire(root.path()).unwrap(),
             )
             .unwrap();
@@ -93,7 +84,7 @@ mod tests {
         let (ready, published) = tokio::sync::oneshot::channel();
         let instance = crate::daemon_instance::Lease::acquire(root.path()).unwrap();
         let task = tokio::spawn(async move {
-            let _publication = Publication::new(owned_path, instance).unwrap();
+            let _publication = Publication::new(PidFile::at(owned_path), instance).unwrap();
             ready.send(()).unwrap();
             std::future::pending::<()>().await;
         });
@@ -144,7 +135,7 @@ mod tests {
         let original = std::fs::read(&path).ok();
         let limit = FileLimit::shorter_than_pid();
         let result = Publication::new(
-            path.clone(),
+            PidFile::at(path.clone()),
             crate::daemon_instance::Lease::acquire(&root).unwrap(),
         );
         drop(limit);
@@ -193,7 +184,7 @@ mod tests {
         let destination = root.path().join("occupied");
         std::fs::create_dir(&destination).unwrap();
         assert!(Publication::new(
-            destination.clone(),
+            PidFile::at(destination.clone()),
             crate::daemon_instance::Lease::acquire(root.path()).unwrap()
         )
         .is_err());

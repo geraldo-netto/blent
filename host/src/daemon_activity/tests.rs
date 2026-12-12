@@ -381,7 +381,7 @@ async fn t1027_isolated_daemon_joins_original_source_and_handles_shutdown_reques
         .unwrap()
         .unwrap()
         .unwrap();
-    assert!(!crate::get_pid_path().exists());
+    assert!(!crate::PidFile::configured().unwrap().path().exists());
     assert_eq!(factory.state.created.load(Ordering::Acquire), 1);
     shutdown_requests().await;
 }
@@ -427,9 +427,9 @@ async fn t1509_daemon_identity_survives_workflow_return() {
     .await
     .unwrap();
     release_task.await.unwrap();
-    let retained = crate::get_pid_path().exists();
+    let retained = crate::PidFile::configured().unwrap().path().exists();
     drop(publication);
-    assert!(!crate::get_pid_path().exists());
+    assert!(!crate::PidFile::configured().unwrap().path().exists());
     assert!(
         retained,
         "T1509 daemon identity disappeared before entry drain"
@@ -471,7 +471,7 @@ async fn t1510_failure_waits_for_original_cleanup_then_returns_error() {
         result.unwrap_err().to_string(),
         "T1510 injected liveness failure"
     );
-    assert!(!crate::get_pid_path().exists());
+    assert!(!crate::PidFile::configured().unwrap().path().exists());
 }
 
 #[tokio::test]

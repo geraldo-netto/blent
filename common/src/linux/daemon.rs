@@ -2,7 +2,8 @@
 use super::processes::{self, Process};
 use crate::cli::{Cli, Commands};
 use clap::Parser;
-use std::path::Path;
+mod pid_file;
+pub use pid_file::PidFile;
 
 mod status;
 pub use status::StatusProbe;
@@ -24,7 +25,7 @@ pub fn read(pid: u32, uid: u32) -> Option<Process> {
 
 /// Prefer a validated PID-file entry, then recover other same-user daemons.
 /// Diagnostic commands, zombies and this calling process never enter the result.
-pub fn discover(pid_file: Option<&Path>) -> Vec<u32> {
+pub fn discover(pid_file: Option<&PidFile>) -> Vec<u32> {
     from_processes(
         &processes::same_user_processes().unwrap_or_default(),
         pid_file,
@@ -32,11 +33,9 @@ pub fn discover(pid_file: Option<&Path>) -> Vec<u32> {
 }
 
 /// Select daemon identities from one read-only process inventory.
-pub fn from_processes(processes: &[Process], pid_file: Option<&Path>) -> Vec<u32> {
+pub fn from_processes(processes: &[Process], pid_file: Option<&PidFile>) -> Vec<u32> {
     let uid = unsafe { libc::getuid() };
-    let tracked = pid_file
-        .and_then(|path| std::fs::read_to_string(path).ok())
-        .and_then(|text| text.trim().parse::<u32>().ok());
+    let tracked = pid_file.and_then(PidFile::tracked);
     let mut pids = processes
         .iter()
         .filter(|process| process.pid != std::process::id() && matches(process, uid))

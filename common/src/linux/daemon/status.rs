@@ -1,6 +1,6 @@
 //! Cheap GUI status only. Destructive actions still call full daemon discovery.
 use super::{matches, processes, Process};
-use std::path::Path;
+use super::PidFile;
 
 trait Source {
     fn inspect(&self, pid: u32) -> Option<Process>;
@@ -31,10 +31,8 @@ pub struct StatusProbe {
 }
 
 impl StatusProbe {
-    pub fn poll(&mut self, pid_file: Option<&Path>) -> Option<u32> {
-        let tracked = pid_file
-            .and_then(|path| std::fs::read_to_string(path).ok())
-            .and_then(|text| text.trim().parse::<u32>().ok());
+    pub fn poll(&mut self, pid_file: Option<&PidFile>) -> Option<u32> {
+        let tracked = pid_file.and_then(PidFile::tracked);
         self.poll_with(&NativeSource, tracked)
     }
 

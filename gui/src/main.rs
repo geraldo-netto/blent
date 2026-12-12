@@ -2586,7 +2586,8 @@ esac"#
             .unwrap()
             .parse()
             .unwrap();
-        std::fs::create_dir_all(pid_path().parent().unwrap()).unwrap();
+        let file = blent_config::linux::daemon::PidFile::configured().unwrap();
+        std::fs::create_dir_all(file.path().parent().unwrap()).unwrap();
         for stale in [
             None,
             Some("0".into()),
@@ -2595,9 +2596,9 @@ esac"#
             Some(diagnostic.to_string()),
             Some(daemon.to_string()),
         ] {
-            let _ = std::fs::remove_file(pid_path());
+            let _ = std::fs::remove_file(file.path());
             if let Some(text) = &stale {
-                std::fs::write(pid_path(), text).unwrap();
+                std::fs::write(file.path(), text).unwrap();
             }
             let status = poll_status();
             assert!(

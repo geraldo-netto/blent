@@ -22,14 +22,6 @@ pub(crate) fn set_autostart(on: bool) -> Result<(), String> {
     blent_config::linux::autostart::set_enabled(on, &bin).map_err(|e| e.to_string())
 }
 
-pub(crate) fn home() -> String {
-    std::env::var("HOME").unwrap_or_default()
-}
-
-pub(crate) fn pid_path() -> PathBuf {
-    PathBuf::from(format!("{}/.local/share/blent/blent.pid", home()))
-}
-
 /// Stage the compiled setup assets after elevation so the shared transaction
 /// never reads user-writable scripts or resources.
 pub(crate) fn system_setup_script(max_tablets: u32) -> String {
@@ -160,7 +152,7 @@ pub(crate) fn daemon_command(bin: &std::path::Path, action: &str, managed: bool)
 }
 
 pub(crate) fn service_managed() -> bool {
-    service_managed_with(|| !daemon::discover(Some(&pid_path())).is_empty())
+    service_managed_with(|| !daemon::discover(daemon::PidFile::configured().ok().as_ref()).is_empty())
 }
 
 pub(crate) fn service_managed_with(running: impl FnOnce() -> bool) -> bool {
@@ -235,7 +227,7 @@ pub(crate) fn start_daemon_with(managed: bool) -> Result<(), String> {
 
 pub(crate) fn start_direct_daemon() -> Result<(), String> {
     let bin = find_blent_bin().ok_or("blent binary not found — run `make install`")?;
-    let log_dir = PathBuf::from(format!("{}/.local/share/blent", home()));
+    let log_dir = blent_config::paths::data_dir().map_err(|error| error.to_string())?;
     let _ = std::fs::create_dir_all(&log_dir);
     let log = std::fs::File::create(log_dir.join("daemon.log")).map_err(|e| e.to_string())?;
     let log_err = log.try_clone().map_err(|e| e.to_string())?;

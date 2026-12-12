@@ -75,6 +75,7 @@ mod discovery_tests;
 
 use blent_config::adb::{transport_of, Transport};
 use blent_config::cli::{Cli, Commands};
+use blent_config::linux::daemon::PidFile;
 use blent_config::commands::AsyncCommandExt;
 #[cfg(test)]
 use monitor::test_support::{deliver_extra_token, tick_assigned_apps};
@@ -170,6 +171,31 @@ fn effective_config(cli: &Cli, saved: &config::FileConfig) -> config::FileConfig
 
 #[cfg(test)]
 mod cli_tests {
+    #[tokio::test]
+    async fn t2136_invalid_home_rejects_pid_status() {
+        if std::env::var_os("BLENT_T2136_STATUS_CHILD").is_some() {
+            assert!(
+                super::show_status().await.is_err(),
+                "T2136 invalid PID directory accepted"
+            );
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        for home in ["", "relative"] {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "cli_tests::t2136_invalid_home_rejects_pid_status",
+                ])
+                .current_dir(root.path())
+                .env("HOME", home)
+                .env("BLENT_T2136_STATUS_CHILD", "1")
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stdout));
+        }
+    }
+
     #[test]
     fn t250_activity_and_token_targets_use_fork_package_and_original_classes() {
         let with_token = super::app_launch_command(Some(&"a".repeat(64)));
@@ -1400,7 +1426,7 @@ printf '%s\n' "$2" >> "$0.log"
                 .into_iter()
                 .filter(|&found| found == pid)
                 .collect();
-            stop_daemon_at(&pid_path, recovered).await.unwrap();
+            stop_daemon_at(&PidFile::at(pid_path.clone()), recovered).await.unwrap();
             assert!(daemon.wait().await.unwrap().code().is_none());
             assert!(unrelated.try_wait().unwrap().is_none());
             assert!(!pid_path.exists());
@@ -1756,8 +1782,8 @@ where
     let instance = daemon_instance::Lease::acquire(&directory)?;
     let keyboard_restoration = osk::Restoration::new()?;
     let helper_path = find_helper(cli.helper.as_deref())?;
-    let pid_path = get_pid_path();
-    if let Some(parent) = pid_path.parent() {
+    let pid_file = PidFile::configured()?;
+    if let Some(parent) = pid_file.path().parent() {
         let _ = std::fs::create_dir_all(parent);
     }
 
@@ -1765,7 +1791,7 @@ where
     blent_config::scheduling::apply_shared_adb(file_cfg.scheduling_priority);
 
     // T1509: entry retains identity through success, error and unwind drain.
-    *publication = Some(daemon_pid::Publication::new(pid_path, instance)?);
+    *publication = Some(daemon_pid::Publication::new(pid_file, instance)?);
 
     heal_config(&file_cfg);
     blent_config::linux::pipe::publish_current()?;
@@ -2166,22 +2192,6 @@ fn persist_settings(
 /// Recover same-user daemons even when their PID file is missing.
 fn other_daemons() -> Vec<u32> {
     blent_config::linux::daemon::discover(None)
-}
-
-fn remove_pid_file_if_ours(pid_path: &std::path::Path, pid: u32) {
-    let ours = std::fs::read_to_string(pid_path)
-        .ok()
-        .and_then(|t| t.trim().parse::<u32>().ok())
-        .map(|p| p == pid)
-        .unwrap_or(false);
-    if ours {
-        let _ = std::fs::remove_file(pid_path);
-    }
-}
-
-fn get_pid_path() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_default();
-    PathBuf::from(format!("{}/.local/share/blent/blent.pid", home))
 }
 
 fn select_helper(explicit: Option<&std::path::Path>, candidates: &[PathBuf]) -> Result<PathBuf> {
@@ -2590,14 +2600,12 @@ fn forwarding_instructions(video_port: u16, input_port: u16) -> String {
 }
 
 async fn stop_daemon() -> Result<()> {
-    stop_daemon_at(&get_pid_path(), other_daemons()).await
+    stop_daemon_at(&PidFile::configured()?, other_daemons()).await
 }
 
-async fn stop_daemon_at(pid_path: &std::path::Path, mut pids: Vec<u32>) -> Result<()> {
+async fn stop_daemon_at(pid_file: &PidFile, mut pids: Vec<u32>) -> Result<()> {
     let uid = unsafe { libc::getuid() };
-    let tracked = std::fs::read_to_string(pid_path)
-        .ok()
-        .and_then(|s| s.trim().parse::<u32>().ok());
+    let tracked = pid_file.tracked();
     if let Some(pid) = tracked {
         if !pids.contains(&pid) {
             pids.push(pid);
@@ -2610,22 +2618,20 @@ async fn stop_daemon_at(pid_path: &std::path::Path, mut pids: Vec<u32>) -> Resul
         .collect::<Vec<_>>();
     stop_processes(&processes).await?;
     if let Some(pid) = tracked {
-        remove_pid_file_if_ours(pid_path, pid);
+        pid_file.remove_if_ours(pid);
     }
     info!("blent daemon stopped");
     Ok(())
 }
 
 async fn show_status() -> Result<()> {
-    let pid_path = get_pid_path();
+    let pid_file = PidFile::configured()?;
     // PID files can be lost, corrupt, or refer to a reused non-daemon PID.
     // Apply the same identity checks as start/stop in every case.
     let pids = other_daemons();
-    let tracked = std::fs::read_to_string(&pid_path)
-        .ok()
-        .and_then(|text| text.trim().parse::<u32>().ok());
+    let tracked = pid_file.tracked();
     if let Some(stale) = tracked.filter(|pid| !pids.contains(pid)) {
-        remove_pid_file_if_ours(&pid_path, stale);
+        pid_file.remove_if_ours(stale);
     }
     if pids.is_empty() {
         println!("blent is not running");

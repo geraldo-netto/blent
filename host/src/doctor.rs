@@ -299,9 +299,15 @@ fn report_process_query(r: &mut Report, cfg: &FileConfig, query: std::io::Result
 }
 
 fn report_process_inventory(r: &mut Report, cfg: &FileConfig, inventory: &[Process]) {
-    let pid_file = crate::get_pid_path();
-    let daemons = blent_config::linux::daemon::from_processes(inventory, Some(&pid_file));
-    let tracked = report_daemon(r, &daemons, &pid_file);
+    let pid_file = crate::PidFile::configured()
+        .map_err(|error| r.line(Level::Fail, "PID file", &error.to_string()))
+        .ok();
+    let daemons = blent_config::linux::daemon::from_processes(inventory, pid_file.as_ref());
+    let tracked = report_daemon(
+        r,
+        &daemons,
+        pid_file.as_ref().is_some_and(|file| file.path().exists()),
+    );
     let fifos = match (0..cfg.max_tablets)
         .map(fifo_path_for)
         .collect::<Result<Vec<_>, _>>()
@@ -322,7 +328,7 @@ fn report_process_inventory(r: &mut Report, cfg: &FileConfig, inventory: &[Proce
     }
 }
 
-fn report_daemon(r: &mut Report, daemons: &[u32], pid_file: &Path) -> Option<u32> {
+fn report_daemon(r: &mut Report, daemons: &[u32], pid_file_exists: bool) -> Option<u32> {
     let tracked = daemons.first().copied();
     match tracked {
         Some(pid) => r.line(Level::Ok, "daemon", &format!("running, PID {pid}")),
@@ -335,7 +341,7 @@ fn report_daemon(r: &mut Report, daemons: &[u32], pid_file: &Path) -> Option<u32
             &format!("{daemons:?}"),
         );
         r.hint("blent stop reaches validated same-user daemons even without a PID file; stop them before starting again");
-    } else if tracked.is_none() && pid_file.exists() {
+    } else if tracked.is_none() && pid_file_exists {
         r.line(
             Level::Warn,
             "PID file",
@@ -1580,7 +1586,7 @@ mod tests {
             Some(10),
             &root.path().join("capture.fifo"),
         );
-        report_daemon(&mut report, &[10, 20], &root.path().join("pid"));
+        report_daemon(&mut report, &[10, 20], false);
         assert_eq!(report.failures, 5);
         let text = report.messages.borrow().join("\n");
         assert!(!text.contains("pkill"), "T251: {text}");
@@ -1653,7 +1659,8 @@ mod tests {
             .collect::<Vec<_>>();
         let diagnostic = std::env::var("BLENT_T251_DIAGNOSTIC").unwrap();
         let daemon = std::env::var("BLENT_T251_DAEMON").unwrap();
-        let path = crate::get_pid_path();
+        let file = crate::PidFile::configured().unwrap();
+        let path = file.path();
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         for stale in [
             None,
@@ -1662,9 +1669,9 @@ mod tests {
             Some(diagnostic.as_str()),
             Some(daemon.as_str()),
         ] {
-            let _ = std::fs::remove_file(&path);
+            let _ = std::fs::remove_file(path);
             if let Some(text) = stale {
-                std::fs::write(&path, text).unwrap();
+                std::fs::write(path, text).unwrap();
             }
             let mut report = Report::new();
             report_process_inventory(

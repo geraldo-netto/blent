@@ -1,6 +1,6 @@
 //! Linux dynamic status and assigned-tablet probes.
 use super::{Capabilities, Source};
-use crate::{autostart_enabled, command_exists, pid_path, Status};
+use crate::{autostart_enabled, command_exists, Status};
 use blent_config::{commands::SyncCommandExt, linux::daemon, runtime};
 use std::process::Command;
 #[derive(Default)]
@@ -41,7 +41,7 @@ impl Source for Platform {
     }
 
     fn dynamic(&mut self, capabilities: &Capabilities) -> Status {
-        let pid = self.daemon.poll(Some(&pid_path()));
+        let pid = self.daemon.poll(daemon::PidFile::configured().ok().as_ref());
         let mut status = Status {
             gpus: blent_config::linux::gpu::catalog(&self.gpus),
             daemon_binary: capabilities.daemon_binary,
