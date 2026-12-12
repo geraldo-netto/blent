@@ -1,5 +1,6 @@
 //! Encoder policy shared by the FFmpeg CLI and optional libavcodec adapters.
 //! No FFmpeg dependency: adapters translate these values through stock public APIs.
+use crate::video::Codec;
 use anyhow::{Context, Result};
 
 pub mod windows;
@@ -30,7 +31,7 @@ pub struct Encoder {
     pub name: &'static str,
     pub label: &'static str,
     pub backend: Backend,
-    pub hevc: bool,
+    pub codec: Codec,
 }
 
 pub const ENCODERS: [Encoder; 11] = [
@@ -38,67 +39,67 @@ pub const ENCODERS: [Encoder; 11] = [
         name: "libaom-av1",
         label: "Software AV1 (libaom)",
         backend: Backend::Aom,
-        hevc: false,
+        codec: Codec::Av1,
     },
     Encoder {
         name: "av1_nvenc",
         label: "NVIDIA AV1 (NVENC)",
         backend: Backend::Nvenc,
-        hevc: false,
+        codec: Codec::Av1,
     },
     Encoder {
         name: "av1_vaapi",
         label: "Intel / AMD AV1 (VAAPI)",
         backend: Backend::Vaapi,
-        hevc: false,
+        codec: Codec::Av1,
     },
     Encoder {
         name: "h264_nvenc",
         label: "NVIDIA H.264 (NVENC)",
         backend: Backend::Nvenc,
-        hevc: false,
+        codec: Codec::H264,
     },
     Encoder {
         name: "hevc_nvenc",
         label: "NVIDIA HEVC (NVENC)",
         backend: Backend::Nvenc,
-        hevc: true,
+        codec: Codec::Hevc,
     },
     Encoder {
         name: "h264_vaapi",
         label: "AMD / Intel H.264 (VAAPI)",
         backend: Backend::Vaapi,
-        hevc: false,
+        codec: Codec::H264,
     },
     Encoder {
         name: "h264_vaapi_baseline",
         label: "AMD / Intel H.264 low latency (VAAPI)",
         backend: Backend::Vaapi,
-        hevc: false,
+        codec: Codec::H264,
     },
     Encoder {
         name: "hevc_vaapi",
         label: "AMD / Intel HEVC (VAAPI)",
         backend: Backend::Vaapi,
-        hevc: true,
+        codec: Codec::Hevc,
     },
     Encoder {
         name: "libx264",
         label: "Software (libx264)",
         backend: Backend::X264,
-        hevc: false,
+        codec: Codec::H264,
     },
     Encoder {
         name: "libvpx-vp9",
         label: "Software VP9 (libvpx)",
         backend: Backend::Vpx,
-        hevc: false,
+        codec: Codec::Vp9,
     },
     Encoder {
         name: "vp9_vaapi",
         label: "Intel / AMD VP9 (VAAPI)",
         backend: Backend::Vaapi,
-        hevc: false,
+        codec: Codec::Vp9,
     },
 ];
 
@@ -123,7 +124,7 @@ impl Encoder {
             INPROC_VAAPI_UNSUPPORTED
         );
         anyhow::ensure!(
-            !crate::video::Codec::from_encoder(self.name).framed(),
+            !self.codec.framed(),
             "VP9/AV1 require the stock FFmpeg CLI adapter; build without inproc-encoder"
         );
         Ok(())
@@ -240,7 +241,7 @@ impl Profile {
     }
 
     fn vaapi_quality_key(&self) -> &'static str {
-        if crate::video::Codec::from_encoder(self.encoder.name).framed() {
+        if self.encoder.codec.framed() {
             "global_quality"
         } else {
             "qp"
@@ -272,9 +273,7 @@ impl Profile {
             Backend::Nvenc => &[("-bf", "0"), ("-b:v", "0")],
             // T400: request processing depth one when the CLI capability probe
             // confirms support; avoids a measured extra input interval.
-            Backend::Vaapi if crate::video::Codec::from_encoder(self.encoder.name).framed() => {
-                &[("-bf", "0"), ("-async_depth", "1")]
-            }
+            Backend::Vaapi if self.encoder.codec.framed() => &[("-bf", "0"), ("-async_depth", "1")],
             Backend::Vaapi => &[("-bf", "0"), ("-idr_interval", "0"), ("-async_depth", "1")],
             Backend::X264 => &[("-x264-params", "scenecut=0")],
             Backend::Vpx | Backend::Aom => &[("-pix_fmt", "yuv420p")],
@@ -481,7 +480,7 @@ mod tests {
             assert_eq!(codec.muxer(), "ivf");
             assert!(codec.framed());
             assert!(profile.inproc_options().is_err());
-            assert!(!profile.encoder.hevc);
+            assert_eq!(profile.encoder.codec, Codec::Av1);
         }
     }
 
@@ -490,7 +489,7 @@ mod tests {
         let profile = Profile::new("h264_vaapi_baseline", 60, 20000, 18)
             .expect("T400: explicit low-latency profile must be selectable");
         assert_eq!(profile.encoder.backend, Backend::Vaapi);
-        assert!(!profile.encoder.hevc);
+        assert_eq!(profile.encoder.codec, Codec::H264);
         assert!(profile.encoder.validate_inproc().is_ok());
         assert_eq!(
             crate::ffmpeg_encoder_name("h264_vaapi_baseline"),
@@ -513,7 +512,10 @@ mod tests {
         for encoder in ENCODERS {
             let inproc = ["libx264", "h264_nvenc", "hevc_nvenc", "h264_vaapi_baseline"]
                 .contains(&encoder.name);
-            assert_eq!(encoder.hevc, encoder.name.starts_with("hevc"));
+            assert_eq!(
+                encoder.codec == Codec::Hevc,
+                encoder.name.starts_with("hevc")
+            );
             assert_eq!(encoder.validate_inproc().is_ok(), inproc);
             for fps in [1, 10, 90] {
                 let profile = Profile::new(encoder.name, fps, 60000, 32).unwrap();

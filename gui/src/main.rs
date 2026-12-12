@@ -1009,8 +1009,8 @@ impl App {
     fn setting_colour_depth(&mut self, ui: &mut egui::Ui) {
         ui.label("Colour depth");
         ui.vertical(|ui| {
-            let hevc =
-                blent_config::encoding::find(&self.cfg.encoder).is_some_and(|encoder| encoder.hevc);
+            let hevc = blent_config::video::Codec::from_encoder(&self.cfg.encoder)
+                == blent_config::video::Codec::Hevc;
             ui.add_enabled(
                 hevc,
                 egui::Checkbox::new(&mut self.cfg.ten_bit, "10-bit (HEVC Main10)"),

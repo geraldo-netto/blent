@@ -19,14 +19,17 @@ impl Codec {
         }
     }
 
+    /// Before automatic selection, or for an unlisted encoder, the default is H.264.
     pub fn from_encoder(name: &str) -> Self {
-        match name {
-            "libaom-av1" | "av1_nvenc" | "av1_vaapi" => Self::Av1,
-            "libvpx-vp9" | "vp9_vaapi" => Self::Vp9,
-            name if name.contains("hevc") || name.contains("265") => Self::Hevc,
-            _ => Self::H264,
-        }
+        crate::encoding::find(name).map_or(Self::H264, |encoder| encoder.codec)
     }
+
+    pub fn from_wire_name(value: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|codec| codec.wire_name() == value)
+    }
+
     pub fn wire_name(self) -> &'static str {
         match self {
             Self::H264 => "h264",
@@ -49,6 +52,15 @@ impl Codec {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn t2230_only_catalogued_encoders_select_a_non_default_codec() {
+        for name in ["auto", "unknown-hevc", "unlisted-265", "libx265"] {
+            assert_eq!(Codec::from_encoder(name), Codec::H264, "{name}");
+        }
+        assert_eq!(Codec::from_encoder("hevc_vaapi"), Codec::Hevc);
+        assert_eq!(Codec::from_encoder("h264_vaapi_baseline"), Codec::H264);
+    }
 
     #[test]
     fn t670_codec_labels_preserve_the_public_names() {

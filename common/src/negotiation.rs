@@ -93,7 +93,10 @@ impl DecoderCapabilities {
     fn valid_families(&self) -> bool {
         self.codecs.len() <= 4
             && self.hardware.len() <= 4
-            && self.codecs.iter().all(|c| family(c))
+            && self
+                .codecs
+                .iter()
+                .all(|c| crate::video::Codec::from_wire_name(c).is_some())
             && self.hardware.iter().all(|c| self.codecs.contains(c))
     }
 
@@ -200,10 +203,6 @@ fn level_valid(codec: &str, level: u32) -> bool {
         _ => &[],
     };
     levels.contains(&level)
-}
-
-fn family(value: &str) -> bool {
-    matches!(value, "h264" | "hevc" | "vp9" | "av1")
 }
 
 fn identifier(value: &str, max: usize) -> bool {
