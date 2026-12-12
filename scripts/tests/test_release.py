@@ -239,6 +239,22 @@ exec "{shutil.which('git')}" "$@"
         self.assertEqual(requests[-1]['method'], 'PATCH')
         self.assertTrue(any(r['method'] == 'GET' for r in requests))
 
+    def test_t2284_every_declared_asset_is_hashed_under_its_upload_name(self):
+        import hashlib
+        import json
+        self.enable_uploads()
+        self.write('dist/extra files/extra payload.txt', 'additional bytes')
+        path = self.root / 'scripts/publish-release.sh'
+        path.write_text(path.read_text().replace('ASSETS=(\n', 'ASSETS=(\n  "dist/extra files/extra payload.txt:text/plain"\n'))
+        self.retag_fixture()
+        result = self.publish()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        assets = json.loads((self.base / 'api-state').read_text())['assets']
+        names = {asset['name'] for asset in assets} - {'SHA256SUMS'}
+        pairs = [line.split('  ', 1) for line in (self.root / 'dist/SHA256SUMS').read_text().splitlines()]
+        self.assertCountEqual([name for _, name in pairs], names)
+        self.assertIn([hashlib.sha256(b'additional bytes').hexdigest(), 'extra payload.txt'], pairs)
+
     def test_t1912_apk_checksum_never_writes_its_published_name_in_dist(self):
         import hashlib
         self.enable_uploads()

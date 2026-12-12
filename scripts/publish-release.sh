@@ -107,13 +107,17 @@ python3 scripts/verify-release-apk.py "dist/blent-$VERSION/blent.apk"
 
 # Checksums for everything above, published alongside. The APK is uploaded as
 # blent.apk; hash it in place and record that name without touching dist/blent.apk.
-write_checksums() {
-  local apk
-  apk=$(sha256sum < "dist/blent-$VERSION/blent.apk") || return
-  ( cd dist && sha256sum "blent-$VERSION-linux-x86_64.tar.gz" "blent-$VERSION-x86_64.AppImage" \
-      "blent-$VERSION-AppImage-sources.tar.gz" "blent-$VERSION-PKGBUILD.tar.gz" > SHA256SUMS ) || return
-  printf '%s  blent.apk\n' "${apk%% *}" >> dist/SHA256SUMS
-}
+write_checksums() (
+  local entry file digest manifest
+  manifest=$(mktemp dist/.SHA256SUMS.XXXXXXXX) || return
+  trap 'rm -f -- "$manifest"' EXIT
+  for entry in "${ASSETS[@]}"; do
+    file=${entry%%:*}
+    digest=$(sha256sum < "$file") || return
+    printf '%s  %s\n' "${digest%% *}" "${file##*/}" >> "$manifest" || return
+  done
+  mv -fT -- "$manifest" dist/SHA256SUMS
+)
 write_checksums
 ASSETS+=("dist/SHA256SUMS:text/plain")
 
