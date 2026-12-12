@@ -34,6 +34,7 @@ internal class UsbReplay(private val surface: Surface, private val active: Atomi
     }, { ReceiverStatistics() })
     private var count = 0
     private var lastSequence = 0
+    private val payload = UsbPayload()
 
     fun run(port: Int): JSONObject {
         require(port in 1024..65535)
@@ -92,9 +93,9 @@ internal class UsbReplay(private val surface: Surface, private val active: Atomi
         val size = input.readInt()
         require(sequence > lastSequence && size in 1..(8 * 1024 * 1024))
         lastSequence = sequence
-        val bytes = ByteArray(size).also(input::readFully)
+        val bytes = payload.read(input, size)
         val codec = checkNotNull(decoder.mediaCodec)
-        decoder.feedDecoder(codec, bytes, 0, bytes.size, false, sequence.toLong())
+        decoder.feedDecoder(codec, bytes, 0, size, false, sequence.toLong())
         count++
         return true
     }
