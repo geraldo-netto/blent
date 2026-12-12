@@ -180,6 +180,22 @@ impl Fixture {
             self.state.usb_completed(result);
         }
     }
+    async fn wait_for_failed_ticket(&mut self, ticket: blent::display_slots::Ticket) {
+        tokio::time::timeout(
+            Duration::from_secs(3),
+            blent_config::retirement::wait_for_settlement(|| {
+                self.state
+                    .config
+                    .usb
+                    .as_mut()
+                    .unwrap()
+                    .reap_startups(&mut self.state.slots, Instant::now());
+                self.state.slots.owner(ticket).is_none()
+            }),
+        )
+        .await
+        .expect("original failed USB startup ticket did not retire");
+    }
     async fn stop(self) {
         tokio::time::timeout(Duration::from_secs(3), self.state.stop())
             .await
@@ -304,8 +320,14 @@ async fn t908_bind_failure_releases_only_unpublished_start_and_retries_later() {
     let held = std::net::TcpListener::bind(("127.0.0.1", ports.1)).unwrap();
     fixture.links(&[(1, 2), (2, 3)]);
     fixture.state.usb_progress();
+    let failed = fixture
+        .state
+        .slots
+        .ticket(&DisplayOwner::UsbPeer(peer(2)))
+        .unwrap();
     fixture.complete().await;
     fixture.complete().await;
+    fixture.wait_for_failed_ticket(failed).await;
     assert!(fixture
         .state
         .slots
@@ -320,6 +342,43 @@ async fn t908_bind_failure_releases_only_unpublished_start_and_retries_later() {
     drop(held);
     fixture.state.usb_progress();
     assert!(!fixture.state.config.usb.as_ref().unwrap().starting());
+    fixture.stop().await;
+}
+
+#[tokio::test]
+async fn t2374_failed_startup_waits_for_its_original_cleanup() {
+    let mut fixture = Fixture::new(1).await;
+    fixture.links(&[(1, 2)]);
+    let native = fixture.state.config.usb.as_mut().unwrap();
+    native
+        .connections
+        .poll(&mut fixture.state.slots, Instant::now())
+        .unwrap();
+    let Decision::Start(admission) = native
+        .connections
+        .plan(&mut fixture.state.slots, Instant::now())
+        .unwrap()
+    else {
+        panic!("missing USB admission");
+    };
+    let ticket = fixture
+        .state
+        .slots
+        .ticket(&DisplayOwner::UsbPeer(peer(2)))
+        .unwrap();
+    let pool = blent_config::retirement::Pool::new(1).unwrap();
+    let cleanup = pool.reserve().unwrap();
+    native.track(admission, cleanup.completion(), async {
+        anyhow::bail!("bind failed")
+    });
+    fixture.complete().await;
+    assert!(fixture.state.slots.owner(ticket).is_some());
+    {
+        let mut wait = std::pin::pin!(fixture.wait_for_failed_ticket(ticket));
+        assert!(futures_util::poll!(&mut wait).is_pending());
+        drop(cleanup);
+        wait.await;
+    }
     fixture.stop().await;
 }
 
