@@ -224,7 +224,7 @@ fn run(job: Job, fifo: &Path, socket: Option<crate::raw_socket::Socket>) -> Resu
         job.slots,
         job.workers,
         &job.device,
-        Some(job.nonce),
+        job.nonce,
         |data, key| pipe.write(&data, key),
     );
     pipe.finish(result)

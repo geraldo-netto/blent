@@ -258,6 +258,7 @@ async fn measure(
                 4,
                 1,
                 "/dev/dri/renderD128",
+                nonce().unwrap(),
             )
         }));
     }

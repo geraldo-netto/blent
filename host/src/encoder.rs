@@ -239,6 +239,7 @@ pub(super) fn run_fixture(
     raw_slots: u32,
     workers: u32,
     vaapi_device: &str,
+    nonce: u64,
 ) -> Result<()> {
     let generation = crate::media::EncoderGeneration::new();
     let evidence =
@@ -263,7 +264,7 @@ pub(super) fn run_fixture(
         raw_slots,
         workers,
         vaapi_device,
-        None,
+        nonce,
         |data, key| {
             publisher.encoded(codec, &codec_config, &generation, data, key);
             Ok(())
@@ -286,7 +287,7 @@ pub fn encode_stream(
     raw_slots: u32,
     workers: u32,
     vaapi_device: &str,
-    nonce: Option<u64>,
+    nonce: u64,
     mut packet: impl FnMut(Bytes, bool) -> Result<()>,
 ) -> Result<()> {
     use std::sync::atomic::Ordering;
@@ -603,6 +604,7 @@ mod tests {
                 4,
                 1,
                 "/dev/dri/renderD128",
+                crate::encoder_worker::nonce()?,
             )
         });
         let mut reader = FifoFixture {

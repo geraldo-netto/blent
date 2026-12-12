@@ -65,7 +65,13 @@ impl Producer {
     }
 
     fn reader(&mut self, dimensions: (u32, u32)) -> Reader {
-        let reader = Reader::new(self.socket.clone(), dimensions, 4).unwrap();
+        let reader = Reader::with_nonce(
+            self.socket.clone(),
+            dimensions,
+            4,
+            crate::encoder_worker::nonce().unwrap(),
+        )
+        .unwrap();
         assert_eq!(self.command("service"), 1);
         reader
     }
@@ -81,6 +87,12 @@ impl Drop for Producer {
         let _ = self.child.kill();
         let _ = self.child.wait();
     }
+}
+
+#[test]
+fn t2173_raw_reader_rejects_zero_nonce() {
+    let (socket, _peer) = Socket::pair().unwrap();
+    assert!(Reader::with_nonce(socket, (64, 64), 4, 0).is_err());
 }
 
 #[test]
@@ -240,7 +252,8 @@ fn t418_malformed_descriptors_stale_slots_and_peer_crash_are_bounded() {
 #[test]
 fn t418_cancel_partial_startup_and_crash_preserve_retained_pixels() {
     let (a, b) = Socket::pair().unwrap();
-    let mut reader = Reader::new(a, (64, 64), 4).unwrap();
+    let mut reader =
+        Reader::with_nonce(a, (64, 64), 4, crate::encoder_worker::nonce().unwrap()).unwrap();
     let stop = StopSignal::new().unwrap();
     let cancel = stop.clone();
     let worker = std::thread::spawn(move || reader.next(&stop).unwrap().is_none());
@@ -273,11 +286,12 @@ fn t418_real_encoder_accepts_shared_readonly_nv12() {
 #[test]
 fn t418_shared_input_uses_requested_capacity_and_stops_without_fifo() {
     let mut producer = Producer::new();
-    let mut input = shared::Input::open(
+    let mut input = shared::Input::open_with_nonce(
         std::path::Path::new("/nonexistent-t418-fifo"),
         Some(producer.socket.clone()),
         (64, 64),
         2,
+        crate::encoder_worker::nonce().unwrap(),
     )
     .unwrap();
     assert_eq!(producer.command("service"), 1);
@@ -295,8 +309,20 @@ fn t418_shared_input_uses_requested_capacity_and_stops_without_fifo() {
     assert!(frame.data(0).iter().all(|value| *value == 15));
     stop.request();
     assert!(!input.read(&mut frame, &stop).unwrap());
-    assert!(Reader::new(producer.socket.clone(), (1, 64), 4).is_err());
-    assert!(Reader::new(producer.socket.clone(), (64, 64), 9).is_err());
+    assert!(Reader::with_nonce(
+        producer.socket.clone(),
+        (1, 64),
+        4,
+        crate::encoder_worker::nonce().unwrap()
+    )
+    .is_err());
+    assert!(Reader::with_nonce(
+        producer.socket.clone(),
+        (64, 64),
+        9,
+        crate::encoder_worker::nonce().unwrap()
+    )
+    .is_err());
 }
 
 // T787: the portable adapter/ownership tests always run; this additionally
