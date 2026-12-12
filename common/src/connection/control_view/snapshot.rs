@@ -155,14 +155,6 @@ impl Snapshot {
             self.links.len() < capacity,
             "link snapshot capacity exceeded"
         );
-        let needs_peer = matches!(
-            state,
-            State::Pending | State::Approved | State::Authenticated
-        ) || trusted;
-        ensure!(
-            !needs_peer || ticket.is_some(),
-            "identified connection has no tablet ticket"
-        );
         ensure!(
             self.links
                 .insert(

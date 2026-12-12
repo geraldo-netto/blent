@@ -242,6 +242,11 @@ fn t900_identified_or_trusted_connections_require_a_displayed_peer_ticket() {
                     State::Discovering | State::Closing | State::Quarantined
                 );
             assert_eq!(result.is_ok(), allowed);
+            assert_eq!(
+                builder.push(Notice::End { revision: 1 }).is_ok(),
+                allowed,
+                "T2236: an invalid link must discard the partial snapshot"
+            );
         }
     }
 }
