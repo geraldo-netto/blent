@@ -191,7 +191,7 @@ require review; this is not a native SonarQube analysis.
 
 The [per-function coverage gates](https://github.com/geraldo-netto/blent/blob/configurable-input-devices/scripts/coverage/README.md) require 80%
 executable-line coverage for each production function/method in Rust, Android,
-native capture, GPU and USB C, and essential installation/packaging scripts. Benchmarks and
+native capture and USB C, and essential installation/packaging scripts. Benchmarks and
 nonessential development tools are exempt, while their existing tests remain.
 The Linux lifecycle fixtures need private PID and mount namespaces; they use
 `unshare` and fail if isolation is unavailable. They never attach EVDI. Native

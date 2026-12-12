@@ -1,12 +1,11 @@
 #!/usr/bin/env python3
-"""T768/T769/T773/T778: offline, single-session C microbenchmarks; no live devices."""
+"""T768/T769/T773: offline, single-session C conversion microbenchmarks; no live devices."""
 import argparse
 import hashlib
 import json
 import os
 from pathlib import Path
 import platform
-import shlex
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -18,10 +17,8 @@ def run(command, environment=None):
 
 def snapshot(directory):
     """Freeze current tree bytes, including local edits, for every compiler variant."""
-    paths = [path for domain in ('evdi', 'gpu') for path in (ROOT/'host'/domain).iterdir()
-             if path.suffix in {'.h', '.c'}]
-    paths.extend(ROOT/'scripts/benchmarks'/name for name in
-                 ('c-review-conversion.c', 'c-review-gpu.c', 'checked_arguments.h'))
+    paths = [path for path in (ROOT/'host/evdi').iterdir() if path.suffix in {'.h', '.c'}]
+    paths.extend(ROOT/'scripts/benchmarks'/name for name in ('c-review-conversion.c', 'checked_arguments.h'))
     target = directory / 'sources'
     for path in paths:
         destination = target / path.relative_to(ROOT)
@@ -46,15 +43,6 @@ def build(directory, snapshot_root):
                                  str(snapshot_root / 'scripts/benchmarks/c-review-conversion.c'), '-o', str(directory / name)]
         run(command)
         commands.append(command)
-    packages = ['libavcodec', 'libavutil', 'libva', 'libdrm', 'x11', 'x11-xcb', 'xrandr', 'xcb-dri3']
-    flags = shlex.split(run(['pkg-config', '--cflags', *packages]))
-    libraries = shlex.split(run(['pkg-config', '--libs', 'x11', 'x11-xcb', 'xrandr', 'xcb-dri3', 'xext', 'xfixes', 'xdamage']))
-    command = base + ['-D_POSIX_C_SOURCE=200809L', '-ffunction-sections', '-fdata-sections',
-                      '-Wl,--gc-sections', '-Wl,--wrap=XQueryPointer', *shlex.split(os.environ.get('GPU_CFLAGS', '')), *flags,
-                      str(snapshot_root / 'scripts/benchmarks/c-review-gpu.c'), str(snapshot_root / 'host/gpu/options.c'),
-                      str(snapshot_root / 'host/gpu/cadence.c'), '-o', str(directory / 'gpu'), *libraries]
-    run(command)
-    commands.append(command)
     return commands
 
 
@@ -82,17 +70,6 @@ def conversion_trial(directory, trial):
     return results
 
 
-def gpu_trial(directory, trial):
-    results = []
-    for identity in (0, 1):
-        command = ['xvfb-run', '-a', '-s', '-screen 0 128x128x24', str(directory / 'gpu'), str(identity)]
-        environment = dict(os.environ, BLENT_C_REVIEW_ISOLATED='1')
-        for line in run(command, environment).splitlines():
-            row = json.loads(line)
-            results.append(dict(row, group=row.get('kind', 'metadata'), identity=identity, trial=trial))
-    return results
-
-
 def metadata(commands, snapshot_root):
     sources = list(snapshot_root.rglob('*.c')) + list(snapshot_root.rglob('*.h'))
     cpu = next(line.split(':', 1)[1].strip() for line in Path('/proc/cpuinfo').read_text().splitlines()
@@ -102,7 +79,7 @@ def metadata(commands, snapshot_root):
                 load=os.getloadavg(), commands=commands,
                 source_sha256={str(p.relative_to(snapshot_root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in sources},
                 runner_sha256=hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-                limitations=['Single host synthetic workloads, not end-to-end latency or physical GPU acceptance.',
+                limitations=['Single host synthetic workloads, not end-to-end latency.',
                              'Tile replay is experimental. Scheduling pairs compare current weighted dispatch at distinct worker counts.',
                              'Every conversion process checks an independent full-frame scalar pixel oracle.',
                              'ISA variants change compiler flags; the production SIMD dispatcher remains active.'])
@@ -121,7 +98,6 @@ def main():
     results = []
     for trial in range(args.trials):
         results.extend(conversion_trial(directory, trial))
-        results.extend(gpu_trial(directory, trial))
         (directory / 'raw.json').write_text(json.dumps(results, indent=2) + '\n')
         print(f'Trial {trial + 1}/{args.trials} complete', flush=True)
 

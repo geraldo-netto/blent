@@ -40,7 +40,6 @@ fn crash() -> SessionChanges {
         settings_changed: false,
         mode_changed: false,
         fifo_reset: false,
-        gpu_fallback: false,
     }
 }
 

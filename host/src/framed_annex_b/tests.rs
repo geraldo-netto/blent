@@ -307,3 +307,24 @@ async fn t1495_complete_keyframe_reserves_once_without_reallocation() {
         "T1495 redundant keyframe reallocation"
     );
 }
+
+#[tokio::test]
+async fn t575_native_stock_ffmpeg_packets_use_the_existing_wire_contract() {
+    // Six synthetic patterned frames from stock FFmpeg 6.1.6; no desktop pixels.
+    let fixture = include_bytes!("../../tests/fixtures/t575-stock-ffmpeg.tee");
+    let mut input = BufReader::new(fixture.as_slice());
+    let mut parser = FramedAnnexB::new(Codec::H264, Default::default());
+    let mut previous = -1;
+    for sequence in 0..6 {
+        let (bytes, packets) = parser.read_from(&mut input).await.unwrap();
+        assert!(bytes > 0);
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].seq, sequence);
+        assert_eq!(packets[0].is_idr, sequence == 0);
+        assert!(packets[0].codec_config.is_some());
+        let timestamp = parser.timestamp_us().unwrap();
+        assert!(timestamp > previous);
+        previous = timestamp;
+    }
+    assert_eq!(parser.read_from(&mut input).await.unwrap().0, 0);
+}

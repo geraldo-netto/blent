@@ -13,7 +13,6 @@ fn t774_benchmarks_forbid_disabling_required_assertions() {
         "pipe-capacity",
         "raw-ring",
         "io-uring",
-        "gpu-scene",
         "shared-encode-producer",
     ] {
         let output = Command::new("cc")

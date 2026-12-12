@@ -68,9 +68,9 @@ the relevant topic when implementing or diagnosing that part.
 1. **Virtual display.** A C helper opens an EVDI device and presents a generated
    EDID for the selected resolution and physical size. Generated serials and
    cache filenames include the display instance, so equal-geometry tablets remain
-   distinguishable to X11 mapping and GPU capture. Explicit custom EDIDs retain
-   their supplied identity. EVDI, RandR matching and optional GPU capture share
-   the same 32,768-byte limit. RandR and GPU identity checks validate extension
+   distinguishable to X11 mapping. Explicit custom EDIDs retain
+   their supplied identity. EVDI and RandR matching share
+   the same 32,768-byte limit. RandR identity checks validate extension
    count and complete block checksums. The desktop compositor supplies frames. Automatic placement uses `kscreen-doctor` only in a KDE
    Wayland session; other desktops manage placement through their own settings.
 2. **Capture.** The helper requests updates, grabs BGRA pixels, converts damaged
@@ -615,9 +615,6 @@ retires. Both session event orders log recoverable read/assembly errors and
 restart only after cleanup. A task panic or incomplete retirement fails the
 session; strict cleanup callers still receive reader work errors. Cancelling a
 cleanup wait retains the original outcome for the next wait.
-Natural GPU reader EOF or failure requests the session's one-way FIFO fallback
-only after that cleanup, regardless of which event woke the supervisor.
-Deliberate cancellation does not latch a GPU failure.
 Display mode loss and shutdown revoke the enclosing attempt before its inner
 reader loop handles another event. The supervisor retires the original helper;
 that helper's native cleanup disconnects and closes its EVDI device. Teardown

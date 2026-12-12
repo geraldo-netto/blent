@@ -9,7 +9,6 @@ mod display_pause;
 mod encoding;
 mod fifo;
 #[cfg(not(feature = "inproc-encoder"))]
-mod gpu;
 mod helper;
 #[cfg(not(feature = "inproc-encoder"))]
 mod idle;
@@ -63,7 +62,7 @@ impl CaptureManager {
             quiescence: None,
             config,
             helper: HelperProcess::new(),
-            encoder: EncoderProcess::new(),
+            encoder: EncoderProcess::default(),
             codec_config: CodecConfig::default(),
             latency: crate::latency::LatencyTracker::new(),
             idr_wanted: Default::default(),
@@ -110,16 +109,6 @@ impl CaptureManager {
         self.helper.recover_fifo()?;
         let mode = self.active_mode();
         let scope = self.encoder.begin_generation()?;
-        #[cfg(not(feature = "inproc-encoder"))]
-        if let Some(mut child) = self
-            .encoder
-            .gpu
-            .try_start(&self.config, mode, self.helper.card)
-        {
-            child.keep_alive(self.helper.fifo.clone());
-            self.encoder.adopt(child, scope);
-            return Ok(mode);
-        }
         let result = self.encoder.start(&self.config, mode, scope).await;
         if let Some(child) = self.encoder.child.as_mut() {
             child.keep_alive(self.helper.fifo.clone());
@@ -478,8 +467,7 @@ impl CaptureManager {
         // Events that need no restart at all send us back here without
         // rebuilding the encoder, which now owns the stream and must not be
         // torn down for something spurious.
-        #[allow(unused_labels)]
-        let gpu_fallback = 'session: loop {
+        'session: loop {
             let mut resume_same_encoder = false;
             tokio::select! {
                 status = self.helper.wait() => {
@@ -517,24 +505,20 @@ impl CaptureManager {
             }
 
             // Retire the reader before the supervisor rebuilds the pipeline.
-            break self.finish_session_reader(&mut encode_task).await?;
-        };
+            self.finish_session_reader(&mut encode_task).await?;
+            break;
+        }
 
         Ok(SessionChanges {
             settings_changed,
             mode_changed,
             fifo_reset,
-            gpu_fallback,
         })
     }
 
-    async fn finish_session_reader(&mut self, reader: &mut encoding::EncoderTask) -> Result<bool> {
-        let _finished = reader.finish_session().await?;
-        #[cfg(not(feature = "inproc-encoder"))]
-        let fallback = _finished && self.encoder.gpu.encoder_finished();
-        #[cfg(feature = "inproc-encoder")]
-        let fallback = false;
-        Ok(fallback)
+    async fn finish_session_reader(&mut self, reader: &mut encoding::EncoderTask) -> Result<()> {
+        reader.finish_session().await?;
+        Ok(())
     }
 
     async fn finish_encoder_session(
@@ -642,11 +626,10 @@ struct SessionChanges {
     settings_changed: bool,
     mode_changed: bool,
     fifo_reset: bool,
-    gpu_fallback: bool,
 }
 impl SessionChanges {
     fn keep_helper(self) -> bool {
-        self.settings_changed || self.mode_changed || self.fifo_reset || self.gpu_fallback
+        self.settings_changed || self.mode_changed || self.fifo_reset
     }
     fn crashed(self) -> bool {
         !self.keep_helper()

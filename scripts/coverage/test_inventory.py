@@ -95,10 +95,6 @@ class InventoryTest(unittest.TestCase):
         self.assertTrue(coverage_source(Path('host/accessory/stream.c')))
         self.assertTrue(coverage_source(Path('host/accessory/accessory.h')))
 
-    def test_t766_optional_gpu_functions_remain_in_production_scope(self):
-        self.assertTrue(coverage_source(Path('host/gpu/capture.c')))
-        self.assertTrue(coverage_source(Path('host/gpu/options.h')))
-
     def test_t497_combined_inventory_keeps_inline_capture_header_functions(self):
         import subprocess
         from report import snapshot

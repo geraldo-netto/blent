@@ -236,7 +236,6 @@ async fn t814_capture_replacement_requires_confirmed_retirement() {
             settings_changed: false,
             mode_changed: false,
             fifo_reset: false,
-            gpu_fallback: false,
         };
         assert!(manager
             .finish_encoder_session(changes, &mut run)
@@ -291,7 +290,7 @@ async fn t498_encoder_restart_retires_reader_and_queued_frame_suffix() {
         io::{Read, Write},
         os::unix::fs::OpenOptionsExt,
     };
-    for cause in 0..4 {
+    for cause in 0..3 {
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("frames");
         let mut manager = CaptureManager::new(Default::default());
@@ -320,7 +319,6 @@ async fn t498_encoder_restart_retires_reader_and_queued_frame_suffix() {
                     settings_changed: cause == 0,
                     mode_changed: cause == 1,
                     fifo_reset: cause == 2,
-                    gpu_fallback: cause == 3,
                 },
                 &mut run,
             )
@@ -371,4 +369,70 @@ async fn t727_live_encoder_updates_cannot_escape_the_selected_gpu_policy() {
         manager.apply_stream_settings(&mut run).await;
         assert_eq!(manager.config.encoder, "libx264");
     }
+}
+
+async fn t1685_reader(
+    failure: bool,
+    idle: Option<blent_config::retirement::Completion>,
+) -> encoding::EncoderTask {
+    let handle = blent::owned_task::Task::spawn(async move {
+        anyhow::ensure!(!failure, "T1685 encoder output failure");
+        Ok(())
+    })
+    .unwrap();
+    while !handle.is_finished() {
+        tokio::task::yield_now().await;
+    }
+    encoding::EncoderTask::new(handle, idle)
+}
+
+#[tokio::test]
+async fn t1685_completed_reader_retires_in_both_ready_branch_orders() {
+    for failure in [false, true] {
+        for joined in [false, true] {
+            let mut manager = CaptureManager::new(Default::default());
+            let mut reader = t1685_reader(failure, None).await;
+            if joined {
+                reader.join().await;
+            }
+            manager
+                .finish_session_reader(&mut reader)
+                .await
+                .unwrap_or_else(|error| {
+                    panic!("T1685 joined={joined}, failure={failure}: {error}")
+                });
+        }
+    }
+}
+
+#[tokio::test]
+async fn t1685_deliberate_cancellation_retires_the_reader() {
+    let mut manager = CaptureManager::new(Default::default());
+    let handle = blent::owned_task::Task::spawn(std::future::pending()).unwrap();
+    let mut reader = encoding::EncoderTask::new(handle, None);
+    manager.finish_session_reader(&mut reader).await.unwrap();
+    assert!(reader.handle.is_joined());
+}
+
+#[tokio::test(start_paused = true)]
+async fn t1685_session_reader_waits_for_original_retirement() {
+    let pool = blent_config::retirement::Pool::new(1).unwrap();
+    let original = pool.reserve().unwrap();
+    let completion = original.completion();
+    let mut reader = t1685_reader(true, Some(completion.clone())).await;
+    reader.join().await;
+    let mut manager = CaptureManager::new(Default::default());
+    assert!(
+        tokio::time::timeout(
+            std::time::Duration::from_millis(10),
+            manager.finish_session_reader(&mut reader)
+        )
+        .await
+        .is_err(),
+        "T1685 reader retired before its original idle work"
+    );
+    assert!(!completion.is_complete());
+    drop(original);
+    manager.finish_session_reader(&mut reader).await.unwrap();
+    manager.finish_session_reader(&mut reader).await.unwrap();
 }

@@ -14,8 +14,6 @@ pub(super) struct EncoderProcess {
     pub(super) retirement: Option<Arc<dyn blent::capture_contract::NativeRetirement>>,
     pub(super) child: Option<Child>,
     pub(super) pending: Option<blent_config::retirement::Completion>,
-    #[cfg(not(feature = "inproc-encoder"))]
-    pub(super) gpu: super::gpu::Adapter,
 }
 
 pub(super) struct EncoderOutput {
@@ -31,18 +29,7 @@ pub(super) struct EncoderOutput {
 }
 
 impl EncoderProcess {
-    pub(super) fn new() -> Self {
-        Self {
-            #[cfg(not(feature = "inproc-encoder"))]
-            gpu: super::gpu::Adapter::from_environment(),
-            ..Default::default()
-        }
-    }
     pub(super) fn display_cursor(&self, card: Option<u32>) -> Option<Child> {
-        #[cfg(not(feature = "inproc-encoder"))]
-        if self.gpu.is_active() {
-            return None;
-        }
         if !crate::display_cursor::enabled(
             std::env::var_os("XDG_SESSION_TYPE").as_deref(),
             std::env::var_os("BLENT_X11_CURSOR").as_deref(),
@@ -257,8 +244,6 @@ impl EncoderProcess {
 
     pub(super) fn stop(&mut self) {
         self.generation.close();
-        #[cfg(not(feature = "inproc-encoder"))]
-        self.gpu.stopped();
         if let Some(mut child) = self.child.take() {
             self.pending = Some(child.completion());
             let _ = child.start_kill();
@@ -267,8 +252,6 @@ impl EncoderProcess {
 
     pub(super) async fn shutdown(&mut self) {
         self.generation.close();
-        #[cfg(not(feature = "inproc-encoder"))]
-        self.gpu.stopped();
         if let Some(child) = self.child.take() {
             self.pending = Some(child.completion());
             process::terminate(child, "ffmpeg").await;

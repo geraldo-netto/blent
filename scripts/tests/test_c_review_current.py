@@ -17,8 +17,7 @@ class CurrentSources(unittest.TestCase):
     def test_t1723_build_uses_working_source_without_git_history(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp) / "checkout"
-            for name in ("host/evdi/conversion.c", "host/gpu/capture.c",
-                         "scripts/benchmarks/c-review-conversion.c", "scripts/benchmarks/c-review-gpu.c",
+            for name in ("host/evdi/conversion.c", "scripts/benchmarks/c-review-conversion.c",
                          "scripts/benchmarks/checked_arguments.h"):
                 path = root / name
                 path.parent.mkdir(parents=True, exist_ok=True)
@@ -27,17 +26,6 @@ class CurrentSources(unittest.TestCase):
                 snapshot = review.snapshot(Path(temp) / "output")
                 self.assertEqual((snapshot / "host/evdi/conversion.c").read_bytes(),
                                  (root / "host/evdi/conversion.c").read_bytes())
-
-    def test_t1723_all_gpu_records_keep_identity_and_counter(self):
-        lines = "\n".join(json.dumps(row) for row in [
-            {"metadata_pair_p95_ns": 22}, {"kind": "pointer", "pointer_queries": 13},
-            {"kind": "idle", "sample": 0}])
-        with patch.object(review, "run", return_value=lines):
-            rows = review.gpu_trial(Path("/private"), 4)
-        self.assertEqual([(r["identity"], r["group"]) for r in rows],
-                         [(i, group) for i in (0, 1) for group in ("metadata", "pointer", "idle")])
-        self.assertTrue(all(r["trial"] == 4 for r in rows))
-        self.assertEqual(rows[1]["pointer_queries"], 13)
 
     def test_t1723_current_pixel_oracle_and_obsolete_prototype_rejection(self):
         with tempfile.TemporaryDirectory() as temp:

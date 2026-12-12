@@ -12,8 +12,8 @@ flowchart LR
     D --> E[Check every maintained function at 80 percent]
 ```
 
-The combined gate consumes native Linux and Windows Rust, Android, capture,
-GPU and USB C, and essential-script counters. Require **80% executable lines for every maintained
+The combined gate consumes native Linux and Windows Rust, Android, capture
+and USB C, and essential-script counters. Require **80% executable lines for every maintained
 function/method**, plus permanent bounded invalid-value and out-of-bounds tests.
 Missing counters, changed source bytes and empty platform scopes fail.
 
@@ -56,25 +56,6 @@ and `report.json`. Every capture function must have at least 80% executable-line
 coverage. Missing counters fail the gate. These tests simulate EVDI; they do not
 attach a virtual display or validate the unresolved Xorg crash in T222.
 
-## Optional GPU C gate (T766)
-
-```sh
-/tmp/blent-coverage-venv/bin/python scripts/coverage/gpu_check.py /tmp/blent-gpu-coverage
-```
-
-This separate gate includes every `host/gpu/` production function, including
-the opt-in executable. It requires installed FFmpeg/VAAPI/X11 development
-packages, GCC/gcov and Xvfb; it never installs dependencies. `PKG_CONFIG_PATH`,
-`GPU_CFLAGS` and `GPU_LIBS` can select an existing SDK. Sources are fingerprinted
-before execution and must remain unchanged until collection completes.
-
-Policy tests, isolated X11 tests and mocked DRI3/VAAPI/codec lifecycle tests run
-under ASan/UBSan with native GCC counters. Every function must reach 80%; missing
-counters fail. The mock tests validate Blent's boundary calls and ownership;
-they do not establish physical GPU driver compatibility or remove the prototype
-label. CI includes these counters in the combined gate with a second `--gcov`
-input. No real display or render device is used.
-
 ## USB helper C gate (T1313)
 
 ```sh
@@ -85,7 +66,7 @@ Use a new output directory. This selects the normal `scripts/tests/test_aoa*.py`
 `test_accessory*.py` suites for every maintained function in `host/accessory/`. Native fixtures use fake device boundaries; they do not claim
 physical USB acceptance. Sources, GCC counters, logs and `report.json` are retained.
 Missing counters or changed sources fail. CI combines this evidence with capture
-and GPU counters; one C scope cannot stand in for another.
+counters; one C scope cannot stand in for another.
 
 ## Binary-unit Rust prerequisites
 
@@ -113,7 +94,6 @@ ownership contracts exercised by the fixtures:
 | EVDI mode/update/cursor callbacks | `c_boundary_fuzz.c`, `cursor_overlay.c`, `failed_mode.c`, `damage_regions.c`: signed extremes, geometry/stride/length, clipped cursor pixels, allocation failures and queued events after failed mode retirement. |
 | Raw control packets, descriptor negotiation and shared frame slots | `c_boundary_fuzz.c`, `raw_producer.c`, `shared_capture.c`, `shared_damage.c`: packet mutations, truncation/ancillary descriptors, bounded layouts, generation changes and leased-slot immutability. |
 | Conversion, damage spans and writer/pool ownership | `conversion_test.c`, `frame_retirement_test.c`, `evdi_modules_test.c`: independent pixel expectations, padded stride, worker failure, bounded rectangles, retirement and shutdown. Internal pixel pointers must address initialized allocations of the declared size; callers validate public geometry first. |
-| Optional GPU argv, X11 events, DRI3 metadata and codec lifecycle | `gpu_options.c`, `gpu_x11.c`, `gpu_lifecycle.c`: invalid options, cursor intersection properties, fragmented damage, metadata bounds and failed native transitions with explicit ownership counters. |
 | Benchmark argv and JNI direct buffers | `benchmark_arguments.c`, `c_benchmarks.rs`, `rect_native.c`: complete numeric parsing, overflow/odd geometry, codec/offset/length/capacity limits, independent hash oracle and unavailable EGL extensions. JNI contexts are NULL or live handles returned by create; forged handles are outside that caller ownership contract. |
 | Retained guest KMS probe | `kms_probe.c`: allocation, plane selection and transition failures using fake DRM interfaces; no real display is opened. |
 
@@ -129,8 +109,7 @@ objects. They do not manufacture dangling pointers or call internal functions
 with invented owner state. Dedicated regressions exercise supported lifetime
 transitions and injected failures instead. JNI tests use installed JDK/EGL
 headers and fake codec/EGL interfaces: they test owned wrapper logic, not codec
-implementations or Android device acceptance. GPU tests use private Xvfb and
-fake native adapters, not physical driver acceptance. External libraries and
+implementations or Android device acceptance. External libraries and
 kernel code remain outside this audit; no kernel sanitizer result is claimed.
 
 ## Python and shell collection
@@ -327,7 +306,6 @@ To combine downloaded artifacts in the same layout as CI:
   --native-sources evidence/windows/windows-sources.json \
   --jacoco evidence/android/jacoco.xml \
   --gcov evidence/host/blent-capture-coverage/native \
-  --gcov evidence/host/blent-gpu-coverage/native \
   --gcov evidence/host/blent-usb-coverage/native \
   --python-json evidence/host/blent-script-coverage/python.json \
   --python-calls evidence/host/blent-script-coverage/calls \
