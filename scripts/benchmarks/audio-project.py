@@ -3,52 +3,44 @@
 import argparse
 import importlib.util
 from pathlib import Path
+import re
 import shutil
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def require_anchor(source, anchor, name):
+    if anchor not in source:
+        raise ValueError(f"{name}: current audio contract missing {anchor!r}")
+
+
 def direct_packets(directory):
-    import re
     packets = (directory / 'originals/AudioPackets.kt').read_text()
-    direct = packets.replace('class AudioPackets', 'class DirectAudioPackets')
-    direct = re.sub(r'^internal data class (AudioBlock|PlaybackChunk).*\n', '', direct, flags=re.M)
-    if 'val bytes = source.readByteArray(960L * direction)' in direct:
-        direct = re.sub(r'            val bytes = source.readByteArray\(960L \* direction\).*?            previous =',
-            '            val samples = ShortArray(480 * direction) { source.readShortLe() }\n            previous =', direct, flags=re.S)
-    else:
-        direct = direct.replace('val samples = readSamples(source)', 'val samples = ShortArray(480 * direction) { source.readShortLe() }')
-    (directory / 'app/src/main/java/DirectAudioPackets.kt').write_text(direct)
-    (directory / 'originals/DirectAudioPackets.kt').write_text(direct)
+    edits = {'internal class AudioPackets(': 'internal class DirectAudioPackets(',
+             'val samples = readSamples(source)': 'val samples = ShortArray(480 * direction) { source.readShortLe() }'}
+    for anchor, replacement in edits.items():
+        if packets.count(anchor) != 1:
+            raise ValueError(f"AudioPackets.kt: missing or ambiguous {anchor!r}")
+        packets = packets.replace(anchor, replacement)
+    for record in ['AudioBlock', 'PlaybackChunk']:
+        packets, count = re.subn(rf'^internal data class {record}\(.*\)\n', '', packets, flags=re.M)
+        if count != 1:
+            raise ValueError(f"AudioPackets.kt: missing or ambiguous {record}")
+    (directory / 'app/src/main/java/DirectAudioPackets.kt').write_text(packets)
+    (directory / 'originals/DirectAudioPackets.kt').write_text(packets)
 
 
-def pipeline_track(directory):
-    typed = 'fun write(samples: ShortArray' in (directory / 'originals/AudioOutput.kt').read_text()
-    parameter = 'samples: ShortArray' if typed else 'samples: ByteArray'
-    value = 'samples[offset].toLong()' if typed else '((samples[offset].toInt() and 255) or ((samples[offset + 1].toInt() and 255) shl 8)).toShort().toLong()'
-    track = """package com.blent.benchmark
-import com.blent.*
-internal class PipelineTrack : OutputTrack {
-    var checksum = 0L
-    override fun play() {}
-    override fun flush() {}
-    override fun route(): Int? = null
-    override fun description() = "CPU fixture"
-    override fun close() {}
-    override fun write(PARAMETER, offset: Int, count: Int): OutputWrite {
-        checksum += VALUE
-        return OutputWrite(count)
-    }
-}
-""".replace('PARAMETER', parameter).replace('VALUE', value)
-    preferences = (directory / 'originals/AudioPreferences.kt').read_text()
-    if 'speakerLowLatency' in preferences:
-        track += '\ninternal fun pipelinePreferences(lowLatency: Boolean) = AudioPreferences(gain = 0, builtIn = false, speakerLowLatency = lowLatency)\n'
-    else:
-        track += '\ninternal fun pipelinePreferences(lowLatency: Boolean): AudioPreferences { require(!lowLatency); return AudioPreferences(gain = 0, builtIn = false) }\n'
-    (directory / 'app/src/main/java/PipelineTrack.kt').write_text(track)
-    (directory / 'originals/PipelineTrack.kt').write_text(track)
+def add_pipeline(directory):
+    output = (directory / 'originals/AudioOutput.kt').read_text()
+    require_anchor(output, 'fun write(samples: ShortArray', 'AudioOutput.kt')
+    require_anchor(output, 'suspend fun awaitReady()', 'AudioOutput.kt')
+    prefs = (directory / 'originals/AudioPreferences.kt').read_text()
+    require_anchor(prefs, 'val speakerLowLatency: Boolean', 'AudioPreferences.kt')
+    sources = ROOT / 'scripts/benchmarks/android-audio'
+    for name in ['PipelineTrack.kt', 'AudioPipelineProbe.kt', 'AudioModeProbe.kt']:
+        shutil.copy2(sources / name, directory / 'app/src/main/java' / name)
+    shutil.copy2(sources / 'PipelineTrack.kt', directory / 'originals/PipelineTrack.kt')
 
 
 def main():
@@ -64,20 +56,17 @@ def main():
     spec.loader.exec_module(module)
     builder = module.decoder_builder()
     directory = builder.prepare(args)
-    shutil.copy2(ROOT / 'android/local.properties', directory / 'local.properties')
-    for name in ['AudioPlaybackQueue.kt', 'AudioClock.kt', 'AudioPackets.kt', 'AudioOutput.kt', 'AudioRoute.kt', 'AudioSpeaker.kt', 'AudioPreferences.kt', 'AudioEndpoint.kt']:
+    sdk_config = ROOT / 'android/local.properties'
+    if sdk_config.exists():
+        shutil.copy2(sdk_config, directory / 'local.properties')
+    for name in ['AudioBufferBudget.kt', 'AudioPlaybackQueue.kt', 'AudioClock.kt', 'AudioPackets.kt', 'AudioOutput.kt', 'AudioRoute.kt', 'AudioSpeaker.kt', 'AudioPreferences.kt', 'AudioEndpoint.kt']:
         source = builder.source(name, args.revision)
         if source is None:
             raise SystemExit('Missing audio source: ' + name)
         (directory / 'originals' / name).write_text(source)
         (directory / 'app/src/main/java' / name).write_text(source)
     direct_packets(directory)
-    pipeline_track(directory)
-    for name in ['AudioPipelineProbe.kt', 'AudioModeProbe.kt']:
-        text = (ROOT / 'scripts/benchmarks/android-audio' / name).read_text()
-        if 'suspend fun awaitReady()' not in (directory / 'originals/AudioOutput.kt').read_text():
-            text = text.replace('override suspend fun awaitReady() {}; ', '')
-        (directory / 'app/src/main/java' / name).write_text(text)
+    add_pipeline(directory)
     receiver = ROOT / 'scripts/benchmarks/android-audio/AudioQueueReceiver.kt'
     shutil.copy2(receiver, directory / 'app/src/main/java/AudioQueueReceiver.kt')
     manifest = directory / 'app/src/main/AndroidManifest.xml'

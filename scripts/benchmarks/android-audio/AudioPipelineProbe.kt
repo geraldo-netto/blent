@@ -15,6 +15,12 @@ internal object AudioPipelineProbe {
     private fun allocated() = Debug.getRuntimeStat("art.gc.bytes-allocated")!!.toLong()
     private val focus = object : OutputFocus { override fun paused() = false; override suspend fun awaitReady() {}; override fun close() {} }
 
+    fun writeFrame(buffer: Buffer, sequence: Long, pcm: ByteArray) {
+        buffer.writeLong(7).writeLong(sequence).writeLong(sequence)
+            .writeShort(24 + pcm.size).writeByte(2).writeByte(0)
+            .writeLong(0).writeLong(0).writeLong(0).write(pcm)
+    }
+
     fun measure(): JSONObject = runBlocking {
         val rows = JSONArray()
         for (mode in listOf("packet", "direct-parser-trial", "output")) {
@@ -22,12 +28,11 @@ internal object AudioPipelineProbe {
                 val count = 500
                 val payload = ByteArray(1920) { (it * 71).toByte() }
                 val source = Buffer()
-                repeat(count) { n -> source.writeLong(7).writeLong(n.toLong()).writeLong(n.toLong())
-                    .writeShort(1920).writeByte(2).writeByte(0).write(payload) }
+                repeat(count) { n -> writeFrame(source, n.toLong(), payload) }
                 val reader = AudioPackets(7, 2)
                 val direct = DirectAudioPackets(7, 2)
                 val track = PipelineTrack()
-                val output = AudioOutput({ track }, focus) { 0 }
+                val output = AudioOutput(AudioBufferBudget(40), { track }, focus) { 0 }
                 val chunk = PlaybackChunk(ShortArray(960) { (it * 71).toShort() }, 0, false)
                 val bytes = allocated()
                 val cpu = Debug.threadCpuTimeNanos()
@@ -55,7 +60,7 @@ internal object AudioPipelineProbe {
     fun native(context: Context, lowLatency: Boolean = false): JSONObject = runBlocking {
         val native = AndroidSpeakerTrack(context, AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build(),
             pipelinePreferences(lowLatency))
-        val output = AudioOutput({ native }, focus, SystemClock::elapsedRealtime)
+        val output = AudioOutput(AudioBufferBudget(40), { native }, focus, SystemClock::elapsedRealtime)
         try {
             output.start()
             val samples = ShortArray(960)
