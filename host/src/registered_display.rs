@@ -117,7 +117,7 @@ impl Display {
         retry: Duration,
     ) -> Result<Self> {
         ensure!(
-            !retry.is_zero() && retry <= Duration::from_secs(60),
+            blent_config::retirement_limits::valid_deadline(retry),
             "invalid display retry interval"
         );
         Ok(Self {

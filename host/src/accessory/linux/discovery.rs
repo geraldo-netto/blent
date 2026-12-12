@@ -32,7 +32,7 @@ impl Limits {
             "invalid discovery capacity"
         );
         ensure!(
-            !self.timeout.is_zero() && self.timeout <= Duration::from_secs(60),
+            blent_config::retirement_limits::valid_deadline(self.timeout),
             "invalid discovery timeout"
         );
         Ok(())

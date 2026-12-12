@@ -68,7 +68,7 @@ impl Connections {
             "invalid connection capacity"
         );
         ensure!(
-            !retry.is_zero() && retry <= Duration::from_secs(60),
+            blent_config::retirement_limits::valid_deadline(retry),
             "invalid connection retry"
         );
         let mut unique = std::collections::BTreeSet::new();

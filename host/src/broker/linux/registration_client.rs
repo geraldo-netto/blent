@@ -45,7 +45,7 @@ impl Settings {
         );
         for value in [self.startup, self.cleanup] {
             ensure!(
-                !value.is_zero() && value <= Duration::from_secs(60),
+                blent_config::retirement_limits::valid_deadline(value),
                 "invalid registration deadline"
             );
         }

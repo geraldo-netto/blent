@@ -2,7 +2,6 @@
 use super::session::Limits;
 use anyhow::{ensure, Result};
 use blent_config::connection::window;
-use std::time::Duration;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 
 /// Caller supplies an authenticated stream and rechecks its pairing lease after
@@ -14,7 +13,7 @@ pub async fn negotiate<S: AsyncRead + AsyncWrite + Unpin + ?Sized>(
 ) -> Result<Limits> {
     window::validate(limits.channel_bytes)?;
     ensure!(
-        !limits.io_timeout.is_zero() && limits.io_timeout <= Duration::from_secs(60),
+        blent_config::retirement_limits::valid_deadline(limits.io_timeout),
         "invalid window exchange deadline"
     );
     limits.channel_bytes =

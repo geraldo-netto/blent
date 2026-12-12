@@ -22,7 +22,7 @@ impl Peer {
         timeout: Duration,
     ) -> Result<Self> {
         ensure!(
-            !timeout.is_zero() && timeout <= Duration::from_secs(60),
+            blent_config::retirement_limits::valid_deadline(timeout),
             "invalid local client deadline"
         );
         let (replies, outbound) = mpsc::channel(2);

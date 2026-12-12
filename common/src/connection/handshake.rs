@@ -9,7 +9,7 @@ pub struct Timeout(Duration);
 impl Timeout {
     pub fn new(duration: Duration) -> Result<Self> {
         ensure!(
-            !duration.is_zero() && duration <= Duration::from_secs(60),
+            crate::retirement_limits::valid_deadline(duration),
             "invalid TLS setup timeout"
         );
         Ok(Self(duration))

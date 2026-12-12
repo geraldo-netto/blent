@@ -19,10 +19,15 @@ fn parse(value: &str, maximum: usize) -> io::Result<usize> {
     }
     Ok(value)
 }
+/// Shared bound for operational deadlines. Each caller chooses its error contract.
+pub fn valid_deadline(duration: Duration) -> bool {
+    !duration.is_zero() && duration <= Duration::from_secs(60)
+}
+
 /// Validate an observation deadline only; expiry never proves native retirement.
 /// This pure contract retains no resource or borrowed input after returning.
 pub fn observation_budget(budget: Duration) -> io::Result<Duration> {
-    if budget.is_zero() || budget > Duration::from_secs(60) {
+    if !valid_deadline(budget) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "Invalid retirement observation budget",

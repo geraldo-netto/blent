@@ -1,4 +1,5 @@
 use super::*;
+use std::time::Duration;
 use tokio::io::{duplex, DuplexStream};
 
 async fn tablet(mut stream: DuplexStream, capacity: u32) -> u32 {

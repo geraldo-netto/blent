@@ -49,7 +49,7 @@ impl Request {
             "invalid USB display ports"
         );
         ensure!(
-            !retry.is_zero() && retry <= Duration::from_secs(60),
+            blent_config::retirement_limits::valid_deadline(retry),
             "invalid USB display retry"
         );
         Ok(Self {

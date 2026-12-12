@@ -85,7 +85,7 @@ pub struct Discovery {
 impl Discovery {
     pub fn new(factory: Box<dyn Factory>, retry: Duration, now: Instant) -> Result<Self> {
         ensure!(
-            !retry.is_zero() && retry <= Duration::from_secs(60),
+            blent_config::retirement_limits::valid_deadline(retry),
             "invalid USB discovery retry"
         );
         Ok(Self {

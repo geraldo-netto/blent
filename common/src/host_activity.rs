@@ -56,7 +56,7 @@ impl Default for SourceSettings {
 impl SourceSettings {
     pub fn validate(self) -> Result<()> {
         ensure!(
-            !self.deadline.is_zero() && self.deadline <= std::time::Duration::from_secs(60),
+            crate::retirement_limits::valid_deadline(self.deadline),
             "invalid activity startup deadline"
         );
         ensure!(

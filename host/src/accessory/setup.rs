@@ -89,7 +89,7 @@ pub async fn discover(
     timeout: Duration,
 ) -> Result<Candidate> {
     ensure!(
-        !timeout.is_zero() && timeout <= Duration::from_secs(60),
+        blent_config::retirement_limits::valid_deadline(timeout),
         "invalid discovery timeout"
     );
     let certificate = tokio::time::timeout(

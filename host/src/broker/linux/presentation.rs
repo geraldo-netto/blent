@@ -45,7 +45,7 @@ impl Settings {
     fn validate(&self) -> Result<()> {
         for value in [self.startup, self.transaction, self.poll] {
             ensure!(
-                !value.is_zero() && value <= Duration::from_secs(60),
+                blent_config::retirement_limits::valid_deadline(value),
                 "invalid broker client deadline"
             );
         }

@@ -49,7 +49,7 @@ impl Bridges {
             "invalid local bridge capacity"
         );
         ensure!(
-            !timeout.is_zero() && timeout <= Duration::from_secs(60),
+            blent_config::retirement_limits::valid_deadline(timeout),
             "invalid local bridge timeout"
         );
         Ok(Self {

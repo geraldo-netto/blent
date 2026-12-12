@@ -46,7 +46,7 @@ pub struct Transport<S> {
 impl<S: AsyncRead + AsyncWrite + Unpin> Transport<S> {
     pub fn new(stream: S, mux: Multiplexer, timeout: Duration) -> Result<Self> {
         ensure!(
-            !timeout.is_zero() && timeout <= Duration::from_secs(60),
+            blent_config::retirement_limits::valid_deadline(timeout),
             "invalid frame deadline"
         );
         Ok(Self {

@@ -111,7 +111,7 @@ impl Connector {
     }
     pub async fn connect(&self, timeout: Duration) -> Result<AsyncSocket> {
         ensure!(
-            !timeout.is_zero() && timeout <= Duration::from_secs(60),
+            blent_config::retirement_limits::valid_deadline(timeout),
             "invalid broker startup deadline"
         );
         let deadline = Instant::now() + timeout;

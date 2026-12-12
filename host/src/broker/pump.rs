@@ -42,7 +42,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Pump<S> {
             "invalid bridge block capacity"
         );
         ensure!(
-            !timeout.is_zero() && timeout <= Duration::from_secs(60),
+            blent_config::retirement_limits::valid_deadline(timeout),
             "invalid bridge deadline"
         );
         Ok(Self {
