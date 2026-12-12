@@ -84,23 +84,9 @@ def reference_format(meta):
     return {key: meta[key] for key in ['width', 'height', 'frames', 'fps', 'pixel_format']}
 
 
-def recorded_format(row):
-    if 'reference_format' in row:
-        return row['reference_format']
-    # Historical rows retain the original command; do not rewrite their metadata.
-    command = row.get('command', [])
-    try:
-        value = lambda flag: command[command.index(flag) + 1]
-        width, height = map(int, value('-video_size').split('x'))
-        return dict(width=width, height=height, frames=int(value('-frames:v')),
-                    fps=int(value('-framerate')), pixel_format=value('-pixel_format'))
-    except (ValueError, IndexError) as error:
-        raise ValueError('Missing corpus format provenance; run a fresh measurement') from error
-
-
 def measurement(row, result, corpus, meta, scene):
     raw(corpus, meta, scene)
-    if recorded_format(row) != reference_format(meta):
+    if row.get('reference_format') != reference_format(meta):
         raise ValueError('Corpus format provenance differs; run a fresh measurement')
     diagnostics = result.with_name('decode.log')
     if not diagnostics.is_file() or diagnostics.read_text().strip():

@@ -173,7 +173,7 @@ class ArtifactTests(unittest.TestCase):
                     FIXTURES.main()
                 export.assert_not_called()
 
-    def test_t469_historical_command_provenance_is_verified_without_relabeling(self):
+    def test_t2298_historical_command_cannot_replace_current_provenance(self):
         with tempfile.TemporaryDirectory() as directory:
             args, meta, scene, row, selected = fixture(Path(directory))
             del row['reference_format']
@@ -181,7 +181,8 @@ class ArtifactTests(unittest.TestCase):
             path = Path(selected['selection']['path'])
             path.write_text(json.dumps(row))
             before = path.read_bytes()
-            self.assertEqual(MATCH.measure(args, meta, scene, 'libx264', 18)[0], row)
+            with self.assertRaisesRegex(ValueError, 'fresh measurement'):
+                MATCH.measure(args, meta, scene, 'libx264', 18)
             self.assertEqual(path.read_bytes(), before)
 
     def test_t469_changed_selection_metadata_is_rejected_before_replay(self):
