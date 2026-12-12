@@ -19,9 +19,17 @@ pub fn find_in(name: &str, search_path: &OsStr) -> Option<PathBuf> {
     if explicit.components().count() > 1 {
         return is_executable(explicit).then(|| explicit.to_owned());
     }
+    executables_in(name, search_path).next()
+}
+
+/// Search PATH in caller order, including shadowed executable names.
+pub fn executables_in<'a>(
+    name: &'a str,
+    search_path: &'a OsStr,
+) -> impl Iterator<Item = PathBuf> + 'a {
     std::env::split_paths(search_path)
-        .map(|directory| directory.join(name))
-        .find(|path| is_executable(path))
+        .map(move |directory| directory.join(name))
+        .filter(|path| is_executable(path))
 }
 
 pub fn command_exists(name: &str) -> bool {

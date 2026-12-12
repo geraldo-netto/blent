@@ -127,7 +127,11 @@ fn inventory(source: &impl Inventory, uid: u32, name: Option<&str>) -> io::Resul
 }
 
 pub fn same_user_processes() -> io::Result<Vec<Process>> {
-    inventory(&ProcInventory, unsafe { libc::getuid() }, None)
+    processes_for_user(unsafe { libc::getuid() })
+}
+
+pub fn processes_for_user(uid: u32) -> io::Result<Vec<Process>> {
+    inventory(&ProcInventory, uid, None)
 }
 
 /// Read-only candidate filter; callers still validate the complete identity.

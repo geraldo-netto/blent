@@ -155,15 +155,9 @@ pub(super) fn apply_shared_adb(priority: Priority) -> Result<()> {
     if executables.is_empty() {
         return Ok(());
     }
-    for entry in std::fs::read_dir("/proc")? {
-        let name = entry?.file_name();
-        let Some(process) = name
-            .to_str()
-            .and_then(|name| name.parse().ok())
-            .and_then(Process::read)
-        else {
-            continue;
-        };
+    // Scheduling acts with effective credentials, including under a different real UID.
+    let uid = unsafe { libc::geteuid() };
+    for process in crate::linux::processes::processes_for_user(uid)? {
         if executables.contains(&process.executable) {
             apply_server(&process, &process.executable, priority)?;
         }
@@ -174,9 +168,7 @@ pub(super) fn apply_shared_adb(priority: Priority) -> Result<()> {
 fn adb_executables(
     search_path: &std::ffi::OsStr,
 ) -> std::collections::BTreeSet<std::path::PathBuf> {
-    std::env::split_paths(search_path)
-        .map(|directory| directory.join("adb"))
-        .filter(|path| crate::linux::programs::is_executable(path))
+    crate::linux::programs::executables_in("adb", search_path)
         .filter_map(|path| path.canonicalize().ok())
         .collect()
 }
