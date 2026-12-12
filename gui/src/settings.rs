@@ -25,6 +25,12 @@ pub struct Saved {
 }
 
 impl Saved {
+    pub fn requires_attention(&self) -> bool {
+        self.durability_warning.is_some()
+            || matches!(self.pipe, Some(Err(_)))
+            || matches!(self.restart, Some(Err(_)))
+    }
+
     pub fn message(&self) -> String {
         let mut message = match &self.durability_warning {
             Some(error) => format!("Settings applied. Disk durability is unconfirmed: {error}"),

@@ -233,3 +233,22 @@ fn t1782_failed_save_preserves_named_pending_changes() {
         .any(|(text, _)| text.starts_with("Save failed:")));
     assert!(app.draft.edited != app.draft.saved);
 }
+
+#[test]
+fn t2293_committed_restart_warning_remains_visible_on_overview() {
+    let (_directory, mut app) = settings_test_app(Tab::Overview);
+    app.draft.pending = Some(settings::PendingSave::start(
+        app.store.clone(),
+        app.draft.edited.clone(),
+        app.draft.saved.clone(),
+        Some(Box::new(|| Err("offline restart fixture".into()))),
+    ));
+    wait_for_work(&mut app);
+    assert_eq!(app.draft.saved, app.draft.edited);
+    let ctx = egui::Context::default();
+    window_test_frame(&mut app, &ctx, vec![]);
+    let labels = window_test_frame(&mut app, &ctx, vec![]);
+    assert!(labels
+        .iter()
+        .any(|(text, _)| text.contains("offline restart fixture")));
+}

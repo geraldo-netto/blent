@@ -9,6 +9,7 @@ use std::time::Instant;
 pub(super) struct Draft {
     pub(super) edited: FileConfig,
     pub(super) saved: FileConfig,
+    warning: Option<String>,
     pub(super) pending: Option<settings::PendingSave>,
     pub(super) observed_after: Option<Instant>,
 }
@@ -23,6 +24,7 @@ impl Draft {
         Self {
             edited,
             saved,
+            warning: None,
             pending: None,
             observed_after: None,
         }
@@ -54,6 +56,9 @@ impl Draft {
         Some(match save.finish() {
             Ok(saved) => {
                 let message = saved.message();
+                if saved.requires_attention() {
+                    self.warning = Some(message.clone());
+                }
                 self.adopt(saved.config, Instant::now(), Source::Save(&submitted));
                 message
             }
@@ -133,7 +138,10 @@ impl App {
     }
 
     pub(super) fn footer_visible(&self) -> bool {
-        self.draft.edited != self.draft.saved || self.busy() || self.tab.section() == Tab::Settings
+        self.draft.warning.is_some()
+            || self.draft.edited != self.draft.saved
+            || self.busy()
+            || self.tab.section() == Tab::Settings
     }
 
     pub(super) fn show_footer(&mut self, ctx: &egui::Context, status: &Status) {
@@ -157,7 +165,16 @@ impl App {
         {
             ui.small("Saving restarts display sharing for every tablet.");
         }
-        if !self.message.is_empty() {
+        if let Some(warning) = &self.draft.warning {
+            ui.label(warning);
+            if ui.button("Dismiss save warning").clicked() {
+                if self.message == *warning {
+                    self.message.clear();
+                }
+                self.draft.warning = None;
+            }
+        }
+        if !self.message.is_empty() && self.draft.warning.as_ref() != Some(&self.message) {
             ui.add_space(8.0);
             self.show_feedback(ui, self.feedback_area);
         }

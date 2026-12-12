@@ -37,7 +37,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2293 | open | medium | small | Keep save warnings visible outside Settings after a committed draft becomes clean. Verify a failed restart is visible from Overview. See gui/src/draft.rs. |
 | T2294 | open | low | small | Make Audio save guidance agree with the whole-draft restart decision. Verify mixed audio and display edits show accurate scope. See gui/src/audio_settings.rs. |
 | T2300 | open | low | medium | Reuse immutable status and workspace projections between repaints and index tablet identities while preserving order. Verify invalidation from every source and capacity behavior. See gui/src/resource_workspace.rs and common/src/workspace.rs. |
 | T2301 | open | low | small | Skip clean draft comparisons and cache changed TOML paths while edited and saved configurations are unchanged. See gui/src/draft_scope.rs. |
