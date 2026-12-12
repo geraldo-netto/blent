@@ -27,7 +27,7 @@ internal object CameraOwner {
         val display = AndroidDisplayRotation(app)
         rotation = display
         val value = RemoteMediaBindings.camera(app, display::current, { control?.requestPermission() }, service = { run ->
-            val intent = Intent(app, CameraService::class.java).putExtra("camera_run", run)
+            val intent = Intent(app, CameraService::class.java).putExtra(CAMERA_RUN_EXTRA, run)
             if (run != null) app.startForegroundService(intent) else app.stopService(intent)
         })
         binding = value

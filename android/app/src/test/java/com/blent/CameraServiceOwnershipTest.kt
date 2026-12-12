@@ -10,6 +10,7 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 
@@ -31,7 +32,11 @@ class CameraServiceOwnershipTest {
             binding.start()
             invitations.value = CameraEndpoint("a".repeat(64), 12345, 1280, 720, 30, 3000, CameraLens.FRONT, true)
         }
-        fun service(): CameraService = Robolectric.buildService(CameraService::class.java).create().also { services.add(it) }.get()
+        fun service(promotionFailure: Exception? = null): CameraService {
+            val controller = Robolectric.buildService(CameraService::class.java)
+            if (promotionFailure != null) shadowOf(controller.get()).setThrowInStartForeground(promotionFailure)
+            return controller.create().also { services.add(it) }.get()
+        }
         fun replace() { binding.choose(null); binding.choose(CameraLens.REAR) }
         override fun close() {
             CameraOwner.reset()
@@ -70,8 +75,7 @@ class CameraServiceOwnershipTest {
     }
 
     @Test fun t706_failedPromotionRetiresOnlyTheDeliveredRun() = Fixture().use { fixture ->
-        val service = fixture.service()
-        ReflectionHelpers.setField(service, "ready", false)
+        val service = fixture.service(IllegalStateException("Foreground service unavailable"))
         val old = fixture.starts.last()
         fixture.replace()
         service.onStartCommand(old, 0, 1)
@@ -79,6 +83,21 @@ class CameraServiceOwnershipTest {
         service.onStartCommand(fixture.starts.last(), 0, 2)
         assertNull(fixture.binding.selected)
         assertTrue(org.robolectric.Shadows.shadowOf(service).isStoppedBySelf)
+    }
+
+    @Test fun t2205CameraPromotesOnCreateWithItsOwnNoticeAndWake() = Fixture().use { fixture ->
+        val service = fixture.service()
+        val shadow = shadowOf(service)
+        assertEquals(2, shadow.lastForegroundNotificationId)
+        val notice = shadow.lastForegroundNotification
+        assertEquals("blent_camera", notice.channelId)
+        assertEquals(MainActivity::class.java.name, shadowOf(notice.contentIntent).savedIntent.component?.className)
+        assertNull(notice.actions)
+        val wake = org.robolectric.shadows.ShadowPowerManager.getLatestWakeLock()
+        assertEquals("Blent::Camera", shadowOf(wake).tag)
+        assertTrue(wake.isHeld)
+        service.onDestroy()
+        assertFalse(wake.isHeld)
     }
 
     @Test fun t706_ownerResetCannotReuseServiceIdentity() {

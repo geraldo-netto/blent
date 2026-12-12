@@ -29,7 +29,7 @@ internal object AudioOwner {
         val app = context.applicationContext
         val service = if (direction == 1) MicrophoneService::class.java else SpeakerService::class.java
         val binding = RemoteMediaBindings.audio(app, direction, { requestPermission() }, service = { run ->
-            val intent = Intent(app, service).putExtra("audio_run", run)
+            val intent = Intent(app, service).putExtra(AUDIO_RUN_EXTRA, run)
             if (run == null) app.stopService(intent) else app.startForegroundService(intent)
         })
         if (direction == 1) microphone = binding else speakers = binding

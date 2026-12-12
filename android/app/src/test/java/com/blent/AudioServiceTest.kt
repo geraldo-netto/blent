@@ -8,6 +8,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.*
 import org.robolectric.annotation.Config
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
@@ -33,8 +34,13 @@ class AudioServiceTest {
         invitations.value = endpoint
         val service = Robolectric.buildService(if (direction == 1) MicrophoneService::class.java else SpeakerService::class.java).create()
         try {
+            assertNull("T2205 audio must wait for original start delivery", shadowOf(service.get()).lastForegroundNotification)
             val old = runs.last()
             service.get().onStartCommand(Intent().putExtra("audio_run", old), 0, 1)
+            val oldStop = assertNotification(service.get(), direction, old)
+            val wake = org.robolectric.shadows.ShadowPowerManager.getLatestWakeLock()
+            assertEquals("Blent::Audio-$direction", shadowOf(wake).tag)
+            assertTrue(wake.isHeld)
             if (android.os.Build.VERSION.SDK_INT >= 29) {
                 val expected = when {
                     direction == 2 -> android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
@@ -47,13 +53,31 @@ class AudioServiceTest {
             invitations.value = endpoint.copy(port = 12346)
             val current = runs.last()
             service.get().onStartCommand(Intent().putExtra("audio_run", current), 0, 2)
-            service.get().onStartCommand(Intent().setAction("stop_audio").putExtra("audio_run", old), 0, 3)
+            val currentStop = assertNotification(service.get(), direction, current)
+            service.get().onStartCommand(oldStop, 0, 3)
             assertTrue("T718 stale notification stopped replacement", binding.sharing)
             for (invalid in listOf(null, Intent(), Intent().putExtra("audio_run", "unknown"))) {
                 service.get().onStartCommand(invalid, 0, 4); assertTrue(binding.sharing)
             }
-            service.get().onStartCommand(Intent().setAction("stop_audio").putExtra("audio_run", current), 0, 5)
+            service.get().onStartCommand(currentStop, 0, 5)
             assertFalse(binding.sharing)
+            service.get().onDestroy()
+            assertFalse(wake.isHeld)
         } finally { AudioOwner.reset(); service.destroy(); scope.cancel() }
+    }
+    private fun assertNotification(service: android.app.Service, direction: Int, run: String?): Intent {
+        val label = if (direction == 1) "microphone" else "speakers"
+        val shadow = shadowOf(service)
+        assertEquals(717 + direction, shadow.lastForegroundNotificationId)
+        val notice = shadow.lastForegroundNotification
+        assertEquals("blent_$label", notice.channelId)
+        assertEquals(MainActivity::class.java.name, shadowOf(notice.contentIntent).savedIntent.component?.className)
+        val stop = notice.actions.single()
+        assertEquals("Stop $label", stop.title.toString())
+        return shadowOf(stop.actionIntent).savedIntent.also { intent ->
+            assertEquals("stop_audio", intent.action)
+            assertEquals("blent://$label/$run", intent.dataString)
+            assertEquals(run, intent.getStringExtra("audio_run"))
+        }
     }
 }

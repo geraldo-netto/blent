@@ -32,13 +32,18 @@ internal class AndroidWakeHandle(private val lock: PlatformWakeLock) : WakeHandl
 }
 
 internal object AndroidWakeHandles {
-    fun cpu(context: Context): WakeHandle {
+    fun cpu(context: Context): WakeHandle = cpu(context, "Blent::StreamingWakeLock") { it.acquire(CPU_WAKE_MILLIS) }
+
+    @android.annotation.SuppressLint("WakelockTimeout")
+    fun foregroundCpu(context: Context, tag: String): WakeHandle = cpu(context, tag) { it.acquire() }
+
+    private fun cpu(context: Context, tag: String, acquire: (PowerManager.WakeLock) -> Unit): WakeHandle {
         val manager = context.applicationContext.getSystemService(Context.POWER_SERVICE) as PowerManager
-        val lock = manager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Blent::StreamingWakeLock")
+        val lock = manager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, tag)
         lock.setReferenceCounted(false)
         return AndroidWakeHandle(object : PlatformWakeLock {
             override val held get() = lock.isHeld
-            override fun acquire() { lock.acquire(CPU_WAKE_MILLIS) }
+            override fun acquire() { acquire(lock) }
             override fun release() { lock.release() }
         })
     }

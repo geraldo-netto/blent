@@ -8,3 +8,5 @@ internal class AudioConsumerTarget(
 ) : MediaConsumerTarget<AudioEndpoint> {
     init { require(endpoint.valid()) { "Invalid audio consumer target" } }
 }
+
+internal fun audioLabel(direction: Int): String = if (direction == 1) "microphone" else "speakers"

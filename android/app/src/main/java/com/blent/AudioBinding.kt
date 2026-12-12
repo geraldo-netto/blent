@@ -21,7 +21,7 @@ internal class AudioBinding(
     init { require(initial.valid(direction)) { "Invalid initial audio direction/preferences" } }
     private var target: AudioConsumerTarget? = null
     private var targetStarted = false
-    val label = if (direction == 1) "microphone" else "speakers"
+    val label = audioLabel(direction)
     private val mutableState = MutableStateFlow(AudioLifecycleState(initial, "Start $label on your computer."))
     val state = mutableState.asStateFlow()
     var preferences: AudioPreferences
