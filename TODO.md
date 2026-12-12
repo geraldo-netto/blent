@@ -84,7 +84,6 @@ their supporting artifacts there while the corresponding items still require the
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
 | T2290 | open | medium | small | Apply rejected stream settings per field. Reconnect after a rejected FPS and a newer bitrate must retain only the correct explicit values. See ControlSettings.kt. |
-| T2297 | open | low | small | Use the same 128-byte release tag bound on Android and desktop. Exercise both sides of the boundary through HTTP metadata parsing. See HttpReleaseChecks.kt. |
 | T2303 | open | low | small | Parse management records from bounded views of decoder scratch storage. Keep escaping credentials owned and verify fragmented and coalesced feeds. See ManagementDecoder.kt. |
 | T2304 | open | low | small | Read queued PCM blocks by index during drift interpolation. Preserve identity transfer, interpolation output and queue ownership. See AudioPlaybackQueue.kt. |
 
