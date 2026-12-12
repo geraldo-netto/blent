@@ -8,9 +8,11 @@ mod connect_reply;
 pub use attempt::ProcessExit;
 mod outcome;
 mod policy;
+mod reconnect_scheduler;
 pub(crate) use address::endpoint_key;
 pub use address::valid_address;
 pub use outcome::Setup;
+pub(crate) use reconnect_scheduler::ReconnectScheduler;
 
 pub async fn reconnect<
     C: Commands + Clone + 'static,
