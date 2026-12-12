@@ -63,9 +63,9 @@ async fn t1090_probe_mapping_creator_seals_without_claiming_native_retirement() 
     use futures_util::FutureExt;
     let pool = blent_config::retirement::Pool::new(1).unwrap();
     let original = pool.reserve().unwrap();
-    let (creation, retirement) = ownership::channel();
-    creation.bind(original.completion());
-    let mut waiting = Box::pin(retirement.wait());
+    let mut observations = blent_config::retirement::observations::Observations::<1>::default();
+    observations.reserve().unwrap().bind(original.completion());
+    let mut waiting = Box::pin(blent_config::retirement::wait_for_settlement(|| observations.complete()));
     assert!(waiting.as_mut().now_or_never().is_none());
     assert!(pool.reserve().is_err());
     drop(original);

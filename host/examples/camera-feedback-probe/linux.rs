@@ -20,10 +20,11 @@ use stop::stop_capture;
 use anyhow::{Context, Result};
 use blent::camera_control::{self as control, Report};
 use blent_config::camera::CameraProfile;
+use blent_config::retirement::{observations::Observations, wait_for_settlement};
 use clap::Parser;
 use std::{
     path::Path,
-    sync::{Arc, Mutex},
+    sync::Arc,
     time::Duration,
 };
 use tokio::{net::TcpListener, sync::watch, time::Instant};
@@ -45,23 +46,18 @@ pub(super) async fn run() -> Result<()> {
         Arc::new(TcpListener::bind("127.0.0.1:0").await?)
     };
     let token = blent_config::runtime::random_token()?;
-    let (created_mapping, mapping_retirement) = ownership::channel();
-    let mapping_creation = Mutex::new(Some(created_mapping));
+    let mut mapping = Observations::<1>::default();
     let created = probe::Bridge::create(
         "/usr/bin/adb".into(),
         args.camera.serial.as_deref(),
         &route,
-        &|proof| {
-            mapping_creation.lock().unwrap().take().unwrap().bind(proof);
-            Ok(())
-        },
+        mapping.reserve()?,
     )
     .await;
-    drop(mapping_creation);
     let bridge = match created {
         Ok(bridge) => bridge,
         Err(error) => {
-            mapping_retirement.wait().await;
+            wait_for_settlement(|| mapping.complete()).await;
             return Err(error);
         }
     };
@@ -78,7 +74,7 @@ pub(super) async fn run() -> Result<()> {
     let stop = stop_capture(bridge.target(), &token).await;
     retirement.wait().await;
     let cleanup = bridge.close().await;
-    mapping_retirement.wait().await;
+    wait_for_settlement(|| mapping.complete()).await;
     result?;
     stop?;
     cleanup
