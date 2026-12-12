@@ -9,6 +9,7 @@ use std::time::Instant;
 pub(super) struct Draft {
     pub(super) edited: FileConfig,
     pub(super) saved: FileConfig,
+    scope: draft_scope::Scope,
     warning: Option<String>,
     pub(super) pending: Option<settings::PendingSave>,
     pub(super) observed_after: Option<Instant>,
@@ -24,6 +25,7 @@ impl Draft {
         Self {
             edited,
             saved,
+            scope: Default::default(),
             warning: None,
             pending: None,
             observed_after: None,
@@ -198,8 +200,16 @@ impl App {
             {
                 self.discard_draft();
             }
-            if let Some(page) = draft_scope::show(ui, &self.draft.edited, &self.draft.saved) {
-                self.tab = page;
+            if dirty {
+                if let Some(page) = self
+                    .draft
+                    .scope
+                    .show(ui, &self.draft.edited, &self.draft.saved)
+                {
+                    self.tab = page;
+                }
+            } else {
+                self.draft.scope.clear();
             }
         });
     }

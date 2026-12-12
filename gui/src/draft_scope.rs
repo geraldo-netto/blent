@@ -1,4 +1,4 @@
-//! Frame-local projection of the authoritative draft/baseline. No values are
+//! Cached projection of the authoritative draft/baseline. No values are
 //! exposed, no mutable state is duplicated, and output is bounded by schema
 //! leaf count (configuration values cannot introduce arbitrary table keys).
 use crate::{AudioDirection, Tab};
@@ -91,19 +91,50 @@ fn label(change: &Change) -> String {
     format!("{} · {field}", page(&change.path).title())
 }
 
-pub(super) fn show(ui: &mut egui::Ui, edited: &FileConfig, saved: &FileConfig) -> Option<Tab> {
-    let changes = match changes(edited, saved) {
-        Ok(changes) => changes,
-        Err(error) => {
-            ui.label(format!("Unable to list pending fields: {error}"));
+#[derive(Default)]
+pub(super) struct Scope {
+    cached: Option<(FileConfig, FileConfig, Vec<Change>)>,
+}
+
+impl Scope {
+    fn changed_fields(
+        &mut self,
+        edited: &FileConfig,
+        saved: &FileConfig,
+    ) -> Result<&[Change], toml::ser::Error> {
+        if !self
+            .cached
+            .as_ref()
+            .is_some_and(|(previous, base, _)| previous == edited && base == saved)
+        {
+            self.cached = Some((edited.clone(), saved.clone(), changes(edited, saved)?));
+        }
+        Ok(&self.cached.as_ref().expect("populated draft scope").2)
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.cached = None;
+    }
+
+    pub(super) fn show(
+        &mut self,
+        ui: &mut egui::Ui,
+        edited: &FileConfig,
+        saved: &FileConfig,
+    ) -> Option<Tab> {
+        let changes = match self.changed_fields(edited, saved) {
+            Ok(changes) => changes,
+            Err(error) => {
+                ui.label(format!("Unable to list pending fields: {error}"));
+                return None;
+            }
+        };
+        if changes.is_empty() {
             return None;
         }
-    };
-    if changes.is_empty() {
-        return None;
+        ui.label(format!("{} unsaved fields · all settings", changes.len()));
+        details(ui, changes)
     }
-    ui.label(format!("{} unsaved fields · all settings", changes.len()));
-    details(ui, &changes)
 }
 
 fn details(ui: &mut egui::Ui, changes: &[Change]) -> Option<Tab> {
