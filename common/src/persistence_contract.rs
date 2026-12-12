@@ -13,6 +13,23 @@ pub struct SettingsCommit {
     pub durability_warning: Option<String>,
 }
 
+/// A strict save reports this error only after the complete file is visible.
+/// Consumers that retry edits must advance their baseline on this outcome.
+#[derive(Debug)]
+pub struct DurabilityUnconfirmed(pub String);
+
+impl std::fmt::Display for DurabilityUnconfirmed {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Configuration published but durability is unconfirmed: {}",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for DurabilityUnconfirmed {}
+
 pub trait Snapshots: Send + Sync {
     /// Best-effort sanitized snapshot; unavailable/malformed storage uses the
     /// same domain defaults as a missing configuration. This does not authorize
@@ -25,6 +42,8 @@ pub trait Transactions: Send + Sync {
     /// Serialize read/edit/validation/commit. Invoke edit at most once, only
     /// after reading successfully. Cancellation may reject before commit; once
     /// commit starts the returned result must describe its actual completion.
+    /// Report a failure to confirm durability after publication as
+    /// [DurabilityUnconfirmed] so callers can distinguish it from rejection.
     /// Dropping a waiter does not roll back an already-started transaction.
     fn transact(&self, cancelled: &AtomicBool, edit: Edit<'_>) -> PersistenceResult<FileConfig>;
 }

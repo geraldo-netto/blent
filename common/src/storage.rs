@@ -199,7 +199,7 @@ fn update_locked_at(
 
 fn require_durability(commit: SettingsCommit) -> Result<FileConfig> {
     if let Some(warning) = commit.durability_warning {
-        anyhow::bail!("Configuration published but durability is unconfirmed: {warning}");
+        anyhow::bail!(crate::persistence_contract::DurabilityUnconfirmed(warning));
     }
     Ok(commit.config)
 }

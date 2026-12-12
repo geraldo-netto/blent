@@ -3,6 +3,7 @@ use crate::{config, media, Cli};
 #[cfg(test)]
 use blent::config_jobs::SettingsWorker;
 use blent::config_jobs::Writer;
+use blent_config::persistence_contract::DurabilityUnconfirmed;
 use tokio::sync::watch;
 use tracing::{info, warn};
 
@@ -65,13 +66,18 @@ pub(crate) fn persist_settings_with(
                     Ok(())
                 })
                 .await;
-            if let Err(e) = result {
-                warn!("Failed to persist settings: {}", e);
-            } else {
-                // Failed edits remain pending for the next update/retry.
-                previous = s;
-                info!("Settings saved to {:?}", config::config_path());
+            match result {
+                Ok(_) => info!("Settings saved to {:?}", config::config_path()),
+                Err(error) if error.is::<DurabilityUnconfirmed>() => {
+                    warn!("{error}");
+                }
+                Err(error) => {
+                    warn!("Failed to persist settings: {error}");
+                    continue;
+                }
             }
+            // Only unpublished edits should be retried on the next change.
+            previous = s;
         }
     }
 }

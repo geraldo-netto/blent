@@ -33,8 +33,12 @@ fn t1965_post_rename_failure_keeps_settings_and_applies_live_effects() {
         commit.durability_warning.as_deref(),
         Some("directory sync fixture")
     );
-    assert!(require_durability(commit)
-        .unwrap_err()
+    let error = require_durability(commit).unwrap_err();
+    assert!(
+        error.is::<crate::persistence_contract::DurabilityUnconfirmed>(),
+        "T2490: published edit lost its identity"
+    );
+    assert!(error
         .to_string()
         .contains("published but durability is unconfirmed"));
 }

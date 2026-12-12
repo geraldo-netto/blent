@@ -329,19 +329,8 @@ async fn t385_settings_persistence_does_not_block_runtime() {
     assert_eq!(blent_config::storage::ConfigStore::default().load().fps, 30);
 }
 
-#[tokio::test]
-async fn t297_failed_settings_save_is_retried_on_next_update() {
-    if isolated_config_test("cli_tests::t297_failed_settings_save_is_retried_on_next_update") {
-        return;
-    }
-    let saved = config::FileConfig::default();
-    blent_config::storage::ConfigStore::default()
-        .update(|latest| {
-            *latest = saved.clone();
-            Ok(())
-        })
-        .unwrap();
-    let initial = media::EncoderSettings {
+fn persistence_settings(saved: &config::FileConfig) -> media::EncoderSettings {
+    media::EncoderSettings {
         encoder: saved.encoder.clone(),
         fps: saved.fps,
         bitrate: saved.bitrate,
@@ -355,7 +344,79 @@ async fn t297_failed_settings_save_is_retried_on_next_update() {
         decoders: None,
         decoder_epoch: 0,
         selection: None,
-    };
+    }
+}
+
+#[tokio::test]
+async fn t2490_unconfirmed_sync_does_not_replay_a_published_setting() {
+    use blent_config::persistence_contract::{DurabilityUnconfirmed, Edit, Transactions};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    struct FirstSyncFails {
+        store: config::storage::ConfigStore,
+        first: AtomicBool,
+    }
+    impl Transactions for FirstSyncFails {
+        fn transact(&self, _: &AtomicBool, edit: Edit<'_>) -> anyhow::Result<config::FileConfig> {
+            let committed = self.store.update(edit)?;
+            if self.first.swap(false, Ordering::SeqCst) {
+                anyhow::bail!(DurabilityUnconfirmed("directory sync fixture".into()));
+            }
+            Ok(committed)
+        }
+    }
+
+    let root = tempfile::tempdir().unwrap();
+    let store = config::storage::ConfigStore::new(root.path().join("config.toml"));
+    let worker = SettingsWorker::new(FirstSyncFails {
+        store: store.clone(),
+        first: AtomicBool::new(true),
+    })
+    .unwrap();
+    let mut settings = persistence_settings(&store.load());
+    let (tx, rx) = watch::channel(settings.clone());
+    let cli = Cli::try_parse_from(["blent"]).unwrap();
+    let writer = persist_settings_with(rx, CliOverrides::new(&cli), worker.writer());
+    tokio::pin!(writer);
+    settings.bitrate = 12000;
+    tx.send(settings.clone()).unwrap();
+    assert!(futures_util::poll!(&mut writer).is_pending());
+    // Queue behind the first transaction before another owner changes bitrate.
+    assert_eq!(
+        worker.writer().update(|_| Ok(())).await.unwrap().bitrate,
+        12000
+    );
+    store
+        .update(|cfg| {
+            cfg.bitrate = 16000;
+            Ok(())
+        })
+        .unwrap();
+    settings.fps = 30;
+    tx.send(settings).unwrap();
+    drop(tx);
+    writer.await;
+    worker.shutdown().await;
+    let final_config = store.load();
+    assert_eq!(final_config.fps, 30);
+    assert_eq!(
+        final_config.bitrate, 16000,
+        "T2490: replayed a published edit"
+    );
+}
+
+#[tokio::test]
+async fn t297_failed_settings_save_is_retried_on_next_update() {
+    if isolated_config_test("cli_tests::t297_failed_settings_save_is_retried_on_next_update") {
+        return;
+    }
+    let saved = config::FileConfig::default();
+    blent_config::storage::ConfigStore::default()
+        .update(|latest| {
+            *latest = saved.clone();
+            Ok(())
+        })
+        .unwrap();
+    let initial = persistence_settings(&saved);
     let (sender, receiver) = watch::channel(initial.clone());
     let cli = Cli::try_parse_from(["blent"]).unwrap();
     let worker = SettingsWorker::new(config::storage::ConfigStore::default()).unwrap();
