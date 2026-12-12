@@ -2,6 +2,11 @@
 //! lifecycle; views, commands and status contain no OS or GUI types.
 use super::control_view::{Action, View};
 
+/// Nonblocking signal that a new snapshot is available or the old one was
+/// lost. The consumer owns the callback. Publishers keep a weak reference,
+/// release the status lock before signaling, and never rely on acknowledgement.
+pub type ViewWake = dyn Fn() + Send + Sync;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
     Connecting,

@@ -136,7 +136,7 @@ mod tests {
         let worker = Worker::new(
             settings.clone(),
             Arc::new(Connector::new(settings.launch.clone(), 1).unwrap()),
-            Arc::new(Shared::new()),
+            Arc::new(Shared::new(None)),
         );
         let model = Model::default();
         let (sender, mut receiver) = mpsc::channel(1);
@@ -173,7 +173,7 @@ mod tests {
             state: "/tmp".into(),
             helper: "/bin/false".into(),
         });
-        let shared = Arc::new(Shared::new());
+        let shared = Arc::new(Shared::new(None));
         let worker = Worker::new(
             settings.clone(),
             Arc::new(Connector::new(settings.launch.clone(), 1).unwrap()),
@@ -249,7 +249,7 @@ mod native_failure_tests {
             state: "/tmp".into(),
             helper: "/bin/false".into(),
         });
-        let shared = Arc::new(Shared::new());
+        let shared = Arc::new(Shared::new(None));
         let worker = Worker::new(
             settings.clone(),
             Arc::new(Connector::new(settings.launch.clone(), 1).unwrap()),

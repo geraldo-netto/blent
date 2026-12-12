@@ -246,7 +246,7 @@ async fn t855_presentation_commands_pair_real_tls_then_durably_revoke() {
         tokio::select! { result = fixture.server.run() => panic!("server failed: {result:?}"), _ = done => () }
         fixture
     });
-    let client = factory.start().unwrap();
+    let client = factory.start(None).unwrap();
     let view = presentation_view(&client, |view| {
         view.snapshot()
             .links()

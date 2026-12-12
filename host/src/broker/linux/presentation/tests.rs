@@ -91,6 +91,7 @@ struct Fixture {
     _root: tempfile::TempDir,
     listener: AsyncListener,
     factory: Factory,
+    wake: Option<std::sync::Weak<ViewWake>>,
 }
 impl Fixture {
     fn new() -> Self {
@@ -111,10 +112,11 @@ impl Fixture {
             _root: root,
             listener,
             factory,
+            wake: None,
         }
     }
     async fn connected(&self) -> (Handle, AsyncSocket) {
-        let client = self.factory.start().unwrap();
+        let client = self.factory.start(self.wake.clone()).unwrap();
         let (server, _) = bounded(self.listener.accept()).await.unwrap();
         (client, server)
     }
@@ -193,7 +195,7 @@ async fn t901_control_queue_is_bounded_and_close_does_not_wait_for_reply() {
         client.submit(action.clone()).unwrap();
     }
     assert_eq!(client.submit(action.clone()), Err(SubmitError::Full));
-    assert!(fixture.factory.start().is_err());
+    assert!(fixture.factory.start(None).is_err());
     client.close();
     client.close();
     assert_eq!(client.submit(action), Err(SubmitError::Closed));
@@ -251,7 +253,7 @@ async fn t901_unavailable_startup_and_peer_loss_finish_without_false_retirement(
     client.close();
     assert_eq!(client.status().phase, Phase::Failed);
     drop(fixture.listener);
-    let client = fixture.factory.start().unwrap();
+    let client = fixture.factory.start(None).unwrap();
     until(|| client.retired()).await;
     assert_eq!(client.status().phase, Phase::Failed);
 }
@@ -385,7 +387,7 @@ fn t901_settings_and_request_counters_reject_invalid_boundaries() {
 
 #[test]
 fn t901_shared_status_bounds_errors_and_rejects_late_activation_after_close() {
-    let shared = Shared::new();
+    let shared = Shared::new(None);
     shared.publish(Phase::Ready, Some(view()), Some("ø".repeat(1024)), None);
     assert_eq!(
         shared
@@ -417,10 +419,10 @@ async fn t901_factory_admission_waits_for_real_native_thread_retirement() {
     let thread = std::thread::spawn(move || wait.recv_timeout(Duration::from_secs(3)).unwrap());
     admission.retain(blent_config::retirement_work::Thread::new(thread));
     assert!(!completion.is_complete());
-    assert!(fixture.factory.start().is_err());
+    assert!(fixture.factory.start(None).is_err());
     release.send(()).unwrap();
     until(|| completion.is_complete()).await;
-    let client = fixture.factory.start().unwrap();
+    let client = fixture.factory.start(None).unwrap();
     client.close();
     until(|| client.retired()).await;
 }
@@ -454,7 +456,7 @@ async fn t901_production_broker_snapshot_runs_with_an_isolated_synthetic_invento
     });
     settings.poll = Duration::from_millis(10);
     let factory = Factory::new(settings).unwrap();
-    let client = factory.start().unwrap();
+    let client = factory.start(None).unwrap();
     until(|| {
         client
             .status()
@@ -659,7 +661,7 @@ async fn t903_concurrent_producers_preserve_id_order_and_exact_rejections() {
 
 #[test]
 fn t903_outcomes_are_bounded_and_preserved_through_refresh_and_close() {
-    let shared = Shared::new();
+    let shared = Shared::new(None);
     shared.publish(Phase::Ready, Some(view()), Some("ø".repeat(1024)), Some(1));
     let outcome = shared.state.lock().unwrap().outcome.clone().unwrap();
     assert_eq!(outcome.error.as_ref().unwrap().chars().count(), 512);
@@ -669,6 +671,70 @@ fn t903_outcomes_are_bounded_and_preserved_through_refresh_and_close() {
     shared.publish(Phase::Ready, Some(view()), None, Some(2));
     shared.finish(Ok(()));
     assert_eq!(shared.state.lock().unwrap().outcome, Some(outcome));
+}
+
+#[tokio::test]
+async fn t2434_wake_only_for_changed_or_lost_views() {
+    use std::sync::atomic::AtomicUsize;
+    let mut fixture = Fixture::new();
+    fixture.factory.settings.poll = Duration::from_millis(5);
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counter = calls.clone();
+    let notify: Arc<ViewWake> = Arc::new(move || {
+        counter.fetch_add(1, Ordering::AcqRel);
+    });
+    fixture.wake = Some(Arc::downgrade(&notify));
+    let (client, server) = fixture.connected().await;
+    let (inspect, command) = request(&server).await;
+    assert_eq!(command, Command::Inspect);
+    send_snapshot(&server, inspect, 1, State::Pending).await;
+    let (id, _) = request(&server).await;
+    assert_eq!(calls.load(Ordering::Acquire), 1);
+    server
+        .send(
+            &Message::Report {
+                request: id,
+                notice: Notice::End { revision: 1 },
+            },
+            &[],
+        )
+        .await
+        .unwrap();
+    let (id, _) = request(&server).await;
+    assert_eq!(calls.load(Ordering::Acquire), 1);
+    send_snapshot(&server, id, 2, State::Authenticated).await;
+    let _ = request(&server).await;
+    assert_eq!(calls.load(Ordering::Acquire), 2);
+    drop(server);
+    until(|| client.retired()).await;
+    assert_eq!(calls.load(Ordering::Acquire), 3);
+    assert!(client.status().view.is_none());
+}
+
+#[test]
+fn t2434_stop_signals_after_unlock_only_while_subscribed() {
+    for subscribed in [false, true] {
+        let owner = Arc::new(std::sync::OnceLock::<Weak<Shared>>::new());
+        let reader = owner.clone();
+        let (sender, events) = std::sync::mpsc::channel();
+        let notify: Arc<ViewWake> = Arc::new(move || {
+            let shared = reader.get().unwrap().upgrade().unwrap();
+            let phase = shared.state.try_lock().unwrap().phase;
+            sender.send(phase).unwrap();
+        });
+        let shared = Arc::new(Shared::new(Some(Arc::downgrade(&notify))));
+        owner.set(Arc::downgrade(&shared)).unwrap();
+        shared.publish(Phase::Ready, Some(view()), None, None);
+        assert_eq!(events.try_recv().unwrap(), Phase::Ready);
+        if !subscribed {
+            drop(notify);
+        }
+        shared.stop();
+        shared.stop();
+        shared.finish(Ok(()));
+        assert_eq!(events.try_recv().ok(), subscribed.then_some(Phase::Closing));
+        assert!(events.try_recv().is_err());
+    }
 }
 
 #[tokio::test]

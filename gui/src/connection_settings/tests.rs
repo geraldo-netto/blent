@@ -50,6 +50,7 @@ fn t1273_only_current_authenticated_links_supply_workspace_tablets() {
 }
 
 struct Fake {
+    wake: Option<std::sync::Weak<ViewWake>>,
     status: Status,
     model: Model,
     commands: Vec<Command>,
@@ -59,6 +60,76 @@ struct Fake {
 }
 #[derive(Clone)]
 struct Handle(Arc<Mutex<Fake>>);
+impl Handle {
+    fn update_tablets(&self, connected: bool) {
+        let wake = {
+            let mut fake = self.0.lock().unwrap();
+            fake.status.phase = Phase::Ready;
+            fake.status.view = connected
+                .then(|| publish_ownership(&mut fake.model, 2, 1, State::Authenticated, Some(2)));
+            fake.wake.as_ref().and_then(std::sync::Weak::upgrade)
+        };
+        if let Some(wake) = wake {
+            wake();
+        }
+    }
+}
+
+#[test]
+fn t2434_idle_overview_wakes_on_connect_and_loss_and_unsubscribes_on_exit() {
+    use crate::tests::{settings_test_app, window_test_frame};
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (_root, mut app) = settings_test_app(crate::Tab::Overview);
+    let (mut panel, handle) = fixture();
+    panel.client = None;
+    let ctx = egui::Context::default();
+    let requested = Arc::new(AtomicBool::new(false));
+    let signal = requested.clone();
+    ctx.set_request_repaint_callback(move |_| signal.store(true, Ordering::Release));
+    click(&mut panel, &ctx, "Find USB devices");
+    assert_eq!(handle.0.lock().unwrap().starts, 1);
+    app.connection = panel;
+    for connected in [true, false] {
+        settle_overview(&mut app, &ctx);
+        requested.store(false, Ordering::Release);
+        handle.update_tablets(connected);
+        assert!(
+            requested.load(Ordering::Acquire),
+            "no repaint for connected={connected}"
+        );
+        let labels = window_test_frame(&mut app, &ctx, vec![]);
+        assert_eq!(app.connection.projected.len(), usize::from(connected));
+        if connected {
+            assert!(labels.iter().any(|(label, _)| label.contains("RugKing")));
+        }
+    }
+    drop(app);
+    requested.store(false, Ordering::Release);
+    handle.update_tablets(true);
+    assert!(!requested.load(Ordering::Acquire));
+    assert!(handle
+        .0
+        .lock()
+        .unwrap()
+        .wake
+        .as_ref()
+        .unwrap()
+        .upgrade()
+        .is_none());
+}
+
+fn settle_overview(app: &mut crate::App, ctx: &egui::Context) {
+    // egui coalesces requests during animations and already scheduled frames.
+    crate::tests::window_test_frame(app, ctx, vec![egui::Event::PointerGone]);
+    for _ in 0..32 {
+        let _ = ctx.run(Default::default(), |ctx| app.show_window(ctx));
+        if !ctx.has_requested_repaint() {
+            return;
+        }
+    }
+    panic!("Overview did not become idle: {:?}", ctx.repaint_causes());
+}
+
 impl Client for Handle {
     fn status(&self) -> Status {
         self.0.lock().unwrap().status.clone()
@@ -86,8 +157,9 @@ impl Client for Handle {
     }
 }
 impl backend::Source for Handle {
-    fn start(&mut self) -> Result<Box<dyn Client>, String> {
+    fn start(&mut self, wake: std::sync::Weak<ViewWake>) -> Result<Box<dyn Client>, String> {
         let mut fake = self.0.lock().unwrap();
+        fake.wake = Some(wake);
         fake.starts += 1;
         fake.retired = false;
         fake.status.phase = Phase::Connecting;
@@ -153,6 +225,7 @@ fn fixture() -> (Panel, Handle) {
     let mut model = Model::default();
     let view = publish(&mut model, 1, 1, State::Pending);
     let handle = Handle(Arc::new(Mutex::new(Fake {
+        wake: None,
         status: Status {
             phase: Phase::Ready,
             view: Some(view),
@@ -407,10 +480,10 @@ fn t894_refresh_does_not_complete_queued_command_or_clear_rejection() {
 fn t894_retry_requires_actual_retirement_and_reuses_source() {
     let (mut panel, handle) = fixture();
     let ctx = egui::Context::default();
-    assert!(panel.start().is_err());
+    assert!(panel.start(&ctx).is_err());
     click(&mut panel, &ctx, "Stop discovering");
     assert_eq!(handle.status().phase, Phase::Closing);
-    assert!(panel.start().is_err());
+    assert!(panel.start(&ctx).is_err());
     assert!(
         handle.0.lock().unwrap().commands.is_empty(),
         "stop controls never revokes independent media"
@@ -446,7 +519,10 @@ fn t894_rejected_admission_and_invalid_input_do_not_claim_success() {
     assert!(panel.refresh().is_none());
     panel.source = None;
     panel.create = || Err("service unavailable".into());
-    assert_eq!(panel.start().unwrap_err(), "service unavailable");
+    assert_eq!(
+        panel.start(&egui::Context::default()).unwrap_err(),
+        "service unavailable"
+    );
 }
 
 #[test]

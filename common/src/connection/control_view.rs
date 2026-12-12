@@ -24,6 +24,17 @@ pub struct View {
     session: Arc<()>,
     snapshot: Arc<Snapshot>,
 }
+
+/// A retained immutable snapshot can reuse its projection. Matching revisions
+/// alone cannot identify a snapshot across broker replacements.
+pub fn same_snapshot(previous: Option<&View>, current: Option<&View>) -> bool {
+    match (previous, current) {
+        (None, None) => true,
+        (Some(old), Some(new)) => Arc::ptr_eq(&old.snapshot, &new.snapshot),
+        _ => false,
+    }
+}
+
 impl View {
     pub fn lifetime(&self) -> Lifetime {
         Lifetime(self.session.clone())

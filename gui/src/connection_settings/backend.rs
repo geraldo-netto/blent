@@ -1,8 +1,9 @@
 //! Native composition stays outside widgets and portable control contracts.
-use blent_config::connection::control_client::Client;
+use blent_config::connection::control_client::{Client, ViewWake};
+use std::sync::Weak;
 
 pub(super) trait Source {
-    fn start(&mut self) -> Result<Box<dyn Client>, String>;
+    fn start(&mut self, wake: Weak<ViewWake>) -> Result<Box<dyn Client>, String>;
 }
 
 /// The Linux broker adapter implements direct USB discovery and pairing.
@@ -27,8 +28,8 @@ mod linux {
     }
 
     impl Source for Factory {
-        fn start(&mut self) -> Result<Box<dyn Client>, String> {
-            Factory::start(self)
+        fn start(&mut self, wake: Weak<ViewWake>) -> Result<Box<dyn Client>, String> {
+            Factory::start(self, Some(wake))
                 .map(|handle| Box::new(handle) as Box<dyn Client>)
                 .map_err(|error| error.to_string())
         }
@@ -82,7 +83,8 @@ mod native_tests {
         });
         settings.startup = Duration::from_millis(100);
         let mut source = Factory::new(settings).unwrap();
-        let client = Source::start(&mut source).unwrap();
+        let wake: std::sync::Arc<ViewWake> = std::sync::Arc::new(|| {});
+        let client = Source::start(&mut source, std::sync::Arc::downgrade(&wake)).unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
         while !client.retired() {
             assert!(Instant::now() < deadline);

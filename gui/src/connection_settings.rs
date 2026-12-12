@@ -2,8 +2,8 @@
 //! client owns native work and real retirement across GUI refresh/replacement.
 use blent_config::connection::{
     control::{Command, State},
-    control_client::{Client, Phase, Status},
-    control_view::View,
+    control_client::{Client, Phase, Status, ViewWake},
+    control_view::{same_snapshot, View},
     pairing::Ticket,
 };
 use eframe::egui;
@@ -22,6 +22,9 @@ struct Choice {
 pub(super) struct Panel {
     source: Option<Box<dyn backend::Source>>,
     create: fn() -> Result<Box<dyn backend::Source>, String>,
+    // Drop the subscription before the client closes. A wake in flight holds
+    // only its own context clone and never borrows the panel or client.
+    wake: Option<Arc<ViewWake>>,
     client: Option<Box<dyn Client>>,
     pending: Option<u64>,
     error: Option<String>,
@@ -34,6 +37,7 @@ impl Default for Panel {
         Self {
             source: None,
             create: backend::create,
+            wake: None,
             client: None,
             pending: None,
             error: None,
@@ -49,12 +53,7 @@ impl Panel {
             .refresh()
             .filter(|status| matches!(status.phase, Phase::Ready | Phase::Busy))
             .and_then(|status| status.view);
-        let unchanged = match (&self.tablet_view, &view) {
-            (None, None) => true,
-            (Some(old), Some(new)) => std::ptr::eq(old.snapshot(), new.snapshot()),
-            _ => false,
-        };
-        if !unchanged {
+        if !same_snapshot(self.tablet_view.as_ref(), view.as_ref()) {
             self.projected = view.as_ref().map_or_else(Arc::default, |current| {
                 let snapshot = current.snapshot();
                 snapshot
@@ -126,14 +125,17 @@ impl Panel {
             self.error = Some(format!("Command result is unconfirmed. Reconnect and inspect current state before trying again. {}", status.message.as_deref().unwrap_or_default()));
         }
     }
-    fn start(&mut self) -> Result<(), String> {
+    fn start(&mut self, context: &egui::Context) -> Result<(), String> {
         if self.client.as_ref().is_some_and(|client| !client.retired()) {
             return Err("Previous connection controls are still stopping.".into());
         }
         if self.source.is_none() {
             self.source = Some((self.create)()?);
         }
-        let client = self.source.as_mut().unwrap().start()?;
+        let context = context.clone();
+        let wake: Arc<ViewWake> = Arc::new(move || context.request_repaint());
+        let client = self.source.as_mut().unwrap().start(Arc::downgrade(&wake))?;
+        self.wake = Some(wake);
         self.client = Some(client);
         self.pending = None;
         self.choices.clear();
@@ -174,7 +176,7 @@ impl Panel {
                 )
                 .clicked()
             {
-                self.error = self.start().err();
+                self.error = self.start(ui.ctx()).err();
             }
             if ui
                 .add_enabled(!available, egui::Button::new("Stop discovering"))

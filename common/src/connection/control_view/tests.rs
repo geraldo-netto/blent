@@ -69,6 +69,21 @@ fn disconnect() -> Command {
 }
 
 #[test]
+fn t2434_snapshot_identity_survives_cloning_but_not_replacement() {
+    let original = Model::default()
+        .publish(snapshot(1, State::Pending))
+        .unwrap();
+    let replacement = Model::default()
+        .publish(snapshot(1, State::Pending))
+        .unwrap();
+    assert!(same_snapshot(None, None));
+    assert!(!same_snapshot(None, Some(&original)));
+    assert!(!same_snapshot(Some(&original), None));
+    assert!(same_snapshot(Some(&original), Some(&original.clone())));
+    assert!(!same_snapshot(Some(&original), Some(&replacement)));
+}
+
+#[test]
 fn t900_complete_snapshot_preserves_corresponding_identity_and_sorted_metadata() {
     let snapshot = snapshot(5, State::Pending);
     assert_eq!(snapshot.revision(), 5);

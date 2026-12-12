@@ -7,8 +7,8 @@ use super::{
 use anyhow::{ensure, Result};
 use blent_config::{
     connection::{
-        control_client::{Client, Outcome, Phase, Status, SubmitError},
-        control_view::{Action, Assembler, Limits, View},
+        control_client::{Client, Outcome, Phase, Status, SubmitError, ViewWake},
+        control_view::{same_snapshot, Action, Assembler, Limits, View},
         wire::MAX_COUNTER,
     },
     retirement::Completion,
@@ -17,7 +17,7 @@ use blent_config::{
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex,
+        Arc, Mutex, Weak,
     },
     time::Duration,
 };
@@ -67,7 +67,7 @@ pub struct Factory {
 }
 impl blent_config::connection::control_client::Factory for Factory {
     fn start(&mut self) -> Result<Box<dyn Client>> {
-        Factory::start(self).map(|client| Box::new(client) as Box<dyn Client>)
+        Factory::start(self, None).map(|client| Box::new(client) as Box<dyn Client>)
     }
 }
 impl Factory {
@@ -88,12 +88,12 @@ impl Factory {
         let core = client_core::Core::new(settings.launch.clone(), 1)?;
         Ok(Self { settings, core })
     }
-    pub fn start(&self) -> Result<Handle> {
+    pub fn start(&self, wake: Option<Weak<ViewWake>>) -> Result<Handle> {
         let admission = self.core.pool.reserve()?;
         let completion = admission.completion();
         let (commands, receiver) = mpsc::channel(self.settings.queue);
         let (stop, stopped) = oneshot::channel();
-        let shared = Arc::new(Shared::new());
+        let shared = Arc::new(Shared::new(wake));
         let worker = worker::Worker::new(
             self.settings.clone(),
             self.core.connector.clone(),
@@ -188,10 +188,12 @@ impl Drop for Handle {
 struct Shared {
     state: Mutex<Status>,
     stopped: AtomicBool,
+    wake: Option<Weak<ViewWake>>,
 }
 impl Shared {
-    fn new() -> Self {
+    fn new(wake: Option<Weak<ViewWake>>) -> Self {
         Self {
+            wake,
             state: Mutex::new(Status {
                 phase: Phase::Connecting,
                 view: None,
@@ -208,7 +210,7 @@ impl Shared {
         message: Option<String>,
         completed: Option<u64>,
     ) {
-        let mut state = self
+        let state = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -222,28 +224,40 @@ impl Shared {
                 error: message.clone(),
             })
             .or_else(|| state.outcome.clone());
-        *state = Status {
+        let next = Status {
             phase,
             view,
             message,
             outcome,
         };
+        self.replace(state, next);
+    }
+    fn replace(&self, mut state: std::sync::MutexGuard<'_, Status>, next: Status) {
+        let changed = !same_snapshot(state.view.as_ref(), next.view.as_ref());
+        *state = next;
+        drop(state);
+        if changed {
+            if let Some(wake) = self.wake.as_ref().and_then(Weak::upgrade) {
+                wake();
+            }
+        }
     }
     fn stop(&self) {
         if self.stopped.swap(true, Ordering::AcqRel) {
             return;
         }
-        let mut state = self
+        let state = self
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         if !matches!(state.phase, Phase::Closed | Phase::Failed) {
-            *state = Status {
+            let next = Status {
                 phase: Phase::Closing,
                 view: None,
                 message: None,
                 outcome: state.outcome.clone(),
             };
+            self.replace(state, next);
         }
     }
     fn finish(&self, result: Result<()>) {
