@@ -79,12 +79,7 @@ impl Worker {
         let thread = self.thread.take().unwrap();
         let completion = thread.completion();
         drop(thread);
-        let _ = tokio::time::timeout(self.reap_budget, async {
-            while !completion.is_complete() {
-                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-            }
-        })
-        .await;
+        let _ = completion.settled_within(self.reap_budget).await;
         if !completion.is_complete() {
             tracing::warn!("Config retirement incomplete; worker capacity retained until joined");
         }

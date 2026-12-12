@@ -98,14 +98,18 @@ impl Registry {
     pub(crate) async fn drain(&self) {
         self.close();
         let mut next_report = tokio::time::Instant::now();
-        while !self.settled() {
+        blent_config::retirement::wait_for_settlement(|| {
+            if self.settled() {
+                return true;
+            }
             let now = tokio::time::Instant::now();
             if now >= next_report {
                 self.report_pending();
                 next_report = now + std::time::Duration::from_secs(5);
             }
-            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-        }
+            false
+        })
+        .await;
     }
 }
 

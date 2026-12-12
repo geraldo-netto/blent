@@ -169,13 +169,10 @@ impl Attempt {
     }
     pub(super) async fn finish(mut self, keep: bool) -> Result<()> {
         let _ = self.decision.take().unwrap().send(keep);
-        tokio::time::timeout(Duration::from_secs(6), async {
-            while !self.completion.is_complete() {
-                tokio::time::sleep(Duration::from_millis(1)).await;
-            }
-        })
-        .await
-        .context("Wi-Fi retirement incomplete; address and capacity retained")
+        self.completion
+            .settled_within(Duration::from_secs(6))
+            .await
+            .context("Wi-Fi retirement incomplete; address and capacity retained")
     }
 }
 fn run<C: Commands>(

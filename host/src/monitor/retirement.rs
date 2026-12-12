@@ -37,9 +37,7 @@ impl Monitor {
             if let Some(completion) = completion {
                 // Bounded logical stop can leave native workers quarantined.
                 // Keep this instance reserved while other retirement jobs run.
-                while !completion.is_complete() {
-                    tokio::time::sleep(Duration::from_millis(10)).await;
-                }
+                completion.settled().await;
             }
             (serial, instance, ticket)
         });

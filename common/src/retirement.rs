@@ -30,6 +30,28 @@ impl Completion {
     pub fn is_complete(&self) -> bool {
         self.0.load(Ordering::Acquire)
     }
+    #[cfg(feature = "commands")]
+    pub async fn settled(&self) {
+        wait_for_settlement(|| self.is_complete()).await
+    }
+
+    #[cfg(feature = "commands")]
+    pub async fn settled_within(
+        &self,
+        budget: std::time::Duration,
+    ) -> Result<(), tokio::time::error::Elapsed> {
+        tokio::time::timeout(budget, self.settled()).await
+    }
+}
+
+/// Poll an original proof or a bounded set of proofs. Each waiter owns only
+/// its cadence. Cancelling the wait leaves every native admission intact.
+#[cfg(feature = "commands")]
+pub async fn wait_for_settlement(mut settled: impl FnMut() -> bool) {
+    let mut cadence = crate::idle_wait::Backoff::retirement();
+    while !settled() {
+        tokio::time::sleep(cadence.next()).await;
+    }
 }
 
 /// Returned by consuming a resource controller. Complete is for an owner that
@@ -51,6 +73,28 @@ impl Fence {
 #[cfg(test)]
 mod fence_tests {
     use super::*;
+
+    #[cfg(feature = "commands")]
+    #[tokio::test(start_paused = true)]
+    async fn t2169_timeout_and_waiter_cancellation_preserve_original_admission() {
+        let pool = Pool::new(1).unwrap();
+        let owner = pool.reserve().unwrap();
+        let proof = owner.completion();
+        assert!(proof
+            .settled_within(Duration::from_millis(12))
+            .await
+            .is_err());
+        assert!(!proof.is_complete());
+        assert!(pool.reserve().is_err());
+        let observer = proof.clone();
+        let waiter = tokio::spawn(async move { observer.settled().await });
+        tokio::task::yield_now().await;
+        assert!(!waiter.is_finished());
+        drop(owner);
+        waiter.await.unwrap();
+        assert!(proof.settled_within(Duration::ZERO).await.is_ok());
+        assert!(pool.reserve().is_ok());
+    }
 
     #[test]
     fn t1272_consumed_owner_fence_preserves_original_admission() {

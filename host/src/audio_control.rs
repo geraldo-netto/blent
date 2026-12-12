@@ -61,9 +61,7 @@ impl Report {
             AudioState::Stopping,
             "Waiting for actual audio resource cleanup…",
         );
-        while !self.native_retired() {
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
+        blent_config::retirement::wait_for_settlement(|| self.native_retired()).await;
     }
     /// Workflow progress is independent of native streaming reports. Paused is
     /// published only after the previous attempt and native callbacks settle.

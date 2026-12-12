@@ -102,9 +102,7 @@ impl Report {
             return;
         }
         self.update(State::Stopping);
-        while !self.native_retired() {
-            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        }
+        blent_config::retirement::wait_for_settlement(|| self.native_retired()).await;
     }
     pub fn preview(&self) -> Option<Arc<CameraPreview>> {
         self.preview.borrow().clone()
