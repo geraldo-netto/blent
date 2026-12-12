@@ -4,16 +4,13 @@ use eframe::egui;
 pub(super) fn show(ui: &mut egui::Ui, noise: &mut Noise, mask: u8) {
     let name = ui.label("Noise reduction").id;
     let value = label(*noise);
-    let response = egui::ComboBox::from_id_salt("camera-noise")
-        .selected_text(label(*noise))
-        .show_ui(ui, |ui| {
+    crate::accessibility::choice(ui, name, "camera-noise", value, |ui| {
             for value in [Noise::Device, Noise::Off, Noise::Fast] {
                 ui.add_enabled_ui(mask & (1 << value as u8) != 0, |ui| {
                     ui.selectable_value(noise, value, label(value));
                 });
             }
-        }).response.on_hover_text("Fast uses the camera's low-latency noise reduction. It may soften detail or behave like Off on some cameras.");
-    crate::accessibility::combo(response, name, value);
+        }).on_hover_text("Fast uses the camera's low-latency noise reduction. It may soften detail or behave like Off on some cameras.");
     ui.end_row();
 }
 fn label(noise: Noise) -> &'static str {

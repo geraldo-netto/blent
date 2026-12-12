@@ -277,9 +277,17 @@ fn preferences(ui: &mut egui::Ui, options: &mut AudioOptions) {
         ui.selectable_value(&mut options.profile.processing, Processing::Raw, "Raw");
     });
     ui.end_row();
-    ui.label("Application buffering");
-    ui.add(egui::Slider::new(&mut options.profile.buffer_ms, 20..=200).step_by(10.0).suffix(" ms"))
-        .on_hover_text("Lower means less lag; higher tolerates more jitter. Native device buffers add their own delay.");
+    let description = "Lower means less lag; higher tolerates more jitter. Native device buffers add their own delay.";
+    crate::accessibility::integer_field(
+        ui,
+        "Application buffering",
+        description,
+        true,
+        &mut options.profile.buffer_ms,
+        20..=200,
+        (" ms", Some(10.0)),
+    )
+    .on_hover_text(description);
     ui.end_row();
     ui.label("Tablet background");
     ui.checkbox(

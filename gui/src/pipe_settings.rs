@@ -7,11 +7,9 @@ const TEMPORARY: &str = "sudo sysctl -w fs.pipe-max-size=8388608";
 const PERSISTENT: &str = "printf 'fs.pipe-max-size = 8388608\\n' | sudo tee /etc/sysctl.d/90-blent-pipe.conf\nsudo sysctl -p /etc/sysctl.d/90-blent-pipe.conf";
 
 pub(super) fn show(ui: &mut egui::Ui, requested: &mut u32, status: &Status) {
-    ui.label("Capture pipe buffer");
+    let label = ui.label("Capture pipe buffer").id;
     ui.vertical(|ui| {
-        egui::ComboBox::from_id_salt("pipe-capacity")
-            .selected_text(format!("{requested} MiB"))
-            .show_ui(ui, |ui| {
+        crate::accessibility::choice(ui, label, "pipe-capacity", &format!("{requested} MiB"), |ui| {
                 for mib in PIPE_CAPACITIES_MIB {
                     ui.selectable_value(requested, mib, format!("{mib} MiB"));
                 }

@@ -106,30 +106,24 @@ fn metering(ui: &mut egui::Ui, sensor: &mut Sensor, caps: Capabilities) {
         Metering::Device => "Device default",
         Metering::Center => "Center weighted",
     };
-    let response = egui::ComboBox::from_id_salt("camera-metering")
-        .selected_text(value)
-        .show_ui(ui, |ui| {
-            ui.selectable_value(&mut sensor.metering, Metering::Device, "Device default");
-            ui.add_enabled_ui(caps.center, |ui| {
-                ui.selectable_value(&mut sensor.metering, Metering::Center, "Center weighted");
-            });
+    crate::accessibility::choice(ui, label, "camera-metering", value, |ui| {
+        ui.selectable_value(&mut sensor.metering, Metering::Device, "Device default");
+        ui.add_enabled_ui(caps.center, |ui| {
+            ui.selectable_value(&mut sensor.metering, Metering::Center, "Center weighted");
         });
-    crate::accessibility::combo(response.response, label, value);
+    });
     ui.end_row();
 }
 fn flicker(ui: &mut egui::Ui, sensor: &mut Sensor, caps: Capabilities) {
     let label = ui.label("Anti-flicker").id;
     let value = flicker_label(sensor.flicker).to_owned();
-    let response = egui::ComboBox::from_id_salt("camera-flicker")
-        .selected_text(flicker_label(sensor.flicker))
-        .show_ui(ui, |ui| {
-            for value in [Flicker::Device, Flicker::Auto, Flicker::Hz50, Flicker::Hz60] {
-                ui.add_enabled_ui(caps.flicker_mask & (1 << value as u8) != 0, |ui| {
-                    ui.selectable_value(&mut sensor.flicker, value, flicker_label(value));
-                });
-            }
-        });
-    crate::accessibility::combo(response.response, label, &value);
+    crate::accessibility::choice(ui, label, "camera-flicker", &value, |ui| {
+        for value in [Flicker::Device, Flicker::Auto, Flicker::Hz50, Flicker::Hz60] {
+            ui.add_enabled_ui(caps.flicker_mask & (1 << value as u8) != 0, |ui| {
+                ui.selectable_value(&mut sensor.flicker, value, flicker_label(value));
+            });
+        }
+    });
     ui.end_row();
 }
 fn flicker_label(value: Flicker) -> &'static str {

@@ -86,11 +86,9 @@ impl App {
 
     pub(super) fn setting_scheduling(&mut self, ui: &mut egui::Ui) {
         use blent_config::scheduling::Priority;
-        ui.label("CPU scheduling");
+        let label = ui.label("CPU scheduling").id;
         ui.vertical(|ui| {
-            egui::ComboBox::from_id_salt("scheduling-priority")
-                .selected_text(format!("{:?}", self.draft.edited.scheduling_priority))
-                .show_ui(ui, |ui| {
+            crate::accessibility::choice(ui, label, "scheduling-priority", &format!("{:?}", self.draft.edited.scheduling_priority), |ui| {
                     for priority in [Priority::High, Priority::Normal] {
                         ui.selectable_value(&mut self.draft.edited.scheduling_priority, priority, format!("{priority:?}"));
                     }

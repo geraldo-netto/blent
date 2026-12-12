@@ -20,15 +20,13 @@ pub(super) fn show(ui: &mut egui::Ui, scope: &mut Scope, desktop: Desktop) {
     if !desktop.draws_cursor() {
         return;
     }
-    ui.label("Pointer");
+    let name = ui.label("Pointer").id;
     ui.vertical(|ui| {
-        egui::ComboBox::from_id_salt("cursor-scope")
-            .selected_text(label(*scope))
-            .show_ui(ui, |ui| {
-                for choice in Scope::ALL {
-                    ui.selectable_value(scope, choice, label(choice));
-                }
-            });
+        crate::accessibility::choice(ui, name, "cursor-scope", label(*scope), |ui| {
+            for choice in Scope::ALL {
+                ui.selectable_value(scope, choice, label(choice));
+            }
+        });
         ui.label(egui::RichText::new(NOTE).small().weak());
     });
     ui.end_row();

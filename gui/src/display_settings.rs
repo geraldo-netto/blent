@@ -33,9 +33,9 @@ impl App {
         ui: &mut egui::Ui,
         desktop: blent_config::desktop::Desktop,
     ) {
-        ui.label("Position");
+        let label = ui.label("Position").id;
         ui.vertical(|ui| {
-            self.position_selector(ui);
+            self.position_selector(ui, label);
             // T2118: only KDE Plasma Wayland applies Position.
             let scope = if desktop.applies_position() {
                 "Applied on KDE Plasma Wayland."
@@ -47,15 +47,18 @@ impl App {
         ui.end_row();
     }
 
-    fn position_selector(&mut self, ui: &mut egui::Ui) {
-        egui::ComboBox::from_id_salt("position")
-            .selected_text(match self.draft.edited.position.as_str() {
+    fn position_selector(&mut self, ui: &mut egui::Ui, label: egui::Id) {
+        crate::accessibility::choice(
+            ui,
+            label,
+            "position",
+            match self.draft.edited.position.as_str() {
                 "left" => "Left of the other screens",
                 "above" => "Above the other screens",
                 "below" => "Below the other screens",
                 _ => "Right of the other screens",
-            })
-            .show_ui(ui, |ui| {
+            },
+            |ui| {
                 for (v, label) in [
                     ("right", "Right of the other screens"),
                     ("left", "Left of the other screens"),
@@ -64,7 +67,8 @@ impl App {
                 ] {
                     ui.selectable_value(&mut self.draft.edited.position, v.to_string(), label);
                 }
-            });
+            },
+        );
     }
 
     pub(super) fn setting_mode(&mut self, ui: &mut egui::Ui) {

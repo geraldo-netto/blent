@@ -48,3 +48,26 @@ fn t2129_pointer_control_shows_the_saved_choice_and_requires_a_restart() {
     let labels = Scope::ALL.map(cursor_settings::label);
     assert!(labels[0] != labels[1] && labels[1] != labels[2] && labels[0] != labels[2]);
 }
+
+#[test]
+fn t2141_pointer_choice_selects_the_requested_scope() {
+    let (_root, mut app) = settings_test_app(Tab::Display);
+    let ctx = egui::Context::default();
+    let frame = |app: &mut App, ctx: &egui::Context, events: Vec<egui::Event>| {
+        settings_test_frame(app, ctx, events, |app, ui| {
+            cursor_settings::show(
+                ui,
+                &mut app.draft.edited.cursor_scope,
+                Desktop::detect("", "x11"),
+            );
+        })
+    };
+    click_settings_text(
+        &mut app,
+        &ctx,
+        cursor_settings::label(Scope::Continuous),
+        frame,
+    );
+    click_settings_text(&mut app, &ctx, cursor_settings::label(Scope::Native), frame);
+    assert_eq!(app.draft.edited.cursor_scope, Scope::Native);
+}

@@ -18,15 +18,19 @@ fn capacity_control(
     unit: &str,
     help: &str,
 ) {
-    ui.label(label);
+    let label = ui.label(label).id;
     ui.vertical(|ui| {
         let mut automatic = *capacity == 0;
-        egui::ComboBox::from_id_salt(id)
-            .selected_text(if automatic { "Auto" } else { "Manual" })
-            .show_ui(ui, |ui| {
+        crate::accessibility::choice(
+            ui,
+            label,
+            id,
+            if automatic { "Auto" } else { "Manual" },
+            |ui| {
                 ui.selectable_value(&mut automatic, true, "Auto");
                 ui.selectable_value(&mut automatic, false, "Manual");
-            });
+            },
+        );
         if automatic {
             *capacity = 0;
         } else {

@@ -20,28 +20,25 @@ impl App {
                 .unwrap_or(&self.draft.edited.encoder)
         };
         let value = selected.to_owned();
-        let response = egui::ComboBox::from_id_salt("encoder")
-            .selected_text(selected)
-            .show_ui(ui, |ui| {
+        crate::accessibility::choice(ui, label, "encoder", &value, |ui| {
+            ui.selectable_value(
+                &mut self.draft.edited.encoder,
+                "auto".to_string(),
+                "Automatic (measure compatible encoders)",
+            );
+            for encoder in blent_config::encoding::ENCODERS {
                 ui.selectable_value(
                     &mut self.draft.edited.encoder,
-                    "auto".to_string(),
-                    "Automatic (measure compatible encoders)",
+                    encoder.name.to_string(),
+                    encoder.label,
                 );
-                for encoder in blent_config::encoding::ENCODERS {
-                    ui.selectable_value(
-                        &mut self.draft.edited.encoder,
-                        encoder.name.to_string(),
-                        encoder.label,
-                    );
-                }
-            });
-        accessibility::combo(response.response, label, &value);
+            }
+        });
         ui.end_row();
     }
 
     fn setting_quality(&mut self, ui: &mut egui::Ui) {
-        ui.label("Quality");
+        let label = ui.label("Quality").id;
         ui.vertical(|ui| {
             // Shown the intuitive way round — dragging right means
             // sharper — while the stored value is the encoder's
@@ -49,10 +46,8 @@ impl App {
             let mut sharpness =
                 (MAX_QUALITY - self.draft.edited.quality.clamp(MIN_QUALITY, MAX_QUALITY)) as f32;
             let span = (MAX_QUALITY - MIN_QUALITY) as f32;
-            if ui
-                .add(egui::Slider::new(&mut sharpness, 0.0..=span).show_value(false))
-                .changed()
-            {
+            let slider = ui.add(egui::Slider::new(&mut sharpness, 0.0..=span).show_value(false));
+            if accessibility::field(slider, label, "Higher values give sharper text.").changed() {
                 self.draft.edited.quality = MAX_QUALITY - sharpness.round() as u32;
             }
             ui.label(
@@ -74,14 +69,20 @@ impl App {
         } else {
             "Encoder rate-control setting; actual output depends on quality and content."
         };
-        ui.label(if uncapped {
-            "Bitrate (unused)"
-        } else {
-            "Bitrate"
-        });
+        let label = ui
+            .label(if uncapped {
+                "Bitrate (unused)"
+            } else {
+                "Bitrate"
+            })
+            .id;
         ui.vertical(|ui| {
             ui.add_enabled_ui(!uncapped, |ui| {
-                bitrate_slider(ui, &mut self.draft.edited.bitrate)
+                accessibility::field(
+                    bitrate_slider(ui, &mut self.draft.edited.bitrate),
+                    label,
+                    explanation,
+                )
             });
             ui.label(egui::RichText::new(explanation).weak().size(11.0));
         });
@@ -93,14 +94,11 @@ impl App {
         let value = format!("{} fps", self.draft.edited.fps);
         // Blent supports at most 90 FPS. Validation also checks the
         // selected resolution/FPS against the generated EDID clock limit.
-        let response = egui::ComboBox::from_id_salt("fps")
-            .selected_text(format!("{} fps", self.draft.edited.fps))
-            .show_ui(ui, |ui| {
-                for f in [30u32, 60, 90] {
-                    ui.selectable_value(&mut self.draft.edited.fps, f, format!("{} fps", f));
-                }
-            });
-        accessibility::combo(response.response, label, &value);
+        crate::accessibility::choice(ui, label, "fps", &value, |ui| {
+            for f in [30u32, 60, 90] {
+                ui.selectable_value(&mut self.draft.edited.fps, f, format!("{} fps", f));
+            }
+        });
         ui.end_row();
     }
 
@@ -128,26 +126,32 @@ impl App {
     }
 
     fn setting_resolution(&mut self, ui: &mut egui::Ui) {
-        ui.label("Resolution");
+        let label = ui.label("Resolution").id;
         ui.vertical(|ui| {
             ui.checkbox(
                 &mut self.draft.edited.auto_resolution,
                 "Auto (match the tablet)",
             );
             ui.horizontal(|ui| {
-                ui.add_enabled(
+                let editor = ui.add_enabled(
                     !self.draft.edited.auto_resolution,
-                    egui::DragValue::new(&mut self.draft.edited.width)
-                        .range(MIN_DISPLAY_WIDTH..=MAX_DIMENSION)
-                        .speed(8),
+                    accessibility::numeric_editor(
+                        &mut self.draft.edited.width,
+                        MIN_DISPLAY_WIDTH..=MAX_DIMENSION,
+                        8.0,
+                    ),
                 );
+                accessibility::field(editor, label, "Width in pixels.");
                 ui.label("×");
-                ui.add_enabled(
+                let editor = ui.add_enabled(
                     !self.draft.edited.auto_resolution,
-                    egui::DragValue::new(&mut self.draft.edited.height)
-                        .range(MIN_DISPLAY_HEIGHT..=MAX_DIMENSION)
-                        .speed(8),
+                    accessibility::numeric_editor(
+                        &mut self.draft.edited.height,
+                        MIN_DISPLAY_HEIGHT..=MAX_DIMENSION,
+                        8.0,
+                    ),
                 );
+                accessibility::field(editor, label, "Height in pixels.");
             });
             if self.draft.edited.auto_resolution {
                 ui.label(
@@ -164,22 +168,26 @@ impl App {
     }
 
     pub(super) fn setting_stream_detail(&mut self, ui: &mut egui::Ui) {
-        ui.label("Stream detail");
+        let label = ui.label("Stream detail").id;
         ui.vertical(|ui| {
-            egui::ComboBox::from_id_salt("stream_scale")
-                .selected_text(match self.draft.edited.stream_scale {
+            crate::accessibility::choice(
+                ui,
+                label,
+                "stream_scale",
+                match self.draft.edited.stream_scale {
                     1 => "Full — sharpest",
                     2 => "Half — fewer pixels",
                     n => scale_label(n),
-                })
-                .show_ui(ui, |ui| {
+                },
+                |ui| {
                     ui.selectable_value(&mut self.draft.edited.stream_scale, 1, "Full — sharpest");
                     ui.selectable_value(
                         &mut self.draft.edited.stream_scale,
                         2,
                         "Half — fewer pixels",
                     );
-                });
+                },
+            );
             ui.label(
                 egui::RichText::new(
                     "The desktop keeps its full resolution. Half sends a quarter \

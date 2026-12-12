@@ -387,66 +387,42 @@ fn shadow_settings(ui: &mut egui::Ui, options: &mut CameraProfile) {
         }
     }).response.on_hover_text("Lift dark tones while protecting bright areas. Auto meters the image center; Manual uses fixed strength. May reveal noise.");
     ui.end_row();
-    integer_field(
+    crate::accessibility::integer_field(
         ui,
         "Shadow strength",
         "Choose Auto or Manual shadow correction to adjust strength.",
         options.shadow_mode != ShadowMode::Off,
         &mut options.shadow_strength,
         0..=100,
-        "%",
+        ("%", None),
     );
     ui.end_row();
 }
 
-fn integer_field<T: egui::emath::Numeric>(
-    ui: &mut egui::Ui,
-    name: &str,
-    description: &str,
-    enabled: bool,
-    value: &mut T,
-    range: std::ops::RangeInclusive<T>,
-    suffix: &str,
-) -> egui::Response {
-    crate::accessibility::number_field(ui, name, description, enabled, |ui| {
-        let slider = ui.add(egui::Slider::new(value, range.clone()).show_value(false));
-        // Keep large bitrate ranges practical to drag and small integer ranges keyboard-editable.
-        let span = range.end().to_f64() - range.start().to_f64();
-        let speed = (span / f64::from(slider.rect.width().max(1.0))).max(1.0);
-        let editor = ui.add(
-            egui::DragValue::new(value)
-                .range(range)
-                .speed(speed)
-                .suffix(suffix),
-        );
-        (slider, editor)
-    })
-}
-
 fn advanced_profile(ui: &mut egui::Ui, options: &mut CameraProfile) {
     rotation(ui, &mut options.rotation);
-    integer_field(ui, "Image processing threads", "Requires Restart camera.", true,
-        &mut options.filter_threads, 1..=4, "")
+    crate::accessibility::integer_field(ui, "Image processing threads", "Requires Restart camera.", true,
+        &mut options.filter_threads, 1..=4, ("", None))
         .on_hover_text("Default: 2. More threads can process frames faster but use more CPU and memory. Choose 1 to minimize worker resources. Requires Restart camera.");
     ui.end_row();
-    integer_field(
+    crate::accessibility::integer_field(
         ui,
         "Frame rate",
         "Camera frame rate",
         true,
         &mut options.fps,
         5..=30,
-        " FPS",
+        (" FPS", None),
     );
     ui.end_row();
-    integer_field(
+    crate::accessibility::integer_field(
         ui,
         "Camera bitrate ceiling",
         "Maximum camera bitrate",
         true,
         &mut options.bitrate,
         256..=20000,
-        " kbit/s",
+        (" kbit/s", None),
     );
     ui.end_row();
     ui.label("Adaptive camera bitrate");
@@ -455,18 +431,18 @@ fn advanced_profile(ui: &mut egui::Ui, options: &mut CameraProfile) {
         "Reduce bitrate when the route falls behind",
     );
     ui.end_row();
-    integer_field(ui, "Camera bitrate floor", "Enable adaptive camera bitrate to adjust its floor.",
-        options.adaptive_bitrate, &mut options.min_bitrate, 256..=20000, " kbit/s")
+    crate::accessibility::integer_field(ui, "Camera bitrate floor", "Enable adaptive camera bitrate to adjust its floor.",
+        options.adaptive_bitrate, &mut options.min_bitrate, 256..=20000, (" kbit/s", None))
         .on_hover_text("Effective floor is capped by the requested ceiling. Lower rates may reduce picture quality.");
     ui.end_row();
-    integer_field(
+    crate::accessibility::integer_field(
         ui,
         "Freshness budget",
         "Discard frames exceeding this age; this is not total camera latency.",
         true,
         &mut options.freshness_ms,
         50..=2000,
-        " ms",
+        (" ms", None),
     )
     .on_hover_text(
         "Lower budgets discard backlog sooner, but may freeze more often on a slow route.",
@@ -486,14 +462,11 @@ fn advanced_profile(ui: &mut egui::Ui, options: &mut CameraProfile) {
 fn rotation(ui: &mut egui::Ui, rotation: &mut u16) {
     let label = ui.label("Rotate clockwise").id;
     let value = format!("{rotation}°");
-    let response = egui::ComboBox::from_id_salt("camera-rotation")
-        .selected_text(format!("{rotation}°"))
-        .show_ui(ui, |ui| {
-            for degrees in [0, 90, 180, 270] {
-                ui.selectable_value(rotation, degrees, format!("{degrees}°"));
-            }
-        });
-    crate::accessibility::combo(response.response, label, &value);
+    crate::accessibility::choice(ui, label, "camera-rotation", &value, |ui| {
+        for degrees in [0, 90, 180, 270] {
+            ui.selectable_value(rotation, degrees, format!("{degrees}°"));
+        }
+    });
     ui.end_row();
 }
 
@@ -504,31 +477,28 @@ fn resolution_label(width: u32, height: u32) -> String {
 fn resolution(ui: &mut egui::Ui, options: &mut CameraProfile) {
     let label = ui.label("Camera resolution").id;
     let value = resolution_label(options.width, options.height);
-    let response = egui::ComboBox::from_id_salt("camera-resolution")
-        .selected_text(&value)
-        .show_ui(ui, |ui| {
-            for (width, height) in [
-                (320, 180),
-                (640, 360),
-                (800, 450),
-                (640, 480),
-                (960, 540),
-                (1280, 720),
-                (1920, 1080),
-            ] {
-                if ui
-                    .selectable_label(
-                        (options.width, options.height) == (width, height),
-                        resolution_label(width, height),
-                    )
-                    .clicked()
-                {
-                    options.width = width;
-                    options.height = height;
-                }
+    crate::accessibility::choice(ui, label, "camera-resolution", &value, |ui| {
+        for (width, height) in [
+            (320, 180),
+            (640, 360),
+            (800, 450),
+            (640, 480),
+            (960, 540),
+            (1280, 720),
+            (1920, 1080),
+        ] {
+            if ui
+                .selectable_label(
+                    (options.width, options.height) == (width, height),
+                    resolution_label(width, height),
+                )
+                .clicked()
+            {
+                options.width = width;
+                options.height = height;
             }
-        });
-    crate::accessibility::combo(response.response, label, &value);
+        }
+    });
     ui.end_row();
 }
 

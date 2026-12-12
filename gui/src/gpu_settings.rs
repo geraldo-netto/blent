@@ -28,9 +28,7 @@ fn choices(
 ) {
     ui.add_enabled_ui(catalog.supported, |ui| {
         let value = catalog.requested(request);
-        let response = egui::ComboBox::from_id_salt("encoding-gpu")
-            .selected_text(&value)
-            .show_ui(ui, |ui| {
+        crate::accessibility::choice(ui, label, "encoding-gpu", &value, |ui| {
                 ui.selectable_value(
                     request,
                     String::new(),
@@ -49,7 +47,6 @@ fn choices(
                     });
                 }
             });
-        crate::accessibility::combo(response.response, label, &value);
     });
     if !catalog.supported {
         ui.label("Native GPU selection unavailable on this backend.");

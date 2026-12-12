@@ -143,3 +143,49 @@ fn t1787_navigation_announces_parent_and_current_child_selection() {
         .iter()
         .any(|(_, node)| node.label() == Some("Tablets") && node.is_selected() == Some(false)));
 }
+
+#[test]
+fn t2141_setting_choices_expose_current_values_to_assistive_technology() {
+    let (_root, mut app) = settings_test_app(Tab::Video);
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    let output = context.run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            egui::Grid::new("choice-rows").show(ui, |ui| {
+                app.setting_scheduling(ui);
+                crate::conversion_settings::show(ui, &mut 0);
+                crate::pipe_settings::show(ui, &mut 2, &Status::default());
+            });
+        });
+    });
+    let nodes = output.platform_output.accesskit_update.unwrap().nodes;
+    for (name, value) in [
+        (
+            "CPU scheduling",
+            format!("{:?}", app.draft.edited.scheduling_priority).as_str(),
+        ),
+        ("Conversion capacity", "Auto"),
+        ("Capture pipe buffer", "2 MiB"),
+    ] {
+        let (_, choice) = named(&nodes, Role::ComboBox, name);
+        assert_eq!(choice.value(), Some(value));
+        assert_eq!(choice.description(), choice.value());
+    }
+}
+
+#[test]
+fn t2141_stream_detail_exposes_the_current_selection_to_assistive_technology() {
+    let (_root, mut app) = settings_test_app(Tab::Video);
+    let context = egui::Context::default();
+    context.enable_accesskit();
+    app.draft.edited.stream_scale = 3;
+    let output = context.run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            egui::Grid::new("stream-detail").show(ui, |ui| app.setting_stream_detail(ui));
+        });
+    });
+    let nodes = output.platform_output.accesskit_update.unwrap().nodes;
+    let (_, choice) = named(&nodes, Role::ComboBox, "Stream detail");
+    assert_eq!(choice.value(), Some("Third — very soft"));
+    assert_eq!(choice.description(), choice.value());
+}
