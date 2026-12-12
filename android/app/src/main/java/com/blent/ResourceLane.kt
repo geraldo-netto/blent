@@ -89,7 +89,7 @@ internal class ResourceLane(
         val run = owner.run
         if (run == null) owner.retirement = ResourceRetirement.NOT_STARTED
         else {
-            val failure = withContext(NonCancellable) { guard.retire(run) }
+            val failure = withContext(NonCancellable + RetirementSponsor) { guard.retire(run) }
             if (failure == null) owner.retirement = ResourceRetirement.RETIRED
             else status("Native cleanup incomplete: ${failure.message}")
         }

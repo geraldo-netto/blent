@@ -93,7 +93,7 @@ internal class WorkerProcessLifetime(
 
     suspend fun retire(waitMillis: Long, original: suspend () -> Unit, drain: suspend () -> Unit = {}) {
         if (retired) return
-        withTimeout(waitMillis) {
+        awaitSettlement(waitMillis) {
             original()
             if (requiresDeath()) awaitDeath() else stopping?.cancel()
             drain()
@@ -103,6 +103,19 @@ internal class WorkerProcessLifetime(
         }
         retired = true
         scope.cancel()
+    }
+
+    private suspend fun awaitSettlement(waitMillis: Long, settle: suspend () -> Unit) {
+        if (currentCoroutineContext()[RetirementSponsor.Key] == null) {
+            withTimeout(waitMillis) { settle() }
+            return
+        }
+        // One original operation survives every bounded observation. Never
+        // repeat STOP, EXIT, drain, unbind or unlink. Native failures propagate.
+        val original = scope.async { settle() }
+        while (withTimeoutOrNull(waitMillis) { original.await() } == null) {
+            currentCoroutineContext().ensureActive()
+        }
     }
 
     private fun requiresDeath(): Boolean = synchronized(gate) {

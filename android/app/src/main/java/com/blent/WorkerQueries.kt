@@ -30,7 +30,7 @@ internal class WorkerQueries(
             result.complete(value)
         } catch (_: Exception) { result.complete(null) }
         finally {
-            withContext(NonCancellable) {
+            withContext(NonCancellable + RetirementSponsor) {
                 val cancellation = runCatching { run?.cancel() }
                 val retirement = runCatching { run?.retire() }
                 if (cancellation.isSuccess && retirement.isSuccess) occupied.set(false)

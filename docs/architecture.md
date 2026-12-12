@@ -1088,7 +1088,11 @@ continues to require the original worker's settlement. A generation-matched
 terminal event lets the parent request worker exit immediately, including after
 Stop. Without that event, the existing 500 ms grace remains. Terminal events
 never prove process death: replacement still waits for the original Binder
-death and completion of outstanding START, STOP, EXIT and unbind calls.
+death and completion of outstanding START, STOP, EXIT, death-link, unbind and
+unlink calls. The resource lane or metadata query keeps one original cleanup
+job across bounded waits. A late completion can return its slot. A failed
+native cleanup keeps the slot unavailable. Direct worker callers retain the
+same obligation and can resume waiting after a timeout.
 Its `ReleaseCheckOwner` owns the optional update request independently of media
 work. It cancels unfinished requests on stop or when checks are disabled, and
 checks request generations again when queued results reach the UI. Resuming

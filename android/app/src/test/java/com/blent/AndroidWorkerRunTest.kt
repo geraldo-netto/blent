@@ -96,7 +96,11 @@ class AndroidWorkerRunTest {
             deaths.add(recipient)
             link(this)
         }
-        override fun unlinkToDeath(recipient: IBinder.DeathRecipient, flags: Int) = deaths.remove(recipient)
+        val unlinks = java.util.concurrent.atomic.AtomicInteger()
+        override fun unlinkToDeath(recipient: IBinder.DeathRecipient, flags: Int): Boolean {
+            unlinks.incrementAndGet()
+            return deaths.remove(recipient)
+        }
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             WorkerIpc.validate(data, WorkerIpc.REQUEST)
             revision = data.readLong(); commands.add(code)
@@ -189,6 +193,133 @@ class AndroidWorkerRunTest {
         assertEquals("native failed", runCatching { failed.execute() }.exceptionOrNull()?.message)
         failed.retire()
     }
+    @Test fun t2446LateDeathRetiresOriginalBeforeAdmittingReplacement() = runBlocking {
+        val endpoint = Endpoint().apply { killWorks = false }
+        val context = Context(endpoint)
+        val original = AndroidWorkerRun(context, task, graceMillis = 1, exitMillis = 30)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val lane = ResourceLane(scope, {}, deadlineMillis = 60)
+        val retired = CompletableDeferred<ResourceRetirement>()
+        val replacement = CompletableDeferred<Unit>()
+        try {
+            lane.replace({ MediaConsumerRun(null, { true }) { original } }, {}, retired::complete)
+            awaitLateExit(endpoint)
+            withTimeout(3000) { while (!lane.stalled && lane.error == null) delay(1) }
+            assertNull("T2446 the wait bound cannot quarantine a pending Binder death", lane.error)
+            assertTrue(lane.stalled)
+            lane.replace({
+                replacement.complete(Unit)
+                AndroidWorkerRun(Context(Endpoint()), task)
+            }, {})
+            assertFalse(replacement.isCompleted)
+            assertFalse(retired.isCompleted)
+            assertEquals(0, context.unbinds)
+            assertEquals(0, endpoint.unlinks.get())
+            endpoint.deaths.single().binderDied()
+            assertEquals(ResourceRetirement.RETIRED, withTimeout(3000) { retired.await() })
+            withTimeout(3000) { replacement.await() }
+            assertCleanedOnce(endpoint, context)
+        } finally {
+            endpoint.alive = false
+            scope.coroutineContext[Job]!!.cancelAndJoin()
+            original.retire()
+        }
+    }
+
+    @Test fun t2446LateMetadataDeathReturnsQueryCapacity() = runBlocking {
+        val endpoint = Endpoint().apply { killWorks = false }
+        val context = Context(endpoint)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        lateinit var original: AndroidWorkerRun
+        val queries = WorkerQueries({ request, report ->
+            AndroidWorkerRun(context, request, report = report, graceMillis = 1, exitMillis = 30)
+                .also { original = it }
+        }, scope = scope)
+        try {
+            assertEquals("ok", queries.query(task))
+            awaitLateExit(endpoint)
+            assertTrue(queries.busy)
+            assertEquals(0, context.unbinds)
+            endpoint.alive = false
+            withTimeout(3000) { while (queries.busy) delay(1) }
+            assertCleanedOnce(endpoint, context)
+        } finally {
+            endpoint.alive = false
+            scope.coroutineContext[Job]!!.cancelAndJoin()
+            original.retire()
+        }
+    }
+
+    @Test fun t2446LateLinkReturnAfterDeathKeepsOriginalBindingUntilSettled() = runBlocking {
+        val release = java.util.concurrent.CountDownLatch(1)
+        val linked = CompletableDeferred<Unit>()
+        val endpoint = Endpoint().apply {
+            link = {
+                it.alive = false
+                it.deaths.single().binderDied()
+                linked.complete(Unit)
+                release.await()
+            }
+        }
+        val context = Context(endpoint).apply { connect = false }
+        val original = AndroidWorkerRun(context, task, graceMillis = 1, exitMillis = 30)
+        val retired = CompletableDeferred<ResourceRetirement>()
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val lane = ResourceLane(scope, {}, deadlineMillis = 60)
+        lane.replace({ original }, {}, retired::complete)
+        val callback = launch(Dispatchers.IO) {
+            context.bindingReady.await()
+            context.connection.onServiceConnected(context.component, endpoint)
+        }
+        try {
+            withTimeout(3000) { linked.await() }
+            delay(150)
+            assertFalse(retired.isCompleted)
+            assertEquals(0, context.unbinds)
+            assertEquals(0, endpoint.unlinks.get())
+            release.countDown()
+            assertEquals(ResourceRetirement.RETIRED, withTimeout(3000) { retired.await() })
+            assertEquals(1, context.unbinds)
+            assertEquals(1, endpoint.unlinks.get())
+            assertFalse(WorkerIpc.START in endpoint.commands)
+        } finally {
+            release.countDown()
+            callback.cancelAndJoin()
+            scope.coroutineContext[Job]!!.cancelAndJoin()
+            original.retire()
+        }
+    }
+
+    @Test fun t2446ManagedNativeFailureStillQuarantinesOwner() = runBlocking {
+        val endpoint = Endpoint()
+        val context = Context(endpoint).apply { unbindError = true }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val lane = ResourceLane(scope, {})
+        try {
+            lane.replace({ AndroidWorkerRun(context, task, graceMillis = 1) }, {})
+            withTimeout(3000) { while (lane.error == null) delay(1) }
+            assertEquals("unbind failed", lane.error?.message)
+            assertThrows(IllegalStateException::class.java) { lane.checkAvailable() }
+            assertEquals(1, context.unbinds)
+            assertEquals(0, endpoint.unlinks.get())
+        } finally {
+            scope.coroutineContext[Job]!!.cancelAndJoin()
+        }
+    }
+
+    private suspend fun awaitLateExit(endpoint: Endpoint) {
+        withTimeout(3000) { while (WorkerIpc.EXIT !in endpoint.commands) delay(1) }
+        delay(150) // Hold the original alive across five 30 ms retirement waits.
+    }
+
+    private fun assertCleanedOnce(endpoint: Endpoint, context: Context) {
+        assertEquals(1, context.unbinds)
+        assertEquals(1, endpoint.unlinks.get())
+        assertTrue(endpoint.deaths.isEmpty())
+        assertEquals(1, endpoint.commands.count { it == WorkerIpc.STOP })
+        assertEquals(1, endpoint.commands.count { it == WorkerIpc.EXIT })
+    }
+
     @Test fun t809_bindFailureCancellationAndLateConnectionsNeverStartNativeWork() = runBlocking {
         for (mode in 0..4) {
             val endpoint = Endpoint()

@@ -1,6 +1,14 @@
 package com.blent
 
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.coroutines.AbstractCoroutineContextElement
+import kotlin.coroutines.CoroutineContext
+
+/** A lane or query owns this cleanup until settlement. Carry that obligation
+ * through nested LifecycleRun adapters without retrying arbitrary destructors. */
+internal object RetirementSponsor : AbstractCoroutineContextElement(Key) {
+    object Key : CoroutineContext.Key<RetirementSponsor>
+}
 
 /** A failed native release keeps its owner reachable and closes admission.
  * Only one run may execute at once; successors must check admission after join.
