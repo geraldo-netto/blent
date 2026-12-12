@@ -51,6 +51,36 @@ class StreamSettingsSessionTest {
         }
     }
 
+    @Test fun t2290RejectedFpsDoesNotReplaceNewerBitrateOrReplayOnReconnect() {
+        Rig().use { rig ->
+            rig.start()
+            rig.session.handle(SettingsEvent.Stream(null, 90))
+            rig.session.handle(SettingsEvent.Stream(15000, null))
+            rig.sockets.last().message(JSONObject().put("status", "settings_rejected").put("bitrate", 25005).put("fps", 60)
+                .put("requested", JSONObject().put("fps", 90)))
+            rig.flush()
+            assertEquals(StreamOverrides(15000, 60), rig.prefs.streamOverrides)
+            assertEquals(15000, rig.session.settings.bitrateKbps)
+            rig.session.stop(); rig.start()
+            val replay = rig.sockets.last().configs().single()
+            assertEquals(60, replay.getInt("fps"))
+            assertEquals(15000, replay.getInt("bitrate"))
+        }
+    }
+
+    @Test fun t2290BitrateWhileFpsRollbackAwaitsUiKeepsConfirmedFps() {
+        Rig().use { rig ->
+            rig.start()
+            rig.session.handle(SettingsEvent.Stream(null, 90))
+            rig.sockets.last().message(JSONObject().put("status", "settings_rejected").put("bitrate", 25005).put("fps", 60)
+                .put("requested", JSONObject().put("fps", 90)))
+            rig.session.handle(SettingsEvent.Stream(15000, null))
+            rig.flush()
+            assertEquals(StreamOverrides(15000, 60), rig.prefs.streamOverrides)
+            assertEquals(60, rig.session.settings.fps)
+        }
+    }
+
     @Test fun t1694ClearCutsOffQueuedRejectionAndPreventsRestartReplay() {
         Rig().use { rig ->
             rig.start()

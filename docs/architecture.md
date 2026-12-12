@@ -1034,10 +1034,11 @@ An invalid resolution/FPS update leaves the settings watch unchanged, so it
 cannot retire the working capture session. The requesting control socket receives
 `status: "settings_rejected"`, an `error` string and the current `fps`/`bitrate`.
 Rejected config replies also echo the submitted fields in `requested`; Android
-ignores replies superseded by newer requests and checks queued UI callbacks
-against the current request and connection generation. A matching rejection
-restores confirmed preferences, corrects reconnect parameters and shows the
-reason in the settings sheet.
+checks the echoed request against the last submission for each affected field
+and checks the connection generation again when the UI callback runs. A matching
+rejection restores the confirmed value for that field in preferences and reconnect
+parameters. Later independent edits survive, including edits made while the
+callback waits. The settings sheet shows the rejection reason.
 
 The Android client marks its control connection authenticated only after
 `status: "connected"` from the current socket. Disconnects clear that state;

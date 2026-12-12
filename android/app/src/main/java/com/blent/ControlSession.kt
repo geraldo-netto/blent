@@ -332,7 +332,7 @@ internal class ControlSession(
         }
     }
 
-    fun sendConfig(bitrateKbps: Int?, fps: Int?): Unit = synchronized(lock) {
+    fun sendConfig(bitrateKbps: Int?, fps: Int?): StreamOverrides? = synchronized(lock) {
         settings.send(StreamOverrides(bitrateKbps, fps))
     }
 

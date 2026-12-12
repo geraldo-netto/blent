@@ -7,8 +7,7 @@ import org.json.JSONObject
 
 internal data class RejectedStreamSettings(val reason: String, val bitrate: Int, val fps: Int, val requestSnapshot: ControlNotice, val overrides: StreamOverrides)
 
-/** Retained edits survive reconnects. A rejection applies only to the last
- * submission. Methods that change either lifetime run under the input monitor. */
+/** Retained edits survive reconnects. Each rejected field applies only to its current submitted value. Methods that change either lifetime run under the input monitor. */
 internal class ControlSettings(
     initialGeneration: Long,
     private val connectionSnapshot: () -> ControlNotice,
@@ -18,7 +17,8 @@ internal class ControlSettings(
     private val observation = MutableStateFlow<HostSettingsObservation?>(null)
     val hostSettings = observation.asStateFlow()
     private var retained = StreamOverrides()
-    private var submitted: StreamOverrides? = null
+    private var bitrateSubmission: StreamOverrides? = null
+    private var fpsSubmission: StreamOverrides? = null
     val snapshot get() = epoch.snapshot()
     val fallbackFps get() = retained.fps ?: Prefs.DEFAULT_FPS
     var onRejected: ((RejectedStreamSettings) -> Unit)? = null
@@ -33,16 +33,16 @@ internal class ControlSettings(
     }
 
     /** Send only this edit. Retain the explicit fields for future reconnects. */
-    fun send(change: StreamOverrides) {
-        if (change.empty) return
+    fun send(change: StreamOverrides): StreamOverrides? {
+        if (change.empty) return retained
         if (!epoch.acquire()) {
             clearIntent()
             Log.w(CONTROL_LOG_TAG, "Settings request capacity reached; reopen Blent to change stream settings")
-            return
+            return null
         }
         retained = retained.merge(change)
-        submitted = change
-        enqueue(StreamOverridesJson.config(change))
+        submit(change)
+        return retained
     }
 
     fun clear() {
@@ -52,28 +52,37 @@ internal class ControlSettings(
 
     private fun clearIntent() {
         retained = StreamOverrides()
-        submitted = null
+        bitrateSubmission = null
+        fpsSubmission = null
     }
 
     fun resend(): Boolean {
         if (retained.empty) return true
-        submitted = retained
-        return enqueue(StreamOverridesJson.config(retained))
+        return submit(retained)
     }
 
-    private fun matches(requested: JSONObject): Boolean {
-        val original = submitted ?: return false
-        return StreamOverridesJson.read(requested) == original
+    private fun submit(change: StreamOverrides): Boolean {
+        if (change.bitrateKbps != null) bitrateSubmission = change
+        if (change.fps != null) fpsSubmission = change
+        return enqueue(StreamOverridesJson.config(change))
     }
+
+    private fun matching(request: StreamOverrides) = StreamOverrides(
+        retained.bitrateKbps?.takeIf { bitrateSubmission == request },
+        retained.fps?.takeIf { fpsSubmission == request },
+    )
 
     fun reject(message: JSONObject) {
-        val requested = message.optJSONObject("requested")
-        if (requested != null && !matches(requested)) return
         val current = HostStreamSettingsJson.read(message) ?: return
-        retained = retained.confirmed(current)
+        val requested = message.optJSONObject("requested")
+        val matching = if (requested == null) retained else {
+            val rejected = StreamOverridesJson.read(requested) ?: return
+            matching(rejected).takeUnless { it.empty } ?: return
+        }
+        retained = retained.merge(matching.confirmed(current))
         observe(message)
         onRejected?.invoke(RejectedStreamSettings(
-            message.optString("error", "Unsupported stream settings"), current.bitrateKbps,
-            current.fps, epoch.snapshot(), retained))
+            message.optString("error", "Unsupported stream settings"), retained.bitrateKbps ?: current.bitrateKbps,
+            retained.fps ?: current.fps, epoch.snapshot(), retained))
     }
 }

@@ -172,8 +172,9 @@ internal class SessionCoordinator(
 
     private fun requestStreamSettings(event: SettingsEvent.Stream) {
         if (!displayAllowed()) videoReceiver?.stop()
-        settings = settings.copy(bitrateKbps = event.bitrate ?: settings.bitrateKbps, fps = event.fps ?: settings.fps, streamError = null)
-        applyStreamSettings(prefs, control, videoReceiver, event.bitrate, event.fps)
+        val retained = applyStreamSettings(prefs, control, videoReceiver, event.bitrate, event.fps)
+        settings = settings.copy(bitrateKbps = retained.bitrateKbps ?: settings.bitrateKbps,
+            fps = retained.fps ?: settings.fps, streamError = null)
     }
 
     private fun clearStreamOverrides() {
@@ -348,10 +349,11 @@ internal class SessionCoordinator(
 
 }
 
-internal fun applyStreamSettings(prefs: Prefs?, control: ControlSession?, videoReceiver: DisplaySession<android.view.SurfaceView>?, bitrateKbps: Int?, newFps: Int?) {
+internal fun applyStreamSettings(prefs: Prefs?, control: ControlSession?, videoReceiver: DisplaySession<android.view.SurfaceView>?, bitrateKbps: Int?, newFps: Int?): StreamOverrides {
     val change = StreamOverrides(bitrateKbps, newFps)
-    if (change.empty) return
-    prefs?.streamOverrides = prefs?.streamOverrides?.merge(change) ?: change
-    if (newFps != null) videoReceiver?.streamFps = newFps
-    control?.sendConfig(bitrateKbps, newFps)
+    if (change.empty) return prefs?.streamOverrides ?: change
+    val retained = control?.sendConfig(bitrateKbps, newFps) ?: prefs?.streamOverrides?.merge(change) ?: change
+    prefs?.streamOverrides = retained
+    retained.fps?.let { videoReceiver?.streamFps = it }
+    return retained
 }

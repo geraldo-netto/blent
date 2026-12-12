@@ -79,7 +79,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2290 | open | medium | small | Apply rejected stream settings per field. Reconnect after a rejected FPS and a newer bitrate must retain only the correct explicit values. See ControlSettings.kt. |
 | T2303 | open | low | small | Parse management records from bounded views of decoder scratch storage. Keep escaping credentials owned and verify fragmented and coalesced feeds. See ManagementDecoder.kt. |
 
 ## Tablet NFC sharing
