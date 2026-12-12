@@ -39,6 +39,7 @@ pub(in crate::selection::worker) fn store(path: PathBuf) -> Cache {
     Cache {
         scope: Default::default(),
         path,
+        winner: Default::default(),
         fingerprint: "a".repeat(64),
         lease: None,
     }
@@ -715,4 +716,30 @@ fn t1490_existing_cache_uses_new_capacity_on_its_next_write() {
             .count(),
         1
     );
+}
+
+#[test]
+fn t2336_invalidation_never_removes_another_publication() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("winner");
+    let (snapshot, row) = setup();
+    let failed = store(path.clone());
+    let latest = store(path.clone());
+    latest.save(100, &row).unwrap();
+    assert!(failed.load(100, &snapshot).is_some());
+    latest.save(100, &row).unwrap();
+    failed.invalidate();
+    assert!(path.exists(), "a byte-identical newer winner must survive");
+    assert!(failed.load(100, &snapshot).is_some());
+    let transaction = retention::Transaction::open(dir.path()).unwrap();
+    failed.invalidate();
+    assert!(path.exists(), "invalidation bypassed a publishing writer");
+    let bytes = std::fs::read(&path).unwrap();
+    transaction.publish(path.file_name().unwrap(), &bytes, 4).unwrap();
+    drop(transaction);
+    failed.invalidate();
+    assert!(path.exists());
+    assert!(failed.load(100, &snapshot).is_some());
+    failed.invalidate();
+    assert!(!path.exists());
 }

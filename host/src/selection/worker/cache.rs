@@ -14,8 +14,16 @@ const MAX_BYTES: u64 = 65536;
 pub(super) struct Cache {
     scope: blent::native_scope::Scope,
     path: PathBuf,
+    // At most one opened winner per selection. Keep the inode alive through
+    // invalidation so an evicted file cannot be confused with a reused inode.
+    winner: std::sync::Mutex<Option<Publication>>,
     fingerprint: String,
     lease: Option<Box<dyn blent::capture_contract::ProfileLease>>,
+}
+
+struct Publication {
+    file: std::fs::File,
+    fingerprint: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -49,7 +57,7 @@ impl Cache {
         self.lease.as_ref().is_none_or(|lease| lease.active())
     }
 
-    fn read(&self) -> Option<Record> {
+    fn read(&self) -> Option<(Record, std::fs::File)> {
         use std::os::unix::fs::OpenOptionsExt;
         let file = std::fs::OpenOptions::new()
             .read(true)
@@ -61,22 +69,24 @@ impl Cache {
             return None;
         }
         let mut data = Vec::new();
-        file.take(MAX_BYTES + 1).read_to_end(&mut data).ok()?;
+        (&file).take(MAX_BYTES + 1).read_to_end(&mut data).ok()?;
         if data.len() as u64 > MAX_BYTES {
             return None;
         }
-        serde_json::from_slice(&data).ok()
+        Some((serde_json::from_slice(&data).ok()?, file))
     }
 
     pub fn load(&self, now: u64, snapshot: &EncoderSettings) -> Option<Candidate> {
         if !self.active() {
             return None;
         }
-        let record = self.read()?;
+        let (record, file) = self.read()?;
         if record.fingerprint != self.fingerprint || !record.valid(now) {
             return None;
         }
-        compatible(&record, snapshot)
+        let candidate = compatible(&record, snapshot)?;
+        self.pin(file);
+        Some(candidate)
     }
 
     pub fn save(&self, now: u64, candidate: &Candidate) -> anyhow::Result<()> {
@@ -117,21 +127,36 @@ impl Cache {
         let capacity = blent_config::storage::ConfigStore::default()
             .load()
             .tuning_cache_entries;
-        transaction.publish(
+        let file = transaction.publish(
             self.path
                 .file_name()
                 .ok_or_else(|| anyhow::anyhow!("missing cache name"))?,
             &data,
             capacity,
-        )
+        )?;
+        self.pin(file);
+        Ok(())
+    }
+
+    fn pin(&self, file: std::fs::File) {
+        *self.winner.lock().unwrap() = Some(Publication {
+            file,
+            fingerprint: self.fingerprint.clone(),
+        });
     }
 
     pub fn invalidate(&self) {
-        if self
-            .read()
-            .is_some_and(|record| record.fingerprint == self.fingerprint)
-        {
-            let _ = std::fs::remove_file(&self.path);
+        let Some(winner) = self.winner.lock().unwrap().take() else {
+            return;
+        };
+        if winner.fingerprint != self.fingerprint {
+            return;
+        }
+        let Some((parent, name)) = self.path.parent().zip(self.path.file_name()) else {
+            return;
+        };
+        if let Ok(transaction) = retention::Transaction::open(parent) {
+            let _ = transaction.invalidate(name, &winner.file);
         }
     }
 

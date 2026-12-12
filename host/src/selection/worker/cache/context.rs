@@ -33,6 +33,7 @@ impl Cache {
                 Some(Self {
                     scope,
                     path,
+                    winner: Default::default(),
                     fingerprint,
                     lease: Some(lease),
                 })

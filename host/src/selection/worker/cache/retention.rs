@@ -47,7 +47,7 @@ impl Transaction {
         Ok(transaction)
     }
 
-    pub(super) fn publish(&self, name: &OsStr, data: &[u8], capacity: u32) -> Result<()> {
+    pub(super) fn publish(&self, name: &OsStr, data: &[u8], capacity: u32) -> Result<fs::File> {
         anyhow::ensure!(
             Path::new(name).file_name() == Some(name),
             "invalid cache record name"
@@ -66,6 +66,24 @@ impl Transaction {
             &directory.join(name),
             blent_config::file_storage::ExistingFile::Replace,
         )?;
+        Ok(fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(directory.join(name))?)
+    }
+
+    pub(super) fn invalidate(&self, name: &OsStr, winner: &fs::File) -> Result<()> {
+        use std::os::unix::fs::MetadataExt;
+        anyhow::ensure!(
+            Path::new(name).file_name() == Some(name),
+            "invalid cache record name"
+        );
+        let path = descriptor_path(&self.directory).join(name);
+        let current = fs::symlink_metadata(&path)?;
+        let original = winner.metadata()?;
+        if (current.dev(), current.ino()) == (original.dev(), original.ino()) {
+            remove(&path)?;
+        }
         Ok(())
     }
 
