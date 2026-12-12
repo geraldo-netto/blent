@@ -1,7 +1,14 @@
 //! Portable media settings and explicit controls.
-use crate::platform::media;
+use crate::{
+    media_session::{Medium, Native, Options, Session},
+    platform::media,
+};
 use blent_config::audio::{
     AudioController, AudioOptions, AudioState, AudioStatus, Direction, Processing,
+};
+use blent_config::{
+    connection::media::Transports, media_start::Start, retirement::Fence, tablets::Identity,
+    workspace::Activity,
 };
 use eframe::egui;
 
@@ -12,42 +19,82 @@ pub(super) fn label(direction: Direction) -> &'static str {
     }
 }
 
-pub(super) struct Panel {
-    owner: crate::media_owner::Owner,
-    pending: Option<Pending>,
-    pub(super) backend: Option<Box<dyn AudioController>>,
-    error: Option<String>,
-    create: fn() -> Result<Box<dyn AudioController>, String>,
-    transports: fn(Direction) -> blent_config::connection::media::Transports,
-}
+pub(super) type Panel = Session<Audio>;
 
-struct Pending {
+pub(super) struct Audio {
     direction: Direction,
-    options: AudioOptions,
+    transports: fn(Direction) -> Transports,
 }
-impl Default for Panel {
-    fn default() -> Self {
-        Self {
-            owner: Default::default(),
-            pending: None,
-            backend: None,
-            error: None,
-            create: media::audio,
-            transports: media::audio_transports,
-        }
-    }
-}
-impl Panel {
-    pub(super) fn is_sharing(&mut self) -> bool {
-        self.pending.is_some() || self.status().state.is_active()
+
+impl Medium for Audio {
+    type Options = AudioOptions;
+    type Backend = dyn AudioController;
+
+    fn context(&self) -> Direction {
+        self.direction
     }
 
-    pub(super) fn show(
-        &mut self,
-        ui: &mut egui::Ui,
-        options: &mut AudioOptions,
-        direction: Direction,
-    ) {
+    fn transports(&self) -> Transports {
+        (self.transports)(self.direction)
+    }
+}
+
+impl Options for AudioOptions {
+    type Context = Direction;
+    const TRANSPORT_UNAVAILABLE: &'static str =
+        "Selected audio transport is unavailable on this backend.";
+
+    fn validate_request(&self, direction: Direction) -> Result<(), String> {
+        self.validate_for(direction)
+            .map_err(|error| error.to_string())
+    }
+
+    fn target(&self) -> Result<Option<Identity>, String> {
+        AudioOptions::target(self).map_err(|error| error.to_string())
+    }
+
+    fn set_target(&mut self, selected: &Identity) {
+        crate::resource_workspace::set_target(selected, &mut self.serial, &mut self.usb_peer);
+    }
+}
+
+impl Native<AudioOptions> for dyn AudioController {
+    type Status = AudioStatus;
+
+    fn start_session(&self, options: AudioOptions) -> Result<Start, String> {
+        self.start(options).map_err(|error| format!("{error:#}"))
+    }
+
+    fn close_session(self: Box<Self>) -> Fence {
+        self.close()
+    }
+
+    fn native_status(&self) -> AudioStatus {
+        self.status()
+    }
+
+    fn stopped_status() -> AudioStatus {
+        AudioStatus::default()
+    }
+
+    fn activity(status: &AudioStatus) -> Activity {
+        activity(status.state)
+    }
+}
+
+impl Panel {
+    pub(super) fn new(direction: Direction) -> Self {
+        Self::with_medium(
+            Audio {
+                direction,
+                transports: media::audio_transports,
+            },
+            media::audio,
+        )
+    }
+
+    pub(super) fn show(&mut self, ui: &mut egui::Ui, options: &mut AudioOptions) {
+        let direction = self.medium.direction;
         let microphone = direction == Direction::Microphone;
         let label = label(direction);
         let selector = if microphone { "input" } else { "output" };
@@ -58,7 +105,7 @@ impl Panel {
         if let Some(error) = &self.error {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
-        self.buttons(ui, options, status.state, direction);
+        self.buttons(ui, options, status.state);
         super::settings_grid(
             ui,
             if microphone {
@@ -68,7 +115,7 @@ impl Panel {
             },
             |ui| {
                 preferences(ui, options);
-                connection(ui, options, (self.transports)(direction));
+                connection(ui, options, self.transports());
             },
         );
         ui.label("Start applies these settings. Save saves preferences; it never starts audio or restarts display sharing.");
@@ -78,19 +125,13 @@ impl Panel {
 
     fn status(&mut self) -> AudioStatus {
         self.resume();
-        let mut status = AudioStatus::default();
-        let backend = &self.backend;
-        match self.owner.activity(|| {
-            status = backend
-                .as_ref()
-                .map_or_else(AudioStatus::default, |b| b.status());
-            activity(status.state)
-        }) {
-            blent_config::workspace::Activity::Starting => {
+        let (activity, mut status) = self.observe();
+        match activity {
+            Activity::Starting => {
                 status.state = AudioState::Starting;
                 status.detail = "Starting audio…".into();
             }
-            blent_config::workspace::Activity::Stopping => {
+            Activity::Stopping => {
                 status.state = AudioState::Stopping;
                 status.detail = "Stopping · waiting for native cleanup".into();
             }
@@ -98,13 +139,8 @@ impl Panel {
         }
         status
     }
-    fn buttons(
-        &mut self,
-        ui: &mut egui::Ui,
-        options: &AudioOptions,
-        state: AudioState,
-        direction: Direction,
-    ) {
+    fn buttons(&mut self, ui: &mut egui::Ui, options: &AudioOptions, state: AudioState) {
+        let direction = self.medium.direction;
         let active = state.is_active();
         let label = if direction == Direction::Microphone {
             "microphone"
@@ -114,12 +150,12 @@ impl Panel {
         ui.horizontal(|ui| {
             if ui
                 .add_enabled(
-                    !active && (self.transports)(direction).available(),
+                    !active && self.transports().available(),
                     egui::Button::new(format!("Start {label}")),
                 )
                 .clicked()
             {
-                self.error = self.start(options.clone(), direction).err();
+                self.error = self.start(options.clone()).err();
             }
             if crate::workspace_style::resource_stop(ui, format!("Stop {label}"), active).clicked()
             {
@@ -130,118 +166,10 @@ impl Panel {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
-        if !(self.transports)(direction).available() {
+        if !self.transports().available() {
             ui.label("Audio backend unavailable on this operating system.");
         }
     }
-    fn validate_start(
-        &self,
-        options: &AudioOptions,
-        direction: Direction,
-    ) -> Result<Option<blent_config::tablets::Identity>, String> {
-        if self.pending.is_some() {
-            return Err("A replacement start is already waiting for cleanup.".into());
-        }
-        options.validate_for(direction).map_err(|e| e.to_string())?;
-        let target = options.target().map_err(|e| e.to_string())?;
-        if !(self.transports)(direction).supports(&target) {
-            return Err("Selected audio transport is unavailable on this backend.".into());
-        }
-        Ok(target)
-    }
-
-    fn start(&mut self, options: AudioOptions, direction: Direction) -> Result<(), String> {
-        let target = self.validate_start(&options, direction)?;
-        let backend = &self.backend;
-        if self
-            .owner
-            .needs_release(&target, || observed_activity(backend))
-        {
-            self.stop();
-            self.pending = Some(Pending { options, direction });
-            return Ok(());
-        }
-        self.owner.prepare(&target)?;
-        if self.backend.is_none() {
-            self.backend = Some((self.create)()?);
-        }
-        let start = self
-            .backend
-            .as_ref()
-            .unwrap()
-            .start(options)
-            .map_err(|e| format!("{e:#}"))?;
-        self.owner.admit(target, start);
-        Ok(())
-    }
-
-    pub(super) fn stop(&mut self) {
-        self.pending = None;
-        if let Some(backend) = self.backend.take() {
-            self.owner.release(backend.close());
-        }
-    }
-
-    fn resume(&mut self) {
-        if let Some(pending) = self.owner.take_ready(&mut self.pending) {
-            self.error = self.start(pending.options, pending.direction).err();
-        }
-    }
-
-    pub(super) fn maintain_start(&mut self, context: &egui::Context) {
-        self.resume();
-        if self.pending.is_some() {
-            context.request_repaint_after(std::time::Duration::from_millis(50));
-        }
-    }
-
-    pub(super) fn start_for(
-        &mut self,
-        selected: &blent_config::tablets::Identity,
-        options: &AudioOptions,
-        direction: Direction,
-    ) {
-        let mut options = options.clone();
-        crate::resource_workspace::set_target(selected, &mut options.serial, &mut options.usb_peer);
-        self.error = self.start(options, direction).err();
-    }
-
-    pub(super) fn view(
-        &mut self,
-        selected: &blent_config::tablets::Identity,
-        direction: Direction,
-    ) -> blent_config::workspace::ResourceView {
-        use blent_config::workspace::{project, Activity, Observation};
-        let backend = &self.backend;
-        let activity = self.owner.activity(|| observed_activity(backend));
-        let owner =
-            (self.backend.is_some() || activity == Activity::Stopping).then_some(Observation {
-                target: self.owner.target(),
-                activity,
-            });
-        project(
-            selected,
-            crate::resource_workspace::supports((self.transports)(direction), selected),
-            owner,
-        )
-    }
-
-    pub(super) fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-    pub(super) fn target(&self) -> Option<&blent_config::tablets::Identity> {
-        self.owner.target()
-    }
-}
-
-fn observed_activity(
-    backend: &Option<Box<dyn AudioController>>,
-) -> blent_config::workspace::Activity {
-    activity(
-        backend
-            .as_ref()
-            .map_or(AudioState::Stopped, |b| b.status().state),
-    )
 }
 
 fn activity(state: AudioState) -> blent_config::workspace::Activity {
@@ -323,12 +251,7 @@ mod tests {
             let output = context.run(Default::default(), |ctx| {
                 egui::CentralPanel::default().show(ctx, |ui| {
                     for direction in [Direction::Microphone, Direction::Speakers] {
-                        Panel::default().buttons(
-                            ui,
-                            &AudioOptions::new(direction),
-                            state,
-                            direction,
-                        );
+                        Panel::new(direction).buttons(ui, &AudioOptions::new(direction), state);
                     }
                 });
             });
@@ -359,7 +282,7 @@ mod tests {
         ] {
             assert_eq!(activity(native), expected);
         }
-        let mut panel = Panel::default();
+        let mut panel = Panel::new(Direction::Microphone);
         let (start, _acknowledger) = blent_config::media_start::Start::pending();
         panel.owner.admit(
             Some(blent_config::tablets::Identity::Adb("first".into())),
@@ -409,30 +332,28 @@ mod tests {
         let mut panel = Panel {
             backend: Some(Box::new(Backend(starts.clone(), RefCell::new(None), None))),
             error: Some("fixture failure".into()),
-            ..Default::default()
+            ..Panel::new(Direction::Microphone)
         };
         let mut options = AudioOptions::new(Direction::Microphone);
         let context = egui::Context::default();
         let _ = context.run(Default::default(), |ctx| {
-            egui::CentralPanel::default().show(ctx, |ui| {
-                panel.show(ui, &mut options, Direction::Microphone)
-            });
+            egui::CentralPanel::default().show(ctx, |ui| panel.show(ui, &mut options));
         });
         assert!(starts.borrow().is_empty());
-        panel.start(options.clone(), Direction::Microphone).unwrap();
+        panel.start(options.clone()).unwrap();
         assert_eq!(starts.borrow()[0], options);
         options.profile.buffer_ms = 1;
-        assert!(panel.start(options, Direction::Microphone).is_err());
+        assert!(panel.start(options).is_err());
         drop(media::audio().unwrap());
     }
     #[test]
     fn t979_invalid_full_audio_targets_never_reach_even_a_permissive_backend() {
         let starts = Rc::new(RefCell::new(Vec::new()));
-        let mut panel = Panel {
-            backend: Some(Box::new(Backend(starts.clone(), RefCell::new(None), None))),
-            ..Default::default()
-        };
         for direction in [Direction::Microphone, Direction::Speakers] {
+            let mut panel = Panel {
+                backend: Some(Box::new(Backend(starts.clone(), RefCell::new(None), None))),
+                ..Panel::new(direction)
+            };
             for length in 0..=128 {
                 if length == 64 {
                     continue;
@@ -440,7 +361,7 @@ mod tests {
                 let mut options = AudioOptions::new(direction);
                 options.usb_peer = Some("a".repeat(length));
                 assert!(
-                    panel.start(options, direction).is_err(),
+                    panel.start(options).is_err(),
                     "T979 malformed full USB target reached backend"
                 );
             }
@@ -448,7 +369,7 @@ mod tests {
             options.usb_peer = Some("ab".repeat(32));
             options.serial = Some("other-tablet".into());
             assert!(
-                panel.start(options, direction).is_err(),
+                panel.start(options).is_err(),
                 "T979 ambiguous serial/peer reached backend"
             );
         }
@@ -456,36 +377,35 @@ mod tests {
     }
     #[test]
     fn t979_unavailable_direction_and_factory_failure_never_create_or_retain_backend() {
-        let mut panel = Panel {
-            create: || panic!("T979 unavailable target reached native factory"),
-            transports: |_| Default::default(),
-            ..Default::default()
-        };
         for direction in [Direction::Microphone, Direction::Speakers] {
+            let mut panel = Panel::new(direction);
+            panel.create = || panic!("T979 unavailable target reached native factory");
+            panel.medium.transports = |_| Default::default();
             for usb in [false, true] {
                 let mut options = AudioOptions::new(direction);
                 options.usb_peer = usb.then(|| "ab".repeat(32));
                 assert_eq!(
-                    panel.start(options, direction).unwrap_err(),
+                    panel.start(options).unwrap_err(),
                     "Selected audio transport is unavailable on this backend."
                 );
             }
+            assert!(panel.backend.is_none());
         }
-        assert!(panel.backend.is_none());
-        panel.transports = media::audio_transports;
-        panel.create = || Err("T979 private constructor failed".into());
+        let mut speakers = Panel::new(Direction::Speakers);
+        speakers.create = || Err("T979 private constructor failed".into());
         assert_eq!(
-            panel
-                .start(AudioOptions::new(Direction::Speakers), Direction::Speakers)
+            speakers
+                .start(AudioOptions::new(Direction::Speakers))
                 .unwrap_err(),
             "T979 private constructor failed"
         );
-        assert!(panel.backend.is_none());
-        let mut microphone = AudioOptions::new(Direction::Microphone);
-        microphone.usb_peer = Some("ab".repeat(32));
-        panel.transports = |_| Default::default();
+        assert!(speakers.backend.is_none());
+        let mut options = AudioOptions::new(Direction::Microphone);
+        options.usb_peer = Some("ab".repeat(32));
+        let mut microphone = Panel::new(Direction::Microphone);
+        microphone.medium.transports = |_| Default::default();
         assert_eq!(
-            panel.start(microphone, Direction::Microphone).unwrap_err(),
+            microphone.start(options).unwrap_err(),
             "Selected audio transport is unavailable on this backend."
         );
         assert!(media::audio_transports(Direction::Speakers).usb);
@@ -496,60 +416,62 @@ mod tests {
         let starts = Rc::new(RefCell::new(Vec::new()));
         let mut panel = Panel {
             backend: Some(Box::new(Backend(starts.clone(), RefCell::new(None), None))),
-            ..Default::default()
+            ..Panel::new(Direction::Speakers)
         };
         let mut speaker = AudioOptions::new(Direction::Speakers);
         speaker.usb_peer = Some("ab".repeat(32));
         speaker.profile.buffer_ms = 80;
         speaker.profile.background = true;
         speaker.profile.processing = Processing::Raw;
-        panel.start(speaker.clone(), Direction::Speakers).unwrap();
+        panel.start(speaker.clone()).unwrap();
         let mut microphone = AudioOptions::new(Direction::Microphone);
         microphone.serial = Some("exact adb serial".into());
-        assert!(panel
-            .start(microphone.clone(), Direction::Microphone)
-            .is_err());
+        assert!(panel.start(microphone.clone()).is_err());
+        let another_tablet = AudioOptions {
+            serial: microphone.serial.clone(),
+            usb_peer: None,
+            ..speaker.clone()
+        };
+        assert!(panel.start(another_tablet).is_err());
         let mut microphone_panel = Panel {
             backend: Some(Box::new(Backend(starts.clone(), RefCell::new(None), None))),
-            ..Default::default()
+            ..Panel::new(Direction::Microphone)
         };
-        microphone_panel
-            .start(microphone.clone(), Direction::Microphone)
-            .unwrap();
+        microphone_panel.start(microphone.clone()).unwrap();
         let mut usb_microphone = AudioOptions::new(Direction::Microphone);
         usb_microphone.usb_peer = Some("cd".repeat(32));
         usb_microphone.profile.buffer_ms = 80;
         usb_microphone.profile.background = true;
         usb_microphone.profile.processing = Processing::Raw;
-        assert!(microphone_panel
-            .start(usb_microphone.clone(), Direction::Microphone)
-            .is_err());
+        assert!(microphone_panel.start(usb_microphone.clone()).is_err());
         let mut usb_panel = Panel {
             backend: Some(Box::new(Backend(starts.clone(), RefCell::new(None), None))),
-            ..Default::default()
+            ..Panel::new(Direction::Microphone)
         };
-        usb_panel
-            .start(usb_microphone.clone(), Direction::Microphone)
-            .unwrap();
+        usb_panel.start(usb_microphone.clone()).unwrap();
         assert_eq!(*starts.borrow(), vec![speaker, microphone, usb_microphone]);
     }
     #[test]
     fn t979_bounded_profile_and_nonhex_target_inputs_never_reach_backend() {
         let starts = Rc::new(RefCell::new(Vec::new()));
-        let mut panel = Panel {
-            backend: Some(Box::new(Backend(starts.clone(), RefCell::new(None), None))),
-            ..Default::default()
-        };
         for direction in [Direction::Microphone, Direction::Speakers] {
+            let mut panel = Panel {
+                backend: Some(Box::new(Backend(starts.clone(), RefCell::new(None), None))),
+                ..Panel::new(direction)
+            };
             for buffer_ms in 0..=240 {
                 if (20..=200).contains(&buffer_ms) && buffer_ms % 10 == 0 {
                     continue;
                 }
                 let mut options = AudioOptions::new(direction);
                 options.profile.buffer_ms = buffer_ms;
-                assert!(panel.start(options, direction).is_err());
+                assert!(panel.start(options).is_err());
             }
         }
+        let mut panel = Panel {
+            backend: Some(Box::new(Backend(starts.clone(), RefCell::new(None), None))),
+            ..Panel::new(Direction::Speakers)
+        };
         for byte in 0..=255u8 {
             if byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte) {
                 continue;
@@ -558,18 +480,16 @@ mod tests {
             value[31] = byte;
             let mut options = AudioOptions::new(Direction::Speakers);
             options.usb_peer = Some(String::from_utf8_lossy(&value).into());
-            assert!(panel.start(options, Direction::Speakers).is_err());
+            assert!(panel.start(options).is_err());
         }
         assert!(starts.borrow().is_empty());
     }
     #[test]
     fn t979_unavailable_saved_audio_targets_remain_visible_and_rendering_stays_passive() {
-        let mut panel = Panel {
-            transports: |_| Default::default(),
-            ..Default::default()
-        };
         let ctx = egui::Context::default();
         for direction in [Direction::Microphone, Direction::Speakers] {
+            let mut panel = Panel::new(direction);
+            panel.medium.transports = |_| Default::default();
             for usb in [false, true] {
                 let mut options = AudioOptions::new(direction);
                 options.usb_peer = usb.then(|| "ab".repeat(32));
@@ -583,8 +503,7 @@ mod tests {
                         ..Default::default()
                     },
                     |ctx| {
-                        egui::CentralPanel::default()
-                            .show(ctx, |ui| panel.show(ui, &mut options, direction));
+                        egui::CentralPanel::default().show(ctx, |ui| panel.show(ui, &mut options));
                     },
                 );
                 assert_eq!(options, original);
@@ -599,11 +518,11 @@ mod tests {
             let starts = Rc::new(RefCell::new(Vec::new()));
             let mut panel = Panel {
                 backend: Some(Box::new(Backend(starts.clone(), RefCell::new(None), None))),
-                transports: |_| blent_config::connection::media::Transports {
-                    adb: true,
-                    usb: true,
-                },
-                ..Default::default()
+                ..Panel::new(direction)
+            };
+            panel.medium.transports = |_| Transports {
+                adb: true,
+                usb: true,
             };
             for serial in [
                 String::new(),
@@ -613,13 +532,13 @@ mod tests {
             ] {
                 let mut options = AudioOptions::new(direction);
                 options.serial = Some(serial);
-                assert!(panel.start(options, direction).is_err());
+                assert!(panel.start(options).is_err());
                 assert!(panel.target().is_none());
             }
             assert!(starts.borrow().is_empty());
             let mut options = AudioOptions::new(direction);
             options.serial = Some("é".repeat(512));
-            panel.start(options, direction).unwrap();
+            panel.start(options).unwrap();
             assert_eq!(starts.borrow().len(), 1);
             panel.stop();
             assert!(panel.target().is_none());
@@ -632,6 +551,12 @@ mod completion_tests {
     use super::*;
     #[test]
     fn t1455_fast_audio_completion_does_not_stick_starting() {
+        for direction in [Direction::Microphone, Direction::Speakers] {
+            check_completion(direction);
+        }
+    }
+
+    fn check_completion(direction: Direction) {
         let (done, completed) = std::sync::mpsc::channel();
         let controller = blent::audio_control::Controller::with_pool(
             blent::control_workers::WorkerPool::new(1).unwrap(),
@@ -643,22 +568,18 @@ mod completion_tests {
         .unwrap();
         let mut panel = Panel {
             backend: Some(Box::new(controller)),
-            ..Default::default()
+            ..Panel::new(direction)
         };
-        for direction in [Direction::Microphone, Direction::Speakers] {
-            panel
-                .start(AudioOptions::new(direction), direction)
-                .unwrap();
-            completed.recv().unwrap();
-            while panel.backend.as_ref().unwrap().status().state != AudioState::Stopped {
-                std::thread::yield_now();
-            }
-            assert_eq!(
-                panel.status().state,
-                AudioState::Stopped,
-                "T1455 missed terminal acknowledgement"
-            );
+        panel.start(AudioOptions::new(direction)).unwrap();
+        completed.recv().unwrap();
+        while panel.backend.as_ref().unwrap().status().state != AudioState::Stopped {
+            std::thread::yield_now();
         }
+        assert_eq!(
+            panel.status().state,
+            AudioState::Stopped,
+            "T1455 missed terminal acknowledgement"
+        );
         panel.stop();
         while panel.status().state == AudioState::Stopping {
             std::thread::yield_now();
@@ -673,11 +594,8 @@ mod close_tests {
     #[test]
     fn t1669_audio_close_retains_pending_start_and_original_retirement() {
         let mut panel = Panel {
-            pending: Some(Pending {
-                direction: Direction::Microphone,
-                options: AudioOptions::new(Direction::Microphone),
-            }),
-            ..Default::default()
+            pending: Some(AudioOptions::new(Direction::Microphone)),
+            ..Panel::new(Direction::Microphone)
         };
         assert!(panel.is_sharing());
         panel.pending = None;

@@ -3,7 +3,7 @@ use super::*;
 #[test]
 fn t1650_editor_labels_follow_resource_identity_without_rewriting_saved_request() {
     for direction in [Direction::Microphone, Direction::Speakers] {
-        let mut panel = Panel::default();
+        let mut panel = Panel::new(direction);
         let opposite = if direction == Direction::Microphone {
             Direction::Speakers
         } else {
@@ -13,8 +13,7 @@ fn t1650_editor_labels_follow_resource_identity_without_rewriting_saved_request(
         let original = options.clone();
         let context = egui::Context::default();
         let output = context.run(egui::RawInput::default(), |context| {
-            egui::CentralPanel::default()
-                .show(context, |ui| panel.show(ui, &mut options, direction));
+            egui::CentralPanel::default().show(context, |ui| panel.show(ui, &mut options));
         });
         let mut labels = Vec::new();
         for shape in &output.shapes {
@@ -31,7 +30,7 @@ fn t1650_editor_labels_follow_resource_identity_without_rewriting_saved_request(
         );
         assert_eq!(options, original);
         assert!(panel.backend.is_none());
-        assert!(panel.start(options, direction).is_err());
+        assert!(panel.start(options).is_err());
         assert!(panel.backend.is_none());
     }
 }

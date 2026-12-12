@@ -9,17 +9,13 @@ pub(super) struct Target {
 
 impl Panel {
     pub(crate) fn configure_target(&mut self, identity: Identity, name: String) {
-        self.configured = Some(Target { identity, name });
+        self.medium.configured = Some(Target { identity, name });
     }
 
     pub(crate) fn next_profile(&self, options: &CameraProfile) -> CameraProfile {
         let mut profile = options.clone();
-        if let Some(target) = &self.configured {
-            crate::resource_workspace::set_target(
-                &target.identity,
-                &mut profile.serial,
-                &mut profile.usb_peer,
-            );
+        if let Some(target) = &self.medium.configured {
+            profile.set_target(&target.identity);
         }
         profile
     }
@@ -31,7 +27,7 @@ impl Panel {
                 ui.small("Live adjustments and Restart camera affect this active tablet.");
             }
         }
-        match &self.configured {
+        match &self.medium.configured {
             Some(target) => {
                 ui.label(format!(
                     "Next camera start · {} · {}",
@@ -48,17 +44,17 @@ impl Panel {
     }
 
     pub(crate) fn connection_controls(&mut self, ui: &mut egui::Ui, options: &mut CameraProfile) {
-        if self.configured.is_some() {
+        if self.medium.configured.is_some() {
             ui.label("Camera target");
             if ui.button("Use saved target").clicked() {
-                self.configured = None;
+                self.medium.configured = None;
             }
             ui.end_row();
             ui.label("");
             ui.label("Selected in Tablets. Stop the active camera before starting on a different tablet.");
             ui.end_row();
         } else {
-            connection::show(ui, options, self.transports);
+            connection::show(ui, options, self.transports());
         }
     }
 }

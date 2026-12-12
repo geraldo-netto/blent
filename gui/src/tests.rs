@@ -327,8 +327,8 @@ pub(super) fn settings_test_app(tab: Tab) -> (tempfile::TempDir, App) {
             scheduling_status: "This process: High priority active".into(),
             camera: camera_settings::Panel::default(),
             connection: connection_settings::Panel::default(),
-            microphone: audio_settings::Panel::default(),
-            speakers: audio_settings::Panel::default(),
+            microphone: audio_settings::Panel::new(AudioDirection::Microphone),
+            speakers: audio_settings::Panel::new(AudioDirection::Speakers),
             nfc: nfc_panel::Panel::default(),
             _status_worker: None,
             #[cfg(windows)]
@@ -2399,13 +2399,7 @@ fn audio_test_frame(
     events: Vec<egui::Event>,
 ) -> Vec<(String, egui::Rect)> {
     settings_test_frame(app, ctx, events, |app, ui| {
-        ui.vertical(|ui| {
-            app.microphone.show(
-                ui,
-                &mut app.draft.edited.audio.microphone,
-                blent_config::audio::Direction::Microphone,
-            )
-        });
+        ui.vertical(|ui| app.show_audio_settings(ui, AudioDirection::Microphone));
     })
 }
 
@@ -2420,13 +2414,7 @@ fn speaker_test_frame(
     events: Vec<egui::Event>,
 ) -> Vec<(String, egui::Rect)> {
     settings_test_frame(app, ctx, events, |app, ui| {
-        ui.vertical(|ui| {
-            app.speakers.show(
-                ui,
-                &mut app.draft.edited.audio.speakers,
-                blent_config::audio::Direction::Speakers,
-            )
-        });
+        ui.vertical(|ui| app.show_audio_settings(ui, AudioDirection::Speakers));
     })
 }
 

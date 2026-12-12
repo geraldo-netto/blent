@@ -1,6 +1,13 @@
 //! Portable media settings and explicit controls.
-use crate::platform::media;
+use crate::{
+    media_session::{Medium, Native, Options, Session},
+    platform::media,
+};
 use blent_config::camera::{CameraBackend, CameraProfile, CameraState, Lens};
+use blent_config::{
+    connection::media::Transports, media_start::Start, retirement::Fence, tablets::Identity,
+    workspace::Activity,
+};
 use eframe::egui;
 use std::sync::Arc;
 mod connection;
@@ -9,39 +16,88 @@ mod context;
 mod live_tests;
 mod tuning;
 
-pub(super) struct Panel {
-    owner: crate::media_owner::Owner,
+pub(super) type Panel = Session<Camera>;
+
+pub(super) struct Camera {
     configured: Option<context::Target>,
-    pending: Option<CameraProfile>,
-    pub(super) backend: Option<Box<dyn CameraBackend>>,
-    error: Option<String>,
     capabilities: Option<blent_config::camera::tuning::Capabilities>,
     preview: crate::camera_preview::Preview,
-    create: fn() -> Result<Box<dyn CameraBackend>, String>,
-    transports: blent_config::camera::connection::Transports,
+    transports: Transports,
 }
 
 impl Default for Panel {
     fn default() -> Self {
-        Self {
-            owner: Default::default(),
-            configured: None,
-            pending: None,
-            backend: None,
-            error: None,
-            capabilities: None,
-            preview: Default::default(),
-            create: media::camera,
-            transports: media::camera_transports(),
-        }
+        Self::with_medium(
+            Camera {
+                configured: None,
+                capabilities: None,
+                preview: Default::default(),
+                transports: media::camera_transports(),
+            },
+            media::camera,
+        )
+    }
+}
+
+impl Medium for Camera {
+    type Options = CameraProfile;
+    type Backend = dyn CameraBackend;
+
+    fn context(&self) {}
+
+    fn transports(&self) -> Transports {
+        self.transports
+    }
+
+    fn clear(&mut self) {
+        self.preview = Default::default();
+        self.capabilities = None;
+    }
+}
+
+impl Options for CameraProfile {
+    type Context = ();
+    const TRANSPORT_UNAVAILABLE: &'static str =
+        "Selected camera transport is unavailable on this backend.";
+
+    fn validate_request(&self, _: ()) -> Result<(), String> {
+        self.validate().map_err(|error| error.to_string())
+    }
+
+    fn target(&self) -> Result<Option<Identity>, String> {
+        CameraProfile::target(self).map_err(|error| error.to_string())
+    }
+
+    fn set_target(&mut self, selected: &Identity) {
+        crate::resource_workspace::set_target(selected, &mut self.serial, &mut self.usb_peer);
+    }
+}
+
+impl Native<CameraProfile> for dyn CameraBackend {
+    type Status = CameraState;
+
+    fn start_session(&self, options: CameraProfile) -> Result<Start, String> {
+        self.start(options).map_err(|error| format!("{error:#}"))
+    }
+
+    fn close_session(self: Box<Self>) -> Fence {
+        self.close()
+    }
+
+    fn native_status(&self) -> CameraState {
+        self.state()
+    }
+
+    fn stopped_status() -> CameraState {
+        CameraState::Stopped
+    }
+
+    fn activity(status: &CameraState) -> Activity {
+        activity(status)
     }
 }
 
 impl Panel {
-    pub(super) fn is_sharing(&mut self) -> bool {
-        self.pending.is_some() || self.state().is_active()
-    }
-
     pub(super) fn maintain_preview(&mut self, context: &egui::Context) {
         let live = self.native_state() == CameraState::Streaming
             && self
@@ -49,7 +105,7 @@ impl Panel {
                 .as_ref()
                 .and_then(|backend| backend.preview())
                 .is_some_and(|frame| frame.fresh());
-        self.preview.maintain(context, live);
+        self.medium.preview.maintain(context, live);
     }
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, options: &mut CameraProfile) {
@@ -77,11 +133,13 @@ impl Panel {
     ) {
         if frame.is_some() && ui.available_width() >= 980.0 {
             ui.horizontal_top(|ui| {
-                ui.allocate_ui(egui::vec2(640.0, 0.0), |ui| self.preview.show(ui, frame));
+                ui.allocate_ui(egui::vec2(640.0, 0.0), |ui| {
+                    self.medium.preview.show(ui, frame)
+                });
                 ui.vertical(|ui| self.image_controls(ui, options));
             });
         } else {
-            self.preview.show(ui, frame);
+            self.medium.preview.show(ui, frame);
             self.image_controls(ui, options);
         }
     }
@@ -95,7 +153,7 @@ impl Panel {
             .id_salt("camera-sensor")
             .show(ui, |ui| {
                 super::settings_grid(ui, "camera-sensor-grid", |ui| {
-                    tuning::show(ui, &mut options.sensor, self.capabilities);
+                    tuning::show(ui, &mut options.sensor, self.medium.capabilities);
                 });
             });
     }
@@ -130,14 +188,14 @@ impl Panel {
 
     fn adjust(&mut self, options: &CameraProfile) -> blent_config::camera::AdjustmentResult {
         if !self.native_state().is_active() {
-            self.capabilities = None;
+            self.medium.capabilities = None;
             return Ok(Default::default());
         }
         let Some(backend) = self.backend.as_ref() else {
             return Ok(Default::default());
         };
         let status = backend.adjust(&self.admitted_profile(options))?;
-        self.capabilities = status.capabilities;
+        self.medium.capabilities = status.capabilities;
         Ok(status)
     }
 
@@ -153,11 +211,7 @@ impl Panel {
     fn admitted_profile(&self, options: &CameraProfile) -> CameraProfile {
         let mut profile = options.clone();
         if let Some(target) = self.owner.target() {
-            crate::resource_workspace::set_target(
-                target,
-                &mut profile.serial,
-                &mut profile.usb_peer,
-            );
+            profile.set_target(target);
         }
         profile
     }
@@ -184,14 +238,10 @@ impl Panel {
 
     fn state(&mut self) -> CameraState {
         self.resume();
-        let mut state = CameraState::Stopped;
-        let backend = &self.backend;
-        match self.owner.activity(|| {
-            state = backend.as_ref().map_or(CameraState::Stopped, |b| b.state());
-            activity(&state)
-        }) {
-            blent_config::workspace::Activity::Starting => CameraState::Starting,
-            blent_config::workspace::Activity::Stopping => CameraState::Stopping,
+        let (activity, state) = self.observe();
+        match activity {
+            Activity::Starting => CameraState::Starting,
+            Activity::Stopping => CameraState::Stopping,
             _ => state,
         }
     }
@@ -205,7 +255,7 @@ impl Panel {
                 "Start camera"
             };
             if ui
-                .add_enabled(self.transports.available(), egui::Button::new(label))
+                .add_enabled(self.transports().available(), egui::Button::new(label))
                 .clicked()
             {
                 let profile = if active {
@@ -225,116 +275,10 @@ impl Panel {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(200));
         }
-        if !self.transports.available() {
+        if !self.transports().available() {
             ui.label("Camera backend is not implemented on this operating system.");
         }
     }
-
-    fn validate_start(
-        &self,
-        options: &CameraProfile,
-    ) -> Result<Option<blent_config::tablets::Identity>, String> {
-        if self.pending.is_some() {
-            return Err("A replacement start is already waiting for cleanup.".into());
-        }
-        options.validate().map_err(|e| e.to_string())?;
-        let target = options.target().map_err(|e| e.to_string())?;
-        if !self.transports.supports(&target) {
-            return Err("Selected camera transport is unavailable on this backend.".into());
-        }
-        Ok(target)
-    }
-
-    fn start(&mut self, options: CameraProfile) -> Result<(), String> {
-        let target = self.validate_start(&options)?;
-        let backend = &self.backend;
-        if self
-            .owner
-            .needs_release(&target, || observed_activity(backend))
-        {
-            self.stop();
-            self.pending = Some(options);
-            return Ok(());
-        }
-        self.owner.prepare(&target)?;
-        if self.backend.is_none() {
-            self.backend = Some((self.create)()?);
-        }
-        let start = self
-            .backend
-            .as_ref()
-            .unwrap()
-            .start(options)
-            .map_err(|e| format!("{e:#}"))?;
-        self.owner.admit(target, start);
-        Ok(())
-    }
-
-    pub(super) fn stop(&mut self) {
-        self.pending = None;
-        self.preview = Default::default();
-        self.capabilities = None;
-        if let Some(backend) = self.backend.take() {
-            self.owner.release(backend.close());
-        }
-    }
-
-    fn resume(&mut self) {
-        if let Some(options) = self.owner.take_ready(&mut self.pending) {
-            self.error = self.start(options).err();
-        }
-    }
-
-    pub(super) fn maintain_start(&mut self, context: &egui::Context) {
-        self.resume();
-        if self.pending.is_some() {
-            context.request_repaint_after(std::time::Duration::from_millis(50));
-        }
-    }
-
-    pub(super) fn start_for(
-        &mut self,
-        selected: &blent_config::tablets::Identity,
-        options: &CameraProfile,
-    ) {
-        let mut options = options.clone();
-        crate::resource_workspace::set_target(selected, &mut options.serial, &mut options.usb_peer);
-        self.error = self.start(options).err();
-    }
-
-    pub(super) fn view(
-        &mut self,
-        selected: &blent_config::tablets::Identity,
-    ) -> blent_config::workspace::ResourceView {
-        use blent_config::workspace::{project, Activity, Observation};
-        let backend = &self.backend;
-        let activity = self
-            .owner
-            .activity(|| activity(&backend.as_ref().map_or(CameraState::Stopped, |b| b.state())));
-        let owner =
-            (self.backend.is_some() || activity == Activity::Stopping).then_some(Observation {
-                target: self.owner.target(),
-                activity,
-            });
-        project(
-            selected,
-            crate::resource_workspace::supports(self.transports, selected),
-            owner,
-        )
-    }
-
-    pub(super) fn error(&self) -> Option<&str> {
-        self.error.as_deref()
-    }
-    pub(super) fn target(&self) -> Option<&blent_config::tablets::Identity> {
-        self.owner.target()
-    }
-}
-
-fn observed_activity(
-    backend: &Option<Box<dyn CameraBackend>>,
-) -> blent_config::workspace::Activity {
-    activity(&backend.as_ref().map_or(CameraState::Stopped, |b| b.state()))
 }
 
 fn activity(state: &CameraState) -> blent_config::workspace::Activity {
@@ -595,7 +539,7 @@ mod tests {
         let mut panel = Panel::default();
         let _ = context.run(Default::default(), |context| {
             egui::CentralPanel::default().show(context, |ui| {
-                panel.preview.show(ui, Some(frame.clone()));
+                panel.medium.preview.show(ui, Some(frame.clone()));
             });
         });
         drop(frame);
@@ -666,9 +610,12 @@ mod tests {
                 state: std::rc::Rc::new(std::cell::RefCell::new(CameraState::Stopped)),
                 profiles: profiles.clone(),
             })),
-            transports: blent_config::camera::connection::Transports {
-                adb: true,
-                usb: true,
+            medium: Camera {
+                transports: blent_config::camera::connection::Transports {
+                    adb: true,
+                    usb: true,
+                },
+                ..Panel::default().medium
             },
             ..Default::default()
         };
@@ -725,7 +672,10 @@ mod tests {
     fn t974_unsupported_invalid_and_ambiguous_camera_targets_never_create_backend() {
         use blent_config::camera::connection::Transports;
         let mut panel = Panel {
-            transports: Transports::default(),
+            medium: Camera {
+                transports: Transports::default(),
+                ..Panel::default().medium
+            },
             create: || panic!("T974 unavailable target reached native factory"),
             ..Default::default()
         };
@@ -741,7 +691,7 @@ mod tests {
             panel.start(valid.clone()).unwrap_err(),
             "Selected camera transport is unavailable on this backend."
         );
-        panel.transports = Transports {
+        panel.medium.transports = Transports {
             adb: true,
             usb: true,
         };
@@ -802,7 +752,10 @@ mod tests {
     fn t974_unavailable_saved_target_remains_visible_and_rendering_never_rewrites_it() {
         use blent_config::camera::connection::Transports;
         let mut panel = Panel {
-            transports: Transports::default(),
+            medium: Camera {
+                transports: Transports::default(),
+                ..Panel::default().medium
+            },
             ..Default::default()
         };
         let ctx = egui::Context::default();
@@ -824,7 +777,7 @@ mod tests {
                     egui::CentralPanel::default().show(ctx, |ui| {
                         panel.show(ui, &mut profile);
                         egui::Grid::new("t974-target").show(ui, |ui| {
-                            connection::show(ui, &mut profile, panel.transports)
+                            connection::show(ui, &mut profile, panel.transports())
                         });
                     });
                 },
@@ -914,9 +867,12 @@ mod tests {
                 state: Rc::new(RefCell::new(CameraState::Stopped)),
                 profiles: profiles.clone(),
             })),
-            transports: blent_config::camera::connection::Transports {
-                adb: true,
-                usb: true,
+            medium: Camera {
+                transports: blent_config::camera::connection::Transports {
+                    adb: true,
+                    usb: true,
+                },
+                ..Panel::default().medium
             },
             ..Default::default()
         };

@@ -207,21 +207,10 @@ impl App {
         selected: &Identity,
         resource: Resource,
     ) -> (ResourceView, Option<String>) {
-        use blent_config::audio::Direction;
-        match resource {
-            Resource::Display => (display_view(status, selected), status.display_error.clone()),
-            Resource::Camera => (
-                self.camera.view(selected),
-                self.camera.error().map(str::to_owned),
-            ),
-            Resource::Microphone => (
-                self.microphone.view(selected, Direction::Microphone),
-                self.microphone.error().map(str::to_owned),
-            ),
-            Resource::Speakers => (
-                self.speakers.view(selected, Direction::Speakers),
-                self.speakers.error().map(str::to_owned),
-            ),
+        if let Some(mut media) = self.media(resource) {
+            media.view(selected)
+        } else {
+            (display_view(status, selected), status.display_error.clone())
         }
     }
 
@@ -255,28 +244,31 @@ impl App {
     }
 
     fn start_resource(&mut self, status: &Status, selected: &Identity, resource: Resource) {
-        use blent_config::audio::Direction;
-        match resource {
-            Resource::Display => self.display_action(status, selected, true),
-            Resource::Camera => self.camera.start_for(selected, &self.draft.edited.camera.options),
-            Resource::Microphone => self.microphone.start_for(
-                selected,
-                &self.draft.edited.audio.microphone,
-                Direction::Microphone,
-            ),
-            Resource::Speakers => {
-                self.speakers
-                    .start_for(selected, &self.draft.edited.audio.speakers, Direction::Speakers)
-            }
+        if let Some(mut media) = self.media(resource) {
+            media.start_for(selected);
+        } else {
+            self.display_action(status, selected, true);
         }
     }
 
     fn stop_resource(&mut self, status: &Status, selected: &Identity, resource: Resource) {
+        if let Some(mut media) = self.media(resource) {
+            media.stop();
+        } else {
+            self.display_action(status, selected, false);
+        }
+    }
+
+    fn media(&mut self, resource: Resource) -> Option<Media<'_>> {
+        let options = &self.draft.edited;
         match resource {
-            Resource::Display => self.display_action(status, selected, false),
-            Resource::Camera => self.camera.stop(),
-            Resource::Microphone => self.microphone.stop(),
-            Resource::Speakers => self.speakers.stop(),
+            Resource::Display => None,
+            Resource::Camera => Some(Media::Camera(&mut self.camera, &options.camera.options)),
+            Resource::Microphone => Some(Media::Audio(
+                &mut self.microphone,
+                &options.audio.microphone,
+            )),
+            Resource::Speakers => Some(Media::Audio(&mut self.speakers, &options.audio.speakers)),
         }
     }
 
@@ -306,6 +298,40 @@ impl App {
             ),
             move || crate::platform::display_command(pid, &command),
         );
+    }
+}
+
+enum Media<'a> {
+    Camera(
+        &'a mut crate::camera_settings::Panel,
+        &'a blent_config::camera::CameraProfile,
+    ),
+    Audio(
+        &'a mut crate::audio_settings::Panel,
+        &'a blent_config::audio::AudioOptions,
+    ),
+}
+
+impl Media<'_> {
+    fn view(&mut self, selected: &Identity) -> (ResourceView, Option<String>) {
+        match self {
+            Self::Camera(panel, _) => (panel.view(selected), panel.error().map(str::to_owned)),
+            Self::Audio(panel, _) => (panel.view(selected), panel.error().map(str::to_owned)),
+        }
+    }
+
+    fn start_for(&mut self, selected: &Identity) {
+        match self {
+            Self::Camera(panel, options) => panel.start_for(selected, options),
+            Self::Audio(panel, options) => panel.start_for(selected, options),
+        }
+    }
+
+    fn stop(&mut self) {
+        match self {
+            Self::Camera(panel, _) => panel.stop(),
+            Self::Audio(panel, _) => panel.stop(),
+        }
     }
 }
 

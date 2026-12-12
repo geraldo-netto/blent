@@ -23,7 +23,7 @@ fn prepared() -> (Panel, blent_config::retirement::Admission) {
             Some(Fence::Pending(admission.completion())),
         ))),
         create: successor,
-        ..Default::default()
+        ..Panel::new(Direction::Microphone)
     };
     panel
         .owner
@@ -41,16 +41,20 @@ fn options() -> AudioOptions {
 #[test]
 fn t1650_wrong_direction_cannot_consume_the_original_backend_or_queue_intent() {
     let (mut panel, admission) = prepared();
-    assert!(panel.start(options(), Direction::Speakers).is_err());
+    let wrong = AudioOptions {
+        profile: AudioOptions::new(Direction::Speakers).profile,
+        ..options()
+    };
+    assert!(panel.start(wrong).is_err());
     assert!(
         panel.backend.is_some(),
         "T1650: invalid request consumed the old backend"
     );
     assert!(panel.pending.is_none());
     assert_eq!(panel.target(), Some(&Identity::Adb("first".into())));
-    panel.start(options(), Direction::Microphone).unwrap();
+    panel.start(options()).unwrap();
     assert_eq!(
-        panel.pending.as_ref().unwrap().direction,
+        panel.pending.as_ref().unwrap().profile.direction,
         Direction::Microphone
     );
     drop(admission);
@@ -64,12 +68,12 @@ fn t1650_wrong_direction_cannot_consume_the_original_backend_or_queue_intent() {
 fn t1549_retained_start_waits_for_exact_original_retirement() {
     let (mut panel, admission) = prepared();
     assert!(
-        panel.start(options(), Direction::Microphone).is_ok(),
+        panel.start(options()).is_ok(),
         "T1549 discarded requested successor"
     );
     assert!(panel.backend.is_none());
     assert!(
-        panel.start(options(), Direction::Microphone).is_err(),
+        panel.start(options()).is_err(),
         "T1549 replaced already queued intent"
     );
     panel.status();
@@ -86,7 +90,7 @@ fn t1549_retained_start_waits_for_exact_original_retirement() {
 #[test]
 fn t1549_stop_cancels_queued_start_without_retiring_original_early() {
     let (mut panel, admission) = prepared();
-    panel.start(options(), Direction::Microphone).unwrap();
+    panel.start(options()).unwrap();
     panel.stop();
     panel.status();
     assert_eq!(panel.target(), Some(&Identity::Adb("first".into())));
@@ -100,7 +104,7 @@ fn t1549_stop_cancels_queued_start_without_retiring_original_early() {
 fn t1549_successor_failure_is_reported_once_after_retirement() {
     let (mut panel, admission) = prepared();
     panel.create = || Err("successor unavailable".into());
-    panel.start(options(), Direction::Microphone).unwrap();
+    panel.start(options()).unwrap();
     drop(admission);
     panel.status();
     assert_eq!(panel.error(), Some("successor unavailable"));
@@ -115,7 +119,7 @@ fn t1549_hidden_panel_keeps_progress_and_settles_without_another_click() {
     let (mut panel, admission) = prepared();
     let context = egui::Context::default();
     panel.maintain_start(&context);
-    panel.start(options(), Direction::Microphone).unwrap();
+    panel.start(options()).unwrap();
     panel.maintain_start(&context);
     assert!(panel.backend.is_none());
     drop(admission);
@@ -130,11 +134,7 @@ fn t1549_immediate_retirement_preserves_successor_failure_feedback() {
     let (mut panel, admission) = prepared();
     drop(admission);
     panel.create = || Err("successor unavailable".into());
-    panel.start_for(
-        &Identity::Adb("second".into()),
-        &options(),
-        Direction::Microphone,
-    );
+    panel.start_for(&Identity::Adb("second".into()), &options());
     panel.status();
     assert_eq!(panel.error(), Some("successor unavailable"));
 }

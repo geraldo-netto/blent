@@ -33,8 +33,9 @@ impl CameraBackend for Backend {
 
 fn populate(app: &mut crate::App, context: &egui::Context, frame: Arc<CameraPreview>) {
     let _ = context.run(Default::default(), |ctx| {
-        egui::CentralPanel::default()
-            .show(ctx, |ui| app.camera.preview.show(ui, Some(frame.clone())));
+        egui::CentralPanel::default().show(ctx, |ui| {
+            app.camera.medium.preview.show(ui, Some(frame.clone()))
+        });
     });
 }
 

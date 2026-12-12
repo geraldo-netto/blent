@@ -33,6 +33,7 @@ mod display_settings;
 mod draft_scope;
 mod gpu_settings;
 mod media_owner;
+mod media_session;
 mod media_target_settings;
 mod nfc_panel;
 mod pipe_settings;
@@ -203,8 +204,8 @@ impl App {
             scheduling_status,
             camera: camera_settings::Panel::default(),
             connection: connection_settings::Panel::default(),
-            microphone: audio_settings::Panel::default(),
-            speakers: audio_settings::Panel::default(),
+            microphone: audio_settings::Panel::new(AudioDirection::Microphone),
+            speakers: audio_settings::Panel::new(AudioDirection::Speakers),
             nfc: nfc_panel::Panel::default(),
             _status_worker: Some(worker),
             store,
@@ -345,14 +346,12 @@ impl App {
 
     fn show_audio_settings(&mut self, ui: &mut egui::Ui, direction: AudioDirection) {
         match direction {
-            AudioDirection::Microphone => {
-                self.microphone
-                    .show(ui, &mut self.draft.edited.audio.microphone, direction)
-            }
-            AudioDirection::Speakers => {
-                self.speakers
-                    .show(ui, &mut self.draft.edited.audio.speakers, direction)
-            }
+            AudioDirection::Microphone => self
+                .microphone
+                .show(ui, &mut self.draft.edited.audio.microphone),
+            AudioDirection::Speakers => self
+                .speakers
+                .show(ui, &mut self.draft.edited.audio.speakers),
         }
     }
 }
