@@ -2,25 +2,22 @@
 //! T1435: actual main-thread GUI startup/close on an owned display; no nested Cargo.
 #[test]
 fn t1435_actual_gui_entry_closes_on_private_display() {
-    private_probe("process_exit.py", &[]);
+    private_probe("process_exit.py", "1280x1024x24");
 }
 
 #[test]
 fn t1449_actual_gui_relaunch_preserves_original_window() {
-    private_probe("activation.py", &[]);
+    private_probe("activation.py", "1280x1024x24");
 }
 
 #[test]
 fn t1796_orca_announces_native_settings_and_keyboard_selection() {
-    private_probe(
-        "accessibility.py",
-        &["-s", "-screen 0 1440x2400x24 -nolisten tcp"],
-    );
+    private_probe("accessibility.py", "1440x2400x24");
 }
 
-fn private_probe(script: &str, display_args: &[&str]) {
+fn private_probe(script: &str, screen: &str) {
     // D-Bus-activated helpers inherit these settings from the session launcher.
-    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
     let home = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir()
@@ -36,12 +33,16 @@ fn private_probe(script: &str, display_args: &[&str]) {
             "--net",
             "/bin/sh",
             "-c",
-            "\"$@\" & child=$!; wait \"$child\"",
+            r#"set -e
+            mkdir -p -m 1777 /tmp/.X11-unix
+            mount -t tmpfs -o mode=1777 tmpfs /tmp/.X11-unix
+            test "$(stat -c %d /tmp/.X11-unix)" != "$BLENT_OUTER_SOCKET_DEVICE" || exit 1
+            "$@" & child=$!; wait "$child""#,
             "sh",
             "/usr/bin/xvfb-run",
-            "-a",
+            "-s",
         ])
-        .args(display_args)
+        .arg(format!("-screen 0 {screen} -nolock -nolisten tcp"))
         .args(["/usr/bin/dbus-run-session", "--", "/usr/bin/python3"])
         .arg(
             std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -49,6 +50,12 @@ fn private_probe(script: &str, display_args: &[&str]) {
                 .join(script),
         )
         .arg(env!("CARGO_BIN_EXE_blent-gui"))
+        .env(
+            "BLENT_OUTER_SOCKET_DEVICE",
+            std::fs::metadata("/tmp/.X11-unix")
+                .ok()
+                .map_or_else(String::new, |dir| dir.dev().to_string()),
+        )
         .env("HOME", home.path())
         .env("XDG_CONFIG_HOME", home.path().join("config"))
         .env("XDG_DATA_HOME", home.path().join("data"))

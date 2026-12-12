@@ -137,21 +137,40 @@ def check_numeric_editors(app, connection):
         assert editor.get_current_value() == rails[name].get_current_value(), name
     editor = editors['Image processing threads']
     assert editor.grab_focus()
-    wait_for(lambda: state(editor, Atspi.StateType.FOCUSED), 'T1876 numeric editing focus')
-    assert editor.get_name() == rails['Image processing threads'].get_name() == 'Image processing threads'
+    wait_for_numeric_value(app, 2, focused=True)
     key(connection, 'Up')
-    wait_for(lambda: editor.get_current_value() == 3, 'T1876 increment')
+    wait_for_numeric_value(app, 3, focused=True)
     key(connection, 'Down')
-    wait_for(lambda: editor.get_current_value() == 2, 'T1876 decrement')
+    wait_for_numeric_value(app, 2, focused=True)
     modifier = connection.keysym_to_keycode(XK.string_to_keysym('Control_L'))
     xtest.fake_input(connection, X.KeyPress, modifier)
     key(connection, 'a')
     xtest.fake_input(connection, X.KeyRelease, modifier)
     key(connection, '3')
-    wait_for(lambda: rails['Image processing threads'].get_current_value() == 3, 'T1876 typed 3')
+    wait_for_numeric_value(app, 3, focused=True)
     key(connection, 'Return')
-    wait_for(lambda: not state(editor, Atspi.StateType.FOCUSED), 'T1876 confirmed numeric edit')
-    assert editor.get_name() == 'Image processing threads' and editor.get_current_value() == 3
+    wait_for_numeric_value(app, 3, focused=False)
+
+
+def wait_for_numeric_value(app, value, *, focused):
+    # Editing can replace the accessible object. Sample the live editor and rail
+    # together before sending another key to the asynchronous desktop.
+    name = 'Image processing threads'
+    last = None
+
+    def settled():
+        nonlocal last
+        editor = control(app, Atspi.Role.SPIN_BUTTON, name)
+        rail = control(app, Atspi.Role.SLIDER, name)
+        if editor is None or rail is None:
+            return False
+        last = (state(editor, Atspi.StateType.FOCUSED), editor.get_current_value(), rail.get_current_value())
+        return last == (focused, value, value)
+
+    try:
+        wait_for(settled, f'T2116 {name}, focus={focused}, value={value}')
+    except AssertionError as error:
+        raise AssertionError(f'{error}; last editor focus, editor value, slider value: {last}') from error
 
 
 def check_sliders(app):
