@@ -7,9 +7,9 @@ pub(super) async fn check_tablet(r: &mut Report, cfg: &FileConfig) -> Vec<String
         r,
         cfg,
         "adb",
-        crate::runtime::runtime_dir()
+        crate::runtime::sessions_path()
             .ok()
-            .and_then(|dir| crate::runtime::load_sessions(&dir.join("sessions.json"))),
+            .and_then(|path| crate::runtime::load_sessions(&path)),
     )
     .await
 }

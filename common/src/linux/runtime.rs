@@ -7,9 +7,17 @@
 //! and creation errors are rejected before a token or FIFO path is returned.
 
 use anyhow::{Context, Result};
-use std::io::Read;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
+mod session_ledger;
+pub use crate::tablets::TabletSession;
+#[cfg(test)]
+use session_ledger::SessionSnapshot;
+pub use session_ledger::{load_sessions, sessions_path, SessionLedger};
+
+fn process_start(pid: u32) -> Option<u64> {
+    super::processes::start_ticks(pid)
+}
 
 /// Select the documented base, then require owned, usable directories. A
 /// selected unsafe base/path is an error, never a silent switch to another path.
@@ -442,9 +450,16 @@ mod tests {
                 std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
                 0o600
             );
-            let snapshot: SessionSnapshot =
-                serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-            assert_eq!(snapshot.sessions.as_slice(), std::slice::from_ref(&session));
+            let snapshot = crate::process_stamped_file::read::<session_ledger::Sessions>(
+                &path,
+                65_536,
+                unsafe { libc::geteuid() },
+            )
+            .unwrap();
+            assert_eq!(
+                snapshot.value.sessions.as_slice(),
+                std::slice::from_ref(&session)
+            );
         }
         assert!(!path.exists());
         // A real named process exercises liveness and PID-start-time validation.
@@ -456,18 +471,22 @@ mod tests {
             .spawn()
             .unwrap();
         let pid = child.id().unwrap();
-        let mut snapshot = SessionSnapshot {
-            pid,
-            start_ticks: process_start(pid).unwrap(),
-            sessions: vec![session.clone()],
+        let mut snapshot = crate::process_stamped_file::Record {
+            owner: crate::process_stamped_file::ProcessStamp {
+                pid,
+                start_ticks: process_start(pid).unwrap(),
+            },
+            value: session_ledger::Sessions {
+                sessions: vec![session.clone()],
+            },
         };
-        std::fs::write(&path, serde_json::to_vec(&snapshot).unwrap()).unwrap();
+        crate::process_stamped_file::publish(&path, &snapshot, 65_536).unwrap();
         assert_eq!(load_sessions(&path), Some(vec![session]));
-        snapshot.start_ticks += 1;
-        std::fs::write(&path, serde_json::to_vec(&snapshot).unwrap()).unwrap();
+        snapshot.owner.start_ticks += 1;
+        crate::process_stamped_file::publish(&path, &snapshot, 65_536).unwrap();
         assert!(load_sessions(&path).is_none());
-        snapshot.start_ticks -= 1;
-        std::fs::write(&path, serde_json::to_vec(&snapshot).unwrap()).unwrap();
+        snapshot.owner.start_ticks -= 1;
+        crate::process_stamped_file::publish(&path, &snapshot, 65_536).unwrap();
         child.kill().await.unwrap();
         child.wait().await.unwrap();
         assert!(load_sessions(&path).is_none());
@@ -493,103 +512,5 @@ mod tests {
             "runtime dir {} is group/world accessible",
             dir.display()
         );
-    }
-}
-
-pub use crate::tablets::TabletSession;
-
-#[derive(serde::Serialize, serde::Deserialize)]
-struct SessionSnapshot {
-    pid: u32,
-    start_ticks: u64,
-    #[serde(deserialize_with = "crate::tablets::batch::deserialize")]
-    sessions: Vec<TabletSession>,
-}
-
-/// Bound serialized status before JSON allocation, including trailing whitespace.
-const MAX_SNAPSHOT_BYTES: u64 = 65_536;
-
-fn read_snapshot(source: impl Read) -> Option<SessionSnapshot> {
-    let mut bytes = Vec::new();
-    source
-        .take(MAX_SNAPSHOT_BYTES + 1)
-        .read_to_end(&mut bytes)
-        .ok()?;
-    if bytes.len() > MAX_SNAPSHOT_BYTES as usize {
-        return None;
-    }
-    serde_json::from_slice(&bytes).ok()
-}
-
-fn process_start(pid: u32) -> Option<u64> {
-    super::processes::start_ticks(pid)
-}
-
-pub fn load_sessions(path: &std::path::Path) -> Option<Vec<TabletSession>> {
-    let snapshot = read_snapshot(std::fs::File::open(path).ok()?)?;
-    (crate::daemon_is_running(snapshot.pid)
-        && process_start(snapshot.pid) == Some(snapshot.start_ticks))
-    .then_some(snapshot.sessions)
-}
-
-/// Atomic private snapshot of the monitor's actual assignments, including CLI
-/// port overrides. PID plus start time prevents accepting a reused process ID.
-pub struct SessionLedger {
-    path: PathBuf,
-    snapshot: SessionSnapshot,
-}
-impl SessionLedger {
-    pub fn new(path: PathBuf) -> Result<Self> {
-        let pid = std::process::id();
-        let ledger = Self {
-            path,
-            snapshot: SessionSnapshot {
-                pid,
-                start_ticks: process_start(pid).context("read daemon start time")?,
-                sessions: Vec::new(),
-            },
-        };
-        ledger.write()?;
-        Ok(ledger)
-    }
-
-    fn write(&self) -> Result<()> {
-        let bytes = serde_json::to_vec(&self.snapshot)?;
-        anyhow::ensure!(
-            bytes.len() <= MAX_SNAPSHOT_BYTES as usize,
-            "session snapshot too large"
-        );
-        crate::file_storage::publish(
-            &self.path,
-            &bytes,
-            crate::file_storage::PublishOptions::REPLACE,
-        )?;
-        Ok(())
-    }
-
-    pub fn update(&mut self, mut sessions: Vec<TabletSession>) -> Result<()> {
-        crate::tablets::batch::validate(&sessions)?;
-        sessions.sort_by_key(|session| session.instance);
-        if self.snapshot.sessions != sessions {
-            let previous = std::mem::replace(&mut self.snapshot.sessions, sessions);
-            if let Err(error) = self.write() {
-                self.snapshot.sessions = previous;
-                return Err(error);
-            }
-        }
-        Ok(())
-    }
-}
-impl Drop for SessionLedger {
-    fn drop(&mut self) {
-        if let Ok(file) = std::fs::File::open(&self.path) {
-            if let Some(snapshot) = read_snapshot(file) {
-                if snapshot.pid == self.snapshot.pid
-                    && snapshot.start_ticks == self.snapshot.start_ticks
-                {
-                    let _ = std::fs::remove_file(&self.path);
-                }
-            }
-        }
     }
 }

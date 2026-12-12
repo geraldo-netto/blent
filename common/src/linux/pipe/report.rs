@@ -1,4 +1,5 @@
 //! Writer reports preserve FIFO startup/EOF semantics; readers never open it.
+use crate::process_stamped_file::{self, ProcessStamp, Record};
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
@@ -8,8 +9,6 @@ use std::{
 
 #[derive(Serialize, Deserialize)]
 struct Snapshot {
-    pid: u32,
-    start_ticks: u64,
     requested: u32,
     effective: u32,
     error: u32,
@@ -17,42 +16,37 @@ struct Snapshot {
     inode: u64,
 }
 
-fn load(path: &Path) -> Option<Snapshot> {
-    let bytes =
-        crate::file_storage::read_regular_file_with_owner(path, 4096, unsafe { libc::geteuid() })
-            .ok()?;
-    serde_json::from_slice(&bytes).ok()
+fn load_record(path: &Path) -> Option<Record<Snapshot>> {
+    process_stamped_file::read(path, 4096, unsafe { libc::geteuid() }).ok()
 }
 
 pub fn effective_bytes(fifo: &Path) -> Option<u32> {
-    let report = load(&fifo.with_extension("pipe-status"))?;
-    if report.effective == 0
-        || super::super::processes::start_ticks(report.pid) != Some(report.start_ticks)
+    let report = load_record(&fifo.with_extension("pipe-status"))?;
+    if report.value.effective == 0
+        || super::super::processes::start_ticks(report.owner.pid) != Some(report.owner.start_ticks)
     {
         return None;
     }
     let metadata = std::fs::symlink_metadata(fifo).ok()?;
     (metadata.file_type().is_fifo()
-        && metadata.dev() == report.device
-        && metadata.ino() == report.inode)
-        .then_some(report.effective)
+        && metadata.dev() == report.value.device
+        && metadata.ino() == report.value.inode)
+        .then_some(report.value.effective)
 }
 
 pub struct ReportFile {
     path: PathBuf,
-    pid: u32,
-    start_ticks: u64,
+    owner: ProcessStamp,
 }
 impl ReportFile {
     pub fn new(fifo: PathBuf, pid: u32) -> Result<Self> {
         let path = fifo.with_extension("pipe-status");
         let start_ticks =
             super::super::processes::start_ticks(pid).context("read capture helper identity")?;
-        let _ = std::fs::remove_file(&path);
+        let _ = process_stamped_file::remove_existing(&path);
         Ok(Self {
             path,
-            pid,
-            start_ticks,
+            owner: ProcessStamp { pid, start_ticks },
         })
     }
     pub fn observe(&self, line: &str) -> Result<()> {
@@ -64,14 +58,11 @@ impl ReportFile {
             .map(str::parse)
             .collect::<std::result::Result<_, _>>()?;
         anyhow::ensure!(values.len() == 5, "Invalid pipe status field count");
-        let snapshot = self.snapshot(&values)?;
-        let bytes = serde_json::to_vec(&snapshot)?;
-        crate::file_storage::publish(
-            &self.path,
-            &bytes,
-            crate::file_storage::PublishOptions::REPLACE,
-        )
-        .context("publish pipe status")
+        let record = Record {
+            owner: self.owner,
+            value: self.snapshot(&values)?,
+        };
+        process_stamped_file::publish(&self.path, &record, 4096).context("publish pipe status")
     }
     fn snapshot(&self, values: &[u64]) -> Result<Snapshot> {
         let requested = u32::try_from(values[0])?;
@@ -83,8 +74,6 @@ impl ReportFile {
             "Invalid requested pipe size"
         );
         Ok(Snapshot {
-            pid: self.pid,
-            start_ticks: self.start_ticks,
             requested,
             effective: u32::try_from(values[1])?,
             error: u32::try_from(values[2])?,
@@ -95,10 +84,12 @@ impl ReportFile {
 }
 impl Drop for ReportFile {
     fn drop(&mut self) {
-        if load(&self.path).is_some_and(|s| s.pid == self.pid && s.start_ticks == self.start_ticks)
-        {
-            let _ = std::fs::remove_file(&self.path);
-        }
+        let _ = process_stamped_file::remove_if_owned::<Snapshot>(
+            &self.path,
+            self.owner,
+            4096,
+            unsafe { libc::geteuid() },
+        );
     }
 }
 
@@ -129,9 +120,9 @@ mod tests {
             assert!(report.observe(invalid).is_err());
             assert_eq!(effective_bytes(&fifo), Some(1048576));
         }
-        let mut stale = load(&report.path).unwrap();
-        stale.start_ticks += 1;
-        std::fs::write(&report.path, serde_json::to_vec(&stale).unwrap()).unwrap();
+        let mut stale = load_record(&report.path).unwrap();
+        stale.owner.start_ticks += 1;
+        process_stamped_file::publish(&report.path, &stale, 4096).unwrap();
         assert_eq!(effective_bytes(&fifo), None);
         report.observe(&line).unwrap();
         // Allocate the replacement before deleting the old FIFO; inode reuse

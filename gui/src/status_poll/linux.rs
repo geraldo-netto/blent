@@ -41,7 +41,9 @@ impl Source for Platform {
     }
 
     fn dynamic(&mut self, capabilities: &Capabilities) -> Status {
-        let pid = self.daemon.poll(daemon::PidFile::configured().ok().as_ref());
+        let pid = self
+            .daemon
+            .poll(daemon::PidFile::configured().ok().as_ref());
         let mut status = Status {
             gpus: blent_config::linux::gpu::catalog(&self.gpus),
             daemon_binary: capabilities.daemon_binary,
@@ -58,9 +60,9 @@ impl Source for Platform {
                 .is_ok(),
             ..Status::default()
         };
-        let sessions = runtime::runtime_dir()
+        let sessions = runtime::sessions_path()
             .ok()
-            .and_then(|dir| runtime::load_sessions(&dir.join("sessions.json")))
+            .and_then(|path| runtime::load_sessions(&path))
             .unwrap_or_default();
         status.pipe_ceiling = blent_config::linux::pipe::ceiling_bytes();
         status.pipe_capacities = sessions

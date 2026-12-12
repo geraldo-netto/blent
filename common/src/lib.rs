@@ -28,6 +28,8 @@ pub mod model;
 pub mod negotiation;
 pub mod nfc;
 pub mod persistence_contract;
+#[cfg(all(target_os = "linux", feature = "platform"))]
+pub mod process_stamped_file;
 pub mod raw_frame;
 pub mod release;
 pub mod retirement;

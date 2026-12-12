@@ -226,9 +226,7 @@ async fn adb_monitor_using(
 }
 
 fn session_ledger() -> Option<runtime::SessionLedger> {
-    match runtime::runtime_dir()
-        .and_then(|dir| runtime::SessionLedger::new(dir.join("sessions.json")))
-    {
+    match runtime::sessions_path().and_then(runtime::SessionLedger::new) {
         Ok(ledger) => Some(ledger),
         Err(error) => {
             warn!("Could not publish tablet sessions: {error}");

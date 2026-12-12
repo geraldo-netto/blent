@@ -185,14 +185,19 @@ fn read_regular_file_open_with(
             "file owner checks are unavailable on this platform",
         ));
     }
+    let bytes = read_bounded(&file, max_bytes)?;
+    Ok((bytes, file))
+}
+
+fn read_bounded(source: impl Read, max_bytes: u64) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();
-    (&file)
+    source
         .take(max_bytes.saturating_add(1))
         .read_to_end(&mut bytes)?;
     if bytes.len() as u64 > max_bytes {
         return Err(invalid_file("file exceeds read limit"));
     }
-    Ok((bytes, file))
+    Ok(bytes)
 }
 
 fn parent(path: &Path) -> &Path {
@@ -232,6 +237,24 @@ mod tests {
         fs::write(&path, b"replacement").unwrap();
         assert_eq!(bytes, b"original");
         assert_eq!(file.metadata().unwrap().len(), 8);
+    }
+
+    #[test]
+    fn t2188_bounded_read_caps_actual_reads_when_file_grows_after_metadata_check() {
+        struct Endless {
+            consumed: usize,
+        }
+        impl Read for Endless {
+            fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+                self.consumed += buffer.len();
+                assert!(self.consumed <= 65_537, "T2188 read exceeded byte bound");
+                buffer.fill(b' ');
+                Ok(buffer.len())
+            }
+        }
+        let mut reader = Endless { consumed: 0 };
+        assert!(read_bounded(&mut reader, 65_536).is_err());
+        assert_eq!(reader.consumed, 65_537);
     }
 
     #[test]

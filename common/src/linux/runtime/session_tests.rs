@@ -14,9 +14,13 @@ impl LiveSnapshot {
         std::os::unix::fs::symlink("/bin/sleep", &executable).unwrap();
         let child = Command::new(executable).arg("30").spawn().unwrap();
         let snapshot = SessionSnapshot {
-            pid: child.id(),
-            start_ticks: process_start(child.id()).unwrap(),
-            sessions: vec![session(0)],
+            owner: crate::process_stamped_file::ProcessStamp {
+                pid: child.id(),
+                start_ticks: process_start(child.id()).unwrap(),
+            },
+            value: session_ledger::Sessions {
+                sessions: vec![session(0)],
+            },
         };
         Self {
             root,
@@ -65,7 +69,7 @@ fn t923_reader_rejects_oversized_valid_json_at_exact_byte_boundary() {
 fn t923_reader_rejects_duplicate_and_excessive_records() {
     let mut fixture = LiveSnapshot::new();
     for count in 2..=8 {
-        fixture.snapshot.sessions = vec![session(0); count];
+        fixture.snapshot.value.sessions = vec![session(0); count];
         std::fs::write(fixture.path(), fixture.bytes()).unwrap();
         assert!(
             load_sessions(&fixture.path()).is_none(),
@@ -87,7 +91,7 @@ fn t923_publisher_rejects_invalid_batches_without_changing_file_or_state() {
             "T923 count {count}"
         );
         assert_eq!(std::fs::read(&path).unwrap(), previous);
-        assert_eq!(ledger.snapshot.sessions, vec![session(0)]);
+        assert_eq!(ledger.record.value.sessions, vec![session(0)]);
     }
 }
 
@@ -100,11 +104,11 @@ fn t923_failed_publication_preserves_original_state_and_allows_retry() {
     std::fs::remove_file(&path).unwrap();
     std::fs::create_dir(&path).unwrap();
     assert!(ledger.update(vec![session(1)]).is_err());
-    assert_eq!(ledger.snapshot.sessions, vec![session(0)]);
+    assert_eq!(ledger.record.value.sessions, vec![session(0)]);
     std::fs::remove_dir(&path).unwrap();
     ledger.update(vec![session(1)]).unwrap();
     let snapshot: SessionSnapshot = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
-    assert_eq!(snapshot.sessions, vec![session(1)]);
+    assert_eq!(snapshot.value.sessions, vec![session(1)]);
 }
 
 #[test]
@@ -122,7 +126,7 @@ fn t923_reader_rejects_truncation_corruption_and_stale_owners() {
         std::fs::write(fixture.path(), malformed).unwrap();
         assert!(load_sessions(&fixture.path()).is_none());
     }
-    fixture.snapshot.start_ticks += 1;
+    fixture.snapshot.owner.start_ticks += 1;
     std::fs::write(fixture.path(), fixture.bytes()).unwrap();
     assert!(load_sessions(&fixture.path()).is_none());
 }
@@ -139,13 +143,12 @@ fn t923_unique_sparse_and_full_batches_round_trip_in_slot_order() {
         sessions.reverse();
         ledger.update(sessions.clone()).unwrap();
         sessions.reverse();
-        assert_eq!(ledger.snapshot.sessions, sessions);
+        assert_eq!(ledger.record.value.sessions, sessions);
         // The publisher belongs to this test process; load only after assigning
         // the independently live fixture's PID/start-time owner.
         let mut snapshot: SessionSnapshot =
             serde_json::from_slice(&std::fs::read(fixture.path()).unwrap()).unwrap();
-        snapshot.pid = fixture.snapshot.pid;
-        snapshot.start_ticks = fixture.snapshot.start_ticks;
+        snapshot.owner = fixture.snapshot.owner;
         std::fs::write(fixture.path(), serde_json::to_vec(&snapshot).unwrap()).unwrap();
         assert_eq!(load_sessions(&fixture.path()), Some(sessions));
     }
@@ -163,8 +166,8 @@ fn t923_reader_and_publisher_reject_invalid_slots_and_ports() {
         invalid.video_port = video;
         invalid.input_port = input;
         assert!(ledger.update(vec![invalid]).is_err());
-        let value = serde_json::json!({"pid": fixture.snapshot.pid,
-            "start_ticks": fixture.snapshot.start_ticks,
+        let value = serde_json::json!({"pid": fixture.snapshot.owner.pid,
+            "start_ticks": fixture.snapshot.owner.start_ticks,
             "sessions": [{"serial": "tablet", "instance": 0,
                 "video_port": video, "input_port": input}]});
         std::fs::write(fixture.path(), serde_json::to_vec(&value).unwrap()).unwrap();
@@ -191,22 +194,16 @@ fn t923_reader_rejects_fifth_record_before_decoding_its_fields() {
 
 #[test]
 fn t923_reader_caps_actual_reads_and_handles_io_failure() {
-    struct Endless {
-        consumed: usize,
-    }
-    impl Read for Endless {
-        fn read(&mut self, buffer: &mut [u8]) -> std::io::Result<usize> {
-            self.consumed += buffer.len();
-            assert!(self.consumed <= 65_537, "T923 read exceeded byte bound");
-            buffer.fill(b' ');
-            Ok(buffer.len())
-        }
-    }
-    let mut reader = Endless { consumed: 0 };
-    assert!(read_snapshot(&mut reader).is_none());
-    assert_eq!(reader.consumed, 65_537);
-    assert!(load_sessions(&PathBuf::from("/definitely-absent-t923")).is_none());
     let root = tempfile::tempdir().unwrap();
+    let oversized = root.path().join("oversized.json");
+    std::fs::write(&oversized, vec![b' '; 65_537]).unwrap();
+    assert!(
+        crate::file_storage::read_regular_file_with_owner(&oversized, 65_536, unsafe {
+            libc::geteuid()
+        },)
+        .is_err()
+    );
+    assert!(load_sessions(&PathBuf::from("/definitely-absent-t923")).is_none());
     assert!(load_sessions(root.path()).is_none());
 }
 

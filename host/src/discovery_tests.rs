@@ -169,6 +169,24 @@ async fn t390_device_jobs_cancel_without_ever_starting_queued_work() {
     tasks.stop().await;
 }
 
+#[test]
+fn t2238_session_ledger_preserves_an_unusable_destination_and_can_retry() {
+    if isolated_monitor_test("t2238_session_ledger_preserves_an_unusable_destination_and_can_retry")
+        .is_some()
+    {
+        return;
+    }
+    let path = runtime::sessions_path().unwrap();
+    std::fs::create_dir(&path).unwrap();
+    assert!(session_ledger().is_none());
+    assert!(path.is_dir());
+    std::fs::remove_dir(&path).unwrap();
+    let ledger = session_ledger().unwrap();
+    assert!(path.is_file());
+    drop(ledger);
+    assert!(!path.exists());
+}
+
 fn isolated_monitor_test(name: &str) -> Option<tempfile::TempDir> {
     if std::env::var_os("BLENT_T390_ROOT").is_some() {
         let _ = tracing_subscriber::fmt().with_test_writer().try_init();
