@@ -115,8 +115,8 @@ class ConnectionAudioAccessTest {
         Rig(ConnectionManagement.Resource.MICROPHONE).use { rig ->
             val route = audioRoute(rig.resource)
             val initial = MediaOffer(route.lease, route.profile)
-            val choice = ConnectionAudioOfferChoice(initial)
-            assertFalse(rig.binding.audioPermission(choice, true, context))
+            val choice = ConsentMediaOfferChoice(initial)
+            assertFalse(rig.binding.mediaPermission(choice, true, context))
             val worker = rig.connect()
             worker.report(ConnectionWorkerEvent.MediaOffered(initial))
             val before = checkNotNull(rig.access.project())
@@ -130,9 +130,9 @@ class ConnectionAudioAccessTest {
                 assertEquals(ConnectionWorkerCommand.MediaPermission(route.lease, granted, context), worker.commands.last())
             }
             val current = checkNotNull(rig.binding.state.value.microphoneOffer)
-            assertFalse(rig.binding.audioPermission(ConnectionAudioOfferChoice(current.offer), true, context))
+            assertFalse(rig.binding.mediaPermission(ConsentMediaOfferChoice(current.offer), true, context))
             worker.report(ConnectionWorkerEvent.MediaRouteReady(route))
-            assertFalse(rig.binding.audioPermission(current, true, context))
+            assertFalse(rig.binding.mediaPermission(current, true, context))
             assertFalse(offered.authority.permissionResult(true, context))
             val admitted = checkNotNull(rig.access.project())
             assertFalse(admitted.permissionRequired); assertFalse(admitted.authority.permissionResult(true, context))

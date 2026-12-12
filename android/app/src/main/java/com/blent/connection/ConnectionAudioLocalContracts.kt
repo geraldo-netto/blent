@@ -5,7 +5,3 @@ internal fun audioDirection(resource: ConnectionManagement.Resource): Int = when
     ConnectionManagement.Resource.SPEAKERS -> 2
     else -> throw IllegalArgumentException("Expected an audio resource")
 }
-
-internal fun requireAudioResource(resource: ConnectionManagement.Resource) {
-    audioDirection(resource)
-}

@@ -64,18 +64,18 @@ class ConnectionAudioBindingTest {
     }
     @Test fun t989OnlyExactAuthenticatedAudioPublicationCanSubmitLocalChoice() {
         Rig().use { rig ->
-            val forged = ConnectionAudioOfferChoice(MediaOffer(audioLease(), audioRoute().profile))
+            val forged = ConsentMediaOfferChoice(MediaOffer(audioLease(), audioRoute().profile))
             val context = MediaLocalConsent(true, true, true, false)
-            assertFalse(rig.binding.audioChoice(forged, context))
+            assertFalse(rig.binding.mediaChoice(forged, context))
             val worker = rig.connect(); worker.report(ConnectionWorkerEvent.MediaOffered(forged.offer))
             val offer = checkNotNull(rig.binding.state.value.speakersOffer)
-            assertFalse(rig.binding.audioChoice(forged, context)); assertTrue(rig.binding.audioChoice(offer, context))
+            assertFalse(rig.binding.mediaChoice(forged, context)); assertTrue(rig.binding.mediaChoice(offer, context))
             assertEquals(ConnectionWorkerCommand.MediaChoice(audioLease(), context), worker.commands.single())
             worker.report(ConnectionWorkerEvent.MediaRouteReady(audioRoute()))
-            assertFalse(rig.binding.audioChoice(offer, context))
+            assertFalse(rig.binding.mediaChoice(offer, context))
             val admitted = checkNotNull(rig.binding.state.value.speakers)
-            assertTrue(rig.binding.audioChoice(admitted, context))
-            rig.binding.disconnect(); assertFalse(rig.binding.audioChoice(admitted, context))
+            assertTrue(rig.binding.mediaChoice(admitted, context))
+            rig.binding.disconnect(); assertFalse(rig.binding.mediaChoice(admitted, context))
         }
     }
     @Test fun t989ForeignOrUnauthenticatedAudioCannotCreateTargetsAndStopRevokesEveryDirection() {

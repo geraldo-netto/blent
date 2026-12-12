@@ -33,6 +33,21 @@ internal data class MediaRoute(
     init { require(port in 1..65535); ConsentMediaLease.profile(lease, profile) }
 }
 
+/** Choices bind UI callbacks to the exact original publication. */
+internal sealed interface ConsentMediaChoice : ConnectionMediaChoice {
+    val profile: ConnectionManagement.MediaProfile
+}
+
+internal class ConsentMediaOfferChoice(val offer: MediaOffer) : ConsentMediaChoice {
+    override val lease get() = offer.lease
+    override val profile get() = offer.profile
+}
+
+internal class ConsentMediaRouteChoice(val route: MediaRoute) : ConsentMediaChoice {
+    override val lease get() = route.lease
+    override val profile get() = route.profile
+}
+
 /** A reply must identify the original prompt object as well as its lease. */
 internal class MediaPermissionRequest(val lease: ConnectionResourceLease) {
     init { ConsentMediaLease.prompting(lease) }

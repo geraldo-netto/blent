@@ -5,7 +5,7 @@ import org.junit.Test
 
 class ConnectionCameraPublicationTest {
     @Test fun t940PublicationRetainsExactTransitionsAndDoesNotReplayIdleSnapshots() {
-        val events = ArrayList<ConnectionWorkerEvent>(); val publication = ConsentMediaPublication(events::add)
+        val events = ArrayList<ConnectionWorkerEvent>(); val publication = consentMediaPublication(events::add)
         val offer = MediaOffer(cameraLease(), cameraProfile(), false)
         publication.update(null, null); publication.update(offer, null); publication.update(offer, null)
         val pending = offer.copy(permissionRequired = true); publication.update(pending, null)
@@ -22,7 +22,7 @@ class ConnectionCameraPublicationTest {
     @Test fun t940InvalidOrThrowingPublicationCannotReplayOrOverwriteOwnedTransitions() {
         val offer = MediaOffer(cameraLease(), cameraProfile(), false)
         val emitted = ArrayList<ConnectionWorkerEvent>()
-        val publication = ConsentMediaPublication { emitted.add(it); error("Delivery failed") }
+        val publication = consentMediaPublication { emitted.add(it); error("Delivery failed") }
         assertThrows(IllegalArgumentException::class.java) { publication.update(offer, cameraRoute()) }
         assertTrue(emitted.isEmpty())
         assertThrows(IllegalStateException::class.java) { publication.update(offer, null) }

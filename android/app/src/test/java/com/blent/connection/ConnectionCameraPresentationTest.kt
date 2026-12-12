@@ -13,11 +13,11 @@ private class CameraPresentationRig {
         model.event(token, ConnectionWorkerEvent.Peer(cameraLease().connection, peer, false))
         model.event(token, ConnectionWorkerEvent.State(ConnectionWorkerPhase.AUTHENTICATED))
     }
-    fun offered(pending: Boolean = false, owner: Long = 1): ConnectionCameraOfferChoice {
+    fun offered(pending: Boolean = false, owner: Long = 1): ConsentMediaOfferChoice {
         model.event(token, ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(owner), cameraProfile(), pending)))
         return checkNotNull(model.state.value.cameraOffer)
     }
-    fun admitted(owner: Long = 1): ConnectionCameraRouteChoice {
+    fun admitted(owner: Long = 1): ConsentMediaRouteChoice {
         model.event(token, ConnectionWorkerEvent.MediaRouteReady(cameraRoute(owner)))
         return checkNotNull(model.state.value.camera)
     }
@@ -25,7 +25,7 @@ private class CameraPresentationRig {
 
 class ConnectionCameraPresentationTest {
     @Test fun t941HigherOwnerMayChangeProfileWithoutStaleOfferBlockingIt() {
-        val model = ConnectionCameraPresentation(); val ticket = cameraLease().connection
+        val model = consentPresentation(ConnectionManagement.Resource.CAMERA); val ticket = cameraLease().connection
         model.offered(ticket, MediaOffer(cameraLease(), cameraProfile(), true))
         val next = cameraProfile().copy(width = 1280, height = 720)
         model.offered(ticket, MediaOffer(cameraLease(2), next, false))
@@ -37,22 +37,22 @@ class ConnectionCameraPresentationTest {
     @Test fun t941PermissionCallbacksNeedExactCurrentPublicationAndOriginalWorker() {
         val rig = CameraPresentationRig(); rig.authenticate(); val initial = rig.offered()
         val context = MediaLocalConsent(true, true)
-        assertNull(rig.model.cameraPermission(rig.token, initial, true, context))
+        assertNull(rig.model.mediaPermission(rig.token, initial, true, context))
         val pending = rig.offered(true)
-        assertNotSame(initial, pending); assertNull(rig.model.cameraChoice(rig.token, initial, context))
+        assertNotSame(initial, pending); assertNull(rig.model.mediaChoice(rig.token, initial, context))
         assertEquals(ConnectionWorkerCommand.MediaPermission(cameraLease(), true, context),
-            rig.model.cameraPermission(rig.token, pending, true, context))
+            rig.model.mediaPermission(rig.token, pending, true, context))
         rig.offered(true); assertSame(pending, rig.model.state.value.cameraOffer)
-        rig.offered(false); assertNull(rig.model.cameraPermission(rig.token, pending, true, context))
+        rig.offered(false); assertNull(rig.model.mediaPermission(rig.token, pending, true, context))
         val route = rig.admitted()
-        assertEquals(ConnectionWorkerCommand.MediaChoice(cameraLease(), context), rig.model.cameraChoice(rig.token, route, context))
-        assertNull(rig.model.cameraChoice(rig.token, ConnectionCameraRouteChoice(route.route), context))
+        assertEquals(ConnectionWorkerCommand.MediaChoice(cameraLease(), context), rig.model.mediaChoice(rig.token, route, context))
+        assertNull(rig.model.mediaChoice(rig.token, ConsentMediaRouteChoice(route.route), context))
         val next = rig.model.begin(); rig.model.event(next, ConnectionWorkerEvent.Peer(cameraLease().connection, rig.peer, true))
         rig.model.event(next, ConnectionWorkerEvent.State(ConnectionWorkerPhase.AUTHENTICATED))
         rig.model.event(next, ConnectionWorkerEvent.MediaRouteReady(cameraRoute()))
         val replacement = checkNotNull(rig.model.state.value.camera)
         assertNotSame(route, replacement)
-        assertNull(rig.model.cameraChoice(next, route, context)); assertNull(rig.model.cameraChoice(rig.token, replacement, context))
+        assertNull(rig.model.mediaChoice(next, route, context)); assertNull(rig.model.mediaChoice(rig.token, replacement, context))
         rig.model.event(rig.token, ConnectionWorkerEvent.MediaClosed(cameraLease()))
         assertSame(replacement, rig.model.state.value.camera)
     }
@@ -85,7 +85,7 @@ class ConnectionCameraPresentationTest {
                 4 -> rig.model.event(rig.token, ConnectionWorkerEvent.Pairing(cameraLease().connection, rig.peer))
             }
             assertNull(rig.model.state.value.camera); assertNull(rig.model.state.value.cameraOffer)
-            assertNull(rig.model.cameraChoice(rig.token, route, MediaLocalConsent(true, true)))
+            assertNull(rig.model.mediaChoice(rig.token, route, MediaLocalConsent(true, true)))
             rig.model.retired(rig.token); assertNull(rig.model.state.value.camera)
         }
     }
@@ -104,9 +104,9 @@ class ConnectionCameraPresentationTest {
         assertSame(choice, rig.model.state.value.cameraOffer); assertNull(rig.model.state.value.camera)
         val random = java.util.Random(941)
         repeat(128) {
-            val copy = ConnectionCameraOfferChoice(choice.offer)
-            assertNull(rig.model.cameraPermission(Any(), choice, random.nextBoolean(), MediaLocalConsent(true, true)))
-            assertNull(rig.model.cameraPermission(rig.token, copy, true, MediaLocalConsent(true, true)))
+            val copy = ConsentMediaOfferChoice(choice.offer)
+            assertNull(rig.model.mediaPermission(Any(), choice, random.nextBoolean(), MediaLocalConsent(true, true)))
+            assertNull(rig.model.mediaPermission(rig.token, copy, true, MediaLocalConsent(true, true)))
         }
     }
 }

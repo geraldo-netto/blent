@@ -1,7 +1,7 @@
 package com.blent.connection
 
 import com.blent.MediaLocalConsent
-
+import com.blent.connection.ConnectionManagement.Resource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
@@ -26,12 +26,7 @@ internal data class ConnectionView(
     val display: ConnectionDisplayChoice? = null,
     /** Original transition identity, including null-route cutoff; null is untouched. */
     val displaySelection: Any? = null,
-    val cameraOffer: ConnectionCameraOfferChoice? = null,
-    val camera: ConnectionCameraRouteChoice? = null,
-    val microphoneOffer: ConnectionAudioOfferChoice? = null,
-    val microphone: ConnectionAudioRouteChoice? = null,
-    val speakersOffer: ConnectionAudioOfferChoice? = null,
-    val speakers: ConnectionAudioRouteChoice? = null,
+    val media: Map<Resource, ConsentMediaChoice?> = emptyMap(),
 )
 
 /** Portable transition owner. Storage stays behind the injected cutoff port;
@@ -44,14 +39,14 @@ internal class ConnectionPresentation(private val cutOffDisplay: () -> Unit = {}
     private var accepting = false
     private var finished = true
     private var displayOwner = 0L
-    private val camera = ConnectionCameraPresentation()
-    private val microphone = ConnectionAudioPresentation(ConnectionManagement.Resource.MICROPHONE)
-    private val speakers = ConnectionAudioPresentation(ConnectionManagement.Resource.SPEAKERS)
+    private val media = ConsentMediaLease.resources.associateWith { resource ->
+        ConnectionMediaPresentation(resource, ::ConsentMediaOfferChoice, ::ConsentMediaRouteChoice)
+    }
 
     @Synchronized fun begin(): Any {
         val token = Any()
         generation = token; accepting = true; finished = false; displayOwner = 0
-        resetMedia()
+        media.values.forEach { it.reset() }
         publish(ConnectionView(status = "Opening USB connection…", active = true, attempt = token,
             cleanup = mutable.value.cleanup))
         return token
@@ -79,32 +74,19 @@ internal class ConnectionPresentation(private val cutOffDisplay: () -> Unit = {}
         when (event) {
             is ConnectionWorkerEvent.Display -> display(event.route)
             is ConnectionWorkerEvent.DisplayClosed -> displayClosed(event.lease)
-            is ConnectionWorkerEvent.ConsentMedia -> if (event.lease.key.resource == ConnectionManagement.Resource.CAMERA) camera(event) else audio(event)
+            is ConnectionWorkerEvent.ConsentMedia -> consentMedia(event)
             else -> Unit
         }
     }
-    private fun camera(event: ConnectionWorkerEvent.Media) {
-        val state = mutable.value
-        if (!state.authenticated) return
-        val ticket = state.peer?.ticket
-        when (event) {
-            is ConnectionWorkerEvent.MediaOffered -> camera.offered(ticket, event.offer)
-            is ConnectionWorkerEvent.MediaRouteReady -> camera.admitted(ticket, event.route)
-            is ConnectionWorkerEvent.MediaClosed -> camera.closed(ticket, event.lease)
-            else -> return
-        }
-        publish(state.copy(cameraOffer = camera.offer, camera = camera.route))
-    }
+    private fun clearMedia() { media.values.forEach { it.clear() } }
 
-    private fun resetMedia() { camera.reset(); microphone.reset(); speakers.reset() }
-    private fun clearMedia() { camera.clear(); microphone.clear(); speakers.clear() }
     private fun publish(value: ConnectionView) {
         val selection = if (displayTransition(mutable.value, value)) {
             cutOffDisplay()
             Any()
         } else mutable.value.displaySelection
-        mutable.value = value.copy(displaySelection = selection, retryPeer = rememberedPeer(value), microphoneOffer = microphone.offer, microphone = microphone.route,
-            speakersOffer = speakers.offer, speakers = speakers.route)
+        mutable.value = value.copy(displaySelection = selection, retryPeer = rememberedPeer(value),
+            media = media.mapValues { (_, projection) -> projection.route ?: projection.offer })
     }
     private fun displayTransition(previous: ConnectionView, next: ConnectionView): Boolean =
         previous.attempt !== next.attempt || previous.active != next.active ||
@@ -116,12 +98,10 @@ internal class ConnectionPresentation(private val cutOffDisplay: () -> Unit = {}
         value.authenticated -> value.peer?.ticket?.peer
         else -> value.retryPeer?.takeIf { it == value.peer?.ticket?.peer }
     }
-    private val audioPresentations = arrayOf<ConnectionAudioPresentation?>(null, null, microphone, speakers)
-    private fun audioPresentation(resource: ConnectionManagement.Resource): ConnectionAudioPresentation? = audioPresentations[resource.ordinal]
-    private fun audio(event: ConnectionWorkerEvent.ConsentMedia) {
+    private fun consentMedia(event: ConnectionWorkerEvent.ConsentMedia) {
         val state = mutable.value
         if (!state.authenticated) return
-        val projection = audioPresentation(event.lease.key.resource) ?: return
+        val projection = media.getValue(event.lease.key.resource)
         val ticket = state.peer?.ticket
         when (event) {
             is ConnectionWorkerEvent.MediaOffered -> projection.offered(ticket, event.offer)
@@ -136,28 +116,26 @@ internal class ConnectionPresentation(private val cutOffDisplay: () -> Unit = {}
         val choice = ConnectionChoice(ticket, local)
         clearMedia()
         publish(mutable.value.copy(peer = choice, approval = if (prompt) choice else null,
-            remembered = remembered, authenticated = false, display = null, cameraOffer = null, camera = null,
+            remembered = remembered, authenticated = false, display = null,
             status = if (prompt) "Compare fingerprints on both devices." else "Checking remembered computer…"))
     }
 
     private fun phase(phase: ConnectionWorkerPhase) {
-        val text = when (phase) {
-            ConnectionWorkerPhase.OPENING -> "Establishing secure USB connection…"
-            ConnectionWorkerPhase.WAITING_APPROVAL -> "Waiting for pairing approval…"
-            ConnectionWorkerPhase.AUTHENTICATED -> "USB connection authenticated."
-            ConnectionWorkerPhase.CLOSING -> "Closing USB connection…"
-        }
         val authenticated = phase == ConnectionWorkerPhase.AUTHENTICATED
         val closing = phase == ConnectionWorkerPhase.CLOSING
         if (closing) accepting = false
-        mediaPhase(authenticated)
-        publish(mutable.value.copy(status = text, authenticated = authenticated,
+        if (!authenticated) clearMedia()
+        publish(mutable.value.copy(status = phaseStatus(phase), authenticated = authenticated,
             approval = if (authenticated || closing) null else mutable.value.approval,
-            active = !closing, display = if (authenticated) mutable.value.display else null,
-            cameraOffer = camera.offer, camera = camera.route))
+            active = !closing, display = if (authenticated) mutable.value.display else null))
     }
 
-    private fun mediaPhase(authenticated: Boolean) { if (!authenticated) clearMedia() }
+    private fun phaseStatus(phase: ConnectionWorkerPhase): String = when (phase) {
+        ConnectionWorkerPhase.OPENING -> "Establishing secure USB connection…"
+        ConnectionWorkerPhase.WAITING_APPROVAL -> "Waiting for pairing approval…"
+        ConnectionWorkerPhase.AUTHENTICATED -> "USB connection authenticated."
+        ConnectionWorkerPhase.CLOSING -> "Closing USB connection…"
+    }
 
     private fun display(route: LocalDisplayRoute) {
         val state = mutable.value
@@ -190,7 +168,7 @@ internal class ConnectionPresentation(private val cutOffDisplay: () -> Unit = {}
         if (generation !== token || !accepting || mutable.value.peer !== choice) return null
         accepting = false
         clearMedia()
-        publish(mutable.value.copy(approval = null, active = false, reconnectAllowed = false, authenticated = false, display = null, cameraOffer = null, camera = null,
+        publish(mutable.value.copy(approval = null, active = false, reconnectAllowed = false, authenticated = false, display = null,
             status = "Revoking computer; waiting for saved trust update…"))
         return ConnectionWorkerCommand.Revoke(choice.ticket.peer)
     }
@@ -203,7 +181,7 @@ internal class ConnectionPresentation(private val cutOffDisplay: () -> Unit = {}
         }
         accepting = false
         clearMedia()
-        publish(mutable.value.copy(approval = null, active = false, reconnectAllowed = false, authenticated = false, display = null, cameraOffer = null, camera = null,
+        publish(mutable.value.copy(approval = null, active = false, reconnectAllowed = false, authenticated = false, display = null,
             status = "Disconnecting USB…", cleanup = "Closing USB resources…"))
     }
 
@@ -211,7 +189,7 @@ internal class ConnectionPresentation(private val cutOffDisplay: () -> Unit = {}
         if (generation !== token || finished) return
         accepting = false
         clearMedia()
-        publish(mutable.value.copy(approval = null, active = false, authenticated = false, display = null, cameraOffer = null, camera = null,
+        publish(mutable.value.copy(approval = null, active = false, authenticated = false, display = null,
             status = failure ?: "USB connection ended.", cleanup = "Closing USB resources…"))
     }
 
@@ -224,29 +202,20 @@ internal class ConnectionPresentation(private val cutOffDisplay: () -> Unit = {}
         if (generation !== token) return
         finished = true
         clearMedia()
-        publish(mutable.value.copy(cleanup = null, display = null, authenticated = false, cameraOffer = null, camera = null))
+        publish(mutable.value.copy(cleanup = null, display = null, authenticated = false))
     }
-    @Synchronized fun cameraChoice(token: Any, choice: ConnectionCameraChoice, context: MediaLocalConsent): ConnectionWorkerCommand? {
-        if (!cameraCurrent(token, choice)) return null
+    @Synchronized fun mediaChoice(token: Any, choice: ConsentMediaChoice, context: MediaLocalConsent): ConnectionWorkerCommand? {
+        if (!current(token, choice)) return null
         return ConnectionWorkerCommand.MediaChoice(choice.lease, context)
     }
-    @Synchronized fun cameraPermission(token: Any, choice: ConnectionCameraOfferChoice, granted: Boolean, context: MediaLocalConsent): ConnectionWorkerCommand? {
-        if (!cameraCurrent(token, choice) || !choice.offer.permissionRequired) return null
-        return ConnectionWorkerCommand.MediaPermission(choice.lease, granted, context)
-    }
-    private fun cameraCurrent(token: Any, choice: ConnectionCameraChoice): Boolean =
-        generation === token && accepting && mutable.value.authenticated && camera.current(choice)
 
-    @Synchronized fun audioChoice(token: Any, choice: ConnectionAudioChoice, context: MediaLocalConsent): ConnectionWorkerCommand? {
-        if (!audioCurrent(token, choice)) return null
-        return ConnectionWorkerCommand.MediaChoice(choice.lease, context)
-    }
-    @Synchronized fun audioPermission(token: Any, choice: ConnectionAudioOfferChoice, granted: Boolean, context: MediaLocalConsent): ConnectionWorkerCommand? {
-        if (!audioCurrent(token, choice) || !choice.offer.permissionRequired) return null
+    @Synchronized fun mediaPermission(token: Any, choice: ConsentMediaChoice, granted: Boolean, context: MediaLocalConsent): ConnectionWorkerCommand? {
+        if (!current(token, choice) || choice !is ConsentMediaOfferChoice || !choice.offer.permissionRequired) return null
         return ConnectionWorkerCommand.MediaPermission(choice.lease, granted, context)
     }
-    private fun audioCurrent(token: Any, choice: ConnectionAudioChoice): Boolean =
-        generation === token && accepting && mutable.value.authenticated && audioPresentation(choice.lease.key.resource)?.current(choice) == true
+
+    private fun current(token: Any, choice: ConsentMediaChoice): Boolean =
+        generation === token && accepting && mutable.value.authenticated && media.getValue(choice.lease.key.resource).current(choice)
 
     @Synchronized fun cleanup(text: String) { publish(mutable.value.copy(cleanup = text))}
 }

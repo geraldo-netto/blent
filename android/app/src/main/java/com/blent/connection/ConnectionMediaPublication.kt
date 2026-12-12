@@ -20,3 +20,21 @@ internal class ConnectionMediaPublication<O : LocalMediaOffer<*>, R : LocalMedia
         }
     }
 }
+
+/** Publish an invitation change without treating a route as native proof. */
+internal class ConnectionRoutePublication<R : LocalPublishedRoute>(
+    private val close: (ConnectionResourceLease) -> Unit,
+    private val admit: (R) -> Unit,
+    private val retainBeforeClose: Boolean,
+) {
+    private var route: R? = null
+
+    fun update(selected: R?) {
+        val previous = route
+        if (previous == selected) return
+        if (retainBeforeClose) route = selected
+        previous?.let { close(it.lease) }
+        if (!retainBeforeClose) route = selected
+        selected?.let(admit)
+    }
+}

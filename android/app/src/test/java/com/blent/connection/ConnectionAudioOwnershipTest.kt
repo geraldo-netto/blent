@@ -10,7 +10,7 @@ class ConnectionAudioOwnershipTest {
     @Test fun t989OriginalDirectionClaimsJoinClosureAndActualCompletionWithoutCrossingRoutes() = runBlocking {
         for (resource in resources) for (closeFirst in listOf(false, true)) {
             val sent = mutableListOf<ConnectionWorkerCommand>()
-            val session = ConnectionAudioSession(resource, { sent.add(it); true }, Dispatchers.Unconfined)
+            val session = audioConsumerSession(resource, { sent.add(it); true }, Dispatchers.Unconfined)
             val route = audioRoute(resource); val target = checkNotNull(session.admitted(route))
             try {
                 assertEquals(ConnectionAudioTarget.endpoint(route), target.endpoint)
@@ -31,7 +31,7 @@ class ConnectionAudioOwnershipTest {
     @Test fun t989StopAndVisibilityLossNeverInventClosureOrReleaseActiveClaims() = runBlocking {
         for (resource in resources) {
             val sent = mutableListOf<ConnectionWorkerCommand>()
-            val session = ConnectionAudioSession(resource, { sent.add(it); true }, Dispatchers.Unconfined)
+            val session = audioConsumerSession(resource, { sent.add(it); true }, Dispatchers.Unconfined)
             val route = audioRoute(resource); val target = checkNotNull(session.admitted(route))
             try {
                 val claim = checkNotNull(target.authority.retain())
@@ -46,7 +46,7 @@ class ConnectionAudioOwnershipTest {
     }
     @Test fun t989MetadataReplayWrongDirectionTicketAndUnretiredReplacementCannotChangeOriginalOwner() = runBlocking {
         for (resource in resources) {
-            val session = ConnectionAudioSession(resource, { true }, Dispatchers.Unconfined)
+            val session = audioConsumerSession(resource, { true }, Dispatchers.Unconfined)
             val route = audioRoute(resource); val target = checkNotNull(session.admitted(route))
             try {
                 assertSame(target, session.admitted(route.copy(credential = ConnectionManagement.Credential(route.credential.bytes()))))
@@ -71,8 +71,8 @@ class ConnectionAudioOwnershipTest {
     @Test fun t989ProofRetryStaysWithOriginalWorkerAndIndependentDirectionProgresses() = runBlocking {
         val accepted = CompletableDeferred<Unit>(); val sent = java.util.concurrent.CopyOnWriteArrayList<ConnectionWorkerCommand>()
         val attempts = java.util.concurrent.atomic.AtomicInteger()
-        val microphone = ConnectionAudioSession(resources.first(), { sent.add(it); if (attempts.incrementAndGet() < 3) false else { accepted.complete(Unit); true } })
-        val speakers = ConnectionAudioSession(resources.last(), { true }, Dispatchers.Unconfined)
+        val microphone = audioConsumerSession(resources.first(), { sent.add(it); if (attempts.incrementAndGet() < 3) false else { accepted.complete(Unit); true } })
+        val speakers = audioConsumerSession(resources.last(), { true }, Dispatchers.Unconfined)
         try {
             val mic = audioRoute(resources.first()); val speaker = audioRoute(resources.last())
             val held = checkNotNull(microphone.admitted(mic)); val claim = checkNotNull(held.authority.retain())
@@ -86,7 +86,7 @@ class ConnectionAudioOwnershipTest {
     }
     @Test fun t989NativeWorkerRetirementTerminatesOnlyItsRetainedSessionAndLateClaimsCannotReviveIt() = runBlocking {
         for (resource in resources) {
-            val session = ConnectionAudioSession(resource, { error("T989 retired worker cannot receive commands") }, Dispatchers.Unconfined)
+            val session = audioConsumerSession(resource, { error("T989 retired worker cannot receive commands") }, Dispatchers.Unconfined)
             val route = audioRoute(resource); val target = checkNotNull(session.admitted(route))
             val claim = checkNotNull(target.authority.retain())
             session.retire(); session.retire(); claim.retired(ResourceRetirement.RETIRED)
@@ -104,16 +104,16 @@ class ConnectionAudioOwnershipTest {
             val relay = ConnectionMediaCompletionRelay(commands, audioLease(resource), { false }, Dispatchers.Unconfined, 1)
             relay.ready(); relay.retire(); assertFalse(relay.stop())
         }
-        for (resource in listOf(ConnectionManagement.Resource.DISPLAY, ConnectionManagement.Resource.CAMERA)) {
-            assertThrows(IllegalArgumentException::class.java) { ConnectionAudioSession(resource, { true }) }
-            assertThrows(IllegalArgumentException::class.java) { ConnectionAudioPresentation(resource) }
+        assertThrows(IllegalArgumentException::class.java) { ConsentConsumerCommands(ConnectionManagement.Resource.DISPLAY) }
+        for (resource in ConnectionManagement.Resource.entries - resources.toSet()) {
+            assertThrows(IllegalArgumentException::class.java) { audioDirection(resource) }
         }
     }
     @Test fun t989BoundedSeededClaimOrderKeepsAllActualConsumersUntilOneOriginalProof() = runBlocking {
         val random = java.util.Random(989)
         repeat(128) {
             val resource = resources[random.nextInt(2)]; val sent = mutableListOf<ConnectionWorkerCommand>()
-            val session = ConnectionAudioSession(resource, { sent.add(it); true }, Dispatchers.Unconfined)
+            val session = audioConsumerSession(resource, { sent.add(it); true }, Dispatchers.Unconfined)
             val route = audioRoute(resource); val target = checkNotNull(session.admitted(route))
             val claims = List(random.nextInt(16)) { checkNotNull(target.authority.retain()) }.shuffled(kotlin.random.Random(random.nextInt()))
             try {

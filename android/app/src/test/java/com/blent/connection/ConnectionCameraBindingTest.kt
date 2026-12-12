@@ -110,18 +110,18 @@ class ConnectionCameraBindingTest {
 
     @Test fun t948PermissionAndChoiceRemainBoundToOriginalPublicationAndPrompt() {
         Rig().use { rig ->
-            val forged = ConnectionCameraOfferChoice(MediaOffer(cameraLease(), cameraProfile(), true))
+            val forged = ConsentMediaOfferChoice(MediaOffer(cameraLease(), cameraProfile(), true))
             val context = MediaLocalConsent(true, true)
-            assertFalse(rig.binding.cameraChoice(forged, context)); assertFalse(rig.binding.cameraPermission(forged, true, context))
+            assertFalse(rig.binding.mediaChoice(forged, context)); assertFalse(rig.binding.mediaPermission(forged, true, context))
             val worker = rig.connect()
             worker.report(ConnectionWorkerEvent.MediaOffered(forged.offer))
             val offer = checkNotNull(rig.binding.state.value.cameraOffer)
-            assertFalse(rig.binding.cameraChoice(forged, context)); assertFalse(rig.binding.cameraPermission(forged, true, context))
-            assertTrue(rig.binding.cameraChoice(offer, context)); assertTrue(rig.binding.cameraPermission(offer, false, context))
+            assertFalse(rig.binding.mediaChoice(forged, context)); assertFalse(rig.binding.mediaPermission(forged, true, context))
+            assertTrue(rig.binding.mediaChoice(offer, context)); assertTrue(rig.binding.mediaPermission(offer, false, context))
             assertEquals(listOf(ConnectionWorkerCommand.MediaChoice(cameraLease(), context),
                 ConnectionWorkerCommand.MediaPermission(cameraLease(), false, context)), worker.commands)
             rig.binding.disconnect()
-            assertFalse(rig.binding.cameraChoice(offer, context)); assertFalse(rig.binding.cameraPermission(offer, true, context))
+            assertFalse(rig.binding.mediaChoice(offer, context)); assertFalse(rig.binding.mediaPermission(offer, true, context))
         }
     }
 }

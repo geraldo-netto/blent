@@ -11,7 +11,7 @@ class ConnectionCameraSessionTest {
 
     @Test fun t948DuplicateDtoKeepsExactTargetButConflictsAndClosedReplaysNeverRevive() = runBlocking {
         val commands = mutableListOf<ConnectionWorkerCommand>()
-        val session = ConnectionCameraSession({ commands.add(it); true }, Dispatchers.Unconfined)
+        val session = cameraConsumerSession({ commands.add(it); true }, Dispatchers.Unconfined)
         try {
             val route = route(); val target = checkNotNull(session.admitted(route))
             assertSame(target, session.admitted(route.copy(credential = ConnectionManagement.Credential(route.credential.bytes()))))
@@ -37,8 +37,8 @@ class ConnectionCameraSessionTest {
     @Test fun t948SameCountersInNewPrivateProcessCannotReceiveOldProof() = runBlocking {
         val oldCommands = mutableListOf<ConnectionWorkerCommand>()
         val newCommands = mutableListOf<ConnectionWorkerCommand>()
-        val old = ConnectionCameraSession({ oldCommands.add(it); true }, Dispatchers.Unconfined)
-        val next = ConnectionCameraSession({ newCommands.add(it); true }, Dispatchers.Unconfined)
+        val old = cameraConsumerSession({ oldCommands.add(it); true }, Dispatchers.Unconfined)
+        val next = cameraConsumerSession({ newCommands.add(it); true }, Dispatchers.Unconfined)
         try {
             val oldTarget = checkNotNull(old.admitted(route()))
             val oldClaim = checkNotNull(oldTarget.authority.retain())
@@ -55,7 +55,7 @@ class ConnectionCameraSessionTest {
     }
 
     @Test fun t948ActualWorkerRetirementEndsOriginalRelayAndRefusesFutureMetadata() = runBlocking {
-        val session = ConnectionCameraSession({ false }, Dispatchers.Unconfined)
+        val session = cameraConsumerSession({ false }, Dispatchers.Unconfined)
         val target = checkNotNull(session.admitted(route()))
         val claim = checkNotNull(target.authority.retain())
         session.closed(cameraLease()) // Failed admission of terminal proof remains owned.

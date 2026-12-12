@@ -24,16 +24,16 @@ class ConnectionMediaProjectionTest {
         val workers = mutableListOf<Worker>()
         val binding = ConnectionBinding(scope, { _, report -> Worker(report).also { workers.add(it) } })
         val targets = MutableStateFlow<AudioConsumerTarget?>(null)
-        var choice: ConnectionAudioChoice? = null
+        var choice: ConsentMediaChoice? = null
         var projections = 0
-        val access = ConnectionMediaAccess<ConnectionAudioChoice, AudioAccessOffer, AudioEndpoint, AudioConsumerTarget>(
+        val access = ConnectionMediaAccess<ConsentMediaChoice, AudioAccessOffer, AudioEndpoint, AudioConsumerTarget>(
             binding, { choice }, targets,
             { selected ->
                 projections++
-                (selected as? ConnectionAudioRouteChoice)?.route?.let(ConnectionAudioTarget::endpoint)
+                (selected as? ConsentMediaRouteChoice)?.route?.let(ConnectionAudioTarget::endpoint)
             },
             { owner, selected, authority -> AudioAccessOffer(owner, 2, false, false,
-                selected is ConnectionAudioRouteChoice, authority) },
+                selected is ConsentMediaRouteChoice, authority) },
             { _, _ -> true }, { _, _, _ -> true },
         )
         fun connect(): Worker {
@@ -44,7 +44,7 @@ class ConnectionMediaProjectionTest {
             }
         }
         fun select(route: MediaRoute = audioRoute()) {
-            choice = ConnectionAudioRouteChoice(route)
+            choice = ConsentMediaRouteChoice(route)
             targets.value = AudioConsumerTarget(ConnectionAudioTarget.endpoint(route), NoNativeAuthority)
         }
         override fun close() {

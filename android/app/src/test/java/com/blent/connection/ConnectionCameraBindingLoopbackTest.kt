@@ -35,10 +35,10 @@ class ConnectionCameraBindingLoopbackTest {
             rig.send(rig.protocol.invitation(ConnectionManagement.Resource.CAMERA))
             until { binding.state.value.cameraOffer != null }
             val offer = checkNotNull(binding.state.value.cameraOffer)
-            assertTrue(binding.cameraChoice(offer, MediaLocalConsent(true, false)))
+            assertTrue(binding.mediaChoice(offer, MediaLocalConsent(true, false)))
             until { binding.state.value.cameraOffer?.offer?.permissionRequired == true }
             val pending = checkNotNull(binding.state.value.cameraOffer)
-            assertTrue(binding.cameraPermission(pending, true, MediaLocalConsent(true, true)))
+            assertTrue(binding.mediaPermission(pending, true, MediaLocalConsent(true, true)))
             until { rig.messages().contains(ConnectionManagement.Prepared(offer.lease.key)) }
             rig.commit(offer.lease)
             until { binding.cameraTarget.value != null }
@@ -59,7 +59,7 @@ class ConnectionCameraBindingLoopbackTest {
             assertFalse(rig.controls.any { it is ConnectionWorkerCommand.MediaConsumerRetired })
             second.retired(ResourceRetirement.RETIRED)
             until { rig.controls.any { it is ConnectionWorkerCommand.MediaConsumerRetired } }
-            assertFalse(binding.cameraPermission(pending, true, MediaLocalConsent(true, true)))
+            assertFalse(binding.mediaPermission(pending, true, MediaLocalConsent(true, true)))
         } finally {
             socket?.close(); first?.retired(ResourceRetirement.RETIRED); second?.retired(ResourceRetirement.RETIRED)
             binding.disconnect()

@@ -58,15 +58,15 @@ class ConnectionStaleControlFailureTest(
             return when (resource) {
                 ConnectionManagement.Resource.CAMERA -> {
                     val choice = checkNotNull(view.camera);
-                    { binding.cameraChoice(choice, MediaLocalConsent(true, true, false)) }
+                    { binding.mediaChoice(choice, MediaLocalConsent(true, true, false)) }
                 }
                 ConnectionManagement.Resource.MICROPHONE -> {
                     val choice = checkNotNull(view.microphone);
-                    { binding.audioChoice(choice, MediaLocalConsent(true, true, false, false)) }
+                    { binding.mediaChoice(choice, MediaLocalConsent(true, true, false, false)) }
                 }
                 else -> {
                     val choice = checkNotNull(view.speakers);
-                    { binding.audioChoice(choice, MediaLocalConsent(true, true, false, false)) }
+                    { binding.mediaChoice(choice, MediaLocalConsent(true, true, false, false)) }
                 }
             }
         }

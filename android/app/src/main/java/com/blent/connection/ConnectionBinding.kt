@@ -1,6 +1,8 @@
 package com.blent.connection
 
 import com.blent.AudioConsumerTarget
+import com.blent.MediaConsumerAuthority
+import com.blent.connection.ConnectionManagement.Resource
 import com.blent.MediaLocalConsent
 import com.blent.CameraCaptureTarget
 import com.blent.LifecycleRun
@@ -21,23 +23,44 @@ internal class ConnectionBinding(
     private val access: ConnectionAccess = ConnectionAccess(),
     cutOffDisplay: () -> Unit = {},
 ) {
-    private class Attempt(val token: Any) {
-        @Volatile var worker: ConnectionWorker? = null
-        val cameras = ConnectionCameraSession({ worker?.command(it) == true })
-        val microphones = ConnectionAudioSession(ConnectionManagement.Resource.MICROPHONE, { worker?.command(it) == true })
-        val speakers = ConnectionAudioSession(ConnectionManagement.Resource.SPEAKERS, { worker?.command(it) == true })
-        fun stopMedia() { cameras.stop(); microphones.stop(); speakers.stop() }
-        suspend fun retireMedia() { cameras.retire(); microphones.retire(); speakers.retire() }
+    private class Target<T>(private val project: (MediaRoute, MediaConsumerAuthority) -> T) {
+        val state = MutableStateFlow<T?>(null)
+        fun bind(resource: Resource, send: (ConnectionWorkerCommand) -> Boolean) =
+            BoundTarget(state, ConnectionMediaConsumerSession(ConsentConsumerCommands(resource), send, project = project))
     }
+
+    private class BoundTarget<T>(
+        private val state: MutableStateFlow<T?>,
+        val session: ConnectionMediaConsumerSession<MediaRoute, T>,
+    ) {
+        fun project(shown: ConsentMediaChoice?, received: MediaRoute?) {
+            val route = (shown as? ConsentMediaRouteChoice)?.route
+            if (route == null) {
+                session.clear()
+                state.value = null
+            } else if (route === received) {
+                state.value = session.admitted(route)
+            }
+        }
+    }
+
+    private class Attempt(val token: Any, targets: Map<Resource, Target<*>>) {
+        @Volatile var worker: ConnectionWorker? = null
+        val media = targets.mapValues { (resource, target) -> target.bind(resource) { worker?.command(it) == true } }
+        fun stopMedia() { media.values.forEach { it.session.stop() } }
+        suspend fun retireMedia() { media.values.forEach { it.session.retire() } }
+    }
+
     private val projectionGate = Any()
     private val presentation = ConnectionPresentation(cutOffDisplay)
     val state = presentation.state
-    private val mutableCameraTarget = MutableStateFlow<CameraCaptureTarget?>(null)
-    val cameraTarget = mutableCameraTarget.asStateFlow()
-    private val mutableMicrophoneTarget = MutableStateFlow<AudioConsumerTarget?>(null)
-    val microphoneTarget = mutableMicrophoneTarget.asStateFlow()
-    private val mutableSpeakersTarget = MutableStateFlow<AudioConsumerTarget?>(null)
-    val speakersTarget = mutableSpeakersTarget.asStateFlow()
+    private val camera = Target { route, authority -> CameraCaptureTarget(ConnectionCameraTarget.endpoint(route), authority) }
+    private val microphone = Target { route, authority -> AudioConsumerTarget(ConnectionAudioTarget.endpoint(route), authority) }
+    private val speakers = Target { route, authority -> AudioConsumerTarget(ConnectionAudioTarget.endpoint(route), authority) }
+    private val targets = mapOf(Resource.CAMERA to camera, Resource.MICROPHONE to microphone, Resource.SPEAKERS to speakers)
+    val cameraTarget = camera.state.asStateFlow()
+    val microphoneTarget = microphone.state.asStateFlow()
+    val speakersTarget = speakers.state.asStateFlow()
     private val lane = ResourceLane(scope, ::cleanup, cleanupNoticeMs)
     @Volatile private var current: Attempt? = null
 
@@ -51,7 +74,7 @@ internal class ConnectionBinding(
         catch (failure: Exception) { presentation.cleanup(failure.message ?: "USB cleanup incomplete."); return }
         current?.stopMedia()
         val attempt = synchronized(projectionGate) {
-            Attempt(presentation.begin()).also { current = it; clearTargets() }
+            Attempt(presentation.begin(), targets).also { current = it; clearTargets() }
         }
         lane.replace({ open(attempt, spec) }, {
             attempt.stopMedia()
@@ -63,43 +86,23 @@ internal class ConnectionBinding(
 
     private fun receive(attempt: Attempt, event: ConnectionWorkerEvent) {
         presentation.event(attempt.token, event)
-        if (event is ConnectionWorkerEvent.MediaClosed) {
-            when (event.lease.key.resource) {
-                ConnectionManagement.Resource.CAMERA -> attempt.cameras.closed(event.lease)
-                ConnectionManagement.Resource.MICROPHONE -> attempt.microphones.closed(event.lease)
-                ConnectionManagement.Resource.SPEAKERS -> attempt.speakers.closed(event.lease)
-                else -> Unit
-            }
-        }
+        if (event is ConnectionWorkerEvent.MediaClosed) attempt.media.getValue(event.lease.key.resource).session.closed(event.lease)
         if (event is ConnectionWorkerEvent.Ended) attempt.stopMedia()
-        projectCamera(attempt, event)
-        projectAudio(attempt, event)
+        projectMedia(attempt, (event as? ConnectionWorkerEvent.MediaRouteReady)?.route)
     }
 
     private fun clearTargets() {
-        mutableCameraTarget.value = null; mutableMicrophoneTarget.value = null; mutableSpeakersTarget.value = null
+        targets.values.forEach { it.state.value = null }
     }
-    private fun projectAudio(attempt: Attempt, event: ConnectionWorkerEvent) = synchronized(projectionGate) {
-        if (current !== attempt) return@synchronized
-        projectAudioTarget(attempt.microphones, state.value.microphone?.route, event, mutableMicrophoneTarget)
-        projectAudioTarget(attempt.speakers, state.value.speakers?.route, event, mutableSpeakersTarget)
-    }
-    private fun projectAudioTarget(session: ConnectionAudioSession, shown: MediaRoute?, event: ConnectionWorkerEvent, target: MutableStateFlow<AudioConsumerTarget?>) {
-        if (shown == null) { session.clear(); target.value = null }
-        else if (event is ConnectionWorkerEvent.MediaRouteReady && shown === event.route) target.value = session.admitted(shown)
-    }
+
     private fun clearTarget(attempt: Attempt) {
         synchronized(projectionGate) { if (current === attempt) clearTargets() }
     }
 
-    private fun projectCamera(attempt: Attempt, event: ConnectionWorkerEvent) = synchronized(projectionGate) {
-        if (current !== attempt) return@synchronized
-        val shown = state.value.camera?.route
-        if (shown == null) {
-            attempt.cameras.clear()
-            mutableCameraTarget.value = null
-        } else if (event is ConnectionWorkerEvent.MediaRouteReady && shown === event.route) {
-            mutableCameraTarget.value = attempt.cameras.admitted(shown)
+    private fun projectMedia(attempt: Attempt, received: MediaRoute?) = synchronized(projectionGate) {
+        for ((resource, target) in attempt.media) {
+            if (current !== attempt) break
+            target.project(state.value.media[resource], received)
         }
     }
 
@@ -139,26 +142,15 @@ internal class ConnectionBinding(
         return send(attempt, command)
     }
 
-    fun cameraChoice(choice: ConnectionCameraChoice, context: MediaLocalConsent): Boolean {
+    fun mediaChoice(choice: ConsentMediaChoice, context: MediaLocalConsent): Boolean {
         val attempt = current ?: return false
-        val command = presentation.cameraChoice(attempt.token, choice, context) ?: return false
+        val command = presentation.mediaChoice(attempt.token, choice, context) ?: return false
         return send(attempt, command)
     }
 
-    fun cameraPermission(choice: ConnectionCameraOfferChoice, granted: Boolean, context: MediaLocalConsent): Boolean {
+    fun mediaPermission(choice: ConsentMediaChoice, granted: Boolean, context: MediaLocalConsent): Boolean {
         val attempt = current ?: return false
-        val command = presentation.cameraPermission(attempt.token, choice, granted, context) ?: return false
-        return send(attempt, command)
-    }
-
-    fun audioChoice(choice: ConnectionAudioChoice, context: MediaLocalConsent): Boolean {
-        val attempt = current ?: return false
-        val command = presentation.audioChoice(attempt.token, choice, context) ?: return false
-        return send(attempt, command)
-    }
-    fun audioPermission(choice: ConnectionAudioOfferChoice, granted: Boolean, context: MediaLocalConsent): Boolean {
-        val attempt = current ?: return false
-        val command = presentation.audioPermission(attempt.token, choice, granted, context) ?: return false
+        val command = presentation.mediaPermission(attempt.token, choice, granted, context) ?: return false
         return send(attempt, command)
     }
 

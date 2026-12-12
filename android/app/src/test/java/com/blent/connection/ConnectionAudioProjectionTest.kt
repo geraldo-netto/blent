@@ -7,7 +7,7 @@ import org.junit.Test
 class ConnectionAudioProjectionTest {
     private val resources = listOf(ConnectionManagement.Resource.MICROPHONE, ConnectionManagement.Resource.SPEAKERS)
     @Test fun t989PublicationClosesBeforeReplacementAndRetainsTransitionAcrossReporterFailure() {
-        val events = mutableListOf<ConnectionWorkerEvent>(); val publication = ConsentMediaPublication(events::add)
+        val events = mutableListOf<ConnectionWorkerEvent>(); val publication = consentMediaPublication(events::add)
         val route = audioRoute(); val offer = MediaOffer(route.lease, route.profile)
         publication.update(offer, null); publication.update(offer, null)
         assertEquals(1, events.size); publication.update(null, route)
@@ -18,13 +18,13 @@ class ConnectionAudioProjectionTest {
         publication.update(null, null); publication.update(null, null)
         assertEquals(ConnectionWorkerEvent.MediaClosed(next.lease), events.last())
         assertThrows(IllegalArgumentException::class.java) { publication.update(offer, route) }
-        val failed = ConsentMediaPublication { error("T989 publication failed") }
+        val failed = consentMediaPublication { error("T989 publication failed") }
         assertThrows(IllegalStateException::class.java) { failed.update(offer, null) }
         failed.update(offer, null) // Retained transition is not re-emitted after failure.
     }
     @Test fun t989DirectionPresentationsRejectForeignProfileOwnerTicketAndReplayWithoutChangingOriginalChoice() {
         for (resource in resources) {
-            val projection = ConnectionAudioPresentation(resource); val route = audioRoute(resource)
+            val projection = consentPresentation(resource); val route = audioRoute(resource)
             val ticket = route.lease.connection; val offer = MediaOffer(route.lease, route.profile)
             projection.offered(ticket, offer); val original = checkNotNull(projection.offer)
             projection.offered(ticket, offer); assertSame(original, projection.offer); assertTrue(projection.current(original))
@@ -57,11 +57,11 @@ class ConnectionAudioProjectionTest {
             reducer.event(token, ConnectionWorkerEvent.MediaOffered(MediaOffer(route.lease, route.profile)))
             val choice = if (resource == resources.first()) checkNotNull(reducer.state.value.microphoneOffer) else checkNotNull(reducer.state.value.speakersOffer)
             val context = MediaLocalConsent(true, true, true, false)
-            assertEquals(ConnectionWorkerCommand.MediaChoice(route.lease, context), reducer.audioChoice(token, choice, context))
-            assertNull(reducer.audioChoice(Any(), choice, context))
-            assertNull(reducer.audioChoice(token, ConnectionAudioOfferChoice(choice.offer), context))
+            assertEquals(ConnectionWorkerCommand.MediaChoice(route.lease, context), reducer.mediaChoice(token, choice, context))
+            assertNull(reducer.mediaChoice(Any(), choice, context))
+            assertNull(reducer.mediaChoice(token, ConsentMediaOfferChoice(choice.offer), context))
             reducer.event(token, ConnectionWorkerEvent.MediaRouteReady(route))
-            assertNull(reducer.audioChoice(token, choice, context))
+            assertNull(reducer.mediaChoice(token, choice, context))
         }
         reducer.stop(token); assertNull(reducer.state.value.microphone); assertNull(reducer.state.value.speakers)
         reducer.retired(token)

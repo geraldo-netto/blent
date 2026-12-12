@@ -4,25 +4,19 @@ import com.blent.*
 
 /** Camera metadata and command boundary around shared original publication ownership. */
 internal class ConnectionCameraAccess(private val binding: ConnectionBinding) {
-    private val access = ConnectionMediaAccess<ConnectionCameraChoice, CameraAccessOffer, CameraEndpoint, CameraCaptureTarget>(
-        binding, { it.camera ?: it.cameraOffer }, binding.cameraTarget,
-        { (it as? ConnectionCameraRouteChoice)?.route?.let(ConnectionCameraTarget::endpoint) },
-        ::offer, { choice, context -> binding.cameraChoice(choice, context) }, ::permission,
+    private val access = ConnectionMediaAccess<ConsentMediaChoice, CameraAccessOffer, CameraEndpoint, CameraCaptureTarget>(
+        binding, { it.media[ConnectionManagement.Resource.CAMERA] }, binding.cameraTarget,
+        { (it as? ConsentMediaRouteChoice)?.route?.let(ConnectionCameraTarget::endpoint) },
+        ::offer, binding::mediaChoice, binding::mediaPermission,
     )
     val offers = access.offers
     val captures = access.captures
     fun capture() = access.capture()
     fun project(view: ConnectionView = binding.state.value) = access.project(view)
-    private fun offer(owner: Any, choice: ConnectionCameraChoice, authority: MediaAccessAuthority): CameraAccessOffer {
-        val profile = profile(choice)
+    private fun offer(owner: Any, choice: ConsentMediaChoice, authority: MediaAccessAuthority): CameraAccessOffer {
+        val profile = choice.profile as ConnectionManagement.Camera
         return CameraAccessOffer(owner, CameraLens.entries.first { it.wire == profile.lens }, profile.background,
-            (choice as? ConnectionCameraOfferChoice)?.offer?.permissionRequired == true,
-            choice is ConnectionCameraRouteChoice, authority)
+            (choice as? ConsentMediaOfferChoice)?.offer?.permissionRequired == true,
+            choice is ConsentMediaRouteChoice, authority)
     }
-    private fun profile(choice: ConnectionCameraChoice): ConnectionManagement.Camera = when (choice) {
-        is ConnectionCameraOfferChoice -> choice.offer.profile as ConnectionManagement.Camera
-        is ConnectionCameraRouteChoice -> choice.route.profile as ConnectionManagement.Camera
-    }
-    private fun permission(choice: ConnectionCameraChoice, granted: Boolean, context: MediaLocalConsent) =
-        choice is ConnectionCameraOfferChoice && binding.cameraPermission(choice, granted, context)
 }

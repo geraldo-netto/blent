@@ -27,11 +27,11 @@ class ConnectionJoinedCameraTest {
             until { rig.presentation.state.value.cameraOffer != null }
             val offer = checkNotNull(rig.presentation.state.value.cameraOffer); lease = offer.lease
             assertEquals(0, rig.opened.get())
-            command(rig, rig.presentation.cameraChoice(rig.token, offer, MediaLocalConsent(true, false)))
+            command(rig, rig.presentation.mediaChoice(rig.token, offer, MediaLocalConsent(true, false)))
             until { rig.presentation.state.value.cameraOffer?.offer?.permissionRequired == true }
             val pending = checkNotNull(rig.presentation.state.value.cameraOffer)
             assertEquals(0, rig.opened.get())
-            command(rig, rig.presentation.cameraPermission(rig.token, pending, true, MediaLocalConsent(true, true)))
+            command(rig, rig.presentation.mediaPermission(rig.token, pending, true, MediaLocalConsent(true, true)))
             until { rig.messages().contains(ConnectionManagement.Prepared(offer.lease.key)) }
             rig.commit(offer.lease); until { rig.presentation.state.value.camera != null }
             val route = checkNotNull(rig.presentation.state.value.camera).route
@@ -47,7 +47,7 @@ class ConnectionJoinedCameraTest {
             assertTrue(rig.worker.command(ConnectionWorkerCommand.MediaConsumerRetired(offer.lease)))
             withTimeout(5000) { execution.await(); rig.worker.retire() }
             assertTrue(rig.retired()); assertTrue(rig.controls.any { it is ConnectionWorkerCommand.MediaConsumerRetired })
-            assertNull(rig.presentation.cameraPermission(rig.token, pending, true, MediaLocalConsent(true, true)))
+            assertNull(rig.presentation.mediaPermission(rig.token, pending, true, MediaLocalConsent(true, true)))
         } finally {
             socket?.close(); rig.worker.cancel()
             lease?.let { rig.worker.command(ConnectionWorkerCommand.MediaConsumerRetired(it)) }
@@ -67,15 +67,15 @@ class ConnectionJoinedCameraTest {
             rig.send(rig.protocol.invitation(ConnectionManagement.Resource.CAMERA, 2))
             until { rig.presentation.state.value.cameraOffer != null }
             val offer = checkNotNull(rig.presentation.state.value.cameraOffer)
-            command(rig, rig.presentation.cameraChoice(rig.token, offer, MediaLocalConsent(true, false)))
+            command(rig, rig.presentation.mediaChoice(rig.token, offer, MediaLocalConsent(true, false)))
             until { rig.presentation.state.value.cameraOffer?.offer?.permissionRequired == true }
             val pending = checkNotNull(rig.presentation.state.value.cameraOffer)
-            command(rig, rig.presentation.cameraPermission(rig.token, pending, false, MediaLocalConsent(true, false)))
+            command(rig, rig.presentation.mediaPermission(rig.token, pending, false, MediaLocalConsent(true, false)))
             until { rig.messages().contains(ConnectionManagement.ResultMessage(offer.lease.key, ConnectionManagement.Outcome.PERMISSION_DENIED)) }
             until { rig.presentation.state.value.cameraOffer == null }
             assertEquals(2, rig.opened.get()); assertSame(shown, rig.presentation.state.value.display)
             assertTrue(rig.presentation.state.value.authenticated); assertFalse(execution.isCompleted)
-            assertNull(rig.presentation.cameraPermission(rig.token, pending, true, MediaLocalConsent(true, true)))
+            assertNull(rig.presentation.mediaPermission(rig.token, pending, true, MediaLocalConsent(true, true)))
         } finally {
             rig.worker.cancel(); withTimeout(5000) { execution.await(); rig.worker.retire() }; rig.cleanup()
         }
@@ -88,11 +88,11 @@ class ConnectionJoinedCameraTest {
         try {
             until { rig.presentation.state.value.cameraOffer != null }
             val offer = checkNotNull(rig.presentation.state.value.cameraOffer)
-            command(rig, rig.presentation.cameraChoice(rig.token, offer, MediaLocalConsent(true, false)))
+            command(rig, rig.presentation.mediaChoice(rig.token, offer, MediaLocalConsent(true, false)))
             until { rig.presentation.state.value.cameraOffer?.offer?.permissionRequired == true }
             val pending = checkNotNull(rig.presentation.state.value.cameraOffer)
             rig.worker.cancel(); assertNull(rig.presentation.state.value.cameraOffer)
-            assertNull(rig.presentation.cameraPermission(rig.token, pending, true, MediaLocalConsent(true, true)))
+            assertNull(rig.presentation.mediaPermission(rig.token, pending, true, MediaLocalConsent(true, true)))
             assertFalse(rig.worker.command(ConnectionWorkerCommand.MediaPermission(offer.lease, true, MediaLocalConsent(true, true))))
             assertFalse(rig.worker.command(ConnectionWorkerCommand.MediaConsumerRetired(offer.lease)))
             withTimeout(5000) { execution.await(); rig.worker.retire() }

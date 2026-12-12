@@ -30,9 +30,15 @@ internal class AndroidConnectionWorker(
         tabletConnectionRun(spec, input.ready, ::signal) { input.endpoints }
     }
     private val commands = Channel<ConnectionWorkerCommand>(32)
-    private var displayed: LocalDisplayRoute? = null
-    private var nfcRoute: LocalNfcRoute? = null
-    private val publications = ConsentMediaLease.resources.associateWith { ConsentMediaPublication(report) }
+    private val display = ConnectionRoutePublication<LocalDisplayRoute>(
+        { report(ConnectionWorkerEvent.DisplayClosed(it)) }, { report(ConnectionWorkerEvent.Display(it)) },
+        retainBeforeClose = false,
+    )
+    private val nfc = ConnectionRoutePublication<LocalNfcRoute>(
+        { report(ConnectionWorkerEvent.NfcClosed(it)) }, { report(ConnectionWorkerEvent.NfcRoute(it)) },
+        retainBeforeClose = true,
+    )
+    private val publications = ConsentMediaLease.resources.associateWith { consentMediaPublication(report) }
     @Volatile private var runtime: ConnectionRuntime? = null
     @Volatile private var uncertain = false
     @Volatile private var retirementError: Exception? = null
@@ -78,19 +84,12 @@ internal class AndroidConnectionWorker(
         controls(owned)
         owned.advance()
         events(owned)
-        display(owned)
+        display.update(owned.display())
         media(owned)
-        nfc(owned)
+        nfc.update((owned as? LocalNfcProjection)?.nfc())
         owned.failure()?.let { throw it }
         check(!owned.terminationRequired()) { "Connection native ownership requires process exit" }
         return owned.retired()
-    }
-    private fun display(owned: ConnectionRuntime) {
-        val selected = owned.display()
-        if (selected == displayed) return
-        displayed?.let { report(ConnectionWorkerEvent.DisplayClosed(it.lease)) }
-        displayed = selected
-        selected?.let { report(ConnectionWorkerEvent.Display(it)) }
     }
     private fun media(owned: ConnectionRuntime) {
         val projection = owned as? LocalMediaProjection
@@ -98,21 +97,13 @@ internal class AndroidConnectionWorker(
             publication.update(projection?.offered(resource), projection?.mediaRoute(resource))
         }
     }
-    private fun nfc(owned: ConnectionRuntime) {
-        val selected = (owned as? LocalNfcProjection)?.nfc()
-        if (selected == nfcRoute) return
-        val previous = nfcRoute
-        nfcRoute = selected
-        previous?.let { report(ConnectionWorkerEvent.NfcClosed(it.lease)) }
-        selected?.let { report(ConnectionWorkerEvent.NfcRoute(it)) }
-    }
     private suspend fun waitWake(owned: ConnectionRuntime) =
         reactor.waitWake(owned as? ConnectionDeadlineSource)
     private suspend fun cleanup(owned: ConnectionRuntime): Boolean {
         owned.stop()
         val result = withTimeoutOrNull(spec.io.retirementTimeoutMs) {
             while (true) {
-                controls(owned); owned.advance(); events(owned); display(owned); media(owned); nfc(owned)
+                controls(owned); owned.advance(); events(owned); display.update(owned.display()); media(owned); nfc.update((owned as? LocalNfcProjection)?.nfc())
                 if (owned.terminationRequired()) return@withTimeoutOrNull false
                 if (owned.retired()) return@withTimeoutOrNull true
                 waitWake(owned)
