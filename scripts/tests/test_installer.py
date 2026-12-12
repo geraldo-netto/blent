@@ -94,6 +94,14 @@ install_distro_deps "$1"
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout
 
+    def test_t2354_arch_build_packages_only_for_source(self):
+        packages = {'clang', 'pipewire', 'libdrm', 'pkgconf', 'gcc', 'make', 'python'}
+        for prebuilt in [False, True]:
+            with self.subTest(prebuilt=prebuilt), tempfile.TemporaryDirectory() as temp:
+                fixture = self.dependency_fixture(Path(temp), prebuilt, None)
+                output = self.dependency_output(fixture, 'pacman() { return 0; }; install_arch_deps')
+                self.assertEqual(packages.intersection(output.split()), set() if prebuilt else packages)
+
     def test_t2029_native_build_packages_only_for_source(self):
         packages = {'libusb-1.0-0-dev', 'libpipewire-0.3-dev', 'libspa-0.2-dev', 'libclang-dev'}
         for prebuilt in [False, True]:

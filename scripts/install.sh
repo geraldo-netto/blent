@@ -64,6 +64,11 @@ install_debian_deps() {
 
 install_arch_deps() {
     sudo pacman -S --needed --noconfirm ffmpeg android-tools libusb libx11 libxcursor libxi libxkbcommon-x11
+    if ! is_prebuilt; then
+        local build_deps=(gcc make python clang pkgconf libdrm pipewire)
+        command -v cargo >/dev/null || build_deps+=(cargo)
+        sudo pacman -S --needed --noconfirm "${build_deps[@]}"
+    fi
     # evdi is not in the official repositories on Arch — it only
     # exists in the AUR, so asking pacman for it can never succeed.
     if pacman -Qq evdi-dkms >/dev/null 2>&1 || pacman -Qq evdi >/dev/null 2>&1; then
