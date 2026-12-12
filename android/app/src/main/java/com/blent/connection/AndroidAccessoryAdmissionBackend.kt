@@ -3,9 +3,7 @@ package com.blent.connection
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.hardware.usb.UsbManager
-import android.os.Build
 import java.io.Closeable
 
 /** Main-process Android boundary. Constructor is inert; all native operations
@@ -53,9 +51,7 @@ internal class AndroidAccessoryAdmissionBackend(
     private fun register(app: Context) {
         synchronized(gate) { live(); registering = true; registered = true }
         try {
-            val filter = IntentFilter(UsbManager.ACTION_USB_ACCESSORY_DETACHED)
-            if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            else app.registerReceiver(receiver, filter)
+            registerAccessoryDetachedReceiver(app, receiver)
         } finally { synchronized(gate) { registering = false } }
     }
     private fun adopt(value: AndroidAccessoryPermission) {

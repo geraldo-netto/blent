@@ -3,9 +3,7 @@ package com.blent.connection
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.IntentFilter
 import android.hardware.usb.UsbManager
-import android.os.Build
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 
@@ -34,10 +32,8 @@ internal class AndroidAttachmentAdmission(
     fun register() {
         if (registrationAttempted) return
         registrationAttempted = true
-        val filter = IntentFilter(UsbManager.ACTION_USB_ACCESSORY_DETACHED)
         try {
-            if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
-            else app.registerReceiver(receiver, filter)
+            registerAccessoryDetachedReceiver(app, receiver)
             registered = true
         } catch (_: Exception) { /* Retained, fail closed. */ }
     }

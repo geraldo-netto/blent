@@ -1,7 +1,11 @@
 package com.blent.connection
 
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
 import android.hardware.usb.UsbAccessory
 import android.hardware.usb.UsbManager
+import android.os.Build
 import android.os.ParcelFileDescriptor
 
 /** Native calls belong on a supervised worker, never the UI/control loop.
@@ -40,4 +44,11 @@ internal class AndroidAccessoryInventory(
             value.manufacturer, value.model, value.description, value.version, value.uri, null,
         )
     }
+}
+
+/** The caller retains the receiver and owns its registration lifetime. */
+internal fun registerAccessoryDetachedReceiver(context: Context, receiver: BroadcastReceiver) {
+    val filter = IntentFilter(UsbManager.ACTION_USB_ACCESSORY_DETACHED)
+    if (Build.VERSION.SDK_INT >= 33) context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+    else context.registerReceiver(receiver, filter)
 }
