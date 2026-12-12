@@ -53,6 +53,42 @@ class ConnectionAudioAccessTest {
             } finally { observer.cancel() }
         }
     }
+    @Test fun t2376QueuedMicrophoneOfferCannotWithdrawIntentFromItsCommittedRoute() {
+        Rig(ConnectionManagement.Resource.MICROPHONE).use { rig ->
+            val worker = rig.connect()
+            val route = audioRoute(rig.resource)
+            val prompts = LocalPermissionPrompts()
+            val requests = mutableListOf<LocalPermissionPrompt>()
+            prompts.attach { requests.add(it) }
+            var granted = false
+            val policy = MediaConsentPolicy<AudioAccessOffer>({ granted }, prompts)
+            val consumer = MediaConsumerSelection({ policy.state.value }, { granted }, ::AudioConsumerTarget)
+            fun publishOffer(needsPermission: Boolean): AudioAccessOffer {
+                worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(route.lease, route.profile, needsPermission)))
+                return checkNotNull(rig.access.project())
+            }
+
+            val first = publishOffer(false)
+            policy.observe(first)
+            policy.foreground(true)
+            assertTrue(policy.start(first))
+            policy.observe(publishOffer(true))
+            granted = true
+            assertTrue(prompts.result(requests.single(), true))
+            val prepared = publishOffer(false)
+            worker.report(ConnectionWorkerEvent.MediaRouteReady(route))
+            val admitted = checkNotNull(rig.access.project())
+            assertSame(prepared.owner, admitted.owner)
+            val commandsBefore = worker.commands.size
+            policy.observe(prepared)
+            assertNull(consumer.project(rig.access.capture()))
+            assertEquals(commandsBefore, worker.commands.size)
+            policy.observe(admitted)
+            assertNotNull(consumer.project(rig.access.capture()))
+            assertEquals(ConnectionWorkerCommand.MediaChoice(route.lease, context), worker.commands.last())
+        }
+    }
+
     @Test fun t985CaptureWithdrawalStaleMetadataAndSiblingEventsRemainIndependent() {
         for (resource in resources) Rig(resource).use { rig ->
             val observed = mutableListOf<MediaConsumerPublication<AudioConsumerTarget>?>()

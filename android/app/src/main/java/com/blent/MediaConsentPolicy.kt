@@ -64,19 +64,26 @@ internal class MediaConsentPolicy<O : MediaAccessOffer>(
         MediaLocalConsent(mutable.value.foreground, permitted(), enabled, mutable.value.backgroundAllowed)
 
     private fun current(offer: O): Boolean =
-        mutable.value.offer === offer && live(offer)
+        mutable.value.offer === offer && publicationCurrent(offer) == true
 
-    private fun live(offer: O): Boolean = try { offer.authority.current() }
-        catch (_: Exception) { false }
+    private fun publicationCurrent(offer: O): Boolean? = try { offer.authority.current() }
+        catch (_: Exception) { null }
 
     private fun update(offer: O, context: MediaLocalConsent): Boolean = try {
-        live(offer) && offer.authority.update(context)
+        publicationCurrent(offer) == true && offer.authority.update(context)
     } catch (_: Exception) { false }
+
+    private fun maintainIntent(offer: O, context: MediaLocalConsent): Boolean {
+        if (update(offer, context)) return true
+        // A superseded publication cannot withdraw intent from the next offer of the same lease.
+        if (mutable.value.offer === offer && publicationCurrent(offer) != false) disable(offer.owner)
+        return false
+    }
 
     private fun maintain(): Boolean {
         val offer = mutable.value.offer ?: return false
         val context = context()
-        if (!update(offer, context)) { disable(offer.owner); return false }
+        if (!maintainIntent(offer, context)) return false
         if (mutable.value.offer !== offer) return true // A synchronous publication already handled it.
         if (requiresClose(offer, context)) closePermissionLoss(offer, context)
         else if (offer.permissionRequired && !context.permission && context.foreground) requestPermission(offer)
