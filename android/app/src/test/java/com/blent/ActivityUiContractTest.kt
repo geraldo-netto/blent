@@ -180,7 +180,8 @@ class ActivityUiContractTest {
             AudioInvitations.microphone.value = null
             fixture.stop()
         }
-        assertNull(ReflectionHelpers.getField<LocalPermissionAttachment?>(activity, "audioAttachment"))
+        val slot = ReflectionHelpers.getField<ActivityPermissionSlot>(activity, "microphonePermission")
+        assertNull(ReflectionHelpers.getField<LocalPermissionAttachment?>(slot, "attachment"))
     }
 
     @Test fun t961StoppedActivityCannotStopReplacementCameraOwner() {

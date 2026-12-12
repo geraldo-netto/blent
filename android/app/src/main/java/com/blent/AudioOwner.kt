@@ -11,9 +11,9 @@ import kotlinx.coroutines.android.asCoroutineDispatcher
 internal object AudioOwner {
     private var microphone: AudioBinding? = null
     private var speakers: AudioBinding? = null
-    private var control: AudioActivityOwner? = null
+    private var control: MediaActivityOwner<AudioCapturePermission>? = null
     private val prompts = LocalPermissionPrompts()
-    private val observations = arrayOfNulls<AudioAccessObservation>(2)
+    private val observations = arrayOfNulls<MediaAccessObservation<AudioAccessOffer, AudioEndpoint, AudioConsumerTarget>>(2)
     private var scope: CoroutineScope? = null
     fun access(direction: Int): MediaAccessControls<AudioAccessOffer>? {
         cached(direction) // Validate before indexing.
@@ -35,11 +35,13 @@ internal object AudioOwner {
         if (direction == 1) microphone = binding else speakers = binding
         val dispatcher = scope ?: CoroutineScope(SupervisorJob() + Handler(Looper.getMainLooper()).asCoroutineDispatcher()).also { scope = it }
         val resource = if (direction == 1) ConnectionManagement.Resource.MICROPHONE else ConnectionManagement.Resource.SPEAKERS
-        observations[direction - 1] = AudioAccessObservation(binding, ConnectionAudioAccess(ConnectionOwner.get(app), resource), prompts, dispatcher)
+        val access = ConnectionAudioAccess(ConnectionOwner.get(app), resource)
+        observations[direction - 1] = MediaAccessObservation(access.offers, access.captures, binding::hasPermission,
+            binding::useTarget, prompts, dispatcher, ::AudioConsumerTarget)
         return binding
     }
     fun attach(launch: (LocalPermissionPrompt) -> Boolean): LocalPermissionAttachment {
-        val owner = control ?: AudioActivityOwner(checkNotNull(microphone) { "Microphone owner not initialized" },
+        val owner = control ?: audioActivityOwner(checkNotNull(microphone) { "Microphone owner not initialized" },
             checkNotNull(speakers) { "Speaker owner not initialized" }, prompts,
             checkNotNull(observations[0]).policy, checkNotNull(observations[1]).policy).also { control = it }
         return owner.attach(launch)

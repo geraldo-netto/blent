@@ -19,23 +19,11 @@ class MainActivity : ComponentActivity() {
     internal lateinit var configuredConnection: ConfiguredConnection; private set
     internal lateinit var microphone: AudioBinding; private set
     internal lateinit var speakers: AudioBinding; private set
-    private val microphonePermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
-        microphonePermissionLauncher.complete(it)
-    }
-    private val microphonePermissionLauncher: LocalPermissionLauncher = LocalPermissionLauncher(
-        { microphonePermission.launch(android.Manifest.permission.RECORD_AUDIO) },
-        { prompt, granted -> AudioOwner.permissionResult(prompt, granted) },
-    )
-    private var audioAttachment: LocalPermissionAttachment? = null
+    private val microphonePermission = ActivityPermissionSlot(this, android.Manifest.permission.RECORD_AUDIO,
+        AudioOwner::attach, AudioOwner::detach, AudioOwner::permissionResult)
     internal lateinit var cameras: CameraBinding; private set
-    private val cameraPermission = registerForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) {
-        cameraPermissionLauncher.complete(it)
-    }
-    private val cameraPermissionLauncher: LocalPermissionLauncher = LocalPermissionLauncher(
-        { cameraPermission.launch(android.Manifest.permission.CAMERA) },
-        { prompt, granted -> CameraOwner.permissionResult(prompt, granted) },
-    )
-    private var cameraAttachment: LocalPermissionAttachment? = null
+    private val cameraPermission = ActivityPermissionSlot(this, android.Manifest.permission.CAMERA,
+        CameraOwner::attach, CameraOwner::detach, CameraOwner::permissionResult)
     internal lateinit var session: SessionCoordinator; private set
     private var displayObservation: Job? = null
     private val displayRoutes = ConnectionDisplayBinding(DisplayRouteTarget { session.selectDisplay(it) })
@@ -150,8 +138,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        cameraAttachment = CameraOwner.attach(cameraPermissionLauncher::launch)
-        audioAttachment = AudioOwner.attach(microphonePermissionLauncher::launch)
+        cameraPermission.attach()
+        microphonePermission.attach()
         windowPolicy.start()
         startWindowWake()
         powerBinding.start(session.powerDemandNow(), session.powerDemandUpdates())
@@ -184,26 +172,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         displayObservation?.cancel(); displayObservation = null
-        reportCleanup(cleanupAll({ detachCamera() }, { detachAudio() },
+        reportCleanup(cleanupAll(cameraPermission::detach, microphonePermission::detach,
             { super.onStop() }, { windowPolicy.stop() }, { powerBinding.stop() }, { session.stop() }))
     }
 
     override fun onDestroy() {
         displayObservation?.cancel(); displayObservation = null
-        reportCleanup(cleanupAll({ detachCamera(); cameraPermissionLauncher.retire() },
-            { detachAudio(); microphonePermissionLauncher.retire() },
+        reportCleanup(cleanupAll(cameraPermission::retire, microphonePermission::retire,
             { if (::powerBinding.isInitialized) powerBinding.stop() },
             { super.onDestroy() }, { windowPolicy.stop() }))
-    }
-
-    private fun detachCamera() {
-        cameraAttachment?.let(CameraOwner::detach)
-        cameraAttachment = null
-    }
-
-    private fun detachAudio() {
-        audioAttachment?.let(AudioOwner::detach)
-        audioAttachment = null
     }
 
     private fun reportCleanup(failures: List<Exception>) {

@@ -25,7 +25,8 @@ internal class ConnectionJoinedAudioFixture(
     val binding = AudioBinding(AudioPreferences(processing = 2, background = true, gain = 75, builtIn = false, speakerLowLatency = true), {}, { permitted },
         native::run, MutableStateFlow(null), audioScope, {}, direction, {})
     val access = ConnectionAudioAccess(connection, resource)
-    val observation = AudioAccessObservation(binding, access, prompts, audioScope)
+    val observation = MediaAccessObservation(access.offers, access.captures, binding::hasPermission,
+        binding::useTarget, prompts, audioScope, ::AudioConsumerTarget)
     val policy get() = observation.policy
     init { prompts.attach { sdk.add(it); true } }
     suspend fun until(condition: () -> Boolean) = withTimeout(4000) { while (!condition()) delay(1) }

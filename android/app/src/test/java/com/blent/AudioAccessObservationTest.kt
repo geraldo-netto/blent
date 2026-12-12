@@ -26,7 +26,9 @@ class AudioAccessObservationTest {
             override fun cancel() { if (cancelled == 0) cancelled++ } // Native cancellation is idempotent.
             override suspend fun retire() = nativeRelease.await()
         } }, MutableStateFlow(null), scope, {}, 2, {})
-        val observation = AudioAccessObservation(binding, ConnectionAudioAccess(connection, ConnectionManagement.Resource.SPEAKERS), LocalPermissionPrompts(), scope)
+        private val access = ConnectionAudioAccess(connection, ConnectionManagement.Resource.SPEAKERS)
+        val observation = MediaAccessObservation(access.offers, access.captures, binding::hasPermission,
+            binding::useTarget, LocalPermissionPrompts(), scope, ::AudioConsumerTarget)
         fun connect(): Worker {
             connection.connect(ConnectionWorkerSpec("test"))
             return workers.last().also {

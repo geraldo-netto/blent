@@ -39,17 +39,20 @@ internal class MediaControlsReconnectFixture : AutoCloseable {
     val speakers = audio(2)
     val prompts = LocalPermissionPrompts()
     val requested = CopyOnWriteArrayList<LocalPermissionPrompt>()
-    val cameraPolicy = MediaConsentPolicy<CameraAccessOffer>({ true }, prompts)
     private val cameraAccess = ConnectionCameraAccess(connection)
-    private val cameraConsent = MediaConsentObservation(cameraAccess.offers, cameraPolicy, scope)
-    private val cameraCapture = MediaConsumerObservation(cameraAccess.captures, cameraPolicy.state,
-        camera::hasPermission, camera::useTarget, scope, ::CameraCaptureTarget)
-    private val microphoneObservation = AudioAccessObservation(microphone,
-        ConnectionAudioAccess(connection, ConnectionManagement.Resource.MICROPHONE), prompts, scope)
-    private val speakerObservation = AudioAccessObservation(speakers,
-        ConnectionAudioAccess(connection, ConnectionManagement.Resource.SPEAKERS), prompts, scope)
+    private val cameraObservation = MediaAccessObservation(cameraAccess.offers, cameraAccess.captures, camera::hasPermission,
+        camera::useTarget, prompts, scope, ::CameraCaptureTarget)
+    private val microphoneObservation = audioObservation(microphone, ConnectionManagement.Resource.MICROPHONE)
+    private val speakerObservation = audioObservation(speakers, ConnectionManagement.Resource.SPEAKERS)
+    val cameraPolicy get() = cameraObservation.policy
     val microphonePolicy get() = microphoneObservation.policy
     val speakerPolicy get() = speakerObservation.policy
+
+    private fun audioObservation(binding: AudioBinding, resource: ConnectionManagement.Resource): MediaAccessObservation<AudioAccessOffer, AudioEndpoint, AudioConsumerTarget> {
+        val access = ConnectionAudioAccess(connection, resource)
+        return MediaAccessObservation(access.offers, access.captures, binding::hasPermission,
+            binding::useTarget, prompts, scope, ::AudioConsumerTarget)
+    }
 
     init {
         prompts.attach { requested.add(it); true }
@@ -100,7 +103,7 @@ internal class MediaControlsReconnectFixture : AutoCloseable {
 
     override fun close() {
         connection.disconnect()
-        cameraCapture.retire(); cameraConsent.retire()
+        cameraObservation.retire()
         microphoneObservation.retire(); speakerObservation.retire()
         cameraPolicy.clear(); microphonePolicy.clear(); speakerPolicy.clear(); prompts.clear()
         camera.shutdown(); microphone.shutdown(); speakers.shutdown()

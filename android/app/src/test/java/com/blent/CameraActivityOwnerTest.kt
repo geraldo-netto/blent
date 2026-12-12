@@ -14,15 +14,16 @@ class CameraActivityOwnerTest {
         var allowed = false
         val captures = mutableListOf<CameraLens>()
         val services = mutableListOf<String?>()
-        lateinit var owner: CameraActivityOwner
-        val binding = CameraBinding({ 0 }, { owner.requestLegacy() }, { allowed }, { _, lens, _, _ ->
+        lateinit var owner: MediaActivityOwner<CameraCapturePermission>
+        val binding = CameraBinding({ 0 }, { owner.requestPermission() }, { allowed }, { _, lens, _, _ ->
             object : LifecycleRun {
                 override suspend fun execute() { captures.add(lens); awaitCancellation() }
                 override fun cancel() {}
                 override suspend fun retire() {}
             }
         }, invitations, scope, services::add)
-        init { owner = CameraActivityOwner(binding, MediaConsentPolicy<CameraAccessOffer>({ allowed }, prompts), prompts) }
+        val consent = MediaConsentPolicy<CameraAccessOffer>({ allowed }, prompts)
+        init { owner = cameraActivityOwner(binding, consent, prompts) }
         fun launcher(native: () -> Unit = {}) = LocalPermissionLauncher(native) { prompt, granted -> prompts.result(prompt, granted) }
         override fun close() { owner.clear(); scope.cancel() }
     }
@@ -44,7 +45,7 @@ class CameraActivityOwnerTest {
         val next = rig.launcher()
         val latest = rig.owner.attach(next::launch)
         assertFalse(rig.owner.detach(old))
-        assertTrue(rig.owner.consent.state.value.foreground)
+        assertTrue(rig.consent.state.value.foreground)
         rig.invitations.value = endpoint
         val original = rig.binding.permissionPending!!
         rig.allowed = true
@@ -94,9 +95,9 @@ class CameraActivityOwnerTest {
         rig.invitations.value = endpoint.copy(background = true)
         assertEquals(CameraLens.FRONT, rig.binding.selected)
         assertTrue(rig.owner.detach(attachment))
-        assertFalse(rig.owner.consent.state.value.foreground)
+        assertFalse(rig.consent.state.value.foreground)
         assertEquals(CameraLens.FRONT, rig.binding.selected)
-        assertFalse(rig.owner.requestLegacy())
+        assertFalse(rig.owner.requestPermission())
         rig.owner.clear()
         assertNull(rig.binding.selected)
         assertNull(rig.services.last())

@@ -15,7 +15,7 @@ class AudioActivityOwnerTest {
         var allowed = false
         val captures = mutableListOf<AudioEndpoint>()
         val services = mutableListOf<String?>()
-        val owner: AudioActivityOwner
+        val owner: MediaActivityOwner<AudioCapturePermission>
         private fun binding(direction: Int) = AudioBinding(AudioPreferences(background = true),
             { owner.requestPermission() }, { direction == 2 || allowed }, { value, _, _ ->
                 object : LifecycleRun {
@@ -27,8 +27,9 @@ class AudioActivityOwnerTest {
             services::add, direction, {})
         val microphone = binding(1)
         val speakers = binding(2)
-        init { owner = AudioActivityOwner(microphone, speakers, prompts,
-            MediaConsentPolicy(microphone::hasPermission, prompts), MediaConsentPolicy(speakers::hasPermission, prompts)) }
+        val microphoneConsent = MediaConsentPolicy<AudioAccessOffer>(microphone::hasPermission, prompts)
+        val speakerConsent = MediaConsentPolicy<AudioAccessOffer>(speakers::hasPermission, prompts)
+        init { owner = audioActivityOwner(microphone, speakers, prompts, microphoneConsent, speakerConsent) }
         fun launcher(native: () -> Unit = {}) = LocalPermissionLauncher(native) { prompt, granted -> prompts.result(prompt, granted) }
         override fun close() { owner.clear(); scope.cancel() }
     }
@@ -141,7 +142,7 @@ class AudioActivityOwnerTest {
         })
     @Test fun t985ExactAttachmentControlsBothDirectionsWithoutInheritingBackgroundConsent() = Rig().use { rig ->
         rig.allowed = true
-        val mic = rig.owner.microphoneConsent; val speaker = rig.owner.speakerConsent
+        val mic = rig.microphoneConsent; val speaker = rig.speakerConsent
         val microphoneOffer = audioOffer(1, true); val speakerOffer = audioOffer(2, true)
         mic.observe(microphoneOffer); speaker.observe(speakerOffer)
         assertFalse(mic.start(microphoneOffer)); assertFalse(speaker.start(speakerOffer))
@@ -156,7 +157,7 @@ class AudioActivityOwnerTest {
     }
     @Test fun t985ReattachSamplesFreshPermissionAndSdkResultCannotEnableOtherDirection() = Rig().use { rig ->
         rig.allowed = true
-        val mic = rig.owner.microphoneConsent; val speaker = rig.owner.speakerConsent
+        val mic = rig.microphoneConsent; val speaker = rig.speakerConsent
         val microphoneOffer = audioOffer(1); val speakerOffer = audioOffer(2)
         mic.observe(microphoneOffer); speaker.observe(speakerOffer)
         val first = rig.owner.attach(rig.launcher()::launch)
