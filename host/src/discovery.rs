@@ -135,9 +135,9 @@ async fn probe(
     interval: Duration,
 ) -> Probe {
     // A stable endpoint string does not prove the same tablet still owns it.
-    let identity = crate::probe_device_identity(&serial, &adb)
-        .await
-        .map(|(_, identity)| identity);
+    let identity = blent::usb::Adb::native(adb.as_str())
+        .identity(&serial)
+        .await;
     let (eligible, installed) =
         package_observation(&serial, &adb, identity.as_deref(), cached, interval).await;
     Probe {
@@ -146,6 +146,14 @@ async fn probe(
         identity,
         eligible,
     }
+}
+
+/// Synthetic transports may be supplied by the Linux daemon fixture.
+pub(super) async fn installed(serial: &str, adb: &str) -> Option<bool> {
+    if crate::is_fake_serial(serial) {
+        return Some(true);
+    }
+    blent::usb::Adb::native(adb).installed(serial).await
 }
 
 /// Reuse only a positive package observation for this freshly verified USB identity.
@@ -164,7 +172,7 @@ async fn package_observation(
     {
         return (Some(true), Some(check));
     }
-    let eligible = crate::app_presence_with(serial, adb).await;
+    let eligible = installed(serial, adb).await;
     let installed = key
         .filter(|_| eligible == Some(true))
         .map(|identity| PackageCheck {

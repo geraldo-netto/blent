@@ -2,7 +2,7 @@
 use anyhow::{ensure, Context, Result};
 use blent_config::{
     adb::{transport_of, Transport},
-    commands::AsyncCommandExt,
+    commands::{AsyncCommandExt, COMMAND_TIMEOUT},
 };
 use std::{future::Future, path::PathBuf, pin::Pin, process::Output, time::Duration};
 
@@ -27,6 +27,18 @@ pub trait Commands: Send + Sync {
     /// across processes; in-memory adapters have no external namespace.
     fn route_lease(&self, _address: &str) -> Result<Box<dyn Send>> {
         Ok(Box::new(()))
+    }
+
+    /// Execute an ordinary command using the caller's deadline.
+    fn execute_with_timeout(
+        &self,
+        arguments: Vec<String>,
+        input: Option<Vec<u8>>,
+        timeout: Duration,
+    ) -> CommandFuture<'_> {
+        Box::pin(
+            async move { tokio::time::timeout(timeout, self.execute(arguments, input)).await? },
+        )
     }
 
     /// Retain a native display endpoint/port namespace through exact settlement.
@@ -68,10 +80,19 @@ impl Commands for NativeCommands {
     }
 
     fn execute(&self, arguments: Vec<String>, input: Option<Vec<u8>>) -> CommandFuture<'_> {
+        self.execute_with_timeout(arguments, input, COMMAND_TIMEOUT)
+    }
+
+    fn execute_with_timeout(
+        &self,
+        arguments: Vec<String>,
+        input: Option<Vec<u8>>,
+        timeout: Duration,
+    ) -> CommandFuture<'_> {
         Box::pin(async move {
             Ok(tokio::process::Command::new(&self.0)
                 .args(arguments)
-                .output_input_timeout(input.as_deref(), Duration::from_secs(5))
+                .output_input_timeout(input.as_deref(), timeout)
                 .await?)
         })
     }
@@ -79,6 +100,12 @@ impl Commands for NativeCommands {
 
 #[derive(Clone)]
 pub struct Adb<C>(pub C);
+impl Adb<NativeCommands> {
+    pub fn native(program: impl Into<PathBuf>) -> Self {
+        Self(NativeCommands(program.into()))
+    }
+}
+
 impl<C: Commands> Adb<C> {
     pub async fn inventory(&self) -> Option<Vec<String>> {
         self.all_devices().await.map(|devices| {
@@ -118,14 +145,7 @@ impl<C: Commands> Adb<C> {
     }
     pub async fn checked(&self, arguments: Vec<String>, input: Option<Vec<u8>>) -> Result<Vec<u8>> {
         let output = self.0.execute(arguments, input).await?;
-        // Android diagnostics may contain the credential command. Never log it.
-        ensure!(
-            output.status.success(),
-            "ADB command failed (exit {:?})",
-            output.status.code()
-        );
-        ensure!(output.stdout.len() <= 65536, "ADB reply exceeds 64 KiB");
-        Ok(output.stdout)
+        checked_reply(output)
     }
     pub async fn routes(&self, serial: &str) -> Result<String> {
         String::from_utf8(
@@ -134,6 +154,19 @@ impl<C: Commands> Adb<C> {
         )
         .context("ADB reverse listing is not UTF-8")
     }
+    pub async fn app_command(&self, serial: &str, script: String, timeout: Duration) -> Result<()> {
+        let reply = self
+            .0
+            .execute_with_timeout(
+                args(serial, &["shell", "-T"]),
+                Some(script.into_bytes()),
+                timeout,
+            )
+            .await?;
+        checked_reply(reply)?;
+        Ok(())
+    }
+
     pub async fn deliver(&self, serial: &str, token: &str, launch: bool) -> Result<()> {
         ensure!(
             token.len() == 64 && token.bytes().all(|byte| byte.is_ascii_hexdigit()),
@@ -144,10 +177,19 @@ impl<C: Commands> Adb<C> {
         } else {
             blent_config::android::token_delivery_command(Some(token))
         };
-        self.checked(args(serial, &["shell", "-T"]), Some(command.into_bytes()))
-            .await?;
-        Ok(())
+        self.app_command(serial, command, COMMAND_TIMEOUT).await
     }
+}
+
+fn checked_reply(output: Output) -> Result<Vec<u8>> {
+    // Android diagnostics may contain the credential command. Never log it.
+    ensure!(
+        output.status.success(),
+        "ADB command failed (exit {:?})",
+        output.status.code()
+    );
+    ensure!(output.stdout.len() <= 65536, "ADB reply exceeds 64 KiB");
+    Ok(output.stdout)
 }
 
 pub fn args(serial: &str, arguments: &[&str]) -> Vec<String> {
@@ -192,6 +234,18 @@ impl<C: Commands> Commands for Option<C> {
         match self {
             Some(commands) => commands.route_lease(address),
             None => anyhow::bail!("ADB executable unavailable"),
+        }
+    }
+
+    fn execute_with_timeout(
+        &self,
+        arguments: Vec<String>,
+        input: Option<Vec<u8>>,
+        timeout: Duration,
+    ) -> CommandFuture<'_> {
+        match self {
+            Some(commands) => commands.execute_with_timeout(arguments, input, timeout),
+            None => Box::pin(async { anyhow::bail!("ADB executable unavailable") }),
         }
     }
 

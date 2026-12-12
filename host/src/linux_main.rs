@@ -1,5 +1,7 @@
 use blent::adb_inventory;
+#[cfg(test)]
 use blent::adb_inventory::package_presence;
+use blent::usb::Adb;
 use blent::annex_scan;
 #[cfg(all(test, not(feature = "inproc-encoder")))]
 use blent::ffmpeg_args;
@@ -189,11 +191,11 @@ exit 1
 "#).unwrap();
         std::fs::set_permissions(&adb, std::fs::Permissions::from_mode(0o700)).unwrap();
         assert_eq!(
-            super::app_presence_with("UPSTREAM", adb.to_str().unwrap()).await,
+            super::discovery::installed("UPSTREAM", adb.to_str().unwrap()).await,
             Some(false)
         );
         assert_eq!(
-            super::app_presence_with("FORK", adb.to_str().unwrap()).await,
+            super::discovery::installed("FORK", adb.to_str().unwrap()).await,
             Some(true)
         );
     }
@@ -2457,6 +2459,8 @@ impl TabletConnection<'_> {
     }
 }
 
+const APP_COMMAND_BUDGET: std::time::Duration = std::time::Duration::from_secs(15);
+
 /// Start (or re-front) the app, handing it the session token as an intent
 /// extra to the shell-permission-protected TokenActivity, which stores it and
 /// fronts the singleTask launcher activity to refresh live connections.
@@ -2467,29 +2471,26 @@ impl TabletConnection<'_> {
 /// to a local process that must not receive it. Failed input authentication
 /// requests a protected broadcast, never an Activity launch.
 async fn launch_app_using(serial: &str, token: Option<&str>, adb: &str) {
-    app_command_using(serial, app_launch_command(token), "launch", adb).await;
+    let result = Adb::native(adb)
+        .app_command(serial, app_launch_command(token), APP_COMMAND_BUDGET)
+        .await;
+    report_app_command("launch", result);
 }
 
 async fn redeliver_token_using(serial: &str, token: Option<&str>, adb: &str) -> bool {
-    app_command_using(serial, token_delivery_command(token), "token delivery", adb).await
+    let result = Adb::native(adb)
+        .app_command(serial, token_delivery_command(token), APP_COMMAND_BUDGET)
+        .await;
+    report_app_command("token delivery", result)
 }
 
-async fn app_command_using(serial: &str, cmd: String, action: &str, adb: &str) -> bool {
-    use blent_config::commands::AsyncCommandExt;
-
-    let result = tokio::process::Command::new(adb)
-        .args(["-s", serial, "shell"])
-        .output_input_timeout(Some(cmd.as_bytes()), std::time::Duration::from_secs(15))
-        .await;
-    match result {
-        Ok(output) if output.status.success() => {
-            info!("Blent {action} command completed on tablet");
-            true
-        }
-        _ => {
-            warn!("Could not complete Blent {action} (is the matching app installed?)");
-            false
-        }
+fn report_app_command(action: &str, result: anyhow::Result<()>) -> bool {
+    if result.is_ok() {
+        info!("Blent {action} command completed on tablet");
+        true
+    } else {
+        warn!("Could not complete Blent {action} (is the matching app installed?)");
+        false
     }
 }
 
@@ -2526,52 +2527,18 @@ async fn unique_devices(
         .filter(|serial| !identities.contains_key(*serial))
         .collect();
     use futures_util::StreamExt;
-    let mut probes = futures_util::stream::iter(
-        missing
-            .into_iter()
-            .map(|serial| probe_device_identity(serial, adb)),
-    )
+    let adb = Adb::native(adb);
+    let mut probes = futures_util::stream::iter(missing.into_iter().map(|serial| {
+        let adb = &adb;
+        async move { (serial, adb.identity(serial).await) }
+    }))
     .buffer_unordered(4);
-    while let Some(result) = probes.next().await {
-        if let Some((serial, id)) = result {
-            identities.insert(serial, id);
+    while let Some((serial, identity)) = probes.next().await {
+        if let Some(identity) = identity {
+            identities.insert(serial.clone(), identity);
         }
     }
     select_device_transports(devices, current, identities)
-}
-
-async fn probe_device_identity(serial: &str, adb: &str) -> Option<(String, String)> {
-    let output = tokio::process::Command::new(adb)
-        .args(["-s", serial, "shell", "getprop", "ro.serialno"])
-        .output_bounded()
-        .await
-        .ok()?;
-    if !output.status.success() {
-        return None;
-    }
-    let id = blent_config::adb::physical_identity(&output.stdout)?;
-    Some((serial.to_string(), id.to_string()))
-}
-
-/// Unknown package observations preserve existing assignments (T413), but
-/// cannot admit a newly discovered transport without a successful probe.
-async fn app_presence_with(serial: &str, adb: &str) -> Option<bool> {
-    if is_fake_serial(serial) {
-        return Some(true);
-    }
-    let out = tokio::process::Command::new(adb)
-        .args([
-            "-s",
-            serial,
-            "shell",
-            "pm",
-            "path",
-            blent_config::android::PACKAGE,
-        ])
-        .output_bounded()
-        .await
-        .ok()?;
-    package_presence(&out)
 }
 
 fn select_tablet(devices: &[String], current: Option<&str>) -> Option<String> {

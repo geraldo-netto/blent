@@ -1047,3 +1047,34 @@ fn t2228_direction_marks_rejected_at_admission() {
         assert!(Routes::new(&serial, (1, 2)).is_err());
     }
 }
+
+struct DelayedAppCommand;
+
+impl Commands for DelayedAppCommand {
+    fn execute(&self, arguments: Vec<String>, input: Option<Vec<u8>>) -> CommandFuture<'_> {
+        Box::pin(async move {
+            assert_eq!(arguments, ["-s", "TEST", "shell", "-T"]);
+            assert_eq!(input.as_deref(), Some(b"script".as_slice()));
+            tokio::time::sleep(Duration::from_secs(6)).await;
+            Ok(output(0, ""))
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn t2158_app_commands_respect_the_caller_budget_and_optional_adapter() {
+    let adb = Adb(Some(DelayedAppCommand));
+    assert!(adb
+        .app_command("TEST", "script".into(), COMMAND_TIMEOUT)
+        .await
+        .is_err());
+    assert!(adb
+        .app_command("TEST", "script".into(), Duration::from_secs(15))
+        .await
+        .is_ok());
+    let absent = Adb(None::<DelayedAppCommand>);
+    assert!(absent
+        .app_command("TEST", "script".into(), COMMAND_TIMEOUT)
+        .await
+        .is_err());
+}

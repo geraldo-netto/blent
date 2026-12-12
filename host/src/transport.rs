@@ -57,10 +57,7 @@ pub fn select_device_transports(
     for serial in devices {
         // Unknown identities remain distinct; never merge unrelated tablets on
         // an empty or failed getprop response.
-        let identity = identities
-            .get(serial)
-            .map(|id| format!("device:{id}"))
-            .unwrap_or_else(|| format!("transport:{serial}"));
+        let identity = attachment_identity(serial, identities);
         if let Some(&index) = groups.get(&identity) {
             let existing = transport_of(&selected[index]);
             let candidate = transport_of(serial);

@@ -580,7 +580,7 @@ async fn check_tablet_session(
     report_live_encoder(r, cfg, session.instance).await;
     report_codec(r, cfg, codec_output.as_deref());
 
-    report_app(r, serial, crate::app_presence_with(serial, adb).await);
+    report_app(r, serial, crate::discovery::installed(serial, adb).await);
 }
 
 fn report_app(r: &mut Report, serial: &str, present: Option<bool>) {
