@@ -155,3 +155,19 @@ fn t672_selection_requires_exact_identity_and_current_topology() {
             .is_err());
     }
 }
+
+#[test]
+fn t2228_direction_marks_rejected_across_identity_contracts() {
+    assert!(crate::connection::routes::Identity::observed("平板".into(), None).is_ok());
+    for mark in ['\u{061c}', '\u{200e}', '\u{202e}', '\u{2069}'] {
+        let id = format!("HDMI{mark}1");
+        assert!(crate::connection::routes::Identity::observed(id.clone(), None).is_err());
+        assert!(crate::tablets::validate_adb_serial(&id).is_err());
+        assert!(monitor(&id, 0, 100).validate().is_err());
+        let config = crate::direct_input::Config {
+            monitor: id,
+            mode: crate::direct_input::Mode::Touch,
+        };
+        assert!(config.validate(true, false).is_err());
+    }
+}

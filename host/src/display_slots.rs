@@ -169,9 +169,7 @@ impl Slots {
         }
         match owner {
             Owner::Adb(serial) => {
-                !serial.is_empty()
-                    && serial.len() <= 1024
-                    && !serial.chars().any(char::is_control)
+                blent_config::tablets::validate_adb_serial(serial).is_ok()
                     && self.adb_available(instance)
             }
             Owner::Peer(peer) => {

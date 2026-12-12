@@ -27,10 +27,7 @@ impl Device {
     ) -> Result<Self> {
         identity.validate()?;
         ensure!(
-            name.len() <= 1024
-                && !name
-                    .chars()
-                    .any(crate::connection::control::names::unsafe_character),
+            name.is_empty() || crate::connection::control::names::valid_identity(&name),
             "invalid tablet name"
         );
         let name = if name.is_empty() {

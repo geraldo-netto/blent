@@ -15,11 +15,7 @@ pub const MAX_SESSIONS: usize = 4;
 /// Borrowed validation admits no native work and retains no input storage.
 pub fn validate_adb_serial(serial: &str) -> Result<()> {
     ensure!(
-        !serial.is_empty()
-            && serial.len() <= 1024
-            && !serial
-                .chars()
-                .any(crate::connection::control::names::unsafe_character),
+        crate::connection::control::names::valid_identity(serial),
         "invalid ADB identity"
     );
     Ok(())

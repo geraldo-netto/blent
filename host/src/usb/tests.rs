@@ -1039,3 +1039,11 @@ mod progress;
 mod reconnect;
 
 mod route_ownership;
+
+#[test]
+fn t2228_direction_marks_rejected_at_admission() {
+    for mark in ['\u{061c}', '\u{200e}', '\u{202e}', '\u{2069}'] {
+        let serial = format!("USB{mark}device");
+        assert!(Routes::new(&serial, (1, 2)).is_err());
+    }
+}

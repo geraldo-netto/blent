@@ -18,9 +18,7 @@ pub struct Config {
 impl Config {
     pub fn validate(&self, touch: bool, mouse: bool) -> Result<()> {
         ensure!(
-            !self.monitor.is_empty()
-                && self.monitor.len() <= 1024
-                && !self.monitor.chars().any(char::is_control),
+            crate::connection::control::names::valid_identity(&self.monitor),
             "Select a valid input monitor"
         );
         ensure!(

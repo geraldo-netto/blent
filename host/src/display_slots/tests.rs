@@ -172,3 +172,11 @@ fn t925_reservation_phase_rejects_stale_and_out_of_bounds_tickets() {
     slots.retired(ticket).unwrap();
     assert_eq!(slots.closing(ticket), None);
 }
+
+#[test]
+fn t2228_direction_marks_rejected_at_admission() {
+    for mark in ['\u{061c}', '\u{200e}', '\u{202e}', '\u{2069}'] {
+        let serial = format!("USB{mark}device");
+        assert!(Slots::new(1).unwrap().reserve(adb(&serial), 0).is_err());
+    }
+}

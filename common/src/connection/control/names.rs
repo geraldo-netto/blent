@@ -47,6 +47,11 @@ pub fn unsafe_character(value: char) -> bool {
         || matches!(value, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
 }
 
+/// External tablet, route and monitor identifiers share a 1024-byte display bound.
+pub fn valid_identity(value: &str) -> bool {
+    !value.is_empty() && value.len() <= 1024 && !value.chars().any(unsafe_character)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -80,7 +80,7 @@ pub struct Monitor {
 impl Monitor {
     pub fn validate(&self) -> Result<()> {
         ensure!(
-            !self.id.is_empty() && self.id.len() <= 1024 && !self.id.chars().any(char::is_control),
+            crate::connection::control::names::valid_identity(&self.id),
             "Invalid monitor identity"
         );
         ensure!(

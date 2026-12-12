@@ -159,9 +159,7 @@ pub fn args(serial: &str, arguments: &[&str]) -> Vec<String> {
 }
 
 fn valid_serial(serial: &str) -> bool {
-    !serial.is_empty()
-        && serial.len() <= 1024
-        && !serial.chars().any(char::is_control)
+    blent_config::tablets::validate_adb_serial(serial).is_ok()
         && transport_of(serial) == Transport::Usb
 }
 
