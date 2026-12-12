@@ -1,9 +1,9 @@
 """T419 SurfaceFlinger presentation timestamps; isolated replay layer only."""
 import json
 import shlex
-import subprocess
 import threading
 import time
+from android_device import Device
 
 
 def layer_name(raw, package):
@@ -25,15 +25,14 @@ def parse(raw):
 
 class PresentationSampler:
     def __init__(self, serial, package, folder):
-        self.serial, self.package, self.folder = serial, package, folder
+        self.device = Device(serial, timeout=5)
+        self.package, self.folder = package, folder
         self.stop = threading.Event()
         self.error = None
         self.thread = threading.Thread(target=self.run, daemon=True)
 
     def capture(self, command):
-        result = subprocess.run(['adb', '-s', self.serial, 'shell', command], capture_output=True,
-                                text=True, timeout=5, check=True)
-        return result.stdout
+        return self.device.capture('shell', command)
 
     def run(self):
         try:

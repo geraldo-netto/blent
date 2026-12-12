@@ -1,8 +1,10 @@
 """T589: missing/reset ART counters cannot become claimed zero allocation/GC."""
 import importlib.util
 from pathlib import Path
+import sys
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'benchmarks'))
 SPEC = importlib.util.spec_from_file_location('allocations', Path(__file__).resolve().parents[1] / 'benchmarks/android-allocations.py')
 MODULE = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MODULE)

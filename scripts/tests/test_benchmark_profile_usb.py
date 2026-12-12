@@ -77,9 +77,9 @@ class ProfileUsbTests(unittest.TestCase):
         self.assertNotIn('nobuffer', command)
 
     def test_t479_external_foreground_prevents_benchmark_launch(self):
-        with patch.object(DRIVER.DEVICE, 'capture', return_value='topResumedActivity=other.app/.Activity'):
+        with patch.object(DRIVER.Device, 'capture', return_value='topResumedActivity=other.app/.Activity'):
             with self.assertRaises(RuntimeError):
-                DRIVER.foreground('test')
+                DRIVER.trial(SimpleNamespace(serial='test'), {}, {}, {}, 0)
 
     def test_t479_summary_joins_correlated_intervals_without_adding_percentiles(self):
         summary = PIPELINE.module('summarize-profile-selection')

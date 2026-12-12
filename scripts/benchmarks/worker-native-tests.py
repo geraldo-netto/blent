@@ -7,6 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import time
+from android_device import Device
 
 PACKAGE = 'com.blent.workertest'
 RECEIVER = PACKAGE + '/com.blent.WorkerAcceptanceReceiver'
@@ -25,36 +26,20 @@ def main():
     assert metadata['package'] == PACKAGE
     assert hashlib.sha256(apk.read_bytes()).hexdigest() == metadata['apk_sha256']
     args.output.mkdir(parents=True, exist_ok=False)
-    adb = [str(args.adb), '-s', args.serial]
-
-    def command(*values):
-        return subprocess.check_output(adb + list(values), text=True, stderr=subprocess.DEVNULL, timeout=30)
-
-    def read(name):
-        return json.loads(command('shell', 'run-as', PACKAGE, 'cat', 'files/' + name))
-
-    def await_file(name, run_id=None):
-        deadline = time.monotonic() + 30
-        while time.monotonic() < deadline:
-            try:
-                result = read(name)
-                if run_id is None or result.get('run_id') == run_id:
-                    return result
-            except (subprocess.CalledProcessError, json.JSONDecodeError):
-                pass
-            time.sleep(.2)
-        raise AssertionError('Native worker acceptance deadline: ' + name)
+    device = Device(args.serial, executable=args.adb)
 
     def live_processes():
-        return [line for line in command('shell', 'ps', '-A').splitlines() if line.split()[-1].startswith(PACKAGE)]
+        return [line for line in device.capture('shell', 'ps', '-A', stderr=subprocess.DEVNULL).splitlines() if line.split()[-1].startswith(PACKAGE)]
 
     import probe_install
     with probe_install.interruptible(), probe_install.probe(args.serial, PACKAGE, apk, args.adb):
         for trial in range(2):
             run_id = 'production-' + str(trial)
-            command('shell', 'am', 'force-stop', PACKAGE)
-            command('shell', 'am', 'broadcast', '-n', RECEIVER, '--es', 'run_id', run_id)
-            result = await_file('workers.json', run_id)
+            device.capture('shell', 'am', 'force-stop', PACKAGE)
+            device.capture('shell', 'am', 'broadcast', '-n', RECEIVER, '--es', 'run_id', run_id)
+            result = device.wait_json(PACKAGE, 'files/workers.json', seconds=30, interval=.2,
+                                      partial=True, accepts=lambda row: row.get('run_id') == run_id,
+                                      timeout=30, message='Native worker acceptance deadline: workers.json')
             assert 'error' not in result, result
             assert len({row['pid'] for row in result['workers']}) == 4
             assert result['cleanup_hang_contained'] and result['worker_death_observed']
@@ -64,9 +49,10 @@ def main():
             (args.output / (run_id + '.json')).write_text(json.dumps(result, indent=2) + '\n')
             # Only the controller may remain. Each idle resource process must exit.
             assert all(line.split()[-1] == PACKAGE for line in live_processes()), live_processes()
-        command('shell', 'run-as', PACKAGE, 'rm', '-f', 'files/owner-death.json')
-        command('shell', 'am', 'broadcast', '-n', RECEIVER, '--ez', 'owner_death', 'true')
-        result = await_file('owner-death.json')
+        device.capture('shell', 'run-as', PACKAGE, 'rm', '-f', 'files/owner-death.json')
+        device.capture('shell', 'am', 'broadcast', '-n', RECEIVER, '--ez', 'owner_death', 'true')
+        result = device.wait_json(PACKAGE, 'files/owner-death.json', seconds=30, interval=.2,
+                                  partial=True, timeout=30, message='Native worker acceptance deadline: owner-death.json')
         deadline = time.monotonic() + 5
         while live_processes() and time.monotonic() < deadline:
             time.sleep(.2)

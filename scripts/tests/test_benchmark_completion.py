@@ -30,8 +30,8 @@ class CompletionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             args = SimpleNamespace(output=Path(directory) / 'output', serial='fixture', seconds=1,
                                    warmup=0, trials=1, variants=[('candidate', 'legacy')])
-            with patch.object(device, 'capture', return_value='fixture') as capture, \
-                    patch.object(device, 'trial'), patch.object(device.subprocess, 'check_output', return_value='adb'):
+            with patch.object(device.Device, 'capture', return_value='fixture') as capture, \
+                    patch.object(device, 'trial'), patch.object(device.Device, 'version', return_value='adb'):
                 device.run(args)
             self.assert_no_relaunch(capture)
 
@@ -45,7 +45,7 @@ class CompletionTests(unittest.TestCase):
             args = SimpleNamespace(plan=root / 'plan.json', provenance=root / 'provenance.json',
                                    output=root / 'output', serial='fixture')
             with patch.object(plan, 'verify_apk'), patch.object(plan.DEVICE, 'trial'), \
-                    patch.object(plan.DEVICE, 'capture', return_value='fixture') as capture:
+                    patch.object(plan.Device, 'capture', return_value='fixture') as capture:
                 plan.run(args)
             self.assert_no_relaunch(capture)
 
@@ -55,10 +55,10 @@ class CompletionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             args = SimpleNamespace(output=Path(directory), serial='fixture')
             row = dict(scene='motion', rate=60, encoder='libx264', selection={})
-            with patch.object(driver, 'foreground'), patch.object(driver, 'connect'), \
+            with patch.object(driver.Device, 'require_foreground'), patch.object(driver, 'connect'), \
                     patch.object(driver, 'stream', return_value=result), patch.object(driver.socket, 'socket') as socket, \
-                    patch.object(driver.DEVICE, 'capture', return_value='fixture') as capture, \
-                    patch.object(driver.DEVICE, 'adb'), patch.object(driver.DEVICE, 'logs'):
+                    patch.object(driver.Device, 'capture', return_value='fixture') as capture, \
+                    patch.object(driver.Device, 'run'), patch.object(driver.DEVICE, 'logs'):
                 socket.return_value.__enter__.return_value.getsockname.return_value = ('127.0.0.1', 45678)
                 driver.trial(args, row, dict(width=1280, height=800, fps=60), {}, 0)
             self.assert_no_relaunch(capture)

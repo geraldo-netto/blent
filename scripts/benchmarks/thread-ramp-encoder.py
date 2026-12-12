@@ -10,6 +10,7 @@ import struct
 import subprocess
 import time
 import profile_usb_pipeline as P
+from android_device import Device
 from profile_usb_wire import Acknowledgements, receipt
 import thread_ramp_common as C
 
@@ -17,13 +18,11 @@ USB = P.module('shared-usb')
 META = dict(width=1280, height=800, fps=60, frames=360)
 
 
-def connect(args, listener, port, folder):
-    USB.adb(args, 'shell', 'run-as', USB.PACKAGE, 'rm', '-f', 'files/result.json')
-    launch = USB.adb(args, 'shell', 'am', 'start', '-S', '-W', '-n',
+def connect(device, listener, port, folder):
+    device.capture('shell', 'run-as', USB.PACKAGE, 'rm', '-f', 'files/result.json')
+    device.require_foreground()
+    device.launch(folder, '-S', '-W', '-n',
                      f'{USB.PACKAGE}/com.blent.benchmark.MainActivity', '--ez', 'run', 'true', '--ei', 'usb_port', str(port))
-    (folder / 'launch.txt').write_text(launch)
-    if 'Status: ok' not in launch:
-        raise RuntimeError('benchmark activity did not launch')
     connection, _ = listener.accept()
     connection.settimeout(10)
     connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -58,7 +57,7 @@ def encode(args, workers, connection, acks, folder):
     return result
 
 
-def exchange(args, workers, connection, folder):
+def exchange(device, args, workers, connection, folder):
     acks = Acknowledgements(connection, receipt(USB.CHOICE))
     acks.thread.start()
     try:
@@ -68,7 +67,7 @@ def exchange(args, workers, connection, folder):
         connection.sendall(struct.pack('!I', 2))
         time.sleep(.5)
         result.update(acknowledgements=acks.rows, setups=acks.ready, error=acks.failure)
-        result['android'] = json.loads(USB.adb(args, 'shell', 'run-as', USB.PACKAGE, 'cat', 'files/result.json'))
+        result['android'] = json.loads(device.capture('shell', 'run-as', USB.PACKAGE, 'cat', 'files/result.json'))
         C.save(folder / 'result.json', result)
         if acks.failure or not result['android'].get('completed'):
             raise RuntimeError('decoder replay failed; inspect retained result')
@@ -79,7 +78,7 @@ def exchange(args, workers, connection, folder):
         acks.thread.join(timeout=3)
 
 
-def trial(args, repeat, workers):
+def trial(device, args, repeat, workers):
     folder = args.output / f'{repeat}-{workers}'
     folder.mkdir()
     with socket.socket() as listener:
@@ -88,19 +87,19 @@ def trial(args, repeat, workers):
         listener.settimeout(10)
         port = listener.getsockname()[1]
         route = f'tcp:{port}'
-        USB.adb(args, 'reverse', '--no-rebind', route, route)
+        device.capture('reverse', '--no-rebind', route, route)
         try:
-            with connect(args, listener, port, folder) as connection:
-                result = exchange(args, workers, connection, folder)
+            with connect(device, listener, port, folder) as connection:
+                result = exchange(device, args, workers, connection, folder)
         finally:
-            USB.adb(args, 'reverse', '--remove', route)
+            device.capture('reverse', '--remove', route)
     print('encoder', repeat, workers, len(result['acknowledgements']), 'ACKs', flush=True)
 
 
 def run(args):
     assert args.source.stat().st_size == META['width'] * META['height'] * 3 // 2 * META['frames']
-    foreground = USB.adb(args, 'shell', 'dumpsys', 'activity', 'activities')
-    assert any('topResumedActivity=' in line and USB.APP in line for line in foreground.splitlines())
+    device = Device(args.serial, timeout=15)
+    device.require_foreground()
     args.output.mkdir(parents=True)
     paths = [Path(__file__), Path(C.__file__), Path(P.__file__), args.source, args.policies, args.ffmpeg]
     info = C.metadata(paths)
@@ -108,14 +107,13 @@ def run(args):
                 ffmpeg=subprocess.check_output([str(args.ffmpeg), '-version'], text=True),
                 boundary='raw-input admission to USB render callback ACK; no capture/compositor/optical latency; only encoder threads overridden')
     C.save(args.output / 'metadata.json', info)
-    before = USB.adb(args, 'reverse', '--list')
+    before = device.capture('reverse', '--list')
     (args.output / 'routes-before.txt').write_text(before)
     try:
         for repeat, workers in C.order():
-            trial(args, repeat, workers)
+            trial(device, args, repeat, workers)
     finally:
-        USB.adb(args, 'shell', 'am', 'start', '-W', '-n', USB.APP)
-        after = USB.adb(args, 'reverse', '--list')
+        after = device.capture('reverse', '--list')
         (args.output / 'routes-after.txt').write_text(after)
         assert before == after, 'replay changed existing ADB routes'
 

@@ -6,6 +6,7 @@ import io
 import json
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import unittest
 from subprocess import CompletedProcess
@@ -43,10 +44,10 @@ class CameraScaleTimingTest(unittest.TestCase):
                 return CompletedProcess(command, 1, b"", diagnostic)
             return CompletedProcess(command, 0, json.dumps(REPORT).encode())
 
-        with patch.object(OBSERVER.subprocess, "run", side_effect=read), \
+        with patch.object(subprocess, "run", side_effect=read), \
                 patch.object(OBSERVER, "active", side_effect=[True, False]), \
                 patch.object(OBSERVER.time, "sleep"):
-            self.assertEqual(OBSERVER.receive("tablet", CASE), REPORT)
+            self.assertEqual(OBSERVER.receive(OBSERVER.Device("tablet"), CASE), REPORT)
 
     def test_t2105_reads_final_report_after_retirement_observation(self):
         published = False
@@ -60,18 +61,18 @@ class CameraScaleTimingTest(unittest.TestCase):
             value = REPORT if published else {"case": "earlier"}
             return CompletedProcess(command, 0, json.dumps(value).encode())
 
-        with patch.object(OBSERVER.subprocess, "run", side_effect=read), \
+        with patch.object(subprocess, "run", side_effect=read), \
                 patch.object(OBSERVER, "active", side_effect=retired):
-            self.assertEqual(OBSERVER.receive("tablet", CASE), REPORT)
+            self.assertEqual(OBSERVER.receive(OBSERVER.Device("tablet"), CASE), REPORT)
 
     def test_t2105_retired_case_requires_its_own_valid_report(self):
         for status, data, error in ((1, b"", RuntimeError),
                                     (0, b'{"case":"earlier"}', RuntimeError),
                                     (0, b"invalid JSON", json.JSONDecodeError)):
             with self.subTest(data=data), patch.object(OBSERVER, "active", return_value=False), \
-                    patch.object(OBSERVER.subprocess, "run", return_value=CompletedProcess([], status, data)), \
+                    patch.object(subprocess, "run", return_value=CompletedProcess([], status, data)), \
                     self.assertRaises(error):
-                OBSERVER.receive("tablet", CASE)
+                OBSERVER.receive(OBSERVER.Device("tablet"), CASE)
 
     def test_t1971_pattern_rejects_explicit_timing_before_adb(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -137,7 +138,7 @@ class CameraScaleTimingTest(unittest.TestCase):
             with patch.object(sys, 'argv', args(failed, '--pattern')), \
                     patch.object(OBSERVER, 'active', return_value=False), \
                     patch.object(OBSERVER, 'receive', return_value={'error': 'encoder failed'}), \
-                    patch.object(OBSERVER, 'adb', return_value=b'Active Camera Clients:\n[]'):
+                    patch.object(OBSERVER.Device, 'capture', return_value=b'Active Camera Clients:\n[]'):
                 with self.assertRaises(RuntimeError):
                     OBSERVER.main()
             self.assertIn('encoder failed', failed.read_text())
@@ -181,9 +182,9 @@ class CameraScaleTimingTest(unittest.TestCase):
                 patch.object(OBSERVER, 'active', return_value=False), \
                 patch.object(OBSERVER, 'uuid4', return_value=CASE), \
                 patch.object(OBSERVER, 'receive', return_value=REPORT), \
-                patch.object(OBSERVER, 'adb', return_value=b'Active Camera Clients:\n[]') as adb:
+                patch.object(OBSERVER.Device, 'capture', return_value=b'Active Camera Clients:\n[]') as adb:
             OBSERVER.main()
-        return next(call.args for call in adb.call_args_list if call.args[2] == 'am')
+        return next(call.args for call in adb.call_args_list if call.args[1] == 'am')
 
     @staticmethod
     def observe(result, options):
@@ -191,9 +192,9 @@ class CameraScaleTimingTest(unittest.TestCase):
                 patch.object(OBSERVER, 'active', return_value=False), \
                 patch.object(OBSERVER, 'uuid4', return_value=CASE), \
                 patch.object(OBSERVER, 'receive', return_value=REPORT), \
-                patch.object(OBSERVER, 'adb', return_value=b'Active Camera Clients:\n[]') as adb:
+                patch.object(OBSERVER.Device, 'capture', return_value=b'Active Camera Clients:\n[]') as adb:
             OBSERVER.main()
-        return next(call.args for call in adb.call_args_list if call.args[2] == 'am')
+        return next(call.args for call in adb.call_args_list if call.args[1] == 'am')
 
 
 class FakeTablet:
@@ -201,7 +202,7 @@ class FakeTablet:
     def __init__(self, files):
         self.files, self.calls = dict(files), []
 
-    def __call__(self, serial, *command):
+    def __call__(self, *command, **options):
         self.calls.append(command)
         if command[:2] == ('shell', 'dumpsys'):
             return b'Active Camera Clients:\n[]'
@@ -217,7 +218,7 @@ class CameraScaleRecordingTest(unittest.TestCase):
         with patch.object(sys, 'argv', args(result, '--pattern')), \
                 patch.object(OBSERVER, 'active', return_value=False), \
                 patch.object(OBSERVER, 'uuid4', return_value=report['case']), \
-                patch.object(OBSERVER, 'receive', return_value=report), patch.object(OBSERVER, 'adb', tablet):
+                patch.object(OBSERVER, 'receive', return_value=report), patch.object(OBSERVER.Device, 'capture', tablet):
             OBSERVER.main()
 
     def test_t1950_interleaved_cases_retrieve_only_their_own_clip(self):

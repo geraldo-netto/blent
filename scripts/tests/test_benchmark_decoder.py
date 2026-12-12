@@ -186,8 +186,8 @@ class DecoderBenchmarkTests(unittest.TestCase):
             selected = [('candidate', 'callback-unhinted')]
             args = SimpleNamespace(output=Path(directory) / 'run', serial='test-device',
                                    seconds=30, warmup=5, trials=1, variants=selected)
-            with patch.object(BENCH, 'capture', return_value='test fingerprint'), \
-                    patch.object(BENCH.subprocess, 'check_output', return_value='test adb'), \
+            with patch.object(BENCH.Device, 'fingerprint', return_value='test fingerprint'), \
+                    patch.object(BENCH.Device, 'version', return_value='test adb'), \
                     patch.object(BENCH, 'trial') as trial:
                 BENCH.run(args)
             metadata = json.loads((args.output / 'metadata.json').read_text())

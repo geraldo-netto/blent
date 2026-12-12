@@ -1,9 +1,9 @@
 """Bounded, read-only tablet process/foreground checks for full-device baselines."""
 import json
 import re
-import subprocess
 import threading
 import time
+from android_device import Device
 from observe import process_stat
 
 QUERY = ('p=$(pidof io.github.geraldo_netto.blent); test -n "$p" || exit 1; '
@@ -26,7 +26,7 @@ def parse_snapshot(output):
 
 
 def snapshot(serial):
-    result = subprocess.run(['adb', '-s', serial, 'shell', QUERY], capture_output=True, text=True, timeout=2)
+    result = Device(serial, timeout=2).run('shell', QUERY, capture_output=True, text=True, check=False)
     if result.returncode:
         raise ValueError(f'tablet session query failed ({result.returncode})')
     return parse_snapshot(result.stdout)

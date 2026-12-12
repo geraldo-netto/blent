@@ -11,20 +11,13 @@ import socket
 import struct
 import subprocess
 import time
-from types import SimpleNamespace
+from android_device import Device
 import profile_usb_pipeline as PIPELINE
 from profile_usb_wire import Acknowledgements, receipt
 
 PLAN = PIPELINE.module('decoder-plan')
 DEVICE = PLAN.DEVICE
 PACKAGE = 'com.blent.decoderbench.candidate'
-
-
-def foreground(serial):
-    state = DEVICE.capture(serial, 'shell', 'dumpsys', 'activity', 'activities')
-    top = [line for line in state.splitlines() if 'topResumedActivity=' in line]
-    if len(top) != 1 or 'io.github.geraldo_netto.blent/com.blent.MainActivity' not in top[0]:
-        raise RuntimeError('tablet is not available in the authorized Blent foreground')
 
 
 def validate(rows, meta):
@@ -38,14 +31,11 @@ def validate(rows, meta):
             raise ValueError('replay exceeds verified corpus')
 
 
-def connect(args, listener, port, metadata, folder):
-    DEVICE.adb(args.serial, 'shell', 'run-as', PACKAGE, 'rm', '-f', 'files/result.json', capture_output=True)
-    output = DEVICE.capture(args.serial, 'shell', 'am', 'start', '-S', '-W', '-n',
+def connect(device, listener, port, metadata, folder):
+    device.run('shell', 'run-as', PACKAGE, 'rm', '-f', 'files/result.json', capture_output=True)
+    device.launch(folder, '-S', '-W', '-n',
                             f'{PACKAGE}/com.blent.benchmark.MainActivity', '--ez', 'run', 'true',
                             '--ei', 'usb_port', str(port))
-    (folder / 'launch.txt').write_text(output)
-    if 'Status: ok' not in output:
-        raise RuntimeError('replay Activity did not launch')
     connection, _ = listener.accept()
     connection.settimeout(4)
     connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
@@ -54,7 +44,7 @@ def connect(args, listener, port, metadata, folder):
     return connection
 
 
-def stream(args, row, meta, policy, connection, folder):
+def stream(device, args, row, meta, policy, connection, folder):
     acks = Acknowledgements(connection, receipt(row['selection']['decoder_selection']))
     acks.thread.start()
     phases = []
@@ -69,7 +59,7 @@ def stream(args, row, meta, policy, connection, folder):
             # Allow outstanding callbacks before a controlled decoder restart.
             time.sleep(.3)
             connection.sendall(struct.pack('!I', 1 if number == 0 else 2))
-        replay = DEVICE.wait_result(SimpleNamespace(serial=args.serial, seconds=5, warmup=0), PACKAGE)
+        replay = DEVICE.wait_result(device, PACKAGE, 25)
         if not replay.get('completed') or acks.failure:
             raise RuntimeError(f'incomplete replay: {replay.get("error", acks.failure)}')
         return dict(phases=phases, acknowledgements=acks.rows, setups=acks.ready, android=replay)
@@ -82,12 +72,12 @@ def stream(args, row, meta, policy, connection, folder):
 
 
 def trial(args, row, meta, policy, number):
-    foreground(args.serial)
+    device = Device(args.serial)
+    device.require_foreground()
     folder = args.output / f'trial-{number:03d}'
     folder.mkdir()
     (folder / 'request.json').write_text(json.dumps(row, indent=2) + '\n')
-    before = DEVICE.capture(args.serial, 'shell', 'dumpsys', 'battery')
-    (folder / 'battery-before.txt').write_text(before)
+    (folder / 'battery-before.txt').write_text(device.battery())
     metadata = dict(width=meta['width'], height=meta['height'], fps=meta['fps'], mime='video/avc', selection=row['selection'])
     with socket.socket() as listener:
         listener.bind(('127.0.0.1', 0))
@@ -95,18 +85,18 @@ def trial(args, row, meta, policy, number):
         listener.settimeout(5)
         port = listener.getsockname()[1]
         route = f'tcp:{port}'
-        if route in DEVICE.capture(args.serial, 'reverse', '--list').split():
+        if route in device.capture('reverse', '--list').split():
             raise RuntimeError('benchmark route already exists')
-        DEVICE.adb(args.serial, 'reverse', '--no-rebind', route, route, capture_output=True)
+        device.run('reverse', '--no-rebind', route, route, capture_output=True)
         try:
-            connection = connect(args, listener, port, metadata, folder)
-            result = stream(args, row, meta, policy, connection, folder)
+            connection = connect(device, listener, port, metadata, folder)
+            result = stream(device, args, row, meta, policy, connection, folder)
         finally:
-            DEVICE.adb(args.serial, 'reverse', '--remove', route, capture_output=True)
+            device.run('reverse', '--remove', route, capture_output=True)
     (folder / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
-    (folder / 'battery-after.txt').write_text(DEVICE.capture(args.serial, 'shell', 'dumpsys', 'battery'))
-    (folder / 'thermal-after.txt').write_text(DEVICE.capture(args.serial, 'shell', 'dumpsys', 'thermalservice'))
-    DEVICE.logs(args, PACKAGE, folder)
+    (folder / 'battery-after.txt').write_text(device.battery())
+    (folder / 'thermal-after.txt').write_text(device.thermal())
+    DEVICE.logs(device, PACKAGE, folder)
     print(number, row['scene'], row['rate'], row['encoder'], len(acks_rows(result)), 'ACKs', flush=True)
 
 

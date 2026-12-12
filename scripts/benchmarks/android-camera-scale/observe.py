@@ -5,31 +5,27 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import subprocess
+import sys
 import time
 from uuid import uuid4
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from android_device import Device
 
 PACKAGE = "com.blent.scaletrial"
 
 
-def adb(serial, *args):
-    return subprocess.run(["adb", "-s", serial, *args], check=True, capture_output=True).stdout
+def active(device):
+    return b"ServiceRecord{" in device.capture("shell", "dumpsys", "activity", "services", PACKAGE, text=False)
 
 
-def active(serial):
-    return b"ServiceRecord{" in adb(serial, "shell", "dumpsys", "activity", "services", PACKAGE)
-
-
-def receive(serial, case):
+def receive(device, case):
     while True:
-        running = active(serial)
+        running = active(device)
         # The shell protocol reports cat's exit status when publication is pending.
-        result = subprocess.run(["adb", "-s", serial, "shell", "-T", "run-as", PACKAGE,
-                                 "cat", "files/result.json"], capture_output=True)
-        if result.returncode == 0:
-            report = json.loads(result.stdout)
-            if report.get("case") == case:
-                return report
+        report = device.read_json(PACKAGE, "files/result.json", transport=("shell", "-T"))
+        if report is not None and report.get("case") == case:
+            return report
         if not running:
             raise RuntimeError("Trial service retired without publishing its result")
         time.sleep(0.25)
@@ -89,36 +85,36 @@ def release(paths):
         path.unlink(missing_ok=True)
 
 
-def admit(serial):
-    if active(serial):
+def admit(device):
+    if active(device):
         raise RuntimeError("An existing trial is running")
-    clients = adb(serial, "shell", "dumpsys", "media.camera").partition(b"Active Camera Clients:")[2]
+    clients = device.capture("shell", "dumpsys", "media.camera", text=False).partition(b"Active Camera Clients:")[2]
     if not clients.lstrip().startswith(b"[]"):
         raise RuntimeError("Camera is busy or idle state unavailable")
 
 
-def recording(serial, case, report):
+def recording(device, case, report):
     """Retrieve, verify and remove the clip bound to this case (T1950)."""
     name = f"pattern-{case}.h264"
     digest = report.get("recording_sha256", "")
     path = "files/" + name
     try:
-        data = adb(serial, "exec-out", "run-as", PACKAGE, "cat", path)
+        data = device.capture("exec-out", "run-as", PACKAGE, "cat", path, text=False)
     finally:
-        adb(serial, "shell", "run-as", PACKAGE, "rm", "-f", path)
+        device.capture("shell", "run-as", PACKAGE, "rm", "-f", path)
     valid = report.get("recording") == name and re.fullmatch("[0-9a-f]{64}", digest)
     if not valid or hashlib.sha256(data).hexdigest() != digest:
         raise RuntimeError("Pattern recording is not bound to this case")
     return data
 
 
-def run_case(args, case):
-    adb(args.serial, "shell", "am", "start-foreground-service", "-n", PACKAGE + "/.ScaleTrial",
+def run_case(device, args, case):
+    device.capture("shell", "am", "start-foreground-service", "-n", PACKAGE + "/.ScaleTrial",
         "--es", "case", case, "--es", "camera", args.camera, "--es", "input", args.input,
         "--es", "output", args.output, "--ez", "scale", str(args.scaled).lower(),
         "--ez", "pattern", str(args.pattern).lower(), *timing_extras(args))
-    report = receive(args.serial, case)
-    while active(args.serial):
+    report = receive(device, case)
+    while active(device):
         time.sleep(0.25)
     return report
 
@@ -126,10 +122,11 @@ def run_case(args, case):
 def main():
     args = parse_options()
     paths = reserve(outputs(args))
+    device = Device(args.serial)
     try:
-        admit(args.serial)
+        admit(device)
         case = str(uuid4())
-        report = run_case(args, case)
+        report = run_case(device, args, case)
     except BaseException:
         release(paths)
         raise
@@ -138,7 +135,7 @@ def main():
         if "error" in report:
             raise RuntimeError(report["error"])
         if args.pattern:
-            paths[1].write_bytes(recording(args.serial, case, report))
+            paths[1].write_bytes(recording(device, case, report))
     except BaseException:
         release(paths[1:])
         raise

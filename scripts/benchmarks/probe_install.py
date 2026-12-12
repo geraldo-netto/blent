@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """T624: install a disposable test APK for one workload, then remove it."""
 from contextlib import contextmanager
+from functools import partial
 import importlib.util
 from pathlib import Path
 import re
@@ -8,6 +9,7 @@ import hashlib
 import socket
 import signal
 import subprocess
+from android_device import Device
 
 PROFILES = {'io.github.geraldo_netto.blent.profile', 'io.github.geraldo_netto.blent.optimized'}
 PROBES = {
@@ -58,12 +60,11 @@ def installed(adb, package, apk):
 def probe(serial, package, apk, executable='adb'):
     validate_apk(package, apk_report(apk))
     key = hashlib.sha256((serial + '\0' + package).encode()).hexdigest()
-    def adb(*parts):
-        return subprocess.check_output([str(executable), '-s', serial, *parts], text=True, stderr=subprocess.STDOUT, timeout=120)
+    device = Device(serial, executable=executable, timeout=120)
     # Linux abstract sockets serialize these local drivers and vanish on exit.
     with socket.socket(socket.AF_UNIX) as lock:
         lock.bind('\0blent-benchmark-' + key)
-        with installed(adb, package, apk):
+        with installed(partial(device.capture, stderr=subprocess.STDOUT), package, apk):
             yield
 
 

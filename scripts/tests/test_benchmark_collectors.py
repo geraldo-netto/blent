@@ -102,7 +102,7 @@ class CollectorTests(unittest.TestCase):
                 sampler.stop.set()
                 return SimpleNamespace(stdout='16666666\n1000 2000 3000\n')
 
-            with patch.object(surface.subprocess, 'run', side_effect=reply):
+            with patch.object(subprocess, 'run', side_effect=reply):
                 sampler.thread.start()
                 sampler.thread.join(timeout=2)
                 sampler.close()
@@ -118,7 +118,7 @@ class CollectorTests(unittest.TestCase):
     def test_t497_surface_collector_keeps_parse_command_and_retirement_errors(self):
         with tempfile.TemporaryDirectory() as directory:
             sampler = surface.PresentationSampler('fixture', 'fixture.app', Path(directory))
-            with patch.object(surface.subprocess, 'run', side_effect=subprocess.TimeoutExpired('fixture', 5)):
+            with patch.object(subprocess, 'run', side_effect=subprocess.TimeoutExpired('fixture', 5)):
                 sampler.thread.start()
                 sampler.thread.join(timeout=2)
                 sampler.close()

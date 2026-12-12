@@ -14,6 +14,7 @@ import time
 
 from observe import Sampler, command, filtered_logs
 from workload import Workload, phases
+from android_device import Device
 from android_session import AndroidSessionMonitor
 
 
@@ -41,7 +42,8 @@ def ensure_target(geometry):
 
 
 def metadata(args, monitors):
-    code, pid, _ = command(['adb', '-s', args.serial, 'shell', 'pidof', 'io.github.geraldo_netto.blent'])
+    device = Device(args.serial)
+    code, pid, _ = command(device.command('shell', 'pidof', 'io.github.geraldo_netto.blent'))
     if code or not pid.isdigit():
         raise ValueError('Blent must already be running on the tablet')
     scripts = Path(__file__).parent
@@ -53,12 +55,12 @@ def metadata(args, monitors):
                   scripts={p.name: hashlib.sha256(p.read_bytes()).hexdigest()
                            for p in scripts.glob('*.py')})
     result['host_kernel'] = command(['uname', '-srvm'])[1]
-    result['android_build'] = command(['adb', '-s', args.serial, 'shell', 'getprop', 'ro.build.fingerprint'])[1]
+    result['android_build'] = command(device.command('shell', 'getprop', 'ro.build.fingerprint'))[1]
     return result
 
 
 def android_unit(serial, name):
-    code, output, _ = command(['adb', '-s', serial, 'shell', 'getconf', name])
+    code, output, _ = command(Device(serial).command('shell', 'getconf', name))
     if code or not re.fullmatch(r'[0-9]+', output):
         raise ValueError(f'Cannot verify Android {name}; getconf must return a positive integer')
     value = int(output)
@@ -82,8 +84,8 @@ def start_logs(args, meta):
     try:
         logs.append(filtered_logs(['journalctl', '--user', '-u', 'blent', '-f', '-n', '0', '-o', 'json'],
                                   args.output / 'host-windows.jsonl', host_pattern, True))
-        logs.append(filtered_logs(['adb', '-s', args.serial, 'logcat', f'--pid={meta["android_pid"]}',
-                                   '-v', 'epoch', '-T', '1'], args.output / 'android.log', android_pattern))
+        logs.append(filtered_logs(Device(args.serial).command('logcat', f'--pid={meta["android_pid"]}',
+                                                         '-v', 'epoch', '-T', '1'), args.output / 'android.log', android_pattern))
     except BaseException:
         retire_logs(logs)
         raise

@@ -3,14 +3,7 @@
 import argparse
 import json
 from pathlib import Path
-import subprocess
-import time
-
-PACKAGE = 'io.github.geraldo_netto.blent.profile'
-
-
-def adb(serial, *args):
-    return subprocess.check_output(['adb', '-s', serial, *args], text=True, timeout=20)
+from android_device import Device, PROFILE_PACKAGE as PACKAGE
 
 
 def difference(before, after, key):
@@ -33,35 +26,23 @@ def summarize(row):
         boundary_gc_count=difference(after, settled, 'art.gc.gc-count'))
 
 
-def await_result(serial):
-    deadline = time.monotonic() + 60
-    while time.monotonic() < deadline:
-        result = subprocess.run(['adb', '-s', serial, 'shell', 'run-as', PACKAGE,
-                                 'cat', 'files/allocations.json'], capture_output=True, text=True, timeout=10)
-        if result.returncode == 0:
-            data = json.loads(result.stdout)
-            if 'error' in data:
-                raise RuntimeError(data['error'])
-            return data
-        time.sleep(.5)
-    raise TimeoutError('allocation workload did not complete within 60 seconds')
-
-
 def run(args):
     args.output.mkdir()
-    apk = adb(args.serial, 'shell', 'pm', 'path', PACKAGE).strip().removeprefix('package:')
-    metadata = dict(fingerprint=adb(args.serial, 'shell', 'getprop', 'ro.build.fingerprint').strip(),
-                    apk=adb(args.serial, 'shell', 'sha256sum', apk).split()[0], trials=args.trials)
+    device = Device(args.serial, timeout=20)
+    metadata = dict(fingerprint=device.fingerprint(), apk=device.apk_sha256(PACKAGE), trials=args.trials)
     (args.output / 'metadata.json').write_text(json.dumps(metadata, indent=2) + '\n')
     rows = []
     for trial in range(args.trials):
-        adb(args.serial, 'shell', 'am', 'force-stop', PACKAGE)
-        adb(args.serial, 'shell', 'run-as', PACKAGE, 'rm', '-f', 'files/allocations.json')
-        adb(args.serial, 'shell', 'am', 'start', '-W', '-n', PACKAGE + '/com.blent.AllocationProfileActivity')
-        data = await_result(args.serial)
+        device.capture('shell', 'am', 'force-stop', PACKAGE)
+        device.capture('shell', 'run-as', PACKAGE, 'rm', '-f', 'files/allocations.json')
+        device.capture('shell', 'am', 'start', '-W', '-n', PACKAGE + '/com.blent.AllocationProfileActivity')
+        data = device.wait_json(PACKAGE, 'files/allocations.json', seconds=60, interval=.5,
+                                message='allocation workload did not complete within 60 seconds')
+        if 'error' in data:
+            raise RuntimeError(data['error'])
         (args.output / f'{trial}.json').write_text(json.dumps(data, indent=2) + '\n')
-        pid = adb(args.serial, 'shell', 'pidof', PACKAGE).strip()
-        (args.output / f'{trial}-logcat.txt').write_text(adb(args.serial, 'logcat', '-d', '--pid=' + pid))
+        pid = device.capture('shell', 'pidof', PACKAGE).strip()
+        (args.output / f'{trial}-logcat.txt').write_text(device.capture('logcat', '-d', '--pid=' + pid))
         rows.append(dict(trial=trial, source=data['source'], workloads=[summarize(row) for row in data['workloads']]))
         print('trial', trial, 'complete', flush=True)
     (args.output / 'summary.json').write_text(json.dumps(rows, indent=2) + '\n')

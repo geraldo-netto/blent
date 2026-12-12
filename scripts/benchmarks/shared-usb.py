@@ -1,27 +1,21 @@
 #!/usr/bin/env python3
 """T418 matched conversion/encode/USB/render-callback-ACK replay, not optical latency."""
 import argparse
-import importlib.util
 import json
-import os
 from pathlib import Path
 import socket
 import struct
 import subprocess
 import time
+from android_device import Device
 from profile_usb_wire import Acknowledgements, receipt
 
 PACKAGE = 'com.blent.decoderbench.candidate'
-APP = 'io.github.geraldo_netto.blent/com.blent.MainActivity'
 CHOICE = dict(name='c2.unisoc.avc.decoder', stream=dict(codec='h264', profile='baseline', level=50, depth=8),
               low_latency=False, operating_rate=120)
 
 
-def adb(args, *command):
-    return subprocess.check_output(['adb', '-s', args.serial, *command], text=True, timeout=15)
-
-
-def one(args, repeat, mode):
+def one(device, args, repeat, mode):
     prefix = args.output / f'{repeat}-{mode}'
     metadata = dict(width=1280, height=800, fps=60, mime='video/avc',
                     selection=dict(decoder_protocol=2, decoder_selection=CHOICE))
@@ -31,14 +25,13 @@ def one(args, repeat, mode):
         listener.settimeout(10)
         port = listener.getsockname()[1]
         route = f'tcp:{port}'
-        adb(args, 'reverse', '--no-rebind', route, route)
+        device.capture('reverse', '--no-rebind', route, route)
         try:
-            adb(args, 'shell', 'run-as', PACKAGE, 'rm', '-f', 'files/result.json')
-            launch = adb(args, 'shell', 'am', 'start', '-S', '-W', '-n',
-                f'{PACKAGE}/com.blent.benchmark.MainActivity', '--ez', 'run', 'true', '--ei', 'usb_port', str(port))
-            prefix.with_suffix('.launch').write_text(launch)
-            if 'Status: ok' not in launch:
-                raise RuntimeError('benchmark activity did not launch')
+            device.capture('shell', 'run-as', PACKAGE, 'rm', '-f', 'files/result.json')
+            device.require_foreground()
+            device.launch(prefix.parent, '-S', '-W', '-n',
+                f'{PACKAGE}/com.blent.benchmark.MainActivity', '--ez', 'run', 'true', '--ei', 'usb_port', str(port),
+                name=prefix.with_suffix('.launch').name)
             connection, _ = listener.accept()
             with connection:
                 connection.settimeout(10)
@@ -57,7 +50,7 @@ def one(args, repeat, mode):
                             stderr=log, text=True, timeout=25)
                     time.sleep(1)
                     host = json.loads(output)
-                    android = json.loads(adb(args, 'shell', 'run-as', PACKAGE, 'cat', 'files/result.json'))
+                    android = json.loads(device.capture('shell', 'run-as', PACKAGE, 'cat', 'files/result.json'))
                     result = dict(repeat=repeat, mode=mode, host=host, acks=acks.rows, setups=acks.ready,
                                   android=android, error=acks.failure)
                     prefix.with_suffix('.json').write_text(json.dumps(result, indent=2) + '\n')
@@ -72,7 +65,7 @@ def one(args, repeat, mode):
                     connection.shutdown(socket.SHUT_RDWR)
                     acks.thread.join(timeout=2)
         finally:
-            adb(args, 'reverse', '--remove', route)
+            device.capture('reverse', '--remove', route)
     print(repeat, mode, len(acks.rows), 'ACKs', flush=True)
 
 
@@ -98,20 +91,18 @@ def main():
 
 
 def run(args):
+    device = Device(args.serial, timeout=15)
     args.output.mkdir()
-    foreground = adb(args, 'shell', 'dumpsys', 'activity', 'activities')
-    if not any('topResumedActivity=' in line and APP in line for line in foreground.splitlines()):
-        raise RuntimeError('Blent must already be visible and unlocked')
-    before = adb(args, 'reverse', '--list')
+    device.require_foreground()
+    before = device.capture('reverse', '--list')
     (args.output / 'routes-before.txt').write_text(before)
     try:
         for repeat in range(args.repeats):
             for mode in (['fifo', 'shared'] if repeat % 2 == 0 else ['shared', 'fifo']):
-                one(args, repeat, mode)
+                one(device, args, repeat, mode)
     finally:
         # No force-stop of Blent, power key, lock action, ADB reset or display detach.
-        adb(args, 'shell', 'am', 'start', '-W', '-n', APP)
-        after = adb(args, 'reverse', '--list')
+        after = device.capture('reverse', '--list')
         (args.output / 'routes-after.txt').write_text(after)
         if after != before:
             raise RuntimeError('ADB routes changed during replay')

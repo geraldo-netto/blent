@@ -3,10 +3,12 @@ import importlib.util
 from pathlib import Path
 import signal
 import subprocess
+import sys
 import unittest
 from unittest.mock import Mock, patch
 
 PATH = Path(__file__).resolve().parents[1] / 'benchmarks/probe_install.py'
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'benchmarks'))
 SPEC = importlib.util.spec_from_file_location('profile_session', PATH)
 SESSION = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SESSION)

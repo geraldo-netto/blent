@@ -6,6 +6,7 @@ import re
 import subprocess
 import threading
 import time
+from android_device import Device
 
 
 def command(args):
@@ -72,7 +73,7 @@ def battery_values(raw):
 
 class Sampler:
     def __init__(self, serial, folder, state, stop, extra_pids, *, android_page_size):
-        self.adb = ['adb', '-s', serial]
+        self.device = Device(serial)
         self.folder, self.state, self.stop = folder, state, stop
         self.extra_pids = extra_pids
         self.android_page_size = android_page_size
@@ -83,7 +84,7 @@ class Sampler:
         self.file = (folder / 'samples.jsonl').open('w')
 
     def android(self, args):
-        code, out, err = command(self.adb + ['shell'] + args)
+        code, out, err = command(self.device.command('shell', *args))
         return {'code': code, 'out': out, 'error': err}
 
     def app_process(self):

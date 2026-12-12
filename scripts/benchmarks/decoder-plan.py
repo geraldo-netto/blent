@@ -8,6 +8,7 @@ from pathlib import Path
 import re
 import shutil
 from types import SimpleNamespace
+from android_device import Device
 
 SPEC = importlib.util.spec_from_file_location('decoder_device', Path(__file__).with_name('decoder-device.py'))
 DEVICE = importlib.util.module_from_spec(SPEC)
@@ -40,11 +41,7 @@ def validate(plan):
 
 def verify_apk(serial, provenance):
     package = provenance['package']
-    paths = DEVICE.capture(serial, 'shell', 'pm', 'path', package).strip().splitlines()
-    if len(paths) != 1 or not paths[0].startswith('package:/'):
-        raise ValueError('expected one installed replay APK')
-    path = paths[0].removeprefix('package:')
-    digest = DEVICE.capture(serial, 'shell', 'sha256sum', path).split()[0]
+    digest = Device(serial).apk_sha256(package)
     if digest != provenance['apk_sha256']:
         raise ValueError('installed replay APK differs from supplied provenance')
 
@@ -60,7 +57,7 @@ def run(args):
         raise ValueError('unexpected replay package')
     metadata = dict(plan=plan, plan_sha256=hashlib.sha256(args.plan.read_bytes()).hexdigest(),
                     provenance=provenance, serial=args.serial,
-                    fingerprint=DEVICE.capture(args.serial, 'shell', 'getprop', 'ro.build.fingerprint').strip())
+                    fingerprint=Device(args.serial).fingerprint())
     verify_apk(args.serial, provenance)
     (args.output / 'metadata.json').write_text(json.dumps(metadata, indent=2) + '\n')
     shutil.copy2(__file__, args.output / 'decoder-plan.py.txt')

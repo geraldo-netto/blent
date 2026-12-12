@@ -6,7 +6,6 @@ from pathlib import Path
 import sys
 import tarfile
 import tempfile
-from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -91,9 +90,9 @@ class RectEvidenceTests(unittest.TestCase):
 
     def test_t419_foreground_check_never_starts_over_another_app(self):
         for activity in ['other.app/.MainActivity', 'com.blent.rectbench/com.blent.benchmark.MainActivity']:
-            with self.subTest(activity=activity), patch.object(DEVICE, 'capture', return_value='topResumedActivity=' + activity):
+            with self.subTest(activity=activity), patch.object(DEVICE.Device, 'capture', return_value='topResumedActivity=' + activity):
                 with self.assertRaises(RuntimeError):
-                    DEVICE.foreground(SimpleNamespace(serial='fixture'))
+                    DEVICE.Device('fixture').require_foreground()
 
     def test_t419_video_duplicates_are_rejected_and_missing_callbacks_are_reported(self):
         result = dict(sent=3, stats=dict(rendered=2, duplicates=0, invalidations=0, arrival_to_callback_us=[1000, 2000]))

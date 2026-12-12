@@ -24,7 +24,7 @@ class DecoderPlanTests(unittest.TestCase):
             provenance.write_text(json.dumps(dict(package='com.blent.decoderbench.candidate', apk_sha256='a' * 64)))
             args = SimpleNamespace(plan=plan, provenance=provenance, output=root / 'output', serial='device')
             responses = ['fingerprint', 'package:/data/app/replay/base.apk\n', installed + '  /data/app/replay/base.apk\n']
-            with patch.object(BENCH.DEVICE, 'capture', side_effect=responses), patch.object(BENCH.DEVICE, 'trial') as trial:
+            with patch.object(BENCH.Device, 'capture', side_effect=responses), patch.object(BENCH.DEVICE, 'trial') as trial:
                 with self.assertRaises(ValueError):
                     BENCH.run(args)
                 trial.assert_not_called()

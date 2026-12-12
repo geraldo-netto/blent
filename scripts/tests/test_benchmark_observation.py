@@ -230,7 +230,7 @@ class AndroidFocusSectionTests(unittest.TestCase):
             output += ''.join(text for command, text in sections.items() if command in query)
             return SimpleNamespace(returncode=0, stdout=output)
 
-        with patch('android_session.subprocess.run', side_effect=shell):
+        with patch('android_device.subprocess.run', side_effect=shell):
             result = snapshot('tablet')
         self.assertTrue(result['foreground'])
 
@@ -242,7 +242,7 @@ class TabletSessionTests(unittest.TestCase):
             self.assertEqual(kwargs['timeout'], 2)
             self.assertNotIn('am start', args[-1])
             return SimpleNamespace(returncode=0, stdout=FOREGROUND)
-        with patch('android_session.subprocess.run', side_effect=run):
+        with patch('android_device.subprocess.run', side_effect=run):
             self.assertEqual(snapshot('fixture'), dict(pid=123, start_ticks=900, foreground=True))
 
     def test_t470_background_unknown_focus_and_keyguard_are_rejected(self):
@@ -254,10 +254,10 @@ class TabletSessionTests(unittest.TestCase):
                 parse_snapshot(text)
 
     def test_t470_adb_failure_and_timeout_reject_measurement(self):
-        with patch('android_session.subprocess.run', return_value=SimpleNamespace(returncode=1, stdout='')):
+        with patch('android_device.subprocess.run', return_value=SimpleNamespace(returncode=1, stdout='')):
             with self.assertRaises(ValueError):
                 snapshot('fixture')
-        with patch('android_session.subprocess.run', side_effect=subprocess.TimeoutExpired('adb', 2)):
+        with patch('android_device.subprocess.run', side_effect=subprocess.TimeoutExpired('adb', 2)):
             with self.assertRaises(subprocess.TimeoutExpired):
                 snapshot('fixture')
 
