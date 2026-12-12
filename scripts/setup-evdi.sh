@@ -41,6 +41,7 @@ evdi_complete_capacity() {
         return 1
     }
     if [ "$blent_existing" -lt "$blent_wanted" ]; then
+        evdi_safe_creation || return 1
         evdi_add_capacity "$((blent_wanted - blent_existing))" || return 1
         blent_existing=$(evdi_device_count) || {
             evdi_setup_deferred "cannot confirm the new EVDI capacity"
@@ -54,6 +55,11 @@ evdi_complete_capacity() {
     echo "blent: EVDI devices ready (count=$blent_existing); existing devices preserved"
 }
 
+evdi_locked_capacity() {
+    flock -x 9 || { evdi_setup_deferred "could not lock EVDI capacity"; return 1; }
+    evdi_complete_capacity "$1"
+}
+
 evdi_setup() {
     if evdi_capacity_ready "$1"; then return 0; fi
     evdi_safe_creation || return 1
@@ -61,7 +67,9 @@ evdi_setup() {
         evdi_setup_deferred "evdi module is unavailable"
         return 1
     }
-    evdi_complete_capacity "$1"
+    # All callers open the same kernel device directory. Hold its inode across
+    # the count/add/confirmation transaction, including an independently installed helper.
+    evdi_locked_capacity "$1" 9<"$evdi_sysfs" || return 1
 }
 
 evdi_sysfs=${2:-/sys/devices/evdi}

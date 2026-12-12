@@ -123,7 +123,6 @@ their supporting artifacts there while the corresponding items still require the
 | --- | --- | --- | --- | --- |
 | T2352 | open | medium | small | scripts/build-release.sh:20 and packaging/build-packages.sh:12–29 share success stamps and remove common output paths. scripts/publish-release.sh:92–117 stages only after those shared builds. Overlapping release invocations can consume another build's marker or mix outputs. Isolate or serialize build through staging. Verify interleaved successful and failed local builds with stub tools and no publication. |
 | T2355 | open | medium | small | scripts/setup-system.sh:56–61 infers boot capacity from one file and physical line. A continued options evdi directive or an overriding directive in another modprobe.d file can make the reported capacity disagree with effective configuration. Use the effective module configuration or report uncertainty. Verify continuation, precedence, packaged configuration and unreadable inputs. |
-| T2356 | open | medium | small | scripts/setup-evdi.sh:34–68 reads a shared live device count, computes a delta and writes it without coordinating concurrent Blent setup processes. Two requests for three slots can each add two to an initial one. Serialize the check and add across entry points, preserve existing devices and the active-session guard. Verify simultaneous requests against simulated sysfs. |
 
 ## Engineering verification
 

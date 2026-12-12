@@ -14,6 +14,7 @@ from pathlib import Path
 import json, os, sys
 root = Path(os.environ['BLENT_SETUP_FIXTURE'])
 name, args = Path(sys.argv[0]).name, sys.argv[1:]
+args = [arg.replace(str(root / 'evdi') + '/', '/sys/devices/evdi/') for arg in args]
 with (root / 'commands').open('a') as log:
     log.write(json.dumps([name] + args) + '\n')
 count = root / 'count'
@@ -25,9 +26,11 @@ elif name == 'cat' and args == ['/sys/devices/evdi/count']:
     if not count.exists(): sys.exit(1)
     print(count.read_text())
 elif name == 'pgrep':
+    if os.environ.get('XORG_AFTER_LOAD') and (root / 'loaded').exists(): sys.exit(0)
     if os.environ.get('XORG_QUERY_FAIL'): sys.exit(2)
     sys.exit(0 if os.environ.get('XORG_PRESENT') else 1)
 elif name == 'modprobe':
+    if args == ['evdi']: (root / 'loaded').touch()
     if args == ['evdi'] and not count.exists():
         if os.environ.get('FAIL_LOAD'): sys.exit(1)
         count.write_text('0')
@@ -59,6 +62,7 @@ class EvdiSetupTest(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='blent-evdi-setup-') as tmp:
             root = Path(tmp)
             (root / 'bin').mkdir()
+            (root / 'evdi').mkdir()
             if count is not None:
                 (root / 'count').write_text(str(count))
             for name in ['sudo', 'lsmod', 'modprobe', 'cat', 'tee', 'touch',
@@ -67,6 +71,8 @@ class EvdiSetupTest(unittest.TestCase):
                 program.write_text(MOCK)
                 program.chmod(0o755)
             source, args = setup_program(entry)
+            if entry in ('script', 'two_devices'):
+                args = [args[0] if args else '1', str(root / 'evdi')]
             # Map the installed, architecture-independent script into the source fixture.
             from system_setup_fixture import SOURCE
             source = SOURCE + '''sudo() { "$@"; }
@@ -77,6 +83,7 @@ bash() {
             return
         fi
         setup_system "$BLENT_SETUP_FIXTURE/etc" "$BLENT_SETUP_RESOURCES" "$BLENT_SETUP_SCRIPTS" "$BLENT_SETUP_FIXTURE/drm" "$BLENT_SETUP_FIXTURE/init" ;;
+        */setup-evdi.sh) command bash "$1" "${2:-}" "$BLENT_SETUP_FIXTURE/evdi" ;;
         *) command bash "$@" ;;
     esac
 }
@@ -91,6 +98,37 @@ bash() {
             trace = [json.loads(row) for row in (root / 'commands').read_text().splitlines()]
             final = (root / 'count').read_text() if (root / 'count').exists() else None
             return result, trace, final
+
+    def test_t2356_overlapping_add_requests_do_not_double_capacity(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'count').write_text('1')
+            # Pause the kernel-facing add long enough for a second setup to inspect count.
+            for name, body in [('pgrep', 'exit 1'), ('modprobe', 'exit 0'), ('tee', """
+read -r delta
+touch "$FIXTURE/adding"
+sleep 0.3
+flock "$FIXTURE/count" sh -c 'echo $(($(cat "$1") + $2)) > "$1"' sh "$FIXTURE/count" "$delta"
+""")]:
+                command = root / name
+                command.write_text('#!/bin/sh\n' + body)
+                command.chmod(0o755)
+            env = dict(os.environ, PATH=str(root) + ':' + os.environ['PATH'], FIXTURE=str(root))
+            args = ['sh', str(REPO / 'scripts/setup-evdi.sh'), '3', str(root)]
+            with subprocess.Popen(args, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as first:
+                import time
+                while not (root / 'adding').exists() and first.poll() is None:
+                    time.sleep(0.005)
+                second = subprocess.run(args, env=env, capture_output=True)
+                first.communicate()
+                self.assertEqual((first.returncode, second.returncode), (0, 0), second.stderr)
+            self.assertEqual((root / 'count').read_text().strip(), '3')
+
+    def test_t2356_new_xorg_session_prevents_locked_hot_add(self):
+        result, trace, final = self.run_setup('two_devices', 1, 'XORG_AFTER_LOAD')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(final, '1')
+        self.assertNotIn(['tee', '/sys/devices/evdi/add'], trace)
 
     def test_t751_xorg_defers_module_loading_and_capacity_growth(self):
         for entry in ['script', 'installer', 'system_setup', 'post_install', 'post_upgrade']:
