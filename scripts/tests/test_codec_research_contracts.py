@@ -128,8 +128,9 @@ class CodecResearchTests(unittest.TestCase):
 
     def test_t497_quality_search_obeys_all_floors_and_preserves_no_match(self):
         reference = dict(psnr_db=dict(all=40, luma=42, text_crop=44))
-        self.assertTrue(MATCH.acceptable(dict(psnr_db=dict.fromkeys(reference['psnr_db'])), reference, 0.5))
-        self.assertFalse(MATCH.acceptable(reference, dict(psnr_db=dict(all=None)), 0.5))
+        lossless = dict(psnr_db=dict.fromkeys(reference['psnr_db']), mse=dict.fromkeys(reference['psnr_db'], 0))
+        self.assertTrue(MATCH.acceptable(lossless, reference, 0.5))
+        self.assertFalse(MATCH.acceptable(reference, lossless, 0.5))
         args = SimpleNamespace(tolerance=0.5)
         def measured(_args, _meta, _scene, _encoder, quantizer):
             return dict(psnr_db={key: value+18-quantizer for key, value in reference['psnr_db'].items()}), str(quantizer)
@@ -137,7 +138,7 @@ class CodecResearchTests(unittest.TestCase):
             for encoder in HOST.ENCODERS:
                 self.assertEqual(MATCH.select(args, {}, dict(scene='text'), encoder, reference)['selected_quantizer'], 18)
         with patch.object(MATCH, 'measure', return_value=(reference, 'fixture')):
-            impossible = MATCH.select(args, {}, dict(scene='text'), 'libx264', dict(psnr_db=dict(all=None)))
+            impossible = MATCH.select(args, {}, dict(scene='text'), 'libx264', lossless)
             self.assertIsNone(impossible['selection'])
 
     def test_t497_fixture_formats_preserve_parameter_sets_and_reject_bounds(self):

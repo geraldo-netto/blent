@@ -8,10 +8,24 @@ import math
 from pathlib import Path
 
 
+def quality_metrics(row):
+    metrics = row.get('psnr_db')
+    if not isinstance(metrics, dict) or set(metrics) != {'all', 'luma', 'text_crop'}:
+        raise ValueError('missing or unexpected PSNR channels')
+    for key, value in metrics.items():
+        if value is None:
+            mse = row.get('mse', {}).get(key)
+            if type(mse) not in (int, float) or mse != 0:
+                raise ValueError(f'lossless {key} requires measured zero MSE')
+        elif type(value) not in (int, float) or not math.isfinite(value):
+            raise ValueError(f'invalid {key} PSNR')
+    return metrics
+
+
 def acceptable(row, reference, tolerance):
-    # A zero-MSE/null-PSNR result is lossless, not a missing observation.
-    for key, threshold in reference['psnr_db'].items():
-        measured = row['psnr_db'][key]
+    scores = quality_metrics(row)
+    for key, threshold in quality_metrics(reference).items():
+        measured = scores[key]
         if measured is not None and (threshold is None or measured < threshold - tolerance):
             return False
     return True

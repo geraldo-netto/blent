@@ -39,3 +39,14 @@ class CodecDeliveryTests(unittest.TestCase):
                     FIXTURES.write_fixture(path, mime, dict(meta, frames=len(frames)), config, frames)
             FIXTURES.write_fixture(path, 'video/x-vnd.on2.vp9', meta, b'', [b'f'])
             self.assertTrue(path.is_file())
+
+    def test_t2328_incomplete_nonfinite_and_unproven_lossless_metrics_fail(self):
+        names = ('all', 'luma', 'text_crop')
+        valid = dict(psnr_db=dict.fromkeys(names, 40))
+        for bad in [{}, {'all': 40}, dict.fromkeys(names, float('nan')), dict.fromkeys(names, None)]:
+            for candidate, reference in [(dict(psnr_db=bad), valid), (valid, dict(psnr_db=bad))]:
+                with self.subTest(bad=bad), self.assertRaises(ValueError):
+                    MATCH.acceptable(candidate, reference, 0)
+        lossless = dict(psnr_db=dict.fromkeys(names), mse=dict.fromkeys(names, 0))
+        self.assertTrue(MATCH.acceptable(lossless, valid, 0))
+        self.assertFalse(MATCH.acceptable(valid, lossless, 0))
