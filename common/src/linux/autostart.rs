@@ -2,8 +2,7 @@
 use crate::{commands::SyncCommandExt, paths::config_home};
 use anyhow::{Context, Result};
 use std::{
-    io::{self, Read, Write},
-    os::unix::fs::OpenOptionsExt,
+    io,
     path::{Path, PathBuf},
 };
 
@@ -38,37 +37,14 @@ pub fn enabled() -> Result<bool> {
 /// A missing entry is disabled. An unreadable, non-regular or oversized entry
 /// is unavailable, and never waits for a writer or exceeds the read budget.
 pub fn desktop_at(path: &Path) -> io::Result<bool> {
-    let file = match std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK)
-        .open(path)
-    {
-        Ok(file) => file,
+    let bytes = match crate::file_storage::read_regular_file(path, MAX_DESKTOP_BYTES) {
+        Ok(bytes) => bytes,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
         Err(error) => return Err(error),
     };
-    let metadata = file.metadata()?;
-    if !metadata.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "desktop entry must be a regular file",
-        ));
-    }
-    check_desktop_size(metadata.len())?;
-    let mut text = String::new();
-    file.take(MAX_DESKTOP_BYTES + 1).read_to_string(&mut text)?;
-    check_desktop_size(text.len() as u64)?;
+    let text = String::from_utf8(bytes)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     Ok(desktop_enabled(&text))
-}
-
-fn check_desktop_size(bytes: u64) -> io::Result<()> {
-    if bytes > MAX_DESKTOP_BYTES {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "desktop entry exceeds 64 KiB",
-        ));
-    }
-    Ok(())
 }
 
 fn desktop_enabled(text: &str) -> bool {
@@ -133,10 +109,12 @@ fn write_desktop_entry(entry: &str) -> Result<()> {
     let path = desktop_path()?;
     let parent = path.parent().context("autostart directory")?;
     std::fs::create_dir_all(parent).context("create autostart directory")?;
-    let mut file = tempfile::NamedTempFile::new_in(parent)?;
-    file.write_all(entry.as_bytes())?;
-    file.persist(path).context("save desktop autostart")?;
-    Ok(())
+    crate::file_storage::publish(
+        &path,
+        entry.as_bytes(),
+        crate::file_storage::PublishOptions::REPLACE,
+    )
+    .context("save desktop autostart")
 }
 
 /// Persist the future-login preference only. Explicit lifecycle controls manage the current daemon.

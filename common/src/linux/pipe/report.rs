@@ -2,9 +2,7 @@
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use std::{
-    fs::OpenOptions,
-    io::{Read, Write},
-    os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
+    os::unix::fs::{FileTypeExt, MetadataExt},
     path::{Path, PathBuf},
 };
 
@@ -20,20 +18,9 @@ struct Snapshot {
 }
 
 fn load(path: &Path) -> Option<Snapshot> {
-    let file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-        .ok()?;
-    let metadata = file.metadata().ok()?;
-    if !metadata.is_file() || metadata.uid() != unsafe { libc::geteuid() } {
-        return None;
-    }
-    let mut bytes = Vec::new();
-    file.take(4097).read_to_end(&mut bytes).ok()?;
-    if bytes.len() > 4096 {
-        return None;
-    }
+    let bytes =
+        crate::file_storage::read_regular_file_with_owner(path, 4096, unsafe { libc::geteuid() })
+            .ok()?;
     serde_json::from_slice(&bytes).ok()
 }
 
@@ -78,11 +65,13 @@ impl ReportFile {
             .collect::<std::result::Result<_, _>>()?;
         anyhow::ensure!(values.len() == 5, "Invalid pipe status field count");
         let snapshot = self.snapshot(&values)?;
-        let parent = self.path.parent().context("pipe status has no parent")?;
-        let mut staged = tempfile::NamedTempFile::new_in(parent)?;
-        staged.write_all(&serde_json::to_vec(&snapshot)?)?;
-        staged.persist(&self.path).context("publish pipe status")?;
-        Ok(())
+        let bytes = serde_json::to_vec(&snapshot)?;
+        crate::file_storage::publish(
+            &self.path,
+            &bytes,
+            crate::file_storage::PublishOptions::REPLACE,
+        )
+        .context("publish pipe status")
     }
     fn snapshot(&self, values: &[u64]) -> Result<Snapshot> {
         let requested = u32::try_from(values[0])?;

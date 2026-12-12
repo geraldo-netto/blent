@@ -17,6 +17,8 @@ pub mod display_control;
 pub mod edid;
 pub mod encoder_workers;
 pub mod encoding;
+#[cfg(feature = "storage")]
+pub mod file_storage;
 pub mod gpu;
 pub mod host_activity;
 pub mod idle;

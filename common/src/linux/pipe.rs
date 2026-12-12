@@ -1,6 +1,6 @@
 //! Host-owned raw pipe policy. Publishing a request never opens the capture FIFO.
 use anyhow::{Context, Result};
-use std::{io::Write, path::Path};
+use std::path::Path;
 
 pub fn request_path() -> Result<std::path::PathBuf> {
     Ok(super::runtime::runtime_dir()?.join("pipe-capacity-mib"))
@@ -24,12 +24,13 @@ pub fn publish_at(path: &Path, mib: u32) -> Result<()> {
         crate::model::PIPE_CAPACITIES_MIB.contains(&mib),
         "Invalid pipe capacity"
     );
-    let parent = path.parent().context("pipe request has no parent")?;
-    let mut staged = tempfile::NamedTempFile::new_in(parent)?;
-    writeln!(staged, "{mib}")?;
-    staged.as_file().sync_all()?;
-    staged.persist(path).context("publish pipe capacity")?;
-    Ok(())
+    let bytes = format!("{mib}\n");
+    crate::file_storage::publish(
+        path,
+        bytes.as_bytes(),
+        crate::file_storage::PublishOptions::REPLACE,
+    )
+    .context("publish pipe capacity")
 }
 
 mod report;
@@ -48,6 +49,7 @@ mod tests {
     use super::*;
     use crate::{model::FileConfig, storage::ConfigStore};
     use std::fs::OpenOptions;
+    use std::io::Write;
     use std::os::unix::fs::PermissionsExt;
     use std::os::{
         fd::AsRawFd,

@@ -9,7 +9,6 @@ use std::{
     collections::BinaryHeap,
     ffi::OsStr,
     fs,
-    io::Write,
     os::{fd::AsRawFd, unix::fs::OpenOptionsExt},
     path::{Path, PathBuf},
     time::SystemTime,
@@ -58,22 +57,15 @@ impl Transaction {
             "profile cache too large"
         );
         let directory = descriptor_path(&self.directory);
-        let mut temporary = tempfile::Builder::new()
-            .prefix(".blent-tuning-")
-            .rand_bytes(12)
-            .suffix(".tmp")
-            .tempfile_in(&directory)?;
-        temporary.write_all(data)?;
-        temporary.as_file().sync_all()?;
+        let temporary =
+            blent_config::file_storage::stage_in(&directory, ".blent-tuning-", ".tmp", data)?;
         #[cfg(test)]
         tests::crash_after_sync();
         self.reserve(name, capacity)?;
-        temporary.persist(directory.join(name)).map_err(|failure| {
-            // PersistError owns the tempfile; retire it while its directory fd
-            // is still pinned, never return that path-owning error to the caller.
-            drop(failure.file);
-            failure.error
-        })?;
+        temporary.persist(
+            &directory.join(name),
+            blent_config::file_storage::ExistingFile::Replace,
+        )?;
         Ok(())
     }
 

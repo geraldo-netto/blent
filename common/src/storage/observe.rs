@@ -3,7 +3,7 @@ use super::ConfigStore;
 use crate::model::FileConfig;
 use crate::persistence_contract::ObservedSnapshots;
 use anyhow::{Context, Result};
-use std::io::{self, Read};
+use std::io;
 
 const MAX_SNAPSHOT_BYTES: u64 = 1024 * 1024;
 
@@ -29,32 +29,8 @@ pub(super) fn check_size(bytes: u64) -> io::Result<()> {
 }
 
 pub(super) fn read_snapshot(path: &std::path::Path) -> io::Result<String> {
-    let file = open_snapshot(path)?;
-    let mut text = String::new();
-    file.take(MAX_SNAPSHOT_BYTES + 1)
-        .read_to_string(&mut text)?;
-    check_size(text.len() as u64)?;
-    Ok(text)
-}
-
-fn open_snapshot(path: &std::path::Path) -> io::Result<std::fs::File> {
-    let mut options = std::fs::OpenOptions::new();
-    options.read(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.custom_flags(libc::O_NONBLOCK);
-    }
-    let file = options.open(path)?;
-    let metadata = file.metadata()?;
-    if !metadata.is_file() {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            "configuration snapshot must be a regular file",
-        ));
-    }
-    check_size(metadata.len())?;
-    Ok(file)
+    let bytes = crate::file_storage::read_regular_file(path, MAX_SNAPSHOT_BYTES)?;
+    String::from_utf8(bytes).map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
 }
 
 #[cfg(test)]

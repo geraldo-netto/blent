@@ -7,7 +7,7 @@
 //! and creation errors are rejected before a token or FIFO path is returned.
 
 use anyhow::{Context, Result};
-use std::io::{Read, Write};
+use std::io::Read;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 
@@ -559,10 +559,11 @@ impl SessionLedger {
             bytes.len() <= MAX_SNAPSHOT_BYTES as usize,
             "session snapshot too large"
         );
-        let mut temporary =
-            tempfile::NamedTempFile::new_in(self.path.parent().context("session directory")?)?;
-        temporary.write_all(&bytes)?;
-        temporary.persist(&self.path)?;
+        crate::file_storage::publish(
+            &self.path,
+            &bytes,
+            crate::file_storage::PublishOptions::REPLACE,
+        )?;
         Ok(())
     }
 

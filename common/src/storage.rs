@@ -241,13 +241,14 @@ fn write_with_sync(
         .map(|old| diff::changes(&old, &text))
         .unwrap_or_default();
     // Write-then-rename: a reader must never see a half-written file.
-    use std::io::Write;
-    let mut tmp = tempfile::NamedTempFile::new_in(path.parent().context("config directory")?)?;
-    tmp.write_all(text.as_bytes())
-        .context("write config file")?;
-    tmp.as_file().sync_all()?;
-    tmp.persist(path).context("replace config file")?;
-    if let Err(error) = sync(path.parent().context("config directory")?) {
+    let parent = path.parent().context("config directory")?;
+    crate::file_storage::publish(
+        path,
+        text.as_bytes(),
+        crate::file_storage::PublishOptions::REPLACE,
+    )
+    .context("publish config file")?;
+    if let Err(error) = sync(parent) {
         tracing::warn!("Configuration published but directory sync failed: {error:#}");
         return Ok(Some(format!("{error:#}")));
     }

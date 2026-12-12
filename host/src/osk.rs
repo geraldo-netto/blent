@@ -15,8 +15,7 @@
 //! The previous value still goes to disk, so a daemon that was killed rather
 //! than stopped can be undone by the next run.
 
-use std::io::{self, Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use tracing::{info, warn};
 
@@ -25,9 +24,11 @@ const IFACE: &str = "org.kde.kwin.VirtualKeyboard";
 /// Only when explicitly asked for, rather than on touch input.
 const MODE_MANUAL: &str = "0";
 
+mod backup;
 mod operation;
 mod restoration;
 use crate::native_commands::CommandPort;
+use backup::save as save_backup_with;
 use blent_config::retirement::Completion;
 use operation::Gate;
 pub use restoration::Restoration;
@@ -93,50 +94,15 @@ fn valid_mode(raw: &str) -> Option<&str> {
     }
 }
 
-fn invalid_backup() -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidData, "invalid keyboard restore state")
-}
-
-fn sync_backup_directory(path: &Path) -> io::Result<()> {
-    std::fs::File::open(path.parent().ok_or_else(invalid_backup)?)?.sync_all()
-}
-
 fn read_backup(path: &Path) -> io::Result<Option<String>> {
-    let mut file = match std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(path)
-    {
-        Ok(file) => file,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(error),
-    };
-    if !file.metadata()?.is_file() {
-        return Err(invalid_backup());
-    }
-    let mut raw = String::new();
-    file.read_to_string(&mut raw)?;
-    let mode = valid_mode(&raw).ok_or_else(invalid_backup)?.to_owned();
-    file.sync_all()?;
-    sync_backup_directory(path)?;
-    Ok(Some(mode))
-}
-
-fn save_backup_with(
-    path: &Path,
-    write: impl FnOnce(&mut std::fs::File) -> io::Result<()>,
-) -> io::Result<()> {
-    let parent = path.parent().ok_or_else(invalid_backup)?;
-    std::fs::create_dir_all(parent)?;
-    let mut temporary = tempfile::NamedTempFile::new_in(parent)?;
-    write(temporary.as_file_mut())?;
-    temporary.as_file().sync_all()?;
-    // Atomic publication never truncates an older restore value, even if it
-    // appeared after our initial read. A failed write leaves no empty backup.
-    temporary
-        .persist_noclobber(path)
-        .map_err(|error| error.error)?;
-    sync_backup_directory(path)
+    backup::read(path)?.map_or(Ok(None), |raw| {
+        valid_mode(&raw)
+            .map(str::to_owned)
+            .map(Some)
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "invalid keyboard restore state")
+            })
+    })
 }
 
 async fn backup_ready<Get, GetFuture>(path: &Path, get: Get) -> bool
@@ -299,7 +265,15 @@ mod tests {
 
     #[tokio::test]
     async fn t334_invalid_existing_backup_never_suppresses_or_restores() {
-        for contents in ["", "garbage", "mode2", "-1", "3", "2147483648"] {
+        for contents in [
+            b"".as_slice(),
+            b"garbage",
+            b"mode2",
+            b"-1",
+            b"3",
+            b"2147483648",
+            &[0xff],
+        ] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("osk-restore");
             std::fs::write(&path, contents).unwrap();
@@ -321,7 +295,7 @@ mod tests {
                 panic!("T334: invalid saved mode reached D-Bus")
             })
             .await;
-            assert_eq!(std::fs::read_to_string(&path).unwrap(), contents);
+            assert_eq!(std::fs::read(&path).unwrap(), contents);
         }
     }
 

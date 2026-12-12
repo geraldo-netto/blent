@@ -1,5 +1,6 @@
 use super::*;
 use std::{
+    io::Write,
     os::unix::{ffi::OsStrExt, fs::symlink},
     time::Duration,
 };

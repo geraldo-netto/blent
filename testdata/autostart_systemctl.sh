@@ -3,7 +3,7 @@
 set -eu
 printf '%s\n' "$*" >> "$BLENT_T536_STATE/calls"
 case "$*" in
-    '--user show -p LoadState --value blent.service') echo loaded ;;
+    '--user show -p LoadState --value blent.service'|'--user show blent.service -p LoadState --value') echo loaded ;;
     '--user is-active graphical-session.target') echo inactive; exit 3 ;;
     '--user daemon-reload') ;;
     '--user enable blent.service') touch "$BLENT_T536_STATE/enabled" ;;

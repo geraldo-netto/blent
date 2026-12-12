@@ -55,7 +55,7 @@ fn t1916_oversized_config_is_refused_on_load_and_update() {
     std::fs::write(&path, &settings).unwrap();
     let (config, log) = recorded_load(&path);
     assert_eq!(config, FileConfig::default());
-    assert!(log.contains("exceeds 1 MiB"), "{log}");
+    assert!(log.contains("read limit"), "{log}");
     let store = ConfigStore::new(path.clone());
     assert!(store
         .update(|_| panic!("invalid input reached the editor"))

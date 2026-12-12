@@ -52,26 +52,8 @@ pub fn ensure_edid_sized(
 }
 
 fn matching_cache(path: &std::path::Path, expected: &[u8; 128]) -> bool {
-    use std::io::Read;
-    use std::os::unix::fs::OpenOptionsExt;
-
-    let Ok(mut file) = std::fs::OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
-        .open(path)
-    else {
-        return false;
-    };
-    let Ok(info) = file.metadata() else {
-        return false;
-    };
-    if !info.is_file() || info.len() != expected.len() as u64 {
-        return false;
-    }
-    let mut bytes = [0; 128];
-    file.read_exact(&mut bytes).is_ok()
-        && &bytes == expected
-        && matches!(file.read(&mut [0]), Ok(0))
+    blent_config::file_storage::read_regular_file_no_follow(path, expected.len() as u64)
+        .is_ok_and(|bytes| bytes.as_slice() == expected)
 }
 
 fn ensure_edid_in(
@@ -100,11 +82,12 @@ fn ensure_edid_in(
     if !matching_cache(&path, &edid) {
         // Only complete, matching generated contents are reusable. A previous
         // interrupted write must not poison every subsequent capture attempt.
-        use std::io::Write;
-        let mut temporary = tempfile::NamedTempFile::new_in(dir).context("create EDID file")?;
-        temporary.write_all(&edid).context("write EDID")?;
-        temporary.as_file().sync_all().context("sync EDID")?;
-        temporary.persist(&path).context("replace EDID")?;
+        blent_config::file_storage::publish(
+            &path,
+            &edid,
+            blent_config::file_storage::PublishOptions::REPLACE,
+        )
+        .context("publish EDID")?;
         tracing::info!(
             "Generated EDID for {}x{}@{} ({}x{}mm) at {:?}",
             width,
