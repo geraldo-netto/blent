@@ -26,6 +26,7 @@ use blent::device_tasks;
 mod discovery;
 mod doctor;
 mod edid;
+mod encoded_publisher;
 #[cfg(feature = "inproc-encoder")]
 mod encoder;
 #[cfg_attr(not(feature = "inproc-encoder"), allow(dead_code))]

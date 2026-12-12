@@ -197,6 +197,11 @@ pub(super) async fn read_loop_with_idle(
     let mut frames: u64 = 0;
     let mut last_log = Instant::now();
     let started = last_log;
+    let publisher = crate::encoded_publisher::Publisher {
+        output: &tx,
+        latency: &latency,
+        evidence: &evidence,
+    };
     let mut stdout = tokio::io::BufReader::new(stdout);
     let mut packetizer = Packetizer::new(codec, latency.clone());
     let mut config_extracted = codec_config.current().is_some();
@@ -216,15 +221,7 @@ pub(super) async fn read_loop_with_idle(
             .then(|| packetizer.timestamp_us())
             .flatten();
         frames += access_units.len() as u64;
-        publish_packets(
-            &tx,
-            &latency,
-            &evidence,
-            access_units,
-            idle.as_ref(),
-            timestamp,
-            started,
-        );
+        publish_packets(&publisher, access_units, idle.as_ref(), timestamp, started);
         if n == 0 {
             return Ok(());
         }
@@ -235,24 +232,19 @@ pub(super) async fn read_loop_with_idle(
 }
 
 fn publish_packets(
-    tx: &blent::capture_contract::VideoOutput,
-    latency: &crate::latency::LatencyTracker,
-    evidence: &std::sync::Arc<crate::latency::EncoderEvidence>,
+    publisher: &crate::encoded_publisher::Publisher<'_>,
     packets: Vec<crate::media::VideoPacket>,
     idle: Option<&super::idle::Handle>,
     timestamp: Option<i64>,
     started: Instant,
 ) {
     for packet in packets {
-        trace_packet(&packet, evidence.epoch, timestamp, started);
+        trace_packet(&packet, publisher.evidence.epoch, timestamp, started);
         if let Some(idle) = idle {
             idle.note(packet.seq, timestamp, packet.is_idr);
         }
-        if tx.receiver_count() > 0 {
-            latency.on_encoded_for(packet.seq, evidence);
-            let _ = tx.send(packet);
-        } else {
-            latency.on_encoder_output(evidence);
+        if !publisher.publish(packet) {
+            publisher.latency.on_encoder_output(publisher.evidence);
         }
     }
 }

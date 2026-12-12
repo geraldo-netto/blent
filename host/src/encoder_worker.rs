@@ -136,6 +136,12 @@ async fn packets(
         job.workers,
         None,
     );
+    let publisher = crate::encoded_publisher::Publisher {
+        output: &output.video,
+        latency: &output.latency,
+        evidence: &evidence,
+    };
+    let codec = crate::media::Codec::from_encoder(&job.encoder);
     loop {
         let mut header = [0; 5];
         input
@@ -146,37 +152,8 @@ async fn packets(
         let data = blent::encoded_read::payload(&mut input, size)
             .await
             .context("Truncated encoder worker packet")?;
-        publish(&job.encoder, &output, &generation, &evidence, data, is_idr);
+        publisher.encoded(codec, &output.headers, &generation, data.into(), is_idr);
     }
-}
-fn publish(
-    name: &str,
-    output: &Output,
-    generation: &crate::media::EncoderGeneration,
-    evidence: &Arc<crate::latency::EncoderEvidence>,
-    data: Vec<u8>,
-    is_idr: bool,
-) {
-    if is_idr {
-        if let Some(headers) = crate::encoder_parameter_sets::extract_parameter_sets(
-            &data,
-            crate::media::Codec::from_encoder(name),
-        ) {
-            output.headers.publish(Some(headers));
-        }
-    }
-    let seq = output.latency.next_sequence();
-    if output.video.receiver_count() > 0 {
-        output.latency.on_encoded_for(seq, evidence);
-        let _ = output.video.send(crate::media::VideoPacket {
-            data: data.into(),
-            is_idr,
-            seq,
-            codec_config: output.headers.current(),
-            generation: generation.active.clone(),
-        });
-    }
-    output.latency.maybe_report();
 }
 pub(crate) fn dispatch(mut args: impl Iterator<Item = OsString>) -> Option<Result<()>> {
     if args.next()?.as_os_str() != wire::ARGUMENT {
@@ -233,8 +210,7 @@ fn run(job: Job, fifo: &Path, socket: Option<crate::raw_socket::Socket>) -> Resu
     use std::os::fd::AsFd;
     let bytes = std::fs::File::from(std::io::stdout().as_fd().try_clone_to_owned()?);
     let pipe = Pipe::new(bytes, stop.clone());
-    let output = blent::capture_contract::VideoOutput::new(pipe.clone());
-    let result = crate::encoder::run_with_nonce(
+    let result = crate::encoder::encode_stream(
         fifo,
         &job.encoder,
         job.width,
@@ -242,16 +218,14 @@ fn run(job: Job, fifo: &Path, socket: Option<crate::raw_socket::Socket>) -> Resu
         job.fps,
         job.bitrate,
         job.quality,
-        output,
-        Default::default(),
         refresh,
         stop,
-        None,
         socket,
         job.slots,
         job.workers,
         &job.device,
         Some(job.nonce),
+        |data, key| pipe.write(&data, key),
     );
     pipe.finish(result)
 }
@@ -301,33 +275,19 @@ impl Pipe {
         }
     }
 }
-struct Activity;
-impl blent::capture_contract::ViewerActivity for Activity {
-    fn epoch(&self) -> u64 {
-        0
-    }
-}
-impl blent::capture_contract::PacketOutput for Pipe {
-    fn send(
-        &self,
-        packet: crate::media::VideoPacket,
-    ) -> std::result::Result<usize, crate::media::VideoPacket> {
+impl Pipe {
+    fn write(&self, data: &[u8], key: bool) -> Result<()> {
         let mut state = self.state.lock().unwrap();
-        if state.failure.is_some() {
-            return Err(packet);
-        }
-        if let Err(error) = write_packet(&mut state.bytes, &packet.data, packet.is_idr) {
+        ensure!(
+            state.failure.is_none(),
+            "Encoder packet output already failed"
+        );
+        if let Err(error) = write_packet(&mut state.bytes, data, key) {
             state.failure = Some(error);
             self.stop.request();
-            return Err(packet);
+            anyhow::bail!("Encoder packet output failed");
         }
-        Ok(1)
-    }
-    fn receiver_count(&self) -> usize {
-        1
-    }
-    fn viewers(&self) -> Arc<dyn blent::capture_contract::ViewerActivity> {
-        Arc::new(Activity)
+        Ok(())
     }
 }
 fn write_packet(output: &mut impl Write, data: &[u8], key: bool) -> Result<()> {

@@ -96,13 +96,11 @@ fn t819_controls_packet_writer_and_activity_preserve_bounds() {
     assert_eq!(bytes, [0, 0, 0, 4, 1, b'd', b'a', b't', b'a']);
     assert!(write_packet(&mut bytes, b"", false).is_err());
     assert!(write_packet(&mut std::io::Cursor::new([0; 2]), b"data", false).is_err());
-    use blent::capture_contract::PacketOutput;
-    let pipe = Pipe::new(
-        tempfile::tempfile().unwrap(),
-        crate::encoder_io::StopSignal::new().unwrap(),
-    );
-    assert_eq!(pipe.receiver_count(), 1);
-    assert_eq!(pipe.viewers().epoch(), 0);
+    let file = tempfile::tempfile().unwrap();
+    let observed = file.try_clone().unwrap();
+    let pipe = Pipe::new(file, crate::encoder_io::StopSignal::new().unwrap());
+    pipe.write(b"output", false).unwrap();
+    assert_eq!(observed.metadata().unwrap().len(), 11);
 }
 #[tokio::test]
 async fn t819_reader_rejects_truncated_and_oversized_output_before_publication() {
@@ -243,7 +241,7 @@ async fn measure(
         let socket = producer.socket.clone();
         let stopped = stop.clone();
         native = Some(std::thread::spawn(move || {
-            crate::encoder::run(
+            crate::encoder::run_fixture(
                 Path::new("/unused"),
                 "libx264",
                 width,
@@ -361,17 +359,9 @@ fn t819_packet_writer_retries_interruption_and_preserves_failed_packet_ownership
     };
     write_packet(&mut output, b"abc", false).unwrap();
     assert_eq!(output.data, [0, 0, 0, 3, 0, b'a', b'b', b'c']);
-    use blent::capture_contract::PacketOutput;
     let stop = crate::encoder_io::StopSignal::new().unwrap();
     let pipe = Pipe::new(tempfile::tempfile().unwrap(), stop.clone());
-    let packet = crate::media::VideoPacket {
-        data: Vec::<u8>::new().into(),
-        is_idr: true,
-        seq: 7,
-        codec_config: None,
-        generation: Arc::new(AtomicBool::new(true)),
-    };
-    assert_eq!(pipe.send(packet).err().unwrap().seq, 7);
+    assert!(pipe.write(&[], true).is_err());
     assert!(stop.requested());
 }
 #[tokio::test]

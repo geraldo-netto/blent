@@ -8,7 +8,6 @@ mod activity;
 mod display_pause;
 mod encoding;
 mod fifo;
-#[cfg(not(feature = "inproc-encoder"))]
 mod helper;
 #[cfg(not(feature = "inproc-encoder"))]
 mod idle;

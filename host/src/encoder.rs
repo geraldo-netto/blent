@@ -15,7 +15,7 @@
 //! Built only with the `inproc-encoder` feature; see host/Cargo.toml for why.
 
 use crate::encoder_io::{FifoReader, StopSignal};
-use crate::encoder_parameter_sets::extract_parameter_sets;
+#[cfg(test)]
 use crate::media::CodecConfig;
 use crate::media_storage::MediaBytes as Bytes;
 use anyhow::{Context, Result};
@@ -222,7 +222,7 @@ impl Encoder {
 // Blocking thread boundary takes owned session settings and channel handles.
 #[allow(clippy::too_many_arguments)]
 #[cfg(test)]
-pub fn run(
+pub(super) fn run_fixture(
     fifo_path: &std::path::Path,
     encoder_name: &str,
     width: u32,
@@ -240,7 +240,16 @@ pub fn run(
     workers: u32,
     vaapi_device: &str,
 ) -> Result<()> {
-    run_with_nonce(
+    let generation = crate::media::EncoderGeneration::new();
+    let evidence =
+        latency.encoder_started(encoder_name, (width, height, fps, bitrate_kbps, quality));
+    let publisher = crate::encoded_publisher::Publisher {
+        output: &tx,
+        latency: &latency,
+        evidence: &evidence,
+    };
+    let codec = crate::media::Codec::from_encoder(encoder_name);
+    encode_stream(
         fifo_path,
         encoder_name,
         width,
@@ -248,21 +257,22 @@ pub fn run(
         fps,
         bitrate_kbps,
         quality,
-        tx,
-        codec_config,
         idr_wanted,
         stop,
-        Some(latency),
         raw_socket,
         raw_slots,
         workers,
         vaapi_device,
         None,
+        |data, key| {
+            publisher.encoded(codec, &codec_config, &generation, data, key);
+            Ok(())
+        },
     )
 }
 
 #[allow(clippy::too_many_arguments)]
-pub fn run_with_nonce(
+pub fn encode_stream(
     fifo_path: &std::path::Path,
     encoder_name: &str,
     width: u32,
@@ -270,16 +280,14 @@ pub fn run_with_nonce(
     fps: u32,
     bitrate_kbps: u32,
     quality: u32,
-    tx: blent::capture_contract::VideoOutput,
-    codec_config: CodecConfig,
     idr_wanted: std::sync::Arc<std::sync::atomic::AtomicBool>,
     stop: std::sync::Arc<StopSignal>,
-    latency: Option<crate::latency::LatencyTracker>,
     raw_socket: Option<crate::raw_socket::Socket>,
     raw_slots: u32,
     workers: u32,
     vaapi_device: &str,
     nonce: Option<u64>,
+    mut packet: impl FnMut(Bytes, bool) -> Result<()>,
 ) -> Result<()> {
     use std::sync::atomic::Ordering;
 
@@ -303,13 +311,6 @@ pub fn run_with_nonce(
         height
     );
 
-    let generation = crate::media::EncoderGeneration::new();
-    let timing = latency.map(|tracker| {
-        let evidence =
-            tracker.encoder_started(encoder_name, (width, height, fps, bitrate_kbps, quality));
-        (tracker, evidence)
-    });
-
     while !stop.requested() {
         match input.read(&mut enc.frame, &stop) {
             Ok(true) => {}
@@ -319,58 +320,10 @@ pub fn run_with_nonce(
 
         let force = idr_wanted.swap(false, Ordering::Relaxed);
         for (data, is_idr) in enc.encode_prepared(force)? {
-            if is_idr {
-                refresh_codec_config(&data, encoder_name, &codec_config);
-            }
-            send_encoded(
-                &tx,
-                &codec_config,
-                &generation,
-                timing.as_ref(),
-                data,
-                is_idr,
-            );
-        }
-        if let Some((tracker, _)) = &timing {
-            tracker.maybe_report();
+            packet(data, is_idr)?;
         }
     }
     Ok(())
-}
-
-fn send_encoded(
-    output: &blent::capture_contract::VideoOutput,
-    headers: &CodecConfig,
-    generation: &crate::media::EncoderGeneration,
-    timing: Option<&(
-        crate::latency::LatencyTracker,
-        std::sync::Arc<crate::latency::EncoderEvidence>,
-    )>,
-    data: Bytes,
-    is_idr: bool,
-) {
-    let seq = timing.map_or(0, |(tracker, _)| tracker.next_sequence());
-    if output.receiver_count() == 0 {
-        return;
-    }
-    if let Some((tracker, evidence)) = timing {
-        tracker.on_encoded_for(seq, evidence);
-    }
-    let _ = output.send(crate::media::VideoPacket {
-        data,
-        is_idr,
-        seq,
-        codec_config: headers.current(),
-        generation: generation.active.clone(),
-    });
-}
-
-fn refresh_codec_config(data: &[u8], encoder_name: &str, codec_config: &CodecConfig) {
-    if let Some(config) =
-        extract_parameter_sets(data, crate::media::Codec::from_encoder(encoder_name))
-    {
-        codec_config.publish(Some(config));
-    }
 }
 
 #[cfg(test)]
@@ -633,7 +586,7 @@ mod tests {
             .custom_flags(libc::O_NONBLOCK)
             .open(&fifo)?;
         let task = std::thread::spawn(move || {
-            run(
+            run_fixture(
                 &fifo,
                 encoder_name,
                 64,

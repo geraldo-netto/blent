@@ -1,17 +1,6 @@
 //! T1492: packet failures remain terminal and reach the worker exit status.
 use super::*;
-use blent::capture_contract::PacketOutput;
 use std::time::Duration;
-
-fn packet(bytes: usize, seq: u32) -> crate::media::VideoPacket {
-    crate::media::VideoPacket {
-        data: vec![1; bytes].into(),
-        is_idr: true,
-        seq,
-        codec_config: None,
-        generation: Arc::new(AtomicBool::new(true)),
-    }
-}
 
 #[test]
 fn t1492_invalid_packet_permanently_stops_the_original_output() {
@@ -19,14 +8,13 @@ fn t1492_invalid_packet_permanently_stops_the_original_output() {
         let file = tempfile::tempfile().unwrap();
         let observed = file.try_clone().unwrap();
         let pipe = Pipe::new(file, crate::encoder_io::StopSignal::new().unwrap());
-        assert_eq!(pipe.send(packet(size, 4)).err().unwrap().seq, 4);
+        assert!(pipe.write(&vec![1; size], true).is_err());
         assert!(pipe.stop.requested());
-        let second = pipe.send(packet(16, 5));
+        let second = pipe.write(&[1; 16], true);
         assert!(
             second.is_err(),
             "T1492 output resumed after its original packet failure"
         );
-        assert_eq!(second.err().unwrap().seq, 5);
         assert_eq!(observed.metadata().unwrap().len(), 0);
         assert_eq!(
             format!("{:#}", pipe.finish(Ok(())).unwrap_err()),
@@ -42,9 +30,9 @@ fn t1492_first_io_failure_survives_later_packet_and_encoder_errors() {
         std::fs::File::open(file.path()).unwrap(),
         crate::encoder_io::StopSignal::new().unwrap(),
     );
-    assert_eq!(pipe.send(packet(16, 6)).err().unwrap().seq, 6);
+    assert!(pipe.write(&[1; 16], true).is_err());
     assert!(pipe.stop.requested());
-    assert_eq!(pipe.send(packet(0, 7)).err().unwrap().seq, 7);
+    assert!(pipe.write(&[], true).is_err());
     let error = pipe
         .finish(Err(anyhow::anyhow!("later encoder error")))
         .unwrap_err();
@@ -67,7 +55,7 @@ fn t1492_successful_output_preserves_packet_bytes_and_encoder_result() {
             file.reopen().unwrap(),
             crate::encoder_io::StopSignal::new().unwrap(),
         );
-        assert_eq!(pipe.send(packet(3, 8)).ok(), Some(1));
+        pipe.write(&[1; 3], true).unwrap();
         assert!(!pipe.stop.requested());
         let result = if failure {
             Err(anyhow::anyhow!("encoder failure"))
