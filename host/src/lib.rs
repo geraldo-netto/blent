@@ -14,15 +14,15 @@ mod camera_live;
 pub mod camera_registration;
 pub mod capture_contract;
 mod capture_retirement;
-pub mod config_jobs;
-mod control_outcome;
-#[cfg(any(test, target_os = "linux"))]
-mod graceful_stop;
 #[cfg(target_os = "linux")]
 pub mod command_signals;
+pub mod config_jobs;
+mod control_outcome;
 pub mod control_workers;
 #[cfg(target_os = "linux")]
 pub mod dpms_probe;
+#[cfg(any(test, target_os = "linux"))]
+mod graceful_stop;
 #[cfg(target_os = "linux")]
 pub mod independent_process;
 #[cfg(target_os = "linux")]
@@ -98,6 +98,8 @@ pub mod encoder_probe;
 mod framed_annex_b;
 #[path = "capture/probe_format.rs"]
 pub mod probe_format;
+#[cfg(target_os = "linux")]
+pub mod throughput_probe;
 
 #[path = "monitor/launch_policy.rs"]
 mod launch_policy;

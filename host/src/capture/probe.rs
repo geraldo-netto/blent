@@ -4,6 +4,7 @@ use super::{
     CaptureConfig,
 };
 use anyhow::{ensure, Context, Result};
+use blent::throughput_probe::{self, FRAME_LIMIT};
 use std::{
     process::Stdio,
     time::{Duration, Instant},
@@ -60,9 +61,31 @@ pub(super) async fn run_with(
     let stdin = child.stdin.take().unwrap();
     let stdout = child.stdout.take().unwrap();
     let started = Instant::now();
-    let ((), (times, sample)) = tokio::try_join!(feed(stdin, w, h), drain(stdout, codec, started))?;
+    let input = tokio::io::BufReader::new(stdout);
+    let parser = Packetizer::new(codec, Default::default());
+    let ((), (times, sample)) = tokio::try_join!(
+        feed(stdin, w, h),
+        throughput_probe::drain(
+            started,
+            (parser, input),
+            |(mut parser, mut input)| async move {
+                let (read, frames) = parser.read_from(&mut input).await?;
+                Ok(((parser, input), read, frames))
+            }
+        ),
+    )?;
     ensure!(child.wait().await?.success(), "Encoder probe failed");
-    let mut measured = summarize(&config.encoder, &times)?;
+    let summary = throughput_probe::summarize(&times, 60)?;
+    let mut measured = Measurement {
+        workers_requested: 0,
+        workers_effective: None,
+        encoder: config.encoder.clone(),
+        first_us: summary.first_us,
+        p95_us: summary.p95_us,
+        fps: summary.fps,
+        stream: None,
+        quality_db: None,
+    };
     measured.workers_requested = if config.encoder == "libx264" {
         config.worker_count()
     } else {
@@ -107,7 +130,7 @@ fn command(config: &CaptureConfig, depth: bool) -> Result<Command> {
 
 async fn feed(mut output: tokio::process::ChildStdin, width: u32, height: u32) -> Result<()> {
     let mut frame = reference(width, height);
-    for index in 0..65 {
+    for index in 0..FRAME_LIMIT {
         let row = index % height as usize;
         frame[row * width as usize..(row + 1) * width as usize].fill((16 + index * 3) as u8);
         output.write_all(&frame).await?;
@@ -127,52 +150,6 @@ pub(super) fn reference(width: u32, height: u32) -> Vec<u8> {
     }
     frame[..width as usize].fill(16);
     frame
-}
-
-async fn drain(
-    stdout: tokio::process::ChildStdout,
-    codec: crate::media::Codec,
-    started: Instant,
-) -> Result<(Vec<u64>, Option<crate::media::VideoPacket>)> {
-    let mut input = tokio::io::BufReader::new(stdout);
-    let mut parser = Packetizer::new(codec, Default::default());
-    let mut times = Vec::with_capacity(65);
-    let mut sample = None;
-    loop {
-        let (read, frames) = parser.read_from(&mut input).await?;
-        ensure!(
-            times.len() + frames.len() <= 65,
-            "Unexpected probe frame count"
-        );
-        times.extend(frames.iter().map(|_| started.elapsed().as_micros() as u64));
-        if sample.is_none() {
-            sample = frames.into_iter().find(|frame| frame.is_idr);
-        }
-        if read == 0 {
-            return Ok((times, sample));
-        }
-    }
-}
-
-fn summarize(encoder: &str, times: &[u64]) -> Result<Measurement> {
-    ensure!(times.len() >= 60, "Encoder probe lost frames");
-    let measured = &times[8..];
-    let elapsed = (measured.last().unwrap() - measured[0]).max(1);
-    let mut intervals = measured
-        .windows(2)
-        .map(|pair| pair[1] - pair[0])
-        .collect::<Vec<_>>();
-    intervals.sort_unstable();
-    Ok(Measurement {
-        workers_requested: 0,
-        workers_effective: None,
-        encoder: encoder.into(),
-        stream: None,
-        quality_db: None,
-        first_us: times[0],
-        p95_us: intervals[(intervals.len() * 95 / 100).min(intervals.len() - 1)],
-        fps: (measured.len() - 1) as f64 * 1_000_000.0 / elapsed as f64,
-    })
 }
 
 #[cfg(test)]
@@ -228,12 +205,21 @@ mod tests {
 
     #[test]
     fn t434_probe_statistics_exclude_warmup_and_reject_lost_frames() {
-        let mut times = (0..64).map(|n| 100_000 + n * 500).collect::<Vec<_>>();
+        let mut times = (0..=FRAME_LIMIT as u64)
+            .map(|n| 100_000 + n * 500)
+            .collect::<Vec<_>>();
         times[0] = 10;
-        let measured = summarize("fixture", &times).unwrap();
-        assert_eq!(measured.p95_us, 500);
-        assert_eq!(measured.fps, 2000.0);
-        assert!(summarize("fixture", &times[..12]).is_err());
+        for count in [60, 64, FRAME_LIMIT] {
+            let measured = throughput_probe::summarize(&times[..count], 60).unwrap();
+            assert_eq!(measured.first_us, 10);
+            assert_eq!(measured.p95_us, 500);
+            assert_eq!(measured.fps, 2000.0);
+        }
+        for count in [12, 59, FRAME_LIMIT + 1] {
+            assert!(throughput_probe::summarize(&times[..count], 60).is_err());
+        }
+        times.swap(8, 9);
+        assert!(throughput_probe::summarize(&times[..60], 60).is_err());
     }
 
     #[tokio::test]
