@@ -170,9 +170,9 @@ KDE Wayland mapping uses KWin D-Bus. X11 writes use native XInput/RandR;
 install `xinput` and `xrandr` for discovery and readback. Mapping runs on attachment and mode changes, and graphics-tablet
 mode targets a physical screen. KDE selection honors the enabled physical
 output's current KScreen priority; the former priority bug (T299) has regression
-coverage. Check mapping after mode changes. Other Wayland desktops need manual
-mapping where supported. `blent doctor` gives manual-mapping guidance there;
-the former unconditional KWin check (T234) is fixed.
+coverage. Check mapping after mode changes. Outside X11 and KDE Wayland, Blent reports once that automatic mapping is
+unavailable. Use manual mapping in your compositor’s input/output settings if
+supported. `blent doctor` gives the same guidance.
 
 For an X11 session, inspect `xrandr --listproviders` and `xrandr --query`.
 If the EVDI provider is not linked, the general command is

@@ -1,5 +1,8 @@
 //! Desktop session kind, parsed from freedesktop session variables. Adapters,
 //! diagnostics and settings share it (T2118).
+pub const MANUAL_MAPPING: &str =
+    "Automatic input mapping is unavailable on this desktop. Use manual mapping in your compositor's input/output settings if supported.";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Desktop {
     KdeWayland,

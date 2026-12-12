@@ -92,13 +92,32 @@ pub(super) async fn map_devices_using(
     if expected == 0 {
         return;
     }
-    if desktop.is_x11() {
-        map_x11_devices(
-            commands, pen_only, ident, card, expected, xinput, xrandr, connectors,
-        )
-        .await;
-        return;
+    use blent_config::desktop::Desktop;
+    match desktop {
+        Desktop::X11 | Desktop::CinnamonX11 => {
+            map_x11_devices(
+                commands, pen_only, ident, card, expected, xinput, xrandr, connectors,
+            )
+            .await
+        }
+        Desktop::KdeWayland => {
+            map_kwin_devices(commands, pen_only, ident, card, expected, connectors).await
+        }
+        Desktop::Other => {
+            static NOTICE: std::sync::Once = std::sync::Once::new();
+            NOTICE.call_once(|| warn!("{}", blent_config::desktop::MANUAL_MAPPING));
+        }
     }
+}
+
+async fn map_kwin_devices(
+    commands: &dyn CommandPort,
+    pen_only: bool,
+    ident: &DeviceIdentity,
+    card: Option<u32>,
+    expected: usize,
+    connectors: Option<&[crate::vdisplay::EvdiConnector]>,
+) {
     let Some(output) = target_output(
         commands,
         pen_only,

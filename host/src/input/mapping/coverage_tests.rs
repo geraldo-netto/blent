@@ -446,3 +446,42 @@ async fn t1507_returning_sysname_gets_fresh_ownership_and_failed_reads_retry() {
     );
     assert!(foreign.is_empty());
 }
+
+#[tokio::test]
+async fn t2195_unsupported_desktop_reports_manual_mapping_without_native_commands() {
+    struct NoCommands;
+    impl CommandPort for NoCommands {
+        fn output<'a>(
+            &'a self,
+            program: &'a str,
+            _: &'a [&'a str],
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<Output = std::io::Result<std::process::Output>> + Send + 'a,
+            >,
+        > {
+            panic!("unexpected command on unsupported desktop: {program}")
+        }
+    }
+    const NAME: &str = "input::mapping::coverage_tests::t2195_unsupported_desktop_reports_manual_mapping_without_native_commands";
+    if crate::test_logging::isolated(NAME) {
+        return;
+    }
+    for _ in 0..2 {
+        map_devices_to_output(
+            blent_config::desktop::Desktop::Other,
+            &NoCommands,
+            true,
+            &DeviceIdentity::for_instance(0).unwrap(),
+            None,
+            1,
+        )
+        .await;
+    }
+    assert_eq!(
+        crate::test_logging::text()
+            .matches("manual mapping")
+            .count(),
+        1
+    );
+}

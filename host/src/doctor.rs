@@ -774,7 +774,7 @@ async fn check_osk(r: &mut Report, cfg: &FileConfig) {
                 "input mapping",
                 "manual compositor-specific mapping may be required",
             );
-            r.hint("KWin automation applies to KDE Wayland; use your compositor's input/output settings on other desktops. Support depends on that compositor.");
+            r.hint(blent_config::desktop::MANUAL_MAPPING);
         }
     }
 }
