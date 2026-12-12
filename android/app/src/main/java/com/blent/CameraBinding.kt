@@ -124,6 +124,9 @@ internal class CameraBinding(
             // after admission closes that original target, never a legacy prompt.
             runs.stopTarget(source.target?.authority)
             status = "Camera permission unavailable."
+            // Rotation already cleared selection, so permissionChanged cannot
+            // retire the existing foreground service on this path.
+            background(false)
             return false
         }
         background(false)

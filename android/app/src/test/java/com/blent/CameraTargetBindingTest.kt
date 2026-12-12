@@ -40,7 +40,8 @@ class CameraTargetBindingTest {
         val background = mutableListOf<String?>()
         var permission = true
         var prompts = 0
-        val binding = CameraBinding({ 0 }, { prompts++ }, { permission }, { host, lens, _, report ->
+        var rotation = 0
+        val binding = CameraBinding({ rotation }, { prompts++ }, { permission }, { host, lens, _, report ->
             Worker(host, lens, report).also { workers.add(it) }
         }, adb, scope, { background.add(it) })
         fun target(authority: Authority, value: CameraEndpoint = endpoint) = CameraCaptureTarget(value, authority)
@@ -175,6 +176,48 @@ class CameraTargetBindingTest {
             assertEquals(1, rig.workers.size)
             rig.binding.useTarget(target)
             assertEquals(1, rig.workers.size)
+        }
+    }
+
+    @Test fun t2462RotationAndPermissionLossReleaseOriginalBackgroundService() {
+        for (rotationFirst in listOf(true, false)) {
+            for (stopFailure in listOf(null, IllegalStateException("target stop failed"))) {
+                Rig().use { rig ->
+                    val authority = Authority().apply { failure = stopFailure }
+                    rig.binding.start()
+                    rig.binding.useTarget(rig.target(authority, endpoint.copy(background = true)))
+                    val token = requireNotNull(rig.background.single())
+                    rig.permission = false
+                    rig.rotation = 1
+                    if (rotationFirst) rig.binding.rotationChanged()
+                    rig.binding.permissionChanged()
+                    rig.binding.rotationChanged()
+                    assertEquals("T2462 lost foreground service stop", listOf(token, null), rig.background)
+                    assertFalse(rig.binding.ownsBackground(token))
+                    assertNull(rig.binding.selected)
+                    assertEquals(1, authority.stops)
+                    assertEquals(0, rig.prompts)
+                    assertTrue(authority.claims.single().proofs.isEmpty())
+                    rig.workers.single().release.complete(Unit)
+                    assertEquals(listOf(ResourceRetirement.RETIRED), authority.claims.single().proofs)
+                }
+            }
+        }
+    }
+
+    @Test fun t2462PermittedRotationKeepsBackgroundServiceWhileChangingWorker() {
+        Rig().use { rig ->
+            val authority = Authority()
+            rig.binding.start()
+            rig.binding.useTarget(rig.target(authority, endpoint.copy(background = true)))
+            val token = requireNotNull(rig.background.single())
+            rig.rotation = 1
+            rig.binding.rotationChanged()
+            rig.workers.single().release.complete(Unit)
+            assertEquals(2, rig.workers.size)
+            assertEquals(0, authority.stops)
+            assertTrue(rig.binding.ownsBackground(token))
+            assertEquals(listOf(token), rig.background)
         }
     }
 
