@@ -27,7 +27,7 @@ const PIXMAP_SIDE: i32 = 64;
 
 #[cfg(test)]
 #[path = "tray_tests.rs"]
-mod tests;
+pub(crate) mod tests;
 
 /// RGBA as ImageMagick wrote it → ARGB32 in network byte order, which is
 /// what StatusNotifierItem expects.
@@ -227,6 +227,16 @@ impl Drop for OwnedTray {
     }
 }
 
+async fn next_release(
+    receiver: Option<&mut watch::Receiver<crate::update::Available>>,
+) -> Result<crate::update::Available, watch::error::RecvError> {
+    let Some(receiver) = receiver else {
+        return std::future::pending().await;
+    };
+    receiver.changed().await?;
+    Ok(receiver.borrow_and_update().clone())
+}
+
 /// Publish the tray icon and keep it in step with the daemon.
 ///
 /// Returns without an icon if no StatusNotifierWatcher answers — a desktop
@@ -235,7 +245,7 @@ pub async fn run(
     mode_tx: watch::Sender<bool>,
     mut tablet_rx: watch::Receiver<bool>,
     shutdown_tx: watch::Sender<bool>,
-    mut update_rx: watch::Receiver<crate::update::Available>,
+    mut update_rx: Option<watch::Receiver<crate::update::Available>>,
     input_devices: blent_config::InputDevices,
 ) {
     let mut mode_rx = mode_tx.subscribe();
@@ -244,7 +254,9 @@ pub async fn run(
         input_devices,
         pen_only: *mode_rx.borrow_and_update(),
         tablet_present: *tablet_rx.borrow_and_update(),
-        update: update_rx.borrow_and_update().clone(),
+        update: update_rx
+            .as_mut()
+            .and_then(|rx| rx.borrow_and_update().clone()),
         mode_tx,
         shutdown_tx,
     };
@@ -262,7 +274,7 @@ pub async fn run(
 
     let handle = OwnedTray(handle);
 
-    // Follow both signals for the lifetime of the daemon. The menu is rebuilt
+    // Follow the active signals for the lifetime of the daemon. The menu is rebuilt
     // from this state on every open, so an update here is all it takes for the
     // icon, the tooltip and the checkmark to agree with reality.
     loop {
@@ -277,10 +289,9 @@ pub async fn run(
                 let present = *tablet_rx.borrow();
                 handle.0.update(move |t: &mut BlentTray| t.tablet_present = present).await;
             }
-            r = update_rx.changed() => {
-                if r.is_err() { break; }
-                let v = update_rx.borrow().clone();
-                handle.0.update(move |t: &mut BlentTray| t.update = v).await;
+            result = next_release(update_rx.as_mut()) => {
+                let Ok(release) = result else { break };
+                handle.0.update(move |t: &mut BlentTray| t.update = release).await;
             }
         }
     }

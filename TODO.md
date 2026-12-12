@@ -61,7 +61,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2497 | open | medium | small | host/src/daemon_run/auxiliary.rs and host/src/tray.rs retire the Linux tray immediately when release checks are disabled. Keep the tray responsive with check_updates=false and verify private D-Bus mode, tablet state and native service retirement. |
 | T2386 | open | medium | small | gui/src/platform/appearance/gtk.py:16,74 reads and watches the first installed settings schema for text scale. A coinstalled inactive schema can override the active setting, and a missing schema yields 1.0 even on a GTK DPI change. Select the active capability for both snapshot and updates. Cover conflicting installed schemas and a GTK-only source. |
 | T2384 | open | low | small | gui/src/project_links.rs:74 reports the unsaved draft encoder as the GPU/encoder used in the compatibility form. Use the observed encoder when known and distinguish configured or unknown values. Cover unsaved edits, automatic selection and an idle host. |
 | T2385 | open | low | small | gui/src/draft_scope.rs:44,164 omits cursor_scope from the Display and input preference group. Editing X11 pointer scope under gui/src/display_settings.rs sends the unsaved-changes link to Video. Verify the label and destination for each cursor mode. |

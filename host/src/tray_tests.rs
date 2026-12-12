@@ -5,7 +5,7 @@ use std::time::Duration;
 
 const LIVE_TEST: &str = "tray::tests::t497_tray_actions_and_watch_updates_use_private_services";
 
-fn isolated_tray(test: &str) {
+pub(crate) fn isolated_tray(test: &str) {
     use std::os::unix::fs::PermissionsExt;
     let directory = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
@@ -165,7 +165,41 @@ impl Watcher {
     }
 }
 
-async fn tray_property(proxy: &zbus::Proxy<'_>, name: &str, expected: &str) {
+pub(crate) async fn watcher_bus() -> (
+    zbus::Connection,
+    tokio::sync::mpsc::UnboundedReceiver<String>,
+) {
+    let (registered, registrations) = tokio::sync::mpsc::unbounded_channel();
+    let connection = zbus::connection::Builder::session()
+        .unwrap()
+        .name("org.kde.StatusNotifierWatcher")
+        .unwrap()
+        .serve_at("/StatusNotifierWatcher", Watcher(registered))
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    (connection, registrations)
+}
+
+pub(crate) async fn item_proxy<'a>(
+    bus: &'a zbus::Connection,
+    destination: &'a str,
+) -> zbus::Proxy<'a> {
+    zbus::proxy::Builder::new(bus)
+        .destination(destination)
+        .unwrap()
+        .path("/StatusNotifierItem")
+        .unwrap()
+        .interface("org.kde.StatusNotifierItem")
+        .unwrap()
+        .cache_properties(zbus::proxy::CacheProperties::No)
+        .build()
+        .await
+        .unwrap()
+}
+
+pub(crate) async fn tray_property(proxy: &zbus::Proxy<'_>, name: &str, expected: &str) {
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
             let value: String = proxy.get_property(name).await.unwrap();
@@ -179,7 +213,7 @@ async fn tray_property(proxy: &zbus::Proxy<'_>, name: &str, expected: &str) {
     .unwrap();
 }
 
-async fn tray_description(proxy: &zbus::Proxy<'_>, expected: &str) {
+pub(crate) async fn tray_description(proxy: &zbus::Proxy<'_>, expected: &str) {
     type Tooltip = (String, Vec<(i32, i32, Vec<u8>)>, String, String);
     tokio::time::timeout(Duration::from_secs(3), async {
         loop {
@@ -206,44 +240,25 @@ async fn watched_state() {
             mode.clone(),
             tablet_rx.clone(),
             shutdown.clone(),
-            update_rx.clone(),
+            Some(update_rx.clone()),
             blent_config::InputDevices::default(),
         ),
     )
     .await
     .unwrap();
-    let (registered, mut registrations) = tokio::sync::mpsc::unbounded_channel();
-    let connection = zbus::connection::Builder::session()
-        .unwrap()
-        .name("org.kde.StatusNotifierWatcher")
-        .unwrap()
-        .serve_at("/StatusNotifierWatcher", Watcher(registered))
-        .unwrap()
-        .build()
-        .await
-        .unwrap();
+    let (connection, mut registrations) = watcher_bus().await;
     let task = tokio::spawn(run(
         mode.clone(),
         tablet_rx,
         shutdown,
-        update_rx,
+        Some(update_rx),
         blent_config::InputDevices::default(),
     ));
     let destination = tokio::time::timeout(Duration::from_secs(3), registrations.recv())
         .await
         .unwrap()
         .unwrap();
-    let proxy = zbus::proxy::Builder::new(&connection)
-        .destination(destination)
-        .unwrap()
-        .path("/StatusNotifierItem")
-        .unwrap()
-        .interface("org.kde.StatusNotifierItem")
-        .unwrap()
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await
-        .unwrap();
+    let proxy = item_proxy(&connection, &destination).await;
     mode.send(true).unwrap();
     tray_property(&proxy, "IconName", ICON_TABLET).await;
     tablets.send(true).unwrap();
@@ -365,16 +380,7 @@ async fn t537_normal_and_cancelled_owners_retire_native_tray_services() {
         isolated_tray(CASE);
         return;
     }
-    let (registered, mut registrations) = tokio::sync::mpsc::unbounded_channel();
-    let bus = zbus::connection::Builder::session()
-        .unwrap()
-        .name("org.kde.StatusNotifierWatcher")
-        .unwrap()
-        .serve_at("/StatusNotifierWatcher", Watcher(registered))
-        .unwrap()
-        .build()
-        .await
-        .unwrap();
+    let (bus, mut registrations) = watcher_bus().await;
     for cause in 0..3 {
         let destination = exited_owner(&bus, &mut registrations, cause).await;
         retired_service(&bus, &destination).await;
@@ -394,7 +400,7 @@ async fn exited_owner(
         mode,
         tablet_rx,
         shutdown,
-        update_rx,
+        Some(update_rx),
         blent_config::InputDevices::NONE,
     ));
     let destination = tokio::time::timeout(Duration::from_secs(3), registrations.recv())
@@ -403,17 +409,7 @@ async fn exited_owner(
         .unwrap();
     // Wait for a supervisor-applied update, not only the spawn registration.
     // This separates owned-task cancellation from cancellation during spawn.
-    let proxy = zbus::proxy::Builder::new(bus)
-        .destination(destination.as_str())
-        .unwrap()
-        .path("/StatusNotifierItem")
-        .unwrap()
-        .interface("org.kde.StatusNotifierItem")
-        .unwrap()
-        .cache_properties(zbus::proxy::CacheProperties::No)
-        .build()
-        .await
-        .unwrap();
+    let proxy = item_proxy(bus, &destination).await;
     tablets.send(true).unwrap();
     tray_description(&proxy, "Second screen").await;
     match cause {
@@ -428,7 +424,7 @@ async fn exited_owner(
     destination
 }
 
-async fn retired_service(bus: &zbus::Connection, destination: &str) {
+pub(crate) async fn retired_service(bus: &zbus::Connection, destination: &str) {
     let dbus = zbus::fdo::DBusProxy::new(bus).await.unwrap();
     tokio::time::timeout(Duration::from_secs(3), async {
         while dbus
@@ -458,16 +454,7 @@ async fn t537_owner_then_private_bus_exit_does_not_panic() {
         observed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         prior(panic);
     }));
-    let (registered, mut registrations) = tokio::sync::mpsc::unbounded_channel();
-    let bus = zbus::connection::Builder::session()
-        .unwrap()
-        .name("org.kde.StatusNotifierWatcher")
-        .unwrap()
-        .serve_at("/StatusNotifierWatcher", Watcher(registered))
-        .unwrap()
-        .build()
-        .await
-        .unwrap();
+    let (bus, mut registrations) = watcher_bus().await;
     let dbus = zbus::fdo::DBusProxy::new(&bus).await.unwrap();
     let pid = dbus
         .get_connection_unix_process_id("org.freedesktop.DBus".try_into().unwrap())

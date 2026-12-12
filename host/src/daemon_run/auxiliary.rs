@@ -32,8 +32,12 @@ impl Auxiliary {
     ) -> Self {
         let settings = spawn(save);
         let mode = spawn(persist_mode(mode, persistence.writer()));
-        let (update_tx, update_rx) = watch::channel(None);
-        let update = check_updates.then(|| spawn(update::run(update_tx, "curl".into())));
+        let (update, update_rx) = check_updates
+            .then(|| {
+                let (tx, rx) = watch::channel(None);
+                (spawn(update::run(tx, "curl".into())), rx)
+            })
+            .unzip();
         let tray = spawn(tray::run(
             monitor.extra.mode_tx.clone(),
             tablet,
@@ -70,6 +74,71 @@ impl Auxiliary {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::tray::tests::{
+        isolated_tray, item_proxy, retired_service, tray_description, tray_property, watcher_bus,
+    };
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn t2497_disabling_update_checks_preserves_the_tray() {
+        if std::env::var_os("BLENT_T497_TRAY").is_none() {
+            isolated_tray(
+                "daemon_run::auxiliary::tests::t2497_disabling_update_checks_preserves_the_tray",
+            );
+            return;
+        }
+        let (bus, mut registrations) = watcher_bus().await;
+        for check_updates in [false, true] {
+            verify_tray_lifetime(&bus, &mut registrations, check_updates).await;
+        }
+    }
+
+    async fn verify_tray_lifetime(
+        bus: &zbus::Connection,
+        registrations: &mut tokio::sync::mpsc::UnboundedReceiver<String>,
+        check_updates: bool,
+    ) {
+        let (tablet, extra, stop) = crate::discovery_tests::monitor_inputs(1, (0, 0));
+        let mode = extra.mode_tx.clone();
+        let monitor = monitor::Config {
+            tablet,
+            extra,
+            ports: (0, 0),
+            auto_launch: false,
+            token_dir: None,
+            relaunch: Default::default(),
+            adb: "/missing-t2497-adb".into(),
+            package_interval: Duration::from_secs(60),
+            #[cfg(feature = "accessory-transport")]
+            usb: None,
+        };
+        let persistence =
+            SettingsWorker::new(blent_config::storage::ConfigStore::default()).unwrap();
+        let (tablets, tablet_rx) = watch::channel(false);
+        let workers = Auxiliary::start(
+            monitor,
+            stop,
+            tablet_rx,
+            persistence,
+            std::future::pending(),
+            mode.subscribe(),
+            check_updates,
+        );
+        assert_eq!(workers.update.is_some(), check_updates);
+        let destination = tokio::time::timeout(Duration::from_secs(3), registrations.recv())
+            .await
+            .unwrap()
+            .unwrap();
+        let proxy = item_proxy(bus, &destination).await;
+        tray_property(&proxy, "Status", "Active").await;
+        mode.send(true).unwrap();
+        tray_property(&proxy, "IconName", "blent-pen").await;
+        tablets.send(true).unwrap();
+        tray_description(&proxy, "Graphics tablet").await;
+        workers.stop().await;
+        retired_service(bus, &destination).await;
+    }
+
     #[tokio::test]
     async fn t2190_losing_daemon_owner_cancels_every_auxiliary() {
         let tasks = std::array::from_fn(|_| spawn(std::future::pending()));
