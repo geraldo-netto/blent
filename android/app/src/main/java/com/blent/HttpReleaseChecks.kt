@@ -59,7 +59,7 @@ private class HttpReleaseCall(
         val tag = releaseTag(boundedBody(response) ?: return null) ?: return null
         // T2297: the shared release contract counts the original UTF-8 bytes.
         if (tag.length > 128 || tag.toByteArray(Charsets.UTF_8).size > 128) return null
-        return if (UpdateCheck.isNewer(tag, current)) tag.trim().removePrefix("v") else null
+        return if (UpdateCheck.isNewer(tag, current)) UpdateCheck.normalized(tag) else null
     }
     // The response callback owns the original source until response.use closes
     // it. Admit at most the configured bytes before allocating decoded text.

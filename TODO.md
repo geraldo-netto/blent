@@ -116,7 +116,6 @@ their supporting artifacts there while the corresponding items still require the
 | --- | --- | --- | --- | --- |
 | T2316 | open | low | small | host/evdi/frame_exchange.c:283 and capture_stats.c:20 omit successful fresh writes of one second or more from reported latency samples. Account explicitly for over-range observations and sample capacity. Verify the microsecond boundaries, long partial writes and exclusion of stale repeats. |
 | T2319 | open | low | small | host/src/bin/audio/clock.rs:89 and ring.rs:63 publish a measured drift without its expiry. When graph callbacks stop, monitoring can report the previous ppm beyond the three-second window in common/src/audio/clock.rs. Publish a coherent value and expiry and exercise pause, restart and reset. |
-| T2364 | open | low | small | common/src/version.rs:5 uses Rust Unicode whitespace trimming while android/app/src/main/java/com/blent/UpdateCheck.kt:19 uses JVM Kotlin trimming. For example U+001C surrounding a version is accepted by the JVM predicate and rejected by Rust. Specify the accepted surrounding characters once and verify both parsers and displayed tags against the same cases including U+0085. |
 
 ## Installation and distribution
 

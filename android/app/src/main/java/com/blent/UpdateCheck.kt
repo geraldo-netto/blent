@@ -15,8 +15,11 @@ object UpdateCheck {
     private data class Version(val core: List<Long>, val pre: List<String>)
     private val syntax = Regex("""(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?""")
 
+    internal fun normalized(value: String): String =
+        value.trim { it == ' ' || it == '\t' || it == '\r' || it == '\n' }.removePrefix("v")
+
     private fun parse(value: String): Version? {
-        val match = syntax.matchEntire(value.trim().removePrefix("v")) ?: return null
+        val match = syntax.matchEntire(normalized(value)) ?: return null
         val core = (1..3).map { index ->
             match.groupValues[index].toLongOrNull()?.takeIf { it <= 0xffff_ffffL } ?: return null
         }

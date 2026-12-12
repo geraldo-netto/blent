@@ -1,9 +1,14 @@
 //! Strict release-tag comparison shared by the daemon and desktop GUI.
 //! Android follows the same contract, checked with testdata/version-comparisons.tsv.
 
+/// The release contract accepts surrounding JSON whitespace on both clients.
+pub(crate) fn normalized(value: &str) -> &str {
+    let value = value.trim_matches([' ', '\t', '\r', '\n']);
+    value.strip_prefix('v').unwrap_or(value)
+}
+
 fn parse(value: &str) -> Option<semver::Version> {
-    let value = value.trim();
-    let version = semver::Version::parse(value.strip_prefix('v').unwrap_or(value)).ok()?;
+    let version = semver::Version::parse(normalized(value)).ok()?;
     // Match the bounded release fields on every platform; never coerce overflow.
     [version.major, version.minor, version.patch]
         .iter()

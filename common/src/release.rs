@@ -22,12 +22,7 @@ pub fn tag_from_json(body: &str) -> Option<String> {
 }
 
 pub fn newer_tag(tag: &str, current: &str) -> Option<String> {
-    crate::version::is_newer(tag, current).then(|| {
-        tag.trim()
-            .strip_prefix('v')
-            .unwrap_or(tag.trim())
-            .to_owned()
-    })
+    crate::version::is_newer(tag, current).then(|| crate::version::normalized(tag).to_owned())
 }
 
 pub fn newer_from_json(body: &str, current: &str) -> Option<String> {
