@@ -58,7 +58,7 @@ def write_fixture(path, mime, meta, config, frames):
     if len(frames) != meta['frames']:
         raise ValueError('encoded frame count differs from quality corpus')
     name = mime.encode('ascii')
-    with path.open('xb') as output:
+    with ARTIFACTS.fixture_output(path, exclusive=True) as output:
         output.write(b'USDB0002' + struct.pack('>4I', meta['width'], meta['height'], meta['fps'], len(frames)))
         output.write(struct.pack('>H', len(name)) + name)
         for packet in [config, *frames]:
