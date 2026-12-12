@@ -270,6 +270,7 @@ async fn choose<F: Future<Output = bool>>(
             &reason,
             candidate.decoder.clone(),
             candidate.measurement.workers_requested,
+            Phase::Trial,
         ) {
             return None;
         }
@@ -284,21 +285,15 @@ async fn choose<F: Future<Output = bool>>(
                     "render ACKs verified; decoder speed not benchmarked"
                 },
             );
-            settings.send_if_modified(|current| {
-                if !current.selection_matches(key) {
-                    return false;
-                }
-                current.selection = Some(Selected {
-                    workers: candidate.measurement.workers_requested,
-                    key: key.clone(),
-                    encoder: candidate.measurement.encoder.clone(),
-                    reason: verified.clone(),
-                    verified: true,
-                    calibrating: false,
-                    decoder: candidate.decoder.clone(),
-                });
-                true
-            });
+            publish_choice(
+                settings,
+                key,
+                &candidate.measurement.encoder,
+                &verified,
+                candidate.decoder.clone(),
+                candidate.measurement.workers_requested,
+                Phase::Verified,
+            );
             return Some((candidate, candidates.collect()));
         }
         tracing::warn!(encoder = %candidate.measurement.encoder, "Automatic codec trial produced no verified render ACKs; trying next compatible candidate");
@@ -318,7 +313,7 @@ fn publish(
     encoder: &str,
     reason: &str,
 ) -> bool {
-    let published = publish_choice(settings, key, encoder, reason, None, 0);
+    let published = publish_choice(settings, key, encoder, reason, None, 0, Phase::Trial);
     if published {
         settings.send_modify(|current| {
             if let Some(selected) = current.selection.as_mut().filter(|s| &s.key == key) {
@@ -329,6 +324,12 @@ fn publish(
     published
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Phase {
+    Trial,
+    Verified,
+}
+
 fn publish_choice(
     settings: &watch::Sender<EncoderSettings>,
     key: &Key,
@@ -336,6 +337,7 @@ fn publish_choice(
     reason: &str,
     decoder: Option<blent_config::negotiation::DecoderChoice>,
     workers: u32,
+    phase: Phase,
 ) -> bool {
     settings.send_if_modified(|current| {
         if !current.selection_matches(key) {
@@ -346,8 +348,8 @@ fn publish_choice(
             key: key.clone(),
             encoder: encoder.into(),
             reason: reason.into(),
-            verified: false,
-            calibrating: true,
+            verified: phase == Phase::Verified,
+            calibrating: phase == Phase::Trial,
             decoder: decoder.clone(),
         });
         tracing::info!(
@@ -368,61 +370,51 @@ async fn rendered(
     decoder: Option<&blent_config::negotiation::DecoderChoice>,
     workers: u32,
 ) -> bool {
-    let mut updates = latency.activity_updates();
-    let previous = latency.encoder_evidence().map(|e| (e.epoch, e.rendered()));
-    // T715: native capture can start after the control session (EVDI device scan).
-    // Bound startup separately; only a matching encoder starts the ACK deadline.
-    let startup_deadline = tokio::time::Instant::now() + Duration::from_secs(30);
+    use std::ops::ControlFlow;
+    use tokio::time::Instant;
+    let mut updates = super::evidence::Updates::new(latency);
+    let previous = updates.baseline();
+    let startup_deadline = Instant::now() + Duration::from_secs(30);
     let mut render_deadline = None;
-    loop {
-        let evidence = latency
-            .encoder_evidence()
-            .filter(|e| e.workers == workers && matches_profile(e, key, name, decoder));
-        if evidence.is_some() {
-            render_deadline
-                .get_or_insert_with(|| tokio::time::Instant::now() + Duration::from_secs(6));
-        }
-        if matches_evidence(evidence, key, name, previous, decoder) {
-            return true;
-        }
-        if !matches!(
-            tokio::time::timeout_at(
-                render_deadline.unwrap_or(startup_deadline),
-                updates.changed(),
-            )
-            .await,
-            Ok(Ok(()))
-        ) {
-            return false;
-        }
-    }
+    updates
+        .follow(|current, timed_out| {
+            if timed_out {
+                return ControlFlow::Break(false);
+            }
+            let now = Instant::now();
+            if let Some(verified) = render_progress(current, key, name, previous, decoder, workers)
+            {
+                if verified {
+                    return ControlFlow::Break(true);
+                }
+                render_deadline.get_or_insert_with(|| now + Duration::from_secs(6));
+            }
+            let deadline = render_deadline.unwrap_or(startup_deadline);
+            if now >= deadline {
+                ControlFlow::Break(false)
+            } else {
+                ControlFlow::Continue(Some(deadline))
+            }
+        })
+        .await
+        .unwrap_or(false)
 }
-fn matches_evidence(
-    evidence: Option<Arc<crate::latency::EncoderEvidence>>,
+
+fn render_progress(
+    current: Option<&crate::latency::EncoderEvidence>,
     key: &Key,
     name: &str,
     previous: Option<(u64, u64)>,
     decoder: Option<&blent_config::negotiation::DecoderChoice>,
-) -> bool {
-    evidence.is_some_and(|e| {
-        let before = previous
-            .filter(|&(epoch, _)| epoch == e.epoch)
-            .map(|(_, count)| count)
-            .unwrap_or(0);
-        matches_profile(&e, key, name, decoder) && e.rendered().saturating_sub(before) >= 3
-    })
-}
-
-fn matches_profile(
-    evidence: &crate::latency::EncoderEvidence,
-    key: &Key,
-    name: &str,
-    decoder: Option<&blent_config::negotiation::DecoderChoice>,
-) -> bool {
-    evidence.active()
-        && evidence.name == name
-        && evidence.format == key.format
-        && evidence.decoder.as_ref() == decoder
+    workers: u32,
+) -> Option<bool> {
+    let e = current.filter(|e| {
+        e.workers == workers
+            && e.active()
+            && super::evidence::matches_profile(e, key, name, decoder)
+    })?;
+    let before = super::evidence::render_floor(e, previous);
+    Some(e.rendered().saturating_sub(before) >= 3)
 }
 
 #[derive(Clone, Debug)]
@@ -505,9 +497,7 @@ fn compatible_candidate(
         return None;
     }
     let decoder = caps.choose(measurement.stream.as_ref()?, true)?;
-    let hardware = caps.details.iter().any(|d| {
-        d.name == decoder.name && d.codec == codec.wire_name() && d.hardware == Some(true)
-    });
+    let hardware = caps.is_hardware(&decoder);
     Some(Candidate {
         cached: false,
         measurement,

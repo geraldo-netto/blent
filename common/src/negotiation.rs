@@ -59,6 +59,14 @@ pub struct DecoderChoice {
 }
 
 impl DecoderChoice {
+    pub fn unhinted(&self) -> Self {
+        Self {
+            low_latency: false,
+            operating_rate: None,
+            ..self.clone()
+        }
+    }
+
     /// Bounded configuration receipt, not authentication or proof a hint was honored.
     /// Length-prefix the only arbitrary field so delimiter-containing names cannot collide.
     pub fn receipt(&self) -> String {
@@ -77,6 +85,12 @@ impl DecoderChoice {
 }
 
 impl DecoderCapabilities {
+    pub fn is_hardware(&self, choice: &DecoderChoice) -> bool {
+        self.details.iter().any(|d| {
+            d.name == choice.name && d.codec == choice.stream.codec && d.hardware == Some(true)
+        })
+    }
+
     pub fn valid(&self) -> bool {
         let bounded = (2..=4096).contains(&self.width)
             && (2..=4096).contains(&self.height)

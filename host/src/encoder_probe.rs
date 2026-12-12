@@ -74,11 +74,10 @@ impl Selection {
                     .measurement
                     .as_ref()
                     .expect("matched decoder requires measurement");
-                let hardware = current.decoders.details.iter().any(|d| {
-                    a.decoder.as_ref().is_some_and(|c| {
-                        d.name == c.name && d.codec == c.stream.codec && d.hardware == Some(true)
-                    })
-                });
+                let hardware = a
+                    .decoder
+                    .as_ref()
+                    .is_some_and(|choice| current.decoders.is_hardware(choice));
                 (
                     blent_config::encoding::rank(
                         m.fps,

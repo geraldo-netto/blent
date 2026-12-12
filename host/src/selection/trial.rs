@@ -11,22 +11,12 @@ mod window_tests;
 
 /// Capture startup has its own bound; it must not consume a candidate's window.
 pub(super) async fn capture_ready(tracker: &LatencyTracker, key: &Key) -> bool {
-    let mut updates = tracker.activity_updates();
-    tokio::time::timeout(Duration::from_secs(15), async {
-        loop {
-            if tracker
-                .encoder_evidence()
-                .is_some_and(|e| e.active() && e.format == key.format && e.encoded() > 0)
-            {
-                return true;
-            }
-            if updates.changed().await.is_err() {
-                return false;
-            }
-        }
-    })
-    .await
-    .unwrap_or(false)
+    super::evidence::Updates::new(tracker)
+        .within(Duration::from_secs(15), |e| {
+            (e.active() && e.format == key.format && e.encoded() > 0).then_some(())
+        })
+        .await
+        .is_some()
 }
 
 /// Each candidate receives its own bounded window. Never merge encoder epochs.
@@ -38,41 +28,35 @@ pub(super) async fn observe(
     workers: u32,
 ) -> Option<Observation> {
     let started = tokio::time::Instant::now();
-    let before = tracker.encoder_evidence().map(|e| (e.epoch, e.rendered()));
-    let mut updates = tracker.activity_updates();
+    let mut updates = super::evidence::Updates::new(tracker);
+    let before = updates.baseline();
     let mut resources = super::resources::Window::default();
     let mut startup = Startup::default();
-    tokio::time::timeout(Duration::from_secs(6), async {
-        loop {
-            if let Some(evidence) = tracker.encoder_evidence().filter(|e| e.workers == workers) {
-                resources.poll(
-                    evidence.epoch,
-                    evidence.process_id,
-                    evidence.rendered(),
-                    started.elapsed(),
-                    &super::resources::linux::Process,
-                );
-                if let Some(mut result) = observations(
-                    &evidence,
-                    key,
-                    encoder,
-                    decoder,
-                    before,
-                    started,
-                    &mut startup,
-                ) {
-                    result.resources = resources.finish();
-                    return Some(result);
-                }
-            }
-            if updates.changed().await.is_err() {
+    updates
+        .within(Duration::from_secs(6), |evidence| {
+            if evidence.workers != workers {
                 return None;
             }
-        }
-    })
-    .await
-    .ok()
-    .flatten()
+            resources.poll(
+                evidence.epoch,
+                evidence.process_id,
+                evidence.rendered(),
+                started.elapsed(),
+                &super::resources::linux::Process,
+            );
+            let mut result = observations(
+                evidence,
+                key,
+                encoder,
+                decoder,
+                before,
+                started,
+                &mut startup,
+            )?;
+            result.resources = resources.finish();
+            Some(result)
+        })
+        .await
 }
 
 fn observations(
@@ -84,16 +68,10 @@ fn observations(
     started: tokio::time::Instant,
     startup: &mut Startup,
 ) -> Option<Observation> {
-    if !evidence.active()
-        || evidence.name != encoder
-        || evidence.format != key.format
-        || evidence.decoder.as_ref() != decoder
-    {
+    if !evidence.active() || !super::evidence::matches_profile(evidence, key, encoder, decoder) {
         return None;
     }
-    let floor = before
-        .filter(|&(epoch, _)| epoch == evidence.epoch)
-        .map_or(0, |(_, count)| count);
+    let floor = super::evidence::render_floor(evidence, before);
     let samples = evidence.samples_after(floor);
     let startup_us = startup.observe(evidence.epoch, floor, &samples, started)?;
     let warmup = floor.checked_add(3)?;

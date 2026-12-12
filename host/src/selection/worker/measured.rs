@@ -176,6 +176,7 @@ async fn record_trial<F: Future<Output = Option<Observation>>>(
         "Measuring packet-ready to render-ACK timing for this session",
         candidate.decoder.clone(),
         candidate.measurement.workers_requested,
+        Phase::Trial,
     ) {
         return;
     }
@@ -196,9 +197,7 @@ fn variants(snapshot: &EncoderSettings, best: &Candidate) -> Vec<Candidate> {
         return Vec::new();
     };
     let mut variants = Vec::new();
-    let mut unhinted = selected.clone();
-    unhinted.low_latency = false;
-    unhinted.operating_rate = None;
+    let unhinted = selected.unhinted();
     if &unhinted != selected {
         variants.push(variant(snapshot, best, unhinted));
     }
@@ -220,9 +219,7 @@ fn variant(
     best: &Candidate,
     choice: blent_config::negotiation::DecoderChoice,
 ) -> Candidate {
-    let hardware = snapshot.decoders.as_ref().unwrap().details.iter().any(|d| {
-        d.name == choice.name && d.codec == choice.stream.codec && d.hardware == Some(true)
-    });
+    let hardware = snapshot.decoders.as_ref().unwrap().is_hardware(&choice);
     Candidate {
         decoder: Some(choice),
         observation: None,

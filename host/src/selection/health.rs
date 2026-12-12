@@ -46,29 +46,21 @@ pub(super) async fn failed(
     name: &str,
     decoder: Option<&blent_config::negotiation::DecoderChoice>,
 ) {
-    let mut updates = latency.activity_updates();
+    use std::ops::ControlFlow;
     let mut progress = Progress::default();
-    loop {
-        // Read after subscribing so activity between inspection and suspension
-        // remains visible. Retired encoders' late ACKs cannot refresh this timer.
-        let deadline = latency
-            .encoder_evidence()
-            .filter(|e| e.name == name && e.format == key.format && e.decoder.as_ref() == decoder)
-            .and_then(|e| progress.deadline(&e, Instant::now()));
-        if deadline.is_some_and(|at| Instant::now() >= at) {
-            return;
-        }
-        tokio::select! {
-            _ = updates.changed() => {},
-            _ = wait_deadline(deadline) => {},
-        }
-    }
-}
-async fn wait_deadline(deadline: Option<Instant>) {
-    match deadline {
-        Some(at) => tokio::time::sleep_until(at).await,
-        None => std::future::pending().await,
-    }
+    super::evidence::Updates::new(latency)
+        .follow(|current, _| {
+            let now = Instant::now();
+            let deadline = current
+                .filter(|e| super::evidence::matches_profile(e, key, name, decoder))
+                .and_then(|e| progress.deadline(e, now));
+            if deadline.is_some_and(|at| now >= at) {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(deadline)
+            }
+        })
+        .await;
 }
 
 #[cfg(test)]

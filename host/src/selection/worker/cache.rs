@@ -233,12 +233,7 @@ fn supports_choice(
 ) -> bool {
     caps.choices(&expected.stream, true)
         .into_iter()
-        .any(|choice| {
-            let mut unhinted = choice.clone();
-            unhinted.low_latency = false;
-            unhinted.operating_rate = None;
-            choice == *expected || unhinted == *expected
-        })
+        .any(|choice| choice == *expected || choice.unhinted() == *expected)
 }
 
 #[cfg(test)]

@@ -3,6 +3,8 @@
 pub(crate) use blent::selection::{Key, Selected};
 
 #[cfg(not(feature = "inproc-encoder"))]
+mod evidence;
+#[cfg(not(feature = "inproc-encoder"))]
 mod health;
 #[cfg(not(feature = "inproc-encoder"))]
 mod trial;

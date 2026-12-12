@@ -295,38 +295,46 @@ fn t434_only_fresh_acks_from_matching_encoder_certify_a_trial() {
     for seq in 0..3 {
         latency.on_rendered(seq, 100);
     }
-    assert!(!matches_evidence(
-        latency.encoder_evidence(),
+    assert!(!render_progress(
+        latency.encoder_evidence().as_deref(),
         &key,
         "libvpx-vp9",
         None,
-        None
-    ));
+        None,
+        0
+    )
+    .unwrap_or(false));
     for seq in 3..6 {
         latency.on_encoded_for(seq, &current);
         latency.on_rendered(seq, 100);
     }
-    assert!(matches_evidence(
-        latency.encoder_evidence(),
+    assert!(render_progress(
+        latency.encoder_evidence().as_deref(),
         &key,
         "libvpx-vp9",
         None,
-        None
-    ));
-    assert!(!matches_evidence(
-        latency.encoder_evidence(),
+        None,
+        0
+    )
+    .unwrap_or(false));
+    assert!(!render_progress(
+        latency.encoder_evidence().as_deref(),
         &key,
         "libvpx-vp9",
         Some((current.epoch, 3)),
-        None
-    ));
-    assert!(!matches_evidence(
-        latency.encoder_evidence(),
+        None,
+        0
+    )
+    .unwrap_or(false));
+    assert!(!render_progress(
+        latency.encoder_evidence().as_deref(),
         &key,
         "libaom-av1",
         None,
-        None
-    ));
+        None,
+        0
+    )
+    .unwrap_or(false));
 }
 
 #[tokio::test(start_paused = true)]
@@ -432,13 +440,15 @@ fn t465_retired_encoder_cannot_certify_a_trial_after_late_acks() {
     for seq in 0..3 {
         latency.on_rendered(seq, 100);
     }
-    assert!(!matches_evidence(
-        latency.encoder_evidence(),
+    assert!(!render_progress(
+        latency.encoder_evidence().as_deref(),
         &key,
         "libx264",
         None,
-        None
-    ));
+        None,
+        0
+    )
+    .unwrap_or(false));
 }
 
 #[tokio::test(start_paused = true)]
