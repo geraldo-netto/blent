@@ -186,13 +186,27 @@ fn worker_for(bytes: &[u8]) -> std::process::Child {
 }
 
 fn worker_with_mode(bytes: &[u8], mode: &str) -> std::process::Child {
-    let hex = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
-    Command::new(env!("CARGO_BIN_EXE_blent"))
-        .args(["--blent-display-cursor", &hex])
+    worker_command(bytes)
         .env("BLENT_X11_CURSOR", mode)
-        .stdin(Stdio::piped())
         .spawn()
         .unwrap()
+}
+
+/// T2128: no scope is configured, as in a stock installation.
+fn worker_with_unset_scope(bytes: &[u8]) -> std::process::Child {
+    worker_command(bytes)
+        .env_remove("BLENT_X11_CURSOR")
+        .spawn()
+        .unwrap()
+}
+
+fn worker_command(bytes: &[u8]) -> Command {
+    let hex = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_blent"));
+    command
+        .args(["--blent-display-cursor", &hex])
+        .stdin(Stdio::piped());
+    command
 }
 
 fn check_crash(c: &x11rb::rust_connection::RustConnection, root: u32, name: u32, bytes: &[u8]) {
@@ -278,7 +292,8 @@ fn check_failover(observed: &CursorOwnership<'_>, bytes: &[u8]) -> std::process:
     wait_for(|| observed.owner() != 0);
     let original = observed.owner();
     observed.expect(original, &[original]);
-    let second = worker_with_mode(bytes, "continuous");
+    // T2128: the standby that inherits the desktop has no configured scope.
+    let second = worker_with_unset_scope(bytes);
     wait_for(|| cursor_windows(observed.c, observed.root, observed.marker).len() == 3);
     observed.expect(original, &[original]);
     first.kill().unwrap();

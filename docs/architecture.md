@@ -1404,9 +1404,12 @@ follows its XFixes image and hotspot. The daemon environment variable
 
 | Value | Cursor drawing |
 | --- | --- |
-| `surface` (default) | Blent draws on its uniquely identified tablet output. Other outputs use the native pointer. |
-| `continuous` | One worker draws across the whole X11 screen, including physical monitors, while its compositor and uniquely identified tablet output are present. |
+| `continuous` (default) | One worker draws across the whole X11 screen, including physical monitors, while its compositor and uniquely identified tablet output are present. |
+| `surface` | Blent draws on its uniquely identified tablet output. Other outputs use the native pointer. |
 | `native` | The X server draws the pointer. |
+
+An unset variable selects `continuous`. Any other value logs a warning and
+leaves pointer drawing to the X server.
 
 In continuous mode the owner keeps the same window and XFixes hide across
 monitor boundaries. Its sprite window owns a per-screen X selection. Other

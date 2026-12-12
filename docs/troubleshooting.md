@@ -207,20 +207,28 @@ retrying; simply restarting the daemon is not a guaranteed recovery.
 
 ## Video stutters when the mouse crosses between the tablet and a monitor
 
-On composited X11 with EVDI, set `BLENT_X11_CURSOR=continuous` in the Blent
-daemon environment. For a systemd user installation, run
-`systemctl --user edit blent.service` and add these lines to the override.
+On composited X11 with EVDI, Blent draws the pointer itself across every
+monitor sharing the tablet’s X11 screen while a tablet display is active. One
+owner then keeps the pointer through monitor boundaries, which avoids the
+slowdown. The pointer on those monitors follows Blent’s sampling rate of up to
+60 Hz. Keep any AMDGPU `SWcursor` setting needed for desktop stability.
+
+If stutter appears only at the boundary, check that the daemon environment does
+not set `BLENT_X11_CURSOR` to `surface` or `native`:
+`systemctl --user show blent.service -p Environment`.
+
+To limit Blent’s drawing to the tablet output, for example when a faster monitor
+makes the 60 Hz pointer noticeable, run `systemctl --user edit blent.service`
+and add these lines to the override.
 
 ```ini
 [Service]
-Environment=BLENT_X11_CURSOR=continuous
+Environment=BLENT_X11_CURSOR=surface
 ```
 
-Restart the user service when ready to reconnect the tablet. The cursor on all
-monitors sharing the tablet’s X11 screen then follows Blent’s sampling rate
-of up to 60 Hz. Keep any AMDGPU `SWcursor` setting needed for desktop
-stability. To return to tablet-only drawing, remove that environment line and
-restart the user service.
+Use `native` instead to let the X server draw the pointer everywhere. Restart
+the user service when ready to reconnect the tablet. Remove the line and
+restart to return to the default.
 
 ## Wi-Fi is stuttery
 

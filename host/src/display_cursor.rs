@@ -63,8 +63,8 @@ enum Mode {
 impl Mode {
     fn from_setting(setting: Option<&OsStr>) -> Option<Self> {
         match setting.map(OsStr::to_str) {
-            None | Some(Some("surface")) => Some(Self::Surface),
-            Some(Some("continuous")) => Some(Self::Continuous),
+            None | Some(Some("continuous")) => Some(Self::Continuous),
+            Some(Some("surface")) => Some(Self::Surface),
             Some(Some("native")) => None,
             _ => {
                 tracing::warn!("Unknown BLENT_X11_CURSOR; using native pointer");
@@ -128,6 +128,19 @@ mod tests {
         assert!(owned_edid(0, vec![connector(0), connector(0)]).is_none());
         assert!(owned_edid(1, vec![connector(0)]).is_none());
         assert!(owned_edid(0, vec![connector(0)]).is_some());
+    }
+
+    #[test]
+    fn t2128_unset_cursor_scope_draws_continuously() {
+        let mode = |text: &str| Mode::from_setting(Some(OsStr::new(text)));
+        assert!(Mode::from_setting(None) == Some(Mode::Continuous));
+        assert!(mode("continuous") == Some(Mode::Continuous));
+        assert!(mode("surface") == Some(Mode::Surface));
+        for rejected in ["native", "", "Continuous", "surface ", "unknown"] {
+            assert!(mode(rejected).is_none(), "{rejected:?}");
+        }
+        use std::os::unix::ffi::OsStrExt;
+        assert!(Mode::from_setting(Some(OsStr::from_bytes(b"\xff"))).is_none());
     }
 
     #[test]
