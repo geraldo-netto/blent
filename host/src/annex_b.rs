@@ -53,7 +53,7 @@ impl AnnexBPacketizer {
 
     /// T448: libavcodec supplied a complete encoded packet, whose size and
     /// checksum the stock tee muxer preserved. Do not wait for the next picture.
-    pub(crate) fn complete_packet(&mut self, input: &[u8]) -> Result<Vec<VideoPacket>> {
+    pub(crate) fn complete_packet(&mut self, input: &mut Vec<u8>) -> Result<Vec<VideoPacket>> {
         ensure!(
             input.len() <= MAX_FRAME_BYTES,
             "Encoded packet exceeds limit"
@@ -64,12 +64,20 @@ impl AnnexBPacketizer {
         );
         #[cfg(test)]
         crate::allocation_probe::scanned(input.len());
-        self.reserve_packet(input.len());
         let mut starts = crate::annex_scan::annex_b_offsets(input).peekable();
         let mut out = Vec::new();
         while let Some((start, header)) = starts.next() {
             let end = starts.peek().map_or(input.len(), |&(start, _)| start);
             ensure!(header < end, "Empty encoded NAL");
+            if start == 0 {
+                if end == input.len() && self.transferable(input, header) {
+                    drop(starts);
+                    self.pending_access_unit = std::mem::take(input);
+                    self.pending_has_vcl = true;
+                    break;
+                }
+                self.reserve_packet(input.len());
+            }
             self.process_nal(&input[start..end], header - start, &mut out)?;
             ensure!(out.len() <= 1, "Multiple pictures in one encoded packet");
         }
@@ -80,6 +88,15 @@ impl AnnexBPacketizer {
         }
         ensure!(out.len() <= 1, "Multiple pictures in one encoded packet");
         Ok(out)
+    }
+
+    /// Transfer only exact-size ordinary slices. A short packet read after a
+    /// large configuration must not inherit that earlier allocation's charge.
+    fn transferable(&self, input: &Vec<u8>, header: usize) -> bool {
+        let kind = annex_scan::nal_type(self.codec, input[header]).expect("Annex B codec");
+        input.capacity() == input.len()
+            && self.pending_access_unit.is_empty()
+            && self.classify_nal(kind) == (NalKind::Vcl, false)
     }
 
     fn reserve_packet(&mut self, input: usize) {
@@ -363,9 +380,10 @@ mod tests {
         assert!(Bytes::default().is_empty());
         let frame = nal(NAL_TYPE_IDR, &[0x80, 0x11]);
         let mut packetizer = AnnexBPacketizer::new(Codec::H264, Default::default());
-        assert!(packetizer.complete_packet(&[]).is_err());
-        let (packets, counts) =
-            crate::allocation_probe::measure(|| packetizer.complete_packet(&frame).unwrap());
+        assert!(packetizer.complete_packet(&mut Vec::new()).is_err());
+        let (packets, counts) = crate::allocation_probe::measure(|| {
+            packetizer.complete_packet(&mut frame.clone()).unwrap()
+        });
         assert_eq!(packets.len(), 1);
         assert_eq!(packets[0].data.as_ref(), frame);
         assert_eq!(counts.scanner_input_bytes, frame.len() as u64);
@@ -389,11 +407,11 @@ mod tests {
         ] {
             let mut p = AnnexBPacketizer::new(codec, Default::default());
             let picture = [first, continuation].concat();
-            let out = p.complete_packet(&picture).unwrap();
+            let out = p.complete_packet(&mut picture.clone()).unwrap();
             assert_eq!(out.len(), 1, "additional slices belong to the same picture");
             assert_eq!(out[0].data.as_ref(), picture);
             assert_eq!(out[0].seq, 0);
-            let last = p.complete_packet(&next).unwrap();
+            let last = p.complete_packet(&mut next.clone()).unwrap();
             assert_eq!(last.len(), 1);
             assert_eq!(last[0].data.as_ref(), next);
             assert_eq!(last[0].seq, 1);
@@ -415,7 +433,7 @@ mod tests {
                 }
                 let expected = sets.concat();
                 let ((), before) = crate::allocation_probe::measure(|| {
-                    for set in sets.iter().rev() {
+                    for set in sets.iter_mut().rev() {
                         assert!(parser.complete_packet(set).unwrap().is_empty());
                     }
                 });
@@ -453,12 +471,12 @@ mod tests {
             ),
         ] {
             let mut packetizer = AnnexBPacketizer::new(codec, Default::default());
-            for set in &sets {
+            for set in &mut sets {
                 assert!(packetizer.complete_packet(set).unwrap().is_empty());
             }
             let initial = packetizer.codec_config().unwrap();
             for _ in 0..1000 {
-                for set in &sets {
+                for set in &mut sets {
                     assert!(packetizer.complete_packet(set).unwrap().is_empty());
                 }
                 assert_eq!(
@@ -468,7 +486,7 @@ mod tests {
                 );
             }
             *sets[0].last_mut().unwrap() = 0x81;
-            assert!(packetizer.complete_packet(&sets[0]).unwrap().is_empty());
+            assert!(packetizer.complete_packet(&mut sets[0]).unwrap().is_empty());
             assert_eq!(packetizer.codec_config().unwrap().as_ref(), sets.concat());
             assert_eq!(packetizer.codec_config().unwrap().len(), initial.len());
         }
@@ -493,7 +511,7 @@ mod tests {
         let mut incomplete = AnnexBPacketizer::new(Codec::Hevc, Default::default());
         for kind in [HEVC_NAL_VPS, HEVC_NAL_SPS] {
             assert!(incomplete
-                .complete_packet(&hevc_nal(kind, &[1, 2]))
+                .complete_packet(&mut hevc_nal(kind, &[1, 2]))
                 .unwrap()
                 .is_empty());
         }
@@ -509,7 +527,7 @@ mod tests {
         data.extend_from_slice(&hevc_nal(HEVC_NAL_SPS, &[3, 4]));
         data.extend_from_slice(&hevc_nal(HEVC_NAL_PPS, &[5, 6]));
         data.extend_from_slice(&hevc_slice(19, true)); // IDR_W_RADL
-        let out = p.complete_packet(&data).unwrap();
+        let out = p.complete_packet(&mut data).unwrap();
         assert!(p.codec_config().is_some(), "VPS+SPS+PPS should complete it");
         assert_eq!(out.len(), 1);
         assert!(out[0].is_idr, "IDR_W_RADL must be marked as a keyframe");
@@ -520,7 +538,7 @@ mod tests {
         // CRA as an ordinary frame would leave a joining client waiting for a
         // keyframe the encoder never sends.
         let mut p = AnnexBPacketizer::new(Codec::Hevc, Default::default());
-        let out = p.complete_packet(&hevc_slice(21, true)).unwrap(); // CRA_NUT
+        let out = p.complete_packet(&mut hevc_slice(21, true)).unwrap(); // CRA_NUT
         assert_eq!(out.len(), 1);
         assert!(out[0].is_idr, "CRA is a valid random access point");
     }
@@ -531,11 +549,11 @@ mod tests {
         data.extend_from_slice(&hevc_slice(1, true)); // picture 1 starts
         data.extend_from_slice(&hevc_slice(1, false)); // ...continues
         let next = hevc_slice(1, true);
-        let mut out = p.complete_packet(&data).unwrap();
-        out.extend(p.complete_packet(&next).unwrap());
+        let mut out = p.complete_packet(&mut data).unwrap();
+        out.extend(p.complete_packet(&mut next.clone()).unwrap());
         assert_eq!(out.len(), 2, "two pictures, not three slices");
         assert_eq!(out[0].data.as_ref(), data);
-        assert!(p.complete_packet(&[data, next].concat()).is_err());
+        assert!(p.complete_packet(&mut [data, next].concat()).is_err());
     }
     #[tokio::test]
     async fn packetizer_handles_start_code_split_across_reads() {
@@ -562,7 +580,7 @@ mod tests {
         let mut packetizer = AnnexBPacketizer::new(Codec::H264, Default::default());
         let mut data = nal(NAL_TYPE_SPS, &[0x64, 0x00]);
         data.extend_from_slice(&nal(NAL_TYPE_PPS, &[0xac]));
-        assert!(packetizer.complete_packet(&data).unwrap().is_empty());
+        assert!(packetizer.complete_packet(&mut data).unwrap().is_empty());
         let config = packetizer.codec_config().expect("codec config");
         assert_eq!(
             &config[..],
@@ -584,7 +602,7 @@ mod tests {
         );
 
         let out = packetizer
-            .complete_packet(&nal(NAL_TYPE_IDR, &[0x80]))
+            .complete_packet(&mut nal(NAL_TYPE_IDR, &[0x80]))
             .unwrap();
         assert_eq!(out.len(), 1);
         // IDR frame should now have SPS+PPS prepended
@@ -693,16 +711,21 @@ mod tests {
             let (first, _) = t285_pictures(codec, false);
             let sei = t285_sei(codec, false, b'A');
             let mut packetizer = AnnexBPacketizer::new(codec, Default::default());
-            let packets = packetizer.complete_packet(&first).unwrap();
+            let packets = packetizer.complete_packet(&mut first.clone()).unwrap();
             assert_eq!(
                 packets.len(),
                 1,
                 "T285 {codec:?} prefix header must finish prior AU"
             );
             assert_eq!(packets[0].data.as_ref(), first.as_slice());
-            assert!(packetizer.complete_packet(&sei).unwrap().is_empty());
+            assert!(packetizer
+                .complete_packet(&mut sei.clone())
+                .unwrap()
+                .is_empty());
             assert_eq!(
-                packetizer.complete_packet(&first).unwrap()[0].data.as_ref(),
+                packetizer.complete_packet(&mut first.clone()).unwrap()[0]
+                    .data
+                    .as_ref(),
                 [sei, first].concat()
             );
         }

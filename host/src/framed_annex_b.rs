@@ -88,7 +88,7 @@ impl FramedAnnexB {
             adler(&self.payload) == checksum,
             "Encoded packet checksum mismatch"
         );
-        let packets = self.assembler.complete_packet(&self.payload)?;
+        let packets = self.assembler.complete_packet(&mut self.payload)?;
         Ok((read + size, packets))
     }
 

@@ -373,3 +373,26 @@ pub(crate) async fn collect(codec: Codec, data: &[u8], chunk: usize) -> Result<V
     replay(codec, data, chunk, |packet| packets.push(packet)).await?;
     Ok(packets)
 }
+
+#[tokio::test]
+async fn t2342_ordinary_pictures_transfer_verified_storage_once() {
+    for codec in [Codec::H264, Codec::Hevc] {
+        let mut picture = pictures(codec).remove(1);
+        picture.resize(65536, 0x55);
+        let wire = stream(codec, std::slice::from_ref(&picture));
+        let mut parser = FramedAnnexB::new(codec, Default::default());
+        let mut input = wire.as_slice();
+        let (result, counts) =
+            crate::allocation_probe::measure_async(parser.read_from(&mut input)).await;
+        let (_, packets) = result.unwrap();
+        assert_eq!(&packets[0].data[..], &picture);
+        assert_eq!(counts.explicit_copy_bytes, 0);
+        assert!(counts.requested_bytes < picture.len() as u64 + 4096);
+        assert_eq!(parser.payload.capacity(), 0);
+        let budget = crate::media_storage::Budget::new(picture.len());
+        assert!(packets[0].data.charge(&budget));
+        assert_eq!(budget.usage(), (picture.len(), picture.len()));
+        drop(packets);
+        assert_eq!(budget.usage().0, 0);
+    }
+}
