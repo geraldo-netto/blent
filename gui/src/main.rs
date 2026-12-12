@@ -109,11 +109,11 @@ fn start_status_worker(
     observed_store: ConfigStore,
     status: Arc<Mutex<Arc<Status>>>,
     repaint: egui::Context,
+    mut poll: impl FnMut(bool) -> Status + Send + 'static,
 ) -> status_worker::StatusWorker {
-    let mut sampler = status_poll::StatusPoller::default();
     status_worker::StatusWorker::start(
         move |force| {
-            let mut current = sampler.poll(force);
+            let mut current = poll(force);
             current.config = config_refresh::Snapshot::read(&observed_store);
             if let Ok(mut guard) = status.lock() {
                 let changed = **guard != current;
@@ -184,7 +184,13 @@ impl App {
             });
         }
 
-        let worker = start_status_worker(store.clone(), status.clone(), cc.egui_ctx.clone());
+        let mut sampler = status_poll::StatusPoller::default();
+        let worker = start_status_worker(
+            store.clone(),
+            status.clone(),
+            cc.egui_ctx.clone(),
+            move |force| sampler.poll(force),
+        );
 
         #[cfg(windows)]
         let (monitors, monitor_worker) = {

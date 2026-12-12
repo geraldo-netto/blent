@@ -95,3 +95,22 @@ fn t1945_unchanged_observations_advance_cutoff_without_rebuilding_draft() {
         }
     }
 }
+
+#[test]
+fn t2308_refresh_publishes_an_immutable_new_status() {
+    let (_directory, app) = settings_test_app(Tab::Overview);
+    let status = app.status.clone();
+    let original = status.lock().unwrap().clone();
+    let (observed, polls) = std::sync::mpsc::channel();
+    let worker = start_status_worker(app.store.clone(), status.clone(), egui::Context::default(), move |force| {
+        observed.send(force).ok();
+        Status { daemon_pid: 123, ..Default::default() }
+    });
+    assert!(polls.recv_timeout(Duration::from_secs(5)).unwrap());
+    worker.refresh();
+    assert!(polls.recv_timeout(Duration::from_secs(5)).unwrap());
+    let latest = status.lock().unwrap().clone();
+    assert_eq!(latest.daemon_pid, 123);
+    assert_ne!(original.daemon_pid, latest.daemon_pid);
+    assert!(!Arc::ptr_eq(&original, &latest));
+}
