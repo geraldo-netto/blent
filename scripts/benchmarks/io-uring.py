@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
-from native_benchmark import alternating_order, compiler_version, host_provenance, persist_report, sha256
+from native_benchmark import (STRICT_C_FLAGS, alternating_order, build_c, compiler_version,
+                              host_provenance, persist_report, sha256, source_hashes)
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'scripts/benchmarks/io-uring.c'
@@ -15,9 +16,7 @@ SOURCE = ROOT / 'scripts/benchmarks/io-uring.c'
 def build(binary, args):
     dependency = ['-I', str(args.include), str(args.library)] if args.library else subprocess.check_output(
         ['pkg-config', '--cflags', '--libs', 'liburing'], text=True).split()
-    command = ['cc', '-O3', '-Wall', '-Wextra', '-Werror', '-pthread', str(SOURCE), *dependency, '-o', str(binary)]
-    subprocess.run(command, check=True)
-    return command
+    return build_c(binary, [SOURCE], flags=[*STRICT_C_FLAGS, '-pthread'], link=dependency)
 
 
 def measure(binary, cpus, backend, transport, sessions, paced):
@@ -37,7 +36,8 @@ def run(args, binary):
     host = host_provenance('cpus')
     cpus = host['cpus']
     result = dict(**host, build=command, compiler=compiler_version('cc').splitlines()[0],
-                  source_sha256=sha256(SOURCE), trials=[])
+                  source_sha256=sha256(SOURCE),
+                  sources=source_hashes([SOURCE, SOURCE.with_name('checked_arguments.h')]), trials=[])
     cases = itertools.product(['pipe', 'tcp'], [1, 2, 4], [0, 1])
     for index, case in enumerate(cases):
         for trial in range(args.trials):

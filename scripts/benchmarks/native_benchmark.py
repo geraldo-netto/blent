@@ -81,3 +81,16 @@ def build_crate(folder, package, *, features=(), target=None, artifact=None):
     published = folder / artifact
     shutil.copy2(binary, published)
     return published
+
+
+STRICT_C_FLAGS = ('-O3', '-Wall', '-Wextra', '-Werror')
+
+
+def build_c(output, sources, *, flags=(), link=()):
+    """Build the supplied C translation units in order, followed by link inputs."""
+    inputs = list(map(str, sources))
+    if not inputs:
+        raise ValueError('C benchmark requires at least one source')
+    command = ['cc', *flags, *inputs, *link, '-o', str(output)]
+    subprocess.run(command, check=True)
+    return command

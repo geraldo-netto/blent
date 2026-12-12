@@ -6,7 +6,8 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
-from native_benchmark import alternating_order, compiler_version, host_provenance, persist_report, sha256
+from native_benchmark import (STRICT_C_FLAGS, alternating_order, build_c, compiler_version,
+                              host_provenance, persist_report, sha256, source_hashes)
 
 ROOT = Path(__file__).resolve().parents[2]
 VARIANTS = [('fifo', 'aligned'), ('fifo', 'anon'), ('fifo', 'thp'), ('ring', 'anon'), ('ring', 'thp')]
@@ -18,7 +19,7 @@ def build(folder):
     shutil.copy2(ROOT / 'scripts/benchmarks/raw-ring.c', source)
     shutil.copy2(ROOT / 'scripts/benchmarks/checked_arguments.h', folder / 'checked_arguments.h')
     binary = folder / 'raw-ring'
-    subprocess.run(['cc', '-O3', '-Wall', '-Wextra', '-Werror', '-std=c11', str(source), '-o', str(binary)], check=True)
+    build_c(binary, [source], flags=[*STRICT_C_FLAGS, '-std=c11'])
     return binary
 
 
@@ -34,6 +35,8 @@ def run(args, binary):
     result = dict(**host_provenance(),
                   compiler=compiler_version('cc'),
                   sha256=sha256(binary), trials=[])
+    sources = [binary.with_suffix('.c'), binary.with_name('checked_arguments.h')]
+    result['sources'] = source_hashes(sources) if all(path.is_file() for path in sources) else None
     for path in ['enabled', 'shmem_enabled', 'defrag']:
         result[path] = Path('/sys/kernel/mm/transparent_hugepage', path).read_text().strip()
     for case, (size, sessions) in enumerate([(size, n) for size in [1536000, 12441600] for n in [1, 4]]):

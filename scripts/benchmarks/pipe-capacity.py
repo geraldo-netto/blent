@@ -7,7 +7,8 @@ from pathlib import Path
 import random
 import subprocess
 import tempfile
-from native_benchmark import compiler_version, host_provenance, persist_report, sha256, shuffled_order
+from native_benchmark import (STRICT_C_FLAGS, build_c, compiler_version, host_provenance,
+                              persist_report, sha256, shuffled_order, source_hashes)
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'scripts/benchmarks/pipe-capacity.c'
@@ -31,13 +32,13 @@ def metadata(command):
                 compiler=compiler_version('cc').splitlines()[0],
                 source_sha256=sha256(SOURCE),
                 controller_sha256=sha256(Path(__file__)),
+                sources=source_hashes([SOURCE, SOURCE.with_name('checked_arguments.h')]),
                 sysctls={name: Path('/proc/sys/fs', name).read_text().strip() for name in sysctls},
                 seed=405389, trials=[])
 
 
 def run(args, binary):
-    command = ['cc', '-O3', '-Wall', '-Wextra', '-Werror', '-pthread', str(SOURCE), '-o', str(binary)]
-    subprocess.run(command, check=True)
+    command = build_c(binary, [SOURCE], flags=[*STRICT_C_FLAGS, '-pthread'])
     result = metadata(command)
     randomizer = random.Random(result['seed'])
     cases = list(itertools.product([1536000, 8205120], [1, 2, 4], ['peak', 'paced', 'slow']))

@@ -13,10 +13,12 @@ from conversion_sources import copy_sources
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mutation'))
 from monitor import supervise
-from native_benchmark import alternating_order, compiler_version, host_provenance, persist_report, sha256
+from native_benchmark import (STRICT_C_FLAGS, alternating_order, build_c, compiler_version,
+                              host_provenance, persist_report, sha256, source_hashes)
 
 ROOT = Path(__file__).resolve().parents[2]
 DAMAGE = ['empty', 'sparse', 'overlap', 'full']
+HARNESS = Path(__file__).with_suffix('.c')
 
 
 def build(folder, *, scalar=False, dimensions=None):
@@ -29,9 +31,9 @@ def build(folder, *, scalar=False, dimensions=None):
         if not all(2 <= size <= 8192 and size % 2 == 0 for size in dimensions):
             raise ValueError('conversion dimensions must be even and within 2..8192')
         extra += [f'-DWIDTH={width}', f'-DHEIGHT={height}']
-    subprocess.run(['cc', *extra, '-std=c11', '-O3', '-Wall', '-Wextra', '-Werror', '-pthread', '-I', str(folder),
-                    str(ROOT / 'scripts/benchmarks/conversion.c'), str(folder / 'conversion.c'),
-                    str(folder / 'frame_exchange.c'), '-o', str(binary)], check=True)
+    build_c(binary, [HARNESS, folder / 'conversion.c',
+                     folder / 'frame_exchange.c'],
+            flags=[*extra, '-std=c11', *STRICT_C_FLAGS, '-pthread', '-I', str(folder)])
     return binary, sources
 
 
@@ -81,7 +83,9 @@ def run(args, temporary):
     host = host_provenance()
     result = dict(**host, compiler=compiler_version('cc').splitlines()[0],
                   parent=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
-                  harness_sha256=sha256(ROOT / 'scripts/benchmarks/conversion.c'),
+                  harness_sha256=sha256(HARNESS),
+                  harness_sources=source_hashes([HARNESS, HARNESS.with_name('checked_arguments.h'),
+                                                 HARNESS.with_name('conversion_exchange.h')]),
                   sources={name: value[1] for name, value in variants.items()}, trials=[])
     expected = {}
     for number, case in enumerate(cases(host['affinity'], args.quick, args.large, args.native)):

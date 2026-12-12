@@ -1,12 +1,14 @@
 """Contracts for native benchmark provenance, ordering and build infrastructure."""
 import hashlib
 import importlib.util
+import json
 import os
 from pathlib import Path
 import platform
 import random
 import subprocess
 import sys
+from types import SimpleNamespace
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -113,3 +115,44 @@ two = []
             self.assertTrue((output / 'build/target/release/blent-runtime-ramp').is_file())
             self.assertTrue((output / 'metadata.json').is_file())
             self.assertFalse((output / 'results.json').exists())
+
+
+class NativeCBuildTests(unittest.TestCase):
+    def test_t2279_native_compiler_receives_ordered_flags_and_inputs(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source, helper, binary = [root / name for name in ('main.c', 'helper.c', 'measure')]
+            source.write_text('#include <stdio.h>\nint helper(void);\n'
+                              'int main(void) { printf("%d\\n", FIXTURE + helper()); }\n')
+            helper.write_text('int helper(void) { return 7; }\n')
+            flags = [*NATIVE.STRICT_C_FLAGS, '-std=c11', '-DFIXTURE=14']
+            command = NATIVE.build_c(binary, [source, helper], flags=flags)
+            self.assertEqual(command, ['cc', *flags, str(source), str(helper), '-o', str(binary)])
+            self.assertEqual(subprocess.check_output([binary], text=True), '21\n')
+            with self.assertRaisesRegex(ValueError, 'at least one source'):
+                NATIVE.build_c(binary, [])
+
+    def test_t2279_scalar_and_candidate_preserve_exact_conversion_checksums(self):
+        with patch.object(sys, 'path', [str(BENCHMARKS), *sys.path]):
+            spec = importlib.util.spec_from_file_location('conversion', BENCHMARKS / 'conversion.py')
+            conversion = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(conversion)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            args = SimpleNamespace(scalar=True, quick=False, large=False, native=False, trials=1, samples=2,
+                                   output=root / 'results.json')
+            case = (NATIVE.affinity()[:1], 1, 1, 1, 3, 1)
+            build = conversion.build
+            with patch.object(conversion, 'build',
+                              lambda folder, scalar=False: build(folder, scalar=scalar, dimensions=(64, 48))):
+                with patch.object(conversion, 'cases', return_value=iter([case])):
+                    result = conversion.run(args, root)
+            self.assertEqual(json.loads(args.output.read_text()), result)
+            self.assertEqual([row['variant'] for row in result['trials']], ['scalar', 'candidate'])
+            self.assertEqual([row['completed_samples'] for row in result['trials']], [2, 2])
+            checksum, candidate = [row['lanes'][0]['checksum'] for row in result['trials']]
+            self.assertRegex(checksum, '^[0-9a-f]{16}$')
+            self.assertEqual(candidate, checksum)
+            original = BENCHMARKS.parents[1] / 'host/evdi/conversion.c'
+            self.assertEqual(result['sources']['candidate']['host/evdi/conversion.c'],
+                             hashlib.sha256(original.read_bytes()).hexdigest())
