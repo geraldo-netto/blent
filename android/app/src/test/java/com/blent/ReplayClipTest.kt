@@ -60,6 +60,25 @@ class ReplayClipTest {
         }
     }
 
+    @Test fun t2349_enforces_cap_on_open_file_even_when_prior_length_differs() {
+        val path = File.createTempFile("blent-t2349-", ".bin")
+        try {
+            java.io.RandomAccessFile(path, "rw").use { output ->
+                output.writeLong(0x5553444230303032L)
+                listOf(1280, 800, 60, 8).forEach(output::writeInt)
+                output.writeUTF("video/av01")
+                output.writeInt(0)
+                repeat(8) {
+                    output.writeInt(8 * 1024 * 1024)
+                    output.seek(output.filePointer + 8 * 1024 * 1024)
+                }
+                output.setLength(output.filePointer)
+            }
+            val stale = object : File(path.path) { override fun length(): Long = 1 }
+            assertThrows(IllegalArgumentException::class.java) { ReplayClip(stale) }
+        } finally { path.delete() }
+    }
+
     @Test fun t400_truncated_oversized_payload_and_extra_bytes_are_rejected() {
         val valid = bytes(0x5553444230303032L, "video/hevc", byteArrayOf(1, 2), listOf(byteArrayOf(3, 4)))
         val oversized = valid.copyOf()
