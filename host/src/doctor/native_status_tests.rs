@@ -83,14 +83,15 @@ async fn t922_adb_inventory_failures_and_empty_reports_remain_visible() {
         assert_eq!(report.warnings, 1);
     }
     let mut report = Report::new();
-    report_empty_tablets(&mut report, "List of devices attached\nUSB unauthorized\n");
+    report_empty_tablets(&mut report, true);
     assert_eq!(report.failures, 1);
-    report_empty_tablets(&mut report, "");
+    report_empty_tablets(&mut report, false);
     assert_eq!(report.warnings, 1);
     assert_eq!(
-        tablet_devices(
-            "List of devices attached\n\nshort\nBAD offline\n192.0.2.1:5555 device\nUSB device\n"
-        ),
+        blent::adb_inventory::parse(
+            "List of devices attached\n\nBAD\toffline\n192.0.2.1:5555\tdevice\nUSB\tdevice\n"
+        )
+        .unwrap(),
         ["USB", "192.0.2.1:5555"]
     );
 }
@@ -101,7 +102,7 @@ async fn t1516_missing_app_remains_a_diagnostic_candidate() {
     let adb = root.path().join("adb");
     std::fs::write(
         &adb,
-        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$0.log\"\ncase \"$*\" in\n  *'getprop ro.serialno') printf '%s\\n' 'T1516-PHYSICAL';;\nesac\n",
+        "#!/bin/sh\nprintf '%s\\n' \"$*\" >> \"$0.log\"\ncase \"$*\" in\n  *'pm path io.github.geraldo_netto.blent') exit 1;;\n  *'getprop ro.serialno') printf '%s\\n' 'T1516-PHYSICAL';;\nesac\n",
     ).unwrap();
     std::fs::set_permissions(&adb, std::fs::Permissions::from_mode(0o700)).unwrap();
     let mut report = Report::new();
@@ -120,6 +121,9 @@ async fn t1516_missing_app_remains_a_diagnostic_candidate() {
         "T1516 missing package hid the diagnostic candidate"
     );
     assert_eq!(sessions[0].identity.adb_serial(), Some("T1516-TABLET"));
+    assert!(!std::fs::read_to_string(adb.with_extension("log"))
+        .unwrap()
+        .contains("pm path"));
     check_tablet_session(&mut report, &config, adb.to_str().unwrap(), &sessions[0]).await;
     let messages = report.messages.borrow().join("\n");
     assert!(
@@ -132,7 +136,65 @@ async fn t1516_missing_app_remains_a_diagnostic_candidate() {
     );
     let calls = std::fs::read_to_string(adb.with_extension("log")).unwrap();
     assert!(
-        !calls.contains("pm path"),
-        "diagnostics still filtered package presence: {calls}"
+        calls.matches("pm path").count() == 1,
+        "package presence must be checked once after selection: {calls}"
     );
+}
+
+#[test]
+fn t2199_ambiguous_reverse_listing_never_confirms_forwarding() {
+    let mut report = Report::new();
+    report_forwarding(
+        &mut report,
+        &FileConfig::default(),
+        "USB",
+        "USB tcp:8890 tcp:8890\nUSB tcp:8890 tcp:8890\nextra USB tcp:8891 tcp:8891\n",
+    );
+    assert!(report.warnings > 0);
+    assert!(!report
+        .messages
+        .borrow()
+        .iter()
+        .any(|message| message.contains(": forwarded to")));
+}
+
+#[tokio::test]
+async fn t2199_serial_containing_unauthorized_is_not_an_authorization_failure() {
+    let root = tempfile::tempdir().unwrap();
+    let adb = root.path().join("adb");
+    std::fs::write(
+        &adb,
+        "#!/bin/sh\nprintf 'List of devices attached\\nunauthorized-tablet\\toffline\\n'\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&adb, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut report = Report::new();
+    check_tablet_with(
+        &mut report,
+        &FileConfig::default(),
+        adb.to_str().unwrap(),
+        Some(vec![]),
+    )
+    .await;
+    assert_eq!(report.failures, 0);
+    assert_eq!(report.warnings, 1);
+}
+
+#[test]
+fn t2199_conflicts_and_unknown_package_presence_require_inspection() {
+    let mut report = Report::new();
+    report_forwarding(
+        &mut report,
+        &FileConfig::default(),
+        "USB",
+        "USB tcp:8890 tcp:12345\nUSB tcp:8891 tcp:8891\n",
+    );
+    report_app(&mut report, "USB", None);
+    report_app(&mut report, "USB", Some(true));
+    let messages = report.messages.borrow().join("\n");
+    assert_eq!(report.warnings, 2);
+    assert!(messages.contains("inspect adb -s USB reverse --list"));
+    assert!(messages.contains("could not determine package presence"));
+    assert!(messages.contains("tablet app: installed"));
+    assert!(blent::adb_inventory::parse("List of devices attached\nshort\nUSB device\n").is_none());
 }

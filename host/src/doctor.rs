@@ -424,10 +424,10 @@ async fn check_tablet_with(
     let Some(list) = tablet_inventory(r, adb, &sessions).await else {
         return Vec::new();
     };
-    let devices = tablet_devices(&list);
+    let devices = list.ready;
     let sessions = diagnostic_sessions(r, cfg, adb, &devices, sessions).await;
     if sessions.is_empty() {
-        report_empty_tablets(r, &list);
+        report_empty_tablets(r, list.unauthorized);
     }
     let mut selected = Vec::new();
     for session in sessions {
@@ -442,41 +442,24 @@ async fn tablet_inventory(
     r: &mut Report,
     adb: &str,
     sessions: &Option<Vec<crate::runtime::TabletSession>>,
-) -> Option<String> {
+) -> Option<blent::adb_inventory::Inventory> {
     if sessions.as_ref().is_some_and(|sessions| {
         !sessions.is_empty() && sessions.iter().all(|s| s.identity.peer().is_some())
     }) {
-        return Some(String::new());
+        return Some(Default::default());
     }
-    let list = output_of(adb, &["devices"]).await;
+    let list = blent::adb_inventory::snapshot(adb).await;
     if list.is_none() {
-        r.line(Level::Warn, "adb", "could not run");
-        if sessions
-            .as_ref()
-            .is_some_and(|sessions| sessions.iter().any(|s| s.identity.peer().is_some()))
-        {
-            return Some(String::new());
+        r.line(Level::Warn, "adb", "could not query a valid device inventory");
+        if sessions.as_ref().is_some_and(|sessions| sessions.iter().any(|s| s.identity.peer().is_some())) {
+            return Some(Default::default());
         }
     }
     list
 }
 
-fn tablet_devices(list: &str) -> Vec<String> {
-    let mut devices: Vec<String> = list
-        .lines()
-        .skip(1)
-        .filter_map(|line| {
-            let mut parts = line.split_whitespace();
-            let serial = parts.next()?;
-            (parts.next()? == "device").then(|| serial.to_owned())
-        })
-        .collect();
-    devices.sort_by_key(|serial| transport_of(serial) != Transport::Usb);
-    devices
-}
-
-fn report_empty_tablets(r: &mut Report, list: &str) {
-    if list.contains("unauthorized") {
+fn report_empty_tablets(r: &mut Report, unauthorized: bool) {
+    if unauthorized {
         r.line(Level::Fail, "tablet", "attached but unauthorized");
         r.hint("accept the 'Allow USB debugging' prompt on the tablet");
     } else {
@@ -597,21 +580,14 @@ async fn check_tablet_session(
     report_live_encoder(r, cfg, session.instance).await;
     report_codec(r, cfg, codec_output.as_deref());
 
-    let mut pm_args: Vec<&str> = vec!["-s", serial];
-    pm_args.extend_from_slice(&[
-        "shell",
-        "pm",
-        "list",
-        "packages",
-        blent_config::android::PACKAGE,
-    ]);
-    if let Some(out) = output_of(adb, &pm_args).await {
-        if out
-            .lines()
-            .any(|line| line.trim() == format!("package:{}", blent_config::android::PACKAGE))
-        {
-            r.line(Level::Ok, "tablet app", "installed");
-        } else {
+    report_app(r, serial, crate::app_presence_with(serial, adb).await);
+}
+
+fn report_app(r: &mut Report, serial: &str, present: Option<bool>) {
+    match present {
+        Some(true) => r.line(Level::Ok, "tablet app", "installed"),
+        None => r.line(Level::Warn, "tablet app", "could not determine package presence"),
+        Some(false) => {
             r.line(
                 Level::Fail,
                 "tablet app",
@@ -627,31 +603,24 @@ async fn check_tablet_session(
 }
 
 fn report_forwarding(r: &mut Report, cfg: &FileConfig, serial: &str, reverse: &str) {
-    for (app, host) in [
-        (crate::APP_VIDEO_PORT, cfg.video_port),
-        (crate::APP_INPUT_PORT, cfg.input_port),
-    ] {
-        let remote = format!("tcp:{app}");
-        let local = format!("tcp:{host}");
-        let forwarded = reverse.lines().any(|line| {
-            let fields: Vec<_> = line.split_whitespace().collect();
-            fields
-                .windows(2)
-                .any(|pair| pair == [remote.as_str(), local.as_str()])
-        });
-        if forwarded {
-            r.line(
-                Level::Ok,
-                &format!("adb reverse {app}"),
-                &format!("forwarded to {host}"),
-            );
-        } else {
-            r.line(
-                Level::Warn,
-                &format!("adb reverse {app}"),
-                &format!("not forwarded to {host}"),
-            );
-            r.hint(&format!("adb -s {serial} reverse {remote} {local}"));
+    use blent_config::adb_reverse::{classify, Forwarding};
+    let expected = [(crate::APP_VIDEO_PORT, cfg.video_port), (crate::APP_INPUT_PORT, cfg.input_port)];
+    let Ok(states) = classify(reverse, &expected) else {
+        r.line(Level::Warn, "adb reverse", "invalid or ambiguous forwarding list");
+        return;
+    };
+    for ((app, host), state) in expected.into_iter().zip(states) {
+        let label = format!("adb reverse {app}");
+        match state {
+            Forwarding::Present => r.line(Level::Ok, &label, &format!("forwarded to {host}")),
+            Forwarding::Missing => {
+                r.line(Level::Warn, &label, &format!("not forwarded to {host}"));
+                r.hint(&format!("adb -s {serial} reverse tcp:{app} tcp:{host}"));
+            }
+            Forwarding::Conflict => {
+                r.line(Level::Warn, &label, &format!("already forwarded to another destination, expected {host}"));
+                r.hint(&format!("inspect adb -s {serial} reverse --list before changing tcp:{app}"));
+            }
         }
     }
 }
@@ -2041,7 +2010,6 @@ case "$*" in
   '-s 192.0.2.1:5555 reverse --list') printf 'USB tcp:8890 tcp:19000\nUSB tcp:8891 tcp:19100\n';;
   '-s EXTRA reverse --list') printf 'USB tcp:8890 tcp:19004\nUSB tcp:8891 tcp:19104\n';;
   *'pm path io.github.geraldo_netto.blent') [ "$2" = TABLET ] && echo package:/app/blent.apk;;
-  *'pm list packages io.github.geraldo_netto.blent') echo package:io.github.geraldo_netto.blent;;
 esac
 exit 0
 "#, log.display())).unwrap();
@@ -2088,7 +2056,7 @@ exit 0
         .await;
         // T1516 diagnostics include an authorized tablet without the app.
         assert_eq!(selected, ["PHONE"]);
-        assert!(!std::fs::read_to_string(&log).unwrap().contains("pm path"));
+        assert_eq!(std::fs::read_to_string(&log).unwrap().matches("pm path").count(), 1);
         assert!(report.messages.borrow().join("\n").contains("candidate"));
     }
 

@@ -108,6 +108,13 @@ async fn t1672_inventory_query_preserves_unknown_and_confirmed_outcomes() {
         std::fs::write(root.path().join("inventory"), bytes).unwrap();
         assert_eq!(adb_inventory::query(adb.to_str().unwrap()).await, *expected);
     }
+    for state in ["unauthorized", "offline"] {
+        let listing = format!("List of devices attached\nfixture\t{state}\n");
+        std::fs::write(root.path().join("inventory"), listing).unwrap();
+        let snapshot = adb_inventory::snapshot(adb.to_str().unwrap()).await.unwrap();
+        assert_eq!(snapshot.unauthorized, state == "unauthorized");
+        assert!(snapshot.ready.is_empty());
+    }
     std::fs::write(root.path().join("inventory"), b"List of devices attached\n").unwrap();
     std::fs::write(root.path().join("fail_inventory"), b"").unwrap();
     assert_eq!(adb_inventory::query(adb.to_str().unwrap()).await, None);

@@ -3,6 +3,16 @@ use blent_config::adb::{transport_of, Transport};
 use blent_config::commands::AsyncCommandExt;
 
 pub async fn query(adb: &str) -> Option<Vec<String>> {
+    Some(snapshot(adb).await?.ready)
+}
+
+#[derive(Default)]
+pub struct Inventory {
+    pub ready: Vec<String>,
+    pub unauthorized: bool,
+}
+
+pub async fn snapshot(adb: &str) -> Option<Inventory> {
     let output = tokio::process::Command::new(adb)
         .arg("devices")
         .output_bounded()
@@ -11,7 +21,7 @@ pub async fn query(adb: &str) -> Option<Vec<String>> {
     if !output.status.success() {
         return None;
     }
-    parse(std::str::from_utf8(&output.stdout).ok()?)
+    inventory(std::str::from_utf8(&output.stdout).ok()?)
 }
 
 pub fn with_synthetic(
@@ -56,13 +66,22 @@ fn record(line: &str) -> Option<(&str, &str)> {
 }
 
 pub fn parse(text: &str) -> Option<Vec<String>> {
-    let mut ready: Vec<_> = entries(text)?
+    Some(inventory(text)?.ready)
+}
+
+fn inventory(text: &str) -> Option<Inventory> {
+    let records = entries(text)?;
+    let unauthorized = records.iter().any(|(_, state)| *state == "unauthorized");
+    let mut ready: Vec<_> = records
         .into_iter()
         .filter(|(_, state)| *state == "device")
         .map(|(serial, _)| serial.to_owned())
         .collect();
     ready.sort_by_key(|serial| transport_of(serial) != Transport::Usb);
-    Some(ready)
+    Some(Inventory {
+        ready,
+        unauthorized,
+    })
 }
 
 pub(crate) fn entries(text: &str) -> Option<Vec<(&str, &str)>> {

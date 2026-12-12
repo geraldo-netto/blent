@@ -19,21 +19,43 @@ fn parse(text: &str) -> Result<HashMap<&str, &str>> {
     Ok(mappings)
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Forwarding {
+    Present,
+    Missing,
+    Conflict,
+}
+
+/// Return one observation for each requested route, in request order.
+pub fn classify(text: &str, expected: &[(u16, u16)]) -> Result<Vec<Forwarding>> {
+    let mappings = parse(text)?;
+    expected
+        .iter()
+        .map(|&(remote, local)| {
+            ensure!(
+                remote != 0 && local != 0,
+                "Repair requires fixed nonzero ports"
+            );
+            Ok(match mappings.get(format!("tcp:{remote}").as_str()) {
+                None => Forwarding::Missing,
+                Some(target) if **target == format!("tcp:{local}") => Forwarding::Present,
+                Some(_) => Forwarding::Conflict,
+            })
+        })
+        .collect()
+}
+
 /// Preserve matching routes and reject conflicting/ambiguous snapshots before
 /// scheduling any mutation. A concurrent new owner is protected by --no-rebind.
 pub fn missing(text: &str, expected: &[(u16, u16)]) -> Result<Vec<(u16, u16)>> {
-    let mappings = parse(text)?;
     let mut missing = Vec::new();
-    for &(remote, local) in expected {
-        ensure!(
-            remote != 0 && local != 0,
-            "Repair requires fixed nonzero ports"
-        );
-        let source = format!("tcp:{remote}");
-        match mappings.get(source.as_str()) {
-            None => missing.push((remote, local)),
-            Some(target) if **target == format!("tcp:{local}") => {}
-            Some(_) => bail!("ADB reverse endpoint {source} belongs to a different destination"),
+    for (&(remote, local), state) in expected.iter().zip(classify(text, expected)?) {
+        match state {
+            Forwarding::Missing => missing.push((remote, local)),
+            Forwarding::Present => {}
+            Forwarding::Conflict => {
+                bail!("ADB reverse endpoint tcp:{remote} belongs to a different destination")
+            }
         }
     }
     Ok(missing)
