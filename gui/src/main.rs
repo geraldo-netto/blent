@@ -807,7 +807,11 @@ impl App {
         if caps.display {
             overview::assignments(ui, &status.tablets);
             if status.tablets.is_empty() {
-                connection_guidance::show(ui, cfg!(target_os = "linux"), status.adb_ok);
+                connection_guidance::show(
+                    ui,
+                    crate::connection_settings::DIRECT_USB_SUPPORTED,
+                    status.adb_ok,
+                );
             }
         }
         ui.add_space(10.0);

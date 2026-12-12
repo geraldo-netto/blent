@@ -142,7 +142,11 @@ impl App {
             if ui.button("Open Connections").clicked() {
                 self.tab = Tab::Connections;
             }
-            crate::connection_guidance::show(ui, cfg!(target_os = "linux"), status.adb_ok);
+            crate::connection_guidance::show(
+                ui,
+                crate::connection_settings::DIRECT_USB_SUPPORTED,
+                status.adb_ok,
+            );
             return;
         };
         ui.small(format!("Selected tablet: {}", selected.label()));

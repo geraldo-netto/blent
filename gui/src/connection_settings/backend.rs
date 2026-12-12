@@ -5,6 +5,9 @@ pub(super) trait Source {
     fn start(&mut self) -> Result<Box<dyn Client>, String>;
 }
 
+/// The Linux broker adapter implements direct USB discovery and pairing.
+pub(crate) const SUPPORTED: bool = cfg!(target_os = "linux");
+
 pub(super) fn create() -> Result<Box<dyn Source>, String> {
     #[cfg(target_os = "linux")]
     return linux::create();

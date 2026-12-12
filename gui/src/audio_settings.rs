@@ -1,4 +1,5 @@
-//! Audio preferences and explicit controls; native construction stays in factory().
+//! Portable media settings and explicit controls.
+use crate::platform::media;
 use blent_config::audio::{
     AudioController, AudioOptions, AudioState, AudioStatus, Direction, Processing,
 };
@@ -31,8 +32,8 @@ impl Default for Panel {
             pending: None,
             backend: None,
             error: None,
-            create: factory,
-            transports: transport_capabilities,
+            create: media::audio,
+            transports: media::audio_transports,
         }
     }
 }
@@ -254,15 +255,6 @@ fn activity(state: AudioState) -> blent_config::workspace::Activity {
         AudioState::Failed => Activity::Failed,
     }
 }
-fn transport_capabilities(direction: Direction) -> blent_config::connection::media::Transports {
-    #[cfg(target_os = "linux")]
-    return blent::audio::transport_capabilities(direction);
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = direction;
-        blent_config::connection::media::Transports::default()
-    }
-}
 fn connection(
     ui: &mut egui::Ui,
     options: &mut AudioOptions,
@@ -274,14 +266,6 @@ fn connection(
             consent:"Pair and select this tablet in Connections. Start this audio direction locally on the tablet; pairing grants no audio access."});
 }
 
-fn factory() -> Result<Box<dyn AudioController>, String> {
-    #[cfg(target_os = "linux")]
-    return blent::audio_control::Controller::new(blent::audio::run)
-        .map(|c| Box::new(c) as Box<dyn AudioController>)
-        .map_err(|e| e.to_string());
-    #[cfg(not(target_os = "linux"))]
-    Err("Audio backend unavailable".into())
-}
 fn preferences(ui: &mut egui::Ui, options: &mut AudioOptions) {
     ui.label("Processing");
     ui.horizontal(|ui| {
@@ -431,7 +415,7 @@ mod tests {
         assert_eq!(starts.borrow()[0], options);
         options.profile.buffer_ms = 1;
         assert!(panel.start(options, Direction::Microphone).is_err());
-        drop(factory().unwrap());
+        drop(media::audio().unwrap());
     }
     #[test]
     fn t979_invalid_full_audio_targets_never_reach_even_a_permissive_backend() {
@@ -480,7 +464,7 @@ mod tests {
             }
         }
         assert!(panel.backend.is_none());
-        panel.transports = transport_capabilities;
+        panel.transports = media::audio_transports;
         panel.create = || Err("T979 private constructor failed".into());
         assert_eq!(
             panel
@@ -496,8 +480,8 @@ mod tests {
             panel.start(microphone, Direction::Microphone).unwrap_err(),
             "Selected audio transport is unavailable on this backend."
         );
-        assert!(transport_capabilities(Direction::Speakers).usb);
-        assert!(transport_capabilities(Direction::Microphone).usb);
+        assert!(media::audio_transports(Direction::Speakers).usb);
+        assert!(media::audio_transports(Direction::Microphone).usb);
     }
     #[test]
     fn t979_exact_speaker_usb_and_microphone_adb_options_reach_only_selected_backend() {

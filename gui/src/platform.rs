@@ -8,6 +8,7 @@ pub(crate) mod activation;
 #[cfg(target_os = "linux")]
 pub(crate) mod appearance;
 mod lifetime;
+pub(crate) mod media;
 pub(crate) use lifetime::run_gui;
 mod notices;
 pub(crate) use notices::bundled_notices_url;

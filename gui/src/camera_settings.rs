@@ -1,4 +1,5 @@
-//! Portable settings/UI; only create_backend selects a native implementation.
+//! Portable media settings and explicit controls.
+use crate::platform::media;
 use blent_config::camera::{CameraBackend, CameraProfile, CameraState, Lens};
 use eframe::egui;
 use std::sync::Arc;
@@ -30,8 +31,8 @@ impl Default for Panel {
             error: None,
             capabilities: None,
             preview: Default::default(),
-            create: create_backend,
-            transports: transport_capabilities(),
+            create: media::camera,
+            transports: media::camera_transports(),
         }
     }
 }
@@ -347,22 +348,6 @@ fn activity(state: &CameraState) -> blent_config::workspace::Activity {
         CameraState::Stopping => Activity::Stopping,
         CameraState::Failed(_) => Activity::Failed,
     }
-}
-
-fn transport_capabilities() -> blent_config::camera::connection::Transports {
-    #[cfg(target_os = "linux")]
-    return blent::camera::transport_capabilities();
-    #[cfg(not(target_os = "linux"))]
-    blent_config::camera::connection::Transports::default()
-}
-
-fn create_backend() -> Result<Box<dyn CameraBackend>, String> {
-    #[cfg(target_os = "linux")]
-    return blent::camera_control::Controller::new(blent::camera::run_controlled)
-        .map(|controller| Box::new(controller) as Box<dyn CameraBackend>)
-        .map_err(|e| e.to_string());
-    #[cfg(not(target_os = "linux"))]
-    Err("Camera backend is not implemented on this operating system".into())
 }
 
 fn state_label(state: &CameraState) -> String {
@@ -947,7 +932,7 @@ mod tests {
             failing.start(CameraProfile::default()).unwrap_err(),
             "native runtime unavailable"
         );
-        drop(create_backend().unwrap()); // Creating the adapter starts no native camera work.
+        drop(media::camera().unwrap()); // Creating the adapter starts no native camera work.
     }
 
     #[test]

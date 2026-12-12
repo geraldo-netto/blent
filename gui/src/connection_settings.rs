@@ -9,6 +9,7 @@ use blent_config::connection::{
 use eframe::egui;
 use std::{collections::BTreeMap, time::Duration};
 mod backend;
+pub(crate) use backend::SUPPORTED as DIRECT_USB_SUPPORTED;
 mod tablets;
 
 struct Choice {
@@ -147,14 +148,14 @@ impl Panel {
         }
     }
     fn controls(&mut self, ui: &mut egui::Ui) {
-        if !cfg!(target_os = "linux") {
+        if !DIRECT_USB_SUPPORTED {
             ui.label("ADB-free USB connections are not supported on this operating system.");
         }
         let available = self.client.as_ref().is_none_or(|client| client.retired());
         ui.horizontal_wrapped(|ui| {
             if ui
                 .add_enabled(
-                    available && cfg!(target_os = "linux"),
+                    available && DIRECT_USB_SUPPORTED,
                     egui::Button::new("Find USB devices"),
                 )
                 .clicked()

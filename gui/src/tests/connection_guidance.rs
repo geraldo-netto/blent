@@ -147,3 +147,21 @@ fn t1790_unavailable_adb_and_usb_identity_are_not_reported_as_adb() {
     assert!(labels.contains("ADB is unavailable"));
     assert!(!labels.contains("Observed ADB tablet"));
 }
+
+#[test]
+fn t2142_empty_workspace_shows_discovery_failure_and_available_routes() {
+    let (_root, mut app) = settings_test_app(Tab::Overview);
+    let status = Status {
+        inventory_error: Some("inventory unavailable".into()),
+        adb_ok: true,
+        ..Default::default()
+    };
+    let text = rendered(&mut app, |app, ui| app.show_resources(ui, &status));
+    assert!(text.contains("Tablet discovery: inventory unavailable"));
+    assert!(text.contains("Connect your first tablet"));
+    assert!(text.contains("For an ADB connection"));
+    assert_eq!(
+        text.contains("without USB debugging"),
+        crate::connection_settings::DIRECT_USB_SUPPORTED
+    );
+}
