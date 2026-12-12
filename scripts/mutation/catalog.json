@@ -144,7 +144,7 @@
         "t511_tablet_routes_require_valid_non_loopback_ipv4"
       ],
       "format": "rust",
-      "include_strategy": "Edit linux_main.rs directly; compile the original main.rs include! graph without rewriting cfg or crate roots."
+      "include_strategy": "Edit the route parser in transport.rs and run its discovery test through the Linux binary's original main.rs include! graph."
     },
     "windows-tray": {
       "platforms": [
@@ -261,7 +261,7 @@
       "id": "RS01",
       "profile": "linux-include",
       "language": "rust",
-      "file": "host/src/linux_main.rs",
+      "file": "host/src/transport.rs",
       "before": "if !address.is_loopback() {",
       "after": "if address.is_loopback() {",
       "expected_failure": "t511_tablet_routes",
@@ -271,7 +271,7 @@
       "id": "RS02",
       "profile": "linux-include",
       "language": "rust",
-      "file": "host/src/linux_main.rs",
+      "file": "host/src/transport.rs",
       "before": "if w != \"inet\" && w != \"src\" {",
       "after": "if w != \"inet\" || w != \"src\" {",
       "expected_failure": "t511_tablet_routes",

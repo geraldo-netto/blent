@@ -22,6 +22,15 @@ def row(**extra):
 
 
 class BoundedEvidenceTest(unittest.TestCase):
+    def test_t652_tablet_route_mutations_match_live_source(self):
+        catalog = bounded.ROOT / 'scripts/mutation/catalog.json'
+        _, candidates = bounded.catalog(catalog, 'linux-include', 'linux')
+        self.assertTrue({'RS01', 'RS02'} <= {case['id'] for case in candidates})
+        for case in candidates:
+            with self.subTest(candidate=case['id']):
+                _, original, mutated = bounded.edited(bounded.ROOT, case)
+                self.assertNotEqual(original, mutated)
+
     def test_t652_build_test_timeout_and_expected_assertion_are_distinct(self):
         observed = dict(executed=1, failures=['test_contract'])
         self.assertEqual(bounded.classify(done(), done(1), observed, 'test_contract'), 'caught')

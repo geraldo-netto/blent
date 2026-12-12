@@ -44,7 +44,7 @@ python3 scripts/mutation/bounded.py --profile edid --output /absolute/new/eviden
 | `shell` | Linux | EVDI capacity arithmetic and invalid argument admission; `test_evdi_setup.py`, with fake system commands |
 | `capture-c` | Linux | Dirty-mask index and chroma coefficient; normal sanitized conversion/oracle integration tests |
 | `kotlin` | Linux JVM/Robolectric | Version ordering and numeric overflow boundary; the permanent shared-version fixture regression |
-| `linux-include` | Linux | IP predicate and boolean operator directly in `linux_main.rs`; normal `t511` invalid/bounded corpus |
+| `linux-include` | Linux | IP predicate and boolean operator in `host/src/transport.rs`, exercised by the Linux binary's `t511` route tests |
 | `windows-tray` | Ordinary interactive Windows user | Quit delivery and stale-action guard; normal native T531 tray/shared-state regressions |
 
 Linux requires Bubblewrap and working unprivileged user/PID/network namespaces.
@@ -139,9 +139,9 @@ files without generated Rust candidates, native Rust file reachability and
 `cfg`/feature branch. Unselected files remain explicitly unselected. Macro bodies
 and unsupported operators are not exhaustive fault coverage.
 
-The Rust engine does not expand `include!`. The bounded runner resolves execution
-for this boundary by editing the actual `linux_main.rs` span and compiling the
-original crate graph, including its original guards and tests. No rewritten crate
+The Rust engine does not expand `include!`. The bounded runner edits the route
+parser in `transport.rs` and runs the discovery test compiled through the Linux
+binary's `include!("linux_main.rs")`. No rewritten crate
 root or synthetic Windows compilation is credited. Other include descendants are
 listed, not silently counted as tested. Foreign-only Rust files are classified by
 native reachability and must use the matching native profile.
