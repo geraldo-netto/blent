@@ -8,12 +8,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CameraControls(binding: CameraBinding, access: MediaAccessControls<CameraAccessOffer>? = null) {
-    val consent = access?.state?.collectAsState()?.value
-    if (access != null && consent?.offer != null) CameraConsentControls(access, consent)
-    else LegacyCameraControls(binding)
+    MediaControls(access, legacy = { LegacyCameraControls(binding) }) { owner, view ->
+        CameraConsentControls(owner, view)
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)

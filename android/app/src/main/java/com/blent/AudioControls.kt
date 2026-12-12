@@ -11,12 +11,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun AudioControls(binding: AudioBinding, access: MediaAccessControls<AudioAccessOffer>? = null) {
-    val consent = access?.state?.collectAsState()?.value
-    if (consent?.offer != null) AudioConsentControls(binding, checkNotNull(access), consent)
-    else LegacyAudioControls(binding)
+    MediaControls(access, legacy = { LegacyAudioControls(binding) }) { owner, view ->
+        AudioConsentControls(binding, owner, view)
+    }
     AudioSettings(binding)
     if (binding.direction == 1) SharingNotifications()
 }
