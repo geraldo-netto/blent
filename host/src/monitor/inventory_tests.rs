@@ -86,3 +86,26 @@ async fn t443_failed_exit_never_publishes_plausible_partial_inventory() {
     );
     assert_eq!(crate::adb_inventory::query("/missing-t443-adb").await, None);
 }
+
+#[tokio::test]
+async fn t2335_busy_inventory_preserves_due_recovery_until_admission() {
+    if super::tests::isolated(
+        "monitor::inventory_tests::t2335_busy_inventory_preserves_due_recovery_until_admission",
+    ) {
+        return;
+    }
+    let mut state = super::tests::fixture();
+    let due = Instant::now() - Duration::from_secs(11);
+    state.last_reconnect = due;
+    state.inventory.spawn(std::future::pending());
+    for _ in 0..8 {
+        state.tick();
+        assert_eq!(state.last_reconnect, due);
+        assert_eq!(state.inventory.len(), 1);
+    }
+    state.inventory.shutdown().await;
+    state.tick();
+    assert!(state.last_reconnect > due);
+    assert_eq!(state.inventory.len(), 1);
+    state.stop().await;
+}

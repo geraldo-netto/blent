@@ -123,6 +123,7 @@ async fn t445_same_attachment_never_reopens_after_route_repair_or_process_loss()
             "T445: route revalidation reopened the Activity"
         );
         state.last_reconnect = Instant::now() - Duration::from_secs(11);
+        state.last_forwarding = state.last_reconnect;
         state.tick();
         complete(&mut state, serial).await;
         assert_eq!(
@@ -248,6 +249,7 @@ async fn t557_ready_attachment_repairs_lost_mappings_without_reopening_android()
     assert_eq!(launches(&adb), 1);
     std::fs::remove_file(adb.with_extension("maps")).unwrap();
     state.last_reconnect = Instant::now() - Duration::from_secs(11);
+    state.last_forwarding = state.last_reconnect;
     state.tick();
     complete(&mut state, "USB").await;
     let mappings = std::fs::read_to_string(adb.with_extension("maps")).unwrap_or_default();

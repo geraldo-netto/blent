@@ -73,6 +73,7 @@ pub(crate) async fn tick_assigned_apps(
     let mut state = fixture(assigned, auto_launch, token, adb);
     state.tokens.extras = std::mem::take(policies);
     state.last_reconnect = now - Duration::from_secs(11);
+    state.last_forwarding = state.last_reconnect;
     state.tick();
     finish(&mut state).await;
     *policies = std::mem::take(&mut state.tokens.extras);

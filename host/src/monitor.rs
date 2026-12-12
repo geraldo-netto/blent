@@ -103,6 +103,7 @@ struct Monitor {
     inventory: JoinSet<Inventory>,
     checked_adb: bool,
     last_reconnect: Instant,
+    last_forwarding: Instant,
     wifi_announced: bool,
 }
 
@@ -131,6 +132,7 @@ impl Monitor {
             inventory: JoinSet::new(),
             checked_adb: false,
             last_reconnect: now,
+            last_forwarding: now,
             wifi_announced: false,
         }
     }
@@ -170,8 +172,8 @@ impl Monitor {
     fn tick(&mut self) {
         let recover = self.last_reconnect.elapsed() >= Duration::from_secs(10);
         self.queue_inventory(recover);
-        if recover {
-            self.last_reconnect = Instant::now();
+        if self.last_forwarding.elapsed() >= Duration::from_secs(10) {
+            self.last_forwarding = Instant::now();
             self.check_forwarding();
         }
     }
@@ -179,6 +181,9 @@ impl Monitor {
     fn queue_inventory(&mut self, recover: bool) {
         if !self.inventory.is_empty() {
             return;
+        }
+        if recover {
+            self.last_reconnect = Instant::now();
         }
         let adb = self.config.adb.clone();
         let check_version = !self.checked_adb;
