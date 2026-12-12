@@ -64,7 +64,8 @@ slider. Defaults are **Auto at 40%**. Auto meters the central half of each sourc
 axis before rotation adds black bars. It smooths the correction over successive frames. When at least a quarter
 of those samples are dark, their brightness sets the correction target. Manual
 uses a fixed correction target. Both protect highlights, preserve black/white endpoints and
-leave chroma unchanged. Zero strength is an exact bypass. This is image processing,
+leave chroma unchanged. Zero strength skips the lookup table and pixel pass. Exposure smoothing
+continues for subsequent live strength changes. This is image processing,
 not face detection or sensor exposure control; it cannot recover missing detail
 and can make captured noise more visible. The bounded luma pass owns only scalar
 state and a 256-entry lookup table. The CLI controls are

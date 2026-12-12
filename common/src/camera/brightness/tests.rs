@@ -207,3 +207,33 @@ fn t1954_sparse_dark_samples_do_not_drive_shadow_lift() {
         .unwrap();
     assert_eq!(output, original);
 }
+
+thread_local! {
+    pub(super) static CURVES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[test]
+fn t2312_zero_strength_skips_curve_and_preserves_temporal_state() {
+    let profile = profile();
+    for mode in [ShadowMode::Auto, ShadowMode::Manual] {
+        let mut active = AutoBrightness::new(&profile).unwrap();
+        active.update(mode, 100).unwrap();
+        let mut bypass = AutoBrightness::new(&profile).unwrap();
+        bypass.update(mode, 0).unwrap();
+        for luma in [40, 35, 120, 160, 30, 75] {
+            let source = frame(&profile, luma);
+            active.apply(&mut source.clone()).unwrap();
+            let mut actual = source.clone();
+            let before = CURVES.get();
+            bypass.apply(&mut actual).unwrap();
+            assert_eq!(CURVES.get(), before);
+            assert_eq!(actual, source);
+        }
+        bypass.update(mode, 100).unwrap();
+        let mut expected = frame(&profile, 40);
+        let mut actual = expected.clone();
+        active.apply(&mut expected).unwrap();
+        bypass.apply(&mut actual).unwrap();
+        assert_eq!(actual, expected);
+    }
+}

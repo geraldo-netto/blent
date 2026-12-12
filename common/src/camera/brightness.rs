@@ -62,6 +62,10 @@ impl AutoBrightness {
             }
         };
         self.gamma += (target - self.gamma) * self.blend;
+        // Preserve the smoothed exposure for a subsequent live strength change.
+        if self.strength == 0 {
+            return Ok(());
+        }
         let table = curve(self.gamma, self.strength);
         for value in luma {
             *value = table[*value as usize];
@@ -96,6 +100,8 @@ impl AutoBrightness {
 }
 
 fn curve(gamma: f32, strength: u8) -> [u8; 256] {
+    #[cfg(test)]
+    tests::CURVES.set(tests::CURVES.get() + 1);
     let mut table = std::array::from_fn(|value| value as u8);
     for (value, entry) in table.iter_mut().enumerate().take(236).skip(16) {
         let normalized = (value - 16) as f32 / 219.0;
