@@ -67,3 +67,25 @@ fn t1090_endpoint_port_bounds_reject_before_admission() {
         assert_eq!(port(&format!("tcp:{value}")).unwrap(), value);
     }
 }
+
+#[test]
+fn t2156_native_replies_keep_reverse_and_transport_settlement_distinct() {
+    use Creation::*;
+    for (started, acknowledged, created, reverse, disconnect) in [
+        (false, false, NotStarted, Acknowledged, Acknowledged),
+        (true, false, Uncertain, RemovalPending, RemovalPending),
+        (true, true, Acknowledged, Acknowledged, RemovalPending),
+    ] {
+        let mut state = Uncertain;
+        state.creator_returned(started, acknowledged);
+        assert_eq!(state, created);
+        for (kind, expected) in [
+            (Removal::Reverse, reverse),
+            (Removal::Disconnect, disconnect),
+        ] {
+            state = RemovalPending;
+            state.remover_returned(started, acknowledged, kind);
+            assert_eq!(state, expected);
+        }
+    }
+}

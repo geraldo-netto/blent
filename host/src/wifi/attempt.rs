@@ -255,9 +255,7 @@ async fn connect_route<C: Commands>(
         .0
         .execute_route(vec!["connect".into(), address.into()])
         .await;
-    if !command.started {
-        *creation = Creation::NotStarted;
-    }
+    creation.creator_returned(command.started, false);
     let output = command.output?;
     ensure!(
         output.status.success() && output.stdout.len() <= 65536,
@@ -267,13 +265,13 @@ async fn connect_route<C: Commands>(
         // A completed server socket refusal precedes transport registration.
         // Generic connect/authentication failures can follow registration and
         // must retain their original uncertain creator instead.
-        *creation = Creation::NotStarted;
+        creation.creator_returned(false, false);
     }
     ensure!(
         super::policy::connected(&output.stdout, address),
         "ADB did not confirm network connection"
     );
-    *creation = Creation::Acknowledged;
+    creation.creator_returned(command.started, true);
     Ok(true)
 }
 

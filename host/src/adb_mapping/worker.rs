@@ -45,14 +45,13 @@ async fn create(control: &Control, creation: &mut Creation) -> Result<()> {
         None,
     )
     .await;
-    if !attempt.started {
-        *creation = Creation::NotStarted;
-    }
-    ensure!(
-        attempt.output?.status.success(),
-        "ADB temporary mapping creation failed"
-    );
-    *creation = Creation::Acknowledged;
+    let confirmed = attempt
+        .output
+        .as_ref()
+        .is_ok_and(|output| output.status.success());
+    creation.creator_returned(attempt.started, confirmed);
+    attempt.output?;
+    ensure!(confirmed, "ADB temporary mapping creation failed");
     Ok(())
 }
 
@@ -79,21 +78,18 @@ async fn cleanup(
     mut creation: Creation,
     failure: &watch::Sender<Option<String>>,
 ) {
-    let mut retry = crate::cleanup_retry::Retry::new();
-    loop {
-        match cleanup_once(control, &mut creation).await {
-            Ok(true) => return,
-            Ok(false) => {
-                if creation == Creation::Uncertain {
-                    failure.send_replace(Some("ADB creation outcome remains unknown".into()));
-                }
-            }
-            Err(error) => {
+    crate::cleanup_retry::settle(
+        &mut creation,
+        async |state| cleanup_once(control, state).await,
+        |state, error| {
+            if let Some(error) = error {
                 failure.send_replace(Some(error.to_string()));
+            } else if *state == Creation::Uncertain {
+                failure.send_replace(Some("ADB creation outcome remains unknown".into()));
             }
-        }
-        tokio::time::sleep(retry.next()).await;
-    }
+        },
+    )
+    .await;
 }
 
 async fn cleanup_once(control: &Control, creation: &mut Creation) -> Result<bool> {
@@ -115,14 +111,17 @@ async fn cleanup_once(control: &Control, creation: &mut Creation) -> Result<bool
                 None,
             )
             .await;
-            if !attempt.started {
-                *creation = Creation::Acknowledged;
-            }
-            ensure!(
-                attempt.output?.status.success(),
-                "ADB mapping removal failed"
+            let confirmed = attempt
+                .output
+                .as_ref()
+                .is_ok_and(|output| output.status.success());
+            creation.remover_returned(
+                attempt.started,
+                confirmed,
+                blent_config::adb_reverse::temporary::Removal::Reverse,
             );
-            *creation = Creation::Acknowledged;
+            attempt.output?;
+            ensure!(confirmed, "ADB mapping removal failed");
             Ok(false)
         }
     }

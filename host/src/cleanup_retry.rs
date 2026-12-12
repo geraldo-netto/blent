@@ -19,6 +19,22 @@ impl Retry {
     }
 }
 
+/// The original worker owns its state until its adapter confirms settlement.
+pub(crate) async fn settle<S>(
+    state: &mut S,
+    mut step: impl AsyncFnMut(&mut S) -> anyhow::Result<bool>,
+    mut pending: impl FnMut(&S, Option<anyhow::Error>),
+) {
+    let mut retry = Retry::new();
+    loop {
+        match step(state).await {
+            Ok(true) => return,
+            result => pending(state, result.err()),
+        }
+        tokio::time::sleep(retry.next()).await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

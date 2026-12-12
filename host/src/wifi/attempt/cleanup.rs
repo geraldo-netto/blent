@@ -5,20 +5,17 @@ use blent_config::adb_reverse::temporary::{Cleanup, Creation, Route};
 
 pub(super) async fn retire<C: Commands>(adb: &Adb<C>, address: &str, mut state: Creation) {
     let mut reported = false;
-    let mut retry = crate::cleanup_retry::Retry::new();
-    loop {
-        match once(adb, address, &mut state).await {
-            Ok(true) => return,
-            Ok(false) => {}
-            Err(error) => {
-                if !reported {
-                    tracing::warn!("Wi-Fi cleanup retained: {error:#}");
-                    reported = true;
-                }
+    crate::cleanup_retry::settle(
+        &mut state,
+        async |state| once(adb, address, state).await,
+        |_, error| {
+            if let Some(error) = error.filter(|_| !reported) {
+                tracing::warn!("Wi-Fi cleanup retained: {error:#}");
+                reported = true;
             }
-        }
-        tokio::time::sleep(retry.next()).await;
-    }
+        },
+    )
+    .await;
 }
 
 async fn once<C: Commands>(adb: &Adb<C>, address: &str, state: &mut Creation) -> Result<bool> {
@@ -48,14 +45,17 @@ pub(super) async fn remove<C: Commands>(
         .0
         .execute_route(vec!["disconnect".into(), address.into()])
         .await;
-    if !command.started {
-        *state = Creation::Acknowledged;
-    }
-    let output = command.output?;
-    ensure!(
-        output.status.success(),
-        "ADB disconnect outcome unconfirmed"
+    let confirmed = command
+        .output
+        .as_ref()
+        .is_ok_and(|output| output.status.success());
+    state.remover_returned(
+        command.started,
+        confirmed,
+        blent_config::adb_reverse::temporary::Removal::Disconnect,
     );
+    command.output?;
+    ensure!(confirmed, "ADB disconnect outcome unconfirmed");
     Ok(())
 }
 

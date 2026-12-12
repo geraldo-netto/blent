@@ -173,35 +173,32 @@ impl<C: Commands> State<C> {
                 ],
             ))
             .await;
-        if !attempt.started {
-            self.created[index] = Creation::NotStarted;
-        }
-        ensure!(
-            attempt.output?.status.success(),
-            "Display mapping creation was not acknowledged"
-        );
-        self.created[index] = Creation::Acknowledged;
+        let confirmed = attempt
+            .output
+            .as_ref()
+            .is_ok_and(|output| output.status.success());
+        self.created[index].creator_returned(attempt.started, confirmed);
+        attempt.output?;
+        ensure!(confirmed, "Display mapping creation was not acknowledged");
         Ok(())
     }
     async fn cleanup(&mut self, failure: &watch::Sender<Option<String>>) {
-        let mut retry = crate::cleanup_retry::Retry::new();
-        loop {
-            match self.cleanup_once().await {
-                Ok(true) => return,
-                Ok(false) => {
-                    if self.created.iter().any(|state| {
-                        matches!(state, Creation::Uncertain | Creation::RemovalPending)
-                    }) {
-                        failure
-                            .send_replace(Some("Display mapping outcome remains unsettled".into()));
-                    }
-                }
-                Err(error) => {
+        crate::cleanup_retry::settle(
+            self,
+            async |state| state.cleanup_once().await,
+            |state, error| {
+                if let Some(error) = error {
                     failure.send_replace(Some(error.to_string()));
+                } else if state
+                    .created
+                    .iter()
+                    .any(|entry| matches!(entry, Creation::Uncertain | Creation::RemovalPending))
+                {
+                    failure.send_replace(Some("Display mapping outcome remains unsettled".into()));
                 }
-            }
-            tokio::time::sleep(retry.next()).await;
-        }
+            },
+        )
+        .await;
     }
     async fn cleanup_once(&mut self) -> Result<bool> {
         if self
@@ -235,14 +232,17 @@ impl<C: Commands> State<C> {
                     .0
                     .execute_route(args(serial, &["reverse", "--remove", &remote]))
                     .await;
-                if !attempt.started {
-                    self.created[index] = Creation::Acknowledged;
-                }
-                ensure!(
-                    attempt.output?.status.success(),
-                    "Display mapping removal was not acknowledged"
+                let confirmed = attempt
+                    .output
+                    .as_ref()
+                    .is_ok_and(|output| output.status.success());
+                self.created[index].remover_returned(
+                    attempt.started,
+                    confirmed,
+                    blent_config::adb_reverse::temporary::Removal::Reverse,
                 );
-                self.created[index] = Creation::Acknowledged;
+                attempt.output?;
+                ensure!(confirmed, "Display mapping removal was not acknowledged");
             }
         }
         Ok(())

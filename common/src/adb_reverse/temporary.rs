@@ -38,7 +38,33 @@ pub enum Cleanup {
     Wait,
 }
 
+/// A reverse command acknowledges the mapping change. A network disconnect
+/// reply can precede transport disappearance, so it must only be observed.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Removal {
+    Reverse,
+    Disconnect,
+}
+
 impl Creation {
+    pub fn creator_returned(&mut self, started: bool, acknowledged: bool) {
+        *self = if acknowledged {
+            Self::Acknowledged
+        } else if started {
+            Self::Uncertain
+        } else {
+            Self::NotStarted
+        };
+    }
+
+    pub fn remover_returned(&mut self, started: bool, acknowledged: bool, kind: Removal) {
+        *self = if !started || (acknowledged && kind == Removal::Reverse) {
+            Self::Acknowledged
+        } else {
+            Self::RemovalPending
+        };
+    }
+
     /// An unacknowledged creator may still publish its single delegated effect.
     /// Absence alone is not a fence. Observing its exclusively owned endpoint
     /// confirms that effect occurred; the native adapter must also join commands.
