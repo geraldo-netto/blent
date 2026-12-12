@@ -146,6 +146,33 @@ static void test_t1021_pause(void)
     t497_free_capture();
 }
 
+/* T2288: a modeset can arrive between applying pause and sending its ACK. */
+static void test_t1021_paused_modeset(void)
+{
+    capture_control_t control;
+    int peer = t1021_pair(&control);
+    t1021_mode(&control);
+    t1021_send(peer, 1, 1);
+    t1021_poll(&control);
+    t1021_ack(peer, 1, 1);
+    t1021_send(peer, 2, 0);
+    assert(capture_control_poll(&control) == 1);
+    apply_capture_activity(&g_capture);
+    on_mode_changed((struct evdi_mode){10, 10, 60, 32, 0x34325258}, &g_capture);
+    assert(g_capture.buffer_registered && g_capture.mode_w == 10);
+    assert(acknowledge_capture_activity(&g_capture));
+    t1021_ack(peer, 2, 0);
+    assert(frame_exchange_quiescent(&g_frames));
+    t1021_idle();
+    t1021_send(peer, 3, 1);
+    t1021_poll(&control);
+    t1021_ack(peer, 3, 1);
+    assert(frame_exchange_is_ready(&g_frames) && mock_grab_calls == 2);
+    close(peer);
+    close(control.fd);
+    t497_free_capture();
+}
+
 static void test_t1021_raw(void)
 {
     capture_control_t control;

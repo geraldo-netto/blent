@@ -310,9 +310,14 @@ static void on_mode_changed(struct evdi_mode mode, void *user_data)
     evdi_register_buffer(capture->handle, buf);
     capture->buffer_registered = 1;
 
-    frame_exchange_set_ready(capture->frames, 1);
-    draw_cursor(capture);
-    publish_frame(capture);
+    /* Mode retirement cleared writer readiness. While paused, keep the
+     * registered buffer for display progress and let resume seed the frame. */
+    if (capture_active(capture))
+    {
+        frame_exchange_set_ready(capture->frames, 1);
+        draw_cursor(capture);
+        publish_frame(capture);
+    }
 
     capture->have_mode = 1;
     capture_cadence_wake(&capture->cadence);

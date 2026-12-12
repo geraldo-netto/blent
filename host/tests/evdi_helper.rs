@@ -87,6 +87,7 @@ fn t1021_pause_retains_monitor_and_waits_for_original_writer() {
         "T1021-wire",
         "T1021-control",
         "T1021-pause",
+        "T1021-modeset",
         "T1021-raw",
         "T1021-boundaries",
         "T1021-rights",

@@ -1622,6 +1622,7 @@ int main(int argc, char **argv)
         {"T1021-wire", test_t1021_wire},
         {"T1021-control", test_t1021_control},
         {"T1021-pause", test_t1021_pause},
+        {"T1021-modeset", test_t1021_paused_modeset},
         {"T1021-raw", test_t1021_raw},
         {"T1021-boundaries", test_t1021_boundaries},
         {"T1021-rights", test_t1021_rights},

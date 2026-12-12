@@ -20,7 +20,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2288 | open | high | small | Keep mode buffers inactive throughout a pending EVDI pause. Verify concurrent modeset, delayed acknowledgment and resume in host/evdi/capture.c. |
 | T2296 | open | medium | small | Handle native page alignment before selecting shared raw capture. Validate the descriptor and mapping on supported layouts and report incompatible layouts before capture. See host/src/raw_memory.rs. |
 | T2302 | open | low | small | Drain native encoded packets directly through the synchronous writer. Retain packet ownership across partial writes and preserve parent queue accounting. See host/src/encoder.rs. |
 | T1893 | blocked | medium | small | Requires explicit resumption of Windows work and an authorized native Windows runner. T1344 acceptance extracted from T1352. Verify the retained display-route worker’s original child and thread settle before release, and Windows device/local-port file leases enforce cross-process exclusion through cleanup. Exercise normal and delayed retirement. Keep T1352’s daemon shutdown failure regression separate. Retain per-function executable-line coverage ≥80%, complexity ≤9 and Windows preview labels. |
