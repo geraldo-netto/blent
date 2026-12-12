@@ -69,13 +69,17 @@ android_version_code() {
   printf '%s\n' "$codes"
 }
 check_android_version_code() {
-  local current tags previous_tag previous
+  local current tags previous_tag previous object
   current=$(android_version_code android/app/build.gradle.kts < android/app/build.gradle.kts) || exit 1
-  tags=$(git tag -l 'v[0-9]*') || exit 1
-  previous_tag=$( { printf '%s\n' "$tags" | sed -n 's/^v//p'; echo "$VERSION"; } | sort -uV \
+  tags=$(git ls-remote --refs --tags origin 'refs/tags/v[0-9]*') || exit 1
+  previous_tag=$( { printf '%s\n' "$tags" | sed -n 's/^[[:xdigit:]]*[[:space:]]refs\/tags\/v//p'; echo "$VERSION"; } | sort -uV \
     | awk -v version="$VERSION" '$0 == version { print previous; exit } { previous = $0 }') || exit 1
   [ -n "$previous_tag" ] || return 0
-  previous=$(git show "v$previous_tag:android/app/build.gradle.kts" | android_version_code "v$previous_tag") || exit 1
+  object=$(awk -v ref="refs/tags/v$previous_tag" '$2 == ref { print $1 }' <<< "$tags")
+  if ! git cat-file -e "$object^{commit}" 2>/dev/null; then
+    git fetch --no-tags --no-write-fetch-head origin "refs/tags/v$previous_tag" || exit 1
+  fi
+  previous=$(git show "$object^{commit}:android/app/build.gradle.kts" | android_version_code "v$previous_tag") || exit 1
   (( current > previous )) \
     || { echo "!! versionCode $current must exceed $previous from v$previous_tag"; exit 1; }
 }

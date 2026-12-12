@@ -106,7 +106,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2292 | open | medium | small | Check Android versionCode against the previous release tag on origin even when the local checkout lacks that tag. See scripts/publish-release.sh. |
 
 ## Engineering verification
 

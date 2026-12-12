@@ -93,6 +93,12 @@ class ReleaseTest(unittest.TestCase):
                 finally:
                     path.write_text(original)
 
+    def test_t2292_origin_predecessor_missing_locally_still_blocks_reused_code(self):
+        self.git('tag', 'v1.2.2')
+        self.git('push', '-q', 'origin', 'refs/tags/v1.2.2')
+        self.git('tag', '-d', 'v1.2.2')
+        self.reject_before_build()
+
     def test_t1887_android_version_code_must_increase_over_previous_release(self):
         gradle = self.root / 'android/app/build.gradle.kts'
         current = gradle.read_text()
@@ -103,6 +109,7 @@ class ReleaseTest(unittest.TestCase):
                 gradle.write_text(f'versionCode = {previous}\nversionName = "1.2.2"\n')
                 self.git('commit', '-qam', 'previous release')
                 self.git('tag', '-a', 'v1.2.2', '-m', 'previous release')
+                self.git('push', '-q', '--force', 'origin', 'refs/tags/v1.2.2')
                 self.git('checkout', '-q', 'v1.2.3')
                 (self.base / 'build-called').unlink(missing_ok=True)
                 result = self.publish()
@@ -110,6 +117,7 @@ class ReleaseTest(unittest.TestCase):
                 self.assertEqual((self.base / 'build-called').exists(), accepted,
                                  'T1887: version code check ' + result.stdout + result.stderr)
                 self.assertEqual(gradle.read_text(), current)
+        self.git('push', '-q', 'origin', ':refs/tags/v1.2.2')
         # Without an earlier release, the current code still has to be one decimal value.
         self.git('tag', '-d', 'v1.2.2')
         for invalid in ['', 'versionCode = 0x10\n', 'versionCode = 12\nversionCode = 13\n']:
