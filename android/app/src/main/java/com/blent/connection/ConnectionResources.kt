@@ -9,20 +9,36 @@ import com.blent.connection.ConnectionManagement.Outcome
  * wire order through cancellation. Failed writes disconnect the connection. */
 internal class ConnectionResources(private val connection: ConnectionTicket) : ConnectionDeadlineSource {
     enum class Install { ACTIVATE, DRAIN }
+    /** Session effects may observe the lease policy and own only publication/consumer evidence. */
+    interface Binding {
+        val lease: Lease
+        val closing: Boolean
+        val installed: Boolean
+        val nativeRetired: Boolean
+        val channelsRetired: Boolean
+        val settled: Boolean
+        var consumersRetired: Boolean
+        var ackQueued: Boolean
+        var deferred: ConnectionManagement.Offer?
+    }
     private enum class Stage { OFFERED, PREPARED, COMMITTED, ADMITTED }
-    private class Slot(val lease: Lease, val deadline: Long) {
+    private class Slot(override val lease: Lease, val deadline: Long) : Binding {
+        override var consumersRetired = false
+        override var ackQueued = false
+        override var deferred: ConnectionManagement.Offer? = null
         var stage = Stage.OFFERED
-        var closing = false
+        override var closing = false
         var permissionReported = false
         var rejected = false
         var peerRevoke = false
-        var settled = false
-        var installed = false
-        var nativeRetired = false
-        var channelsRetired = true
+        override var settled = false
+        override var installed = false
+        override var nativeRetired = false
+        override var channelsRetired = true
         fun live(now: Long) { check(!closing && now >= 0 && now < deadline) }
     }
-    private var connected = true
+    var connected = true
+        private set
     private val lastRequests = LongArray(ConnectionManagement.Resource.entries.size)
     private val generations = LongArray(ConnectionManagement.Resource.entries.size) { 1 }
     private val slots = arrayOfNulls<Slot>(ConnectionManagement.Resource.entries.size)
@@ -42,9 +58,11 @@ internal class ConnectionResources(private val connection: ConnectionTicket) : C
     }
     private fun slot(lease: Lease): Slot {
         val slot = checkNotNull(slots[lease.key.resource.ordinal])
-        check(slot.lease == lease)
+        require(slot.lease == lease) { "Stale resource lease" }
         return slot
     }
+    fun binding(resource: ConnectionManagement.Resource): Binding? = slots[resource.ordinal]
+    fun binding(lease: Lease): Binding = slot(lease)
     private fun online(lease: Lease): Slot {
         check(connected)
         val slot = slot(lease)
@@ -79,9 +97,15 @@ internal class ConnectionResources(private val connection: ConnectionTicket) : C
         return expired
     }
     /** Link loss waives peer settlement only, never native/borrow retirement. */
-    fun disconnect() {
+    fun disconnect(onSlot: (Binding, Boolean) -> Unit = { _, _ -> }) {
         connected = false
-        for (slot in slots.filterNotNull()) { slot.closing = true; slot.settled = true }
+        for (slot in slots.filterNotNull()) {
+            val wasOpen = !slot.closing
+            slot.closing = true
+            slot.settled = true
+            slot.deferred = null
+            onSlot(slot, wasOpen)
+        }
     }
     fun nativeRetired(lease: Lease) {
         val slot = slot(lease)
@@ -146,11 +170,11 @@ internal class ConnectionResources(private val connection: ConnectionTicket) : C
         slot.live(now)
         slot.stage = Stage.ADMITTED
     }
-    fun peerRevoke(lease: Lease) {
+    fun peerRevoke(lease: Lease): Boolean {
         val slot = online(lease)
         check(!slot.peerRevoke)
         slot.peerRevoke = true
-        slot.closing = true
+        return revoke(lease)
     }
     /** Queue the acknowledgement only when ready. Settle after its full write. */
     fun acknowledge(lease: Lease) {

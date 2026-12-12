@@ -10,6 +10,7 @@ import com.blent.connection.ConnectionManagement.Prepared
 import com.blent.connection.ConnectionManagement.Reason
 import com.blent.connection.ConnectionManagement.ResultMessage
 import com.blent.connection.ConnectionManagement.Revoke
+import com.blent.connection.ConnectionResources.Binding
 import java.util.ArrayDeque
 
 /** T882 single serialized tablet resource owner. Ticket must come from the
@@ -20,39 +21,23 @@ internal class TabletSession(
     ticket: ConnectionTicket, private val limits: ConnectionSessionLimits,
     private val capabilities: Int,
 ) : ConnectionSession, ConnectionResourceAuthority, ConnectionDeadlineSource {
-    private class Binding(val lease: ConnectionResourceLease) {
-        var installed = false
-        var closing = false
-        var nativeRetired = false
-        var consumersRetired = false
-        var channelsRetired = false
-        var ackQueued = false
-        var acknowledged = false
-        var deferred: Offer? = null
-    }
     init { require(ticket.epoch > 0 && capabilities in 0..ConnectionManagement.CAPABILITY_MASK) }
     private val resources = ConnectionResources(ticket)
     private val mux = ConnectionMux(1, 1, limits.capacity, limits.messages, limits.quantum)
     private val channels = ConnectionChannelBuffers(limits.capacity)
     private val decoder = ManagementDecoder()
     private val publications = ConnectionPublications()
-    private val slots = arrayOfNulls<Binding>(ConnectionManagement.Resource.entries.size)
     private val events = ArrayDeque<ConnectionSessionEvent>()
     private val readable = arrayOfNulls<ConnectionResourceLease>(ConnectionWire.CHANNELS)
     private var cursor = 0
     private var owner = 0L
-    private var connected = true
+    private val connected get() = resources.connected
     private var transportGone = false
     private var writer: ConnectionFrame? = null
     init { publications.queue(Capabilities(capabilities)) }
 
-    private fun binding(lease: ConnectionResourceLease): Binding {
-        val binding = checkNotNull(slots[lease.key.resource.ordinal]) { "Unknown resource lease" }
-        require(binding.lease == lease) { "Stale resource lease" }
-        return binding
-    }
     private fun lease(key: Key): ConnectionResourceLease {
-        val lease = checkNotNull(slots[key.resource.ordinal]).lease
+        val lease = checkNotNull(resources.binding(key.resource)).lease
         require(lease.key == key) { "Stale management key" }
         return lease
     }
@@ -63,13 +48,13 @@ internal class TabletSession(
     }
     private fun notice(lease: ConnectionResourceLease, state: ConnectionResourceState) {
         // Normal admission stops at 28; each slot may need Closing and Retired.
-        check(events.size < 28 + 2 * slots.size) { "Session event capacity exhausted" }
+        check(events.size < 28 + 2 * ConnectionManagement.Resource.entries.size) { "Session event capacity exhausted" }
         events.addLast(ConnectionSessionEvent.State(lease, state))
     }
     override fun owns(lease: ConnectionResourceLease, now: Long): Boolean =
-        connected && resources.owns(lease, now)
+        resources.owns(lease, now)
 
-    override fun current(lease: ConnectionResourceLease): Boolean = connected && resources.current(lease)
+    override fun current(lease: ConnectionResourceLease): Boolean = resources.current(lease)
 
     override fun receive(frame: ConnectionFrame, now: Long) {
         check(connected)
@@ -103,20 +88,18 @@ internal class TabletSession(
             is Commit -> install(lease(message.key), now)
             is Revoke -> {
                 val lease = lease(message.key)
-                resources.peerRevoke(lease)
-                close(lease)
+                if (resources.peerRevoke(lease)) close(lease)
             }
             else -> error("Unexpected host management record")
         }
     }
     private fun offered(offer: Offer, now: Long) {
         room()
-        val previous = slots[offer.key.resource.ordinal]
+        val previous = resources.binding(offer.key.resource)
         if (previous != null) { defer(previous, offer); return }
         check(owner < Long.MAX_VALUE) { "Local resource owners exhausted" }
         val lease = resources.offer(offer.key, owner + 1, now, limits.resourceTimeoutMs)
         owner += 1
-        slots[offer.key.resource.ordinal] = Binding(lease)
         if (capabilities and (1 shl offer.key.resource.ordinal) == 0) {
             reject(lease, Outcome.UNAVAILABLE)
             nativeRetired(lease) // No endpoint invitation or native operation was issued.
@@ -125,7 +108,7 @@ internal class TabletSession(
         }
     }
     private fun defer(previous: Binding, offer: Offer) {
-        check(previous.ackQueued && !previous.acknowledged && previous.deferred == null)
+        check(previous.ackQueued && !previous.settled && previous.deferred == null)
         val old = previous.lease.key
         val generation = if (previous.installed && old.generation < Long.MAX_VALUE) old.generation + 1 else old.generation
         check(!previous.installed || old.generation < Long.MAX_VALUE)
@@ -133,19 +116,19 @@ internal class TabletSession(
         previous.deferred = offer
     }
     override fun prepared(lease: ConnectionResourceLease, now: Long) {
-        binding(lease)
+        resources.binding(lease)
         room()
         resources.prepared(lease, now)
         publications.queue(Prepared(lease.key))
     }
     override fun permissionRequired(lease: ConnectionResourceLease, now: Long) {
-        binding(lease)
+        resources.binding(lease)
         room()
         resources.permissionRequired(lease, now)
         publications.queue(ResultMessage(lease.key, Outcome.PERMISSION_REQUIRED))
     }
     override fun reject(lease: ConnectionResourceLease, outcome: Outcome) {
-        binding(lease)
+        resources.binding(lease)
         room()
         resources.reject(lease, outcome)
         publications.queue(ResultMessage(lease.key, outcome))
@@ -153,9 +136,9 @@ internal class TabletSession(
     }
     private fun install(lease: ConnectionResourceLease, now: Long) {
         room()
-        val binding = binding(lease)
+        val binding = resources.binding(lease)
+        val wasOpen = !binding.closing
         val install = resources.commit(lease, now)
-        binding.installed = true
         channels.install(lease.key.resource)
         for (channel in ConnectionChannels.members(lease.key.resource)) {
             if (install == ConnectionResources.Install.ACTIVATE) mux.activate(channel, lease.key.generation)
@@ -165,13 +148,13 @@ internal class TabletSession(
             resources.admitted(lease, now)
             publications.queue(ResultMessage(lease.key, Outcome.ADMITTED))
             notice(lease, ConnectionResourceState.ADMITTED)
-        } else cancel(lease, Reason.TIMED_OUT)
+        } else if (wasOpen) publishRevoke(lease, Reason.TIMED_OUT)
         retireConsumers(binding)
     }
     private fun media(frame: ConnectionFrame, deliver: Boolean) {
         val channel = frame.header.channel
         val resource = ConnectionChannels.resource(channel)
-        val binding = checkNotNull(slots[resource.ordinal])
+        val binding = checkNotNull(resources.binding(resource))
         check(binding.installed)
         if (frame.header.kind == ConnectionWire.CLOSE || frame.header.kind == ConnectionWire.RESET) {
             cancel(binding.lease, Reason.WORKER_FAILED)
@@ -182,16 +165,17 @@ internal class TabletSession(
         }
     }
     override fun cancel(lease: ConnectionResourceLease, reason: Reason) {
-        if (binding(lease).closing) return
+        if (resources.binding(lease).closing) return
         room()
+        resources.revoke(lease)
+        publishRevoke(lease, reason)
+    }
+    private fun publishRevoke(lease: ConnectionResourceLease, reason: Reason) {
         close(lease)
         publications.queue(Revoke(lease.key, reason))
     }
     private fun close(lease: ConnectionResourceLease) {
-        val binding = binding(lease)
-        if (binding.closing) return
-        resources.revoke(lease)
-        binding.closing = true
+        val binding = resources.binding(lease)
         if (binding.installed) {
             for (channel in ConnectionChannels.members(lease.key.resource)) {
                 if (mux.acceptsData(channel, lease.key.generation)) mux.close(channel, ConnectionWire.CLOSE)
@@ -214,14 +198,9 @@ internal class TabletSession(
             mux.finish(connected)
             if (!connected) return
             require(now >= 0)
-            publications.written(frame.header)?.let { acknowledged(it) }
+            publications.written(frame.header)?.let(resources::acknowledge)
             settle(now)
         } catch (error: Exception) { disconnect(); throw error }
-    }
-    private fun acknowledged(lease: ConnectionResourceLease) {
-        val binding = binding(lease)
-        resources.acknowledge(lease)
-        binding.acknowledged = true
     }
     override fun offer(lease: ConnectionResourceLease, channel: Int, bytes: ByteArray): Boolean {
         if (!current(lease) || !ConnectionChannels.belongs(lease.key.resource, channel)) return false
@@ -232,7 +211,7 @@ internal class TabletSession(
         return channels.read(channel, maxBytes)
     }
     override fun consumed(lease: ConnectionResourceLease, channel: Int, receipt: ConnectionChannelRead) {
-        binding(lease)
+        resources.binding(lease)
         require(ConnectionChannels.belongs(lease.key.resource, channel))
         channels.consumed(channel, receipt)
         if (current(lease)) {
@@ -241,14 +220,10 @@ internal class TabletSession(
         }
     }
     override fun nativeRetired(lease: ConnectionResourceLease) {
-        val binding = binding(lease)
-        recordNativeRetirement(binding)
+        val binding = resources.binding(lease)
+        resources.nativeRetired(binding.lease)
         retireConsumers(binding)
         settle(0)
-    }
-    private fun recordNativeRetirement(binding: Binding) {
-        resources.nativeRetired(binding.lease)
-        binding.nativeRetired = true
     }
     private fun retireConsumers(binding: Binding) {
         if (!binding.installed || !binding.nativeRetired || binding.consumersRetired) return
@@ -263,21 +238,20 @@ internal class TabletSession(
     override fun tick(now: Long) {
         room()
         for (lease in resources.expire(now)) {
-            if (lease != null) cancel(lease, Reason.TIMED_OUT)
+            if (lease != null) { room(); publishRevoke(lease, Reason.TIMED_OUT) }
         }
         settle(now)
     }
     private fun settle(now: Long) {
-        for (binding in slots) if (binding != null) settleOne(binding, now)
+        for (resource in ConnectionManagement.Resource.entries) resources.binding(resource)?.let { settleOne(it, now) }
     }
     private fun settleOne(binding: Binding, now: Long) {
         if (!binding.closing || !binding.nativeRetired) return
         if (!finishChannels(binding)) return
         val lease = binding.lease
         queueAcknowledgement(binding)
-        if (!binding.acknowledged || (!connected && !transportGone)) return
+        if (!binding.settled || (!connected && !transportGone)) return
         resources.finish(lease)
-        slots[lease.key.resource.ordinal] = null
         notice(lease, ConnectionResourceState.RETIRED)
         binding.deferred?.let { offered(it, now) }
     }
@@ -296,22 +270,13 @@ internal class TabletSession(
             }
         } else if (!transportGone) return false
         resources.channelsRetired(binding.lease)
-        binding.channelsRetired = true
         return true
     }
     override fun disconnect() {
         if (!connected) return
-        connected = false
-        resources.disconnect()
         publications.clear()
-        for (entry in slots) {
-            val binding = entry ?: continue
-            binding.deferred = null
-            binding.acknowledged = true
-            if (!binding.closing) {
-                binding.closing = true
-                notice(binding.lease, ConnectionResourceState.CLOSING)
-            }
+        resources.disconnect { binding, wasOpen ->
+            if (wasOpen) notice(binding.lease, ConnectionResourceState.CLOSING)
             retireUndispatchedOffer(binding)
         }
     }
@@ -319,12 +284,12 @@ internal class TabletSession(
     private fun retireUndispatchedOffer(binding: Binding) {
         if (binding.nativeRetired) return
         if (events.any { it is ConnectionSessionEvent.Offered && it.lease == binding.lease }) {
-            recordNativeRetirement(binding)
+            resources.nativeRetired(binding.lease)
         }
     }
     private fun deliverable(event: ConnectionSessionEvent): Boolean {
         if (event !is ConnectionSessionEvent.Offered) return true
-        val binding = slots[event.lease.key.resource.ordinal] ?: return false
+        val binding = resources.binding(event.lease.key.resource) ?: return false
         return binding.lease == event.lease && !binding.closing
     }
     override fun transportRetired() {
