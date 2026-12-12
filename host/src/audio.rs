@@ -1,5 +1,5 @@
 //! Linux audio transport and isolated PipeWire adapter.
-use crate::{audio_control::Report, camera_control::cancelled, media_transport};
+use crate::{audio_control::Report, media_control::cancelled, media_transport};
 use anyhow::{ensure, Context, Result};
 use blent_config::audio::connection::Connection;
 use blent_config::audio::{AudioGrant, AudioOptions, AudioState, Direction};

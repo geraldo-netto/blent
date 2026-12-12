@@ -1,6 +1,10 @@
 //! T543 manual host ownership. Preferences never start capture by themselves.
 use crate::camera_live::Session;
-use crate::start_request::Request;
+pub use crate::media_control::cancelled;
+use crate::{
+    media_control::{self, Policy, Supervisor},
+    start_request::Request,
+};
 use anyhow::Result;
 use blent_config::camera::{CameraBackend, CameraPreview, CameraProfile, CameraState as State};
 use std::{
@@ -98,11 +102,7 @@ impl Report {
             .complete()
     }
     pub(crate) async fn wait_native(&self) {
-        if self.native_retired() {
-            return;
-        }
-        self.update(State::Stopping);
-        blent_config::retirement::wait_for_settlement(|| self.native_retired()).await;
+        media_control::wait_native(|| self.native_retired(), || self.update(State::Stopping)).await;
     }
     pub fn preview(&self) -> Option<Arc<CameraPreview>> {
         self.preview.borrow().clone()
@@ -135,10 +135,9 @@ impl Report {
 
 pub struct Controller {
     active: Mutex<Option<Arc<Session>>>,
-    command: Option<watch::Sender<Option<Request<Arc<Session>>>>>,
+    supervisor: Supervisor<Arc<Session>>,
     state: watch::Receiver<State>,
     preview: watch::Receiver<Option<Arc<CameraPreview>>>,
-    worker: Option<crate::control_workers::Worker>,
 }
 
 impl Controller {
@@ -155,41 +154,20 @@ impl Controller {
         F: Fn(CameraProfile, watch::Receiver<bool>, Report) -> Fut + Send + 'static,
         Fut: Future<Output = Result<()>>,
     {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
-        let (command, commands) = watch::channel(None);
         let (status, state) = watch::channel(State::Stopped);
         let (images, preview) = watch::channel(None);
-        let report = Report::new(status, images);
-        let worker = crate::control_workers::Worker::spawn(pool, "blent-camera", move || {
-            crate::control_outcome::worker(
-                || runtime.block_on(supervise(commands, report.clone(), session)),
-                |error| {
-                    runtime.block_on(report.wait_native());
-                    report.update(State::Failed(format!("{error:#}")));
-                },
-            );
-        })?;
+        let policy = CameraPolicy(Report::new(status, images));
+        let supervisor = Supervisor::spawn(pool, "blent-camera", policy, session)?;
         Ok(Self {
             active: Mutex::new(None),
-            command: Some(command),
+            supervisor,
             state,
             preview,
-            worker: Some(worker),
         })
     }
-    pub fn shutdown(mut self) -> crate::control_workers::Completion {
-        let complete = self.worker.as_ref().unwrap().completion();
-        self.retire();
-        complete
-    }
-    fn retire(&mut self) {
-        if let Some(session) = self.active.get_mut().unwrap().take() {
-            session.close();
-        }
-        drop(self.command.take());
-        drop(self.worker.take());
+
+    pub fn shutdown(self) -> crate::control_workers::Completion {
+        self.supervisor.completion()
     }
 }
 
@@ -202,7 +180,7 @@ impl CameraBackend for Controller {
         let session = Session::new(options);
         let (request, start) = Request::new(session.clone());
         let mut active = self.active.lock().unwrap();
-        self.command.as_ref().unwrap().send(Some(request))?;
+        self.supervisor.commands().send(Some(request))?;
         if let Some(original) = active.replace(session) {
             original.close();
         }
@@ -220,7 +198,7 @@ impl CameraBackend for Controller {
         if let Some(session) = self.active.lock().unwrap().take() {
             session.close();
         }
-        let _ = self.command.as_ref().unwrap().send(None);
+        let _ = self.supervisor.commands().send(None);
     }
 
     fn state(&self) -> State {
@@ -233,95 +211,66 @@ impl CameraBackend for Controller {
 
 impl Drop for Controller {
     fn drop(&mut self) {
-        self.retire();
-    }
-}
-
-async fn supervise<F, Fut>(
-    mut commands: watch::Receiver<Option<Request<Arc<Session>>>>,
-    status: Report,
-    session: F,
-) where
-    F: Fn(CameraProfile, watch::Receiver<bool>, Report) -> Fut,
-    Fut: Future<Output = Result<()>>,
-{
-    loop {
-        let options = commands.borrow_and_update().clone();
-        if let Some(options) = options {
-            if !manage_session(options, &mut commands, &status, &session).await {
-                break;
-            }
-        } else {
-            status.update(State::Stopped);
-            if commands.changed().await.is_err() {
-                break;
-            }
-        }
-    }
-    status.update(State::Stopped);
-}
-
-async fn manage_session<F, Fut>(
-    request: Request<Arc<Session>>,
-    commands: &mut watch::Receiver<Option<Request<Arc<Session>>>>,
-    status: &Report,
-    session: &F,
-) -> bool
-where
-    F: Fn(CameraProfile, watch::Receiver<bool>, Report) -> Fut,
-    Fut: Future<Output = Result<()>>,
-{
-    let (stop, stopped) = watch::channel(false);
-    status.update(State::Starting);
-    let live = request.begin();
-    let options = live.profile.clone();
-    let scope = crate::report_scope::Owner::default();
-    scope.begin();
-    let mut report = status.original(scope.permit().expect("new original camera scope"));
-    report.live = Some(live.clone());
-    let work = crate::control_outcome::run(|| session(options, stopped, report));
-    tokio::pin!(work);
-    tokio::select! {
-        result = &mut work => {
-            live.close();
-            scope.revoke();
-            status.wait_native().await;
-            status.update(match result {
-                Ok(()) => State::Stopped,
-                Err(error) => State::Failed(format!("{error:#}")),
-            });
-            // Failure never restarts a lens without another desktop action.
-            commands.changed().await.is_ok()
-        }
-        changed = commands.changed() => {
-            live.close();
-            scope.revoke();
-            status.update(State::Stopping);
-            stop.send_replace(true);
-            // Completion still owns final frames, child retirement and ADB cleanup.
-            let result = work.await;
-            status.wait_native().await;
-            if let Err(error) = result {
-                status.update(State::Failed(format!("{error:#}")));
-                reject_replacement(commands);
-                return changed.is_ok() && commands.changed().await.is_ok();
-            }
-            changed.is_ok()
+        if let Some(session) = self.active.get_mut().unwrap().take() {
+            session.close();
         }
     }
 }
 
-/// Reject the latest queued command after failed cleanup; require a fresh action.
-fn reject_replacement(commands: &mut watch::Receiver<Option<Request<Arc<Session>>>>) {
-    if let Some(request) = commands.borrow_and_update().as_ref() {
-        request.reject();
-    }
-}
+struct CameraPolicy(Report);
 
-/// Native adapters use this bounded ownership signal to begin graceful cleanup.
-pub async fn cancelled(stop: &mut watch::Receiver<bool>) {
-    if !*stop.borrow_and_update() {
-        let _ = stop.changed().await;
+impl Policy for CameraPolicy {
+    type Input = Arc<Session>;
+    type Options = CameraProfile;
+    type Report = Report;
+    type Attempt = (Arc<Session>, crate::report_scope::Owner);
+
+    fn idle(&self, _: &watch::Receiver<Option<Request<Arc<Session>>>>) {
+        self.0.update(State::Stopped);
+    }
+
+    fn begin(&self, request: Request<Arc<Session>>) -> (CameraProfile, Report, Self::Attempt) {
+        self.0.update(State::Starting);
+        let live = request.begin();
+        let options = live.profile.clone();
+        let scope = crate::report_scope::Owner::default();
+        scope.begin();
+        let mut report = self
+            .0
+            .original(scope.permit().expect("new original camera scope"));
+        report.live = Some(live.clone());
+        (options, report, (live, scope))
+    }
+
+    fn revoke((live, scope): &Self::Attempt) {
+        live.close();
+        scope.revoke();
+    }
+
+    fn stopping(&self) {
+        self.0.update(State::Stopping);
+    }
+
+    async fn wait_native(&self) {
+        self.0.wait_native().await;
+    }
+
+    fn complete(&self, result: Result<()>) {
+        self.0.update(match result {
+            Ok(()) => State::Stopped,
+            Err(error) => State::Failed(format!("{error:#}")),
+        });
+    }
+
+    /// Reject the latest queued command after failed cleanup; require a fresh action.
+    fn reject_replacement(&self, commands: &mut watch::Receiver<Option<Request<Arc<Session>>>>) {
+        if let Some(request) = commands.borrow_and_update().as_ref() {
+            request.reject();
+        }
+    }
+
+    fn exited(&self) {
+        self.0.update(State::Stopped);
     }
 }
 
@@ -338,26 +287,29 @@ mod tests {
         let status = Report::new(status, watch::channel(None).0);
         let events = Arc::new(Mutex::new(Vec::new()));
         let recording = events.clone();
-        let owner = tokio::spawn(supervise(
-            commands,
-            status,
-            move |profile, mut stop, status| {
-                let events = recording.clone();
-                async move {
-                    events
-                        .lock()
-                        .unwrap()
-                        .push(format!("start {:?}", profile.lens));
-                    status.update(State::Streaming);
-                    cancelled(&mut stop).await;
-                    events
-                        .lock()
-                        .unwrap()
-                        .push(format!("stop {:?}", profile.lens));
-                    Ok(())
-                }
-            },
-        ));
+        let owner = tokio::spawn(async move {
+            media_control::supervise(
+                commands,
+                &CameraPolicy(status),
+                move |profile, mut stop, status| {
+                    let events = recording.clone();
+                    async move {
+                        events
+                            .lock()
+                            .unwrap()
+                            .push(format!("start {:?}", profile.lens));
+                        status.update(State::Streaming);
+                        cancelled(&mut stop).await;
+                        events
+                            .lock()
+                            .unwrap()
+                            .push(format!("stop {:?}", profile.lens));
+                        Ok(())
+                    }
+                },
+            )
+            .await
+        });
         tokio::task::yield_now().await;
         assert!(
             events.lock().unwrap().is_empty(),
@@ -397,9 +349,12 @@ mod tests {
         let (command, commands) = watch::channel(None);
         let (status, mut state) = watch::channel(State::Stopped);
         let status = Report::new(status, watch::channel(None).0);
-        let owner = tokio::spawn(supervise(commands, status, |_, _, _| async {
-            anyhow::bail!("missing webcam")
-        }));
+        let owner = tokio::spawn(async move {
+            media_control::supervise(commands, &CameraPolicy(status), |_, _, _| async {
+                anyhow::bail!("missing webcam")
+            })
+            .await
+        });
         command
             .send(Some(Request::new(Session::new(CameraProfile::default())).0))
             .unwrap();
@@ -439,7 +394,7 @@ mod tests {
         ready
             .recv_timeout(std::time::Duration::from_secs(2))
             .unwrap();
-        let complete = controller.worker.as_ref().unwrap().completion();
+        let complete = controller.supervisor.completion();
         let (dropped, done) = std::sync::mpsc::channel();
         let caller = std::thread::spawn(move || {
             drop(controller);
@@ -463,6 +418,34 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
         assert!(responsive, "T811 destructor waits for held native cleanup");
+    }
+
+    #[test]
+    fn t2148_worker_reports_final_factory_drop_panic_before_completing_fence() {
+        struct FinalFactory;
+        impl Drop for FinalFactory {
+            fn drop(&mut self) {
+                panic!("T2148 final factory destructor");
+            }
+        }
+
+        let factory = FinalFactory;
+        let controller = Controller::new(move |_, _, _| {
+            let _retained_factory = &factory;
+            std::future::ready(Ok(()))
+        })
+        .unwrap();
+        let state = controller.state.clone();
+        let done = controller.shutdown();
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        while !done.is_complete() {
+            assert!(std::time::Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(matches!(
+            &*state.borrow(),
+            State::Failed(message) if message.contains("T2148 final factory destructor")
+        ));
     }
 
     #[test]

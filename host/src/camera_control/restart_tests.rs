@@ -14,17 +14,24 @@ async fn t1460_failed_cleanup_rejects_replacement_without_restarting() {
     let proof = native.completion();
     let count = Arc::new(std::sync::atomic::AtomicUsize::new(0));
     let calls = count.clone();
-    let task = tokio::spawn(supervise(commands, report, move |_, mut stop, report| {
-        report
-            .reserve_native(native::Resource::Connection)
-            .unwrap()
-            .bind(proof.clone());
-        calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        async move {
-            cancelled(&mut stop).await;
-            anyhow::bail!("T1460 original cleanup failed")
-        }
-    }));
+    let task = tokio::spawn(async move {
+        media_control::supervise(
+            commands,
+            &CameraPolicy(report),
+            move |_, mut stop, report| {
+                report
+                    .reserve_native(native::Resource::Connection)
+                    .unwrap()
+                    .bind(proof.clone());
+                calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                async move {
+                    cancelled(&mut stop).await;
+                    anyhow::bail!("T1460 original cleanup failed")
+                }
+            },
+        )
+        .await
+    });
     state
         .wait_for(|value| *value == State::Starting)
         .await

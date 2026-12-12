@@ -49,6 +49,7 @@ pub mod latency;
 pub mod media;
 #[cfg(any(test, all(target_os = "linux", feature = "accessory-transport")))]
 pub(crate) mod media_connection;
+mod media_control;
 pub mod media_registration;
 pub mod media_request;
 pub mod media_storage;

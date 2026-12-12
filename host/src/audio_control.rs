@@ -1,5 +1,8 @@
 //! Manual audio ownership: no saved setting restores a capture session.
-use crate::start_request::Request;
+use crate::{
+    media_control::{self, Policy, Supervisor},
+    start_request::Request,
+};
 use anyhow::Result;
 use blent_config::audio::{AudioController, AudioOptions, AudioState, AudioStatus};
 use blent_config::retirement::observations::{Observations, Reservation};
@@ -64,14 +67,16 @@ impl Report {
             .complete()
     }
     pub(crate) async fn wait_native(&self) {
-        if self.native_retired() {
-            return;
-        }
-        self.update(
-            AudioState::Stopping,
-            "Waiting for actual audio resource cleanup…",
-        );
-        blent_config::retirement::wait_for_settlement(|| self.native_retired()).await;
+        media_control::wait_native(
+            || self.native_retired(),
+            || {
+                self.update(
+                    AudioState::Stopping,
+                    "Waiting for actual audio resource cleanup…",
+                );
+            },
+        )
+        .await;
     }
     /// Workflow progress is independent of native streaming reports. Paused is
     /// published only after the previous attempt and native callbacks settle.
@@ -99,9 +104,8 @@ impl Report {
 }
 
 pub struct Controller {
-    commands: Option<watch::Sender<Option<Request<AudioOptions>>>>,
+    supervisor: Supervisor<AudioOptions>,
     status: watch::Receiver<AudioStatus>,
-    worker: Option<crate::control_workers::Worker>,
     admitted: Arc<Mutex<bool>>,
 }
 impl Controller {
@@ -118,159 +122,108 @@ impl Controller {
         F: Fn(AudioOptions, watch::Receiver<bool>, Report) -> Fut + Send + 'static,
         Fut: Future<Output = Result<()>>,
     {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
-        let (commands, receiver) = watch::channel(None);
         let (sender, status) = watch::channel(AudioStatus::default());
         let admitted = Arc::new(Mutex::new(false));
-        let worker_admission = admitted.clone();
-        let worker =
-            crate::control_workers::Worker::spawn(pool, "blent-audio-control", move || {
-                let report = Report::new(sender);
-                crate::control_outcome::worker(
-                    || {
-                        runtime.block_on(supervise(
-                            receiver,
-                            report.clone(),
-                            run,
-                            worker_admission.clone(),
-                        ))
-                    },
-                    |error| {
-                        runtime.block_on(report.wait_native());
-                        complete(&report, &worker_admission, Err(error));
-                    },
-                );
-            })?;
+        let policy = AudioPolicy {
+            report: Report::new(sender),
+            admitted: admitted.clone(),
+        };
+        let supervisor = Supervisor::spawn(pool, "blent-audio-control", policy, run)?;
         Ok(Self {
-            commands: Some(commands),
+            supervisor,
             status,
-            worker: Some(worker),
             admitted,
         })
     }
-    pub fn shutdown(mut self) -> crate::control_workers::Completion {
-        let complete = self.worker.as_ref().unwrap().completion();
-        self.retire();
-        complete
-    }
-    fn retire(&mut self) {
-        drop(self.commands.take());
-        drop(self.worker.take());
+
+    pub fn shutdown(self) -> crate::control_workers::Completion {
+        self.supervisor.completion()
     }
 }
+
 impl AudioController for Controller {
     fn close(self: Box<Self>) -> blent_config::retirement::Fence {
         blent_config::retirement::Fence::Pending((*self).shutdown())
     }
     fn start(&self, options: AudioOptions) -> Result<blent_config::media_start::Start> {
-        options.validate()?;
-        let mut admitted = self.admitted.lock().unwrap();
-        anyhow::ensure!(!*admitted, "Stop audio before changing an active session");
-        let (request, start) = Request::new(options);
-        self.commands.as_ref().unwrap().send(Some(request))?;
-        *admitted = true;
-        Ok(start)
+        start(options, &self.admitted, self.supervisor.commands())
     }
     fn stop(&self) {
-        let _ = self.commands.as_ref().unwrap().send(None);
+        let _ = self.supervisor.commands().send(None);
     }
     fn status(&self) -> AudioStatus {
         self.status.borrow().clone()
     }
 }
-impl Drop for Controller {
-    fn drop(&mut self) {
-        self.retire();
-    }
-}
 
-async fn supervise<F, Fut>(
-    mut commands: watch::Receiver<Option<Request<AudioOptions>>>,
-    report: Report,
-    run: F,
-    admitted: Arc<Mutex<bool>>,
-) where
-    F: Fn(AudioOptions, watch::Receiver<bool>, Report) -> Fut,
-    Fut: Future<Output = Result<()>>,
-{
-    loop {
-        let options = commands.borrow_and_update().clone();
-        if let Some(options) = options {
-            if !active(options, &mut commands, &report, &run, &admitted).await {
-                break;
-            }
-        } else {
-            {
-                let mut reservation = admitted.lock().unwrap();
-                // Start may have arrived after the earlier empty snapshot.
-                if commands.borrow().is_none() {
-                    report.update(AudioState::Stopped, "Stopped");
-                    *reservation = false;
-                }
-            }
-            if commands.changed().await.is_err() {
-                break;
-            }
-        }
-    }
-}
-
-async fn active<F, Fut>(
-    request: Request<AudioOptions>,
-    commands: &mut watch::Receiver<Option<Request<AudioOptions>>>,
-    report: &Report,
-    run: &F,
+fn start(
+    options: AudioOptions,
     admitted: &Mutex<bool>,
-) -> bool
-where
-    F: Fn(AudioOptions, watch::Receiver<bool>, Report) -> Fut,
-    Fut: Future<Output = Result<()>>,
-{
-    let (stop, stopped) = watch::channel(false);
-    report.update(AudioState::Starting, "Starting audio…");
-    let options = request.begin();
-    let detail = match options.profile.direction {
-        blent_config::audio::Direction::Microphone => {
-            "Open Blent on the tablet and allow microphone access."
-        }
-        blent_config::audio::Direction::Speakers => {
-            "Open Blent on the tablet for speaker playback."
-        }
-    };
-    report.update(AudioState::Starting, detail);
-    let work = crate::control_outcome::run(|| run(options, stopped, report.clone()));
-    tokio::pin!(work);
-    tokio::select! {
-        result = &mut work => {
-            report.wait_native().await;
-            complete(report, admitted, result);
-            commands.changed().await.is_ok()
-        }
-        changed = commands.changed() => {
-            report.update(AudioState::Stopping, "Stopping audio…");
-            stop.send_replace(true);
-            let result = work.await;
-            report.wait_native().await;
-            if let Err(error) = result {
-                complete(report, admitted, Err(error));
-                return changed.is_ok() && commands.changed().await.is_ok();
-            }
-            changed.is_ok()
-        }
-    }
+    commands: &watch::Sender<Option<Request<AudioOptions>>>,
+) -> Result<blent_config::media_start::Start> {
+    options.validate()?;
+    let mut admitted = admitted.lock().unwrap();
+    anyhow::ensure!(!*admitted, "Stop audio before changing an active session");
+    let (request, start) = Request::new(options);
+    commands.send(Some(request))?;
+    *admitted = true;
+    Ok(start)
 }
 
-fn complete(report: &Report, admitted: &Mutex<bool>, result: Result<()>) {
-    let mut reservation = admitted
-        .lock()
-        .unwrap_or_else(|poisoned| poisoned.into_inner());
-    match result {
-        Ok(()) => report.update(AudioState::Stopped, "Stopped"),
-        Err(error) => report.update(AudioState::Failed, format!("{error:#}")),
+struct AudioPolicy {
+    report: Report,
+    admitted: Arc<Mutex<bool>>,
+}
+
+impl Policy for AudioPolicy {
+    type Input = AudioOptions;
+    type Options = AudioOptions;
+    type Report = Report;
+    type Attempt = ();
+
+    fn idle(&self, commands: &watch::Receiver<Option<Request<AudioOptions>>>) {
+        let mut reservation = self.admitted.lock().unwrap();
+        // Start may have arrived after the earlier empty snapshot.
+        if commands.borrow().is_none() {
+            self.report.update(AudioState::Stopped, "Stopped");
+            *reservation = false;
+        }
     }
-    *reservation = false;
+
+    fn begin(&self, request: Request<AudioOptions>) -> (AudioOptions, Report, ()) {
+        self.report.update(AudioState::Starting, "Starting audio…");
+        let options = request.begin();
+        let detail = match options.profile.direction {
+            blent_config::audio::Direction::Microphone => {
+                "Open Blent on the tablet and allow microphone access."
+            }
+            blent_config::audio::Direction::Speakers => {
+                "Open Blent on the tablet for speaker playback."
+            }
+        };
+        self.report.update(AudioState::Starting, detail);
+        (options, self.report.clone(), ())
+    }
+
+    fn stopping(&self) {
+        self.report.update(AudioState::Stopping, "Stopping audio…");
+    }
+
+    async fn wait_native(&self) {
+        self.report.wait_native().await;
+    }
+
+    fn complete(&self, result: Result<()>) {
+        let mut reservation = self
+            .admitted
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        match result {
+            Ok(()) => self.report.update(AudioState::Stopped, "Stopped"),
+            Err(error) => self.report.update(AudioState::Failed, format!("{error:#}")),
+        }
+        *reservation = false;
+    }
 }
 
 #[cfg(test)]
@@ -287,14 +240,10 @@ mod tests {
 
     #[test]
     fn t977_invalid_target_is_rejected_before_control_admission() {
-        let (sender, receiver) = watch::channel(None);
-        let (_status, status) = watch::channel(AudioStatus::default());
-        let controller = Controller {
-            commands: Some(sender),
-            status,
-            worker: None,
-            admitted: Arc::new(Mutex::new(false)),
-        };
+        let controller = Controller::new(|_, _, _| async {
+            panic!("T977 invalid target reached original audio adapter");
+        })
+        .unwrap();
         let mut options = AudioOptions::new(Direction::Speakers);
         options.usb_peer = Some("a".repeat(64));
         options.serial = Some("other-tablet".into());
@@ -302,7 +251,7 @@ mod tests {
             controller.start(options).is_err(),
             "T977 ambiguous target admitted"
         );
-        assert!(receiver.borrow().is_none());
+        assert!(controller.supervisor.commands().borrow().is_none());
         assert!(!*controller.admitted.lock().unwrap());
         assert_eq!(controller.status().state, AudioState::Stopped);
     }
@@ -319,7 +268,7 @@ mod tests {
             async move {
                 report.update(AudioState::Streaming, "ready");
                 entered.send(()).unwrap();
-                crate::camera_control::cancelled(&mut stop).await;
+                media_control::cancelled(&mut stop).await;
                 held.lock().unwrap().recv().unwrap();
                 Ok(())
             }
@@ -331,7 +280,7 @@ mod tests {
         ready
             .recv_timeout(std::time::Duration::from_secs(2))
             .unwrap();
-        let complete = controller.worker.as_ref().unwrap().completion();
+        let complete = controller.supervisor.completion();
         let (dropped, done) = std::sync::mpsc::channel();
         let caller = std::thread::spawn(move || {
             drop(controller);
@@ -360,23 +309,17 @@ mod tests {
     #[test]
     fn t718_pending_start_reserves_admission_before_worker_status() {
         let (sender, receiver) = watch::channel(None);
-        let (_status, status) = watch::channel(AudioStatus::default());
-        let controller = Controller {
-            commands: Some(sender),
-            status,
-            worker: None,
-            admitted: Arc::new(Mutex::new(false)),
-        };
+        let admitted = Mutex::new(false);
         let options = AudioOptions::new(Direction::Microphone);
-        controller.start(options.clone()).unwrap();
+        start(options.clone(), &admitted, &sender).unwrap();
         assert!(receiver.borrow().is_some());
         assert!(
-            controller.start(options.clone()).is_err(),
+            start(options.clone(), &admitted, &sender).is_err(),
             "T718 second Start was admitted before worker published Starting"
         );
-        controller.stop();
+        sender.send(None).unwrap();
         assert!(
-            controller.start(options).is_err(),
+            start(options, &admitted, &sender).is_err(),
             "T718 Start was admitted before Stop retirement was acknowledged"
         );
     }
@@ -401,7 +344,7 @@ mod tests {
                 reserved.bind(owner.completion());
                 report.update(AudioState::Streaming, "streaming");
                 sent.send((owner, stop.clone())).unwrap();
-                crate::camera_control::cancelled(&mut stop).await;
+                media_control::cancelled(&mut stop).await;
                 Ok(())
             }
         })
@@ -462,7 +405,7 @@ mod tests {
                     anyhow::bail!("unavailable");
                 }
                 report.update(AudioState::Streaming, "ready");
-                crate::camera_control::cancelled(&mut stop).await;
+                media_control::cancelled(&mut stop).await;
                 count.fetch_add(1, Ordering::SeqCst);
                 Ok(())
             }
