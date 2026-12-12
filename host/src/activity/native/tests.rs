@@ -1,19 +1,13 @@
 use super::*;
 use crate::activity::tests::{private, Fixture};
 #[test]
-fn t1008_native_mapping_rejects_unknown_desktop_names() {
-    for desktop in [
-        "Cinnamon",
-        "X-Cinnamon",
-        "GNOME:Cinnamon",
-        "cinnamon",
-        "GNOME",
-        "gnome",
+fn t1008_native_mapping_uses_only_known_display_config_endpoints() {
+    for (target, service) in [
+        (Target::MUFFIN, "org.cinnamon.Muffin.DisplayConfig"),
+        (Target::MUTTER, "org.gnome.Mutter.DisplayConfig"),
     ] {
-        assert!(Target::desktop(desktop).is_some());
-    }
-    for desktop in ["", "KDE", "GNOMEExtra", "not-Cinnamon"] {
-        assert!(Target::desktop(desktop).is_none());
+        assert_eq!(target.name, service);
+        assert_eq!(target.path, format!("/{}", service.replace('.', "/")));
     }
 }
 #[test]
@@ -230,7 +224,7 @@ async fn t1008_private_original_signal_fences_reject_replay_foreign_and_malforme
     .await
     .value
     .is_none());
-    let target = Target::desktop("Cinnamon").unwrap();
+    let target = Target::MUFFIN;
     let mut display = Actor::display(
         Connection::session().await.unwrap(),
         target,

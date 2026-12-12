@@ -72,7 +72,7 @@ async fn t1335_absent_connector_does_not_assert_module_is_loaded() {
         &mut report,
         &FileConfig::default(),
         &[],
-        DisplayAdapter::KdeWayland,
+        DisplayAdapter::Wayland,
         std::ffi::OsStr::new("unused-with-no-connectors"),
     )
     .await;

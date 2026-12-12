@@ -253,7 +253,9 @@ fn t497_diagnostics_and_display_inventory_are_read_only_without_devices() {
     for (desktop, session, expected) in [
         ("KDE", "wayland", "{\"outputs\":[]}"),
         ("X-Cinnamon", "x11", "T2185 isolated RandR inventory"),
-        ("GNOME", "wayland", "Display inventory is unavailable"),
+        ("GNOME", "wayland", "{\"outputs\":[]}"),
+        ("", "wayland", "{\"outputs\":[]}"),
+        ("", "", "Display inventory is unavailable"),
     ] {
         let displays = fixture
             .command()
@@ -266,7 +268,7 @@ fn t497_diagnostics_and_display_inventory_are_read_only_without_devices() {
         let text = String::from_utf8_lossy(&displays.stdout);
         assert!(text.contains(expected), "{desktop}: {text}");
         assert!(text.contains("T497 isolated PipeWire inventory"));
-        assert_eq!(text.contains("{\"outputs\":[]}"), desktop == "KDE");
+        assert_eq!(text.contains("{\"outputs\":[]}"), session == "wayland");
     }
     assert!(!fixture.root.path().join("helper-called").exists());
 }

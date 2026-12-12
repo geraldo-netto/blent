@@ -54,13 +54,14 @@ to the intended screen. Working video alone does not validate input mapping.
 
 Blent selects optional display and input integrations for the session.
 
-- **KDE Plasma on Wayland:** output placement uses `kscreen-doctor`, input
-  mapping and keyboard suppression use KWin D-Bus. Each automation feature
-  depends on its corresponding optional adapter.
+- **Wayland** — placement uses `kscreen-doctor` when available. Input mapping
+  checks KWin D-Bus and needs output discovery. Display-power observation
+  requires a single usable Mutter or Muffin DisplayConfig service.
+  The desktop name does not select these adapters.
 - **X11:** input mapping uses `xinput`/`xrandr`; manage output placement through
   desktop settings. Automatic KScreen placement is skipped.
   Cinnamon has an unresolved attachment-related Xorg crash (T222).
-- **Other Wayland desktops:** support depends on that compositor's EVDI and
+- **Compositor limits** — support depends on each compositor's EVDI and
   input-mapping facilities. No blanket GNOME/Sway compatibility is established;
   manual configuration may be required or unavailable. Doctor reports manual
   mapping guidance instead of requiring KWin; display-only configurations skip

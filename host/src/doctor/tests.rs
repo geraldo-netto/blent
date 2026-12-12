@@ -44,7 +44,7 @@ async fn t234_input_diagnostics_follow_desktop_and_requested_devices() {
         assert_eq!(
             trace.exists(),
             expected > 0,
-            "T234: queried KWin without a KDE input requirement"
+            "T234: unexpected Wayland input capability probe"
         );
         if enabled && Desktop::current() == Desktop::Other {
             assert!(report.warnings > 0);
@@ -64,12 +64,13 @@ async fn t234_input_diagnostics_follow_desktop_and_requested_devices() {
         return;
     }
     for (desktop, session, inputs, failures) in [
-        ("GNOME", "wayland", true, 0),
-        ("sway", "wayland", true, 0),
+        ("GNOME", "wayland", true, 1),
+        ("sway", "wayland", true, 1),
         ("KDE", "wayland", false, 0),
         ("X-Cinnamon", "x11", true, 0),
         ("KDE", "wayland", true, 1),
-        ("", "wayland", true, 0),
+        ("", "wayland", true, 1),
+        ("", "", true, 0),
     ] {
         run_t234_fixture(TEST, desktop, session, inputs, failures);
     }

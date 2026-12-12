@@ -127,7 +127,7 @@ pub(super) fn report_configured_display(
         "below" => "below the other screens",
         _ => "right of the other screens",
     };
-    // T2118: only KDE Plasma Wayland applies Position.
+    // T2118: Position depends on the session placement adapter.
     let scope = if automatic_placement {
         ""
     } else {

@@ -29,7 +29,7 @@ impl SourceFactory for NativeFactory {
                 Some(session),
                 settings,
                 Some("fixture".into()),
-                "Cinnamon",
+                "wayland",
             )
             .await;
             let source = LinuxSource::start(fresh_epoch()?, settings, actors, lifetime)?;

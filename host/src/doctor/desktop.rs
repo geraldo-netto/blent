@@ -19,7 +19,7 @@ pub(super) async fn check_osk(r: &mut Report, cfg: &FileConfig) {
     }
     match DisplayAdapter::from(Desktop::current()) {
         DisplayAdapter::X11 => report_x11_mapping_tools(r),
-        DisplayAdapter::KdeWayland => check_kwin_input(r).await,
+        DisplayAdapter::Wayland => check_kwin_input(r).await,
         DisplayAdapter::Unavailable => {
             r.line(
                 Level::Warn,
@@ -61,11 +61,7 @@ pub(super) async fn check_kwin_input(r: &mut Report) {
                 "KWin D-Bus",
                 "unreachable — automatic input mapping and keyboard suppression are unavailable",
             );
-            r.hint(
-                "the daemon maps the tablet's input onto the virtual display over KWin's \
-                 D-Bus interface, using busctl (systemd) or qdbus. Install systemd's busctl, \
-                 or a qdbus package (qdbus-qt6 on Debian/Ubuntu, qt6-tools elsewhere).",
-            );
+            r.hint(blent_config::desktop::MANUAL_MAPPING);
             return;
         }
     }

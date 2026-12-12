@@ -71,8 +71,10 @@ the relevant topic when implementing or diagnosing that part.
    distinguishable to X11 mapping. Explicit custom EDIDs retain
    their supplied identity. EVDI and RandR matching share
    the same 32,768-byte limit. RandR identity checks validate extension
-   count and complete block checksums. The desktop compositor supplies frames. Automatic placement uses `kscreen-doctor` only in a KDE
-   Wayland session; other desktops manage placement through their own settings.
+   count and complete block checksums. The desktop compositor supplies frames. On Wayland, automatic
+   placement requires an executable `kscreen-doctor` and a matching EVDI
+   connector in its output inventory. Other sessions manage placement through
+   their own settings.
 2. **Capture.** The helper requests updates, grabs BGRA pixels, converts damaged
    chroma-aligned regions to NV12 (BT.709, limited range) and sends raw frames
    through a FIFO in the runtime directory for the stock FFmpeg CLI path.
@@ -135,7 +137,7 @@ the relevant topic when implementing or diagnosing that part.
    host. Enabled uinput devices exist while a tablet is attached: touchscreen,
    pressure/tilt/eraser/button pen, and an absolute pointer used with the pen.
    `input_touch`, `input_pen` and `input_pointer` control creation; the pointer
-   also requires the pen. KDE Wayland mapping uses KWin D-Bus; X11 uses
+   also requires the pen. Wayland mapping uses KWin D-Bus. X11 uses
    native XInput/RandR writes, with `xinput`/`xrandr` discovery and readback.
    Other desktops need their own mapping facilities.
    Before touch creation on Cinnamon/X11, the Linux adapter installs a scoped
@@ -882,6 +884,13 @@ aborting an async caller nor dropping a handle rolls back an in-progress write.
 
 `host/src/display_desktop.rs` selects optional display adapters and defines the
 typed output inventory used by placement, input mapping and diagnostics.
+Wayland display-power observation probes the Mutter and Muffin DisplayConfig
+interfaces concurrently on the session bus. Each probe checks the original bus
+owner and reads `PowerSaveMode` within its acquisition deadline. If neither
+interface supplies an observation, or both claim authority, the capability is
+unavailable. A failed initial read from a known owner remains subject to the
+source recovery rules. X11 keeps its independent DPMS probe.
+
 `host/src/kscreen.rs` owns the KScreen commands, parser and placement adapter.
 Placement derives logical bounds from pixels and scale; input
 mapping chooses a connector; diagnostics report raw mode dimensions and color

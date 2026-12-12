@@ -57,7 +57,7 @@ async fn t497_virtual_output_diagnostics_tolerate_missing_and_malformed_inventor
         &mut report,
         &cfg,
         &[],
-        DisplayAdapter::KdeWayland,
+        DisplayAdapter::Wayland,
         program.as_os_str(),
     )
     .await;
@@ -75,7 +75,7 @@ async fn t497_virtual_output_diagnostics_tolerate_missing_and_malformed_inventor
             &mut report,
             &cfg,
             &connectors,
-            DisplayAdapter::KdeWayland,
+            DisplayAdapter::Wayland,
             program.as_os_str(),
         )
         .await;
@@ -89,7 +89,7 @@ async fn t497_virtual_output_diagnostics_tolerate_missing_and_malformed_inventor
         &mut report,
         &cfg,
         &connectors,
-        DisplayAdapter::KdeWayland,
+        DisplayAdapter::Wayland,
         root.path().join("missing").as_os_str(),
     )
     .await;
@@ -406,7 +406,7 @@ fn t497_display_report_follows_mode_position_and_actual_dimensions() {
                 ..Default::default()
             };
             let mut report = Report::new();
-            report_configured_display(&mut report, &cfg, Desktop::KdeWayland, true);
+            report_configured_display(&mut report, &cfg, Desktop::Wayland, true);
             report_output_mode(&mut report, &cfg, "fixture", 640, 480);
             assert_eq!(report.warnings, u32::from(!enabled));
             assert_eq!(report.failures, 0);
@@ -417,7 +417,7 @@ fn t497_display_report_follows_mode_position_and_actual_dimensions() {
     }
 }
 
-/// T2118: doctor states that Position is applied only on KDE Wayland.
+/// T2118: doctor distinguishes placement capability from the desktop name.
 #[test]
 fn t2118_position_report_names_desktop_scope() {
     for (desktops, session, applied) in [
@@ -425,6 +425,7 @@ fn t2118_position_report_names_desktop_scope() {
         ("KDE", "wayland", false),
         ("X-Cinnamon", "x11", false),
         ("GNOME", "wayland", false),
+        ("", "wayland", true),
     ] {
         let mut report = Report::new();
         report_configured_display(
@@ -455,7 +456,7 @@ fn t2129_pointer_report_names_scope_and_desktop() {
     ] {
         for (desktop, applied) in [
             (Desktop::X11, true),
-            (Desktop::KdeWayland, false),
+            (Desktop::Wayland, false),
             (Desktop::Other, false),
         ] {
             let cfg = FileConfig {

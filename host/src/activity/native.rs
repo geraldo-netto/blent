@@ -18,24 +18,14 @@ pub(super) struct Target {
     pub path: &'static str,
 }
 impl Target {
-    pub fn desktop(desktop: &str) -> Option<Self> {
-        let parts = desktop.split(':').collect::<Vec<_>>();
-        if parts.iter().any(|part| {
-            part.eq_ignore_ascii_case("cinnamon") || part.eq_ignore_ascii_case("x-cinnamon")
-        }) {
-            Some(Self {
-                name: "org.cinnamon.Muffin.DisplayConfig",
-                path: "/org/cinnamon/Muffin/DisplayConfig",
-            })
-        } else if parts.iter().any(|part| part.eq_ignore_ascii_case("gnome")) {
-            Some(Self {
-                name: "org.gnome.Mutter.DisplayConfig",
-                path: "/org/gnome/Mutter/DisplayConfig",
-            })
-        } else {
-            None
-        }
-    }
+    const MUFFIN: Self = Self {
+        name: "org.cinnamon.Muffin.DisplayConfig",
+        path: "/org/cinnamon/Muffin/DisplayConfig",
+    };
+    const MUTTER: Self = Self {
+        name: "org.gnome.Mutter.DisplayConfig",
+        path: "/org/gnome/Mutter/DisplayConfig",
+    };
 }
 #[derive(Clone, Copy)]
 pub(super) enum Patch {
@@ -193,6 +183,25 @@ impl Actor {
             deadline,
         })
     }
+    /// Discover both read-only interfaces within one acquisition window. Two
+    /// usable services give no unique authority over this session's power.
+    pub async fn compositor(bus: Connection, settings: Settings) -> Result<Self> {
+        let (muffin, mutter) = tokio::join!(
+            Self::display(
+                bus.clone(),
+                Target::MUFFIN,
+                settings.queue,
+                settings.deadline
+            ),
+            Self::display(bus, Target::MUTTER, settings.queue, settings.deadline),
+        );
+        match (muffin, mutter) {
+            (Ok(actor), Err(_)) | (Err(_), Ok(actor)) => Ok(actor),
+            (Ok(_), Ok(_)) => anyhow::bail!("ambiguous DisplayConfig services"),
+            (Err(a), Err(b)) => anyhow::bail!("no usable DisplayConfig service ({a}, {b})"),
+        }
+    }
+
     pub async fn display(
         bus: Connection,
         target: Target,

@@ -19,12 +19,8 @@ mod power;
 pub use power::PowerFactory;
 
 pub use blent_config::host_activity::SourceSettings as Settings;
-fn compositor_desktop(session: &str, desktop: &str) -> String {
-    if session == "wayland" {
-        desktop.to_owned()
-    } else {
-        String::new()
-    }
+fn compositor_session(session: &str) -> bool {
+    session == "wayland"
 }
 fn epoch(counter: &AtomicU64) -> Result<u64> {
     counter
@@ -131,16 +127,12 @@ impl LinuxSource {
             .ok()
             .and_then(Result::ok);
         let session_kind = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
-        let desktop = compositor_desktop(
-            &session_kind,
-            &std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
-        );
         let mut actors = Self::discover(
             system,
             session,
             settings,
             std::env::var("XDG_SESSION_ID").ok(),
-            &desktop,
+            &session_kind,
         )
         .await;
         if session_kind == "x11" {
@@ -162,7 +154,7 @@ impl LinuxSource {
         session: Option<zbus::Connection>,
         settings: Settings,
         session_id: Option<String>,
-        desktop: &str,
+        session_kind: &str,
     ) -> Vec<Box<dyn Backend>> {
         let mut actors: Vec<Box<dyn Backend>> = Vec::new();
         if let Some(bus) = system {
@@ -171,10 +163,10 @@ impl LinuxSource {
                 error => tracing::warn!(?error, "Linux power/lock observations unsupported"),
             }
         }
-        if let (Some(bus), Some(target)) = (session, native::Target::desktop(desktop)) {
+        if let Some(bus) = session.filter(|_| compositor_session(session_kind)) {
             // The actor owns one absolute acquisition deadline so a failed
             // snapshot of a known owner remains conservative and retryable.
-            match native::Actor::display(bus, target, settings.queue, settings.deadline).await {
+            match native::Actor::compositor(bus, settings).await {
                 Ok(actor) => actors.push(Box::new(actor)),
                 error => tracing::warn!(
                     ?error,

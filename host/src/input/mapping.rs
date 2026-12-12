@@ -55,10 +55,10 @@ pub(super) async fn map_devices_using(
             )
             .await
         }
-        DisplayAdapter::KdeWayland => {
+        DisplayAdapter::Wayland if crate::kwin::backend_with(commands).await.is_some() => {
             kwin::map_kwin_devices(commands, pen_only, ident, card, expected, connectors).await
         }
-        DisplayAdapter::Unavailable => {
+        DisplayAdapter::Wayland | DisplayAdapter::Unavailable => {
             static NOTICE: std::sync::Once = std::sync::Once::new();
             NOTICE.call_once(|| warn!("{}", blent_config::desktop::MANUAL_MAPPING));
         }

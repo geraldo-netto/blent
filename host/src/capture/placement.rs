@@ -56,11 +56,11 @@ if [ "$1" = -j ]; then /bin/cat "${0%/*}/inventory"; fi
         (dir, program, trace)
     }
     #[tokio::test]
-    async fn t224_non_kde_sessions_skip_placement_commands_and_retries() {
+    async fn t224_ineligible_sessions_skip_placement_commands_and_retries() {
         for (desktop, session) in [
             ("X-Cinnamon", "x11"),
-            ("GNOME", "wayland"),
-            ("sway", "wayland"),
+            ("GNOME", "tty"),
+            ("sway", "unknown"),
             ("KDE", "x11"),
             ("", ""),
         ] {
@@ -84,12 +84,33 @@ if [ "$1" = -j ]; then /bin/cat "${0%/*}/inventory"; fi
     }
     #[tokio::test]
     async fn t224_kde_wayland_enables_and_positions_output() {
+        check_placement("Plasma:KDE").await;
+    }
+
+    #[tokio::test]
+    async fn t2295_unbranded_wayland_uses_working_kscreen() {
+        for desktop in ["", "GNOME", "sway"] {
+            check_placement(desktop).await;
+            let kind = blent_config::desktop::Desktop::detect(desktop, "wayland");
+            let started = std::time::Instant::now();
+            enable_named_evdi_display(
+                &["DVI-I-1".into()],
+                crate::config::Position::Right,
+                kind,
+                std::ffi::OsStr::new("/absent/kscreen-doctor"),
+            )
+            .await;
+            assert!(started.elapsed() < std::time::Duration::from_millis(200));
+        }
+    }
+
+    async fn check_placement(desktop: &str) {
         let (_dir, program, trace) = t224_placement_fixture(
             r#"{"outputs":[
             {"id":1,"name":"eDP-1","enabled":true,"pos":{"x":0,"y":0},"size":{"width":1000,"height":500}},
             {"id":2,"name":"DVI-I-1","enabled":true,"pos":{"x":0,"y":0},"size":{"width":1280,"height":800}}]}"#,
         );
-        let kind = blent_config::desktop::Desktop::detect("Plasma:KDE", "wayland");
+        let kind = blent_config::desktop::Desktop::detect(desktop, "wayland");
         let names = ["DVI-I-1".into()];
         enable_named_evdi_display(
             &names,
@@ -124,7 +145,7 @@ if [ "$1" = -j ]; then /bin/cat "${0%/*}/inventory"; fi
     }
 
     async fn missing_outputs() {
-        let kind = blent_config::desktop::Desktop::KdeWayland;
+        let kind = blent_config::desktop::Desktop::Wayland;
         let position = crate::config::Position::Left;
         let names = ["fixture-evdi".into()];
         let (_dir, program, trace) = t224_placement_fixture("invalid");
@@ -178,7 +199,7 @@ if [ "$1" = -j ]; then /bin/cat "${0%/*}/inventory"; fi
         enable_named_evdi_display(
             &["fixture-evdi".into()],
             crate::config::Position::Right,
-            blent_config::desktop::Desktop::KdeWayland,
+            blent_config::desktop::Desktop::Wayland,
             program.as_os_str(),
         )
         .await;

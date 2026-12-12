@@ -25,7 +25,7 @@ impl DisplayOutput {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum DisplayAdapter {
     X11,
-    KdeWayland,
+    Wayland,
     Unavailable,
 }
 
@@ -33,7 +33,7 @@ impl From<Desktop> for DisplayAdapter {
     fn from(desktop: Desktop) -> Self {
         match desktop {
             Desktop::X11 | Desktop::CinnamonX11 => Self::X11,
-            Desktop::KdeWayland => Self::KdeWayland,
+            Desktop::Wayland => Self::Wayland,
             Desktop::Other => Self::Unavailable,
         }
     }
@@ -43,7 +43,7 @@ impl DisplayAdapter {
     pub async fn listing(self) -> Option<String> {
         match self {
             Self::X11 => x11_listing().await,
-            Self::KdeWayland => crate::kscreen::listing().await,
+            Self::Wayland => crate::kscreen::listing().await,
             Self::Unavailable => None,
         }
     }
@@ -54,13 +54,22 @@ impl DisplayAdapter {
         position: crate::config::Position,
         program: &OsStr,
     ) {
-        if self == Self::KdeWayland {
-            crate::kscreen::place(connectors, position, program).await;
+        if self != Self::Wayland {
+            return;
         }
+        let path = std::env::var_os("PATH").unwrap_or_default();
+        let executable = program
+            .to_str()
+            .and_then(|name| blent_config::linux::programs::find_in(name, &path));
+        let Some(executable) = executable else {
+            tracing::warn!("Automatic placement unavailable without kscreen-doctor");
+            return;
+        };
+        crate::kscreen::place(connectors, position, executable.as_os_str()).await;
     }
 
     pub async fn inventory(self, program: &OsStr) -> Inventory {
-        if self != Self::KdeWayland {
+        if self != Self::Wayland {
             return Inventory::Unavailable;
         }
         match crate::kscreen::diagnostic_inventory(program).await {

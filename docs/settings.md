@@ -110,7 +110,8 @@ The tray controls the running daemon.
   supported rate at the current display resolution; **System default** clears
   the request, and Android may override it. Stream FPS is separate.
 - **Position** — `right` (default), `left`, `above`, `below` your real screens.
-  Automatic placement uses the optional KScreen adapter on Plasma Wayland.
+  On Wayland, Blent offers automatic placement when it finds `kscreen-doctor`.
+  Applying it requires a matching EVDI output in the KScreen inventory.
   If that adapter is unavailable, arrange the tablet in the session's display
   settings. See
   [compatibility](compatibility.md).

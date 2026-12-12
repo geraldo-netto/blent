@@ -4,10 +4,10 @@ impl LinuxSource {
         session: Option<zbus::Connection>,
         settings: Settings,
         session_id: Option<String>,
-        desktop: &str,
+        session_kind: &str,
     ) -> Result<Self> {
         settings.validate()?;
-        let actors = Self::discover(system, session, settings, session_id, desktop).await;
+        let actors = Self::discover(system, session, settings, session_id, session_kind).await;
         Self::start(fresh_epoch()?, settings, actors, lifetime())
     }
 }
@@ -172,7 +172,7 @@ impl Fixture {
             .unwrap();
         Self { values, server }
     }
-    async fn source(&self, id: Option<&str>, desktop: &str, capacity: usize) -> LinuxSource {
+    async fn source(&self, id: Option<&str>, session_kind: &str, capacity: usize) -> LinuxSource {
         LinuxSource::on_buses(
             Some(Connection::session().await.unwrap()),
             Some(Connection::session().await.unwrap()),
@@ -181,7 +181,7 @@ impl Fixture {
                 ..Settings::default()
             },
             id.map(str::to_owned),
-            desktop,
+            session_kind,
         )
         .await
         .unwrap()
@@ -331,7 +331,7 @@ async fn t1008_private_native_transitions_and_actual_source_retirement() {
 async fn t1008_private_owner_replacement_cannot_restore_old_source_or_pause_sibling_backend() {
     if !private("activity::tests::t1008_private_owner_replacement_cannot_restore_old_source_or_pause_sibling_backend") { return; }
     let fixture = Fixture::new().await;
-    let mut source = fixture.source(None, "Cinnamon", 32).await;
+    let mut source = fixture.source(None, "wayland", 32).await;
     event(&mut source).await;
     fixture.server.release_name(DISPLAY).await.unwrap();
     let lost = event(&mut source).await;
@@ -377,7 +377,7 @@ async fn t1008_private_owner_replacement_cannot_restore_old_source_or_pause_sibl
         source.poll().is_err(),
         "T1413 dead observer requests replacement"
     );
-    let mut fresh = fixture.source(None, "Cinnamon", 32).await;
+    let mut fresh = fixture.source(None, "wayland", 32).await;
     assert!(fresh.epoch() > source.epoch());
     assert_eq!(event(&mut fresh).await.state.display_on, Some(true));
     source.stop();
@@ -403,7 +403,7 @@ async fn t1008_private_fallback_session_uid_and_capabilities_are_explicit() {
         Some(boundary.as_str()),
         Some(oversized.as_str()),
     ] {
-        let mut source = fixture.source(id, "KDE", 32).await;
+        let mut source = fixture.source(id, "x11", 32).await;
         assert_eq!(
             source.capabilities(),
             Capabilities {
@@ -415,13 +415,13 @@ async fn t1008_private_fallback_session_uid_and_capabilities_are_explicit() {
         source.stop();
         retired(&source).await;
     }
-    let mut valid = fixture.source(Some("fixture"), "Cinnamon", 32).await;
+    let mut valid = fixture.source(Some("fixture"), "wayland", 32).await;
     assert!(valid.capabilities().lock);
     valid.stop();
     retired(&valid).await;
     fixture.values.mode.store(2, Ordering::Release);
     fixture.values.display.store(-1, Ordering::Release);
-    let mut other = fixture.source(None, "Cinnamon", 32).await;
+    let mut other = fixture.source(None, "wayland", 32).await;
     assert_eq!(
         other.capabilities(),
         Capabilities {
@@ -479,7 +479,7 @@ async fn t1008_private_invalidated_properties_require_fresh_original_snapshot() 
         return;
     }
     let fixture = Fixture::new().await;
-    let mut source = fixture.source(None, "Cinnamon", 32).await;
+    let mut source = fixture.source(None, "wayland", 32).await;
     event(&mut source).await;
     fixture.values.lock.store(true, Ordering::Release);
     fixture
@@ -538,9 +538,9 @@ async fn t1008_private_missing_owners_are_unsupported_and_cannot_invent_observat
 
 #[test]
 fn t1008_compositor_properties_do_not_claim_direct_x11_display_power() {
-    assert_eq!(compositor_desktop("wayland", "Cinnamon"), "Cinnamon");
+    assert!(compositor_session("wayland"));
     for session in ["", "x11", "tty", "Wayland", "unknown"] {
-        assert_eq!(compositor_desktop(session, "Cinnamon"), "");
+        assert!(!compositor_session(session));
     }
 }
 
@@ -761,4 +761,49 @@ async fn t1084_power_factory_invalid_settings_release_original_unstarted_admissi
         })
         .await;
     }
+}
+
+struct Mutter;
+
+#[zbus::interface(name = "org.gnome.Mutter.DisplayConfig")]
+impl Mutter {
+    #[zbus(property)]
+    fn power_save_mode(&self) -> i32 {
+        3
+    }
+}
+
+#[tokio::test]
+async fn t2295_unbranded_wayland_observes_owned_mutter_display_config() {
+    if !private("activity::tests::t2295_unbranded_wayland_observes_owned_mutter_display_config") {
+        return;
+    }
+    std::env::remove_var("XDG_CURRENT_DESKTOP");
+    let _server = zbus::connection::Builder::session()
+        .unwrap()
+        .name("org.gnome.Mutter.DisplayConfig")
+        .unwrap()
+        .serve_at("/org/gnome/Mutter/DisplayConfig", Mutter)
+        .unwrap()
+        .build()
+        .await
+        .unwrap();
+    let mut source = LinuxSource::connect(Settings::default(), lifetime())
+        .await
+        .unwrap();
+    let caps = source.capabilities();
+    let observed = event(&mut source).await.state;
+    source.stop();
+    retired(&source).await;
+    assert!(caps.display);
+    assert_eq!(observed.display_on, Some(false));
+
+    let _other = Fixture::new().await;
+    let mut ambiguous = LinuxSource::connect(Settings::default(), lifetime())
+        .await
+        .unwrap();
+    assert!(!ambiguous.capabilities().display);
+    assert_eq!(event(&mut ambiguous).await.state.display_on, None);
+    ambiguous.stop();
+    retired(&ambiguous).await;
 }

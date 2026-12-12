@@ -56,7 +56,7 @@ pub async fn backend() -> Option<Backend> {
     backend_with(&SystemCommands).await
 }
 
-async fn backend_with(port: &dyn CommandPort) -> Option<Backend> {
+pub(crate) async fn backend_with(port: &dyn CommandPort) -> Option<Backend> {
     cached_backend(&BACKEND, || async {
         if output_of(
             port,

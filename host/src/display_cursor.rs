@@ -122,7 +122,7 @@ mod tests {
         assert!(enabled(x, Scope::Continuous));
         assert!(enabled(x, Scope::Surface));
         assert!(!enabled(x, Scope::Native));
-        for other in [Desktop::KdeWayland, Desktop::Other] {
+        for other in [Desktop::Wayland, Desktop::Other] {
             for scope in Scope::ALL {
                 assert!(!enabled(other, scope), "{other:?} {scope:?}");
             }

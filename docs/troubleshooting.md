@@ -185,11 +185,11 @@ repeat a session-crashing attachment on your working desktop; see below.
 
 ## Touch or pen land on the wrong screen
 
-KDE Wayland mapping uses KWin D-Bus. X11 writes use native XInput/RandR;
+Wayland mapping checks KWin D-Bus. X11 writes use native XInput/RandR;
 install `xinput` and `xrandr` for discovery and readback. Mapping runs on attachment and mode changes, and graphics-tablet
-mode targets a physical screen. KDE selection honors the enabled physical
+mode targets a physical screen. KScreen selection honors the enabled physical
 output's current KScreen priority; the former priority bug (T299) has regression
-coverage. Check mapping after mode changes. Outside X11 and KDE Wayland, Blent reports once that automatic mapping is
+coverage. Check mapping after mode changes. When no mapping adapter responds, Blent reports that automatic mapping is
 unavailable. Use manual mapping in your compositor’s input/output settings if
 supported. `blent doctor` gives the same guidance.
 
@@ -200,10 +200,10 @@ both names/IDs with the appropriate providers from that output. Do not assume
 the source is provider 0. Display-server/driver support is required; this
 command changes the live display configuration.
 
-Automatic KScreen placement runs only when `XDG_SESSION_TYPE=wayland` and
-`XDG_CURRENT_DESKTOP` identifies KDE (including colon-separated desktop names).
-X11, other Wayland desktops and unidentified sessions skip those commands and
-their retry delay; configure placement through the desktop's display settings.
+Automatic KScreen placement requires a Wayland session and an executable
+`kscreen-doctor`. An empty `XDG_CURRENT_DESKTOP` does not disable it.
+Blent applies a layout only after the tool reports the matching EVDI connector.
+If placement is unavailable, use your session's display settings.
 
 ## Cinnamon or Xorg restarts when connecting
 

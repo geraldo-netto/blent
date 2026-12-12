@@ -8,7 +8,7 @@ pub const KSCREEN_DOCTOR: &str = "kscreen-doctor";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Desktop {
-    KdeWayland,
+    Wayland,
     X11,
     CinnamonX11,
     Other,
@@ -31,26 +31,18 @@ impl Desktop {
             } else {
                 Self::X11
             }
-        } else if session.eq_ignore_ascii_case("wayland")
-            && desktops
-                .split(':')
-                .any(|desktop| desktop.eq_ignore_ascii_case("KDE"))
-        {
-            Self::KdeWayland
+        } else if session.eq_ignore_ascii_case("wayland") {
+            Self::Wayland
         } else {
             Self::Other
         }
     }
 
-    /// T2118: only KDE Plasma Wayland applies the configured Position
-    /// (through KScreen); other desktops keep their own placement.
-    pub fn applies_position(self) -> bool {
-        self == Self::KdeWayland
-    }
-
+    /// The UI can offer placement when the session has the tool. Runtime
+    /// placement additionally requires a matching EVDI output in its inventory.
     pub fn position_adapter_available(self) -> bool {
         #[cfg(all(target_os = "linux", feature = "platform"))]
-        return self.applies_position() && crate::linux::programs::command_exists(KSCREEN_DOCTOR);
+        return self == Self::Wayland && crate::linux::programs::command_exists(KSCREEN_DOCTOR);
         #[cfg(not(all(target_os = "linux", feature = "platform")))]
         false
     }
@@ -71,20 +63,25 @@ mod tests {
     use super::*;
 
     #[test]
-    fn t2118_only_kde_wayland_applies_position() {
+    fn t2118_wayland_permits_the_placement_probe_independent_of_brand() {
         for (desktops, session, kind) in [
-            ("KDE", "wayland", Desktop::KdeWayland),
-            ("Plasma:kde", "Wayland", Desktop::KdeWayland),
+            ("KDE", "wayland", Desktop::Wayland),
+            ("Plasma:kde", "Wayland", Desktop::Wayland),
             ("X-Cinnamon", "x11", Desktop::CinnamonX11),
             ("KDE", "x11", Desktop::X11),
-            ("GNOME", "wayland", Desktop::Other),
-            ("KDEX", "wayland", Desktop::Other),
+            ("GNOME", "wayland", Desktop::Wayland),
+            ("KDEX", "wayland", Desktop::Wayland),
+            ("", "wayland", Desktop::Wayland),
             ("", "", Desktop::Other),
             ("KDE", "tty", Desktop::Other),
         ] {
             let detected = Desktop::detect(desktops, session);
             assert_eq!(detected, kind, "{desktops} {session}");
-            assert_eq!(detected.applies_position(), kind == Desktop::KdeWayland);
+            #[cfg(all(target_os = "linux", feature = "platform"))]
+            assert_eq!(
+                detected.position_adapter_available(),
+                kind == Desktop::Wayland && crate::linux::programs::command_exists(KSCREEN_DOCTOR)
+            );
             assert_eq!(
                 detected.draws_cursor(),
                 matches!(kind, Desktop::X11 | Desktop::CinnamonX11)
@@ -96,5 +93,5 @@ mod tests {
 #[cfg(all(test, target_os = "linux", not(feature = "platform")))]
 #[test]
 fn t2185_portable_build_has_no_native_placement_adapter() {
-    assert!(!Desktop::KdeWayland.position_adapter_available());
+    assert!(!Desktop::Wayland.position_adapter_available());
 }
