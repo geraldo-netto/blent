@@ -18,7 +18,7 @@ use tokio::sync::watch;
 use tracing::{debug, info};
 
 pub use blent_config::release::PAGE as RELEASES_PAGE;
-use blent_config::release::{newer_tag, tag_from_json, API as RELEASES_API};
+use blent_config::release::{newer_tag, request_arguments, tag_from_json};
 
 /// Delay before the first check, so startup is not spent waiting on the
 /// network, and the interval between checks after that.
@@ -43,23 +43,13 @@ pub async fn latest_release_tag() -> Option<String> {
 async fn latest_using(program: &OsStr) -> Option<String> {
     let bytes = crate::command_output::read(
         program,
-        &[
-            "-sS",
-            "--max-time",
-            "4",
-            "-H",
-            "Accept: application/vnd.github+json",
-            "-H",
-            &format!("User-Agent: blent/{}", current_version()),
-            RELEASES_API,
-        ],
+        &request_arguments(concat!("User-Agent: blent/", env!("CARGO_PKG_VERSION"))),
         1_048_576,
         Duration::from_secs(5),
     )
     .await
     .ok()?;
     tag_from_json(std::str::from_utf8(&bytes).ok()?)
-        .filter(|tag| tag.len() <= 128 && blent_config::version::is_valid(tag))
 }
 
 /// A daemon owns the polling task even when startup exits early.

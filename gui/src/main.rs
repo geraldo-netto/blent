@@ -229,7 +229,7 @@ enum FeedbackArea {
     Settings,
 }
 
-use blent_config::release::{API as RELEASES_API, PAGE as RELEASES_PAGE};
+use blent_config::release::PAGE as RELEASES_PAGE;
 
 fn urlencode(s: &str) -> String {
     let mut out = String::new();
@@ -268,16 +268,9 @@ use blent_config::version::is_newer as is_newer_version;
 /// One request when the window opens. Reports; never installs.
 fn check_for_update() -> Option<String> {
     let out = Command::new("curl")
-        .args([
-            "-sS",
-            "--max-time",
-            "4",
-            "-H",
-            "Accept: application/vnd.github+json",
-            "-H",
-            concat!("User-Agent: blent-gui/", env!("CARGO_PKG_VERSION")),
-            RELEASES_API,
-        ])
+        .args(blent_config::release::request_arguments(concat!(
+            "User-Agent: blent-gui/", env!("CARGO_PKG_VERSION")
+        )))
         .output_bounded()
         .ok()?;
     if !out.status.success() {

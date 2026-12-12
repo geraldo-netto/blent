@@ -97,7 +97,7 @@ async fn t696_polling_is_optional_async_and_preserves_last_valid_release() {
         Some("999.0.0")
     );
     let args = std::fs::read_to_string(root.path().join("arguments")).unwrap();
-    assert!(args.ends_with(RELEASES_API));
+    assert!(args.ends_with(blent_config::release::API));
     std::fs::write(root.path().join("mode"), "fail").unwrap();
     advance(INTERVAL).await;
     assert!(
