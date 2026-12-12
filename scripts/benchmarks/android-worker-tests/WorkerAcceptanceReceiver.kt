@@ -16,13 +16,23 @@ class WorkerAcceptanceReceiver : BroadcastReceiver() {
         val pending = goAsync()
         Thread {
             try {
-                val result = try { runBlocking { exercise(context.applicationContext, intent.getBooleanExtra("owner_death", false)) } }
-                    catch (error: Throwable) { JSONObject().put("error", error.stackTraceToString()) }
-                result.put("run_id", intent.getStringExtra("run_id"))
-                File(context.filesDir, "workers.json").writeText(result.toString(2))
+                val runId = intent.getStringExtra("run_id")
+                val mode = intent.getStringExtra("scenario")
+                val result = try {
+                    runBlocking { exerciseScenario(context.applicationContext, intent, mode, runId) }
+                } catch (error: Throwable) {
+                    JSONObject().put("error", error.stackTraceToString())
+                }
+                result.put("run_id", runId)
+                val filename = if (mode == "death-link") "death-link.json" else "workers.json"
+                File(context.filesDir, filename).writeText(result.toString(2))
             } finally { active.set(false); pending.finish() }
         }.start()
     }
+    private suspend fun exerciseScenario(context: Context, intent: Intent, mode: String?, runId: String?): JSONObject =
+        if (mode == "death-link") WorkerDeathLinkAcceptance(context, runId).exercise()
+        else exercise(context, intent.getBooleanExtra("owner_death", false))
+
     private fun audio(direction: Int, mode: Int) = MediaTask.Audio(
         AudioEndpoint("a".repeat(64), 12345, direction, 1, mode, false), AudioPreferences(gain = 0, builtIn = false))
     @OptIn(ExperimentalCoroutinesApi::class)

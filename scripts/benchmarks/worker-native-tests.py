@@ -81,12 +81,45 @@ def owner_death_trial(device, output):
     save(output / 'owner-death.json', result)
 
 
+def death_link_trial(device, output):
+    run_id = 't1906'
+    device.capture('shell', 'am', 'broadcast', '--async', '-n', RECEIVER, '--es', 'scenario', 'death-link',
+                   '--es', 'run_id', run_id)
+    matches = lambda row: row.get('run_id') == run_id
+    ready = await_report(device, 'death-link-ready.json', matches)
+    name = PACKAGE + ':camera'
+    if ready['process_name'] != name:
+        raise RuntimeError('Death-link probe exposed an unrelated worker')
+    pid = int(device.capture('shell', 'pidof', name).strip())
+    if pid <= 1 or pid == ready['controller_pid']:
+        raise RuntimeError('Death-link probe did not identify a separate camera worker')
+    device.capture('shell', 'run-as', PACKAGE, 'kill', '-KILL', str(pid))
+    result = await_report(device, 'death-link.json', matches)
+    if 'error' in result:
+        raise RuntimeError(result['error'])
+    check_death_link_report(result, pid)
+    save(output / 'death-link.json', dict(result, original_pid=pid))
+    print('T1906 native Binder death-link retirement and replacement passed')
+
+
+def check_death_link_report(result, original_pid):
+    expected = ['native_link_registered', 'binder_died', 'retirement_waiting', 'link_returned',
+                'unbound', 'unlinked', 'retired', 'replacement_requested', 'replacement_started']
+    events = result['events']
+    if [row['event'] for row in events] != expected:
+        raise RuntimeError(f'Unexpected Binder death-link ordering: {events}')
+    times = [row['ns'] for row in events]
+    if times != sorted(set(times)) or len({original_pid, result['controller_pid'], result['replacement_pid']}) != 3:
+        raise RuntimeError(f'Invalid native worker times or process identities: {result}')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--adb', type=Path, required=True)
     parser.add_argument('--serial', required=True)
     parser.add_argument('--project', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--scenario', choices=('t809', 'death-link'), default='t809')
     args = parser.parse_args()
     apk, provenance, digest = verified_build(args.project)
     args.output.mkdir(parents=True, exist_ok=False)
@@ -94,10 +127,13 @@ def main():
     with probe_install.interruptible(), probe_install.probe(args.serial, PACKAGE, apk, args.adb):
         if device.apk_sha256(PACKAGE) != digest:
             raise ValueError('installed worker APK differs from provenance')
-        production_trials(device, args.output)
-        owner_death_trial(device, args.output)
+        if args.scenario == 'death-link':
+            death_link_trial(device, args.output)
+        else:
+            production_trials(device, args.output)
+            owner_death_trial(device, args.output)
+            print('T809 native worker death, hang, reconnect, handle, metadata and parent-loss tests passed')
         shutil.copy2(provenance, args.output / 'provenance.json')
-        print('T809 native worker death, hang, reconnect, handle, metadata and parent-loss tests passed')
 
 
 if __name__ == '__main__':
