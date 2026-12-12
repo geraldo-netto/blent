@@ -3,6 +3,9 @@
 pub const MANUAL_MAPPING: &str =
     "Automatic input mapping is unavailable on this desktop. Use manual mapping in your compositor's input/output settings if supported.";
 
+#[cfg(target_os = "linux")]
+pub const KSCREEN_DOCTOR: &str = "kscreen-doctor";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Desktop {
     KdeWayland,
@@ -45,6 +48,13 @@ impl Desktop {
         self == Self::KdeWayland
     }
 
+    pub fn position_adapter_available(self) -> bool {
+        #[cfg(all(target_os = "linux", feature = "platform"))]
+        return self.applies_position() && crate::linux::programs::command_exists(KSCREEN_DOCTOR);
+        #[cfg(not(all(target_os = "linux", feature = "platform")))]
+        false
+    }
+
     pub fn is_x11(self) -> bool {
         matches!(self, Self::X11 | Self::CinnamonX11)
     }
@@ -81,4 +91,10 @@ mod tests {
             );
         }
     }
+}
+
+#[cfg(all(test, target_os = "linux", not(feature = "platform")))]
+#[test]
+fn t2185_portable_build_has_no_native_placement_adapter() {
+    assert!(!Desktop::KdeWayland.position_adapter_available());
 }

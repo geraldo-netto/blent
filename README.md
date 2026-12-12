@@ -49,8 +49,9 @@ checks contact GitHub; see [security and privacy](SECURITY.md).
    Closing the window while camera or audio sharing is active minimizes Blent.
    Use the resource’s Stop control to end sharing.
 5. **Check the desktop output.** Place/enable it in Display settings if needed.
-   KDE Wayland has the most automation; X11 input mapping needs `xinput` and
-   `xrandr`. Other Wayland desktops depend on compositor support.
+   Blent does not require a particular desktop environment. Optional KDE Wayland
+   adapters automate placement and input mapping. X11 input mapping uses
+   `xinput` and `xrandr`. Other Wayland sessions use compositor controls where available.
 
 | Route | Setup | Limits |
 | --- | --- | --- |

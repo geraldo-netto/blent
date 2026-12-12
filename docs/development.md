@@ -74,9 +74,10 @@ Runtime additionally needs `ffmpeg`, `adb`/`android-tools`, a compatible evdi
 kernel module, and the permissions installed by `make setup-system`.
 Microphone/speaker sharing additionally needs a running PipeWire user server;
 its client library and SPA modules remain native dependencies. See [audio](audio.md).
-KDE output placement needs `kscreen-doctor`; KWin input mapping uses `busctl`
-or a supported `qdbus` variant. X11 mapping needs
-`xinput` and `xrandr`. See [installation.md](installation.md).
+Optional Plasma Wayland placement uses `kscreen-doctor`. Optional KWin input
+mapping uses `busctl` or a supported `qdbus` variant. X11 automatic input mapping
+uses `xinput` and `xrandr`. Blent reports unavailable automation and leaves manual
+placement and mapping to the session. See [installation.md](installation.md).
 
 ```bash
 make build            # EVDI and USB helpers + workspace binaries
@@ -314,8 +315,9 @@ The shared `blent_config::edid::Mode` contract produces one owned 128-byte block
 without filesystem or platform effects; the host adapter owns cache publication.
 Cache names identify the display instance and mode; full generated contents are
 checked on reuse and atomically replaced when different, without version suffixes.
-`list-displays` invokes `kscreen-doctor -o` and, when present, `wpctl status`;
-it is not a universal compositor enumeration API.
+`list-displays` uses RandR on X11 and KScreen on Plasma Wayland. If the
+session has no available inventory adapter, the command reports that condition.
+It also shows `wpctl status` when available.
 
 ## Settings defaults and scope
 

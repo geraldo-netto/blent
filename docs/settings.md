@@ -110,9 +110,9 @@ The tray controls the running daemon.
   supported rate at the current display resolution; **System default** clears
   the request, and Android may override it. Stream FPS is separate.
 - **Position** — `right` (default), `left`, `above`, `below` your real screens.
-  Blent applies it only on KDE Plasma Wayland, through KScreen. On X11 (including
-  Cinnamon) and other Wayland desktops, Blent leaves placement to the desktop;
-  arrange the tablet in the desktop's display settings. See
+  Automatic placement uses the optional KScreen adapter on Plasma Wayland.
+  If that adapter is unavailable, arrange the tablet in the session's display
+  settings. See
   [compatibility](compatibility.md).
 - **Pointer** — who draws the mouse pointer, shown on composited X11 sessions
   only. *Drawn by Blent on every screen* (default) keeps video smooth when the

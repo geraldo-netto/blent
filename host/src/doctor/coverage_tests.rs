@@ -31,7 +31,14 @@ async fn t497_virtual_output_diagnostics_tolerate_missing_and_malformed_inventor
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
     let cfg = FileConfig::default();
     let mut report = Report::new();
-    check_named_virtual_display(&mut report, &cfg, &[], program.as_os_str()).await;
+    check_named_virtual_display(
+        &mut report,
+        &cfg,
+        &[],
+        DisplayAdapter::KdeWayland,
+        program.as_os_str(),
+    )
+    .await;
     assert_eq!(report.failures, 1);
     let connectors = [vdisplay::EvdiConnector {
         name: "fixture-evdi".into(),
@@ -42,7 +49,14 @@ async fn t497_virtual_output_diagnostics_tolerate_missing_and_malformed_inventor
     for (text, warnings) in [("invalid", 1), ("{}", 0), (r#"{"outputs":[]}"#, 0)] {
         std::fs::write(&inventory, text).unwrap();
         let mut report = Report::new();
-        check_named_virtual_display(&mut report, &cfg, &connectors, program.as_os_str()).await;
+        check_named_virtual_display(
+            &mut report,
+            &cfg,
+            &connectors,
+            DisplayAdapter::KdeWayland,
+            program.as_os_str(),
+        )
+        .await;
         assert_eq!(report.warnings, warnings);
         assert_eq!(report.failures, 0);
         assert!(report.messages.borrow().join("\n").contains("fixture-evdi"));
@@ -53,6 +67,7 @@ async fn t497_virtual_output_diagnostics_tolerate_missing_and_malformed_inventor
         &mut report,
         &cfg,
         &connectors,
+        DisplayAdapter::KdeWayland,
         root.path().join("missing").as_os_str(),
     )
     .await;
@@ -163,7 +178,7 @@ fn t497_capacity_adapter_reports_requested_multiple_slots() {
 
 #[test]
 fn t497_colour_profiles_apply_only_to_confirmed_virtual_outputs() {
-    let outputs = crate::kscreen::parse(
+    let outputs = blent::kscreen::parse(
         br#"{"outputs":[
         {"name":"physical"}, {"name":"DVI-I-1"},
         {"name":"DVI-I-2","iccProfilePath":"/fixture/sRGB.icc"}] }"#,
@@ -280,14 +295,15 @@ async fn t497_live_adapters_read_only_private_command_fixtures() {
     std::fs::remove_file(root.join("bin/xinput")).unwrap();
     std::fs::remove_file(root.join("bin/xrandr")).unwrap();
     report_x11_mapping_tools(&mut report);
-    assert_eq!(report.failures, 2);
+    assert_eq!(report.warnings, 2);
     check_kwin_input(&mut report).await;
-    assert_eq!(report.failures, 3);
+    assert_eq!(report.warnings, 3);
+    assert_eq!(report.failures, 0);
     // Only this re-executed process has its environment changed.
     std::env::set_var("XDG_CONFIG_HOME", "relative");
     std::env::set_var("HOME", "relative");
     check_config(&mut report, &FileConfig::default());
-    assert_eq!(report.failures, 4);
+    assert_eq!(report.failures, 1);
 }
 
 #[test]
@@ -324,7 +340,7 @@ fn t497_display_report_follows_mode_position_and_actual_dimensions() {
                 ..Default::default()
             };
             let mut report = Report::new();
-            report_configured_display(&mut report, &cfg, Desktop::KdeWayland);
+            report_configured_display(&mut report, &cfg, Desktop::KdeWayland, true);
             report_output_mode(&mut report, &cfg, "fixture", 640, 480);
             assert_eq!(report.warnings, u32::from(!enabled));
             assert_eq!(report.failures, 0);
@@ -338,16 +354,26 @@ fn t497_display_report_follows_mode_position_and_actual_dimensions() {
 /// T2118: doctor states that Position is applied only on KDE Wayland.
 #[test]
 fn t2118_position_report_names_desktop_scope() {
-    for (desktops, session, applied) in [("KDE", "wayland", true), ("X-Cinnamon", "x11", false)] {
+    for (desktops, session, applied) in [
+        ("KDE", "wayland", true),
+        ("KDE", "wayland", false),
+        ("X-Cinnamon", "x11", false),
+        ("GNOME", "wayland", false),
+    ] {
         let mut report = Report::new();
         report_configured_display(
             &mut report,
             &FileConfig::default(),
             Desktop::detect(desktops, session),
+            applied,
         );
         let text = report.messages.borrow().join("\n");
         assert!(text.contains("right of the other screens"), "{text}");
-        assert_eq!(!text.contains("not applied on this desktop"), applied, "{text}");
+        assert_eq!(
+            !text.contains("automatic placement unavailable"),
+            applied,
+            "{text}"
+        );
         assert_eq!(report.warnings + report.failures, 0);
     }
 }
@@ -371,7 +397,7 @@ fn t2129_pointer_report_names_scope_and_desktop() {
                 ..Default::default()
             };
             let mut report = Report::new();
-            report_configured_display(&mut report, &cfg, desktop);
+            report_configured_display(&mut report, &cfg, desktop, true);
             let text = report.messages.borrow().join("\n");
             assert!(text.contains(drawn), "{text}");
             assert_eq!(!text.contains("keeps its own pointer"), applied, "{text}");

@@ -1,47 +1,34 @@
 //! Shared access to the compositor's output inventory.
 use blent_config::commands::AsyncCommandExt;
 use serde_json::Value;
+use tokio::process::Command;
+use tracing::{info, warn};
 
-/// Preserve absent names distinctly: input mapping cannot invent a connector.
-#[derive(Clone, Debug)]
-pub struct Output {
-    pub id: u32,
-    pub name: Option<String>,
-    pub enabled: bool,
-    pub primary: bool,
-    pub position: (i64, i64),
-    pub pixel_size: (i64, i64),
-    pub scale: f64,
-    pub icc_profile: String,
-}
+use crate::display_desktop::DisplayOutput;
 
-impl Output {
-    fn from_json(value: &Value) -> Self {
-        Self {
-            id: value.get("id").and_then(Value::as_u64).unwrap_or(0) as u32,
-            name: value.get("name").and_then(Value::as_str).map(str::to_owned),
-            enabled: value
-                .get("enabled")
-                .and_then(Value::as_bool)
-                .unwrap_or(false),
-            // Current KScreen inventories designate priority 1 as primary.
-            primary: value.get("priority").and_then(Value::as_u64) == Some(1),
-            position: (integer(value, "/pos/x"), integer(value, "/pos/y")),
-            pixel_size: (
-                integer(value, "/size/width"),
-                integer(value, "/size/height"),
-            ),
-            scale: value.get("scale").and_then(Value::as_f64).unwrap_or(1.0),
-            icc_profile: value
-                .get("iccProfilePath")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .into(),
-        }
-    }
+use blent_config::desktop::KSCREEN_DOCTOR;
 
-    pub fn label(&self) -> &str {
-        self.name.as_deref().unwrap_or("")
+fn output_from_json(value: &Value) -> DisplayOutput {
+    DisplayOutput {
+        id: value.get("id").and_then(Value::as_u64).unwrap_or(0) as u32,
+        name: value.get("name").and_then(Value::as_str).map(str::to_owned),
+        enabled: value
+            .get("enabled")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+        // Current KScreen inventories designate priority 1 as primary.
+        primary: value.get("priority").and_then(Value::as_u64) == Some(1),
+        position: (integer(value, "/pos/x"), integer(value, "/pos/y")),
+        pixel_size: (
+            integer(value, "/size/width"),
+            integer(value, "/size/height"),
+        ),
+        scale: value.get("scale").and_then(Value::as_f64).unwrap_or(1.0),
+        icc_profile: value
+            .get("iccProfilePath")
+            .and_then(Value::as_str)
+            .unwrap_or("")
+            .into(),
     }
 }
 
@@ -55,39 +42,120 @@ pub enum ParseError {
     MissingOutputs,
 }
 
-pub fn parse(bytes: &[u8]) -> Result<Vec<Output>, ParseError> {
+pub fn parse(bytes: &[u8]) -> Result<Vec<DisplayOutput>, ParseError> {
     let value: Value = serde_json::from_slice(bytes).map_err(|_| ParseError::InvalidJson)?;
     let outputs = value
         .get("outputs")
         .and_then(Value::as_array)
         .ok_or(ParseError::MissingOutputs)?;
-    Ok(outputs.iter().map(Output::from_json).collect())
+    Ok(outputs.iter().map(output_from_json).collect())
 }
 
-pub async fn fetch_with(
-    mut command: tokio::process::Command,
-) -> std::io::Result<std::process::Output> {
+async fn fetch_with(mut command: tokio::process::Command) -> std::io::Result<std::process::Output> {
     command.arg("-j").output_bounded().await
 }
 
-/// Preserve the existing contract: parseable output remains usable even when
-/// the command exits nonzero. Consumers decide mapping/diagnostic policy.
-pub async fn outputs() -> Option<Vec<Output>> {
-    outputs_using(std::ffi::OsStr::new("kscreen-doctor")).await
-}
-
-pub async fn outputs_using(program: &std::ffi::OsStr) -> Option<Vec<Output>> {
+/// Parseable output remains usable even when the command exits nonzero.
+async fn outputs_using(program: &std::ffi::OsStr) -> Option<Vec<DisplayOutput>> {
     parse_result(fetch_with(tokio::process::Command::new(program)).await)
 }
 
 pub(crate) async fn outputs_with(
     commands: &dyn crate::native_commands::CommandPort,
-) -> Option<Vec<Output>> {
-    parse_result(commands.output("kscreen-doctor", &["-j"]).await)
+) -> Option<Vec<DisplayOutput>> {
+    parse_result(commands.output(KSCREEN_DOCTOR, &["-j"]).await)
 }
 
-fn parse_result(result: std::io::Result<std::process::Output>) -> Option<Vec<Output>> {
+fn parse_result(result: std::io::Result<std::process::Output>) -> Option<Vec<DisplayOutput>> {
     parse(&result.ok()?.stdout).ok()
+}
+
+pub(crate) async fn listing() -> Option<String> {
+    let output = Command::new(KSCREEN_DOCTOR)
+        .arg("-o")
+        .output_bounded()
+        .await
+        .ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+pub(crate) async fn diagnostic_inventory(
+    program: &std::ffi::OsStr,
+) -> Result<Option<Vec<DisplayOutput>>, ParseError> {
+    let Ok(response) = fetch_with(Command::new(program)).await else {
+        return Ok(None);
+    };
+    // Preserve doctor's lossy diagnostic decoding; mapping consumes strict bytes.
+    parse(String::from_utf8_lossy(&response.stdout).as_bytes()).map(Some)
+}
+
+pub(crate) async fn place(
+    evdi_names: &[String],
+    position: crate::config::Position,
+    program: &std::ffi::OsStr,
+) {
+    if evdi_names.is_empty() {
+        warn!("No EVDI connector found in sysfs — cannot enable the virtual display");
+        return;
+    }
+
+    // Retry: KWin may not have registered the new EVDI device yet.
+    // Use -j (JSON) rather than the plain "-o" text listing: newer
+    // kscreen-doctor versions emit ANSI color codes in "-o" output
+    // unconditionally, even when piped to a non-tty, which broke the
+    // old line-based "Output:"/"Geometry:" parser (it silently matched
+    // nothing, since every line actually starts with an escape code).
+    for attempt in 0..15 {
+        if attempt > 0 {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+        }
+        let Some(outputs) = outputs_using(program).await else {
+            continue;
+        };
+        let Some(plan) = placement(&outputs, evdi_names, position) else {
+            continue;
+        };
+        if plan.already_applied {
+            return;
+        }
+        apply_display_placement(&plan, position, program).await;
+        return;
+    }
+
+    warn!("EVDI output did not appear in kscreen-doctor within 3s");
+}
+
+pub async fn apply_display_placement(
+    plan: &Placement,
+    position: crate::config::Position,
+    program: &std::ffi::OsStr,
+) {
+    info!(
+        "Enabling EVDI output.{} at ({}, {}) — {:?} of the other screens",
+        plan.id, plan.x, plan.y, position
+    );
+    if plan.shifts_desktop() {
+        info!(
+            "  Shifting the other screens by ({}, {}) to keep the layout at the origin",
+            plan.shift_x, plan.shift_y
+        );
+    }
+    // Apply the whole layout in one compositor transaction.
+    match Command::new(program)
+        .args(plan.arguments())
+        .output_bounded()
+        .await
+    {
+        Ok(output) if output.status.success() => info!("kscreen-doctor enable+position: ok"),
+        Ok(output) => warn!(
+            "kscreen-doctor failed: {}",
+            String::from_utf8_lossy(&output.stderr).trim()
+        ),
+        Err(error) => warn!("kscreen-doctor error: {}", error),
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -101,7 +169,7 @@ struct Geometry {
 }
 
 impl Geometry {
-    fn from_output(out: &Output) -> Self {
+    fn from_output(out: &DisplayOutput) -> Self {
         Self {
             id: out.id,
             enabled: out.enabled,
@@ -170,7 +238,7 @@ struct Scene {
 }
 
 impl Scene {
-    fn from_outputs(outputs: &[Output], evdi_names: &[String]) -> Self {
+    fn from_outputs(outputs: &[DisplayOutput], evdi_names: &[String]) -> Self {
         let mut scene = Self::default();
         for output in outputs {
             let name = output.label();
@@ -251,7 +319,7 @@ impl Placement {
 }
 
 pub fn placement(
-    outputs: &[Output],
+    outputs: &[DisplayOutput],
     evdi_names: &[String],
     position: crate::config::Position,
 ) -> Option<Placement> {
@@ -365,7 +433,7 @@ mod tests {
         assert!(outputs_using(program.as_os_str()).await.is_none());
     }
 
-    fn inventory(outputs: &[Value]) -> Vec<Output> {
+    fn inventory(outputs: &[Value]) -> Vec<DisplayOutput> {
         parse(&serde_json::to_vec(&json!({"outputs": outputs})).unwrap()).unwrap()
     }
 

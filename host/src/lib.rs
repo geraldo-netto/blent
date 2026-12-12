@@ -77,6 +77,8 @@ pub mod stream;
 #[allow(dead_code)] // Shared probe also supports the binary packetizer benchmarks.
 mod allocation_probe;
 #[cfg(target_os = "linux")]
+pub mod display_desktop;
+#[cfg(target_os = "linux")]
 pub mod kscreen;
 #[cfg(target_os = "linux")]
 pub mod kwin;

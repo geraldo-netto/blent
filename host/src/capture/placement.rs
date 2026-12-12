@@ -1,8 +1,3 @@
-//! Desktop placement policy; only KDE Wayland currently exposes this adapter.
-use blent_config::commands::AsyncCommandExt;
-use tokio::process::Command;
-use tracing::{info, warn};
-
 /// Enable the EVDI output at the configured edge of the existing desktop.
 ///
 /// The output is identified by the DRM connector names sysfs reports for
@@ -22,7 +17,7 @@ pub(super) async fn enable_evdi_display(card: Option<u32>, position: crate::conf
         &evdi_names,
         position,
         blent_config::desktop::Desktop::current(),
-        std::ffi::OsStr::new("kscreen-doctor"),
+        std::ffi::OsStr::new(blent_config::desktop::KSCREEN_DOCTOR),
     )
     .await;
 }
@@ -33,68 +28,9 @@ async fn enable_named_evdi_display(
     desktop: blent_config::desktop::Desktop,
     program: &std::ffi::OsStr,
 ) {
-    if !desktop.applies_position() {
-        return;
-    }
-    if evdi_names.is_empty() {
-        warn!("No EVDI connector found in sysfs — cannot enable the virtual display");
-        return;
-    }
-
-    // Retry: KWin may not have registered the new EVDI device yet.
-    // Use -j (JSON) rather than the plain "-o" text listing: newer
-    // kscreen-doctor versions emit ANSI color codes in "-o" output
-    // unconditionally, even when piped to a non-tty, which broke the
-    // old line-based "Output:"/"Geometry:" parser (it silently matched
-    // nothing, since every line actually starts with an escape code).
-    for attempt in 0..15 {
-        if attempt > 0 {
-            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
-        }
-        let Some(outputs) = crate::kscreen::outputs_using(program).await else {
-            continue;
-        };
-        let Some(plan) = crate::kscreen::placement(&outputs, evdi_names, position) else {
-            continue;
-        };
-        if plan.already_applied {
-            return;
-        }
-        apply_display_placement(&plan, position, program).await;
-        return;
-    }
-
-    warn!("EVDI output did not appear in kscreen-doctor within 3s");
-}
-
-async fn apply_display_placement(
-    plan: &crate::kscreen::Placement,
-    position: crate::config::Position,
-    program: &std::ffi::OsStr,
-) {
-    info!(
-        "Enabling EVDI output.{} at ({}, {}) — {:?} of the other screens",
-        plan.id, plan.x, plan.y, position
-    );
-    if plan.shifts_desktop() {
-        info!(
-            "  Shifting the other screens by ({}, {}) to keep the layout at the origin",
-            plan.shift_x, plan.shift_y
-        );
-    }
-    // Apply the whole layout in one compositor transaction.
-    match Command::new(program)
-        .args(plan.arguments())
-        .output_bounded()
-        .await
-    {
-        Ok(output) if output.status.success() => info!("kscreen-doctor enable+position: ok"),
-        Ok(output) => warn!(
-            "kscreen-doctor failed: {}",
-            String::from_utf8_lossy(&output.stderr).trim()
-        ),
-        Err(error) => warn!("kscreen-doctor error: {}", error),
-    }
+    crate::display_desktop::DisplayAdapter::from(desktop)
+        .place(evdi_names, position, program)
+        .await;
 }
 
 #[cfg(test)]
@@ -211,17 +147,17 @@ if [ "$1" = -j ]; then /bin/cat "${0%/*}/inventory"; fi
         let (_dir, program, trace) = t224_placement_fixture(inventory);
         let names = ["fixture-evdi".into()];
         let position = crate::config::Position::Left;
-        let outputs = crate::kscreen::parse(inventory.as_bytes()).unwrap();
-        let plan = crate::kscreen::placement(&outputs, &names, position).unwrap();
-        apply_display_placement(&plan, position, program.as_os_str()).await;
+        let outputs = blent::kscreen::parse(inventory.as_bytes()).unwrap();
+        let plan = blent::kscreen::placement(&outputs, &names, position).unwrap();
+        blent::kscreen::apply_display_placement(&plan, position, program.as_os_str()).await;
         std::fs::write(
             &program,
             "#!/bin/sh\nprintf 'fixture refused' >&2\nexit 17\n",
         )
         .unwrap();
-        apply_display_placement(&plan, position, program.as_os_str()).await;
+        blent::kscreen::apply_display_placement(&plan, position, program.as_os_str()).await;
         std::fs::remove_file(&program).unwrap();
-        apply_display_placement(&plan, position, program.as_os_str()).await;
+        blent::kscreen::apply_display_placement(&plan, position, program.as_os_str()).await;
         let logs = crate::test_logging::text();
         assert!(logs.contains("Shifting the other screens by (1280, 0)"));
         assert!(logs.contains("kscreen-doctor enable+position: ok"));

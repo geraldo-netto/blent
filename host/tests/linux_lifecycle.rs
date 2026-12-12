@@ -226,6 +226,10 @@ fn t497_diagnostics_and_display_inventory_are_read_only_without_devices() {
     );
     fixture.script("ffmpeg", "printf ' V..... libx264 fixture encoder\\n'");
     fixture.script("kscreen-doctor", "printf '{\"outputs\":[]}\\n'");
+    fixture.script(
+        "xrandr",
+        "[ \"$*\" = '--current --query' ] || exit 83; echo 'T2185 isolated RandR inventory'",
+    );
     fixture.script("wpctl", "echo 'T497 isolated PipeWire inventory'");
     let doctor = fixture.command().arg("doctor").output().unwrap();
     assert!(
@@ -242,10 +246,23 @@ fn t497_diagnostics_and_display_inventory_are_read_only_without_devices() {
     ] {
         assert!(text.contains(expected), "T497 missing {expected}: {text}");
     }
-    let displays = fixture.command().arg("list-displays").output().unwrap();
-    assert!(displays.status.success());
-    let text = String::from_utf8_lossy(&displays.stdout);
-    assert!(text.contains("{\"outputs\":[]}"));
-    assert!(text.contains("T497 isolated PipeWire inventory"));
+    for (desktop, session, expected) in [
+        ("KDE", "wayland", "{\"outputs\":[]}"),
+        ("X-Cinnamon", "x11", "T2185 isolated RandR inventory"),
+        ("GNOME", "wayland", "Display inventory is unavailable"),
+    ] {
+        let displays = fixture
+            .command()
+            .env("XDG_CURRENT_DESKTOP", desktop)
+            .env("XDG_SESSION_TYPE", session)
+            .arg("list-displays")
+            .output()
+            .unwrap();
+        assert!(displays.status.success());
+        let text = String::from_utf8_lossy(&displays.stdout);
+        assert!(text.contains(expected), "{desktop}: {text}");
+        assert!(text.contains("T497 isolated PipeWire inventory"));
+        assert_eq!(text.contains("{\"outputs\":[]}"), desktop == "KDE");
+    }
     assert!(!fixture.root.path().join("helper-called").exists());
 }

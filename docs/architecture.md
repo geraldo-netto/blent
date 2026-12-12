@@ -878,8 +878,10 @@ aborting an async caller nor dropping a handle rolls back an in-progress write.
 
 ### Monitor inventory
 
-`host/src/kscreen.rs` owns the KScreen command boundary and typed output
-inventory. Placement derives logical bounds from pixels and scale; input
+`host/src/display_desktop.rs` selects optional display adapters and defines the
+typed output inventory used by placement, input mapping and diagnostics.
+`host/src/kscreen.rs` owns the KScreen commands, parser and placement adapter.
+Placement derives logical bounds from pixels and scale; input
 mapping chooses a connector; diagnostics report raw mode dimensions and color
 profiles. They share parsing without conflating these policies. Missing fields
 retain the established defaults, and a missing connector name remains distinct

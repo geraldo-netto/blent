@@ -60,7 +60,7 @@ mod framed_annex_b;
 use blent::input;
 #[cfg(not(feature = "inproc-encoder"))]
 mod ivf;
-use blent::kscreen;
+use blent::display_desktop;
 use blent::kwin;
 use blent::latency;
 use blent::media;
@@ -523,12 +523,10 @@ async fn show_status() -> Result<()> {
 
 async fn list_displays() -> Result<()> {
     println!("=== Available displays ===");
-    if let Ok(out) = tokio::process::Command::new("kscreen-doctor")
-        .args(["-o"])
-        .output_bounded()
-        .await
-    {
-        println!("{}", String::from_utf8_lossy(&out.stdout));
+    let adapter = display_desktop::DisplayAdapter::from(blent_config::desktop::Desktop::current());
+    match adapter.listing().await {
+        Some(listing) => println!("{listing}"),
+        None => println!("Display inventory is unavailable for this session."),
     }
 
     if let Ok(out) = tokio::process::Command::new("wpctl")

@@ -16,7 +16,7 @@ pub(super) async fn primary_non_evdi_output(commands: &dyn CommandPort) -> Optio
 }
 
 pub(super) fn primary_physical_output(
-    outputs: &[crate::kscreen::Output],
+    outputs: &[crate::display_desktop::DisplayOutput],
     evdi: &[String],
 ) -> Option<String> {
     let mut fallback = None;
@@ -92,18 +92,18 @@ pub(super) async fn map_devices_using(
     if expected == 0 {
         return;
     }
-    use blent_config::desktop::Desktop;
-    match desktop {
-        Desktop::X11 | Desktop::CinnamonX11 => {
+    use crate::display_desktop::DisplayAdapter;
+    match DisplayAdapter::from(desktop) {
+        DisplayAdapter::X11 => {
             map_x11_devices(
                 commands, pen_only, ident, card, expected, xinput, xrandr, connectors,
             )
             .await
         }
-        Desktop::KdeWayland => {
+        DisplayAdapter::KdeWayland => {
             map_kwin_devices(commands, pen_only, ident, card, expected, connectors).await
         }
-        Desktop::Other => {
+        DisplayAdapter::Unavailable => {
             static NOTICE: std::sync::Once = std::sync::Once::new();
             NOTICE.call_once(|| warn!("{}", blent_config::desktop::MANUAL_MAPPING));
         }
@@ -574,9 +574,9 @@ pub(super) async fn target_output(
 mod coverage_tests;
 
 pub(super) fn enabled_named_output<'a>(
-    outputs: &'a [crate::kscreen::Output],
+    outputs: &'a [crate::display_desktop::DisplayOutput],
     name: Option<&str>,
-) -> Option<&'a crate::kscreen::Output> {
+) -> Option<&'a crate::display_desktop::DisplayOutput> {
     outputs
         .iter()
         .find(|output| output.name.as_deref() == name && output.enabled)

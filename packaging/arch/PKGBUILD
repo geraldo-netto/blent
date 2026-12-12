@@ -3,7 +3,7 @@
 pkgname=blent
 pkgver=1.2.3
 pkgrel=1
-pkgdesc="Use an Android tablet as a USB second display and graphics tablet (KDE Wayland)"
+pkgdesc="Use an Android tablet as a USB second display and graphics tablet"
 arch=('x86_64')
 url="https://github.com/geraldo-netto/blent"
 license=('MIT' 'LGPL-2.1-or-later')

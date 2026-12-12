@@ -67,6 +67,7 @@ async fn t1335_absent_connector_does_not_assert_module_is_loaded() {
         &mut report,
         &FileConfig::default(),
         &[],
+        DisplayAdapter::KdeWayland,
         std::ffi::OsStr::new("unused-with-no-connectors"),
     )
     .await;
@@ -78,4 +79,36 @@ async fn t1335_absent_connector_does_not_assert_module_is_loaded() {
         "T1335 absence is not module-load evidence"
     );
     assert!(messages.contains("system setup") && messages.contains("reboot"));
+}
+
+#[test]
+fn t2185_core_tools_are_desktop_independent() {
+    const TEST: &str = "doctor::regression_tests::t2185_core_tools_are_desktop_independent";
+    if std::env::var_os("BLENT_T2185_CORE_TOOLS").is_some() {
+        let mut report = Report::new();
+        check_required_commands(&mut report);
+        assert_eq!(report.failures, 0);
+        assert_eq!(report.warnings, 0, "{:?}", report.messages.borrow());
+        return;
+    }
+    let directory = tempfile::tempdir().unwrap();
+    for tool in ["ffmpeg", "ffprobe", "adb", "xinput", "xrandr"] {
+        let file = directory.path().join(tool);
+        std::fs::write(&file, "#!/bin/sh\nexit 0\n").unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", TEST, "--nocapture"])
+        .env("BLENT_T2185_CORE_TOOLS", "1")
+        .env("PATH", directory.path())
+        .env("XDG_CURRENT_DESKTOP", "X-Cinnamon")
+        .env("XDG_SESSION_TYPE", "x11")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
 }

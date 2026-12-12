@@ -45,9 +45,7 @@ fn position_frame(
     ctx: &egui::Context,
     events: Vec<egui::Event>,
 ) -> Vec<(String, egui::Rect)> {
-    settings_test_frame(app, ctx, events, |app, ui| {
-        app.setting_position(ui, blent_config::desktop::Desktop::KdeWayland)
-    })
+    settings_test_frame(app, ctx, events, |app, ui| app.setting_position(ui, true))
 }
 fn detail_frame(
     app: &mut App,

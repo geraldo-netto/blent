@@ -52,9 +52,11 @@ EVDI creates the extra display. An encoder compresses its pictures; the Android
 decoder turns them back into pictures. Input mapping directs touch/mouse events
 to the intended screen. Working video alone does not validate input mapping.
 
+Blent selects optional display and input integrations for the session.
+
 - **KDE Plasma on Wayland:** output placement uses `kscreen-doctor`, input
-  mapping and keyboard suppression use KWin D-Bus. These tools/interfaces
-  must be available; the historical matrix above is not a guarantee for all versions.
+  mapping and keyboard suppression use KWin D-Bus. Each automation feature
+  depends on its corresponding optional adapter.
 - **X11:** input mapping uses `xinput`/`xrandr`; manage output placement through
   desktop settings. Automatic KScreen placement is skipped.
   Cinnamon has an unresolved attachment-related Xorg crash (T222).

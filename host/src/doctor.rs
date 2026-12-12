@@ -98,6 +98,7 @@ async fn output_of(program: &str, args: &[&str]) -> Option<String> {
         .then(|| String::from_utf8_lossy(&out.stdout).to_string())
 }
 
+use blent::display_desktop::{DisplayAdapter, DisplayOutput, Inventory};
 use blent_config::desktop::Desktop;
 use blent_config::display_capacity::{Assessment, Observation};
 use blent_config::linux::display_capacity::observe_evdi;
@@ -207,24 +208,18 @@ async fn check_helper_execution(r: &mut Report, helper: &Path) {
 }
 
 fn check_required_commands(r: &mut Report) {
-    for (tool, fatal) in [
-        ("ffmpeg", true),
-        ("adb", true),
-        ("ffprobe", false),
-        ("kscreen-doctor", false),
-    ] {
+    for (tool, fatal) in [("ffmpeg", true), ("adb", true), ("ffprobe", false)] {
         if command_exists(tool) {
             r.line(Level::Ok, tool, "found");
         } else if fatal {
             r.line(Level::Fail, tool, "not installed");
             r.hint(&format!("install {} with your package manager", tool));
         } else {
-            let purpose = if tool == "ffprobe" {
-                "not installed (richer automatic profile inspection unavailable)"
-            } else {
-                "not installed (KDE only)"
-            };
-            r.line(Level::Warn, tool, purpose);
+            r.line(
+                Level::Warn,
+                tool,
+                "not installed (richer automatic profile inspection unavailable)",
+            );
         }
     }
 }
@@ -633,13 +628,22 @@ fn report_forwarding(r: &mut Report, cfg: &FileConfig, serial: &str, reverse: &s
 
 async fn check_virtual_display(r: &mut Report, cfg: &FileConfig) {
     let connectors = vdisplay::evdi_connectors();
-    check_named_virtual_display(r, cfg, &connectors, std::ffi::OsStr::new("kscreen-doctor")).await;
+    let adapter = DisplayAdapter::from(Desktop::current());
+    check_named_virtual_display(
+        r,
+        cfg,
+        &connectors,
+        adapter,
+        std::ffi::OsStr::new(blent_config::desktop::KSCREEN_DOCTOR),
+    )
+    .await;
 }
 
 async fn check_named_virtual_display(
     r: &mut Report,
     cfg: &FileConfig,
     connectors: &[vdisplay::EvdiConnector],
+    adapter: DisplayAdapter,
     program: &std::ffi::OsStr,
 ) {
     if connectors.is_empty() {
@@ -649,29 +653,21 @@ async fn check_named_virtual_display(
     }
     report_connectors(r, connectors);
 
-    let names: Vec<&str> = connectors.iter().map(|c| c.name.as_str()).collect();
-    let Ok(response) = crate::kscreen::fetch_with(tokio::process::Command::new(program)).await
-    else {
-        return;
-    };
-    // Preserve doctor's text-output decoding; mapping consumes strict bytes.
-    let text = String::from_utf8_lossy(&response.stdout);
-    let parsed = crate::kscreen::parse(text.as_bytes());
-    if matches!(parsed, Err(crate::kscreen::ParseError::InvalidJson)) {
-        r.line(Level::Warn, "kscreen-doctor", "unparseable JSON output");
+    match adapter.inventory(program).await {
+        Inventory::Available(outputs) => {
+            let names: Vec<&str> = connectors.iter().map(|c| c.name.as_str()).collect();
+            report_display_outputs(r, cfg, &names, &outputs);
+        }
+        Inventory::Malformed => r.line(Level::Warn, "display inventory", "unparseable JSON output"),
+        Inventory::Unavailable => {}
     }
-    let Ok(outputs) = parsed else {
-        return;
-    };
-
-    report_display_outputs(r, cfg, &names, &outputs);
 }
 
 fn report_display_outputs(
     r: &mut Report,
     cfg: &FileConfig,
     names: &[&str],
-    outputs: &[crate::kscreen::Output],
+    outputs: &[DisplayOutput],
 ) {
     for out in outputs {
         let name = out.label();
@@ -679,7 +675,11 @@ fn report_display_outputs(
             continue;
         }
         if !out.enabled {
-            r.line(Level::Warn, "KDE output", &format!("{} is disabled", name));
+            r.line(
+                Level::Warn,
+                "desktop output",
+                &format!("{} is disabled", name),
+            );
             r.hint("the daemon enables it while an attached tablet uses it as a screen; nothing is rendered while it is off");
             continue;
         }
@@ -711,13 +711,13 @@ fn report_output_mode(r: &mut Report, cfg: &FileConfig, name: &str, w: i64, h: i
     if cfg.auto_resolution || (w as u32 == cfg.width && h as u32 == cfg.height) {
         r.line(
             Level::Ok,
-            "KDE output mode",
+            "desktop output mode",
             &format!("{} at {}x{}", name, w, h),
         );
     } else {
         r.line(
             Level::Warn,
-            "KDE output mode",
+            "desktop output mode",
             &format!(
                 "{} is {}x{}, config says {}x{}",
                 name, w, h, cfg.width, cfg.height
@@ -740,10 +740,10 @@ async fn check_osk(r: &mut Report, cfg: &FileConfig) {
         );
         return;
     }
-    match Desktop::current() {
-        Desktop::X11 | Desktop::CinnamonX11 => report_x11_mapping_tools(r),
-        Desktop::KdeWayland => check_kwin_input(r).await,
-        Desktop::Other => {
+    match DisplayAdapter::from(Desktop::current()) {
+        DisplayAdapter::X11 => report_x11_mapping_tools(r),
+        DisplayAdapter::KdeWayland => check_kwin_input(r).await,
+        DisplayAdapter::Unavailable => {
             r.line(
                 Level::Warn,
                 "input mapping",
@@ -759,7 +759,11 @@ fn report_x11_mapping_tools(r: &mut Report) {
         if command_exists(tool) {
             r.line(Level::Ok, tool, "available for X11 input mapping");
         } else {
-            r.line(Level::Fail, tool, "not installed");
+            r.line(
+                Level::Warn,
+                tool,
+                "not installed — automatic X11 input mapping unavailable",
+            );
             r.hint(&format!("install {tool} for automatic X11 input mapping"));
         }
     }
@@ -776,9 +780,9 @@ async fn check_kwin_input(r: &mut Report) {
         ),
         None => {
             r.line(
-                Level::Fail,
+                Level::Warn,
                 "KWin D-Bus",
-                "unreachable — touch and pen will drive the wrong screen",
+                "unreachable — automatic input mapping and keyboard suppression are unavailable",
             );
             r.hint(
                 "the daemon maps the tablet's input onto the virtual display over KWin's \
@@ -959,17 +963,17 @@ async fn check_desktop_colour_profiles(r: &mut Report) {
         .into_iter()
         .map(|c| c.name)
         .collect();
-    let Some(outputs) = crate::kscreen::outputs().await else {
+    let adapter = DisplayAdapter::from(Desktop::current());
+    let Inventory::Available(outputs) = adapter
+        .inventory(std::ffi::OsStr::new(blent_config::desktop::KSCREEN_DOCTOR))
+        .await
+    else {
         return;
     };
     report_desktop_colour_profiles(r, &names, &outputs);
 }
 
-fn report_desktop_colour_profiles(
-    r: &mut Report,
-    names: &[String],
-    outputs: &[crate::kscreen::Output],
-) {
+fn report_desktop_colour_profiles(r: &mut Report, names: &[String], outputs: &[DisplayOutput]) {
     for out in outputs {
         let name = out.label();
         if !names.iter().any(|n| n == name) {
@@ -1081,7 +1085,8 @@ fn check_config(r: &mut Report, cfg: &FileConfig) {
     // no longer act on it.
     let on_disk = read_config_report(r, &path);
     check_tablet_capacity(r, cfg);
-    report_configured_display(r, cfg, Desktop::current());
+    let desktop = Desktop::current();
+    report_configured_display(r, cfg, desktop, desktop.position_adapter_available());
     report_configured_input(r, cfg);
     report_input_dependencies(r, cfg);
     report_configured_bitrate(r, cfg, on_disk.as_ref());
@@ -1143,7 +1148,12 @@ fn cursor_report(scope: blent_config::cursor::Scope, desktop: Desktop) -> String
     }
 }
 
-fn report_configured_display(r: &mut Report, cfg: &FileConfig, desktop: Desktop) {
+fn report_configured_display(
+    r: &mut Report,
+    cfg: &FileConfig,
+    desktop: Desktop,
+    automatic_placement: bool,
+) {
     let position = match cfg.position.as_str() {
         "left" => "left of the other screens",
         "above" => "above the other screens",
@@ -1151,13 +1161,17 @@ fn report_configured_display(r: &mut Report, cfg: &FileConfig, desktop: Desktop)
         _ => "right of the other screens",
     };
     // T2118: only KDE Plasma Wayland applies Position.
-    let scope = if desktop.applies_position() {
+    let scope = if automatic_placement {
         ""
     } else {
-        " (not applied on this desktop; arrange the tablet in its display settings)"
+        " (automatic placement unavailable; arrange the tablet in its display settings)"
     };
     r.line(Level::Ok, "screen position", &format!("{position}{scope}"));
-    r.line(Level::Ok, "pointer", &cursor_report(cfg.cursor_scope, desktop));
+    r.line(
+        Level::Ok,
+        "pointer",
+        &cursor_report(cfg.cursor_scope, desktop),
+    );
     r.line(
         Level::Ok,
         "mode",
@@ -1332,6 +1346,8 @@ fn report_transport(r: &mut Report, serial: &str) {
 
 #[cfg(test)]
 mod tests {
+    use super::Desktop;
+
     #[tokio::test]
     async fn t234_input_diagnostics_follow_desktop_and_requested_devices() {
         const TEST: &str =
@@ -1349,12 +1365,10 @@ mod tests {
                 .unwrap()
                 .parse()
                 .unwrap();
-            assert_eq!(
-                report.failures,
-                expected,
-                "T234: {:?}",
-                report.messages.borrow()
-            );
+            assert_eq!(report.failures, 0);
+            if expected > 0 {
+                assert_eq!(report.warnings, expected);
+            }
             let trace = std::path::PathBuf::from(std::env::var_os("BLENT_T234_TRACE").unwrap());
             assert_eq!(
                 trace.exists(),
@@ -1428,7 +1442,7 @@ mod tests {
     #[test]
     fn t372_diagnostics_read_raw_dimensions_from_the_shared_inventory() {
         let outputs =
-            crate::kscreen::parse(include_bytes!("../../testdata/kscreen-inventory.json")).unwrap();
+            blent::kscreen::parse(include_bytes!("../../testdata/kscreen-inventory.json")).unwrap();
         let mut report = super::Report::new();
         super::report_display_outputs(
             &mut report,

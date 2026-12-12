@@ -28,19 +28,14 @@ impl App {
         ui.end_row();
     }
 
-    pub(super) fn setting_position(
-        &mut self,
-        ui: &mut egui::Ui,
-        desktop: blent_config::desktop::Desktop,
-    ) {
+    pub(super) fn setting_position(&mut self, ui: &mut egui::Ui, automatic_placement: bool) {
         let label = ui.label("Position").id;
         ui.vertical(|ui| {
             self.position_selector(ui, label);
-            // T2118: only KDE Plasma Wayland applies Position.
-            let scope = if desktop.applies_position() {
-                "Applied on KDE Plasma Wayland."
+            let scope = if automatic_placement {
+                "Applied when the display adapter is available."
             } else {
-                "Not applied on this desktop. Arrange the tablet in its display settings."
+                "Automatic placement unavailable. Arrange the tablet in display settings."
             };
             ui.label(egui::RichText::new(scope).small().weak());
         });
@@ -165,7 +160,7 @@ impl App {
         settings_grid(ui, ("settings", Tab::Display), |ui| {
             self.setting_tablets(ui, status);
             let desktop = blent_config::desktop::Desktop::current();
-            self.setting_position(ui, desktop);
+            self.setting_position(ui, desktop.position_adapter_available());
             cursor_settings::show(ui, &mut self.draft.edited.cursor_scope, desktop);
             self.setting_mode(ui);
             self.setting_input_devices(ui);
