@@ -74,6 +74,37 @@ Raw evidence is in
 `/backups/disk2/blent-work/batch7-oOy0Io/evidence/tablet/T1910`.
 T1527 owns the separate workload and change comparisons.
 
+
+### Physical connection comparison (T1527)
+
+The same RugKing Pad 2 Pro ran each of two domains with three fresh profile
+processes per build and domain. The comparison build restores the original
+allocating mux credit snapshot and timeout-child wake wait. The current build
+uses the retained snapshot and direct select-based wake. Only those two
+production sources differ between the comparison builds.
+
+The rejection domain exercises the mux and native stream on 256 exchanges
+and 1,539 wire frames per trial. A second headless domain
+(`--workload connection-flow`) drives the production local producer and shared
+wake adapter over an actual loopback socket. Each trial admits 256 paced frames
+(339,904 bytes) in a repeating 64, 1,024, 4,096 and 127-byte sequence. A bounded
+synthetic endpoint refuses each original payload twice and checks its identity
+and bytes at transfer. The production stream owner cancels and retires its
+257th pending read before the report records completion.
+
+| Domain | Median allocated bytes, before / current | Median settled RSS KiB, before / current | Median peak RSS KiB, before / current |
+| --- | ---: | ---: | ---: |
+| Management / mux | 1,949,696 / 1,875,968 | 121,408 / 121,360 | 121,472 / 121,432 |
+| Local producer / wake | 995,328 / 1,028,096 | 120,564 / 120,544 | 120,752 / 120,580 |
+
+No workload GC occurred in the 12 trials. The 32,768-byte flow allocation
+difference is a process-level observation that includes the socket peer,
+sampling and active wait count variation. It cannot attribute a material cost
+to producer or receipt handling. The samples are descriptive and the
+loopback path owns no accessory, camera or audio device. Raw counters, build
+identities, the exact comparison patch and restoration checks are in
+`/backups/disk2/blent-work/batch7-oOy0Io/evidence/tablet` under `T1527-*`.
+
 SIGKILL, host power loss or an unreachable tablet can prevent cleanup. Reconnect
 and explicitly remove only the named disposable package before retrying:
 

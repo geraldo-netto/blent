@@ -68,5 +68,20 @@ class ConnectionWorkloadTests(unittest.TestCase):
             MODULE.connection_comparison([first, second])
 
 
+    def test_t1527_requires_matched_pressure_and_original_native_cancellation(self):
+        sample = connection_fixture()
+        row = dict(sample.pop('workload'), **MODULE.FLOW_COUNTS, cancellation_retired=True, wait_calls=40)
+        sample['flow'] = row
+        report = MODULE.flow_summary(sample, 101)
+        self.assertEqual(report['counts'], MODULE.FLOW_COUNTS)
+        self.assertTrue(report['native_transport_retired'])
+        for key, wrong in [('cancellation_retired', False), ('native_reads', 256),
+                           ('refusals', 511), ('accepted_bytes', 339903), ('wait_calls', 0)]:
+            invalid = deepcopy(sample)
+            invalid['flow'][key] = wrong
+            with self.assertRaisesRegex(RuntimeError, 'retire|domain'):
+                MODULE.flow_summary(invalid, 101)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -37,14 +37,14 @@ class ConnectionAllocationProfileReceiver : BroadcastReceiver() {
         val pending = goAsync()
         thread(name = "connection-allocation-profile") {
             try {
-                writeProfile(context)
+                writeProfile(context, intent.getBooleanExtra("flow", false))
                 pending.resultCode = Activity.RESULT_OK
             } finally { pending.finish() }
         }
     }
 
-    private fun writeProfile(context: Context) {
-        val result = runCatching { ConnectionAllocationWorkload.measure() }
+    private fun writeProfile(context: Context, flow: Boolean) {
+        val result = runCatching { if (flow) measureConnectionFlow() else ConnectionAllocationWorkload.measure() }
             .getOrElse { JSONObject().put("error", it.stackTraceToString()) }
         val temporary = File(context.filesDir, "$RESULT.tmp")
         temporary.writeText(result.toString(2))
@@ -203,7 +203,7 @@ private class ProfileSessionEvents {
         .put("sent_wire_frames", peer.sentFrames).put("received_wire_frames", peer.receivedFrames)
 }
 
-private fun connectionMemory(): JSONObject {
+internal fun connectionMemory(): JSONObject {
     val java = Runtime.getRuntime()
     val memory = JSONObject().put("java_heap_used_bytes", java.totalMemory() - java.freeMemory())
         .put("native_heap_allocated_bytes", Debug.getNativeHeapAllocatedSize())

@@ -99,13 +99,17 @@ def connection_counts(row):
     return counts
 
 
-def connection_summary(data, observed_pid):
+def validate_connection_identity(data, observed_pid):
     if 'error' in data:
         raise RuntimeError(data['error'])
     if observed_pid is None or data['pid'] != observed_pid or data['process_started_ms'] <= 0:
         raise RuntimeError('connection result came from a different process')
     if not re.fullmatch('[a-f0-9]{64}:profile', data['source']):
         raise RuntimeError('invalid connection profile source identity')
+
+
+def connection_summary(data, observed_pid):
+    validate_connection_identity(data, observed_pid)
     row = data['workload']
     counts = connection_counts(row)
     memory = row['memory_settled']
@@ -118,18 +122,41 @@ def connection_summary(data, observed_pid):
                 native_transport_retired=True, peer_thread_retired=True)
 
 
-def connection_trial(device, output, trial):
+FLOW_COUNTS = dict(samples=256, accepted_bytes=339904, refusals=512, native_reads=257)
+
+
+def flow_summary(data, observed_pid):
+    validate_connection_identity(data, observed_pid)
+    row = data['flow']
+    if row['cancellation_retired'] is not True:
+        raise RuntimeError('flow workload did not retire the original pending native read')
+    counts = {key: row[key] for key in FLOW_COUNTS}
+    if counts != FLOW_COUNTS or row['wait_calls'] < 1:
+        raise RuntimeError('flow workload did not match its sample or pressure domain')
+    memory = row['memory_settled']
+    return dict(summarize(dict(row, name='connection-local-flow', packets=row['samples'])),
+                source=data['source'], pid=observed_pid, process_started_ms=data['process_started_ms'],
+                counts=counts, startup_ns=None, retirement_ns=row['retirement_ns'], wait_calls=row['wait_calls'],
+                retained_java_heap_bytes=memory['java_heap_used_bytes'],
+                retained_native_heap_bytes=memory['native_heap_allocated_bytes'],
+                retained_rss_kib=memory['rss_kib'], peak_rss_kib=memory['rss_high_water_kib'],
+                native_transport_retired=True)
+
+
+def connection_trial(device, output, trial, flow=False):
     device.capture('shell', 'run-as', PACKAGE, 'rm', '-f', CONNECTION_RESULT)
     try:
+        extras = ('--ez', 'flow', 'true') if flow else ()
         trigger = device.capture('shell', 'am', 'broadcast', '--include-stopped-packages',
-                                 '-a', CONNECTION_ACTION, '-n', CONNECTION_RECEIVER)
+                                 '-a', CONNECTION_ACTION, '-n', CONNECTION_RECEIVER, *extras)
         (output / f'{trial}-launch.txt').write_text(trigger)
         if 'Broadcast completed: result=-1' not in trigger.splitlines():
             raise RuntimeError(f'connection profile broadcast did not settle: {trigger}')
         data = device.wait_json(PACKAGE, CONNECTION_RESULT, seconds=60, interval=.25,
                                 message='connection workload did not complete within 60 seconds')
         (output / f'{trial}.json').write_text(json.dumps(data, indent=2) + '\n')
-        summary = connection_summary(data, connection_pid(device))
+        summarize_trial = flow_summary if flow else connection_summary
+        summary = summarize_trial(data, connection_pid(device))
         (output / f'{trial}-logcat.txt').write_text(
             device.capture('logcat', '-d', f"--pid={summary['pid']}"))
     finally:
@@ -160,9 +187,10 @@ def connection_comparison(rows):
 def compare_connections(device, args, installed_sha):
     rows = []
     for trial in range(args.trials):
-        row = dict(connection_trial(device, args.output, trial), apk=installed_sha)
+        flow = args.workload == 'connection-flow'
+        row = dict(connection_trial(device, args.output, trial, flow), apk=installed_sha)
         rows.append(row)
-        print(f"trial {trial + 1}/{args.trials} retired, {row['counts']['offers']} offers", flush=True)
+        print(f"trial {trial + 1}/{args.trials} retired, {row['counts']}", flush=True)
     (args.output / 'summary.json').write_text(json.dumps(rows, indent=2) + '\n')
     comparison = connection_comparison(rows)
     (args.output / 'comparison.json').write_text(json.dumps(comparison, indent=2) + '\n')
@@ -179,7 +207,7 @@ def run_connection(args):
             raise RuntimeError('installed connection profile APK differs from the requested build')
         metadata = dict(fingerprint=device.fingerprint(), apk=installed_sha, serial=args.serial,
                         api=device.capture('shell', 'getprop', 'ro.build.version.sdk').strip(),
-                        workload='connection-management-rejection', trials=args.trials)
+                        workload=args.workload, trials=args.trials)
         (args.output / 'metadata.json').write_text(json.dumps(metadata, indent=2) + '\n')
         compare_connections(device, args, installed_sha)
 
@@ -189,10 +217,10 @@ def main():
     parser.add_argument('--serial', required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--trials', type=int, choices=range(1, 6), default=3)
-    parser.add_argument('--workload', choices=('packets', 'connection'), default='packets')
+    parser.add_argument('--workload', choices=('packets', 'connection', 'connection-flow'), default='packets')
     parser.add_argument('--apk', type=Path, help='profile APK for the connection workload')
     args = parser.parse_args()
-    if args.workload == 'connection':
+    if args.workload != 'packets':
         if args.apk is None or args.trials < 2:
             parser.error('the connection workload requires --apk and at least two trials')
         run_connection(args)
