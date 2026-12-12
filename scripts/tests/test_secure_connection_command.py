@@ -18,6 +18,7 @@ class ProgressingProcess:
         self.interrupted = interrupted
         self.status = status
         self.joined = False
+        self.returncode = None
         self.waits = []
 
     def wait(self, timeout=None):
@@ -30,10 +31,8 @@ class ProgressingProcess:
             self.interrupted = False
             raise KeyboardInterrupt
         self.joined = True
-        return self.status
-
-    def poll(self):
-        return self.status if self.joined else None
+        self.returncode = self.status
+        return self.returncode
 
 
 class SecureConnectionCommandTest(unittest.TestCase):

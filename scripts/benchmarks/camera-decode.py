@@ -6,7 +6,8 @@ Synthetic sources and evidence stay under OUTPUT. No downloads or installation.
 import argparse
 import hashlib
 import json
-import os
+import signal
+import profile_process as owned
 from pathlib import Path
 import resource
 import statistics
@@ -17,9 +18,9 @@ import time
 
 def source(root, width, height, frames):
     path = root / f'{width}x{height}.h264'
-    subprocess.run(['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', f'testsrc2=size={width}x{height}:rate=30', '-frames:v', str(frames), '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-threads', '1', '-x264-params', 'aud=1:keyint=30', '-f', 'h264', str(path)], check=True)
+    owned.output(['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', f'testsrc2=size={width}x{height}:rate=30', '-frames:v', str(frames), '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-threads', '1', '-x264-params', 'aud=1:keyint=30', '-f', 'h264', str(path)])
     raw = path.read_bytes()
-    packets = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-show_packets', '-show_entries', 'packet=pos,size', '-of', 'json', str(path)]))['packets']
+    packets = json.loads(owned.output(['ffprobe', '-v', 'error', '-show_packets', '-show_entries', 'packet=pos,size', '-of', 'json', str(path)]))['packets']
     return [raw[int(p['pos']):int(p['pos']) + int(p['size'])] for p in packets]
 
 
@@ -46,6 +47,35 @@ def read_frame(stream, size):
     return bytes(data)
 
 
+def feed(process, packets, sent, started):
+    try:
+        for index, packet in enumerate(packets):
+            due = started + index * 1_000_000_000 // 30
+            time.sleep(max(0, (due-time.monotonic_ns()) / 1e9))
+            sent.append(time.monotonic_ns())
+            process.stdin.write(packet)
+            process.stdin.flush()
+    except BrokenPipeError:
+        pass
+    finally:
+        process.stdin.close()
+
+
+def read_frames(process, size, received, rss, digest):
+    while True:
+        data = read_frame(process.stdout, size)
+        if not data:
+            break
+        assert len(data) == size
+        received.append(time.monotonic_ns())
+        digest.update(data)
+        try:
+            status = Path(f'/proc/{process.pid}/status').read_text()
+            rss.append(int(status.split('VmRSS:')[1].split()[0]))
+        except (FileNotFoundError, IndexError):
+            pass
+
+
 def replay(root, packets, width, height, mode, rotation, serial):
     cmd = command(width, height, mode, rotation)
     errors = root / f'run-{serial}.stderr'
@@ -54,44 +84,26 @@ def replay(root, packets, width, height, mode, rotation, serial):
     digest = hashlib.sha256()
     started = time.monotonic_ns()
     with errors.open('wb') as log:
-        process = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log)
-        def feed():
-            try:
-                for index, packet in enumerate(packets):
-                    due = started + index * 1_000_000_000 // 30
-                    time.sleep(max(0, (due-time.monotonic_ns()) / 1e9))
-                    sent.append(time.monotonic_ns())
-                    process.stdin.write(packet)
-                    process.stdin.flush()
-            except BrokenPipeError:
-                pass
-            finally:
-                process.stdin.close()
-        writer = threading.Thread(target=feed)
-        writer.start()
-        timer = threading.Timer(len(packets)/30+10, process.kill)
-        timer.start()
+        process = owned.start(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log)
+        writer = threading.Thread(target=feed, args=(process, packets, sent, started))
+        timer = threading.Timer(len(packets)/30+10, owned.signal_group, args=(process, signal.SIGKILL))
         try:
-            while True:
-                data = read_frame(process.stdout, width*height*3//2)
-                if not data:
-                    break
-                assert len(data) == width*height*3//2
-                received.append(time.monotonic_ns())
-                digest.update(data)
-                try:
-                    status = Path(f'/proc/{process.pid}/status').read_text()
-                    rss.append(int(status.split('VmRSS:')[1].split()[0]))
-                except (FileNotFoundError, IndexError):
-                    pass
-            writer.join(timeout=2)
-            status = process.wait(timeout=2)
+            writer.start()
+            timer.start()
+            read_frames(process, width*height*3//2, received, rss, digest)
+            timer.cancel()
+            timer.join()
+            status = owned.wait(process, timeout=2)
         finally:
             timer.cancel()
-            if process.poll() is None:
-                process.kill()
-                process.wait()
-            process.stdout.close()
+            if timer.ident is not None:
+                timer.join()
+            try:
+                owned.stop(process)
+            finally:
+                if writer.ident is not None:
+                    writer.join()
+                owned.close_pipes(process)
     after = resource.getrusage(resource.RUSAGE_CHILDREN)
     ages = sorted((at-sent[i])/1e6 for i, at in enumerate(received))
     return dict(command=cmd, mode=mode, rotation=rotation, width=width, height=height,
@@ -129,7 +141,7 @@ def main():
                     rows.append(row)
                     (args.output/'results.json').write_text(json.dumps(rows,indent=2)+'\n')
                     print(json.dumps({k:v for k,v in row.items() if k not in ['command','stderr']}),flush=True)
-    (args.output/'environment.txt').write_text(subprocess.check_output(['ffmpeg','-version']).decode())
+    (args.output/'environment.txt').write_text(owned.output(['ffmpeg','-version']).decode())
 
 
 if __name__ == '__main__':

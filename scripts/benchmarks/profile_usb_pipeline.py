@@ -4,7 +4,6 @@ import json
 import mmap
 import os
 from pathlib import Path
-import selectors
 import struct
 import subprocess
 import time
@@ -68,32 +67,21 @@ class PacketDelivery:
         return bool(data)
 
 
-def pump_ready(selector, writer, packets, process, wait):
-    for key, _ in selector.select(wait):
-        if key.fileobj is process.stdin:
-            LATENCY.pump_input(selector, writer)
-        elif not packets.read(process.stdout):
-            selector.unregister(process.stdout)
-
-
 def pump(process, view, meta, connection, acks, offset, encoded):
-    writer = LATENCY.PacedInput(process.stdin, view, meta)
     packets = PacketDelivery(connection, offset, encoded)
     deadline = time.monotonic() + meta['frames'] / meta['fps'] + 8
-    os.set_blocking(process.stdin.fileno(), False)
-    os.set_blocking(process.stdout.fileno(), False)
-    with selectors.DefaultSelector() as selector:
-        selector.register(process.stdout, selectors.EVENT_READ)
-        while not writer.done() or selector.get_map():
-            if acks.failure or acks.closed:
-                raise RuntimeError(acks.failure or 'replay closed before encoder completed')
-            wait = min(.5, LATENCY.schedule_input(selector, writer, deadline))
-            pump_ready(selector, writer, packets, process, wait)
-    if process.wait(timeout=LATENCY.remaining(deadline)) != 0:
+
+    def check_replay(wait):
+        if acks.failure or acks.closed:
+            raise RuntimeError(acks.failure or 'replay closed before encoder completed')
+        return min(.5, wait)
+
+    frames = LATENCY.pace_streams(process, view, meta, deadline, packets, check_replay)
+    if owned.wait(process, timeout=LATENCY.remaining(deadline)) != 0:
         raise RuntimeError('stock encoder failed')
     if len(packets.rows) != meta['frames']:
         raise ValueError('encoded frame count differs from raw input')
-    return dict(frames=writer.frames, packets=packets.rows, headers=packets.parser.headers)
+    return dict(frames=frames, packets=packets.rows, headers=packets.parser.headers)
 
 
 def phase(args, row, meta, profile, connection, acks, offset, folder):

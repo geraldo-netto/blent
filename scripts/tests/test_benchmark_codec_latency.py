@@ -3,6 +3,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import select
 import signal
 import subprocess
 import sys
@@ -13,6 +14,7 @@ SCRIPT = Path(__file__).resolve().parents[1] / 'benchmarks/codec-latency.py'
 
 
 def replay_probe(folder, program):
+    sys.path.insert(0, str(SCRIPT.parent))
     spec = importlib.util.spec_from_file_location('latency', SCRIPT)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
@@ -41,6 +43,30 @@ class CodecLatencyTests(unittest.TestCase):
                 self.fail('T430: replay bypassed its deadline; outer watchdog had to kill it')
             self.assertEqual(child.returncode, 0, stderr)
             return json.loads(stdout)
+
+    def test_t2265_replay_timeout_stops_the_encoders_child(self):
+        with tempfile.TemporaryDirectory() as directory:
+            started = Path(directory) / 'child'
+            program = f"""import os, time
+from pathlib import Path
+if not os.fork():
+    Path({str(started)!r}).write_text(str(os.getpid()))
+time.sleep(5)
+"""
+            self.assertEqual(self.probe(program), dict(ok=False, error='TimeoutError'))
+            pid = int(started.read_text())
+            try:
+                handle = os.pidfd_open(pid)
+            except ProcessLookupError:
+                return
+            try:
+                watcher = select.poll()
+                watcher.register(handle, select.POLLIN)
+                self.assertTrue(watcher.poll(500), 'encoder descendant survived replay cleanup')
+            finally:
+                if not watcher.poll(0):
+                    signal.pidfd_send_signal(handle, signal.SIGKILL)
+                os.close(handle)
 
     def test_t430_stalled_encoder_input_is_bounded(self):
         result = self.probe('import time; time.sleep(60)')

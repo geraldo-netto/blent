@@ -6,7 +6,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 BENCHMARKS = Path(__file__).resolve().parents[1] / 'benchmarks'
 sys.path.insert(0, str(BENCHMARKS))
@@ -60,13 +60,18 @@ class BenchmarkForegroundTests(unittest.TestCase):
         if name == 'camera-chunks':
             module.run(args)
         elif name == 'camera-socket-run':
+            process = SimpleNamespace(returncode=0, wait=Mock(return_value=0))
             with patch.object(module, 'port_file', side_effect=StopTrial), \
-                    patch.object(subprocess, 'Popen', return_value=SimpleNamespace(poll=lambda: 0)):
-                module.run(args)
+                    patch.object(subprocess, 'Popen', return_value=process):
+                try:
+                    module.run(args)
+                finally:
+                    process.wait.assert_called_once_with()
         elif name == 'shared-usb':
             with patch.object(module, 'one', side_effect=StopTrial):
                 module.run(args)
         else:
             with patch.object(module.C, 'metadata', return_value={}), \
+                    patch.object(module.owned, 'output', return_value=b'fixture ffmpeg'), \
                     patch.object(module, 'trial', side_effect=StopTrial):
                 module.run(args)

@@ -6,6 +6,7 @@ normal exit. Process exit is not proof of an arbitrary native device fence.
 import os
 import signal
 import subprocess
+import time
 
 
 def start(arguments, **options):
@@ -21,23 +22,43 @@ def joined(process):
             continue
 
 
-def stop(process):
-    """Keep the unreaped original identity through group stop and actual join."""
+def signal_group(process, signum):
+    # Only the owning thread reaps. An exited, unreaped leader still pins its group ID.
+    if process.returncode is None:
+        try:
+            os.killpg(process.pid, signum)
+        except ProcessLookupError:
+            pass
+
+
+def await_termination(process, grace):
+    signal_group(process, signal.SIGTERM)
+    deadline = time.monotonic() + grace
+    while time.monotonic() < deadline:
+        status = os.waitid(os.P_PID, process.pid, os.WEXITED | os.WNOHANG | os.WNOWAIT)
+        if status is not None:
+            break
+        time.sleep(min(.05, max(0, deadline - time.monotonic())))
+
+
+def stop(process, *, grace=0):
+    """Keep the original group identity through escalation, then reap the leader."""
     try:
-        if process.poll() is None:
-            os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass  # Original group ended between observation and signal.
+        if grace and process.returncode is None:
+            await_termination(process, grace)
     finally:
-        status = joined(process)
+        try:
+            signal_group(process, signal.SIGKILL)
+        finally:
+            status = joined(process)
     return status
 
 
-def wait(process):
+def wait(process, *, timeout=None, grace=0):
     try:
-        return process.wait()
+        return process.wait(timeout=timeout)
     except BaseException:
-        stop(process)
+        stop(process, grace=grace)
         raise
 
 

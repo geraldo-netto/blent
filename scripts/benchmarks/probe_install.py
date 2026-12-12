@@ -10,6 +10,7 @@ import socket
 import signal
 import subprocess
 from android_device import Device
+import profile_process as owned
 
 PROFILES = {'io.github.geraldo_netto.blent.profile', 'io.github.geraldo_netto.blent.optimized'}
 PROBES = {
@@ -82,19 +83,9 @@ def interruptible():
 
 
 def run_workload(command):
-    child = subprocess.Popen(command)
-    try:
-        code = child.wait()
-        if code:
-            raise subprocess.CalledProcessError(code, command)
-    except BaseException:
-        child.terminate()
-        try:
-            child.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            child.kill()
-            child.wait()
-        raise
+    code = owned.wait(owned.start(command), grace=5)
+    if code:
+        raise subprocess.CalledProcessError(code, command)
 
 
 def apk_report(apk):

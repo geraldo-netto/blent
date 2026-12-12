@@ -3,7 +3,7 @@
 import argparse
 import json
 import mmap
-import os
+import profile_process as owned
 from pathlib import Path
 import struct
 import subprocess
@@ -29,16 +29,12 @@ def encode(args, workers, connection, acks, folder):
     C.save(folder / 'command.json', command)
     with args.source.open('rb') as source, mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as raw, \
             (folder / 'encoder.log').open('wb') as log, (folder / 'encoded.h264').open('wb') as encoded:
-        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, bufsize=0, start_new_session=True)
+        process = owned.start(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, bufsize=0)
         try:
             with memoryview(raw) as view:
                 result = P.pump(process, view, META, connection, acks, 0, encoded)
         finally:
-            if process.poll() is None:
-                os.killpg(process.pid, __import__('signal').SIGKILL)
-            process.wait(timeout=5)
-            process.stdin.close()
-            process.stdout.close()
+            owned.close(process)
     result['resources'] = json.loads((folder / 'resources.json').read_text())
     return result
 
@@ -74,7 +70,7 @@ def run(args):
     paths = [Path(__file__), Path(C.__file__), Path(P.__file__), args.source, args.policies, args.ffmpeg]
     info = C.metadata(paths)
     info.update(workload=META, warmup_frames=60, cooldown_frames=60,
-                ffmpeg=subprocess.check_output([str(args.ffmpeg), '-version'], text=True),
+                ffmpeg=owned.output([str(args.ffmpeg), '-version']).decode(),
                 boundary='raw-input admission to USB render callback ACK; no capture/compositor/optical latency; only encoder threads overridden')
     C.save(args.output / 'metadata.json', info)
     before = device.capture('reverse', '--list')

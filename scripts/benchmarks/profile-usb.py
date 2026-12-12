@@ -8,7 +8,7 @@ import hashlib
 import json
 from pathlib import Path
 import struct
-import subprocess
+import profile_process as owned
 import time
 from android_device import Device
 import profile_usb_pipeline as PIPELINE
@@ -95,7 +95,7 @@ def run(args):
     source_hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in sources}
     archive_sources(args.output, sources)
     metadata = dict(corpus=meta, plan=rows, provenance=provenance, policies=policies, scripts=source_hashes,
-                    ffmpeg=subprocess.check_output(['ffmpeg', '-version'], text=True),
+                    ffmpeg=owned.output(['ffmpeg', '-version']).decode(),
                     boundary='host raw-write admission to Android callback ACK received on host; no capture/compositor/optical timing')
     (args.output / 'metadata.json').write_text(json.dumps(metadata, indent=2) + '\n')
     for number, row in enumerate(rows):

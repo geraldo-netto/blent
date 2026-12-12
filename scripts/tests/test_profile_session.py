@@ -112,12 +112,14 @@ class ProfileSessionTests(unittest.TestCase):
         self.assertIs(signal.getsignal(signal.SIGTERM), original)
 
     def test_t624_interruption_reaps_workload_before_uninstall(self):
-        child = Mock()
+        child = Mock(pid=419, returncode=None)
         child.wait.side_effect = [KeyboardInterrupt(), 0]
-        with patch.object(SESSION.subprocess, 'Popen', return_value=child):
+        with patch.object(SESSION.owned, 'start', return_value=child), \
+                patch('os.waitid', return_value=object()), patch('os.killpg') as signals:
             with self.assertRaises(KeyboardInterrupt):
                 SESSION.run_workload(['test'])
-        child.terminate.assert_called_once_with()
+        self.assertEqual([call.args for call in signals.call_args_list],
+                         [(419, signal.SIGTERM), (419, signal.SIGKILL)])
         self.assertEqual(child.wait.call_count, 2)
 
 

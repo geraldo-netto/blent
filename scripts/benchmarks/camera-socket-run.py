@@ -2,10 +2,8 @@
 """T607: own and retire the ADB route for a byte-checked encoded replay."""
 import argparse
 import json
-import os
 from pathlib import Path
-import signal
-import subprocess
+import profile_process as owned
 import time
 from android_device import Device, PROFILE_PACKAGE as PACKAGE
 from camera_chunk_profile import verify_source, wait_result
@@ -24,13 +22,13 @@ def port_file(path, process):
 
 
 def cleanup(device, remote, local, process):
-    if remote:
-        mappings = device.capture('reverse', '--list').splitlines()
-        if any(row.split()[1:] == [remote, local] for row in mappings):
-            device.capture('reverse', '--remove', remote)
-    if process.poll() is None:
-        os.killpg(process.pid, signal.SIGTERM)
-        process.wait(timeout=5)
+    try:
+        if remote:
+            mappings = device.capture('reverse', '--list').splitlines()
+            if any(row.split()[1:] == [remote, local] for row in mappings):
+                device.capture('reverse', '--remove', remote)
+    finally:
+        owned.stop(process, grace=5)
     device.capture('shell', 'am', 'force-stop', PACKAGE)
     device.capture('shell', 'rm', '-f', '/data/local/tmp/blent-t607-replay.bin')
 
@@ -42,7 +40,7 @@ def run(args):
     command = ['python3', str(ROOT / 'camera-socket.py'), '--fixture', str(args.fixture), '--output', str(args.output)]
     if args.trace:
         command = ['strace', '-c', '-e', 'trace=read,write,recvfrom,sendto', '-o', str(args.output / 'syscalls.txt')] + command
-    process = subprocess.Popen(command, start_new_session=True)
+    process = owned.start(command)
     remote, local = None, None
     try:
         local = 'tcp:' + str(port_file(args.output / 'port', process))
@@ -53,7 +51,8 @@ def run(args):
         device.capture('shell', 'run-as', PACKAGE, 'rm', '-f', 'files/camera-chunks.json')
         device.capture('shell', 'am', 'start', '-W', '-n', PACKAGE + '/com.blent.CameraChunkProfileActivity', '--ei', 'port', remote[4:])
         data = wait_result(device)
-        assert process.wait(timeout=10) == 0
+        if owned.wait(process, timeout=10, grace=5) != 0:
+            raise RuntimeError('camera replay receiver failed')
         (args.output / 'android.json').write_text(json.dumps(data, indent=2) + '\n')
         metadata = dict(traced=args.trace, sources=sources, apk_sha256=device.apk_sha256(PACKAGE))
         (args.output / 'metadata.json').write_text(json.dumps(metadata, indent=2) + '\n')

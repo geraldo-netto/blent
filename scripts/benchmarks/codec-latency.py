@@ -10,6 +10,7 @@ import selectors
 from pathlib import Path
 import subprocess
 import time
+import profile_process as owned
 
 SPEC = importlib.util.spec_from_file_location('codec_host', Path(__file__).with_name('codec-host.py'))
 HOST = importlib.util.module_from_spec(SPEC)
@@ -97,21 +98,22 @@ def pump_input(selector, writer):
             writer.stream.close()
 
 
-def pump_io(process, raw, meta, deadline):
+def pace_streams(process, raw, meta, deadline, output, check_wait=None):
     writer = PacedInput(process.stdin, raw, meta)
-    output = PacketOutput()
     os.set_blocking(process.stdin.fileno(), False)
     os.set_blocking(process.stdout.fileno(), False)
     with selectors.DefaultSelector() as selector:
         selector.register(process.stdout, selectors.EVENT_READ)
         while not writer.done() or selector.get_map():
             wait = schedule_input(selector, writer, deadline)
+            if check_wait is not None:
+                wait = check_wait(wait)
             for key, _ in selector.select(wait):
                 if key.fileobj is process.stdin:
                     pump_input(selector, writer)
                 elif not output.read(process.stdout):
                     selector.unregister(process.stdout)
-    return writer.frames, output
+    return writer.frames
 
 
 def schedule_input(selector, writer, deadline):
@@ -131,20 +133,17 @@ def replay(command, source, meta, folder):
     deadline = time.monotonic() + meta['frames'] / meta['fps'] + REPLAY_GRACE_SECONDS
     with (folder / 'ffmpeg.log').open('wb') as log, source.open('rb') as pixels:
         with mmap.mmap(pixels.fileno(), 0, access=mmap.ACCESS_READ) as raw, memoryview(raw) as view:
-            process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, bufsize=0)
+            process = owned.start(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, bufsize=0)
             try:
-                frames, output = pump_io(process, view, meta, deadline)
-                status = process.wait(timeout=remaining(deadline))
+                output = PacketOutput()
+                frames = pace_streams(process, view, meta, deadline, output)
+                status = owned.wait(process, timeout=remaining(deadline))
                 if status != 0:
                     raise RuntimeError(f'encoder completion failed: {status}')
             except subprocess.TimeoutExpired as error:
                 raise TimeoutError('encoder replay deadline exceeded') from error
             finally:
-                if process.poll() is None:
-                    process.kill()
-                process.wait(timeout=1)
-                process.stdin.close()
-                process.stdout.close()
+                owned.close(process)
     return dict(frames=frames, packets=output.packets, headers=output.headers, returncode=status)
 
 
@@ -191,7 +190,7 @@ def main():
         selected = [item for item in selected if item['encoder'] in args.encoder]
     args.output.mkdir()
     (args.output / 'metadata.json').write_text(json.dumps(dict(corpus=meta, selection_sha256=
-        hashlib.sha256(args.selection.read_bytes()).hexdigest(), ffmpeg=subprocess.check_output(['ffmpeg', '-version'], text=True),
+        hashlib.sha256(args.selection.read_bytes()).hexdigest(), ffmpeg=owned.output(['ffmpeg', '-version']).decode(),
         boundary='scheduled in-memory NV12 write start to stdout framecrc packet line; includes pipe/muxer/checksum costs',
         trials=args.trials, encoders=args.encoder, async_depth=args.async_depth), indent=2) + '\n')
     scenes = {scene['scene']: scene for scene in meta['scenes']}
