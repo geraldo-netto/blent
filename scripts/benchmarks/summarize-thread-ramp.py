@@ -6,11 +6,12 @@ from pathlib import Path
 import re
 import statistics
 import thread_ramp_common as C
+from benchmark_stats import group_by, nearest_rank
 
 
 def distribution(rows, name, values):
     for label, quantile in [('p50', .5), ('p95', .95), ('p99', .99)]:
-        rows[name + '_' + label] = C.percentile(values, quantile)
+        rows[name + '_' + label] = nearest_rank(values, quantile)
 
 
 def conversion(folder):
@@ -59,11 +60,8 @@ def runtime(folder):
 
 
 def aggregate(rows, keys):
-    groups = {}
-    for row in rows:
-        groups.setdefault(tuple(row[k] for k in keys), []).append(row)
     result = []
-    for group, trials in sorted(groups.items()):
+    for group, trials in sorted(group_by(rows, keys).items()):
         numeric = {k: statistics.median(r[k] for r in trials) for k, v in trials[0].items()
                    if k not in [*keys, 'repeat'] and isinstance(v, (int, float))}
         result.append(dict(zip(keys, group), repeats=len(trials), **numeric))

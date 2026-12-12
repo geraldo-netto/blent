@@ -5,9 +5,9 @@ import hashlib
 import json
 from pathlib import Path
 import re
-from statistics import median
 import time
 
+from benchmark_stats import distribution
 import probe_install
 from android_device import Device, PROFILE_PACKAGE as PACKAGE
 
@@ -136,7 +136,8 @@ def trial_range(rows, key):
     values = [row[key] for row in rows]
     if any(value is None for value in values):
         return None
-    return dict(minimum=min(values), median=median(values), maximum=max(values))
+    summary = distribution(values)
+    return dict(minimum=summary['minimum'], median=summary['median'], maximum=summary['maximum'])
 
 
 def connection_comparison(rows):

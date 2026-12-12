@@ -2,16 +2,19 @@
 """Compare two finite hosted actor runs; separate-run medians are point estimates."""
 import argparse
 import json
-import math
 from pathlib import Path
 import statistics
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from benchmark_stats import nearest_rank
 
 
 def p95(row):
-    values = sorted(row['latency_ns'])
+    values = row['latency_ns']
     if len(values) != row['events']:
         raise ValueError('Incomplete event latency domain')
-    return values[math.ceil(len(values) * .95) - 1]
+    return nearest_rank(values, .95)
 
 
 def summarize(path, fps):

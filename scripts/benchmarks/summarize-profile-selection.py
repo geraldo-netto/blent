@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """T479: keep decoder-only and combined USB clock boundaries separate."""
 import argparse
-import collections
 import json
 from pathlib import Path
 import statistics
+from benchmark_stats import group_by, rounded_index_percentile
 from profile_usb_wire import receipt
 
 
@@ -12,7 +12,7 @@ def percentiles(values):
     values = sorted(values)
     if not values:
         raise ValueError('missing timing observations')
-    return {key: values[round((len(values) - 1) * q)]
+    return {key: rounded_index_percentile(values, q)
             for key, q in [('p50', .5), ('p95', .95), ('p99', .99)]}
 
 
@@ -79,12 +79,9 @@ def usb(folder):
 
 
 def aggregate(rows, keys, metric):
-    groups = collections.defaultdict(list)
-    for row in rows:
-        groups[tuple(row[key] for key in keys)].append(row[metric])
-    return [dict(zip(keys, key), runs=len(values), median_run_percentiles={
-        percentile: statistics.median(row[percentile] for row in values)
-        for percentile in ['p50', 'p95', 'p99']}) for key, values in sorted(groups.items())]
+    return [dict(zip(keys, key), runs=len(trials), median_run_percentiles={
+        percentile: statistics.median(row[metric][percentile] for row in trials)
+        for percentile in ['p50', 'p95', 'p99']}) for key, trials in sorted(group_by(rows, keys).items())]
 
 
 def main():

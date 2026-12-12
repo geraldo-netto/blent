@@ -1,23 +1,23 @@
 #!/usr/bin/env python3
 """T386: preserve trial boundaries and distinguish render reports from callbacks."""
 import argparse
-from collections import defaultdict
 import json
-import math
 from pathlib import Path
-import statistics
+
+import benchmark_stats
+from benchmark_stats import group_by, lower_index_percentile
 
 
 def percentile(values, fraction):
     ordered = sorted(values)
-    return ordered[math.floor(fraction * (len(ordered) - 1))] if ordered else None
+    return lower_index_percentile(ordered, fraction) if ordered else None
 
 
 def distribution(values):
     present = [v for v in values if v is not None]
     if not present:
         return None
-    return dict(median=statistics.median(present), minimum=min(present), maximum=max(present), count=len(present))
+    return dict(**benchmark_stats.distribution(present), count=len(present))
 
 
 def switches(row):
@@ -61,7 +61,6 @@ def metrics(row):
 
 
 def summarize(folder, allow_incomplete=False):
-    indexed = defaultdict(list)
     rows = []
     rejected = []
     for path in sorted(folder.glob('*/result.json')):
@@ -75,10 +74,10 @@ def summarize(folder, allow_incomplete=False):
         row = dict(path=str(path.relative_to(folder)), scene=raw['scene'], fps=raw['send_fps'],
                    variant=raw['variant'], profile=raw['profile'], trial=raw['trial'], metrics=metrics(raw))
         rows.append(row)
-        indexed[row['scene'], row['fps'], row['variant'], row['profile']].append(row)
+    fields = ['scene', 'fps', 'variant', 'profile']
     groups = []
-    for key, trials in sorted(indexed.items()):
-        group = dict(zip(['scene', 'fps', 'variant', 'profile'], key), trials=len(trials))
+    for key, trials in sorted(group_by(rows, fields).items()):
+        group = dict(zip(fields, key), trials=len(trials))
         group['metrics'] = {name: distribution([r['metrics'][name] for r in trials]) for name in trials[0]['metrics']}
         groups.append(group)
     return dict(trials=rows, groups=groups, rejected=rejected)

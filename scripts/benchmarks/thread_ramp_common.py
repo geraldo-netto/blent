@@ -31,8 +31,3 @@ def metadata(paths):
     return dict(revision=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
                 platform=platform.platform(), affinity=sorted(os.sched_getaffinity(0)),
                 sources=identity(paths), levels=LEVELS, ordering='seeded shuffle, seeds 600+repeat')
-
-
-def percentile(values, fraction):
-    ordered = sorted(values)
-    return ordered[max(0, __import__('math').ceil(len(ordered) * fraction) - 1)]

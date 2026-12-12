@@ -3,16 +3,19 @@
 import argparse
 import itertools
 import json
-import math
 from pathlib import Path
 import statistics
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from benchmark_stats import nearest_rank
 
 
 def p95(row):
-    samples = sorted(row['latency_ns'])
+    samples = row['latency_ns']
     if len(samples) != row['frames']:
         raise ValueError('Incomplete latency domain')
-    return samples[math.ceil(len(samples) * 0.95) - 1]
+    return nearest_rank(samples, .95)
 
 
 def mode_summary(rows):

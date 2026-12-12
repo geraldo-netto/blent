@@ -15,7 +15,8 @@ ROOT = Path(__file__).resolve().parents[1]/'benchmarks'
 def load(name):
     spec = importlib.util.spec_from_file_location(name.replace('-', '_'), ROOT/(name+'.py'))
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    with patch.object(sys, 'path', [str(ROOT), *sys.path]):
+        spec.loader.exec_module(module)
     return module
 
 
@@ -91,6 +92,91 @@ def rect_observations(root, value):
     (root/'surface.jsonl').write_text(json.dumps(dict(frames=[[1000, 3_010_000_000, 0], [0, 2**63 - 1, 0]])))
 
 
+class StatisticsTests(unittest.TestCase):
+    def test_t2262_percentile_rules_preserve_distinct_order_statistics(self):
+        stats = load('benchmark_stats')
+        for count, fraction, percent, expected in [
+            (20, .95, 95, (18, 18, 18, 19)),
+            (5, .95, 95, (4, 3, 4, 4)),
+            (4, .5, 50, (1, 1, 2, 2)),
+            (10, .5, 50, (4, 4, 4, 5)),
+            (1, 0, 0, (0, 0, 0, 0)),
+            (3, 1, 100, (2, 2, 2, 2)),
+        ]:
+            with self.subTest(count=count, fraction=fraction):
+                ordered = list(range(count))
+                self.assertEqual((
+                    stats.nearest_rank(reversed(ordered), fraction),
+                    stats.lower_index_percentile(ordered, fraction),
+                    stats.rounded_index_percentile(ordered, fraction),
+                    stats.capped_index_percentile(ordered, percent),
+                ), expected)
+
+    def test_t2262_empty_samples_keep_each_reports_contract(self):
+        stats = load('benchmark_stats')
+        for select, fraction in [
+            (stats.nearest_rank, .95), (stats.lower_index_percentile, .95),
+            (stats.rounded_index_percentile, .95), (stats.capped_index_percentile, 95),
+        ]:
+            with self.assertRaises(IndexError):
+                select([], fraction)
+        self.assertIsNone(load('summarize-decoder').percentile([], .95))
+        self.assertIsNone(load('summarize').distribution([]))
+        with self.assertRaisesRegex(ValueError, 'missing timing observations'):
+            load('summarize-profile-selection').percentiles([])
+
+    def test_t2262_distributions_preserve_summary_shape_and_missing_samples(self):
+        values = [8, 2, 2, 6]
+        expected = dict(median=4, minimum=2, maximum=8)
+        self.assertEqual(load('benchmark_stats').distribution(values), expected)
+        self.assertEqual(load('summarize-decoder').distribution([None, *values]), dict(expected, count=4))
+        window = load('summarize').distribution(values)
+        self.assertEqual(window, dict(expected, n=4, mean=4.5))
+        self.assertEqual(list(window), ['n', 'minimum', 'median', 'maximum', 'mean'])
+        allocations = load('android-allocations')
+        self.assertEqual(allocations.trial_range([dict(cpu=value) for value in values], 'cpu'), expected)
+        self.assertIsNone(allocations.trial_range([dict(cpu=2), dict(cpu=None)], 'cpu'))
+
+    def test_t2262_hosted_analyzers_require_the_complete_latency_domain(self):
+        schemas = [('android-tunnel/analyze', 'frames', 'Incomplete latency domain'),
+                   ('android-connection-idle/analyze_active', 'events', 'Incomplete event latency domain')]
+        for name, count, message in schemas:
+            with self.subTest(analyzer=name):
+                analyzer = load(name)
+                samples = list(reversed(range(20)))
+                self.assertEqual(analyzer.p95({count: 20, 'latency_ns': samples}), 18)
+                with self.assertRaisesRegex(ValueError, message):
+                    analyzer.p95({count: 21, 'latency_ns': samples})
+                with self.assertRaises(IndexError):
+                    analyzer.p95({count: 0, 'latency_ns': []})
+
+    def test_t2262_grouped_percentiles_remain_scoped_to_their_trials(self):
+        first = dict(scene='text', rate=60, times=dict(p50=1, p95=4, p99=9), samples=1)
+        second = dict(scene='text', rate=60, times=dict(p50=3, p95=8, p99=11), samples=1000)
+        third = dict(scene='text', rate=30, times=dict(p50=20, p95=40, p99=90), samples=3)
+        rows = [second, third, first]
+        keys = ['scene', 'rate']
+        stats = load('benchmark_stats')
+        self.assertEqual(stats.group_by(rows, keys), {('text', 60): [second, first], ('text', 30): [third]})
+        self.assertEqual(stats.group_by([], keys), {})
+        report = load('summarize-profile-selection')
+        self.assertEqual(report.aggregate([], keys, 'times'), [])
+        self.assertEqual(report.aggregate(rows, keys, 'times'), [
+            dict(scene='text', rate=30, runs=1, median_run_percentiles=third['times']),
+            dict(scene='text', rate=60, runs=2, median_run_percentiles=dict(p50=2, p95=6, p99=10)),
+        ])
+
+    def test_t2262_thread_ramp_ranks_each_trial_before_grouping(self):
+        report = load('summarize-thread-ramp')
+        first, second = dict(workers=1, repeat=0), dict(workers=1, repeat=1)
+        report.distribution(first, 'delay', range(100))
+        report.distribution(second, 'delay', [0])
+        self.assertEqual(report.aggregate([second, first], ['workers']), [
+            dict(workers=1, repeats=2, delay_p50=24.5, delay_p95=47, delay_p99=49),
+        ])
+        self.assertEqual(report.aggregate([], ['workers']), [])
+
+
 class ReportTests(unittest.TestCase):
     def test_t497_profile_report_keeps_usb_and_decoder_boundaries_separate(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -106,8 +192,7 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(result['usb_phases'][0]['samples'], 3)
 
     def test_t497_profile_report_rejects_duplicates_interruptions_and_receipt_changes(self):
-        with patch.object(sys, 'path', [str(ROOT), *sys.path]):
-            module = load('summarize-profile-selection')
+        module = load('summarize-profile-selection')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             write(root/'trial-0/request.json', dict(scene='text', encoder='h264_vaapi', rate=1))

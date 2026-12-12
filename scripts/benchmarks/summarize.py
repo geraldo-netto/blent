@@ -6,6 +6,8 @@ import json
 from pathlib import Path
 import re
 import statistics
+
+import benchmark_stats
 from observation_integrity import observation_integrity
 
 
@@ -22,8 +24,9 @@ def load_lines(folder, name):
 def distribution(values):
     if not values:
         return None
-    return dict(n=len(values), minimum=min(values), median=statistics.median(values),
-                maximum=max(values), mean=statistics.mean(values))
+    summary = benchmark_stats.distribution(values)
+    return dict(n=len(values), minimum=summary['minimum'], median=summary['median'],
+                maximum=summary['maximum'], mean=statistics.mean(values))
 
 
 def cpu_delta(before, after, seconds, hz):

@@ -1,15 +1,13 @@
 #!/usr/bin/env python3
 """Summarize T405 trial medians/ranges, retaining worst-lane nearest-rank p99."""
 import argparse
-import collections
 import json
-import math
 from pathlib import Path
-import statistics
+from benchmark_stats import distribution, group_by, nearest_rank
 
 
 def p99(values):
-    return sorted(values)[math.ceil(len(values) * 0.99) - 1]
+    return nearest_rank(values, .99)
 
 
 def metrics(row):
@@ -30,7 +28,7 @@ def summarize(rows):
     for name in values[0]:
         samples = [row[name] for row in values if row[name] is not None]
         if samples:
-            result[name] = dict(median=statistics.median(samples), minimum=min(samples), maximum=max(samples))
+            result[name] = distribution(samples)
     return result
 
 
@@ -40,10 +38,8 @@ def main():
     parser.add_argument('output', type=Path)
     args = parser.parse_args()
     source = json.loads(args.source.read_text())
-    groups = collections.defaultdict(list)
     keys = ['variant', 'size', 'sessions', 'frames', 'mode']
-    for row in source['trials']:
-        groups[tuple(row[key] for key in keys)].append(row)
+    groups = group_by(source['trials'], keys)
     results = [dict(zip(keys, key), **summarize(rows)) for key, rows in sorted(groups.items())]
     args.output.write_text(json.dumps(results, indent=2) + '\n')
 

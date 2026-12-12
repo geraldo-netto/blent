@@ -1,39 +1,27 @@
 #!/usr/bin/env python3
 """Summarize T389 repeated trials without treating transport FPS as display FPS."""
 import argparse
-from collections import defaultdict
 import json
-import math
 from pathlib import Path
-import statistics
-
-
-def percentile(values, fraction):
-    ordered = sorted(values)
-    return ordered[math.floor(fraction * (len(ordered) - 1))]
+from benchmark_stats import distribution, group_by, lower_index_percentile
 
 
 def metrics(row):
     streams = row['streams']
     frames = row['frames'] * row['sessions']
-    ages = [n / 1e6 for stream in streams for n in stream['age_ns']]
+    ages = sorted(n / 1e6 for stream in streams for n in stream['age_ns'])
     return dict(fps=frames * 1e9 / max(s['ns'] for s in streams),
                 cpu_ms_per_frame=sum(s['cpu_ns'] for s in streams) / frames / 1e6,
-                p50_ms=percentile(ages, .5), p95_ms=percentile(ages, .95), p99_ms=percentile(ages, .99),
+                p50_ms=lower_index_percentile(ages, .5), p95_ms=lower_index_percentile(ages, .95),
+                p99_ms=lower_index_percentile(ages, .99),
                 reads_per_frame=sum(s['reads'] for s in streams) / frames)
-
-
-def distribution(values):
-    return dict(median=statistics.median(values), minimum=min(values), maximum=max(values))
 
 
 def groups(path, fields):
     source = json.loads(path.read_text())
-    groups = defaultdict(list)
-    for row in source['trials']:
-        groups[tuple(row[field] for field in fields)].append(row)
+    grouped = group_by(source['trials'], fields)
     result = []
-    for key, rows in sorted(groups.items()):
+    for key, rows in sorted(grouped.items()):
         measured = [metrics(row) for row in rows]
         group = dict(zip(fields, key), trials=len(rows))
         group['metrics'] = {name: distribution([m[name] for m in measured]) for name in measured[0]}

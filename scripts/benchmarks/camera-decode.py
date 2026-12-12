@@ -15,6 +15,7 @@ import subprocess
 import threading
 import time
 import codec_artifacts as artifacts
+from benchmark_stats import capped_index_percentile
 
 
 def source(root, width, height, frames):
@@ -111,7 +112,7 @@ def replay(root, packets, width, height, mode, rotation, serial):
                 returncode=status, frames=len(received), input_frames=len(packets),
                 sha256=digest.hexdigest(), startup_ms=(received[0]-started)/1e6 if received else None,
                 age_p50_ms=statistics.median(ages) if ages else None,
-                age_p95_ms=ages[min(len(ages)-1,len(ages)*95//100)] if ages else None,
+                age_p95_ms=capped_index_percentile(ages, 95) if ages else None,
                 cpu_ms=((after.ru_utime+after.ru_stime)-(before.ru_utime+before.ru_stime))*1000,
                 rss_peak_kib=max(rss,default=0), stderr=errors.read_text())
 
