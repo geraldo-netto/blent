@@ -185,3 +185,41 @@ async fn t1467_live_shadow_and_mirror_updates_preserve_reader_and_pool() {
     assert_eq!(rotated[19199], 200);
     assert_eq!(pool.slots.len(), 3);
 }
+
+#[tokio::test]
+async fn t2311_shadow_meter_excludes_quarter_turn_bars() {
+    use blent_config::camera::{CameraProfile, ShadowMode};
+    let profile = CameraProfile {
+        width: 1280,
+        height: 720,
+        shadow_mode: ShadowMode::Auto,
+        shadow_strength: 100,
+        ..Default::default()
+    };
+    for rotation in [0, 1, 3] {
+        let mut pool =
+            Pool::for_session(crate::camera_live::Session::new(profile.clone())).unwrap();
+        pool.orient(rotation).unwrap();
+        let mut scene = vec![128; profile.frame_bytes().unwrap()];
+        let center = 360 * 1280 + 640;
+        let grey = pool.read(&mut scene.as_slice()).await.unwrap().unwrap();
+        assert_eq!(
+            grey[center], 128,
+            "uniform grey at {rotation} quarter-turns"
+        );
+        scene[..1280 * 720].fill(235);
+        for y in 180..540 {
+            scene[y * 1280 + 320..y * 1280 + 960].fill(40);
+        }
+        let backlit = pool.read(&mut scene.as_slice()).await.unwrap().unwrap();
+        assert!(backlit[center] > 40);
+        if rotation != 0 {
+            for frame in [grey, backlit] {
+                for row in frame[..1280 * 720].as_chunks::<1280>().0 {
+                    assert!(row[..438].iter().chain(&row[842..]).all(|&y| y == 16));
+                }
+                assert!(frame[1280 * 720..].iter().all(|&c| c == 128));
+            }
+        }
+    }
+}

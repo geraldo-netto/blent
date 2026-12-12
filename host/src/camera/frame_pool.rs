@@ -60,13 +60,12 @@ impl Pool {
                 input.read_exact(bytes).await?;
                 if let Some(live) = &self.live {
                     let (revision, image) = live.observe_frame(bytes)?;
-                    self.transform
-                        .as_mut()
-                        .unwrap()
-                        .apply(image.oriented(self.sensor_rotation)?, bytes)?;
+                    // Meter the full active picture before a quarter turn adds black bars.
+                    let oriented = image.oriented(self.sensor_rotation)?;
                     let brightness = self.brightness.as_mut().unwrap();
                     brightness.update(image.shadows, image.strength)?;
                     brightness.apply(bytes)?;
+                    self.transform.as_mut().unwrap().apply(oriented, bytes)?;
                     live.applied(revision);
                 }
                 return Ok(Some(slot.clone()));
