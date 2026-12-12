@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import tarfile
 
+import appimage_pair
 import elf
 import ffmpeg_bundle
 import ffmpeg_identity
@@ -91,15 +92,14 @@ def stage_metadata(repo, appdir):
 
 
 def build(args):
+    output = args.output.resolve()
+    with appimage_pair.staging(output, args.version) as (work, image, archive):
+        assemble(args, work, image, archive)
+
+
+def assemble(args, work, image, source_archive):
     repo = Path(__file__).resolve().parents[2]
-    bundle, output = args.bundle.resolve(), args.output.resolve()
-    output.mkdir(parents=True, exist_ok=True)
-    for suffix in ('x86_64.AppImage', 'AppImage-sources.tar.gz'):
-        (output / f'blent-{args.version}-{suffix}').unlink(missing_ok=True)
-    work = output / 'appimage-work'
-    if work.exists():
-        shutil.rmtree(work)
-    work.mkdir()
+    bundle = args.bundle.resolve()
     appdir = work / 'Blent.AppDir'
     ffmpeg_prefix = args.ffmpeg_prefix or ffmpeg_bundle.prepare(args.ffmpeg_cache.resolve(), args.ffmpeg_jobs)
     paths = stage(repo, bundle, appdir, ffmpeg_prefix.resolve())
@@ -109,12 +109,12 @@ def build(args):
     runtime_build.bundle_depth(appdir)
     runtime = runtime_build.build(source_dir, work / 'runtime-build')
     shutil.copytree(work / 'runtime-build/blent-runtime-build', source_dir / 'blent-runtime-build')
-    with tarfile.open(output / f'blent-{args.version}-AppImage-sources.tar.gz', 'w:gz') as archive:
+    with tarfile.open(source_archive, 'w:gz') as archive:
         archive.add(source_dir, arcname='sources')
     pinned = tools.prepare(args.tool_cache)
     subprocess.run([str(pinned['appimagetool']), '--appimage-extract-and-run', '--no-appstream',
                     '--runtime-file', str(runtime), '--mksquashfs-opt', '-processors',
-                    '--mksquashfs-opt', '2', str(appdir), str(output / f'blent-{args.version}-x86_64.AppImage')],
+                    '--mksquashfs-opt', '2', str(appdir), str(image)],
                    check=True, env=dict(os.environ, ARCH='x86_64'))
 
 

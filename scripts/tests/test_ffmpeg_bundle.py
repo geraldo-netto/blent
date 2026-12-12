@@ -284,13 +284,17 @@ class FFmpegBundleTests(unittest.TestCase):
         def collect(_repo, _paths, destination, _notices, _evdi, _cache, supplied):
             self.assertEqual(supplied, prefix)
             destination.mkdir()
+        def package_image(command, **_kwargs):
+            target = Path(command[-1])
+            target.write_bytes(b'\x7fELFimage')
+            target.chmod(0o755)
         with patch.object(codec, 'prepare', return_value=prefix) as prepare, \
                 patch.object(build, 'stage', return_value=[]) as stage, \
                 patch.object(sources, 'collect', side_effect=collect), \
                 patch.object(build.tools, 'prepare', return_value={'appimagetool': Path('/bin/true')}), \
                 patch.object(build.runtime_build, 'build', return_value=self.root/'runtime') as runtime, \
                 patch.object(build.shutil, 'copytree') as recipe, \
-                patch.object(build.subprocess, 'run') as package:
+                patch.object(build.subprocess, 'run', side_effect=package_image) as package:
             build.build(args)
             prepare.assert_called_once_with(args.ffmpeg_cache.resolve(), 3)
             self.assertEqual(stage.call_args.args[-1], prefix)

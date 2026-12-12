@@ -11,9 +11,12 @@ p = argparse.ArgumentParser()
 p.add_argument('--bundle'); p.add_argument('--output'); p.add_argument('--version'); p.add_argument('--evdi-source')
 a = p.parse_args()
 if os.environ.get('BLENT_TEST_MODE') == 'appimage': raise SystemExit(42)
+if os.environ.get('BLENT_TEST_MODE') == 'noop': raise SystemExit(0)
 out = Path(a.output)
 for suffix in ('x86_64.AppImage', 'AppImage-sources.tar.gz'):
-    (out / f'blent-{a.version}-{suffix}').write_text('new')
+    staged = out / 'private-build'
+    staged.write_text('new')
+    staged.replace(out / f'blent-{a.version}-{suffix}')
 source = Path(a.bundle)
 target = out / 'appimage-docs-fixture'
 if target.exists(): shutil.rmtree(target)

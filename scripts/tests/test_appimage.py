@@ -705,6 +705,182 @@ root.with_suffix('.gui').write_text(os.environ['APPDIR'])
         with patch.object(build.shutil, 'which', return_value=None):
             self.assertEqual(build.stock_paths(self.root/'pinned'), [*stock[:2], Path('/nonexistent/adb')])
 
+    def build_pair(self, package):
+        args = SimpleNamespace(bundle=self.root/'bundle', output=self.root/'output', version='1.2.3',
+                               evdi_source=self.root/'evdi', source_cache=self.root/'cache', tool_cache=self.root/'tools',
+                               ffmpeg_prefix=self.root/'pinned')
+
+        def collect(_repo, _paths, destination, *_args):
+            destination.mkdir()
+            (destination / 'LICENSE').write_text('new source')
+
+        def invoke(command, **_kwargs):
+            package(Path(command[-1]))
+
+        with patch.object(build, 'stage', return_value=[]), patch.object(sources, 'collect', side_effect=collect), \
+                patch.object(tools, 'prepare', return_value={'appimagetool': 'fixture'}), \
+                patch.object(build.runtime_build, 'build', return_value=self.root/'runtime'), \
+                patch.object(build.shutil, 'copytree'), patch.object(build.subprocess, 'run', side_effect=invoke):
+            build.build(args)
+
+    def prior_pair(self):
+        image = self.write(self.root/'output/blent-1.2.3-x86_64.AppImage', 'old image')
+        archive = self.write(self.root/'output/blent-1.2.3-AppImage-sources.tar.gz', 'old source')
+        return image, archive
+
+    def test_t2432_failure_cancellation_and_invalid_outputs_keep_prior_pair(self):
+        image, archive = self.prior_pair()
+        for failure in [subprocess.CalledProcessError(1, 'appimagetool'), KeyboardInterrupt(), None, b'', b'junk']:
+            with self.subTest(failure=failure):
+                def package(target):
+                    if isinstance(failure, BaseException):
+                        target.write_bytes(b'partial')
+                        raise failure
+                    if failure is not None:
+                        target.write_bytes(failure)
+                        target.chmod(0o755)
+                with self.assertRaises((subprocess.CalledProcessError, KeyboardInterrupt, OSError, ValueError)):
+                    self.build_pair(package)
+                self.assertEqual(image.read_text(), 'old image')
+                self.assertEqual(archive.read_text(), 'old source')
+
+    def test_t2432_partial_publication_rolls_back_both_files_then_retries(self):
+        image, archive = self.prior_pair()
+        original = os.replace
+        interrupted = False
+
+        def cancel(source, target):
+            nonlocal interrupted
+            original(source, target)
+            if Path(target) == archive and not interrupted:
+                interrupted = True
+                raise KeyboardInterrupt()
+
+        def package(target):
+            self.write(target, '\x7fELFnew image')
+
+        with patch.object(os, 'replace', side_effect=cancel), self.assertRaises(KeyboardInterrupt):
+            self.build_pair(package)
+        self.assertTrue(interrupted)
+        self.assertEqual(image.read_text(), 'old image')
+        self.assertEqual(archive.read_text(), 'old source')
+        self.build_pair(package)
+        self.assertEqual(image.read_text(), '\x7fELFnew image')
+        with tarfile.open(archive) as source:
+            self.assertEqual(source.extractfile('sources/LICENSE').read(), b'new source')
+
+    def test_t2432_interrupted_initial_publication_leaves_no_partial_pair(self):
+        image = self.root / 'output/blent-1.2.3-x86_64.AppImage'
+        archive = self.root / 'output/blent-1.2.3-AppImage-sources.tar.gz'
+        original = os.replace
+
+        def fail(source, target):
+            if Path(target) == image:
+                self.assertTrue(archive.exists())
+                raise OSError('image publication failed')
+            original(source, target)
+
+        with patch.object(os, 'replace', side_effect=fail), self.assertRaisesRegex(OSError, 'image publication failed'):
+            self.build_pair(lambda target: self.write(target, '\x7fELFnew image'))
+        self.assertFalse(image.exists())
+        self.assertFalse(archive.exists())
+
+    def test_t2432_interrupted_rollback_is_recovered_before_the_next_build(self):
+        image, archive = self.prior_pair()
+        original_replace = os.replace
+        original_link = os.link
+
+        def publish(source, target):
+            original_replace(source, target)
+            if Path(target) == archive:
+                raise KeyboardInterrupt()
+
+        def restore(source, target, **kwargs):
+            if Path(target) == image:
+                raise OSError('rollback interrupted')
+            original_link(source, target, **kwargs)
+
+        with patch.object(os, 'replace', side_effect=publish), patch.object(os, 'link', side_effect=restore):
+            with self.assertRaisesRegex(OSError, 'rollback interrupted'):
+                self.build_pair(lambda target: self.write(target, '\x7fELFnew image'))
+
+        def after_recovery(_target):
+            self.assertEqual(image.read_text(), 'old image')
+            self.assertEqual(archive.read_text(), 'old source')
+            raise KeyboardInterrupt()
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.build_pair(after_recovery)
+        self.assertEqual(image.read_text(), 'old image')
+        self.assertEqual(archive.read_text(), 'old source')
+
+    def test_t2432_competing_builder_cannot_reset_an_owned_workspace(self):
+        self.prior_pair()
+
+        def first(target):
+            with self.assertRaises(BlockingIOError):
+                self.build_pair(lambda _path: self.fail('second builder entered'))
+            self.write(target, '\x7fELFnew image')
+
+        self.build_pair(first)
+
+    def test_t2432_killed_publisher_recovers_prior_pair_and_reclaims_staging(self):
+        import signal
+        image, archive = self.prior_pair()
+        child = """
+import os, signal, sys
+from pathlib import Path
+from unittest.mock import patch
+from test_appimage import AppImageTest
+fixture = AppImageTest()
+fixture.root = Path(sys.argv[1])
+replace = os.replace
+def publish(source, target):
+    replace(source, target)
+    if Path(target) == Path(sys.argv[2]):
+        (fixture.root / 'abandoned').write_text(str(Path(source).parent))
+        os.kill(os.getpid(), signal.SIGKILL)
+with patch.object(os, 'replace', side_effect=publish):
+    fixture.build_pair(lambda image: fixture.write(image, '\\x7fELFnew image'))
+"""
+        result = subprocess.run([sys.executable, '-c', child, self.root, archive], cwd=Path(__file__).parent)
+        self.assertEqual(result.returncode, -signal.SIGKILL)
+        abandoned = Path((self.root / 'abandoned').read_text())
+        self.assertTrue(abandoned.is_dir())
+        self.assertFalse(image.exists())
+
+        def after_restart(_target):
+            self.assertFalse(abandoned.exists(), 'abandoned staging tree survived retry')
+            self.assertEqual(image.read_text(), 'old image')
+            self.assertEqual(archive.read_text(), 'old source')
+            raise KeyboardInterrupt()
+
+        with self.assertRaises(KeyboardInterrupt):
+            self.build_pair(after_restart)
+
+    def test_t2432_truncated_archive_and_invalid_image_preserve_prior_pair(self):
+        image, archive = self.prior_pair()
+
+        def truncated(target):
+            self.write(target, '\x7fELFnew image')
+            source = target.parent / archive.name
+            source.write_bytes(source.read_bytes()[:-4])
+
+        with self.assertRaises((ValueError, EOFError, OSError, tarfile.TarError)):
+            self.build_pair(truncated)
+        with self.assertRaises(ValueError):
+            self.build_pair(lambda target: target.write_bytes(b'\x7fELFnew image'))
+        with patch.object(tarfile.TarFile, 'add'), self.assertRaises(ValueError):
+            self.build_pair(lambda target: self.write(target, '\x7fELFnew image'))
+        self.assertEqual(image.read_text(), 'old image')
+        self.assertEqual(archive.read_text(), 'old source')
+        image.unlink()
+        image.symlink_to(archive)
+        with self.assertRaises(ValueError):
+            self.build_pair(lambda target: self.write(target, '\x7fELFnew image'))
+        self.assertTrue(image.is_symlink())
+        self.assertEqual(archive.read_text(), 'old source')
+
     def test_t497_build_replaces_stale_assets_and_archives_corresponding_sources(self):
         args = SimpleNamespace(bundle=self.root/'bundle', output=self.root/'output', version='1.2.3',
                                evdi_source=self.root/'evdi', source_cache=self.root/'cache', tool_cache=self.root/'tools',
@@ -712,7 +888,7 @@ root.with_suffix('.gui').write_text(os.environ['APPDIR'])
         self.write(args.output/'appimage-work/stale', 'stale')
         image = args.output/'blent-1.2.3-x86_64.AppImage'
         self.write(image, 'old image')
-        tool = self.write(self.root/'appimagetool', '#!/bin/sh\nfor last do :; done\nprintf image > "$last"\nprintf "%s\\n" "$@" > "$0.args"\n')
+        tool = self.write(self.root/'appimagetool', '#!/bin/sh\nfor last do :; done\nprintf "\\177ELFimage" > "$last"\nchmod +x "$last"\nprintf "%s\\n" "$@" > "$0.args"\n')
         def collect(_repo, _paths, destination, _notices, _evdi, _cache, prefix):
             self.assertEqual(prefix, self.root/'pinned')
             destination.mkdir(parents=True)
@@ -727,7 +903,7 @@ root.with_suffix('.gui').write_text(os.environ['APPDIR'])
         recipe.assert_called_once_with(args.output/'appimage-work/runtime-build/blent-runtime-build', args.output/'appimage-work/sources/blent-runtime-build')
         depth.assert_called_once_with(args.output/'appimage-work/Blent.AppDir')
         self.assertFalse((args.output/'appimage-work/stale').exists())
-        self.assertEqual(image.read_text(), 'image')
+        self.assertEqual(image.read_text(), '\x7fELFimage')
         with tarfile.open(args.output/'blent-1.2.3-AppImage-sources.tar.gz') as archive:
             self.assertEqual(archive.extractfile('sources/LICENSE').read(), b'source fixture')
         self.assertIn('--runtime-file\n' + str(self.root/'runtime'), tool.with_suffix('.args').read_text())

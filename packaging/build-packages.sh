@@ -9,9 +9,14 @@ VERSION="$(sed -n 's/^VERSION = //p' Makefile)"
 D="dist/blent-$VERSION"
 [ -x "$D/bin/blent" ] || { echo "run scripts/build-release.sh first"; exit 1; }
 
-# Remove prior outputs and success marker before entering the container.
-rm -f "dist/blent-$VERSION-x86_64.AppImage" "dist/blent-$VERSION-AppImage-sources.tar.gz" \
-      "dist/blent-$VERSION-PKGBUILD.tar.gz" dist/.packages-ok
+# Retain the prior AppImage pair on failure. A successful build must
+# replace both regular files, even if a container returns success without work.
+rm -f "dist/blent-$VERSION-PKGBUILD.tar.gz" dist/.packages-ok
+pair=("dist/blent-$VERSION-x86_64.AppImage" "dist/blent-$VERSION-AppImage-sources.tar.gz")
+declare -A previous
+for asset in "${pair[@]}"; do
+  if [[ -f $asset ]]; then previous[$asset]=$(stat -c '%d:%i' "$asset"); fi
+done
 
 distrobox enter "${BLENT_BUILD_CONTAINER:-blent-build}" -- bash -lc '
   set -euo pipefail
@@ -25,8 +30,11 @@ distrobox enter "${BLENT_BUILD_CONTAINER:-blent-build}" -- bash -lc '
 ' blent-packages "$PWD" "$VERSION" "$D"
 [ -f dist/.packages-ok ] || { echo "!! package build inside container failed"; exit 1; }
 rm -f dist/.packages-ok
-[ -s "dist/blent-$VERSION-x86_64.AppImage" ] && [ -s "dist/blent-$VERSION-AppImage-sources.tar.gz" ] \
-  || { echo "!! package outputs missing"; exit 1; }
+for asset in "${pair[@]}"; do
+  [[ -f $asset && ! -L $asset && -s $asset ]] || { echo "!! package output missing: $asset"; exit 1; }
+  identity=$(stat -c '%d:%i' "$asset")
+  [[ $identity != "${previous[$asset]:-}" ]] || { echo "!! stale package output: $asset"; exit 1; }
+done
 
 # Arch users get the PKGBUILD as a release file too; makepkg needs the
 # install script next to it, hence a small archive rather than a bare file.

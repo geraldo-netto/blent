@@ -57,7 +57,7 @@ exit 0
                     self.assertEqual((root / 'clone-called').exists(), mode == 'missing')
 
     def test_t101_container_and_appimage_failures_reject_stale_assets(self):
-        for mode in ['container', 'appimage', 'success']:
+        for mode in ['container', 'appimage', 'noop', 'success']:
             with self.subTest(mode=mode), tempfile.TemporaryDirectory(prefix='blent-packages-') as tmp:
                 root = Path(tmp)
                 assets = self.create_fixture(root)
@@ -71,7 +71,8 @@ exit 0
                     self.assertFalse((root / 'dist' / assets[-1]).exists())
                     for name in assets[:-1]:
                         path = root / 'dist' / name
-                        self.assertFalse(path.exists() and path.read_text() == 'stale')
+                        self.assertEqual(path.read_text(), 'stale', 'T2432 prior package was lost')
+                    self.assertFalse((root / 'dist/.packages-ok').exists())
 
     def test_t1624_generated_arch_sources_have_real_checksums(self):
         import hashlib
