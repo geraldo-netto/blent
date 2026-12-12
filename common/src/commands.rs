@@ -5,7 +5,7 @@
 //! Work delegated to another service can outlive the owned process tree.
 use std::io;
 use std::process::{Command, ExitStatus, Output, Stdio};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 mod output;
 mod output_limits;
@@ -144,12 +144,23 @@ fn reap_reserved(
     // Poll only through the configured control budget, even after a successful
     // signal. A failed signal never authorizes an unbounded wait either.
     let budget = crate::retirement_limits::reap_budget().unwrap_or(Duration::from_millis(100));
-    let end = std::time::Instant::now() + budget;
-    while signalled.is_ok() && std::time::Instant::now() < end {
-        if matches!(child.try_wait(), Ok(Some(_))) {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(1));
+    let end = Instant::now() + budget;
+    if signalled.is_ok()
+        && poll_sync(
+            end,
+            || Duration::from_millis(1),
+            || {
+                // A reaper never polls beyond its control budget. A failed
+                // observation keeps the original child available for transfer.
+                if Instant::now() >= end {
+                    return Err(timed_out());
+                }
+                Ok(child.try_wait().ok().flatten())
+            },
+        )
+        .is_ok()
+    {
+        return;
     }
     admission.retain(retirement::SyncChild {
         child,
@@ -210,27 +221,46 @@ pub async fn wait_until(mut ready: impl FnMut() -> bool) {
 fn wait_collected(
     child: &mut std::process::Child,
     output: &mut CapturedOutput,
-    deadline: std::time::Instant,
+    deadline: Instant,
 ) -> io::Result<Output> {
     let mut backoff = crate::idle_wait::Backoff::command();
+    let status = poll_sync(
+        deadline,
+        || backoff.next(),
+        || {
+            if let Some(result) = output.poll_result() {
+                return Err(result
+                    .err()
+                    .unwrap_or_else(|| io::Error::other("collector completed before child")));
+            }
+            child.try_wait()
+        },
+    )?;
+    output.finish_sync(status, deadline)
+}
+
+/// Inspect once before checking expiry. A ready value or observation error has
+/// priority over timeout; a caller with a strict cutoff guards its own poll.
+fn poll_sync<T>(
+    deadline: Instant,
+    mut delay: impl FnMut() -> Duration,
+    mut poll: impl FnMut() -> io::Result<Option<T>>,
+) -> io::Result<T> {
     loop {
-        if let Some(result) = output.poll_result() {
-            return Err(result
-                .err()
-                .unwrap_or_else(|| io::Error::other("collector completed before child")));
+        if let Some(value) = poll()? {
+            return Ok(value);
         }
-        if let Some(status) = child.try_wait()? {
-            return output.finish_sync(status, deadline);
-        }
-        if std::time::Instant::now() >= deadline {
+        if Instant::now() >= deadline {
             return Err(timed_out());
         }
-        std::thread::sleep(
-            backoff
-                .next()
-                .min(deadline.saturating_duration_since(std::time::Instant::now())),
-        );
+        sleep_before(Some(deadline), delay());
     }
+}
+
+fn sleep_before(deadline: Option<Instant>, delay: Duration) {
+    std::thread::sleep(deadline.map_or(delay, |end| {
+        delay.min(end.saturating_duration_since(Instant::now()))
+    }));
 }
 
 pub trait AsyncCommandExt {

@@ -2,7 +2,7 @@
 use super::{
     output_limits::{Bytes, Limits},
     output_pipe::Reader,
-    timed_out,
+    poll_sync, sleep_before, timed_out,
 };
 use crate::retirement::Completion;
 use crate::retirement::{Admission, Pool, PoolCache};
@@ -92,19 +92,12 @@ impl CapturedOutput {
     pub fn finish_sync(&mut self, status: ExitStatus, deadline: Instant) -> io::Result<Output> {
         self.child_exited();
         let mut backoff = crate::idle_wait::Backoff::command();
-        loop {
-            if let Some(result) = self.poll_result() {
-                return result.map(|bytes| output(status, bytes));
-            }
-            if Instant::now() >= deadline {
-                return Err(timed_out());
-            }
-            std::thread::sleep(
-                backoff
-                    .next()
-                    .min(deadline.saturating_duration_since(Instant::now())),
-            );
-        }
+        let bytes = poll_sync(
+            deadline,
+            || backoff.next(),
+            || self.poll_result().transpose(),
+        )?;
+        Ok(output(status, bytes))
     }
     pub async fn finish_async(&mut self, status: ExitStatus) -> io::Result<Output> {
         self.child_exited();
@@ -162,10 +155,7 @@ fn collect(
             if observed == FINISHED {
                 return Ok(bytes.streams);
             }
-            let delay = backoff.next();
-            std::thread::sleep(deadline.map_or(delay, |end| {
-                delay.min(end.saturating_duration_since(Instant::now()))
-            }));
+            sleep_before(deadline, backoff.next());
         } else {
             backoff.reset();
         }

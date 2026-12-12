@@ -1,18 +1,41 @@
 //! Shared bounded lifecycle policy; native adapters supply state and operations.
 use anyhow::Result;
-use std::time::{Duration, Instant};
+use std::{
+    ops::ControlFlow,
+    time::{Duration, Instant},
+};
 
 /// Poll native state without allowing an absent/unresponsive service to hang UI.
 pub fn wait_until(timeout: Duration, mut ready: impl FnMut() -> Result<bool>) -> Result<()> {
+    poll_transition(
+        timeout,
+        || match ready() {
+            Ok(false) => ControlFlow::Continue(()),
+            Ok(true) => ControlFlow::Break(Ok(())),
+            Err(error) => ControlFlow::Break(Err(error)),
+        },
+        |remaining| std::thread::sleep(Duration::from_millis(20).min(remaining)),
+        |()| Err(anyhow::anyhow!("daemon transition timed out")),
+    )
+}
+
+/// Pending observations carry the information returned at expiry. Completed
+/// observations bypass the deadline, including an immediate error.
+pub(crate) fn poll_transition<T, Pending>(
+    timeout: Duration,
+    mut observe: impl FnMut() -> ControlFlow<T, Pending>,
+    wait: impl Fn(Duration),
+    expired: impl FnOnce(Pending) -> T,
+) -> T {
     let started = Instant::now();
     loop {
-        if ready()? {
-            return Ok(());
+        match observe() {
+            ControlFlow::Break(result) => return result,
+            ControlFlow::Continue(pending) if started.elapsed() >= timeout => {
+                return expired(pending);
+            }
+            ControlFlow::Continue(_) => wait(timeout.saturating_sub(started.elapsed())),
         }
-        anyhow::ensure!(started.elapsed() < timeout, "daemon transition timed out");
-        std::thread::sleep(
-            Duration::from_millis(20).min(timeout.saturating_sub(started.elapsed())),
-        );
     }
 }
 

@@ -3,7 +3,7 @@
 use super::Priority;
 use crate::{commands::SyncCommandExt, linux::processes::Process};
 use anyhow::{ensure, Context, Result};
-use std::{path::Path, process::Command, time::Duration};
+use std::{ops::ControlFlow, path::Path, process::Command, time::Duration};
 
 fn weight(priority: Priority) -> u32 {
     match priority {
@@ -123,14 +123,15 @@ fn apply_pid(pid: u32, priority: Priority) -> Result<String> {
 }
 
 fn wait_effective(timeout: Duration, mut read: impl FnMut() -> Result<String>) -> Result<String> {
-    let deadline = std::time::Instant::now() + timeout;
-    loop {
-        match read() {
-            Ok(value) => return Ok(value),
-            Err(error) if std::time::Instant::now() >= deadline => return Err(error),
-            Err(_) => std::thread::sleep(Duration::from_millis(10)),
-        }
-    }
+    crate::lifecycle::poll_transition(
+        timeout,
+        || match read() {
+            Ok(value) => ControlFlow::Break(Ok(value)),
+            Err(error) => ControlFlow::Continue(error),
+        },
+        |_| std::thread::sleep(Duration::from_millis(10)),
+        Err,
+    )
 }
 
 pub(super) fn apply_current(priority: Priority) -> Result<String> {
