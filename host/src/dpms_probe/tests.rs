@@ -78,8 +78,11 @@ fn t1013_actual_xlib_private_server_and_missing_display_report_native_capability
         let output = std::process::Command::new("xvfb-run")
             .args([
                 "-a",
+                "-e",
+                "/dev/stderr",
                 "-s",
-                "-screen 0 64x64x24 -nolisten tcp -extension DPMS",
+                // Each probe closes its connection. Keep the fixture alive between clients.
+                "-screen 0 64x64x24 -nolisten tcp -extension DPMS -noreset -audit 4",
             ])
             .arg(std::env::current_exe().unwrap())
             .args(["--exact", TEST, "--nocapture"])
@@ -94,14 +97,32 @@ fn t1013_actual_xlib_private_server_and_missing_display_report_native_capability
         );
         return;
     }
+    let marker = server_generation_marker(false);
     assert!(!Device::open().unwrap().sample().unwrap().supported);
     dispatch(arguments(&["--blent-activity-dpms", "1", "1"]))
         .unwrap()
         .unwrap();
+    assert_eq!(
+        server_generation_marker(true),
+        marker,
+        "T2493: the private X server reset between DPMS clients"
+    );
     std::env::set_var("DISPLAY", "invalid-display");
     assert!(dispatch(arguments(&["--blent-activity-dpms", "1", "1"]))
         .unwrap()
         .is_err());
+}
+
+// A dynamically interned atom survives client disconnects only within one server generation.
+fn server_generation_marker(only_if_exists: bool) -> u32 {
+    use x11rb::protocol::xproto::ConnectionExt;
+    let (connection, _) = x11rb::connect(None).expect("connect to private Xvfb");
+    connection
+        .intern_atom(only_if_exists, b"_BLENT_T2493_GENERATION")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom
 }
 
 #[test]
