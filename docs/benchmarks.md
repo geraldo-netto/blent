@@ -50,7 +50,7 @@ evidence, look up the checks for that revision and workload.
 | GPU prototype (removed 2026-12-12) | Historical: matched USB trials measured process CPU down 32.7% and source-update-to-render-ACK median up from 28.72 to 37.43 ms. The opt-in X11 GPU capture helper was never shipped and has been deleted; EVDI/FIFO is the only capture path. |
 | Conversion and workers | T383 dirty-work scheduling, scaled kernels, scalar/vector comparisons and 128 participants. Isolated CPU results, not display or battery gains. |
 | Packet storage | Owned libavcodec buffers, allocation/pool reuse and slow-consumer retention; only this stage is measured. |
-| CLI assembly | T407 owned reads and bounded assembly against T384, with 1/2/4 sessions; preserves push and actual read-boundary measurements. |
+| CLI assembly | T407 recorded owned reads and bounded assembly against T384 with 1/2/4 sessions. Current replay profiles the framed reader. |
 | Timing bookkeeping | T404 Android lookup cache and Rust acknowledgement/sample reuse: lookup times and allocation calls, not display latency or power. |
 | Decoder profiles | T386 lifetime/recreation checks, 84 profile and 36 correlated trace trials. Keeps synchronous defaults and distinguishes output from render notifications. |
 | Frame pacing | T399: 96 valid trials and whole-picture admission. Sparse input increased delay; render-latest found no ready backlog. Defaults retained. |
@@ -290,7 +290,7 @@ remote application of a message; use the host response for authoritative mode.
 ## Annex B packetizer replay
 
 The packetizer groups encoded video data into complete pictures for transmission.
-This replay measures that work in isolation, using synthetic data.
+The current replay feeds synthetic packets through the production framecrc reader and Annex B assembler.
 
 <details>
 <summary>Commands, before/after table and exact measurement method</summary>
@@ -330,18 +330,15 @@ repeated scans; the cursor reduces that to about 4.20 MB. Its explicit copies
 fall from about 14.71 MB to 10.50 MB. Input buffering and access-unit assembly
 still copy payload bytes; this is not a zero-copy pipeline.
 
-The optimized packetizer retains an incremental scan cursor, rechecks only
-possible split-prefix bytes, and borrows each complete NAL from the owned
-input buffer while assembling packets. It retains input capacity and shares
-immutable codec configuration through `Bytes`. Updating parameter sets creates
-a new configuration, so queued packets retain their original headers. Start-code
-lengths, partial NALs, multi-slice pictures, prefix SEI ownership, IDR/IRAP join
-points, sequence allocation and encoder-generation retirement remain unchanged.
+The historical T384 packetizer retained an incremental scan cursor and rechecked
+possible split-prefix bytes. It borrowed complete NALs from an input buffer and
+shared immutable codec configuration through `Bytes`. The current reader receives
+complete AVPackets from FFmpeg, checks their size and checksum, and delivers
+each packet to the Annex B assembler. Queued packets retain their original
+headers across parameter-set changes.
 
 The normal test suite compares chunk sizes 1–129, mixed three/four-byte prefixes,
-incomplete tails and large payloads. The same new characterizations pass on the
-baseline and optimized implementations; the pre-existing packetization and
-software encode/decode regressions remain. Timing has no pass/fail threshold.
+incomplete tails and large payloads. Complete framed packets preserve payloads across fragmentation. A packet ending in an empty NAL is rejected. The software encode/decode regressions run against stock FFmpeg. Timing has no pass/fail threshold.
 The allocator and copy/scan counters are compiled only into the default host's
 test binary, and measurement is enabled only on the calling test thread.
 

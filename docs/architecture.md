@@ -634,9 +634,8 @@ Immutable `MediaBytes` preserve each queued packet's configuration and full
 backing-allocation identity. NAL, access-unit and combined-configuration bounds
 apply before queue admission. A CLI assembly report
 recorded the ownership limits, real H.264/HEVC decode checks and comparison with
-the committed T384 baseline; its former unframed read path and
-[T384's original replay](benchmarks.md#annex-b-packetizer-replay) remain as test
-and benchmark comparisons. A framed packet report
+the committed T384 baseline. The [current replay](benchmarks.md#annex-b-packetizer-replay)
+uses the production framed reader. The historical unframed measurements remain in the report. A framed packet report
 measured the subsequent sparse-cadence improvement. `capture::fifo` owns the
 created FIFO inode through an `O_PATH` descriptor, which does not count as a
 pipe reader or writer. Cleanup removes only that owned inode if it still occupies

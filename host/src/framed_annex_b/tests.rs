@@ -328,3 +328,48 @@ async fn t575_native_stock_ffmpeg_packets_use_the_existing_wire_contract() {
     }
     assert_eq!(parser.read_from(&mut input).await.unwrap().0, 0);
 }
+
+struct Fragments<'a> {
+    data: &'a [u8],
+    chunk: usize,
+}
+impl tokio::io::AsyncRead for Fragments<'_> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        _context: &mut std::task::Context<'_>,
+        output: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        let count = self.chunk.min(self.data.len()).min(output.remaining());
+        output.put_slice(&self.data[..count]);
+        self.data = &self.data[count..];
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+/// Feed the production framed reader at actual transport fragment boundaries.
+pub(crate) async fn replay(
+    codec: Codec,
+    data: &[u8],
+    chunk: usize,
+    mut consume: impl FnMut(VideoPacket),
+) -> Result<()> {
+    assert!(chunk > 0);
+    let mut input = BufReader::new(Fragments { data, chunk });
+    let mut parser = FramedAnnexB::new(codec, Default::default());
+    loop {
+        let (count, output) = parser.read_from(&mut input).await?;
+        assert!(parser.payload.capacity() <= crate::video_queue::MAX_FRAME_BYTES);
+        for packet in output {
+            consume(packet);
+        }
+        if count == 0 {
+            return Ok(());
+        }
+    }
+}
+
+pub(crate) async fn collect(codec: Codec, data: &[u8], chunk: usize) -> Result<Vec<VideoPacket>> {
+    let mut packets = Vec::new();
+    replay(codec, data, chunk, |packet| packets.push(packet)).await?;
+    Ok(packets)
+}

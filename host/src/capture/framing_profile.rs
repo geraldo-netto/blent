@@ -4,7 +4,7 @@ use serde_json::json;
 use std::{sync::Arc, time::Duration};
 use tokio::io::{AsyncWriteExt, BufReader};
 
-fn command(encoder: &str, framed: bool, depth: bool) -> Command {
+fn command(encoder: &str, depth: bool) -> Command {
     let config = CaptureConfig {
         encoder: encoder.into(),
         width: 640,
@@ -23,10 +23,6 @@ fn command(encoder: &str, framed: bool, depth: bool) -> Command {
         .collect::<Vec<_>>();
     let input = args.iter().position(|arg| arg == "-i").unwrap();
     args[input + 1] = "pipe:0".into();
-    if !framed {
-        args.truncate(args.len() - 3);
-        args.extend(["-f", Codec::from_encoder(encoder).wire_name(), "pipe:1"].map(Into::into));
-    }
     let mut command = Command::new("ffmpeg");
     command
         .args(args)
@@ -60,21 +56,12 @@ async fn feed(
     stdin.shutdown().await.unwrap();
 }
 
-async fn drain(
-    stdout: tokio::process::ChildStdout,
-    codec: Codec,
-    framed: bool,
-) -> Vec<(Instant, usize)> {
+async fn drain(stdout: tokio::process::ChildStdout, codec: Codec) -> Vec<(Instant, usize)> {
     let mut input = BufReader::new(stdout);
     let mut current = Packetizer::new(codec, Default::default());
-    let mut legacy = crate::annex_b::AnnexBPacketizer::new(codec, Default::default());
     let mut received = Vec::new();
     loop {
-        let (read, frames) = if framed {
-            current.read_from(&mut input).await.unwrap()
-        } else {
-            legacy.read_from(&mut input).await.unwrap()
-        };
+        let (read, frames) = current.read_from(&mut input).await.unwrap();
         received.extend(
             frames
                 .iter()
@@ -86,17 +73,13 @@ async fn drain(
     }
 }
 
-async fn sample(encoder: String, framed: bool, fps: u32, depth: bool) -> serde_json::Value {
+async fn sample(encoder: String, fps: u32, depth: bool) -> serde_json::Value {
     let count = if fps == 60 { 120 } else { 25 };
-    let mut child = command(&encoder, framed, depth).spawn().unwrap();
+    let mut child = command(&encoder, depth).spawn().unwrap();
     let sent = Arc::new(std::sync::Mutex::new(Vec::new()));
     let ((), received) = tokio::join!(
         feed(child.stdin.take().unwrap(), sent.clone(), fps, count),
-        drain(
-            child.stdout.take().unwrap(),
-            Codec::from_encoder(&encoder),
-            framed
-        )
+        drain(child.stdout.take().unwrap(), Codec::from_encoder(&encoder),)
     );
     assert!(
         child.wait().await.unwrap().success(),
@@ -124,7 +107,6 @@ fn cpu(who: libc::c_int) -> f64 {
 
 async fn batch(
     encoder: &str,
-    framed: bool,
     fps: u32,
     sessions: usize,
     repeat: usize,
@@ -134,13 +116,13 @@ async fn batch(
     let host = cpu(libc::RUSAGE_SELF);
     let child = cpu(libc::RUSAGE_CHILDREN);
     let tasks = (0..sessions)
-        .map(|_| tokio::spawn(sample(encoder.to_owned(), framed, fps, depth)))
+        .map(|_| tokio::spawn(sample(encoder.to_owned(), fps, depth)))
         .collect::<Vec<_>>();
     let mut samples = Vec::new();
     for task in tasks {
         samples.push(task.await.unwrap());
     }
-    json!({"encoder":encoder,"framed":framed,"fps":fps,"sessions":sessions,"repeat":repeat,
+    json!({"encoder":encoder,"framed":true,"fps":fps,"sessions":sessions,"repeat":repeat,
         "wall_s":started.elapsed().as_secs_f64(), "host_cpu_s":cpu(libc::RUSAGE_SELF)-host,
         "encoder_cpu_s":cpu(libc::RUSAGE_CHILDREN)-child,"samples":samples})
 }
@@ -159,10 +141,7 @@ async fn t448_packet_framing_profile() {
     for repeat in 0..3 {
         for sessions in [1, 2, 4] {
             for fps in [5, 60] {
-                // Alternate order to expose warmup/drift rather than assume it away.
-                for framed in [repeat % 2 == 0, repeat % 2 != 0] {
-                    samples.push(batch(&encoder, framed, fps, sessions, repeat, depth).await);
-                }
+                samples.push(batch(&encoder, fps, sessions, repeat, depth).await);
             }
         }
     }

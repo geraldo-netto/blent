@@ -1,5 +1,6 @@
 //! T407: the owned-input path must preserve real stock-FFmpeg bitstreams.
 use super::*;
+use crate::framed_annex_b::tests::collect;
 use std::process::{Command, Stdio};
 
 fn encode(codec: Codec) -> Vec<u8> {
@@ -88,45 +89,15 @@ pub(crate) fn decode(codec: Codec, data: &[u8]) -> Vec<u8> {
     output.stdout
 }
 
-struct Fragments<'a> {
-    data: &'a [u8],
-    chunk: usize,
-}
-impl tokio::io::AsyncRead for Fragments<'_> {
-    fn poll_read(
-        mut self: std::pin::Pin<&mut Self>,
-        _context: &mut std::task::Context<'_>,
-        output: &mut tokio::io::ReadBuf<'_>,
-    ) -> std::task::Poll<std::io::Result<()>> {
-        let count = self.chunk.min(self.data.len()).min(output.remaining());
-        output.put_slice(&self.data[..count]);
-        self.data = &self.data[count..];
-        std::task::Poll::Ready(Ok(()))
-    }
-}
-
-async fn collect(codec: Codec, data: &[u8], chunk: usize) -> Vec<VideoPacket> {
-    let mut parser = AnnexBPacketizer::new(codec, Default::default());
-    let mut source = Fragments { data, chunk };
-    let mut packets = Vec::new();
-    loop {
-        let (count, output) = parser.read_from(&mut source).await.unwrap();
-        packets.extend(output);
-        if count == 0 {
-            return packets;
-        }
-    }
-}
-
 #[tokio::test]
 async fn t407_real_h264_hevc_decode_equivalence_after_fragmented_reads_and_retirement() {
     for codec in [Codec::H264, Codec::Hevc] {
-        let stream = encode(codec);
-        let original_pixels = decode(codec, &stream);
+        let original_pixels = decode(codec, &encode(codec));
+        let stream = encode_output(codec, true);
         assert_eq!(original_pixels.len(), 12 * 64 * 48 * 3 / 2);
-        let reference = collect(codec, &stream, 512 * 1024).await;
+        let reference = collect(codec, &stream, 512 * 1024).await.unwrap();
         for chunk in [1, 3, 7, 4093] {
-            let packets = collect(codec, &stream, chunk).await;
+            let packets = collect(codec, &stream, chunk).await.unwrap();
             assert_eq!(packets.len(), 12);
             for (index, (packet, expected)) in packets.iter().zip(&reference).enumerate() {
                 assert_eq!(packet.data, expected.data);
@@ -144,28 +115,15 @@ async fn t407_real_h264_hevc_decode_equivalence_after_fragmented_reads_and_retir
     }
 }
 
-#[tokio::test]
-async fn t407_owned_capacity_and_slow_consumers_remain_bounded() {
+#[test]
+fn t407_owned_capacity_and_slow_consumers_remain_bounded() {
     // A large slice plus a tiny continuation must not double the retained AU.
     let mut data = vec![0, 0, 0, 1, 1, 0x80];
     data.resize(1024 * 1024 + 6, 0x55);
     data.extend([0, 0, 0, 1, 1, 0x40, 0x55]);
-    let maximum = super::INPUT_BYTES;
     let mut parser = AnnexBPacketizer::new(Codec::H264, Default::default());
-    let mut source = Fragments {
-        data: &data,
-        chunk: 4093,
-    };
-    let mut output = Vec::new();
-    loop {
-        let (count, packets) = parser.read_from(&mut source).await.unwrap();
-        assert!(parser.buffer.capacity() <= maximum);
-        assert!(parser.pending_access_unit.capacity() <= MAX_FRAME_BYTES);
-        output.extend(packets);
-        if count == 0 {
-            break;
-        }
-    }
+    let output = parser.complete_packet(&data).unwrap();
+    assert!(parser.pending_access_unit.capacity() <= MAX_FRAME_BYTES);
     let budget = crate::media_storage::Budget::new(data.len() + 4096);
     assert_eq!(output.len(), 1);
     assert!(output[0].data.charge(&budget));

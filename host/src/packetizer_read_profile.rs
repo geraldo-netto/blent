@@ -3,41 +3,11 @@ use super::*;
 use std::sync::{Arc, Barrier};
 use std::time::Instant;
 
-struct Reader<'a> {
-    data: &'a [u8],
-    chunk: usize,
-}
-impl Reader<'_> {
-    fn new(data: &[u8], chunk: usize) -> Reader<'_> {
-        Reader { data, chunk }
-    }
-    async fn next(&mut self, parser: &mut AnnexBPacketizer) -> (usize, Vec<VideoPacket>) {
-        parser
-            .read_from(&mut (&mut self.data).take(self.chunk as u64))
-            .await
-            .unwrap()
-    }
-}
-
 fn run(codec: Codec, data: &[u8], chunk: usize, repeats: usize) -> usize {
-    let runtime = tokio::runtime::Builder::new_current_thread()
+    tokio::runtime::Builder::new_current_thread()
         .build()
-        .unwrap();
-    runtime.block_on(async {
-        let mut packets = 0;
-        for _ in 0..repeats {
-            let mut parser = AnnexBPacketizer::new(codec, Default::default());
-            let mut reader = Reader::new(data, chunk);
-            loop {
-                let (count, output) = reader.next(&mut parser).await;
-                packets += std::hint::black_box(output).len();
-                if count == 0 {
-                    break;
-                }
-            }
-        }
-        packets
-    })
+        .unwrap()
+        .block_on(super::profile::count_replayed(codec, data, chunk, repeats))
 }
 
 use crate::allocation_probe::cpu_ns;
@@ -58,7 +28,10 @@ fn session(
 }
 
 fn profile(codec: Codec, name: &str, frames: usize, payload: usize, chunk: usize, repeats: usize) {
-    let data = Arc::new(super::profile::fixture(codec, frames, payload));
+    let data = Arc::new(crate::framed_annex_b::tests::stream(
+        codec,
+        &super::profile::fixture(codec, frames, payload),
+    ));
     assert_eq!(run(codec, &data, chunk, 1), frames);
     for sessions in [1, 2, 4] {
         let barrier = Arc::new(Barrier::new(sessions));
