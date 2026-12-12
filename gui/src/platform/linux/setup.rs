@@ -14,6 +14,8 @@ stage=$(mktemp -d -- /tmp/blent-system-setup.XXXXXXXX)
 trap 'rm -rf -- "$stage"' EXIT
 cat > "$stage/setup-system.sh" <<'BLENT_SYSTEM'
 {system}BLENT_SYSTEM
+cat > "$stage/config-file.sh" <<'BLENT_CONFIG_FILE'
+{config_file}BLENT_CONFIG_FILE
 cat > "$stage/gpu-boot-order.sh" <<'BLENT_GPU'
 {gpu}BLENT_GPU
 cat > "$stage/setup-evdi.sh" <<'BLENT_EVDI'
@@ -27,6 +29,7 @@ source "$stage/setup-system.sh"
 setup_system "$root/etc" "$stage" "$stage" "$root/sys/class/drm" "$root/run/systemd/system" '{count}' strict "$root/sys/devices/evdi"
 "#,
         system = include_str!("../../../../scripts/setup-system.sh"),
+        config_file = include_str!("../../../../scripts/config-file.sh"),
         gpu = include_str!("../../../../scripts/gpu-boot-order.sh"),
         evdi = include_str!("../../../../scripts/setup-evdi.sh"),
         modules = include_str!("../../../../packaging/blent-modules.conf"),

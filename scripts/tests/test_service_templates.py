@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 def package_fixture(root):
     source = root / 'blent-1.2.3'
     files = ['packaging/linux-payload.conf', 'scripts/setup-system.sh', 'scripts/gpu-boot-order.sh', 'scripts/setup-evdi.sh',
+             'scripts/config-file.sh',
              'scripts/blent.desktop', 'packaging/icons/blent.svg',
              'packaging/icons/blent-pen.svg', 'packaging/blent-evdi.conf',
              'packaging/blent-modules.conf', 'packaging/60-blent-uinput.rules',
@@ -63,7 +64,7 @@ package
     def assert_setup_artifacts(self, source, output):
         # T1625: package resources remain byte-identical to the canonical owner.
         shared = output / 'usr/share/blent'
-        for name in ['setup-system.sh', 'setup-evdi.sh', 'gpu-boot-order.sh']:
+        for name in ['setup-system.sh', 'setup-evdi.sh', 'gpu-boot-order.sh', 'config-file.sh']:
             self.assertEqual((shared/name).read_bytes(), (source/'scripts'/name).read_bytes())
         for name in ['blent-evdi.conf', 'blent-modules.conf', '60-blent-uinput.rules']:
             self.assertEqual((shared/'setup'/name).read_bytes(), (source/'packaging'/name).read_bytes())

@@ -1,20 +1,17 @@
 #!/usr/bin/env bash
 # One privileged setup transaction. Existing EVDI configuration/devices stay owned.
 set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/config-file.sh"
 
 setup_warning() {
     printf 'blent setup: %s\n' "$1" >&2
 }
 
-preserve_evdi_config() (
-    local source=$1 destination=$2 temporary
+preserve_evdi_config() {
+    local source=$1 destination=$2
     if [[ -e $destination || -L $destination ]]; then return 0; fi
-    temporary=$(mktemp "${destination%/*}/.blent-evdi.XXXXXXXX") || return
-    trap 'rm -f -- "$temporary"' EXIT
-    install -m644 -- "$source" "$temporary" || return
-    if ln -T -- "$temporary" "$destination" 2>/dev/null; then return 0; fi
-    [[ -e $destination || -L $destination ]]
-)
+    publish_new_config "$destination" blent-evdi keep install -m644 -- "$source"
+}
 
 configure_boot_modules() {
     local config=$1 resources=$2 scripts=$3 drm=$4 init=$5

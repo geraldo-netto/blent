@@ -2,6 +2,7 @@
 # Copyright (c) 2026 Geraldo Netto
 # Linux adapter: configure the next EVDI load without loading/unloading a module.
 set -euo pipefail
+source "$(dirname -- "${BASH_SOURCE[0]}")/config-file.sh"
 warn() { printf 'blent: %s\n' "$1" >&2; }
 
 gpu_boot_module() {
@@ -32,19 +33,19 @@ gpu_boot_modules() {
     if [ -n "$modules" ]; then printf '%s' "$modules" | LC_ALL=C sort -u; fi
 }
 
-write_gpu_boot_order() (
-    local modules="$1" config="$2" temporary
-    if [ -e "$config" ] || [ -L "$config" ]; then
+write_gpu_module_config() {
+    printf 'softdep evdi pre: %s\n' "${1//$'\n'/ }" > "$2" || return
+    chmod 644 "$2"
+}
+
+write_gpu_boot_order() {
+    local modules=$1 config=$2
+    if [[ -e $config || -L $config ]]; then
         warn "Existing $config preserved; review GPU ordering after hardware changes."
         return 0
     fi
-    temporary=$(mktemp "${config%/*}/.blent-gpu-order.XXXXXXXX") || return
-    trap 'rm -f -- "$temporary"' EXIT
-    printf 'softdep evdi pre: %s\n' "${modules//$'\n'/ }" > "$temporary" || return
-    chmod 644 "$temporary" || return
-    # Publish atomically without replacing a concurrent file or symlink.
-    ln -T -- "$temporary" "$config"
-)
+    publish_new_config "$config" blent-gpu-order report write_gpu_module_config "$modules"
+}
 
 configure_gpu_boot_order() {
     local modules
