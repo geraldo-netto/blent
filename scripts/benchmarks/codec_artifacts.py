@@ -127,5 +127,6 @@ def selection(selected, corpus, meta):
         raise ValueError(f'Selected result changed: {result}; run a fresh measurement')
     identity(row, selected['scene'], selected['encoder'], selected['selected_quantizer'])
     scenes = {scene['scene']: scene for scene in meta['scenes']}
-    source = measurement(row, result, corpus, meta, scenes[selected['scene']])
-    return row, source
+    scene = scenes[selected['scene']]
+    encoded = measurement(row, result, corpus, meta, scene)
+    return row, encoded, scene

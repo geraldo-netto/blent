@@ -148,9 +148,9 @@ def replay(command, source, meta, folder):
     return dict(frames=frames, packets=output.packets, headers=output.headers, returncode=status)
 
 
-def trial(args, meta, scene, selected, number):
-    source = codec_artifacts.raw(args.corpus, meta, scene)
-    codec_artifacts.selection(selected, args.corpus, meta)
+def trial(args, meta, selected, number):
+    _, _, scene = codec_artifacts.selection(selected, args.corpus, meta)
+    source = args.corpus / scene['path']
     encoder = selected['encoder']
     quality = selected['selected_quantizer']
     folder = args.output / f'{scene["scene"]}-{encoder}-{number}'

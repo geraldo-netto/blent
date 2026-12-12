@@ -177,3 +177,13 @@ class CodecDeliveryTests(unittest.TestCase):
                 with patch.object(codec_latency.os, 'read', side_effect=chunks), self.assertRaises(ValueError):
                     for _ in chunks:
                         output.read(stream)
+
+    def test_t2360_replay_hashes_reference_once_before_and_once_after(self):
+        import codec_latency
+        with tempfile.TemporaryDirectory() as directory:
+            args, meta, scene, _, selected = fixture(Path(directory))
+            args.output.mkdir()
+            result = dict(frames=[dict(admitted_ns=1)], packets=[dict(pts=0, observed_ns=2)])
+            with patch.object(ARTIFACTS, 'raw', wraps=ARTIFACTS.raw) as raw, patch.object(codec_latency, 'replay', return_value=result):
+                codec_latency.trial(args, meta, selected, 0)
+                self.assertEqual(raw.call_count, 2)

@@ -25,7 +25,7 @@ def main():
     meta = json.loads((args.corpus / 'metadata.json').read_text())
     results = []
     for selected in json.loads(args.selection.read_text())['selections']:
-        row, source = ARTIFACTS.selection(selected, args.corpus, meta)
+        row, source, _ = ARTIFACTS.selection(selected, args.corpus, meta)
         codec = row['stream']['codec_name']
         base = args.output / f'{row["scene"]}-{row["encoder"]}'
         raw = base.with_suffix('.' + (codec if codec in ['h264', 'hevc'] else 'ivf'))

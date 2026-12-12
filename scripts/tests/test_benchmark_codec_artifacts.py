@@ -145,7 +145,7 @@ class ArtifactTests(unittest.TestCase):
                         if module is HOST:
                             HOST.trial(args, meta, scene, 'libx264', 18)
                         else:
-                            LATENCY.trial(args, meta, scene, selected, 0)
+                            LATENCY.trial(args, meta, selected, 0)
                     encode.assert_not_called(); replay.assert_not_called()
 
     def test_t469_cache_rejects_substituted_encoded_bytes_and_stale_dimensions(self):
@@ -211,7 +211,7 @@ class ArtifactTests(unittest.TestCase):
             args.output.mkdir()
             with patch.object(LATENCY, 'replay') as replay:
                 with self.assertRaises(ValueError):
-                    LATENCY.trial(args, meta, scene, selected, 0)
+                    LATENCY.trial(args, meta, selected, 0)
                 replay.assert_not_called()
 
 

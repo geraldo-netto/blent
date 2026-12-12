@@ -42,7 +42,7 @@ def main():
     for number in range(args.trials):
         order = selected if number % 2 == 0 else list(reversed(selected))
         for item in order:
-            trial(args, meta, scenes[item['scene']], item, number)
+            trial(args, meta, item, number)
 
 
 if __name__ == '__main__':
