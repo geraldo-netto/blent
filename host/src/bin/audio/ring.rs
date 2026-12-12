@@ -1,16 +1,11 @@
+use super::clock::PublishedDrift;
 use blent_config::audio::{PcmQueue, BLOCK_FRAMES};
-use std::{
-    sync::{
-        atomic::{AtomicI32, Ordering},
-        Arc,
-    },
-    time::Instant,
-};
+use std::{sync::Arc, time::Instant};
 
 pub(super) struct Render {
     queue: PcmQueue,
     input: super::handoff::Playback,
-    drift: Arc<AtomicI32>,
+    drift: Arc<PublishedDrift>,
     epoch: Instant,
     block: [i16; BLOCK_FRAMES],
     cursor: usize,
@@ -21,7 +16,7 @@ impl Render {
     pub(super) fn new(
         queue: PcmQueue,
         input: super::handoff::Playback,
-        drift: Arc<AtomicI32>,
+        drift: Arc<PublishedDrift>,
         epoch: Instant,
     ) -> Self {
         Self {
@@ -66,10 +61,7 @@ impl Render {
             .render(delivered, &mut self.block)
             .ok()
             .and_then(|result| result.valid_through_ms);
-        self.drift.store(
-            self.queue.measured_drift().unwrap_or(i32::MIN),
-            Ordering::Relaxed,
-        );
+        self.drift.publish(&self.queue);
         self.cursor = 0;
     }
 }
@@ -84,7 +76,7 @@ mod tests {
         let (producer, playback) = super::super::handoff::channel(&queue);
         (
             producer,
-            Render::new(queue, playback, Arc::new(AtomicI32::new(i32::MIN)), epoch),
+            Render::new(queue, playback, Arc::new(PublishedDrift::default()), epoch),
         )
     }
 
@@ -98,7 +90,7 @@ mod tests {
                 let (mut producer, playback) = super::super::handoff::channel(&queue);
                 let epoch = Instant::now() - std::time::Duration::from_millis(30);
                 let mut render =
-                    Render::new(queue, playback, Arc::new(AtomicI32::new(i32::MIN)), epoch);
+                    Render::new(queue, playback, Arc::new(PublishedDrift::default()), epoch);
                 for _ in 0..target / 10 {
                     producer
                         .push(

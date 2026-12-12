@@ -10,7 +10,7 @@ use std::{
     os::unix::net::UnixStream,
     rc::Rc,
     sync::{
-        atomic::{AtomicBool, AtomicI32, Ordering},
+        atomic::{AtomicBool, Ordering},
         Arc, Mutex,
     },
     time::Instant,
@@ -56,7 +56,7 @@ pub fn run() -> Result<()> {
         "Invalid node name"
     );
     let queue = PcmQueue::new(profile)?;
-    let drift = Arc::new(AtomicI32::new(i32::MIN));
+    let drift = Arc::new(clock::PublishedDrift::default());
     let (stop, stop_reader) = stop::channel()?;
     let ready = Arc::new(AtomicBool::new(false));
     let epoch = Instant::now();
@@ -74,6 +74,7 @@ pub fn run() -> Result<()> {
     };
     let monitor = clock::monitor(
         drift,
+        epoch,
         stop.running.clone(),
         direction == Direction::Microphone,
     );

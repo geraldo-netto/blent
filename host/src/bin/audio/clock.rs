@@ -73,9 +73,40 @@ impl Clock {
     }
 }
 
+/// One producer and one monitor share a single value. The low 11 bits
+/// encode [-1000, 1000] as 1..=2001. Zero means unavailable. The upper
+/// 53 bits hold the inclusive deadline relative to the same worker epoch.
+#[derive(Default)]
+pub(super) struct PublishedDrift(std::sync::atomic::AtomicU64);
+
+impl PublishedDrift {
+    const SCALE: u64 = 1 << 11;
+    const OFFSET: i32 = blent_config::audio::MAX_DRIFT_PPM + 1;
+
+    pub(super) fn publish(&self, queue: &blent_config::audio::PcmQueue) {
+        let value = queue.measured_drift().and_then(|measurement| {
+            let time = measurement.valid_through_ms.checked_mul(Self::SCALE)?;
+            Some(time + (measurement.ppm + Self::OFFSET) as u64)
+        });
+        self.0.store(
+            value.unwrap_or_default(),
+            std::sync::atomic::Ordering::Relaxed,
+        );
+    }
+
+    fn read(&self, now_ms: u64) -> Option<i32> {
+        let value = self.0.load(std::sync::atomic::Ordering::Relaxed);
+        if value == 0 || now_ms > value / Self::SCALE {
+            return None;
+        }
+        Some((value % Self::SCALE) as i32 - Self::OFFSET)
+    }
+}
+
 /// Numeric diagnostics run on an owned ordinary worker, outside queue locks.
 pub(super) fn monitor(
-    drift: std::sync::Arc<std::sync::atomic::AtomicI32>,
+    drift: std::sync::Arc<PublishedDrift>,
+    epoch: std::time::Instant,
     running: std::sync::Arc<std::sync::atomic::AtomicBool>,
     enabled: bool,
 ) -> Option<std::thread::JoinHandle<()>> {
@@ -88,8 +119,8 @@ pub(super) fn monitor(
             let mut next = std::time::Instant::now();
             while running.load(std::sync::atomic::Ordering::Acquire) {
                 if std::time::Instant::now() >= next {
-                    let value = drift.load(std::sync::atomic::Ordering::Relaxed);
-                    eprintln!("{}", description((value != i32::MIN).then_some(value)));
+                    let value = drift.read(epoch.elapsed().as_millis() as u64);
+                    eprintln!("{}", description(value));
                     next = std::time::Instant::now() + std::time::Duration::from_secs(5);
                 }
                 std::thread::sleep(std::time::Duration::from_millis(50));

@@ -35,7 +35,7 @@ pub struct RenderResult {
 pub struct PcmQueue {
     blocks: VecDeque<(u64, PcmBlock)>,
     drift: super::clock::Drift,
-    measured: bool,
+    measured_until_ms: Option<u64>,
     channels: usize,
     target: usize,
     offset: usize,
@@ -53,7 +53,7 @@ impl PcmQueue {
         Ok(Self {
             blocks: VecDeque::with_capacity(block_limit(target)),
             drift: Default::default(),
-            measured: false,
+            measured_until_ms: None,
             channels: profile.direction.channels(),
             target,
             offset: 0,
@@ -71,7 +71,7 @@ impl PcmQueue {
         self.phase = 0;
         self.ppm = 0;
         self.drift = Default::default();
-        self.measured = false;
+        self.measured_until_ms = None;
         self.primed = false;
         self.discontinuity = true;
     }
@@ -185,16 +185,22 @@ impl PcmQueue {
         if self.drift.destination.observe(sample, now_ms) {
             self.clear();
         }
-        self.measured = false;
+        self.measured_until_ms = None;
         self.ppm = 0;
         if let Some((source, destination)) = self.drift.ratio(now_ms) {
-            self.measured = self.adjust_drift(source, destination).is_ok();
+            if self.adjust_drift(source, destination).is_ok() {
+                self.measured_until_ms = Some(self.drift.valid_through_ms());
+            }
         }
     }
 
     /// None means unavailable, warming up, reset, stale or rejected counters.
-    pub fn measured_drift(&self) -> Option<i32> {
-        self.measured.then_some(self.ppm)
+    pub fn measured_drift(&self) -> Option<super::DriftMeasurement> {
+        self.measured_until_ms
+            .map(|valid_through_ms| super::DriftMeasurement {
+                ppm: self.ppm,
+                valid_through_ms,
+            })
     }
 
     /// Ratio of native source/destination frame-counter deltas over the same
@@ -213,6 +219,7 @@ impl PcmQueue {
             self.clear();
             return Err(QueueError("audio clock drift exceeds 1000 ppm"));
         }
+        self.measured_until_ms = None;
         self.ppm = (difference / destination_frames as i128) as i32;
         Ok(self.ppm)
     }

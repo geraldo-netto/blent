@@ -452,7 +452,9 @@ enter the ring. The listener snapshots the published sequence once per block
 and retries a busy slot at its next transfer. It can render already buffered
 audio while the IPC worker holds a slot. Sequence gaps flag overwritten
 samples, and time spent in the ring counts toward the existing queue age
-limit. Numeric drift observations use a separate atomic value.
+limit. A single atomic value publishes drift and the earlier source or
+destination deadline. The monitor reports unmeasured drift after expiry, even
+when PipeWire has stopped invoking the listener.
 
 In two private 60-second microphone trials using the same PipeWire bindings,
 the previous helper produced zero fully silent blocks out of 6,007 and the

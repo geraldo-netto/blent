@@ -100,12 +100,27 @@ impl Window {
     }
 }
 
+/// The inclusive validity bound uses the earlier local completion time.
+/// Repeated native timestamps and delayed observers cannot extend it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DriftMeasurement {
+    pub ppm: i32,
+    pub valid_through_ms: u64,
+}
+
 #[derive(Default)]
 pub(super) struct Drift {
     pub(super) source: Window,
     pub(super) destination: Window,
 }
 impl Drift {
+    pub(super) fn valid_through_ms(&self) -> u64 {
+        self.source
+            .completed_ms
+            .min(self.destination.completed_ms)
+            .saturating_add(FRESH_MS)
+    }
+
     /// Normalize both native windows to the same duration by cross multiplying.
     /// Products are bounded by Window::complete; no absolute-clock subtraction.
     pub(super) fn ratio(&self, now_ms: u64) -> Option<(u64, u64)> {

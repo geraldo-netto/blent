@@ -93,7 +93,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2319 | open | low | small | host/src/bin/audio/clock.rs:89 and ring.rs:63 publish a measured drift without its expiry. When graph callbacks stop, monitoring can report the previous ppm beyond the three-second window in common/src/audio/clock.rs. Publish a coherent value and expiry and exercise pause, restart and reset. |
 
 ## Installation and distribution
 

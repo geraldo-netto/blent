@@ -135,7 +135,7 @@ fn t720_native_windows_drive_bounded_resampling_without_cross_clock_subtraction(
         queue.native_clock(Some(destination), now);
         queue.render(now, &mut output).unwrap();
     }
-    assert_eq!(queue.measured_drift(), Some(500));
+    assert_eq!(queue.measured_drift().map(|value| value.ppm), Some(500));
     assert!(output.iter().all(|value| *value == 257));
     queue.native_clock(None, 6001);
     assert_eq!(queue.measured_drift(), None);
@@ -159,9 +159,29 @@ fn t720_fractional_excess_native_drift_is_rejected_before_rounding() {
             .push(block(Some(sample(1, 96096, 2_000_000_001))), 2000)
             .unwrap();
         queue.native_clock(Some(sample(2, 96000, 2_000_000_001 + extra_ns)), 2000);
-        assert_eq!(queue.measured_drift(), measured);
+        assert_eq!(queue.measured_drift().map(|value| value.ppm), measured);
         if measured.is_none() {
             assert_eq!(queue.queued_frames(), 0);
         }
     }
+}
+
+#[test]
+fn t2319_new_source_alone_cannot_extend_a_stored_correction() {
+    let mut queue = PcmQueue::new(AudioProfile::new(Direction::Microphone)).unwrap();
+    queue.push(block(Some(sample(1, 0, 1))), 0).unwrap();
+    queue.native_clock(Some(sample(2, 0, 1)), 5);
+    queue
+        .push(block(Some(sample(1, 96048, 2_000_000_001))), 2000)
+        .unwrap();
+    queue.native_clock(Some(sample(2, 96000, 2_000_000_001)), 2005);
+    let original = queue.measured_drift().unwrap();
+    assert_eq!(original.ppm, 500);
+    assert_eq!(original.valid_through_ms, 5000);
+    queue
+        .push(block(Some(sample(1, 192000, 4_000_000_001))), 4000)
+        .unwrap();
+    assert_eq!(queue.measured_drift(), Some(original));
+    queue.adjust_drift(48000, 48000).unwrap();
+    assert_eq!(queue.measured_drift(), None);
 }

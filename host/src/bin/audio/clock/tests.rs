@@ -59,16 +59,49 @@ fn t720_native_clock_requires_valid_io_and_tracks_driver_rate_epochs() {
 #[test]
 fn t720_numeric_clock_monitor_is_owned_and_reports_unavailable_or_measured_state() {
     use std::sync::{
-        atomic::{AtomicBool, AtomicI32, Ordering},
+        atomic::{AtomicBool, Ordering},
         Arc,
     };
-    let drift = Arc::new(AtomicI32::new(i32::MIN));
+    let drift = Arc::new(PublishedDrift::default());
     let running = Arc::new(AtomicBool::new(true));
-    retire_monitor(monitor(drift.clone(), running.clone(), false));
-    let worker = monitor(drift, running.clone(), true);
+    let epoch = std::time::Instant::now();
+    retire_monitor(monitor(drift.clone(), epoch, running.clone(), false));
+    let worker = monitor(drift, epoch, running.clone(), true);
     std::thread::sleep(std::time::Duration::from_millis(60));
     running.store(false, Ordering::Release);
     retire_monitor(worker);
     assert!(description(None).contains("unmeasured"));
     assert!(description(Some(-500)).contains("-500 ppm"));
+}
+
+#[test]
+fn t2319_paused_callback_expires_the_earlier_measurement_then_restarts() {
+    use blent_config::audio::{AudioProfile, Direction, PcmBlock, PcmQueue};
+    let drift = PublishedDrift::default();
+    let mut queue = PcmQueue::new(AudioProfile::new(Direction::Microphone)).unwrap();
+    let sample = |frames, nanos| {
+        Some(ClockSample {
+            epoch: 1,
+            frames,
+            nanos,
+        })
+    };
+    assert_eq!(drift.read(0), None);
+    for (start, delta) in [(0, 96), (6000, -96), (12000, 0)] {
+        let mut block = PcmBlock::from_le_bytes(Direction::Microphone, &[1; 960]).unwrap();
+        block.clock = sample(0, 1);
+        queue.push(block.clone(), start).unwrap();
+        queue.native_clock(sample(0, 1), start + 5);
+        block.clock = sample((96000 + delta) as u64, 2_000_000_001);
+        queue.push(block, start + 2000).unwrap();
+        queue.native_clock(sample(96000, 2_000_000_001), start + 2005);
+        drift.publish(&queue);
+        let expected = Some(delta * 1000 / 96);
+        assert_eq!(drift.read(start + 2005), expected);
+        assert_eq!(drift.read(start + 5000), expected);
+        assert_eq!(drift.read(start + 5001), None);
+        queue.clear();
+        drift.publish(&queue);
+        assert_eq!(drift.read(start + 2005), None);
+    }
 }

@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 mod buffer;
 mod clock;
 pub mod connection;
-pub use clock::{ClockSample, CLOCK_BYTES};
+pub use clock::{ClockSample, DriftMeasurement, CLOCK_BYTES};
 mod settings;
 pub use settings::{AudioController, AudioOptions, AudioSettings, AudioState, AudioStatus};
 mod wire;
