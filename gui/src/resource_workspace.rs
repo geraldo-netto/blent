@@ -54,29 +54,21 @@ impl App {
                 return cache.devices.clone();
             }
         }
-        match collect_workspace_devices(status, &connected, targets) {
-            Ok(catalog) => {
-                let devices: Arc<[Device]> = catalog.into_devices().into();
-                self.workspace = Some(Projection {
-                    status: status.clone(),
-                    connected,
-                    targets: targets.map(|id| id.cloned()),
-                    devices: devices.clone(),
-                });
-                devices
-            }
-            Err(error) => {
-                self.workspace = None;
-                self.message = format!("Tablet list incomplete: {error}");
-                self.feedback_area = crate::FeedbackArea::Display;
-                status
-                    .tablets
-                    .iter()
-                    .take(Catalog::MAX_DEVICES)
-                    .cloned()
-                    .collect()
-            }
+        let (catalog, result) = collect_workspace_devices(status, &connected, targets);
+        let devices: Arc<[Device]> = catalog.into_devices().into();
+        if let Err(error) = result {
+            self.workspace = None;
+            self.message = format!("Tablet list incomplete: {error}");
+            self.feedback_area = crate::FeedbackArea::Display;
+        } else {
+            self.workspace = Some(Projection {
+                status: status.clone(),
+                connected,
+                targets: targets.map(|id| id.cloned()),
+                devices: devices.clone(),
+            });
         }
+        devices
     }
 
     pub(super) fn reconcile_selection(&mut self, devices: &[Device]) {
@@ -362,12 +354,22 @@ fn collect_workspace_devices(
     status: &Status,
     connected: &[Device],
     targets: [Option<&Identity>; 5],
-) -> Result<Catalog, String> {
+) -> (Catalog, Result<(), String>) {
     let devices = status.tablets.iter().chain(connected).cloned().map(Ok);
     let (mut catalog, result) = Catalog::from_devices(devices);
-    result.map_err(|error| error.to_string())?;
+    let result = result
+        .map_err(|error| error.to_string())
+        .and_then(|()| add_workspace_targets(&mut catalog, status, targets));
+    (catalog, result)
+}
+
+fn add_workspace_targets(
+    catalog: &mut Catalog,
+    status: &Status,
+    targets: [Option<&Identity>; 5],
+) -> Result<(), String> {
     if let Some(display) = &status.display {
-        add_display_devices(&mut catalog, display)?;
+        add_display_devices(catalog, display)?;
     }
     for target in targets.into_iter().flatten() {
         if !catalog.contains(target) {
@@ -376,7 +378,7 @@ fn collect_workspace_devices(
             catalog.insert(device).map_err(|error| error.to_string())?;
         }
     }
-    Ok(catalog)
+    Ok(())
 }
 
 fn add_display_devices(

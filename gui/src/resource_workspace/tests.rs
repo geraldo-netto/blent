@@ -506,10 +506,10 @@ fn t1295_invalid_projection_keeps_existing_owner_stoppable() {
     };
     for serial in [String::new(), "bad\nserial".into(), "a".repeat(1025)] {
         app.selected = Some(Identity::Adb(serial));
-        assert_eq!(
-            app.workspace_devices(&Arc::new(status.clone())).as_ref(),
-            status.tablets
-        );
+        let visible = app.workspace_devices(&Arc::new(status.clone()));
+        assert_eq!(visible.len(), status.tablets.len() + 1);
+        assert_eq!(visible[..status.tablets.len()], status.tablets);
+        assert_eq!(visible.last().unwrap().identity(), &original);
         assert!(app.message.contains("invalid"));
         assert_eq!(app.camera.target(), Some(&original));
     }
@@ -764,4 +764,34 @@ fn t2300_unchanged_sources_reuse_projection_and_selection_invalidates_it() {
         app.selected.as_ref().unwrap()
     );
     assert_eq!(app.workspace_devices(&Arc::default()).len(), 1);
+}
+
+#[test]
+fn t2323_overflow_keeps_the_merged_display_and_stop_target() {
+    let (_root, mut app) = settings_test_app(Tab::Overview);
+    let status = Status {
+        tablets: (1..Catalog::MAX_DEVICES)
+            .map(|i| {
+                Device::new(
+                    Identity::Adb(format!("tablet-{i}")),
+                    format!("Tablet {i}"),
+                    Presence::Available,
+                    false,
+                )
+                .unwrap()
+            })
+            .collect(),
+        display: Some(display()),
+        daemon_running: true,
+        ..Default::default()
+    };
+    app.selected = Some(Identity::Adb("one-too-many".into()));
+    let devices = app.workspace_devices(&Arc::new(status.clone()));
+    assert_eq!(devices.len(), Catalog::MAX_DEVICES);
+    assert!(devices.last().unwrap().display_assigned());
+    assert!(app.message.contains("capacity"));
+    assert_eq!(
+        devices.last().unwrap().identity(),
+        &status.display.unwrap().assignments[0].target
+    );
 }
