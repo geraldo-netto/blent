@@ -8,6 +8,9 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+mod stat;
+pub use stat::Stat;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum CaptureRole {
     Helper,
@@ -25,13 +28,7 @@ pub struct Process {
 }
 
 pub fn start_ticks(pid: u32) -> Option<u64> {
-    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
-    stat.rsplit_once(") ")?
-        .1
-        .split_whitespace()
-        .nth(19)?
-        .parse()
-        .ok()
+    Stat::read(pid)?.start_ticks
 }
 
 impl Process {

@@ -90,14 +90,7 @@ fn observe(
     devices: &[Device],
 ) -> Option<String> {
     let root = proc.join(process.pid.to_string());
-    let stat = std::fs::read_to_string(root.join("stat")).ok()?;
-    let parent: u32 = stat
-        .rsplit_once(") ")?
-        .1
-        .split_whitespace()
-        .nth(1)?
-        .parse()
-        .ok()?;
+    let parent = super::processes::Stat::read_from(&root)?.parent?;
     if parent != daemon
         || !fifos
             .iter()
