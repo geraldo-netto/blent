@@ -54,14 +54,13 @@ impl Draft {
             return None;
         }
         let save = self.pending.take()?;
-        let submitted = save.submitted.clone();
         Some(match save.finish() {
             Ok(saved) => {
                 let message = saved.message();
                 if saved.requires_attention() {
                     self.warning = Some(message.clone());
                 }
-                self.adopt(saved.config, Instant::now(), Source::Save(&submitted));
+                self.adopt(saved.config, Instant::now(), Source::Save(&saved.submitted));
                 message
             }
             Err(error) => error,

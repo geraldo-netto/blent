@@ -16,6 +16,7 @@ pub fn apply_label(restart: bool) -> &'static str {
 }
 
 pub struct Saved {
+    pub submitted: FileConfig,
     pub config: FileConfig,
     pub durability_warning: Option<String>,
     pub restart: Option<Result<(), String>>,
@@ -52,7 +53,6 @@ impl Saved {
 }
 
 pub struct PendingSave {
-    pub submitted: FileConfig,
     worker: JoinHandle<Result<Saved, String>>,
 }
 
@@ -83,13 +83,12 @@ impl PendingSave {
         restart: Option<Restart>,
         apply_pipe: PipeApply,
     ) -> Self {
-        let edited = submitted.clone();
-        let pipe_edited = edited.pipe_capacity_mib != baseline.pipe_capacity_mib;
+        let pipe_edited = submitted.pipe_capacity_mib != baseline.pipe_capacity_mib;
         let worker = std::thread::spawn(move || {
             let mut pipe = None;
             let commit = store
                 .merge_and_publish(
-                    &edited,
+                    &submitted,
                     &baseline,
                     Box::new(|config| {
                         pipe = (pipe_edited
@@ -101,13 +100,14 @@ impl PendingSave {
             // Exactly one restart, only after the transaction has committed.
             let restart = restart.map(|action| action());
             Ok(Saved {
+                submitted,
                 config: commit.config,
                 durability_warning: commit.durability_warning,
                 restart,
                 pipe,
             })
         });
-        Self { submitted, worker }
+        Self { worker }
     }
 
     pub fn is_finished(&self) -> bool {
@@ -125,6 +125,28 @@ impl PendingSave {
 mod tests {
     use super::*;
     use blent_config::storage::ConfigStore;
+
+    #[test]
+    fn t2357_completion_returns_the_original_owned_submission() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = ConfigStore::new(directory.path().join("config.toml"));
+        let baseline = store.load();
+        let mut edited = baseline.clone();
+        edited.camera.options.serial = Some("tablet-fingerprint".to_owned());
+        let identity = edited.camera.options.serial.as_ref().unwrap().as_ptr();
+        let saved = PendingSave::start_with_pipe(
+            store,
+            edited,
+            baseline,
+            None,
+            Box::new(|_| panic!("camera edit should not publish pipe capacity")),
+        )
+        .finish()
+        .unwrap();
+        let submitted = saved.submitted.camera.options.serial.unwrap();
+        assert_eq!(submitted, "tablet-fingerprint");
+        assert_eq!(submitted.as_ptr(), identity);
+    }
 
     #[test]
     fn t1944_external_pipe_change_does_not_turn_camera_edit_into_pipe_request() {
@@ -159,6 +181,7 @@ mod tests {
     #[test]
     fn t1929_accepted_restart_message_does_not_claim_readiness() {
         let saved = Saved {
+            submitted: FileConfig::default(),
             config: FileConfig::default(),
             durability_warning: None,
             restart: Some(Ok(())),
@@ -172,6 +195,7 @@ mod tests {
     fn t1926_settings_message_keeps_independent_operation_errors() {
         for (pipe, restart) in [(true, false), (false, true), (true, true)] {
             let saved = Saved {
+                submitted: FileConfig::default(),
                 config: FileConfig::default(),
                 durability_warning: None,
                 pipe: pipe.then(|| Err("pipe fixture".into())),
@@ -228,7 +252,7 @@ mod tests {
                     durability_warning: warning.map(String::from),
                     events: events.clone(),
                 },
-                edited,
+                edited.clone(),
                 initial,
                 Some(Box::new(move || {
                     restart.lock().unwrap().push("restart");
@@ -240,7 +264,7 @@ mod tests {
                 }),
             );
             if warning.is_some() {
-                assert_gui_adopts_published_settings(pending);
+                assert_gui_adopts_published_settings(pending, edited);
                 assert_eq!(
                     *events.lock().unwrap(),
                     ["commit", "publish", "unlock", "restart"]
@@ -266,10 +290,10 @@ mod tests {
         }
     }
 
-    fn assert_gui_adopts_published_settings(pending: PendingSave) {
+    fn assert_gui_adopts_published_settings(pending: PendingSave, edited: FileConfig) {
         use crate::tests::{settings_test_app, wait_for_work};
         let (_root, mut app) = settings_test_app(crate::Tab::Settings);
-        app.draft.edited = pending.submitted.clone();
+        app.draft.edited = edited;
         app.draft.pending = Some(pending);
         wait_for_work(&mut app);
         assert_eq!(app.draft.saved.pipe_capacity_mib, 8);
