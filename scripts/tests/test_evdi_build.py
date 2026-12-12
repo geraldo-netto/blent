@@ -40,6 +40,8 @@ class EvdiBuildTest(unittest.TestCase):
             root = Path(directory)
             shutil.copy(REPO / 'Makefile', root / 'Makefile')
             copy_helper(root)
+            (root/'packaging').mkdir()
+            shutil.copy(REPO/'packaging/linux-payload.conf', root/'packaging')
             compiler = compiler_spy(root)
             env = dict(os.environ, T1611_ARGS=str(root / 'arguments'))
             result = subprocess.run(['make', 'build-helper', f'CC={compiler}'],

@@ -1,13 +1,19 @@
 """Keep isolated shell bodies on disk so native tracing retains their origins."""
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 
 
 def run(source, args=(), **options):
     with tempfile.TemporaryDirectory(prefix='blent-shell-fixture-') as name:
-        script = Path(name)/'fixture.sh'
+        project = Path(name)
+        (project/'scripts').mkdir()
+        (project/'packaging').mkdir()
+        manifest = Path(__file__).resolve().parents[2]/'packaging/linux-payload.conf'
+        shutil.copy(manifest, project/'packaging')
+        script = project/'scripts/fixture.sh'
         script.write_text(re.sub(r'(?ms)^\[\(\) \{.*?^\}', test_override, source))
         return subprocess.run(['bash', str(script), *map(str, args)], **options)
 

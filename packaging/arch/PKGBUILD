@@ -33,14 +33,15 @@ package() {
   install -Dm644 packaging/60-blent-uinput.rules "$pkgdir/usr/share/blent/setup/60-blent-uinput.rules"
   install -Dm755 scripts/gpu-boot-order.sh "$pkgdir/usr/share/blent/gpu-boot-order.sh"
   install -Dm755 scripts/setup-evdi.sh "$pkgdir/usr/share/blent/setup-evdi.sh"
-  install -Dm755 target/release/blent     "$pkgdir/usr/bin/blent"
-  install -Dm755 target/release/blent-gui "$pkgdir/usr/bin/blent-gui"
-  install -Dm755 target/release/blent-audio "$pkgdir/usr/bin/blent-audio"
-  install -Dm755 target/release/blent-usb-broker "$pkgdir/usr/bin/blent-usb-broker"
-  install -Dm755 target/release/blent-usb-io "$pkgdir/usr/bin/blent-usb-io"
-  install -Dm755 host/evdi/evdi_helper      "$pkgdir/usr/lib/blent/evdi_helper"
-  install -Dm755 "$srcdir/evdi-$_evdi/library/libevdi.so.1.15.0" "$pkgdir/usr/lib/blent/libevdi.so.1.15.0"
-  ln -sf libevdi.so.1.15.0 "$pkgdir/usr/lib/blent/libevdi.so.1"
+  . packaging/linux-payload.conf
+  local programs name
+  IFS=: read -ra programs <<< "$BLENT_PROGRAMS"
+  for name in "${programs[@]}" "$BLENT_USB_HELPER"; do
+    install -Dm755 "target/release/$name" "$pkgdir/usr/bin/$name"
+  done
+  install -Dm755 "host/evdi/$BLENT_DISPLAY_HELPER" "$pkgdir/usr/lib/blent/$BLENT_DISPLAY_HELPER"
+  install -Dm755 "$srcdir/evdi-$_evdi/library/$BLENT_EVDI_LIBRARY" "$pkgdir/usr/lib/blent/$BLENT_EVDI_LIBRARY"
+  ln -sf "$BLENT_EVDI_LIBRARY" "$pkgdir/usr/lib/blent/$BLENT_EVDI_SONAME"
   install -Dm644 scripts/blent.desktop    "$pkgdir/usr/share/applications/blent.desktop"
   install -Dm644 packaging/icons/blent.svg     "$pkgdir/usr/share/icons/hicolor/scalable/apps/blent.svg"
   install -Dm644 packaging/icons/blent-pen.svg "$pkgdir/usr/share/icons/hicolor/scalable/apps/blent-pen.svg"

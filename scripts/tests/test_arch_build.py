@@ -40,6 +40,7 @@ class ArchBuildTest(unittest.TestCase):
             builder = Path('packaging/appimage/rust_build.py')
             (source/builder.parent).mkdir(parents=True)
             shutil.copy(REPO/builder, source/builder)
+            shutil.copy(REPO/'packaging/linux-payload.conf', source/'packaging')
             (root/'evdi-2713cd41932f2bd8697953a205862a68a966b5ba/library').mkdir(parents=True)
             bin = root/'bin'
             bin.mkdir()

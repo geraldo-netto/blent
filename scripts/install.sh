@@ -4,6 +4,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
+. "$PROJECT_DIR/packaging/linux-payload.conf"
 BIN_DIR="${HOME}/.local/bin"
 
 # Match the configuration adapter: unset, empty or relative XDG values use
@@ -30,7 +31,7 @@ has_evdi_library() {
     # instead needs its runtime SONAME, supplied by a bundle or the system.
     local name=libevdi.so directory
     if is_prebuilt; then
-        name=libevdi.so.1
+        name=$BLENT_EVDI_SONAME
         [ -f "$PROJECT_DIR/bin/$name" ] && return 0
     fi
     for directory in /usr/local/lib /usr/local/lib64 /usr/local/lib/* \
@@ -161,20 +162,19 @@ build_if_needed() {
 }
 
 stage_install_binaries() {
-    local src_bin="$1" staged="$2" helper="$1/evdi_helper" name
-    # T1928: every build route produces the whole set. A missing program fails
-    # before publication, so launchers never refer to an absent or older GUI.
-    for name in blent blent-gui blent-audio blent-usb-broker blent-usb-io; do
+    local src_bin="$1" staged="$2" helper="$1/$BLENT_DISPLAY_HELPER" name
+    local programs
+    IFS=: read -ra programs <<< "$BLENT_PROGRAMS"
+    for name in "${programs[@]}" "$BLENT_USB_HELPER"; do
         cp "$src_bin/$name" "$staged/$name" || return
     done
     if [ ! -f "$helper" ]; then
-        helper="$PROJECT_DIR/host/evdi/evdi_helper"
+        helper="$PROJECT_DIR/host/evdi/$BLENT_DISPLAY_HELPER"
     fi
-    cp "$helper" "$staged/evdi_helper" || return
-    # Only program files are staged so far.
+    cp "$helper" "$staged/$BLENT_DISPLAY_HELPER" || return
     chmod +x "$staged/"* || return
-    if [ -f "$src_bin/libevdi.so.1.15.0" ]; then
-        cp -P "$src_bin"/libevdi.so.1* "$staged/" || return
+    if [ -f "$src_bin/$BLENT_EVDI_LIBRARY" ]; then
+        cp -P "$src_bin/$BLENT_EVDI_LIBRARY" "$src_bin/$BLENT_EVDI_SONAME" "$staged/" || return
     fi
 }
 
@@ -192,7 +192,7 @@ backup_install_set() {
 }
 
 retire_bundled_evdi() {
-    local soname=libevdi.so.1 payload=libevdi.so.1.15.0
+    local soname=$BLENT_EVDI_SONAME payload=$BLENT_EVDI_LIBRARY
     is_prebuilt && return 0
     [[ -e "$staged/$soname" ]] && return 0
     # Retire only the exact link and regular file layout installed by the bundle.

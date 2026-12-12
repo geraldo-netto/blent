@@ -48,13 +48,16 @@ class RegistrationLockTest(unittest.TestCase):
         (self.project / 'bin').mkdir(parents=True)
         for name in PROGRAMS:
             self.image.write(self.project / 'bin' / name, '#!/bin/sh\nexit 0\n')
-        (self.root / 'source-install.sh').write_text(SOURCE + SOURCE_INSTALL)
+        (self.project / 'scripts').mkdir()
+        (self.project / 'packaging').mkdir()
+        (self.project / 'packaging/linux-payload.conf').write_bytes((REPO / 'packaging/linux-payload.conf').read_bytes())
+        (self.project / 'scripts/source-install.sh').write_text(SOURCE + SOURCE_INSTALL)
         self.gate = self.root / 'gate'
         self.gate.mkdir()
 
     def source(self, prefix, gated=False):
         environment = dict(self.env, T1962_GATE=str(self.gate)) if gated else self.env
-        return subprocess.Popen(['bash', str(self.root / 'source-install.sh'), str(self.project),
+        return subprocess.Popen(['bash', str(self.project / 'scripts/source-install.sh'), str(self.project),
                                  str(self.root / prefix), str(REPO / 'scripts')],
                                 env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 

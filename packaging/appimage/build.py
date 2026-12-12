@@ -13,6 +13,7 @@ import ffmpeg_identity
 import sources
 import tools
 import runtime_build
+from linux_payload import Payload
 
 
 def copy(source, target, mode=None):
@@ -28,10 +29,12 @@ def stage(repo, bundle, appdir, ffmpeg_prefix):
     binary.mkdir(parents=True)
     library = appdir / 'usr/lib'
     library.mkdir()
-    for name in ('blent', 'blent-gui', 'blent-audio', 'blent-usb-broker', 'blent-usb-io', 'evdi_helper', 'libevdi.so.1.15.0'):
+    payload = Payload(repo / 'packaging/linux-payload.conf')
+    programs = []
+    for name in [*payload.programs, payload.library]:
         copy(bundle / 'bin' / name, binary / name)
-    (binary / 'libevdi.so.1').symlink_to('libevdi.so.1.15.0')
-    programs = [binary / name for name in ('blent', 'blent-gui', 'blent-audio', 'blent-usb-broker', 'blent-usb-io', 'evdi_helper', 'libevdi.so.1.15.0')]
+        programs.append(binary / name)
+    (binary / payload.soname).symlink_to(payload.library)
     stock = stage_stock(appdir, ffmpeg_prefix)
     copy(Path('/bin/bash'), binary / 'bash')
     programs.extend([binary / 'bash', *stock])
@@ -39,12 +42,12 @@ def stage(repo, bundle, appdir, ffmpeg_prefix):
         elf.verify_abi(program)
     dependencies = elf.closure(programs, library, elf.DYNAMIC_GUI)
     # libevdi is kept as a replaceable, unmodified sibling of the helper.
-    (library / 'libevdi.so.1').unlink(missing_ok=True)
-    dependencies.pop('libevdi.so.1', None)
+    (library / payload.soname).unlink(missing_ok=True)
+    dependencies.pop(payload.soname, None)
     ffmpeg_bundle.isolate_codecs(appdir, dependencies)
     ffmpeg_identity.write(appdir)
-    for name in ('blent', 'blent-gui', 'blent-audio', 'blent-usb-broker', 'blent-usb-io', 'evdi_helper', 'bash'):
-        elf.set_app_rpath(binary / name, helper=name == 'evdi_helper')
+    for name in [*payload.programs, 'bash']:
+        elf.set_app_rpath(binary / name, helper=name == payload.helper)
         elf.check_loaded(binary / name)
     stage_metadata(repo, appdir)
     # Upstream FFmpeg is accounted for separately from Debian source packages.

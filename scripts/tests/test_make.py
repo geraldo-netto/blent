@@ -30,6 +30,7 @@ class MakeTest(unittest.TestCase):
         builder = Path('packaging/appimage/rust_build.py')
         (root/builder.parent).mkdir(parents=True, exist_ok=True)
         shutil.copy(REPO/builder, root/builder)
+        shutil.copy(REPO/'packaging/linux-payload.conf', root/'packaging')
 
     def make_environment(self, tools=None):
         env = dict(os.environ)

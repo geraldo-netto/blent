@@ -20,6 +20,7 @@ class UsbPackagingTest(unittest.TestCase):
         binary.mkdir()
         for name in ('blent', 'blent-gui', 'blent-audio', 'evdi_helper', 'libevdi.so.1.15.0', *USB):
             (binary / name).write_text(name)
+        (binary / "libevdi.so.1").symlink_to("libevdi.so.1.15.0")
         return binary
 
     def test_t861_tar_layout_requires_and_preserves_both_usb_programs(self):
@@ -34,6 +35,31 @@ class UsbPackagingTest(unittest.TestCase):
             for name in USB:
                 self.assertEqual((destination/'bin'/name).read_text(), name)
             self.assertTrue((destination/'licenses/accessory-transport/ring-0.17.14/LICENSE').is_file())
+
+    def test_t2247_bundle_follows_the_program_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / 'scripts').symlink_to(REPO / 'scripts', target_is_directory=True)
+            (root / 'packaging').mkdir()
+            for item in (REPO / 'packaging').iterdir():
+                if item.name != 'linux-payload.conf':
+                    (root / 'packaging' / item.name).symlink_to(item)
+            for name in (REPO / 'packaging/distribution-docs.txt').read_text().splitlines():
+                if name and not (root / name).exists():
+                    (root / name).symlink_to(REPO / name)
+            manifest = root / 'packaging/linux-payload.conf'
+            lines = (REPO / 'packaging/linux-payload.conf').read_text().splitlines()
+            manifest.write_text(''.join(line + (':extra-tool' if line.startswith('BLENT_PROGRAMS=') else '') + '\n' for line in lines))
+            binary = self.bundle(root)
+            output = root / 'out'
+            command = ['bash', 'scripts/stage-linux-bundle.sh', binary, binary/'evdi_helper',
+                       binary/'libevdi.so.1.15.0', output]
+            self.assertNotEqual(subprocess.run(command, cwd=root, capture_output=True).returncode, 0)
+            (binary / 'extra-tool').write_text('new manifest program')
+            result = subprocess.run(command, cwd=root, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual((output/'bin/extra-tool').read_text(), 'new manifest program')
+            self.assertEqual((output/'packaging/linux-payload.conf').read_bytes(), manifest.read_bytes())
 
     def test_t861_partial_tar_inputs_are_rejected(self):
         for missing in USB:
@@ -116,6 +142,8 @@ class UsbDependencyTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             project = root/'blent-1.2.3'; project.mkdir()
+            (project / 'packaging').mkdir()
+            (project / 'packaging/linux-payload.conf').write_bytes((REPO / 'packaging/linux-payload.conf').read_bytes())
             for name in ('blent', 'blent-gui', 'blent-audio', *USB):
                 path = project/'target/release'/name; path.parent.mkdir(parents=True, exist_ok=True); path.write_text(name)
             script = (REPO/'packaging/arch/PKGBUILD').read_text()

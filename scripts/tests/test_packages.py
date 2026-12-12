@@ -252,6 +252,7 @@ exit 0
             write(name, (REPO / name).read_text(), name.endswith('.sh'))
         subprocess.run(['bash', REPO / 'scripts/copy-distribution-docs.sh', root], check=True)
         write('scripts/copy-distribution-docs.sh', (REPO / 'scripts/copy-distribution-docs.sh').read_text(), True)
+        write('packaging/linux-payload.conf', (REPO / 'packaging/linux-payload.conf').read_text())
         write('packaging/distribution-docs.txt', (REPO / 'packaging/distribution-docs.txt').read_text())
         write('Makefile', 'VERSION = 1.2.3\n')
         for name in ['blent', 'blent-gui', 'blent-audio', 'evdi_helper', 'libevdi.so.1.15.0']:

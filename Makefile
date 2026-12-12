@@ -4,7 +4,8 @@ VERSION = 1.2.3
 
 CARGO = cargo
 export CARGO_TARGET_DIR := $(if $(value BLENT_RELEASE_TARGET),$(value BLENT_RELEASE_TARGET),$(value CURDIR)/target)
-EVDI_OUTPUT ?= evdi_helper
+payload_field = $(shell sed -n 's/^$(1)=//p' packaging/linux-payload.conf)
+evdi_output = $(if $(value EVDI_OUTPUT),$(value EVDI_OUTPUT),$(call payload_field,BLENT_DISPLAY_HELPER))
 # T220: forward the parallel jobserver on real builds; keep -n/-q/-t inert.
 # https://doc.rust-lang.org/rustc/jobserver.html
 make_mode = $(firstword -$(MAKEFLAGS))
@@ -15,7 +16,7 @@ recursive_make = $(MAKE)
 CC = gcc
 ADB = adb
 # Release bundles pin the same libevdi as the portable build. Override its path when needed.
-LIBEVDI ?= $(shell $(CC) -print-file-name=libevdi.so.1.15.0)
+LIBEVDI ?= $(shell $(CC) -print-file-name=$(call payload_field,BLENT_EVDI_LIBRARY))
 BIN_DIR = $(value HOME)/.local/bin
 # Keep literal user paths out of shell evaluation.
 quote = '$(subst ','"'"',$(1))'
@@ -24,11 +25,11 @@ all: build
 
 # Generic -O3 (no -march=native): release binaries must run on any x86-64 CPU
 build-helper:
-	$(recursive_prefix)$(recursive_make) --always-make -C host/evdi CC=$(call quote,$(CC)) OUTPUT=$(call quote,$(value EVDI_OUTPUT))
+	$(recursive_prefix)$(recursive_make) --always-make -C host/evdi CC=$(call quote,$(CC)) OUTPUT=$(call quote,$(evdi_output))
 	@echo "✓ EVDI helper built"
 
 build-usb-helper:
-	$(recursive_prefix)$(recursive_make) --always-make -C host/accessory CC=$(call quote,$(CC)) OUTPUT="$$(realpath -m -- "$$CARGO_TARGET_DIR/release/blent-usb-io")"
+	$(recursive_prefix)$(recursive_make) --always-make -C host/accessory CC=$(call quote,$(CC)) OUTPUT="$$(realpath -m -- "$$CARGO_TARGET_DIR/release/$(call payload_field,BLENT_USB_HELPER)")"
 
 build: build-helper build-usb-helper
 	$(recursive_prefix)python3 packaging/appimage/rust_build.py $(call quote,$(CARGO))
@@ -98,7 +99,7 @@ dist:
 dist-local: build
 	rm -rf dist/blent-$(VERSION)
 	rm -f dist/blent-$(VERSION)-linux-x86_64.tar.gz
-	./scripts/stage-linux-bundle.sh target/release host/evdi/evdi_helper $(call quote,$(LIBEVDI)) dist/blent-$(VERSION)
+	./scripts/stage-linux-bundle.sh target/release host/evdi/$(call payload_field,BLENT_DISPLAY_HELPER) $(call quote,$(LIBEVDI)) dist/blent-$(VERSION)
 	./android/gradlew -p android assembleRelease -q
 	python3 scripts/verify-release-apk.py android/app/build/outputs/apk/release/app-release.apk
 	cp android/app/build/outputs/apk/release/app-release.apk dist/blent-$(VERSION)/blent.apk
@@ -107,6 +108,6 @@ dist-local: build
 
 clean:
 	$(CARGO) clean --target-dir $(call quote,$(CURDIR)/target)
-	rm -f host/evdi/evdi_helper
+	rm -f host/evdi/$(call payload_field,BLENT_DISPLAY_HELPER)
 	rm -rf dist
 	@echo "✓ Cleaned"

@@ -9,6 +9,7 @@
 # The host also needs Python 3 and binutils for the bundle ABI check.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+. packaging/linux-payload.conf
 CONTAINER="${BLENT_BUILD_CONTAINER:-blent-build}"
 VERSION="$(sed -n 's/^VERSION = //p' Makefile)"
 EVDI_TAG="v1.15.0"
@@ -21,6 +22,7 @@ distrobox enter "$CONTAINER" -- bash -lc '
   set -euo pipefail
   export PATH="$HOME/.cargo/bin:$PATH"
   cd "$1"
+  . packaging/linux-payload.conf
   export CARGO_TARGET_DIR="$PWD/target-deb12"
   # Keep LGPL libevdi replaceable beside the helper, located via $ORIGIN.
   [ -d target-deb12/evdi-src ] || git clone -q --depth 1 --branch "$2" https://github.com/DisplayLink/evdi target-deb12/evdi-src
@@ -37,7 +39,7 @@ distrobox enter "$CONTAINER" -- bash -lc '
     exit 1
   }
   make -s -C target-deb12/evdi-src/library >/dev/null
-  BLENT_RELEASE_TARGET="$CARGO_TARGET_DIR" EVDI_LIBRARY_DIR="$CARGO_TARGET_DIR/evdi-src/library" EVDI_OUTPUT="$CARGO_TARGET_DIR/evdi_helper" make build
+  BLENT_RELEASE_TARGET="$CARGO_TARGET_DIR" EVDI_LIBRARY_DIR="$CARGO_TARGET_DIR/evdi-src/library" EVDI_OUTPUT="$CARGO_TARGET_DIR/$BLENT_DISPLAY_HELPER" make build
   touch target-deb12/.build-ok
 ' blent-release "$PWD" "$EVDI_TAG" "$EVDI_COMMIT"
 [ -f target-deb12/.build-ok ] || { echo "!! build inside $CONTAINER failed"; exit 1; }
@@ -45,12 +47,12 @@ distrobox enter "$CONTAINER" -- bash -lc '
 # Same layout as `make dist-local`, from the portable binaries.
 D="dist/blent-$VERSION"
 rm -rf "$D"
-./scripts/stage-linux-bundle.sh target-deb12/release target-deb12/evdi_helper target-deb12/evdi-src/library/libevdi.so.1.15.0 "$D"
+./scripts/stage-linux-bundle.sh target-deb12/release "target-deb12/$BLENT_DISPLAY_HELPER" "target-deb12/evdi-src/library/$BLENT_EVDI_LIBRARY" "$D"
 python3 scripts/ci/verify-portability.py "$D/bin"
 ./android/gradlew -p android assembleRelease -q
 python3 scripts/verify-release-apk.py android/app/build/outputs/apk/release/app-release.apk
 cp android/app/build/outputs/apk/release/app-release.apk "$D/blent.apk"
 tar -C dist -czf "dist/blent-$VERSION-linux-x86_64.tar.gz" "blent-$VERSION"
 
-echo "  helper runpath: $(readelf -d "$D/bin/evdi_helper" | grep -i runpath | grep -oE "\[.*\]")"
+echo "  helper runpath: $(readelf -d "$D/bin/$BLENT_DISPLAY_HELPER" | grep -i runpath | grep -oE "\[.*\]")"
 echo "✓ dist/blent-$VERSION-linux-x86_64.tar.gz (portable)"
