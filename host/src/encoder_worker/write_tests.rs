@@ -139,3 +139,71 @@ async fn t1492_native_worker_reports_packet_write_failure() {
     assert!(error.contains("Encoder packet output failed"), "{error}");
     assert!(error.contains("No space left on device"), "{error}");
 }
+
+struct ShortWrites(Vec<u8>);
+
+impl Write for ShortWrites {
+    fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+        let count = data.len().min(3);
+        self.0.extend_from_slice(&data[..count]);
+        Ok(count)
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+#[test]
+fn t2302_synchronous_worker_borrows_small_packets_through_partial_writes() {
+    use crate::allocation_probe::{cpu_ns, measure};
+    let mut input = tempfile::NamedTempFile::new().unwrap();
+    const FRAMES: usize = 64;
+    input
+        .write_all(&vec![128; 64 * 64 * 3 / 2 * FRAMES])
+        .unwrap();
+    let stop = crate::encoder_io::StopSignal::new().unwrap();
+    let mut bytes = 0;
+    let mut packets = 0;
+    let mut output = ShortWrites(Vec::new());
+    let start = cpu_ns();
+    let (result, counts) = measure(|| {
+        crate::encoder::encode_stream(
+            input.path(),
+            "libx264",
+            64,
+            64,
+            60,
+            500,
+            20,
+            Arc::new(AtomicBool::new(true)),
+            stop.clone(),
+            None,
+            4,
+            1,
+            "",
+            1,
+            |data, key| {
+                output.0.clear();
+                write_packet(&mut output, data, key)?;
+                assert_eq!(output.0[..5], wire::packet_header(data.len(), key)?);
+                assert_eq!(&output.0[5..], data);
+                bytes += data.len();
+                packets += 1;
+                if packets == FRAMES {
+                    stop.request();
+                }
+                Ok(())
+            },
+        )
+    });
+    result.unwrap();
+    let cpu = cpu_ns() - start;
+    assert_eq!(packets, FRAMES);
+    assert!(bytes > 0);
+    eprintln!(
+        "T2302 packets={packets} payload_bytes={bytes} copied_bytes={} caller_cpu_ns={cpu}",
+        counts.explicit_copy_bytes
+    );
+    assert_eq!(counts.explicit_copy_bytes, 0);
+}

@@ -680,16 +680,17 @@ libx264 latency improvement and lifecycle regressions. `raw_transport=auto`
 defaults to shared memory only for that validated in-process encoder; the stock
 CLI/VAAPI path and automatic NVENC input keep FIFO.
 
-Inside the optional native worker, `encoder_storage` owns the public stock
-libavcodec DR1 allocation callback and its synchronized allocation registry.
-Large known buffers publish an immutable packet owner; small or unknown buffer
-views copy. Publication releases unrelated packet side data and charges the
-complete retained allocation, including padding, to the session's encoded-data
-budget. A stable callback context outlives the codec, while delayed consumers
-can outlive both. A packet-storage report
-recorded the ownership tests, fallback and historical same-process stage costs.
-The worker sends compressed bytes through stdout; the parent allocates the bounded
-packet and applies its delivery budget. Raw shared-slot transport is unchanged.
+The optional native worker drains libavcodec one packet at a time. The
+synchronous writer borrows the payload until it writes the complete header
+and payload or reports an error. The worker keeps the original packet alive
+across interrupted and partial writes. It releases that packet before asking
+the codec for another. The parent validates the packet length, allocates
+bounded storage and charges its existing delivery budget. Raw shared-slot
+ownership is independent of the encoded packet.
+
+The T402 retained-packet fixtures exercise delayed consumers, including
+charging a full allocation for a retained subrange. The production worker
+uses the stock allocator and has no delayed native packet queue.
 
 ### Settings storage and platform boundaries
 

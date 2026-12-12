@@ -188,7 +188,8 @@ fn arguments(
     Ok((job, path, socket))
 }
 fn parent_guard(expected: u32) -> Result<()> {
-    blent_config::linux::processes::kill_on_parent_exit().context("Cannot bind encoder worker lifetime")?;
+    blent_config::linux::processes::kill_on_parent_exit()
+        .context("Cannot bind encoder worker lifetime")?;
     ensure!(
         unsafe { libc::getppid() } as u32 == expected,
         "Encoder parent already retired"
@@ -222,7 +223,7 @@ fn run(job: Job, fifo: &Path, socket: Option<crate::raw_socket::Socket>) -> Resu
         job.workers,
         &job.device,
         job.nonce,
-        |data, key| pipe.write(&data, key),
+        |data, key| pipe.write(data, key),
     );
     pipe.finish(result)
 }

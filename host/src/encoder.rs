@@ -17,6 +17,7 @@
 use crate::encoder_io::{FifoReader, StopSignal};
 #[cfg(test)]
 use crate::media::CodecConfig;
+#[cfg(test)]
 use crate::media_storage::MediaBytes as Bytes;
 use anyhow::{Context, Result};
 
@@ -26,6 +27,9 @@ mod hardware;
 mod input_frame;
 #[path = "encoder_shared.rs"]
 mod shared;
+// T402 fixtures retain encoded data across later submissions and exercise
+// owned queue accounting. The synchronous worker needs no custom allocator.
+#[cfg(test)]
 #[path = "encoder_storage.rs"]
 mod storage;
 
@@ -36,6 +40,7 @@ pub struct Encoder {
     pts: i64,
     // Fields drop in declaration order: the codec must close/join callbacks
     // before their shared callback context is retired.
+    #[cfg(test)]
     packet_storage: std::sync::Arc<storage::PacketStorage>,
 }
 
@@ -82,11 +87,13 @@ impl Encoder {
             .with_context(|| format!("encoder {} not available in this libavcodec", name))?;
 
         // Declare storage first so error paths also close the context first.
+        #[cfg(test)]
         let packet_storage = std::sync::Arc::new(storage::PacketStorage::default());
         let mut ctx = ffmpeg_next::codec::context::Context::new_with_codec(codec)
             .encoder()
             .video()
             .context("open video encoder")?;
+        #[cfg(test)]
         packet_storage.install(&mut ctx);
 
         ctx.set_width(width);
@@ -125,6 +132,7 @@ impl Encoder {
             frame,
             hardware,
             pts: 0,
+            #[cfg(test)]
             packet_storage,
         })
     }
@@ -172,8 +180,14 @@ impl Encoder {
         self.encode_prepared(force_idr)
     }
 
-    /// Submit a complete input frame after its exclusive writable borrow ends.
+    #[cfg(test)]
     fn encode_prepared(&mut self, force_idr: bool) -> Result<Vec<(Bytes, bool)>> {
+        self.submit(force_idr)?;
+        self.collect_packets()
+    }
+
+    /// Submit a complete input frame after its exclusive writable borrow ends.
+    fn submit(&mut self, force_idr: bool) -> Result<()> {
         self.frame.set_pts(Some(self.pts));
         self.pts += 1;
         if force_idr {
@@ -190,13 +204,26 @@ impl Encoder {
         } else {
             self.inner.send_frame(&self.frame).context("send frame")?;
         }
-        self.drain()
+        Ok(())
     }
 
-    fn drain(&mut self) -> Result<Vec<(Bytes, bool)>> {
+    #[cfg(test)]
+    fn collect_packets(&mut self) -> Result<Vec<(Bytes, bool)>> {
+        let storage = self.packet_storage.clone();
         let mut out = Vec::new();
-        let mut packet = ffmpeg_next::Packet::empty();
+        self.drain(|packet| {
+            let key = packet.is_key();
+            if let Some(data) = storage.payload(packet) {
+                out.push((data, key));
+            }
+            Ok(())
+        })?;
+        Ok(out)
+    }
+
+    fn drain(&mut self, mut consume: impl FnMut(ffmpeg_next::Packet) -> Result<()>) -> Result<()> {
         loop {
+            let mut packet = ffmpeg_next::Packet::empty();
             match self.inner.receive_packet(&mut packet) {
                 Ok(()) => {}
                 Err(ffmpeg_next::Error::Eof) => break,
@@ -205,13 +232,9 @@ impl Encoder {
                 }) => break,
                 Err(error) => return Err(error).context("receive encoded packet"),
             }
-            let is_idr = packet.is_key();
-            let received = std::mem::replace(&mut packet, ffmpeg_next::Packet::empty());
-            if let Some(data) = self.packet_storage.payload(received) {
-                out.push((data, is_idr));
-            }
+            consume(packet)?;
         }
-        Ok(out)
+        Ok(())
     }
 }
 
@@ -266,7 +289,14 @@ pub(super) fn run_fixture(
         vaapi_device,
         nonce,
         |data, key| {
-            publisher.encoded(codec, &codec_config, &generation, data, key);
+            // The same-process fixture queues packets beyond this callback.
+            publisher.encoded(
+                codec,
+                &codec_config,
+                &generation,
+                Bytes::copy_from_slice(data),
+                key,
+            );
             Ok(())
         },
     )
@@ -288,7 +318,7 @@ pub fn encode_stream(
     workers: u32,
     vaapi_device: &str,
     nonce: u64,
-    mut packet: impl FnMut(Bytes, bool) -> Result<()>,
+    mut write: impl FnMut(&[u8], bool) -> Result<()>,
 ) -> Result<()> {
     use std::sync::atomic::Ordering;
 
@@ -320,9 +350,14 @@ pub fn encode_stream(
         }
 
         let force = idr_wanted.swap(false, Ordering::Relaxed);
-        for (data, is_idr) in enc.encode_prepared(force)? {
-            packet(data, is_idr)?;
-        }
+        enc.submit(force)?;
+        enc.drain(|packet| {
+            // The packet owns its buffer throughout partial writes and retries.
+            if let Some(data) = packet.data() {
+                write(data, packet.is_key())?;
+            }
+            Ok(())
+        })?;
     }
     Ok(())
 }
@@ -475,7 +510,7 @@ mod tests {
             packet_storage: Default::default(),
         };
         let error = encoder
-            .drain()
+            .collect_packets()
             .expect_err("T265: receive failures must reach the supervisor");
         assert_eq!(
             error.downcast_ref::<ffmpeg_next::Error>(),
@@ -489,14 +524,17 @@ mod tests {
     fn t265_drain_preserves_packets_and_normal_exhaustion() {
         let mut encoder = Encoder::new("libx264", 64, 64, 60, 500, 20).unwrap();
         assert!(
-            encoder.drain().unwrap().is_empty(),
+            encoder.collect_packets().unwrap().is_empty(),
             "T265: EAGAIN is normal"
         );
         let packets = encoder.encode(&vec![128; 64 * 64 * 3 / 2], true).unwrap();
         assert!(!packets.is_empty());
         assert!(packets.iter().any(|(data, key)| !data.is_empty() && *key));
         encoder.inner.send_eof().unwrap();
-        assert!(encoder.drain().unwrap().is_empty(), "T265: EOF is normal");
+        assert!(
+            encoder.collect_packets().unwrap().is_empty(),
+            "T265: EOF is normal"
+        );
     }
 
     struct FifoFixture {
