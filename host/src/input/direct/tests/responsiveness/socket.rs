@@ -1,5 +1,5 @@
 use super::*;
-use crate::input::{handle_connection, Controllers, InputSocket, PendingInput};
+use crate::input::{handle_connection, socket::InputSocket, Controllers, PendingInput};
 use futures_util::{SinkExt, StreamExt};
 use tokio_tungstenite::tungstenite::Message;
 

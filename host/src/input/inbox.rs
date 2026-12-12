@@ -1,6 +1,6 @@
 //! A bounded read-ahead queue keeps peer close observable during native input.
 //! Buffered frames preserve wire order and are never dispatched after cutoff.
-use super::{Dispatch, InputSocket};
+use super::{dispatch::Dispatch, socket::InputSocket};
 use futures_util::{stream::SplitStream, StreamExt};
 use std::collections::VecDeque;
 use tokio::sync::watch;

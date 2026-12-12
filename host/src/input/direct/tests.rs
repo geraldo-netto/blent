@@ -175,7 +175,7 @@ async fn t673_wire_dispatch_accepts_negotiated_touch_and_rejects_pen_and_failed_
         super::super::SessionSettings::new(&settings_tx, &mode, blent_config::InputDevices::NONE);
     let feedback = crate::input::feedback::Feedback::default();
     let dispatch = |text: &str| {
-        super::super::dispatch_event(
+        super::super::dispatch::dispatch_event(
             serde_json::from_str(text).unwrap(),
             &*sink,
             &settings,
