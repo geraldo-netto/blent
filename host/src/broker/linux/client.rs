@@ -55,37 +55,13 @@ impl Launch {
 
 /// Copy validated capacity and polling choices into this original launch's owned argv.
 fn capacity_arguments(command: &mut std::process::Command) -> Result<()> {
-    use crate::broker::{capacity::*, polling};
-    for (option, name, default, maximum) in [
-        (
-            "--inventory-ms",
-            "BLENT_USB_INVENTORY_MS",
-            polling::INVENTORY_MS,
-            polling::MAX_MS,
-        ),
-        (
-            "--observation-ms",
-            "BLENT_USB_OBSERVATION_MS",
-            polling::OBSERVATION_MS,
-            polling::MAX_MS,
-        ),
-        (
-            "--clients",
-            "BLENT_USB_CLIENTS",
-            DEFAULT_CLIENTS,
-            MAX_CLIENTS,
-        ),
-        ("--links", "BLENT_USB_LINKS", DEFAULT_LINKS, MAX_LINKS),
-        (
-            "--registrations",
-            "BLENT_USB_REGISTRATIONS",
-            DEFAULT_REGISTRATIONS,
-            MAX_REGISTRATIONS,
-        ),
-    ] {
-        let value = blent_config::retirement_limits::configured(name, default, maximum)
-            .with_context(|| format!("invalid {name}"))?;
-        command.arg(option).arg(value.to_string());
+    for option in crate::broker::capacity::LAUNCH_OPTIONS {
+        let value =
+            blent_config::retirement_limits::configured(option.env, option.default, option.maximum)
+                .with_context(|| format!("invalid {}", option.env))?;
+        command
+            .arg(format!("--{}", option.long))
+            .arg(value.to_string());
     }
     Ok(())
 }

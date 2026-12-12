@@ -1,6 +1,6 @@
 //! CLI adapter for the local experimental broker, independent of media clients.
 use super::server::{Server, Settings};
-use crate::broker::{capacity, polling};
+use crate::broker::{capacity, control, polling, session};
 use anyhow::{Context, Result};
 use clap::Parser;
 use std::{ffi::OsString, path::PathBuf, time::Duration};
@@ -23,37 +23,37 @@ pub struct Options {
     /// Confirm destruction of the selected saved state.
     #[arg(long, requires = "reset")]
     confirm_reset: bool,
-    #[arg(long, conflicts_with = "reset", default_value_t = capacity::DEFAULT_CLIENTS)]
+    #[arg(long = capacity::CLIENTS.long, conflicts_with = "reset", default_value_t = capacity::CLIENTS.default)]
     clients: usize,
     /// USB inventory interval while discovery has demand.
-    #[arg(long, conflicts_with = "reset", default_value_t = polling::INVENTORY_MS)]
+    #[arg(long = capacity::INVENTORY.long, conflicts_with = "reset", default_value_t = capacity::INVENTORY.default)]
     inventory_ms: usize,
     /// Observation interval for outstanding native retirements.
-    #[arg(long, conflicts_with = "reset", default_value_t = polling::OBSERVATION_MS)]
+    #[arg(long = capacity::OBSERVATION.long, conflicts_with = "reset", default_value_t = capacity::OBSERVATION.default)]
     observation_ms: usize,
-    #[arg(long, conflicts_with = "reset", default_value_t = capacity::DEFAULT_LINKS)]
+    #[arg(long = capacity::LINKS.long, conflicts_with = "reset", default_value_t = capacity::LINKS.default)]
     links: usize,
-    #[arg(long, conflicts_with = "reset", default_value_t = 64)]
+    #[arg(long, conflicts_with = "reset", default_value_t = control::Limits::DEFAULT_DEVICES)]
     devices: usize,
-    #[arg(long, conflicts_with = "reset", default_value_t = capacity::DEFAULT_REGISTRATIONS)]
+    #[arg(long = capacity::REGISTRATIONS.long, conflicts_with = "reset", default_value_t = capacity::REGISTRATIONS.default)]
     registrations: usize,
-    #[arg(long, conflicts_with = "reset", default_value_t = 64)]
+    #[arg(long, conflicts_with = "reset", default_value_t = Settings::DEFAULT_TRUST_PEERS)]
     trust_peers: usize,
-    #[arg(long, conflicts_with = "reset", default_value_t = 65536)]
+    #[arg(long, conflicts_with = "reset", default_value_t = Settings::DEFAULT_BLOCK_BYTES)]
     block_bytes: usize,
-    #[arg(long, conflicts_with = "reset", default_value_t = 262144)]
+    #[arg(long, conflicts_with = "reset", default_value_t = session::Limits::DEFAULT_CHANNEL_BYTES)]
     channel_bytes: u32,
-    #[arg(long, conflicts_with = "reset", default_value_t = 64)]
+    #[arg(long, conflicts_with = "reset", default_value_t = session::Limits::DEFAULT_QUEUED_MESSAGES)]
     queued_messages: usize,
-    #[arg(long, conflicts_with = "reset", default_value_t = 65536)]
+    #[arg(long, conflicts_with = "reset", default_value_t = session::Limits::DEFAULT_QUANTUM)]
     quantum: u32,
-    #[arg(long, conflicts_with = "reset", default_value_t = 5000)]
+    #[arg(long, conflicts_with = "reset", default_value_t = session::Limits::DEFAULT_IO_TIMEOUT_MS)]
     io_timeout_ms: u64,
-    #[arg(long, conflicts_with = "reset", default_value_t = 60000)]
+    #[arg(long, conflicts_with = "reset", default_value_t = control::Limits::DEFAULT_SETUP_MS)]
     setup_ms: i64,
-    #[arg(long, conflicts_with = "reset", default_value_t = 120000)]
+    #[arg(long, conflicts_with = "reset", default_value_t = control::Limits::DEFAULT_APPROVAL_MS)]
     approval_ms: i64,
-    #[arg(long, conflicts_with = "reset", default_value_t = 5000)]
+    #[arg(long, conflicts_with = "reset", default_value_t = Settings::DEFAULT_RETIREMENT_TIMEOUT_MS)]
     retirement_timeout_ms: u64,
     #[arg(long, conflicts_with = "reset", default_value_t = blent_config::connection::resources::AdmissionTimeout::default().milliseconds())]
     resource_timeout_ms: i64,

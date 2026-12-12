@@ -27,14 +27,19 @@ pub struct Limits {
     pub setup_ms: i64,
     pub approval_ms: i64,
 }
+impl Limits {
+    pub(crate) const DEFAULT_DEVICES: usize = 64;
+    pub(crate) const DEFAULT_SETUP_MS: i64 = 60_000;
+    pub(crate) const DEFAULT_APPROVAL_MS: i64 = 120_000;
+}
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            devices: 64,
-            links: capacity::DEFAULT_LINKS,
-            clients: capacity::DEFAULT_CLIENTS,
-            setup_ms: 60_000,
-            approval_ms: 120_000,
+            devices: Self::DEFAULT_DEVICES,
+            links: capacity::LINKS.default,
+            clients: capacity::CLIENTS.default,
+            setup_ms: Self::DEFAULT_SETUP_MS,
+            approval_ms: Self::DEFAULT_APPROVAL_MS,
         }
     }
 }
@@ -42,11 +47,11 @@ impl Limits {
     fn validate(self) -> Result<()> {
         ensure!((1..=512).contains(&self.devices), "invalid device capacity");
         ensure!(
-            (1..=capacity::MAX_LINKS).contains(&self.links),
+            (1..=capacity::LINKS.maximum).contains(&self.links),
             "invalid link capacity"
         );
         ensure!(
-            (1..=capacity::MAX_CLIENTS).contains(&self.clients),
+            (1..=capacity::CLIENTS.maximum).contains(&self.clients),
             "invalid client capacity"
         );
         ensure!(

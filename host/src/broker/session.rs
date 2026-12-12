@@ -51,13 +51,19 @@ pub struct Limits {
     pub quantum: u32,
     pub io_timeout: Duration,
 }
+impl Limits {
+    pub(crate) const DEFAULT_CHANNEL_BYTES: u32 = 262_144;
+    pub(crate) const DEFAULT_QUEUED_MESSAGES: usize = 64;
+    pub(crate) const DEFAULT_QUANTUM: u32 = MAX_PAYLOAD;
+    pub(crate) const DEFAULT_IO_TIMEOUT_MS: u64 = 5_000;
+}
 impl Default for Limits {
     fn default() -> Self {
         Self {
-            channel_bytes: 262_144,
-            queued_messages: 64,
-            quantum: MAX_PAYLOAD,
-            io_timeout: Duration::from_secs(5),
+            channel_bytes: Self::DEFAULT_CHANNEL_BYTES,
+            queued_messages: Self::DEFAULT_QUEUED_MESSAGES,
+            quantum: Self::DEFAULT_QUANTUM,
+            io_timeout: Duration::from_millis(Self::DEFAULT_IO_TIMEOUT_MS),
         }
     }
 }

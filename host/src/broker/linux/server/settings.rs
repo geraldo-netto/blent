@@ -18,6 +18,10 @@ pub struct Settings {
     pub tls_timeout: Duration,
 }
 impl Settings {
+    pub(crate) const DEFAULT_TRUST_PEERS: usize = 64;
+    pub(crate) const DEFAULT_BLOCK_BYTES: usize = 65_536;
+    pub(crate) const DEFAULT_RETIREMENT_TIMEOUT_MS: u64 = 5_000;
+
     pub fn new(runtime: PathBuf, state: PathBuf, helper: PathBuf) -> Self {
         Self {
             runtime,
@@ -26,10 +30,10 @@ impl Settings {
             control: control::Limits::default(),
             session: session::Limits::default(),
             polling: Default::default(),
-            registrations: crate::broker::capacity::DEFAULT_REGISTRATIONS,
-            trust_peers: 64,
-            block: 65536,
-            retirement_timeout: Duration::from_secs(5),
+            registrations: crate::broker::capacity::REGISTRATIONS.default,
+            trust_peers: Self::DEFAULT_TRUST_PEERS,
+            block: Self::DEFAULT_BLOCK_BYTES,
+            retirement_timeout: Duration::from_millis(Self::DEFAULT_RETIREMENT_TIMEOUT_MS),
             tls_timeout: blent_config::connection::handshake::Timeout::default().duration(),
             resource_timeout_ms: blent_config::connection::resources::AdmissionTimeout::default()
                 .milliseconds(),
