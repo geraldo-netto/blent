@@ -190,17 +190,7 @@ fn t1268_navigation_and_apply_stay_visible_when_content_scrolls() {
     }
 }
 
-#[test]
-fn t1268_service_labels_cover_running_and_unavailable_backends() {
-    for (display, running, expected) in [
-        (true, true, "Display service running"),
-        (true, false, "Display service stopped"),
-        (false, true, "Blent daemon running"),
-        (false, false, "Blent daemon stopped"),
-    ] {
-        assert_eq!(crate::overview::service_label(display, running), expected);
-    }
-}
+
 
 #[test]
 fn t1268_bounded_assignment_names_wrap_without_horizontal_overflow() {

@@ -1,15 +1,6 @@
 //! Stateless overview presentation. Assignment names are borrowed for this frame.
 use eframe::egui;
 
-pub(super) fn service_label(display: bool, running: bool) -> &'static str {
-    match (display, running) {
-        (true, true) => "Display service running",
-        (true, false) => "Display service stopped",
-        (false, true) => "Blent daemon running",
-        (false, false) => "Blent daemon stopped",
-    }
-}
-
 pub(super) fn assignments(ui: &mut egui::Ui, tablets: &[blent_config::workspace::Device]) {
     ui.add_space(10.0);
     ui.strong("Assigned tablets");

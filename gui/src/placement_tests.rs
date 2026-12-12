@@ -1,5 +1,6 @@
 //! T1315: actual eframe placement on an owned Xvfb, never the user's display.
 use super::*;
+use std::process::Command;
 use x11rb::{
     connection::Connection,
     protocol::{

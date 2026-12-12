@@ -1,0 +1,2645 @@
+include!("config_refresh_tests.rs");
+mod about;
+mod accessibility;
+mod appearance;
+mod audio_tabs;
+mod busy_controls;
+mod capacity_guidance;
+mod close_tests;
+mod connection_guidance;
+mod coverage;
+mod cursor_scope;
+mod media_validation;
+mod overview;
+mod position_scope;
+mod video_snapshot;
+use super::*;
+use crate::test_shapes::collect_text_rects;
+use crate::{project_links::compatibility_url, system_setup::needs_system_setup};
+use blent_config::commands::daemon_command_timeout;
+use blent_config::model::FileConfig;
+use blent_config::release::{newer_from_json as release_from_response, PAGE as RELEASES_PAGE};
+use blent_config::version::is_newer as is_newer_version;
+use std::os::unix::fs::PermissionsExt;
+use std::process::Command;
+
+#[test]
+fn t374_release_json_contract() {
+    for line in include_str!("../../testdata/release-responses.tsv").lines() {
+        let parts: Vec<_> = line.split('\t').collect();
+        let expected = (parts[2] != "-").then_some(parts[2]);
+        assert_eq!(
+            release_from_response(parts[0], "1.2.3").as_deref(),
+            expected,
+            "T374: {line}"
+        );
+    }
+}
+
+mod lookup_fixture {
+    include!("../../testdata/executable_lookup.rs");
+}
+
+#[test]
+fn t427_daemon_lookup_skips_unusable_candidates() {
+    let root = tempfile::tempdir().unwrap();
+    let sibling = root.path().join("sibling");
+    let earlier = root.path().join("earlier");
+    let later = root.path().join("later");
+    for directory in [&sibling, &earlier, &later] {
+        std::fs::create_dir(directory).unwrap();
+    }
+    let valid = later.join("blent");
+    std::fs::write(&valid, "#!/bin/sh\n").unwrap();
+    std::fs::set_permissions(&valid, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let installed = root.path().join("installed");
+    std::os::unix::fs::symlink(&valid, &installed).unwrap();
+    let path = std::env::join_paths([&earlier, &later]).unwrap();
+    let exe = Some(sibling.join("blent-gui"));
+    std::fs::create_dir(sibling.join("blent")).unwrap();
+    std::fs::write(earlier.join("blent"), "not executable").unwrap();
+    assert_eq!(
+        find_blent_bin_in(exe.clone(), installed.clone(), &path),
+        Some(valid.clone())
+    );
+    std::fs::remove_dir(sibling.join("blent")).unwrap();
+    std::os::unix::fs::symlink(root.path().join("missing"), sibling.join("blent")).unwrap();
+    assert_eq!(
+        find_blent_bin_in(exe.clone(), installed.clone(), &path),
+        Some(valid.clone())
+    );
+    std::fs::remove_file(sibling.join("blent")).unwrap();
+    std::os::unix::fs::symlink(&valid, sibling.join("blent")).unwrap();
+    assert_eq!(
+        find_blent_bin_in(exe, installed.clone(), &path),
+        Some(sibling.join("blent"))
+    );
+    let path = std::env::join_paths([&earlier]).unwrap();
+    assert_eq!(
+        find_blent_bin_in(None, installed, &path),
+        Some(root.path().join("installed"))
+    );
+    assert_eq!(find_blent_bin_in(None, earlier.join("blent"), &path), None);
+}
+
+#[test]
+fn t232_executable_discovery_without_which() {
+    lookup_fixture::check(
+        command_exists,
+        "tests::t232_executable_discovery_without_which",
+    );
+}
+
+#[test]
+fn t295_compatibility_url_prefills_the_actual_issue_form() {
+    let url = compatibility_url("Debian & KDE / Caffè", "h264_vaapi", "Tab+Pen #2", "1.2.3");
+    let (destination, query) = url.split_once('?').unwrap();
+    assert_eq!(
+        destination,
+        "https://github.com/geraldo-netto/blent/issues/new"
+    );
+    let fields: std::collections::BTreeMap<_, _> = query
+        .split('&')
+        .map(|pair| pair.split_once('=').unwrap())
+        .collect();
+    assert_eq!(fields.get("template"), Some(&"compatibility.yml"));
+    assert_eq!(fields.get("title"), Some(&"Compatibility%3A%20"));
+    let form = include_str!("../../.github/ISSUE_TEMPLATE/compatibility.yml");
+    let ids: Vec<_> = form
+        .lines()
+        .filter_map(|line| line.trim().strip_prefix("id: "))
+        .collect();
+    for (id, value) in [
+        ("distro", "Debian%20%26%20KDE%20%2F%20Caff%C3%A8"),
+        ("gpu", "h264_vaapi"),
+        ("tablet", "Tab%2BPen%20%232"),
+        ("version", "1.2.3"),
+    ] {
+        assert!(
+            ids.contains(&id),
+            "T295: prefill field is absent from the actual form: {id}"
+        );
+        assert_eq!(
+            fields.get(id),
+            Some(&value),
+            "T295: missing or corrupt prefill for {id}"
+        );
+    }
+    assert_eq!(
+        fields.len(),
+        6,
+        "T295: unknown report results must stay unset"
+    );
+}
+
+fn calibration_test_frame(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    settings_test_frame(app, ctx, events, |app, ui| app.setting_calibration(ui))
+}
+
+#[test]
+fn t1195_terminal_recalibration_clicks_preserve_original_cache_identity() {
+    for initial in [u32::MAX - 1, u32::MAX] {
+        let (_directory, mut app) = settings_test_app(Tab::Video);
+        app.draft.edited.calibration_generation = initial;
+        app.draft.edited.encoder = "h264_vaapi_baseline".into();
+        let ctx = egui::Context::default();
+        for attempt in 1..=3u64 {
+            click_settings_text(
+                &mut app,
+                &ctx,
+                "Recalibrate display",
+                calibration_test_frame,
+            );
+            let expected = (u64::from(initial) + attempt).min(u64::from(u32::MAX));
+            assert_eq!(
+                u64::from(app.draft.edited.calibration_generation),
+                expected,
+                "T1195: recalibration reused an old cache identity"
+            );
+            assert_eq!(app.draft.edited.encoder, "h264_vaapi_baseline");
+        }
+        let text = calibration_test_frame(&mut app, &ctx, Vec::new());
+        assert!(text
+            .iter()
+            .any(|(value, _)| value == "Recalibration limit reached."));
+        app.apply(false);
+        wait_for_work(&mut app);
+        assert_eq!(app.store.load().calibration_generation, u32::MAX);
+    }
+}
+
+#[test]
+fn t480_t714_recalibration_request_persists() {
+    // T537: persistence checks must never write the developer's settings.
+    let directory = tempfile::tempdir().unwrap();
+    let (_settings_directory, mut app) = settings_test_app(Tab::Video);
+    app.store = ConfigStore::new(directory.path().join("config.toml"));
+    let ctx = egui::Context::default();
+    assert_eq!(app.draft.edited.calibration_generation, 0);
+    click_settings_text(
+        &mut app,
+        &ctx,
+        "Recalibrate display",
+        calibration_test_frame,
+    );
+    assert_eq!(app.draft.edited.calibration_generation, 1);
+    app.apply(false);
+    wait_for_work(&mut app);
+    assert_eq!(app.store.load().calibration_generation, 1);
+    click_settings_text(
+        &mut app,
+        &ctx,
+        "Recalibrate display",
+        calibration_test_frame,
+    );
+    assert_eq!(app.draft.edited.calibration_generation, 2);
+    app.draft.edited.calibration_generation = u32::MAX;
+    click_settings_text(
+        &mut app,
+        &ctx,
+        "Recalibrate display",
+        calibration_test_frame,
+    );
+    assert_eq!(app.draft.edited.calibration_generation, u32::MAX);
+    app.apply(false);
+    wait_for_work(&mut app);
+    assert_eq!(app.store.load().calibration_generation, u32::MAX);
+}
+
+#[test]
+fn t415_linux_video_settings_show_pipe_capacity() {
+    let (_settings_directory, mut app) = settings_test_app(Tab::Video);
+    let ctx = egui::Context::default();
+    ctx.style_mut(|style| style.animation_time = 0.0);
+    click_settings_text(&mut app, &ctx, "Advanced video settings", video_test_frame);
+    let text = video_test_frame(&mut app, &ctx, vec![]);
+    assert!(
+        text.iter().any(|(label, _)| label == "Capture pipe buffer"),
+        "T415: {text:?}"
+    );
+    click_settings_text(&mut app, &ctx, "Linux pipe limits", video_test_frame);
+    let text = video_test_frame(&mut app, &ctx, vec![]);
+    assert!(
+        text.iter()
+            .any(|(label, _)| label.starts_with("Choose a buffer size and Save.")),
+        "T1556 expanded pipe help must name the current Save button"
+    );
+}
+
+#[test]
+fn t611_video_disclosure_keeps_basics_visible_and_preserves_drafts() {
+    let (_settings_directory, mut app) = settings_test_app(Tab::Video);
+    let ctx = egui::Context::default();
+    ctx.style_mut(|style| style.animation_time = 0.0);
+    let before = app.draft.edited.clone();
+    let labels = video_test_frame(&mut app, &ctx, vec![]);
+    assert!(labels.iter().any(|(text, _)| text == "Encoder"));
+    assert!(
+        !labels.iter().any(|(text, _)| text == "Capture pipe buffer"),
+        "T611: advanced capacity is exposed before disclosure"
+    );
+    click_settings_text(&mut app, &ctx, "Advanced video settings", video_test_frame);
+    let labels = video_test_frame(&mut app, &ctx, vec![]);
+    assert!(labels.iter().any(|(text, _)| text == "Capture pipe buffer"));
+    assert_eq!(app.draft.edited, before);
+    click_settings_text(&mut app, &ctx, "Advanced video settings", video_test_frame);
+    assert!(!video_test_frame(&mut app, &ctx, vec![])
+        .iter()
+        .any(|(text, _)| text == "Capture pipe buffer"));
+}
+
+#[test]
+fn t611_narrow_settings_keep_labels_inside_window() {
+    for tab in [Tab::Video, Tab::Display, Tab::Settings, Tab::Camera] {
+        let (_settings_directory, mut app) = settings_test_app(tab);
+        let ctx = egui::Context::default();
+        ctx.style_mut(|style| style.animation_time = 0.0);
+        let frame = |app: &mut App, events| {
+            sized_window_frame(app, &ctx, events, egui::vec2(380.0, 2000.0))
+        };
+        frame(&mut app, vec![]);
+        let text = frame(&mut app, vec![]);
+        if let Some((_, rect)) = text.iter().find(|(text, _)| text.starts_with("Advanced ")) {
+            let pos = rect.center();
+            for pressed in [true, false] {
+                frame(
+                    &mut app,
+                    vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: egui::Modifiers::NONE,
+                        },
+                    ],
+                );
+            }
+        }
+        for (label, rect) in frame(&mut app, vec![]) {
+            assert!(
+                rect.right() <= 380.0,
+                "T611: clipped label {label:?} at {rect:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn t894_usb_tab_is_lazy_and_keeps_existing_settings_independent() {
+    let (_directory, mut app) = settings_test_app(Tab::Connections);
+    let original = app.draft.edited.clone();
+    let ctx = egui::Context::default();
+    let labels = window_test_frame(&mut app, &ctx, vec![]);
+    assert!(labels.iter().any(|(text, _)| text == "Find USB devices"));
+    assert_eq!(app.draft.edited, original);
+    for tab in [
+        Tab::Video,
+        Tab::Display,
+        Tab::Settings,
+        Tab::Camera,
+        Tab::Audio(AudioDirection::Microphone),
+        Tab::Audio(AudioDirection::Speakers),
+    ] {
+        app.tab = tab;
+        window_test_frame(&mut app, &ctx, vec![]);
+    }
+    assert_eq!(app.draft.edited, original);
+}
+
+pub(super) fn settings_test_app(tab: Tab) -> (tempfile::TempDir, App) {
+    let directory = tempfile::tempdir().unwrap();
+    let store = ConfigStore::new(directory.path().join("config.toml"));
+    let saved_cfg = FileConfig::default();
+    let cfg = FileConfig {
+        width: saved_cfg.width + 2,
+        ..saved_cfg.clone()
+    };
+    (
+        directory,
+        App {
+            placement: Default::default(),
+            selected: None,
+            scheduling_status: "This process: High priority active".into(),
+            camera: camera_settings::Panel::default(),
+            connection: connection_settings::Panel::default(),
+            microphone: audio_settings::Panel::default(),
+            speakers: audio_settings::Panel::default(),
+            nfc: nfc_panel::Panel::default(),
+            _status_worker: None,
+            #[cfg(windows)]
+            monitors: Default::default(),
+            #[cfg(windows)]
+            _monitor_worker: None,
+            store,
+
+            close_intent: Default::default(),
+            draft: draft::Draft::new(cfg, saved_cfg),
+            tab,
+            message: String::new(),
+            feedback_area: FeedbackArea::default(),
+            action: None,
+            status: Arc::new(Mutex::new(Status {
+                daemon_running: true,
+                ffmpeg_ok: true,
+                adb_ok: true,
+                evdi: blent_config::display_capacity::Observation::Devices(4),
+                uinput_ok: true,
+                ..Default::default()
+            })),
+            update: Arc::new(Mutex::new(None)),
+        },
+    )
+}
+
+#[test]
+fn t409_idle_repaints_stop_while_action_completion_stays_visible() {
+    let (_settings_directory, mut app) = settings_test_app(Tab::Video);
+    let ctx = egui::Context::default();
+    let frame = |app: &mut App, time| {
+        ctx.run(
+            egui::RawInput {
+                time: Some(time),
+                ..Default::default()
+            },
+            |ctx| app.show_window(ctx),
+        )
+        .viewport_output[&egui::ViewportId::ROOT]
+            .repaint_delay
+    };
+    for tick in 0..10 {
+        frame(&mut app, tick as f64);
+    }
+    assert_eq!(
+        frame(&mut app, 10.0),
+        Duration::MAX,
+        "T409: idle UI keeps scheduling repaint"
+    );
+    let (done, receiver) = std::sync::mpsc::channel();
+    app.action = Some(action_feedback::Job::new(
+        FeedbackArea::Settings,
+        "Fixture action",
+        receiver,
+    ));
+    assert!(frame(&mut app, 11.0) <= Duration::from_millis(100));
+    done.send("Completed".into()).unwrap();
+    frame(&mut app, 12.0);
+    assert!(!app.busy());
+    assert_eq!(app.message, "Fixture action: Completed");
+}
+
+#[test]
+fn t378_held_config_lock_does_not_block_apply_or_lose_edits() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("config.toml");
+    let store = ConfigStore::new(path.clone());
+    store.update(|_| Ok(())).unwrap();
+    let lock = std::fs::File::open(path.with_extension("lock")).unwrap();
+    lock.lock().unwrap();
+    let (release, wait) = std::sync::mpsc::channel();
+    let holder = std::thread::spawn(move || {
+        let _ = wait.recv_timeout(Duration::from_secs(2));
+        drop(lock);
+    });
+    let (_settings_directory, mut app) = settings_test_app(Tab::Video);
+    app.store = store;
+    app.draft.edited.fps = 30;
+    let started = std::time::Instant::now();
+    app.apply(false);
+    let elapsed = started.elapsed();
+    // Stay inside the same range enforced by the real quality slider.
+    app.draft.edited.quality = blent_config::model::MIN_QUALITY + 1;
+    app.draft.edited.fps = 45;
+    app.apply(false); // A pending save must not enqueue another transaction.
+                      // The fixture owns the lock: simulate a separate disk edit before the
+                      // queued GUI transaction is allowed to read/merge it.
+    let external = FileConfig {
+        position: "left".into(),
+        ..Default::default()
+    };
+    std::fs::write(path, toml::to_string(&external).unwrap()).unwrap();
+    let _ = release.send(());
+    holder.join().unwrap();
+    assert!(
+        elapsed < Duration::from_millis(200),
+        "T378: apply blocked for {elapsed:?}"
+    );
+    wait_for_save(&mut app);
+    assert_eq!(app.draft.saved.fps, 30);
+    assert_eq!(app.draft.saved.position, "left");
+    assert_eq!(
+        app.draft.edited.quality,
+        blent_config::model::MIN_QUALITY + 1,
+        "T378: edits made during save survive"
+    );
+    assert_eq!(app.draft.edited.fps, 45);
+    assert_ne!(app.draft.edited, app.draft.saved);
+    assert_eq!(app.store.load(), app.draft.saved);
+}
+
+fn wait_for_save(app: &mut App) {
+    wait_for_work(app);
+    assert_eq!(app.draft.saved.fps, 30, "{}", app.message);
+}
+
+pub(super) fn wait_for_work(app: &mut App) {
+    let deadline = std::time::Instant::now() + Duration::from_secs(3);
+    while app.busy() && std::time::Instant::now() < deadline {
+        app.poll_action();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(!app.busy(), "T378: worker did not finish");
+}
+
+#[test]
+fn t378_save_failure_retains_baseline_and_edits_for_retry() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    std::fs::write(&path, "invalid = [").unwrap();
+    let (_settings_directory, mut app) = settings_test_app(Tab::Video);
+    app.store = ConfigStore::new(path.clone());
+    let baseline = app.draft.saved.clone();
+    app.draft.edited.fps = 30;
+    let edits = app.draft.edited.clone();
+    app.apply(false);
+    wait_for_work(&mut app);
+    assert!(app.message.starts_with("Save failed:"), "{}", app.message);
+    assert_eq!(app.draft.saved, baseline);
+    assert_eq!(app.draft.edited, edits);
+    std::fs::write(&path, "").unwrap();
+    app.apply(false);
+    wait_for_save(&mut app);
+    assert_eq!(app.draft.saved, app.draft.edited);
+}
+
+pub(super) fn settings_test_frame(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+    mut render: impl FnMut(&mut App, &mut egui::Ui),
+) -> Vec<(String, egui::Rect)> {
+    let output = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(
+                egui::Pos2::ZERO,
+                egui::vec2(700.0, 2000.0),
+            )),
+            events,
+            ..Default::default()
+        },
+        |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                egui::Grid::new("encoder-test").show(ui, |ui| {
+                    render(app, ui);
+                });
+            });
+        },
+    );
+    let mut text = Vec::new();
+    for shape in output.shapes {
+        collect_text_rects(&shape.shape, &mut text);
+    }
+    text
+}
+
+fn input_test_frame(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    let render = |app: &mut App, ui: &mut egui::Ui| {
+        app.setting_mode(ui);
+        app.setting_input_devices(ui);
+    };
+    // Let egui settle the grid's remembered column widths before clicking.
+    settings_test_frame(app, ctx, Vec::new(), render);
+    settings_test_frame(app, ctx, events, render)
+}
+
+pub(super) fn window_test_frame(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    sized_window_frame(app, ctx, events, egui::vec2(700.0, 900.0))
+}
+
+pub(super) fn sized_window_frame(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+    size: egui::Vec2,
+) -> Vec<(String, egui::Rect)> {
+    workspace_style::configure(ctx);
+    let output = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+            events,
+            ..Default::default()
+        },
+        |ctx| app.show_window(ctx),
+    );
+    let mut text = Vec::new();
+    for shape in output.shapes {
+        collect_text_rects(&shape.shape, &mut text);
+    }
+    text
+}
+
+#[test]
+fn t332_t321_invalid_display_draft_explains_error_before_save() {
+    for (width, height, fps, message) in [(3840, 2160, 90, "655.35 MHz"), (640, 480, 10, "25 Hz")] {
+        let (_settings_directory, mut app) = settings_test_app(Tab::Video);
+        app.status.lock().unwrap().daemon_running = false;
+        app.draft.edited.width = width;
+        app.draft.edited.height = height;
+        app.draft.edited.fps = fps;
+        let ctx = egui::Context::default();
+        let text = window_test_frame(&mut app, &ctx, Vec::new());
+        assert!(
+            text.iter().any(|(text, _)| text.contains(message)),
+            "T332/T321: {text:?}"
+        );
+        click_settings_text(&mut app, &ctx, "Save", window_test_frame);
+        assert!(
+            app.draft.pending.is_none(),
+            "T332/T321: invalid draft must not start saving"
+        );
+    }
+}
+
+#[test]
+fn t288_pen_mode_dependency_holds_in_both_toggle_orders() {
+    let (_settings_directory, mut app) = settings_test_app(Tab::Display);
+    let ctx = egui::Context::default();
+    let pen = "Pen tablet (stylus, pressure, tilt)";
+    let mode = "Graphics tablet instead of a second screen";
+    click_settings_text(&mut app, &ctx, pen, input_test_frame);
+    assert!(!app.draft.edited.input_pen);
+    click_settings_text(&mut app, &ctx, mode, input_test_frame);
+    assert!(!app.draft.edited.pen_only, "T288: mode needs a pen");
+    click_settings_text(&mut app, &ctx, pen, input_test_frame);
+    click_settings_text(&mut app, &ctx, mode, input_test_frame);
+    assert!(app.draft.edited.pen_only);
+    click_settings_text(&mut app, &ctx, pen, input_test_frame);
+    assert!(
+        app.draft.edited.input_pen,
+        "T288: leave mode before disabling its pen"
+    );
+    click_settings_text(&mut app, &ctx, mode, input_test_frame);
+    click_settings_text(&mut app, &ctx, pen, input_test_frame);
+    assert!(!app.draft.edited.input_pen);
+}
+
+#[test]
+fn t2005_pen_mode_note_describes_forwarding_not_device_support() {
+    let (_settings_directory, mut app) = settings_test_app(Tab::Display);
+    let text = input_test_frame(&mut app, &egui::Context::default(), Vec::new());
+    let note: Vec<_> = text
+        .iter()
+        .filter(|(text, _)| text.starts_with("Nothing is streamed"))
+        .collect();
+    assert_eq!(note.len(), 1, "{text:?}");
+    assert!(
+        note[0]
+            .0
+            .contains("are forwarded when your tablet reports them")
+            && note[0]
+                .0
+                .contains("support depends on the device and the app"),
+        "T2005: {}",
+        note[0].0
+    );
+    assert!(!note[0].0.contains("still work"), "T2005: {}", note[0].0);
+}
+
+#[test]
+fn t288_old_invalid_file_stays_visible_until_user_repairs_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("config.toml");
+    std::fs::write(&path, "pen_only = true\ninput_pen = false\n").unwrap();
+    let (_settings_directory, mut app) = settings_test_app(Tab::Display);
+    app.store = ConfigStore::new(path.clone());
+    app.draft.edited = app.store.load();
+    app.draft.saved = app.draft.edited.clone();
+    let ctx = egui::Context::default();
+    let text = input_test_frame(&mut app, &ctx, Vec::new());
+    assert_eq!(
+        app.draft.edited, app.draft.saved,
+        "T288: do not silently change an invalid file"
+    );
+    assert!(text.iter().any(|(text, _)| text.contains("requires Pen")));
+    app.apply(false);
+    wait_for_work(&mut app);
+    assert!(app.message.contains("requires Pen"), "{}", app.message);
+    assert_eq!(
+        std::fs::read_to_string(&path).unwrap(),
+        "pen_only = true\ninput_pen = false\n"
+    );
+    click_settings_text(
+        &mut app,
+        &ctx,
+        "Graphics tablet instead of a second screen",
+        input_test_frame,
+    );
+    app.apply(false);
+    wait_for_work(&mut app);
+    assert_eq!(app.message, "Settings saved");
+    assert!(!app.store.load().pen_only);
+    assert!(!app.store.load().input_pen);
+}
+
+#[test]
+fn t344_idle_input_settings_preserve_dormant_pointer_preference() {
+    for pointer in [false, true] {
+        let (_settings_directory, mut app) = settings_test_app(Tab::Display);
+        app.draft.edited.input_pen = false;
+        app.draft.edited.input_pointer = pointer;
+        app.draft.saved = app.draft.edited.clone();
+        input_test_frame(&mut app, &egui::Context::default(), Vec::new());
+        assert_eq!(
+            app.draft.edited, app.draft.saved,
+            "T344: displaying settings is not an edit"
+        );
+    }
+}
+
+#[test]
+fn t344_pen_toggle_save_reload_and_discard_preserve_pointer() {
+    let root = tempfile::tempdir().unwrap();
+    let (_settings_directory, mut app) = settings_test_app(Tab::Display);
+    app.store = ConfigStore::new(root.path().join("config.toml"));
+    app.draft.saved = app.draft.edited.clone();
+    let ctx = egui::Context::default();
+    click_settings_text(
+        &mut app,
+        &ctx,
+        "Pen tablet (stylus, pressure, tilt)",
+        input_test_frame,
+    );
+    assert!(!app.draft.edited.input_pen);
+    assert!(
+        app.draft.edited.input_pointer,
+        "T344: disabling pen must retain preference"
+    );
+    app.apply(false);
+    wait_for_work(&mut app);
+    assert_eq!(app.message, "Settings saved");
+    assert!(!app.store.load().input_pen);
+    assert!(app.store.load().input_pointer);
+    click_settings_text(
+        &mut app,
+        &ctx,
+        "Pen tablet (stylus, pressure, tilt)",
+        input_test_frame,
+    );
+    assert!(app.draft.edited.input_pen);
+    assert!(app.draft.edited.input_pointer);
+    click_settings_text(&mut app, &ctx, "Discard", window_test_frame);
+    assert_eq!(app.draft.edited, app.draft.saved);
+    assert!(!app.draft.edited.input_pen);
+    assert!(app.draft.edited.input_pointer);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn t745_settings_fixture_never_writes_default_user_configuration() {
+    let root = tempfile::tempdir().unwrap();
+    let config = root.path().join("config/blent/config.toml");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let sentinel = "width = 1280\nencoding_gpu = \"user-selected-adapter\"\n";
+    std::fs::write(&config, sentinel).unwrap();
+    let output = std::process::Command::new("timeout")
+        .arg("15")
+        .arg(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tests::t727_gpu_controls_preserve_save_apply_and_report_fallback",
+            "--nocapture",
+        ])
+        .env("HOME", root.path())
+        .env("XDG_CONFIG_HOME", root.path().join("config"))
+        .env("XDG_DATA_HOME", root.path().join("data"))
+        .env("XDG_STATE_HOME", root.path().join("state"))
+        .env("XDG_RUNTIME_DIR", root.path().join("runtime"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(String::from_utf8_lossy(&output.stdout).contains("1 passed"));
+    assert_eq!(
+        std::fs::read_to_string(config).unwrap(),
+        sentinel,
+        "T745: GUI persistence fixture wrote the default user configuration"
+    );
+}
+
+#[test]
+fn t727_video_exposes_encoding_gpu_without_changing_existing_choice() {
+    let (_settings_directory, mut app) = settings_test_app(Tab::Video);
+    app.draft.edited.vaapi_device = "/dev/dri/by-path/pci-existing-render".into();
+    let before = app.draft.edited.clone();
+    let labels = video_test_frame(&mut app, &egui::Context::default(), vec![]);
+    assert!(labels.iter().any(|(label, _)| label == "Encoding GPU"));
+    assert_eq!(app.draft.edited, before);
+}
+
+fn gpu_test_frame(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    settings_test_frame(app, ctx, events, |app, ui| {
+        gpu_settings::show(ui, &mut app.draft.edited, &app.status.lock().unwrap());
+    })
+}
+
+#[test]
+fn t727_gpu_controls_preserve_save_apply_and_report_fallback() {
+    let (_settings_directory, mut app) = settings_test_app(Tab::Video);
+    let ctx = egui::Context::default();
+    app.status.lock().unwrap().gpus = blent_config::gpu::Catalog {
+        supported: true,
+        adapters: vec![
+            blent_config::gpu::Adapter {
+                id: "stable-one".into(),
+                label: "First GPU".into(),
+                backend: blent_config::encoding::Backend::Vaapi,
+                accessible: true,
+            },
+            blent_config::gpu::Adapter {
+                id: "denied".into(),
+                label: "Denied GPU".into(),
+                backend: blent_config::encoding::Backend::Vaapi,
+                accessible: false,
+            },
+        ],
+    };
+    click_settings_text(
+        &mut app,
+        &ctx,
+        "Automatic / existing device setting",
+        gpu_test_frame,
+    );
+    click_settings_text(&mut app, &ctx, "First GPU", gpu_test_frame);
+    assert_eq!(app.draft.edited.encoding_gpu, "stable-one");
+    assert!(app.draft.edited.requires_restart_from(&app.draft.saved));
+    app.apply(false);
+    wait_for_work(&mut app);
+    assert_eq!(app.store.load().encoding_gpu, "stable-one");
+    assert!(!app.draft.edited.requires_restart_from(&app.draft.saved));
+    click_settings_text(&mut app, &ctx, "First GPU", gpu_test_frame);
+    click_settings_text(&mut app, &ctx, "CPU (software encoders)", gpu_test_frame);
+    assert_eq!(app.draft.edited.encoding_gpu, "software");
+    app.draft.edited.encoder = "h264_nvenc".into();
+    app.status.lock().unwrap().active_gpus =
+        vec!["Active encoder: libx264 · CPU / software".into()];
+    let labels = gpu_test_frame(&mut app, &ctx, vec![]);
+    assert!(labels
+        .iter()
+        .any(|(label, _)| label.contains("H.264 software fallback")));
+    assert!(labels
+        .iter()
+        .any(|(label, _)| label.contains("hardware encoding is disabled")));
+    assert!(labels
+        .iter()
+        .any(|(label, _)| label.contains("Active encoder: libx264")));
+    app.draft.edited.encoding_gpu = "stale".into();
+    let labels = gpu_test_frame(&mut app, &ctx, vec![]);
+    assert!(labels
+        .iter()
+        .any(|(label, _)| label.contains("Unavailable saved GPU: stale")));
+    assert_eq!(app.draft.edited.encoding_gpu, "stale");
+    app.status.lock().unwrap().gpus = Default::default();
+    let labels = gpu_test_frame(&mut app, &ctx, vec![]);
+    assert!(labels
+        .iter()
+        .any(|(label, _)| label.contains("Native GPU selection unavailable")));
+}
+
+fn video_test_frame(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    sized_window_frame(app, ctx, events, egui::vec2(700.0, 2000.0))
+}
+
+fn encoder_test_frame(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    settings_test_frame(app, ctx, events, |app, ui| {
+        app.setting_encoder(ui);
+        app.setting_colour_depth(ui);
+    })
+}
+
+fn pipe_test_frame(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    settings_test_frame(app, ctx, events, |app, ui| {
+        let status = app.status.lock().unwrap().clone();
+        pipe_settings::show(ui, &mut app.draft.edited.pipe_capacity_mib, &status);
+    })
+}
+
+fn idle_test_frame(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    settings_test_frame(app, ctx, events, |app, ui| app.setting_adaptive_idle(ui))
+}
+
+fn scheduling_test_frame(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    settings_test_frame(app, ctx, events, |app, ui| app.setting_scheduling(ui))
+}
+
+#[test]
+fn t582_general_settings_allow_normal_and_high_priority() {
+    use blent_config::scheduling::Priority;
+    let (_settings_directory, mut app) = settings_test_app(Tab::Settings);
+    let ctx = egui::Context::default();
+    assert_eq!(app.draft.edited.scheduling_priority, Priority::High);
+    let labels = scheduling_test_frame(&mut app, &ctx, vec![]);
+    assert!(labels
+        .iter()
+        .any(|(text, _)| text.contains("High priority active")));
+    click_settings_text(&mut app, &ctx, "High", scheduling_test_frame);
+    click_settings_text(&mut app, &ctx, "Normal", scheduling_test_frame);
+    assert_eq!(app.draft.edited.scheduling_priority, Priority::Normal);
+    assert!(app.draft.edited.requires_restart_from(&app.draft.saved));
+    click_settings_text(&mut app, &ctx, "Normal", scheduling_test_frame);
+    click_settings_text(&mut app, &ctx, "High", scheduling_test_frame);
+    assert_eq!(app.draft.edited.scheduling_priority, Priority::High);
+    app.scheduling_status = "This process: High priority unavailable; using OS settings".into();
+    let labels = scheduling_test_frame(&mut app, &ctx, vec![]);
+    assert!(labels
+        .iter()
+        .any(|(text, _)| text.contains("priority unavailable")));
+}
+
+#[test]
+fn t492_idle_option_is_explicit_and_keeps_motion_fps() {
+    let (_settings_directory, mut app) = settings_test_app(Tab::Video);
+    app.draft.edited = app.draft.saved.clone();
+    let fps = app.draft.edited.fps;
+    let ctx = egui::Context::default();
+    assert!(!app.draft.edited.adaptive_idle);
+    click_settings_text(
+        &mut app,
+        &ctx,
+        "Reduce idle updates when measured safe",
+        idle_test_frame,
+    );
+    assert!(app.draft.edited.adaptive_idle);
+    assert_eq!(app.draft.edited.fps, fps);
+    assert!(app.draft.edited.requires_restart_from(&app.draft.saved));
+    click_settings_text(
+        &mut app,
+        &ctx,
+        "Reduce idle updates when measured safe",
+        idle_test_frame,
+    );
+    assert_eq!(app.draft.edited, app.draft.saved);
+}
+
+fn encoder_workers_test_frame(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    settings_test_frame(app, ctx, events, |app, ui| {
+        conversion_settings::encoder_workers(ui, &mut app.draft.edited.encoder_workers);
+    })
+}
+
+#[test]
+fn t612_worker_control_preserves_manual_capacity_and_auto() {
+    let (_settings_directory, mut app) = settings_test_app(Tab::Video);
+    app.draft.edited = app.draft.saved.clone();
+    let ctx = egui::Context::default();
+    click_settings_text(&mut app, &ctx, "Auto", encoder_workers_test_frame);
+    click_settings_text(&mut app, &ctx, "Manual", encoder_workers_test_frame);
+    assert_eq!(app.draft.edited.encoder_workers, 1);
+    assert!(app.draft.edited.requires_restart_from(&app.draft.saved));
+    app.draft.edited.encoder_workers = 64;
+    encoder_workers_test_frame(&mut app, &ctx, vec![]);
+    assert_eq!(app.draft.edited.encoder_workers, 64);
+    click_settings_text(&mut app, &ctx, "Manual", encoder_workers_test_frame);
+    click_settings_text(&mut app, &ctx, "Auto", encoder_workers_test_frame);
+    assert_eq!(app.draft.edited, app.draft.saved);
+}
+
+fn conversion_test_frame(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    settings_test_frame(app, ctx, events, |app, ui| {
+        conversion_settings::show(ui, &mut app.draft.edited.conversion_threads);
+    })
+}
+
+#[test]
+fn t474_conversion_control_switches_auto_manual_and_preserves_custom_capacity() {
+    let (_settings_directory, mut app) = settings_test_app(Tab::Video);
+    app.draft.edited = app.draft.saved.clone();
+    let ctx = egui::Context::default();
+    click_settings_text(&mut app, &ctx, "Auto", conversion_test_frame);
+    click_settings_text(&mut app, &ctx, "Manual", conversion_test_frame);
+    assert_eq!(app.draft.edited.conversion_threads, 1);
+    assert!(app.draft.edited.requires_restart_from(&app.draft.saved));
+    app.draft.edited.conversion_threads = 128;
+    let text = conversion_test_frame(&mut app, &ctx, vec![]);
+    assert!(
+        text.iter().any(|(label, _)| label.contains("128")),
+        "T474: {text:?}"
+    );
+    assert_eq!(app.draft.edited.conversion_threads, 128);
+    click_settings_text(&mut app, &ctx, "Manual", conversion_test_frame);
+    click_settings_text(&mut app, &ctx, "Auto", conversion_test_frame);
+    assert_eq!(app.draft.edited, app.draft.saved);
+}
+
+type SettingsFrame = fn(&mut App, &egui::Context, Vec<egui::Event>) -> Vec<(String, egui::Rect)>;
+
+pub(super) fn click_settings_text(
+    app: &mut App,
+    ctx: &egui::Context,
+    label: &str,
+    frame: SettingsFrame,
+) {
+    let text = frame(app, ctx, Vec::new());
+    let pos = text
+        .iter()
+        .find(|(value, _)| value == label)
+        .unwrap_or_else(|| panic!("T240: missing {label}: {text:?}"))
+        .1
+        .center();
+    for pressed in [true, false] {
+        frame(
+            app,
+            ctx,
+            vec![
+                egui::Event::PointerMoved(pos),
+                egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                },
+            ],
+        );
+    }
+}
+
+fn click_encoder_text(app: &mut App, ctx: &egui::Context, label: &str) {
+    click_settings_text(app, ctx, label, encoder_test_frame);
+}
+
+#[test]
+fn t415_dropdown_has_exact_choices_and_shows_effective_per_tablet_capacity() {
+    let (_settings_directory, mut app) = settings_test_app(Tab::Video);
+    app.draft.edited = app.draft.saved.clone();
+    {
+        let mut status = app.status.lock().unwrap();
+        status.pipe_capacities = vec![(0, Some(1048576)), (1, Some(65536))];
+        status.pipe_ceiling = Some(1048576);
+    }
+    let ctx = egui::Context::default();
+    for mib in [2, 4, 8, 1] {
+        let current = format!("{} MiB", app.draft.edited.pipe_capacity_mib);
+        click_settings_text(&mut app, &ctx, &current, pipe_test_frame);
+        let text = pipe_test_frame(&mut app, &ctx, vec![]);
+        for label in ["1 MiB", "2 MiB", "4 MiB", "8 MiB"] {
+            assert!(
+                text.iter().any(|(value, _)| value == label),
+                "T415: {text:?}"
+            );
+        }
+        assert!(!text.iter().any(|(value, _)| value == "16 MiB"));
+        click_settings_text(&mut app, &ctx, &format!("{mib} MiB"), pipe_test_frame);
+        assert_eq!(app.draft.edited.pipe_capacity_mib, mib);
+        assert!(!app.draft.edited.requires_restart_from(&app.draft.saved));
+    }
+    click_settings_text(&mut app, &ctx, "Linux pipe limits", pipe_test_frame);
+    let text = pipe_test_frame(&mut app, &ctx, vec![]);
+    for expected in [
+        "Tablet 1 effective capacity: 1 MiB",
+        "Tablet 2 effective capacity: 64 KiB",
+        "sudo sysctl -w fs.pipe-max-size=8388608",
+    ] {
+        assert!(
+            text.iter().any(|(value, _)| value == expected),
+            "T415: {text:?}"
+        );
+    }
+}
+
+#[test]
+fn t434_gui_persists_automatic_and_explicit_av1_choices() {
+    let root = tempfile::tempdir().unwrap();
+    let (_settings_directory, mut app) = settings_test_app(Tab::Video);
+    app.store = ConfigStore::new(root.path().join("config.toml"));
+    let ctx = egui::Context::default();
+    assert_eq!(app.draft.edited.encoder, "auto");
+    click_encoder_text(&mut app, &ctx, "Automatic (measure compatible encoders)");
+    click_encoder_text(&mut app, &ctx, "Software AV1 (libaom)");
+    assert_eq!(app.draft.edited.encoder, "libaom-av1");
+    app.apply(false);
+    wait_for_work(&mut app);
+    assert_eq!(app.store.load().encoder, "libaom-av1");
+    click_encoder_text(&mut app, &ctx, "Software AV1 (libaom)");
+    click_encoder_text(&mut app, &ctx, "Automatic (measure compatible encoders)");
+    app.apply(false);
+    wait_for_work(&mut app);
+    assert_eq!(app.store.load().encoder, "auto");
+}
+
+#[test]
+fn t400_gui_persists_explicit_low_latency_vaapi_selection() {
+    let root = tempfile::tempdir().unwrap();
+    let (_settings_directory, mut app) = settings_test_app(Tab::Video);
+    app.store = ConfigStore::new(root.path().join("config.toml"));
+    app.draft.edited.vaapi_device = "/dev/dri/renderD129".into();
+    // Preserve this regression's explicit NVIDIA-to-VAAPI transition.
+    app.draft.edited.encoder = "h264_nvenc".into();
+    let ctx = egui::Context::default();
+    click_encoder_text(&mut app, &ctx, "NVIDIA H.264 (NVENC)");
+    click_encoder_text(&mut app, &ctx, "AMD / Intel H.264 low latency (VAAPI)");
+    assert_eq!(app.draft.edited.encoder, "h264_vaapi_baseline");
+    app.apply(false);
+    wait_for_work(&mut app);
+    let saved = app.store.load();
+    assert_eq!(saved.encoder, "h264_vaapi_baseline");
+    assert_eq!(saved.vaapi_device, "/dev/dri/renderD129");
+    assert_eq!(saved.fps, blent_config::FileConfig::default().fps);
+}
+
+#[test]
+fn t240_gui_selects_hevc_vaapi_and_preserves_depth_and_device() {
+    let root = tempfile::tempdir().unwrap();
+    let (_settings_directory, mut app) = settings_test_app(Tab::Video);
+    app.store = ConfigStore::new(root.path().join("config.toml"));
+    app.draft.edited.vaapi_device = "/dev/dri/renderD129".into();
+    // Preserve this regression's explicit NVIDIA-to-VAAPI transition.
+    app.draft.edited.encoder = "h264_nvenc".into();
+    let ctx = egui::Context::default();
+    click_encoder_text(&mut app, &ctx, "NVIDIA H.264 (NVENC)");
+    click_encoder_text(&mut app, &ctx, "AMD / Intel HEVC (VAAPI)");
+    assert_eq!(
+        app.draft.edited.encoder, "hevc_vaapi",
+        "T240: selection did not apply"
+    );
+    click_encoder_text(&mut app, &ctx, "10-bit (HEVC Main10)");
+    assert!(
+        app.draft.edited.ten_bit,
+        "T240: HEVC depth control is disabled"
+    );
+    app.apply(false);
+    wait_for_work(&mut app);
+    assert_eq!(app.message, "Settings saved");
+    let saved = app.store.load();
+    assert_eq!(saved.encoder, "hevc_vaapi");
+    assert!(saved.ten_bit);
+    assert_eq!(saved.vaapi_device, "/dev/dri/renderD129");
+    app.draft.edited = saved;
+    let text = encoder_test_frame(&mut app, &ctx, Vec::new());
+    assert!(text
+        .iter()
+        .any(|(value, _)| value == "AMD / Intel HEVC (VAAPI)"));
+}
+
+fn camera_test_frame(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    settings_test_frame(app, ctx, events, |app, ui| {
+        app.camera.show(ui, &mut app.draft.edited.camera.options);
+    })
+}
+
+#[test]
+fn t1846_tablet_tuning_selector_preserves_manual_profile_and_display_settings() {
+    use blent_config::camera::ImageMode;
+    const FIXTURE: &str = "BLENT_T2080_FIXTURE";
+    const SYSTEMCTL: &str = r#"case "$*" in
+    '--user is-active --quiet blent.service') exit 0 ;;
+    '--user restart blent.service') printf '%s\n' "$*" > "$BLENT_T2080_FIXTURE/restart"; exit 89 ;;
+    *) exit 99 ;;
+esac"#;
+    let Some(root) = std::env::var_os(FIXTURE) else {
+        run_t2080_tuning_fixture(FIXTURE, SYSTEMCTL);
+        return;
+    };
+    assert_eq!(std::env::var_os("PATH"), Some(root.clone()));
+    assert_eq!(
+        std::fs::read_to_string(PathBuf::from(root).join("systemctl")).unwrap(),
+        format!("#!/bin/sh\n{SYSTEMCTL}\n")
+    );
+    let (_directory, mut app) = settings_test_app(Tab::Camera);
+    app.draft.edited = app.draft.saved.clone();
+    let ctx = egui::Context::default();
+    app.draft.edited.camera.options.sensor.exposure = 75;
+    for (label, mode) in [
+        ("Auto tune", ImageMode::Auto),
+        ("Manual tuning", ImageMode::Manual),
+    ] {
+        click_settings_text(&mut app, &ctx, label, camera_test_frame);
+        assert_eq!(app.draft.edited.camera.options.image_mode, mode);
+        assert_eq!(app.draft.edited.camera.options.sensor.exposure, 75);
+        let labels = camera_test_frame(&mut app, &ctx, vec![]);
+        assert_eq!(
+            labels
+                .iter()
+                .any(|(text, _)| text == "Tablet image adjustments"),
+            mode == ImageMode::Manual
+        );
+        assert!(!app.draft.edited.requires_restart_from(&app.draft.saved));
+        app.apply(true);
+        wait_for_work(&mut app);
+        assert_eq!(app.message, "Settings saved", "T2080: camera-only apply");
+        assert_eq!(
+            app.store.load().camera.options,
+            app.draft.edited.camera.options
+        );
+    }
+}
+
+fn run_t2080_tuning_fixture(fixture: &str, systemctl: &str) {
+    let sandbox = Sandbox::new();
+    sandbox.script("systemctl", systemctl);
+    let unavailable_bus = format!("unix:path={}/no-bus", sandbox.0.display());
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tests::t1846_tablet_tuning_selector_preserves_manual_profile_and_display_settings",
+        ])
+        .env(fixture, &sandbox.0)
+        .env("PATH", &sandbox.0)
+        .env("XDG_RUNTIME_DIR", &sandbox.0)
+        .env("DBUS_SESSION_BUS_ADDRESS", &unavailable_bus)
+        .env("DBUS_SYSTEM_BUS_ADDRESS", unavailable_bus)
+        .env_remove("APPIMAGE")
+        .env_remove("APPDIR")
+        .env_remove(blent_config::linux::appimage::LAUNCHER)
+        .output()
+        .unwrap();
+    assert!(
+        !sandbox.0.join("restart").exists(),
+        "T2080: camera tuning attempted a service restart"
+    );
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+#[test]
+fn t1229_low_camera_resolutions_save_without_start_or_display_changes() {
+    let (_directory, mut app) = settings_test_app(Tab::Camera);
+    app.draft.edited = app.draft.saved.clone();
+    let original = app.draft.edited.clone();
+    let ctx = egui::Context::default();
+    ctx.style_mut(|style| style.animation_time = 0.0);
+    click_settings_text(
+        &mut app,
+        &ctx,
+        "Advanced camera settings",
+        camera_test_frame,
+    );
+    for (width, height) in [
+        (640, 360),
+        (320, 180),
+        (640, 480),
+        (1920, 1080),
+        (1280, 720),
+    ] {
+        let current = format!(
+            "{1}p ({0} × {1})",
+            app.draft.edited.camera.options.width, app.draft.edited.camera.options.height
+        );
+        click_settings_text(&mut app, &ctx, &current, camera_test_frame);
+        click_settings_text(
+            &mut app,
+            &ctx,
+            &format!("{height}p ({width} × {height})"),
+            camera_test_frame,
+        );
+        assert_eq!(
+            (
+                app.draft.edited.camera.options.width,
+                app.draft.edited.camera.options.height
+            ),
+            (width, height)
+        );
+        app.draft.edited.camera.options.validate().unwrap();
+        assert!(!app.draft.edited.requires_restart_from(&original));
+        assert_eq!(
+            (app.draft.edited.width, app.draft.edited.height),
+            (original.width, original.height)
+        );
+        assert!(
+            app.camera.backend.is_none(),
+            "T1229 editing a preset must not start capture"
+        );
+        app.apply(true);
+        wait_for_work(&mut app);
+        assert_eq!(
+            app.store.load().camera.options,
+            app.draft.edited.camera.options
+        );
+    }
+}
+
+#[test]
+fn t543_camera_tab_controls_only_camera_profile_and_saves_without_display_restart() {
+    use blent_config::camera::{CameraBackend, CameraProfile, CameraState, Lens};
+    use std::{cell::RefCell, rc::Rc};
+    struct Backend(Rc<RefCell<(CameraState, Vec<CameraProfile>)>>);
+    impl CameraBackend for Backend {
+        fn adjust(
+            &self,
+            _: &blent_config::camera::CameraProfile,
+        ) -> blent_config::camera::AdjustmentResult {
+            Ok(Default::default())
+        }
+        fn close(self: Box<Self>) -> blent_config::retirement::Fence {
+            self.stop();
+            blent_config::retirement::Fence::Complete
+        }
+        fn start(&self, options: CameraProfile) -> blent_config::camera::BackendResult {
+            let mut state = self.0.borrow_mut();
+            state.0 = CameraState::Streaming;
+            state.1.push(options);
+            Ok(blent_config::media_start::Start::pending().0)
+        }
+        fn stop(&self) {
+            self.0.borrow_mut().0 = CameraState::Stopped;
+        }
+        fn state(&self) -> CameraState {
+            self.0.borrow().0.clone()
+        }
+        fn preview(&self) -> Option<std::sync::Arc<blent_config::camera::CameraPreview>> {
+            None
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let (_settings_directory, mut app) = settings_test_app(Tab::Camera);
+    app.draft.edited = app.draft.saved.clone();
+    app.store = ConfigStore::new(directory.path().join("config.toml"));
+    let calls = Rc::new(RefCell::new((CameraState::Stopped, Vec::new())));
+    app.camera.backend = Some(Box::new(Backend(calls.clone())));
+    let ctx = egui::Context::default();
+    ctx.style_mut(|style| style.animation_time = 0.0);
+    click_settings_text(
+        &mut app,
+        &ctx,
+        "Advanced camera settings",
+        camera_test_frame,
+    );
+    click_settings_text(&mut app, &ctx, "Rear", camera_test_frame);
+    click_settings_text(&mut app, &ctx, "0°", camera_test_frame);
+    click_settings_text(&mut app, &ctx, "180°", camera_test_frame);
+    click_settings_text(
+        &mut app,
+        &ctx,
+        "Continue while hidden or locked",
+        camera_test_frame,
+    );
+    click_settings_text(&mut app, &ctx, "Flip video horizontally", camera_test_frame);
+    click_settings_text(&mut app, &ctx, "720p (1280 × 720)", camera_test_frame);
+    click_settings_text(&mut app, &ctx, "480p (640 × 480)", camera_test_frame);
+    click_settings_text(&mut app, &ctx, "Auto (one tablet)", camera_test_frame);
+    camera_test_frame(
+        &mut app,
+        &ctx,
+        vec![egui::Event::Text(" tablet-543 ".into())],
+    );
+    assert_eq!(
+        app.draft.edited.camera.options.serial.as_deref(),
+        Some("tablet-543")
+    );
+    assert!(
+        calls.borrow().1.is_empty(),
+        "T543 preference editing started camera"
+    );
+    click_settings_text(&mut app, &ctx, "Start camera", camera_test_frame);
+    assert_eq!(calls.borrow().1.len(), 1);
+    let profile = calls.borrow().1[0].clone();
+    assert_eq!(profile.lens, Lens::Rear);
+    assert_eq!(profile.rotation, 180);
+    assert!(profile.background && profile.mirror);
+    assert_eq!((profile.width, profile.height), (640, 480));
+    click_settings_text(&mut app, &ctx, "Restart camera", camera_test_frame);
+    assert_eq!(calls.borrow().1.len(), 2);
+    click_settings_text(&mut app, &ctx, "Stop camera", camera_test_frame);
+    assert_eq!(calls.borrow().0, CameraState::Stopped);
+    assert!(!app.draft.edited.requires_restart_from(&app.draft.saved));
+    app.apply(true); // must not call the display daemon adapter
+    wait_for_work(&mut app);
+    assert_eq!(app.message, "Settings saved");
+    assert_eq!(app.store.load().camera.options, profile);
+    assert_eq!(app.draft.edited.width, app.draft.saved.width);
+}
+
+#[test]
+fn t974_usb_camera_selection_saves_exact_peer_without_display_restart() {
+    let (_settings_directory, mut app) = settings_test_app(Tab::Camera);
+    let directory = tempfile::tempdir().unwrap();
+    app.store = ConfigStore::new(directory.path().join("config.toml"));
+    app.draft.edited = app.draft.saved.clone();
+    app.draft.edited.camera.options.serial = Some("old-adb-tablet".into());
+    let ctx = egui::Context::default();
+    ctx.style_mut(|style| style.animation_time = 0.0);
+    click_settings_text(
+        &mut app,
+        &ctx,
+        "Advanced camera settings",
+        camera_test_frame,
+    );
+    click_settings_text(&mut app, &ctx, "Direct USB", camera_test_frame);
+    assert_eq!(app.draft.edited.camera.options.serial, None);
+    assert_eq!(
+        app.draft.edited.camera.options.usb_peer.as_deref(),
+        Some("")
+    );
+    assert!(app.camera.backend.is_none());
+    assert!(app.draft.edited.camera.options.validate().is_err());
+    click_settings_text(&mut app, &ctx, "Paste fingerprint", camera_test_frame);
+    let peer = "ab".repeat(32);
+    camera_test_frame(&mut app, &ctx, vec![egui::Event::Text(peer.clone())]);
+    assert_eq!(
+        app.draft.edited.camera.options.usb_peer.as_deref(),
+        Some(peer.as_str())
+    );
+    assert!(!app.draft.edited.requires_restart_from(&app.draft.saved));
+    app.apply(true);
+    wait_for_work(&mut app);
+    assert_eq!(app.message, "Settings saved");
+    assert_eq!(app.store.load().camera.options.usb_peer, Some(peer));
+    assert_eq!(app.draft.edited.width, app.draft.saved.width);
+    assert!(app.camera.backend.is_none());
+    click_settings_text(&mut app, &ctx, "ADB", camera_test_frame);
+    assert_eq!(app.draft.edited.camera.options.usb_peer, None);
+    assert_eq!(app.draft.edited.camera.options.serial, None);
+}
+
+#[test]
+fn t162_tabs_keep_one_visible_shared_apply_button() {
+    for (tab, marker) in [
+        (Tab::Video, "Encoder"),
+        (Tab::Display, "Input devices"),
+        (Tab::Settings, "Security"),
+        (Tab::Camera, "Camera sharing"),
+        (Tab::Audio(AudioDirection::Microphone), "Microphone sharing"),
+        (Tab::Audio(AudioDirection::Speakers), "Speakers sharing"),
+    ] {
+        for height in [560.0, 1800.0] {
+            let (_settings_directory, mut app) = settings_test_app(tab);
+            let ctx = egui::Context::default();
+            let output = ctx.run(
+                egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(
+                        egui::Pos2::ZERO,
+                        egui::vec2(440.0, height),
+                    )),
+                    ..Default::default()
+                },
+                |ctx| app.show_window(ctx),
+            );
+            let mut text = Vec::new();
+            for shape in output.shapes {
+                collect_text_rects(&shape.shape, &mut text);
+            }
+            let text = text.into_iter().map(|(value, _)| value).collect::<Vec<_>>();
+            assert_eq!(
+                text.iter()
+                    .filter(|line| line.as_str() == "Save & restart all displays")
+                    .count(),
+                1
+            );
+            assert!(text.iter().any(|line| line == "Discard"));
+            if height > 1000.0 {
+                assert!(
+                    text.iter().any(|line| line == marker),
+                    "missing {marker}: {text:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn t123_update_versions_follow_shared_validation_and_precedence() {
+    for line in include_str!("../../testdata/version-comparisons.tsv").lines() {
+        let parts: Vec<_> = line.split('\t').collect();
+        assert_eq!(
+            is_newer_version(parts[0], parts[1]),
+            parts[2] == "true",
+            "{line}"
+        );
+    }
+}
+
+#[test]
+fn t094_service_action_does_not_block_ui() {
+    let start = std::time::Instant::now();
+    let result = dispatch_action(|| {
+        std::thread::sleep(Duration::from_millis(100));
+        "done".into()
+    });
+    assert!(start.elapsed() < Duration::from_millis(50));
+    assert_eq!(result.recv_timeout(Duration::from_secs(1)).unwrap(), "done");
+}
+
+mod daemon_fixture {
+    include!("../../testdata/daemon_process.rs");
+}
+
+#[test]
+fn t436_autostart_fixture_ignores_unrelated_live_daemon() {
+    let fixture = daemon_fixture::Fixture::new();
+    let unrelated = fixture.start(&["start"]);
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tests::t231_autostart_supports_a_desktop_without_a_user_manager",
+            "--nocapture",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "T436: {}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(blent_config::linux::processes::Process::read(unrelated.pid()).is_some());
+}
+
+#[test]
+fn t231_autostart_supports_a_desktop_without_a_user_manager() {
+    if std::env::var_os("BLENT_T231_CHILD").is_some() {
+        if std::env::var("BLENT_T231_CHILD").unwrap() == "offline-enabled" {
+            let path = blent_config::linux::autostart::desktop_path().unwrap();
+            let original = std::fs::read(&path).unwrap();
+            assert!(
+                set_autostart(false).is_err(),
+                "T231: unreachable enabled service was reported disabled"
+            );
+            assert_eq!(autostart_enabled(), Some(true));
+            assert_eq!(std::fs::read(path).unwrap(), original);
+            return;
+        }
+        assert!(
+            autostart_enabled() == Some(true),
+            "T231: enabled desktop autostart was ignored"
+        );
+        set_autostart(false).unwrap();
+        assert!(
+            autostart_enabled() == Some(false),
+            "T231: disabling autostart did not persist"
+        );
+        set_autostart(true).unwrap();
+        assert!(
+            autostart_enabled() == Some(true),
+            "T231: enabling autostart did not persist"
+        );
+        // T1554: login registration never changes the current daemon.
+        for key in ["BLENT_T231_ACTIONS", "BLENT_T231_ROUTES"] {
+            let log = std::env::var_os(key).unwrap();
+            assert!(
+                !std::path::Path::new(&log).exists(),
+                "T1554: autostart changed the current daemon via {key}"
+            );
+        }
+        return;
+    }
+    for mode in [
+        "unavailable",
+        "exit127",
+        "missing",
+        "managed",
+        "offline-enabled",
+    ] {
+        let sandbox = Sandbox::new();
+        let home = sandbox.0.join("home");
+        let config = sandbox.0.join("config space");
+        std::fs::create_dir_all(config.join("autostart")).unwrap();
+        std::fs::write(
+            config.join("autostart/blent.desktop"),
+            "[Desktop Entry]\nType=Application\nName=Blent\nExec=blent start\nHidden=false\n",
+        )
+        .unwrap();
+        install_t231_systemctl(&sandbox, mode);
+        sandbox.script(
+                "blent",
+                "printf '%s\\n' \"$*\" >> \"$BLENT_T231_ACTIONS\"; printf 'direct\\n' >> \"$BLENT_T231_ROUTES\"",
+            );
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "tests::t231_autostart_supports_a_desktop_without_a_user_manager",
+                "--nocapture",
+            ])
+            .env("BLENT_T231_CHILD", mode)
+            .env("HOME", &home)
+            .env("XDG_CONFIG_HOME", &config)
+            .env("BLENT_T231_ACTIONS", sandbox.0.join("actions"))
+            .env("BLENT_T231_ROUTES", sandbox.0.join("routes"))
+            .env("BLENT_T231_STATE", sandbox.0.join("enabled"))
+            .env("PATH", &sandbox.0)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "T231 systemctl {mode}: {}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+fn install_t231_systemctl(sandbox: &Sandbox, mode: &str) {
+    let script = match mode {
+        "missing" => return,
+        "exit127" => "exit 127",
+        "offline-enabled" => "if [ \"$2\" = is-enabled ]; then echo enabled; else exit 1; fi",
+        "managed" => {
+            r#"case "$2" in
+show) echo loaded ;;
+is-active) exit 1 ;;
+is-enabled) [ -f "$BLENT_T231_STATE" ] && echo enabled ;;
+enable) : > "$BLENT_T231_STATE" ;;
+disable) /bin/rm -f "$BLENT_T231_STATE" ;;
+start|stop) printf '%s\n' "$2" >> "$BLENT_T231_ACTIONS"; printf 'managed\n' >> "$BLENT_T231_ROUTES" ;;
+*) exit 99 ;;
+esac"#
+        }
+        _ => "exit 1",
+    };
+    sandbox.script("systemctl", script);
+}
+
+#[test]
+fn t260_gui_recovers_daemons_and_routes_actions_without_trusting_pid_files() {
+    if let Some(pid) = std::env::var_os("BLENT_T260_DAEMON") {
+        check_t260_gui_state(pid.to_str().unwrap().parse().unwrap());
+        return;
+    }
+    let fixture = daemon_fixture::Fixture::new();
+    let runtime = fixture.root.path().join("runtime");
+    std::fs::create_dir(&runtime).unwrap();
+    let daemon = fixture.start_named("blent", &[]);
+    let diagnostic = fixture.start(&["doctor"]);
+    let sandbox = Sandbox::new();
+    sandbox.script("adb", "exit 0");
+    sandbox.script("systemctl", "case \"$2\" in is-active) exit 1;; show) echo loaded;; is-enabled) echo disabled;; *) exit 99;; esac");
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tests::t260_gui_recovers_daemons_and_routes_actions_without_trusting_pid_files",
+            "--nocapture",
+        ])
+        .env("BLENT_T260_DAEMON", daemon.pid().to_string())
+        .env("BLENT_T260_DIAGNOSTIC", diagnostic.pid().to_string())
+        .env("HOME", fixture.root.path())
+        .env("XDG_RUNTIME_DIR", runtime)
+        .env("PATH", &sandbox.0)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "T260: {}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn check_t260_gui_state(daemon: u32) {
+    let diagnostic: u32 = std::env::var("BLENT_T260_DIAGNOSTIC")
+        .unwrap()
+        .parse()
+        .unwrap();
+    // T2147: the same private unit becomes actionable when the direct daemon is absent.
+    assert!(service_managed_with(|| false));
+    let file = blent_config::linux::daemon::PidFile::configured().unwrap();
+    std::fs::create_dir_all(file.path().parent().unwrap()).unwrap();
+    for stale in [
+        None,
+        Some("0".into()),
+        Some("4294967295".into()),
+        Some("invalid".into()),
+        Some(diagnostic.to_string()),
+        Some(daemon.to_string()),
+    ] {
+        let _ = std::fs::remove_file(file.path());
+        if let Some(text) = &stale {
+            std::fs::write(file.path(), text).unwrap();
+        }
+        let status = poll_status();
+        assert!(
+            status.daemon_running,
+            "T260: live daemon reported stopped with PID file {stale:?}"
+        );
+        if stale.as_deref() == Some(daemon.to_string().as_str()) {
+            assert_eq!(
+                status.daemon_pid, daemon,
+                "T260: valid tracked daemon lost priority"
+            );
+        }
+        assert_ne!(
+            status.daemon_pid, diagnostic,
+            "T260: doctor is not a daemon"
+        );
+        assert!(
+            !service_managed(),
+            "T260: inactive installed service captured direct-daemon actions"
+        );
+        let command = daemon_command(
+            std::path::Path::new("/fixture/blent"),
+            "stop",
+            service_managed(),
+        );
+        assert_eq!(command.get_program(), "/fixture/blent");
+        assert_eq!(command.get_args().collect::<Vec<_>>(), ["stop"]);
+    }
+}
+
+struct Sandbox(PathBuf);
+impl Sandbox {
+    fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        let path = std::env::temp_dir().join(format!(
+            "blent-gui-test-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+    fn script(&self, name: &str, body: &str) -> PathBuf {
+        let path = self.0.join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        path
+    }
+}
+impl Drop for Sandbox {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+#[test]
+fn t014_packaged_daemon_wins_over_stale_local_install() {
+    let sandbox = Sandbox::new();
+    let sibling = sandbox.script("package/blent", "exit 0");
+    let local = sandbox.script("local/blent", "exit 0");
+    let path_bin = sandbox.script("path/blent", "exit 0");
+    let path = path_bin.parent().unwrap().as_os_str();
+    assert_eq!(
+        find_blent_bin_in(
+            Some(sibling.with_file_name("blent-gui")),
+            local.clone(),
+            path
+        ),
+        Some(sibling.clone())
+    );
+    std::fs::remove_file(sibling).unwrap();
+    assert_eq!(
+        find_blent_bin_in(None, local.clone(), path),
+        Some(path_bin.clone())
+    );
+    std::fs::remove_file(&path_bin).unwrap();
+    assert_eq!(find_blent_bin_in(None, local.clone(), path), Some(local));
+}
+
+#[test]
+fn t135_tablet_status_uses_live_assignments_and_all_models() {
+    let sandbox = Sandbox::new();
+    let executable = sandbox.0.join("blent");
+    std::os::unix::fs::symlink("/bin/sleep", &executable).unwrap();
+    let mut daemon = Command::new(&executable).arg("30").spawn().unwrap();
+    let pid = daemon.id();
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).unwrap();
+    let start = stat
+        .rsplit_once(") ")
+        .unwrap()
+        .1
+        .split_whitespace()
+        .nth(19)
+        .unwrap();
+    let sessions = sandbox.0.join("sessions.json");
+    let devices = "List of devices attached\nPHONE device model:Charging_Phone\n192.0.2.10:5555 device model:WiFi_Tablet\nUSB_TABLET device model:Second_Tablet\n";
+    let snapshot = format!(
+        r#"{{"pid":{pid},"start_ticks":{start},"sessions":[{{"serial":"192.0.2.10:5555","instance":0,"video_port":19000,"input_port":20000}},{{"serial":"USB_TABLET","instance":1,"video_port":19002,"input_port":20002}}]}}"#
+    );
+    std::fs::write(&sessions, snapshot).unwrap();
+    let mut status = Status::default();
+    status_poll::apply_tablet_status(&mut status, devices, Some(&sessions));
+    // Reap before assertions so a failing regression leaves no test process.
+    daemon.kill().unwrap();
+    daemon.wait().unwrap();
+    assert!(!status.tablets.is_empty());
+    assert_eq!(
+        status
+            .tablets
+            .iter()
+            .map(|device| device.name())
+            .collect::<Vec<_>>()
+            .join(", "),
+        "WiFi Tablet, Second Tablet"
+    );
+    let mut stale = Status::default();
+    status_poll::apply_tablet_status(&mut stale, devices, Some(&sessions));
+    assert!(
+        stale.tablets.is_empty(),
+        "dead daemon ledger cannot claim active tablets"
+    );
+}
+
+#[test]
+fn t135_missing_sessions_do_not_claim_a_charging_phone() {
+    let sandbox = Sandbox::new();
+    let mut status = Status::default();
+    status_poll::apply_tablet_status(
+        &mut status,
+        "List of devices attached\nPHONE device model:Phone\n",
+        Some(&sandbox.0.join("missing.json")),
+    );
+    assert!(status.tablets.is_empty());
+}
+
+#[test]
+fn t328_setup_timeout_reports_continued_work() {
+    let result = system_setup_result(
+        Command::new("sh").args(["-c", "exec sleep 1"]),
+        Duration::from_millis(50),
+        1,
+    )
+    .unwrap_err();
+    assert!(result.contains("Setup may still be running"), "{result}");
+    assert!(!result.contains("failed to run"), "{result}");
+}
+
+#[test]
+fn t1924_setup_warning_uses_readable_panel_background() {
+    let (_directory, mut app) = settings_test_app(Tab::Video);
+    let ctx = egui::Context::default();
+    let foreground = egui::Color32::from_gray(24);
+    let background = egui::Color32::from_gray(240);
+    ctx.style_mut(|style| {
+        style.visuals.panel_fill = background;
+        style.visuals.override_text_color = Some(foreground);
+    });
+    let output = ctx.run(Default::default(), |ctx| {
+        egui::CentralPanel::default()
+            .frame(egui::Frame::NONE)
+            .show(ctx, |ui| {
+                app.show_setup(ui, &Status::default());
+            });
+    });
+    assert!(output.shapes.iter().any(|shape| {
+        matches!(&shape.shape, egui::Shape::Rect(rect) if rect.fill == background)
+    }));
+}
+
+/// T2113: both EVDI writers emit the same options, and shipped comments
+/// name no device count that a preserved file could later contradict.
+#[test]
+fn t2113_evdi_writers_share_options_and_count_free_comments() {
+    let shipped = include_str!("../../packaging/blent-evdi.conf");
+    let (comments, options): (Vec<_>, Vec<_>) =
+        shipped.lines().partition(|line| line.starts_with('#'));
+    assert_eq!(
+        options,
+        ["options evdi initial_device_count=1 initial_loglevel=3"]
+    );
+    assert!(comments
+        .iter()
+        .all(|line| !line.chars().any(|c| c.is_ascii_digit())));
+    assert!(system_setup_script(1)
+        .contains("printf 'options evdi initial_device_count=%s initial_loglevel=3\\n' '1'"));
+}
+
+#[test]
+fn t2019_gui_setup_preserves_administrator_evdi_options() {
+    let sandbox = Sandbox::new();
+    let evdi = sandbox.0.join("sys/devices/evdi");
+    std::fs::create_dir_all(&evdi).unwrap();
+    std::fs::write(evdi.join("count"), "4").unwrap();
+    let config = sandbox.0.join("etc/modprobe.d/blent-evdi.conf");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let before =
+        b"# administrator managed\noptions evdi initial_device_count=4 initial_loglevel=5\n";
+    std::fs::write(&config, before).unwrap();
+    sandbox.script("bin/modprobe", "exit 0");
+    sandbox.script("bin/udevadm", "exit 0");
+    let output = system_setup_fixture(&sandbox, 2).output().unwrap();
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert_eq!(std::fs::read(config).unwrap(), before);
+}
+
+#[test]
+fn t2019_gui_setup_preserves_dangling_config_and_orders_gpu_boot() {
+    let sandbox = Sandbox::new();
+    let evdi = sandbox.0.join("sys/devices/evdi");
+    std::fs::create_dir_all(&evdi).unwrap();
+    std::fs::write(evdi.join("count"), "4").unwrap();
+    let modprobe = sandbox.0.join("etc/modprobe.d");
+    std::fs::create_dir_all(&modprobe).unwrap();
+    let config = modprobe.join("blent-evdi.conf");
+    let managed = sandbox.0.join("missing-managed.conf");
+    std::os::unix::fs::symlink(&managed, &config).unwrap();
+    let card = sandbox.0.join("sys/devices/gpu/drm/card0");
+    let driver = sandbox.0.join("sys/devices/gpu/driver");
+    let drm = sandbox.0.join("sys/class/drm");
+    let module = sandbox.0.join("sys/module/amdgpu");
+    for dir in [&card, &driver, &drm, &module] {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    std::os::unix::fs::symlink(&card, drm.join("card0")).unwrap();
+    std::os::unix::fs::symlink(&module, driver.join("module")).unwrap();
+    sandbox.script("bin/modprobe", "exit 0");
+    sandbox.script("bin/udevadm", "exit 0");
+    let output = system_setup_fixture(&sandbox, 2).output().unwrap();
+    assert!(output.status.success(), "{:?}", output.stderr);
+    assert_eq!(std::fs::read_link(config).unwrap(), managed);
+    assert!(!managed.exists());
+    assert_eq!(
+        std::fs::read_to_string(modprobe.join("blent-gpu-order.conf")).unwrap(),
+        "softdep evdi pre: amdgpu\n"
+    );
+}
+
+fn system_setup_fixture(sandbox: &Sandbox, count: u32) -> Command {
+    let mut command = Command::new("bash");
+    command
+        .args(["-c", &system_setup_script(count), "blent-system-setup"])
+        .arg(&sandbox.0)
+        .env(
+            "PATH",
+            format!("{}:/usr/bin:/bin", sandbox.0.join("bin").display()),
+        );
+    command
+}
+
+#[test]
+fn t2019_gui_launches_shared_setup_through_pkexec() {
+    const FIXTURE: &str = "BLENT_TEST_SETUP_ROOT";
+    const PKEXEC: &str = r#"test "$1" = bash && test "$2" = -c && test "$4" = blent-system-setup || exit 99
+exec "$@" "$BLENT_TEST_SETUP_ROOT""#;
+    if let Some(root) = std::env::var_os(FIXTURE) {
+        let bin = PathBuf::from(root).join("bin");
+        let path = std::env::var_os("PATH").unwrap();
+        assert_eq!(std::env::split_paths(&path).next(), Some(bin.clone()));
+        assert_eq!(
+            std::fs::read_to_string(bin.join("pkexec")).unwrap(),
+            format!("#!/bin/sh\n{PKEXEC}\n")
+        );
+        run_system_setup(3).unwrap();
+        return;
+    }
+    let sandbox = Sandbox::new();
+    let evdi = sandbox.0.join("sys/devices/evdi");
+    std::fs::create_dir_all(&evdi).unwrap();
+    std::fs::write(evdi.join("count"), "4").unwrap();
+    sandbox.script("bin/pkexec", PKEXEC);
+    sandbox.script("bin/modprobe", "exit 0");
+    sandbox.script("bin/udevadm", "exit 0");
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "tests::t2019_gui_launches_shared_setup_through_pkexec",
+        ])
+        .env(FIXTURE, &sandbox.0)
+        .env(
+            "PATH",
+            format!("{}:/usr/bin:/bin", sandbox.0.join("bin").display()),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stdout)
+    );
+    assert_eq!(
+        std::fs::read_to_string(sandbox.0.join("etc/modprobe.d/blent-evdi.conf")).unwrap(),
+        "options evdi initial_device_count=3 initial_loglevel=3\n"
+    );
+}
+
+#[test]
+fn t1930_uinput_failure_survives_successful_evdi_and_udev_setup() {
+    let sandbox = Sandbox::new();
+    let evdi = sandbox.0.join("sys/devices/evdi");
+    std::fs::create_dir_all(&evdi).unwrap();
+    std::fs::write(evdi.join("count"), "2").unwrap();
+    sandbox.script("bin/modprobe", "test \"$1\" != uinput");
+    sandbox.script("bin/udevadm", "exit 0");
+    let result = system_setup_fixture(&sandbox, 2).output().unwrap();
+    assert!(
+        !result.status.success(),
+        "uinput failure was reported as complete"
+    );
+    assert!(String::from_utf8_lossy(&result.stderr).contains("uinput"));
+    assert!(sandbox
+        .0
+        .join("etc/udev/rules.d/60-blent-uinput.rules")
+        .exists());
+}
+
+#[test]
+fn t015_system_setup_installs_uinput_rule_and_reloads_udev() {
+    let sandbox = Sandbox::new();
+    for dir in [
+        "etc/modprobe.d",
+        "etc/modules-load.d",
+        "sys/devices/evdi",
+        "etc/udev/rules.d",
+    ] {
+        std::fs::create_dir_all(sandbox.0.join(dir)).unwrap();
+    }
+    std::fs::write(sandbox.0.join("sys/devices/evdi/count"), "2").unwrap();
+    sandbox.script("bin/modprobe", "exit 0");
+    sandbox.script(
+        "bin/udevadm",
+        "printf '%s\\n' \"$*\" >> \"$BLENT_TEST_TRACE\"",
+    );
+    let trace = sandbox.0.join("trace");
+    let output = system_setup_fixture(&sandbox, 2)
+        .env("BLENT_TEST_TRACE", &trace)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let rule = std::fs::read_to_string(sandbox.0.join("etc/udev/rules.d/60-blent-uinput.rules"));
+    assert_eq!(
+        rule.unwrap(),
+        include_str!("../../packaging/60-blent-uinput.rules")
+    );
+    let trace = std::fs::read_to_string(trace).unwrap();
+    assert!(trace.contains("control --reload"));
+    assert!(trace.contains("trigger --name-match=uinput"));
+}
+
+#[test]
+fn t136_setup_readiness_requires_all_configured_tablets() {
+    let status = Status {
+        evdi: blent_config::display_capacity::Observation::Devices(2),
+        uinput_ok: true,
+        ..Default::default()
+    };
+    assert!(needs_system_setup(
+        &status,
+        &FileConfig {
+            max_tablets: 4,
+            ..Default::default()
+        }
+    ));
+    assert!(!needs_system_setup(
+        &status,
+        &FileConfig {
+            max_tablets: 2,
+            ..Default::default()
+        }
+    ));
+}
+
+/// T2112: settings and `blent doctor` share one capacity assessment; the
+/// doctor regression uses the same cases.
+#[test]
+fn t2112_settings_capacity_agrees_with_shared_assessment() {
+    use blent_config::display_capacity::Observation;
+    for (tablets, evdi, ready) in [
+        (1, Observation::Devices(1), true),
+        (2, Observation::Devices(1), false),
+        (1, Observation::Devices(0), false),
+        (1, Observation::Unavailable, false),
+    ] {
+        let status = Status {
+            evdi,
+            uinput_ok: true,
+            ..Default::default()
+        };
+        let config = FileConfig {
+            max_tablets: tablets,
+            ..Default::default()
+        };
+        assert_eq!(display_capacity(&status, &config).needs_setup(), !ready);
+        assert_eq!(needs_system_setup(&status, &config), !ready);
+    }
+}
+
+#[test]
+fn t751_gui_defers_hot_add_but_persists_boot_capacity() {
+    for process_status in [0, 2, 127] {
+        let sandbox = Sandbox::new();
+        std::fs::create_dir_all(sandbox.0.join("sys/devices/evdi")).unwrap();
+        std::fs::write(sandbox.0.join("sys/devices/evdi/count"), "1").unwrap();
+        sandbox.script("bin/pgrep", &format!("exit {process_status}"));
+        sandbox.script(
+            "bin/modprobe",
+            "echo \"$*\" >> \"$BLENT_TEST_ROOT/modules\"",
+        );
+        sandbox.script("bin/udevadm", "exit 0");
+        let output = system_setup_fixture(&sandbox, 3)
+            .env("BLENT_TEST_ROOT", &sandbox.0)
+            .output()
+            .unwrap();
+        assert!(
+            !sandbox.0.join("sys/devices/evdi/add").exists(),
+            "T751: no hot-add under Xorg or unknown process state"
+        );
+        assert!(!output.status.success());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("reboot"));
+        assert_eq!(
+            std::fs::read_to_string(sandbox.0.join("etc/modprobe.d/blent-evdi.conf"))
+                .unwrap()
+                .trim(),
+            "options evdi initial_device_count=3 initial_loglevel=3"
+        );
+        assert_eq!(
+            std::fs::read_to_string(sandbox.0.join("modules"))
+                .unwrap()
+                .trim(),
+            "uinput"
+        );
+    }
+}
+
+#[test]
+fn t136_setup_adds_missing_devices_and_persists_capacity() {
+    for (existing, selected, wanted) in
+        [(2, 4, 4), (0, 3, 3), (4, 2, 2), (2, 0, 1), (4, u32::MAX, 4)]
+    {
+        let sandbox = Sandbox::new();
+        std::fs::create_dir_all(sandbox.0.join("sys/devices/evdi")).unwrap();
+        std::fs::write(
+            sandbox.0.join("sys/devices/evdi/count"),
+            existing.to_string(),
+        )
+        .unwrap();
+        sandbox.script("bin/modprobe", "exit 0");
+        sandbox.script("bin/udevadm", "exit 0");
+        sandbox.script("bin/pgrep", "exit 1");
+        sandbox.script(
+            "bin/tee",
+            r#"read delta
+printf '%s' "$delta" > "$1"
+count="${1%/*}/count"
+existing=$(cat "$count")
+printf '%s' "$((existing + delta))" > "$count""#,
+        );
+        let output = system_setup_fixture(&sandbox, selected).output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let boot =
+            std::fs::read_to_string(sandbox.0.join("etc/modprobe.d/blent-evdi.conf")).unwrap();
+        assert_eq!(
+            boot.trim(),
+            format!("options evdi initial_device_count={wanted} initial_loglevel=3")
+        );
+        let added = std::fs::read_to_string(sandbox.0.join("sys/devices/evdi/add"));
+        if wanted > existing {
+            assert_eq!(added.unwrap().trim(), (wanted - existing).to_string());
+        } else {
+            assert!(added.is_err(), "must preserve existing active devices");
+        }
+    }
+}
+
+#[test]
+fn t097_gui_setup_creates_missing_configuration_directories() {
+    let sandbox = Sandbox::new();
+    std::fs::create_dir_all(sandbox.0.join("sys/devices/evdi")).unwrap();
+    std::fs::write(sandbox.0.join("sys/devices/evdi/count"), "2").unwrap();
+    sandbox.script("bin/modprobe", "exit 0");
+    sandbox.script("bin/udevadm", "exit 0");
+    let output = system_setup_fixture(&sandbox, 2).output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    for file in [
+        "etc/modprobe.d/blent-evdi.conf",
+        "etc/modules-load.d/blent.conf",
+        "etc/udev/rules.d/60-blent-uinput.rules",
+    ] {
+        assert!(sandbox.0.join(file).is_file(), "missing {file}");
+    }
+}
+
+#[test]
+fn t015_unwritable_uinput_is_visible_even_when_evdi_is_ready() {
+    let mut status = Status {
+        evdi: blent_config::display_capacity::Observation::Devices(2),
+        uinput_ok: false,
+        ..Default::default()
+    };
+    assert!(needs_system_setup(&status, &FileConfig::default()));
+    status.uinput_ok = true;
+    assert!(!needs_system_setup(&status, &FileConfig::default()));
+    status.uinput_ok = false;
+    assert!(!needs_system_setup(
+        &status,
+        &FileConfig {
+            input_touch: false,
+            input_pen: false,
+            ..Default::default()
+        }
+    ));
+}
+
+#[test]
+fn t268_slow_valid_stop_completes_before_restart() {
+    for managed in [false, true] {
+        let sandbox = Sandbox::new();
+        let command = sandbox.script("slow-lifecycle", "sleep 6; echo completed");
+        let restarted = std::cell::Cell::new(false);
+        let before = std::time::Instant::now();
+        let result = restart_with(
+            managed,
+            |action, through_service| {
+                assert_eq!(through_service, managed);
+                assert_eq!(action, if managed { "restart" } else { "stop" });
+                execute_daemon_command(action, &mut Command::new(&command), through_service)?;
+                restarted.set(managed);
+                Ok(())
+            },
+            || {
+                restarted.set(true);
+                Ok(())
+            },
+        );
+        assert!(
+            result.is_ok(),
+            "T268: valid cleanup was interrupted: {result:?}"
+        );
+        assert!(
+            restarted.get(),
+            "T268: restart abandoned after a valid stop"
+        );
+        assert!(before.elapsed() >= Duration::from_secs(6));
+    }
+}
+
+#[test]
+fn t268_over_budget_stop_is_reaped_and_prevents_restart() {
+    let sandbox = Sandbox::new();
+    let pid_file = sandbox.0.join("pid");
+    let program = sandbox.script(
+        "stuck-stop",
+        r#"echo $$ > "$BLENT_T268_PID"; exec sleep 300"#,
+    );
+    let restarted = std::cell::Cell::new(false);
+    let before = std::time::Instant::now();
+    let result = restart_with(
+        false,
+        |action, managed| {
+            execute_daemon_command(
+                action,
+                Command::new(&program).env("BLENT_T268_PID", &pid_file),
+                managed,
+            )
+        },
+        || {
+            restarted.set(true);
+            Ok(())
+        },
+    );
+    assert!(result.unwrap_err().contains("timed out"));
+    assert!(
+        !restarted.get(),
+        "T268: never overlap start with failed stop"
+    );
+    let elapsed = before.elapsed();
+    assert!(elapsed >= daemon_command_timeout(false));
+    assert!(elapsed < daemon_command_timeout(false) + Duration::from_secs(2));
+    let pid = std::fs::read_to_string(pid_file).unwrap();
+    assert!(
+        !std::path::Path::new(&format!("/proc/{}", pid.trim())).exists(),
+        "T268: timed out command not reaped"
+    );
+}
+
+#[test]
+fn t016_service_actions_use_systemd_including_restart() {
+    let sandbox = Sandbox::new();
+    let bin = sandbox.script("blent", "echo direct");
+    sandbox.script("systemctl", "printf 'managed %s\\n' \"$*\"");
+    for action in ["start", "stop", "restart"] {
+        let output = daemon_command(&bin, action, true)
+            .env("PATH", &sandbox.0)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&output.stdout),
+            format!("managed --user {action} blent.service\n")
+        );
+    }
+    let output = daemon_command(&bin, "stop", false).output().unwrap();
+    assert_eq!(output.stdout, b"direct\n");
+}
+
+fn bitrate_test_frame(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    settings_test_frame(app, ctx, events, |app, ui| app.setting_bitrate(ui))
+}
+
+fn drag_bitrate_value(app: &mut App, ctx: &egui::Context) {
+    bitrate_test_frame(app, ctx, Vec::new());
+    let text = bitrate_test_frame(app, ctx, Vec::new());
+    let position = text
+        .iter()
+        .find(|(s, _)| s == "20.0 Mbps")
+        .unwrap_or_else(|| panic!("T259: missing bitrate value: {text:?}"))
+        .1
+        .center();
+    let end = position + egui::vec2(40.0, 0.0);
+    let button = |pos, pressed| egui::Event::PointerButton {
+        pos,
+        pressed,
+        button: egui::PointerButton::Primary,
+        modifiers: egui::Modifiers::NONE,
+    };
+    bitrate_test_frame(
+        app,
+        ctx,
+        vec![egui::Event::PointerMoved(position), button(position, true)],
+    );
+    bitrate_test_frame(app, ctx, vec![egui::Event::PointerMoved(end)]);
+    bitrate_test_frame(app, ctx, vec![button(end, false)]);
+}
+
+#[test]
+fn t259_vaapi_bitrate_is_dormant_and_other_backends_restore_editing() {
+    let (_settings_directory, mut app) = settings_test_app(Tab::Video);
+    for name in [
+        "h264_vaapi",
+        "h264_vaapi_baseline",
+        "hevc_vaapi",
+        "vp9_vaapi",
+        "av1_vaapi",
+    ] {
+        app.draft.edited.encoder = name.into();
+        app.draft.edited.bitrate = 20_000;
+        drag_bitrate_value(&mut app, &egui::Context::default());
+        assert_eq!(
+            app.draft.edited.bitrate, 20_000,
+            "T259: {name} control must be disabled"
+        );
+    }
+    for name in [
+        "libx264",
+        "h264_nvenc",
+        "libvpx-vp9",
+        "libaom-av1",
+        "auto",
+        "vaapih264enc",
+    ] {
+        app.draft.edited.encoder = name.into();
+        assert_eq!(
+            app.draft.edited.bitrate, 20_000,
+            "T259: preserve preference across encoder changes"
+        );
+        drag_bitrate_value(&mut app, &egui::Context::default());
+        assert_ne!(
+            app.draft.edited.bitrate, 20_000,
+            "T259: {name} must allow edits"
+        );
+        app.draft.edited.bitrate = 20_000;
+    }
+}
+
+#[test]
+fn t053_slider_can_select_the_supported_one_mbps_minimum() {
+    let ctx = egui::Context::default();
+    let mut bitrate = 20_000;
+    let mut rect = egui::Rect::NOTHING;
+    let _ = ctx.run(egui::RawInput::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            rect = video_settings::bitrate_slider(ui, &mut bitrate).rect;
+        });
+    });
+    let pos = egui::pos2(rect.left() + 1.0, rect.center().y);
+    let input = egui::RawInput {
+        events: vec![
+            egui::Event::PointerMoved(pos),
+            egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed: true,
+                modifiers: egui::Modifiers::NONE,
+            },
+        ],
+        ..Default::default()
+    };
+    let _ = ctx.run(input, |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            video_settings::bitrate_slider(ui, &mut bitrate);
+        });
+    });
+    assert_eq!(bitrate, 1000);
+}
+
+#[test]
+fn t053_displaying_bitrate_slider_does_not_rewrite_supported_low_values() {
+    for original in [1000, 2500, 4999, 5000, 60000] {
+        let mut bitrate = original;
+        let ctx = egui::Context::default();
+        let _ = ctx.run(egui::RawInput::default(), |ctx| {
+            egui::CentralPanel::default()
+                .show(ctx, |ui| video_settings::bitrate_slider(ui, &mut bitrate));
+        });
+        assert_eq!(bitrate, original);
+    }
+}
+fn audio_test_frame(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    settings_test_frame(app, ctx, events, |app, ui| {
+        ui.vertical(|ui| {
+            app.microphone.show(
+                ui,
+                &mut app.draft.edited.audio.microphone,
+                blent_config::audio::Direction::Microphone,
+            )
+        });
+    })
+}
+
+#[test]
+fn t718_audio_start_stop_and_apply_preserve_display_configuration() {
+    check_audio_controls(blent_config::audio::Direction::Microphone);
+}
+
+fn speaker_test_frame(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    settings_test_frame(app, ctx, events, |app, ui| {
+        ui.vertical(|ui| {
+            app.speakers.show(
+                ui,
+                &mut app.draft.edited.audio.speakers,
+                blent_config::audio::Direction::Speakers,
+            )
+        });
+    })
+}
+
+#[test]
+fn t719_speaker_start_stop_and_apply_preserve_other_sessions() {
+    check_audio_controls(blent_config::audio::Direction::Speakers);
+}
+
+#[test]
+fn t979_usb_speaker_controls_save_exact_target_and_preserve_other_sessions() {
+    check_audio_controls_on(blent_config::audio::Direction::Speakers, true);
+}
+
+#[test]
+fn t999_usb_microphone_controls_save_exact_target_and_preserve_other_sessions() {
+    check_audio_controls_on(blent_config::audio::Direction::Microphone, true);
+}
+
+fn audio_test_options(
+    app: &mut App,
+    direction: blent_config::audio::Direction,
+) -> &mut blent_config::audio::AudioOptions {
+    match direction {
+        blent_config::audio::Direction::Microphone => &mut app.draft.edited.audio.microphone,
+        blent_config::audio::Direction::Speakers => &mut app.draft.edited.audio.speakers,
+    }
+}
+
+fn check_audio_controls(direction: blent_config::audio::Direction) {
+    check_audio_controls_on(direction, false);
+}
+
+fn check_audio_controls_on(direction: blent_config::audio::Direction, usb: bool) {
+    use blent_config::audio::{AudioController, AudioOptions, AudioState, AudioStatus, Direction};
+    use std::{cell::RefCell, rc::Rc};
+    struct Backend(Rc<RefCell<(AudioState, Vec<AudioOptions>)>>);
+    impl AudioController for Backend {
+        fn close(self: Box<Self>) -> blent_config::retirement::Fence {
+            self.stop();
+            blent_config::retirement::Fence::Complete
+        }
+        fn start(&self, options: AudioOptions) -> blent_config::camera::BackendResult {
+            let mut calls = self.0.borrow_mut();
+            calls.0 = AudioState::Streaming;
+            calls.1.push(options);
+            Ok(blent_config::media_start::Start::pending().0)
+        }
+        fn stop(&self) {
+            self.0.borrow_mut().0 = AudioState::Stopped;
+        }
+        fn status(&self) -> AudioStatus {
+            AudioStatus {
+                state: self.0.borrow().0,
+                detail: "fixture".into(),
+            }
+        }
+    }
+    let directory = tempfile::tempdir().unwrap();
+    let (_settings_directory, mut app) = settings_test_app(Tab::Audio(direction));
+    app.draft.edited = app.draft.saved.clone();
+    app.store = ConfigStore::new(directory.path().join("config.toml"));
+    let calls = Rc::new(RefCell::new((AudioState::Stopped, Vec::new())));
+    let (frame, label) = if direction == Direction::Microphone {
+        app.microphone.backend = Some(Box::new(Backend(calls.clone())));
+        (
+            audio_test_frame
+                as fn(&mut App, &egui::Context, Vec<egui::Event>) -> Vec<(String, egui::Rect)>,
+            "microphone",
+        )
+    } else {
+        app.speakers.backend = Some(Box::new(Backend(calls.clone())));
+        (
+            speaker_test_frame
+                as fn(&mut App, &egui::Context, Vec<egui::Event>) -> Vec<(String, egui::Rect)>,
+            "speakers",
+        )
+    };
+    let context = egui::Context::default();
+    context.style_mut(|s| s.animation_time = 0.0);
+    if usb {
+        audio_test_options(&mut app, direction).serial = Some("previous-adb-tablet".into());
+        click_settings_text(&mut app, &context, "Direct USB", frame);
+        assert_eq!(audio_test_options(&mut app, direction).serial, None);
+        assert_eq!(
+            audio_test_options(&mut app, direction).usb_peer.as_deref(),
+            Some("")
+        );
+        assert!(audio_test_options(&mut app, direction).validate().is_err());
+        click_settings_text(&mut app, &context, "Paste fingerprint", frame);
+        let peer = "ab".repeat(32);
+        frame(&mut app, &context, vec![egui::Event::Text(peer.clone())]);
+        assert_eq!(
+            audio_test_options(&mut app, direction).usb_peer.as_deref(),
+            Some(peer.as_str())
+        );
+        assert!(calls.borrow().1.is_empty());
+        assert!(!app.draft.edited.requires_restart_from(&app.draft.saved));
+    }
+    click_settings_text(&mut app, &context, "Raw", frame);
+    click_settings_text(
+        &mut app,
+        &context,
+        "Continue while hidden (requires tablet consent)",
+        frame,
+    );
+    assert!(calls.borrow().1.is_empty());
+    click_settings_text(&mut app, &context, &format!("Start {label}"), frame);
+    assert_eq!(calls.borrow().1.len(), 1);
+    assert_eq!(calls.borrow().1[0].profile.direction, direction);
+    assert!(calls.borrow().1[0].profile.background);
+    click_settings_text(&mut app, &context, &format!("Stop {label}"), frame);
+    assert_eq!(calls.borrow().0, AudioState::Stopped);
+    assert!(!app.draft.edited.requires_restart_from(&app.draft.saved));
+    app.apply(false);
+    wait_for_work(&mut app);
+    assert_eq!(app.message, "Settings saved");
+    assert_eq!(app.store.load().audio, app.draft.edited.audio);
+}
+#[test]
+fn t1085_paused_camera_stop_is_available_and_preferences_remain_passive() {
+    use blent_config::camera::{CameraBackend, CameraProfile, CameraState};
+    use std::{cell::RefCell, rc::Rc};
+    struct Backend(Rc<RefCell<CameraState>>);
+    impl CameraBackend for Backend {
+        fn adjust(
+            &self,
+            _: &blent_config::camera::CameraProfile,
+        ) -> blent_config::camera::AdjustmentResult {
+            Ok(Default::default())
+        }
+        fn close(self: Box<Self>) -> blent_config::retirement::Fence {
+            self.stop();
+            blent_config::retirement::Fence::Complete
+        }
+        fn start(&self, _: CameraProfile) -> blent_config::camera::BackendResult {
+            *self.0.borrow_mut() = CameraState::Starting;
+            Ok(blent_config::media_start::Start::pending().0)
+        }
+        fn stop(&self) {
+            *self.0.borrow_mut() = CameraState::Stopped;
+        }
+        fn state(&self) -> CameraState {
+            self.0.borrow().clone()
+        }
+        fn preview(&self) -> Option<std::sync::Arc<blent_config::camera::CameraPreview>> {
+            None
+        }
+    }
+    let (_directory, mut app) = settings_test_app(Tab::Camera);
+    let preferences = app.draft.edited.clone();
+    let state = Rc::new(RefCell::new(CameraState::Paused));
+    app.camera.backend = Some(Box::new(Backend(state.clone())));
+    let context = egui::Context::default();
+    let text = camera_test_frame(&mut app, &context, Vec::new());
+    assert!(text
+        .iter()
+        .any(|(text, _)| text.contains("Waiting for host availability")));
+    assert_eq!(*state.borrow(), CameraState::Paused);
+    click_settings_text(&mut app, &context, "Stop camera", camera_test_frame);
+    assert_eq!(*state.borrow(), CameraState::Stopped);
+    assert_eq!(app.draft.edited, preferences);
+}
+
+#[test]
+fn t1085_both_paused_audio_directions_keep_stop_and_deny_duplicate_start() {
+    for direction in [
+        blent_config::audio::Direction::Microphone,
+        blent_config::audio::Direction::Speakers,
+    ] {
+        paused_audio_controls(direction);
+    }
+}
+fn paused_audio_controls(direction: blent_config::audio::Direction) {
+    use blent_config::audio::{AudioController, AudioOptions, AudioState, AudioStatus, Direction};
+    use std::{cell::RefCell, rc::Rc};
+    struct Backend(Rc<RefCell<AudioState>>);
+    impl AudioController for Backend {
+        fn close(self: Box<Self>) -> blent_config::retirement::Fence {
+            self.stop();
+            blent_config::retirement::Fence::Complete
+        }
+        fn start(&self, _: AudioOptions) -> blent_config::camera::BackendResult {
+            *self.0.borrow_mut() = AudioState::Starting;
+            Ok(blent_config::media_start::Start::pending().0)
+        }
+        fn stop(&self) {
+            *self.0.borrow_mut() = AudioState::Stopped;
+        }
+        fn status(&self) -> AudioStatus {
+            AudioStatus {
+                state: *self.0.borrow(),
+                detail: "Waiting for host availability".into(),
+            }
+        }
+    }
+    let (_directory, mut app) = settings_test_app(Tab::Audio(direction));
+    let preferences = app.draft.edited.clone();
+    let state = Rc::new(RefCell::new(AudioState::Paused));
+    let (frame, label) = match direction {
+        Direction::Microphone => {
+            app.microphone.backend = Some(Box::new(Backend(state.clone())));
+            (audio_test_frame as SettingsFrame, "microphone")
+        }
+        Direction::Speakers => {
+            app.speakers.backend = Some(Box::new(Backend(state.clone())));
+            (speaker_test_frame as SettingsFrame, "speakers")
+        }
+    };
+    let context = egui::Context::default();
+    click_settings_text(&mut app, &context, &format!("Start {label}"), frame);
+    assert_eq!(
+        *state.borrow(),
+        AudioState::Paused,
+        "T1085 duplicate Start enabled while intent retained"
+    );
+    click_settings_text(&mut app, &context, &format!("Stop {label}"), frame);
+    assert_eq!(*state.borrow(), AudioState::Stopped);
+    assert_eq!(app.draft.edited, preferences);
+}

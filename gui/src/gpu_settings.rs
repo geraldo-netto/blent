@@ -1,5 +1,6 @@
 //! Portable settings UI; discovery and active-device observation belong to adapters.
-use crate::{egui, FileConfig, Status};
+use crate::{egui, Status};
+use blent_config::model::FileConfig;
 
 pub(crate) fn show(ui: &mut egui::Ui, config: &mut FileConfig, status: &Status) {
     let label = ui.label("Encoding GPU").id;

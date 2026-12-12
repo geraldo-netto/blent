@@ -288,7 +288,8 @@ exec "{shutil.which('git')}" "$@"
         files = [
             'README.md', 'CHANGELOG.md', 'CITATION.cff', 'host/src/update.rs',
             'common/src/release.rs',
-            'gui/src/main.rs', 'scripts/blent.service', 'scripts/publish-release.sh',
+            'gui/src/main.rs', 'gui/src/project_links.rs',
+            'scripts/blent.service', 'scripts/publish-release.sh',
             'packaging/arch/PKGBUILD',
             'android/app/src/main/java/com/blent/UpdateCheck.kt',
             'android/app/src/main/java/com/blent/MainActivity.kt',
