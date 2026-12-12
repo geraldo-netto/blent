@@ -34,12 +34,22 @@ pub const MAX_QUALITY: u32 = 32;
 
 /// Maximum active pixels representable in an EDID detailed timing.
 pub const MAX_DIMENSION: u32 = 4095;
+pub const MIN_DISPLAY_WIDTH: u32 = 640;
+pub const MIN_DISPLAY_HEIGHT: u32 = 480;
+pub const MAX_STREAM_SCALE: u32 = 4;
+pub const TABLET_COUNTS: std::ops::RangeInclusive<u32> = 1..=crate::tablets::MAX_SESSIONS as u32;
+
+pub fn clamp_tablet_count(value: u32) -> u32 {
+    value.clamp(*TABLET_COUNTS.start(), *TABLET_COUNTS.end())
+}
 
 /// Validate every listener before allocating any tablet slot.
 pub fn slot_ports(video: u16, input: u16, slots: u32) -> Result<Vec<(u16, u16)>> {
     anyhow::ensure!(
-        (1..=4).contains(&slots),
-        "tablet count must be between 1 and 4"
+        TABLET_COUNTS.contains(&slots),
+        "tablet count must be between {} and {}",
+        TABLET_COUNTS.start(),
+        TABLET_COUNTS.end()
     );
     let mut used = std::collections::BTreeSet::new();
     let mut ports = Vec::new();
@@ -74,8 +84,10 @@ pub const MAX_CONVERSION_THREADS: u32 = 128;
 pub const DEFAULT_TUNING_CACHE_ENTRIES: u32 = 64;
 pub const MAX_TUNING_CACHE_ENTRIES: u32 = 256;
 
+pub const TUNING_CACHE_ENTRIES: std::ops::RangeInclusive<u32> = 1..=MAX_TUNING_CACHE_ENTRIES;
+
 pub fn validated_tuning_cache_entries(value: u32) -> u32 {
-    if (1..=MAX_TUNING_CACHE_ENTRIES).contains(&value) {
+    if TUNING_CACHE_ENTRIES.contains(&value) {
         value
     } else {
         DEFAULT_TUNING_CACHE_ENTRIES
@@ -296,14 +308,17 @@ impl FileConfig {
 
     pub fn validate(&self) -> Result<()> {
         anyhow::ensure!(
-            (1..=MAX_TUNING_CACHE_ENTRIES).contains(&self.tuning_cache_entries),
-            "Tuning cache entries must be between 1 and 256"
+            TUNING_CACHE_ENTRIES.contains(&self.tuning_cache_entries),
+            "Tuning cache entries must be between {} and {}",
+            TUNING_CACHE_ENTRIES.start(),
+            TUNING_CACHE_ENTRIES.end()
         );
         self.validate_input_mode()?;
         anyhow::ensure!(
-            (2..=crate::raw_frame::MAX_SLOTS).contains(&self.raw_slots),
-            "Raw frame slots must be between 2 and {}",
-            crate::raw_frame::MAX_SLOTS
+            crate::raw_frame::SLOT_COUNTS.contains(&self.raw_slots),
+            "Raw frame slots must be between {} and {}",
+            crate::raw_frame::SLOT_COUNTS.start(),
+            crate::raw_frame::SLOT_COUNTS.end()
         );
         crate::display::pixel_clock_10khz(self.width, self.height, self.fps)?;
         slot_ports(self.video_port, self.input_port, self.max_tablets)?;
@@ -389,17 +404,20 @@ impl FileConfig {
         }
 
         self.quality = self.quality.clamp(MIN_QUALITY, MAX_QUALITY);
-        self.stream_scale = self.stream_scale.clamp(1, 4);
+        self.stream_scale = self.stream_scale.clamp(1, MAX_STREAM_SCALE);
         self.pipe_capacity_mib = validated_pipe_capacity(self.pipe_capacity_mib);
         self.tuning_cache_entries = validated_tuning_cache_entries(self.tuning_cache_entries);
-        self.raw_slots = self.raw_slots.clamp(2, crate::raw_frame::MAX_SLOTS);
+        self.raw_slots = self.raw_slots.clamp(
+            *crate::raw_frame::SLOT_COUNTS.start(),
+            *crate::raw_frame::SLOT_COUNTS.end(),
+        );
         self.conversion_threads = validated_conversion_threads(self.conversion_threads);
         self.encoder_workers = self
             .encoder_workers
             .min(crate::encoder_workers::MAX_WORKERS);
-        self.max_tablets = self.max_tablets.clamp(1, 4);
-        self.width = self.width.clamp(640, MAX_DIMENSION);
-        self.height = self.height.clamp(480, MAX_DIMENSION);
+        self.max_tablets = clamp_tablet_count(self.max_tablets);
+        self.width = self.width.clamp(MIN_DISPLAY_WIDTH, MAX_DIMENSION);
+        self.height = self.height.clamp(MIN_DISPLAY_HEIGHT, MAX_DIMENSION);
 
         if Position::parse(&self.position).is_none() {
             tracing::warn!(

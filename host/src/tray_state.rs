@@ -17,7 +17,7 @@ impl State {
     pub fn usb(assignments: usize) -> Self {
         match assignments {
             0 => Self::Waiting,
-            1..=4 => Self::Prepared(assignments as u8),
+            1..=blent_config::tablets::MAX_SESSIONS => Self::Prepared(assignments as u8),
             _ => Self::Unavailable,
         }
     }

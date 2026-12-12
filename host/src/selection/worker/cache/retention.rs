@@ -100,7 +100,7 @@ impl Transaction {
 
     pub(super) fn reserve(&self, current: &OsStr, capacity: u32) -> Result<()> {
         anyhow::ensure!(
-            (1..=blent_config::MAX_TUNING_CACHE_ENTRIES).contains(&capacity),
+            blent_config::TUNING_CACHE_ENTRIES.contains(&capacity),
             "invalid tuning cache capacity"
         );
 

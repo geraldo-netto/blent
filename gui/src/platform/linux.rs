@@ -25,7 +25,7 @@ pub(crate) fn set_autostart(on: bool) -> Result<(), String> {
 /// Stage the compiled setup assets after elevation so the shared transaction
 /// never reads user-writable scripts or resources.
 pub(crate) fn system_setup_script(max_tablets: u32) -> String {
-    let count = max_tablets.clamp(1, 4);
+    let count = blent_config::model::clamp_tablet_count(max_tablets);
     format!(
         r#"set -euo pipefail
 root=${{1-}}
@@ -58,7 +58,7 @@ pub(crate) fn run_system_setup(max_tablets: u32) -> Result<SetupOutcome, String>
     system_setup_result(
         Command::new("pkexec").args(["bash", "-c", &script, "blent-system-setup"]),
         Duration::from_secs(120),
-        max_tablets.clamp(1, 4),
+        blent_config::model::clamp_tablet_count(max_tablets),
     )
 }
 

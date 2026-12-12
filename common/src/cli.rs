@@ -79,9 +79,10 @@ fn parse_conversion_threads(value: &str) -> Result<u32, String> {
     if value == "auto" {
         return Ok(0);
     }
-    let count: u32 = value.parse().map_err(|_| "Use auto or 1–128".to_string())?;
+    let invalid = || format!("Use auto or 1–{}", crate::model::MAX_CONVERSION_THREADS);
+    let count: u32 = value.parse().map_err(|_| invalid())?;
     if count > crate::model::MAX_CONVERSION_THREADS {
-        return Err("Use auto or 1–128".into());
+        return Err(invalid());
     }
     Ok(count)
 }

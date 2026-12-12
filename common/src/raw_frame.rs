@@ -6,6 +6,7 @@ pub const MESSAGE_BYTES: usize = 96;
 pub const CONTROL_BYTES: usize = 4096;
 pub const SLOT_CONTROL_BYTES: usize = 32;
 pub const MAX_SLOTS: u32 = 8;
+pub const SLOT_COUNTS: std::ops::RangeInclusive<u32> = 2..=MAX_SLOTS;
 pub const FREE: u32 = 0;
 pub const WRITING: u32 = 1;
 pub const READY: u32 = 2;
@@ -45,7 +46,7 @@ impl Layout {
             (2..=4096).contains(&height) && height.is_multiple_of(2),
             "invalid raw height"
         );
-        ensure!((2..=MAX_SLOTS).contains(&slots), "invalid raw slot count");
+        ensure!(SLOT_COUNTS.contains(&slots), "invalid raw slot count");
         let uv_offset = width * height;
         // Zero padding permits libavcodec's documented optimized overreads.
         let slot_bytes = (uv_offset * 3 / 2 + 64).div_ceil(4096) * 4096;

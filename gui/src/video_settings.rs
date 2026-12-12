@@ -4,7 +4,8 @@ use crate::{
     stream_settings, App, Status,
 };
 use blent_config::model::{
-    MAX_BITRATE_KBPS, MAX_DIMENSION, MAX_QUALITY, MIN_BITRATE_KBPS, MIN_QUALITY,
+    MAX_BITRATE_KBPS, MAX_DIMENSION, MAX_QUALITY, MIN_BITRATE_KBPS, MIN_DISPLAY_HEIGHT,
+    MIN_DISPLAY_WIDTH, MIN_QUALITY,
 };
 use eframe::egui;
 
@@ -137,14 +138,14 @@ impl App {
                 ui.add_enabled(
                     !self.draft.edited.auto_resolution,
                     egui::DragValue::new(&mut self.draft.edited.width)
-                        .range(640..=MAX_DIMENSION)
+                        .range(MIN_DISPLAY_WIDTH..=MAX_DIMENSION)
                         .speed(8),
                 );
                 ui.label("×");
                 ui.add_enabled(
                     !self.draft.edited.auto_resolution,
                     egui::DragValue::new(&mut self.draft.edited.height)
-                        .range(480..=MAX_DIMENSION)
+                        .range(MIN_DISPLAY_HEIGHT..=MAX_DIMENSION)
                         .speed(8),
                 );
             });

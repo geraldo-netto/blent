@@ -25,7 +25,10 @@ pub struct Slots {
 }
 impl Slots {
     pub fn new(capacity: u32) -> Result<Self> {
-        ensure!((1..=4).contains(&capacity), "invalid display capacity");
+        ensure!(
+            blent_config::model::TABLET_COUNTS.contains(&capacity),
+            "invalid display capacity"
+        );
         Ok(Self {
             entries: (0..capacity).map(|_| None).collect(),
             revision: 0,

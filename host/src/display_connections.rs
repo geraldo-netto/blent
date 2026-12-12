@@ -64,7 +64,7 @@ pub struct Connections {
 impl Connections {
     pub fn new(source: Discovery, ports: Vec<(u16, u16)>, retry: Duration) -> Result<Self> {
         ensure!(
-            (1..=4).contains(&ports.len()),
+            (1..=blent_config::tablets::MAX_SESSIONS).contains(&ports.len()),
             "invalid connection capacity"
         );
         ensure!(

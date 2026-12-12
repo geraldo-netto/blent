@@ -1102,7 +1102,7 @@ fn hint_evdi_setup(r: &mut Report, wanted: u32) {
         "use Blent system setup; check options evdi initial_device_count={} in \
          /etc/modprobe.d/blent-evdi.conf, then reboot; Xorg device creation is deferred; \
          keep the live module loaded",
-        wanted.clamp(1, 4)
+        blent_config::model::clamp_tablet_count(wanted)
     ));
 }
 

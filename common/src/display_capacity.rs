@@ -1,7 +1,7 @@
 //! T2112: one display-capacity assessment shared by host settings and
 //! diagnostics. The configured tablet limit is policy; the device count is
 //! adapter evidence. Assessment performs no native work.
-use crate::tablets::MAX_SESSIONS;
+use crate::model::clamp_tablet_count;
 
 /// Display devices observed by a platform adapter.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -25,7 +25,7 @@ impl Assessment {
     /// Clamp the configured limit to the supported 1..=4 slots and compare it
     /// with the observation.
     pub fn new(configured_tablets: u32, observation: Observation) -> Self {
-        let requested = configured_tablets.clamp(1, MAX_SESSIONS as u32);
+        let requested = clamp_tablet_count(configured_tablets);
         match observation {
             Observation::Unavailable => Self::Unavailable { requested },
             Observation::Devices(devices) if devices >= requested => {

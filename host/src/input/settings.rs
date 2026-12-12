@@ -178,8 +178,8 @@ pub fn negotiated_geometry(
     } else {
         (current.width, current.height)
     };
-    if !(640..=crate::config::MAX_DIMENSION).contains(&selected.0)
-        || !(480..=crate::config::MAX_DIMENSION).contains(&selected.1)
+    if !(crate::config::MIN_DISPLAY_WIDTH..=crate::config::MAX_DIMENSION).contains(&selected.0)
+        || !(crate::config::MIN_DISPLAY_HEIGHT..=crate::config::MAX_DIMENSION).contains(&selected.1)
     {
         warn!(
             "Ignoring unsupported capture resolution {}x{}",

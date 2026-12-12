@@ -11,7 +11,13 @@ impl App {
     pub(super) fn setting_tablets(&mut self, ui: &mut egui::Ui, status: &Status) {
         ui.label("Tablets");
         ui.vertical(|ui| {
-            ui.add(egui::Slider::new(&mut self.draft.edited.max_tablets, 1..=4).text("at once"));
+            ui.add(
+                egui::Slider::new(
+                    &mut self.draft.edited.max_tablets,
+                    blent_config::model::TABLET_COUNTS,
+                )
+                .text("at once"),
+            );
             let note = if capabilities().system_setup {
                 capacity_guidance::tablets_note(display_capacity(status, &self.draft.edited))
             } else {
