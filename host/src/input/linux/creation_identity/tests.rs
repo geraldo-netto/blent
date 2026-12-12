@@ -44,14 +44,23 @@ fn t1445_counter_exhaustion_and_poison_never_reuse_an_issued_stamp() {
 fn t1445_kwin_names_do_not_consume_entropy_or_sequence() {
     let base = DeviceIdentity::for_instance(4095).unwrap();
     for session in ["", "wayland", "unknown"] {
-        let result =
-            identity_using(&base, session, || panic!("KWin must not issue a stamp")).unwrap();
+        let result = identity_using(
+            &base,
+            blent_config::desktop::Desktop::detect("", session),
+            || panic!("KWin must not issue a stamp"),
+        )
+        .unwrap();
         assert_eq!(
             (result.touch, result.pen, result.pointer),
             (base.touch.clone(), base.pen.clone(), base.pointer.clone())
         );
     }
-    assert!(identity_using(&base, "x11", || Err(io::Error::other("exhausted"))).is_err());
+    assert!(
+        identity_using(&base, blent_config::desktop::Desktop::X11, || Err(
+            io::Error::other("exhausted")
+        ))
+        .is_err()
+    );
 }
 fn assert_products(identity: &DeviceIdentity, base: &DeviceIdentity) {
     assert_eq!(identity.product_touch, base.product_touch);
@@ -69,7 +78,10 @@ fn t1445_bounded_instance_namespace_sequence_names_preserve_products() {
             (u128::MAX, 0),
             (u128::MAX, u64::MAX - 1),
         ] {
-            let created = identity_using(&base, "x11", || Ok(Stamp { namespace, serial })).unwrap();
+            let created = identity_using(&base, blent_config::desktop::Desktop::X11, || {
+                Ok(Stamp { namespace, serial })
+            })
+            .unwrap();
             assert_products(&created, &base);
             for name in [created.touch, created.pen, created.pointer] {
                 assert!(name.len() < 80, "kernel uinput name bound");

@@ -602,6 +602,7 @@ async fn osk_touch_device_added(lifetime: &lifetime::Lifetime) {
 
 /// Own device lifetime even when the watcher is cancelled inside an await.
 pub(super) struct DeviceOwner {
+    desktop: blent_config::desktop::Desktop,
     pub(super) devices: Arc<std::sync::Mutex<InjectDevices>>,
     pub(super) touch_registered: bool,
     lifetime: Arc<lifetime::Lifetime>,
@@ -622,7 +623,7 @@ impl DeviceOwner {
             }
         };
         // Arm before uinput creation: Muffin hides the pointer in device-added.
-        cursor::prepare(cfg.touch, &creation.touch).await;
+        cursor::prepare(self.desktop, cfg.touch, &creation.touch).await;
         let (c, i) = (cfg.clone(), creation);
         // Device creation sleeps to let udev settle, so it
         // runs off the async runtime.
@@ -656,7 +657,7 @@ impl DeviceOwner {
         if self.payload.is_some() {
             return Err(std::io::ErrorKind::AlreadyExists.into());
         }
-        let identity = creation_identity::for_session(base)?;
+        let identity = creation_identity::for_session(base, self.desktop)?;
         self.payload = Some(self.lifetime.admit_payload()?);
         self.mapping_identity = Some(identity.clone());
         Ok(identity)
@@ -1092,6 +1093,7 @@ async fn follow_input_devices(
 ) {
     let commands = lifetime.commands();
     let mut owner = DeviceOwner {
+        desktop: blent_config::desktop::Desktop::current(),
         devices: devices.clone(),
         touch_registered: false,
         lifetime,
@@ -1129,7 +1131,15 @@ async fn follow_input_devices(
                     .mapping_identity
                     .as_ref()
                     .expect("created input payload retains its mapping identity");
-                map_devices_to_output(commands.as_ref(), pen_only, creation, card, count).await;
+                map_devices_to_output(
+                    owner.desktop,
+                    commands.as_ref(),
+                    pen_only,
+                    creation,
+                    card,
+                    count,
+                )
+                .await;
             }
         })
         .await

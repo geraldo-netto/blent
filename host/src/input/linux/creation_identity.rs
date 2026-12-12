@@ -62,17 +62,19 @@ fn issue() -> io::Result<Stamp> {
 }
 fn identity_using(
     base: &DeviceIdentity,
-    session: &str,
+    desktop: blent_config::desktop::Desktop,
     stamp: impl FnOnce() -> io::Result<Stamp>,
 ) -> io::Result<DeviceIdentity> {
-    if session != "x11" {
+    if !desktop.is_x11() {
         return Ok(base.clone());
     }
     Ok(stamp()?.identity(base))
 }
-pub(super) fn for_session(base: &DeviceIdentity) -> io::Result<DeviceIdentity> {
-    let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
-    identity_using(base, &session, issue)
+pub(super) fn for_session(
+    base: &DeviceIdentity,
+    desktop: blent_config::desktop::Desktop,
+) -> io::Result<DeviceIdentity> {
+    identity_using(base, desktop, issue)
 }
 
 #[cfg(test)]

@@ -64,23 +64,15 @@ pub(super) async fn kwin_device_property(
 /// `expected` is how many devices this instance actually created; the retry
 /// loop stops once that many are mapped rather than assuming all three exist.
 pub(super) async fn map_devices_to_output(
+    desktop: blent_config::desktop::Desktop,
     commands: &dyn CommandPort,
     pen_only: bool,
     ident: &DeviceIdentity,
     card: Option<u32>,
     expected: usize,
 ) {
-    let session_type = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
     map_devices_using(
-        commands,
-        pen_only,
-        ident,
-        card,
-        expected,
-        &session_type,
-        "xinput",
-        "xrandr",
-        None,
+        commands, pen_only, ident, card, expected, desktop, "xinput", "xrandr", None,
     )
     .await;
 }
@@ -92,7 +84,7 @@ pub(super) async fn map_devices_using(
     ident: &DeviceIdentity,
     card: Option<u32>,
     expected: usize,
-    session_type: &str,
+    desktop: blent_config::desktop::Desktop,
     xinput: &str,
     xrandr: &str,
     connectors: Option<&[crate::vdisplay::EvdiConnector]>,
@@ -100,7 +92,7 @@ pub(super) async fn map_devices_using(
     if expected == 0 {
         return;
     }
-    if session_type == "x11" {
+    if desktop.is_x11() {
         map_x11_devices(
             commands, pen_only, ident, card, expected, xinput, xrandr, connectors,
         )

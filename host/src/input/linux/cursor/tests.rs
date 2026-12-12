@@ -6,13 +6,17 @@ use std::sync::{
 
 #[test]
 fn t604_policy_is_scoped_to_enabled_cinnamon_x11_touch() {
+    assert!(
+        supported(true, Desktop::detect("X-Cinnamon", "X11")),
+        "T2194 mixed-case X11"
+    );
     for desktop in ["Cinnamon", "X-Cinnamon", "GNOME:Cinnamon", "cinnamon"] {
-        assert!(supported(true, desktop, "x11"));
-        assert!(!supported(false, desktop, "x11"));
-        assert!(!supported(true, desktop, "wayland"));
+        assert!(supported(true, Desktop::detect(desktop, "x11")));
+        assert!(!supported(false, Desktop::detect(desktop, "x11")));
+        assert!(!supported(true, Desktop::detect(desktop, "wayland")));
     }
     for desktop in ["", "KDE", "GNOME", "not-Cinnamon", "CinnamonExtra"] {
-        assert!(!supported(true, desktop, "x11"));
+        assert!(!supported(true, Desktop::detect(desktop, "x11")));
     }
     for name in [
         "Blent Touch",
@@ -62,7 +66,7 @@ async fn t604_private_bus_acceptance_failure_and_bounded_preparation() {
         return;
     }
     crate::test_logging::enable();
-    prepare(false, "Blent Touch").await;
+    prepare(Desktop::current(), false, "Blent Touch").await;
     assert!(install("Blent Touch").await.is_err());
     let mode = Arc::new(AtomicU8::new(0));
     let _server = zbus::connection::Builder::session()
@@ -75,12 +79,15 @@ async fn t604_private_bus_acceptance_failure_and_bounded_preparation() {
         .await
         .unwrap();
     assert!(install("Blent Touch").await.is_ok());
-    prepare(true, "Blent Touch").await;
+    prepare(Desktop::current(), true, "Blent Touch").await;
     mode.store(1, Ordering::SeqCst);
     assert!(install("Blent Touch").await.is_err());
-    prepare(true, "Blent Touch").await;
+    prepare(Desktop::current(), true, "Blent Touch").await;
     mode.store(2, Ordering::SeqCst);
-    tokio::time::timeout(Duration::from_millis(3500), prepare(true, "Blent Touch"))
-        .await
-        .expect("T604 desktop calls must be bounded");
+    tokio::time::timeout(
+        Duration::from_millis(3500),
+        prepare(Desktop::current(), true, "Blent Touch"),
+    )
+    .await
+    .expect("T604 desktop calls must be bounded");
 }

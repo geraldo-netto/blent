@@ -766,7 +766,7 @@ async fn check_osk(r: &mut Report, cfg: &FileConfig) {
         return;
     }
     match Desktop::current() {
-        Desktop::X11 => report_x11_mapping_tools(r),
+        Desktop::X11 | Desktop::CinnamonX11 => report_x11_mapping_tools(r),
         Desktop::KdeWayland => check_kwin_input(r).await,
         Desktop::Other => {
             r.line(

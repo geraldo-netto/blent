@@ -1,12 +1,10 @@
 //! T604: Cinnamon-specific cursor policy; no input injection or saved settings.
 use std::time::Duration;
 
-fn supported(touch: bool, desktop: &str, session: &str) -> bool {
-    touch
-        && session == "x11"
-        && desktop.split(':').any(|part| {
-            part.eq_ignore_ascii_case("cinnamon") || part.eq_ignore_ascii_case("x-cinnamon")
-        })
+use blent_config::desktop::Desktop;
+
+fn supported(touch: bool, desktop: Desktop) -> bool {
+    touch && desktop == Desktop::CinnamonX11
 }
 
 fn script(name: &str) -> String {
@@ -26,10 +24,8 @@ async fn install(name: &str) -> anyhow::Result<()> {
     Ok(())
 }
 
-pub(super) async fn prepare(touch: bool, name: &str) {
-    let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-    let session = std::env::var("XDG_SESSION_TYPE").unwrap_or_default();
-    if !supported(touch, &desktop, &session) {
+pub(super) async fn prepare(desktop: Desktop, touch: bool, name: &str) {
+    if !supported(touch, desktop) {
         return;
     }
     match tokio::time::timeout(Duration::from_secs(3), install(name)).await {

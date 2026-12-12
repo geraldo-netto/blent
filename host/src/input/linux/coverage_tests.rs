@@ -110,6 +110,7 @@ fn native_creations() -> usize {
 async fn owner_contract() {
     let devices = Arc::new(std::sync::Mutex::new(InjectDevices::empty()));
     let mut owner = DeviceOwner {
+        desktop: blent_config::desktop::Desktop::current(),
         devices: devices.clone(),
         touch_registered: false,
         lifetime: lifetime::Lifetime::new().unwrap(),

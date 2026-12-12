@@ -250,6 +250,7 @@ async fn device_contract(root: &Path, identity: &DeviceIdentity) {
 
 async fn mapping_contract(root: &Path, identity: &DeviceIdentity) {
     map_devices_to_output(
+        blent_config::desktop::Desktop::KdeWayland,
         &crate::native_commands::AcknowledgedCommands,
         true,
         identity,
@@ -259,6 +260,7 @@ async fn mapping_contract(root: &Path, identity: &DeviceIdentity) {
     .await;
     physical(root);
     map_devices_to_output(
+        blent_config::desktop::Desktop::KdeWayland,
         &crate::native_commands::AcknowledgedCommands,
         true,
         identity,
@@ -269,6 +271,7 @@ async fn mapping_contract(root: &Path, identity: &DeviceIdentity) {
     assert!(crate::test_logging::text().contains("KWin did not answer"));
     std::fs::write(root.join("devices"), "as 1 \"event7\"").unwrap();
     map_devices_to_output(
+        blent_config::desktop::Desktop::KdeWayland,
         &crate::native_commands::AcknowledgedCommands,
         true,
         identity,
@@ -278,6 +281,7 @@ async fn mapping_contract(root: &Path, identity: &DeviceIdentity) {
     .await;
     std::fs::write(root.join("devices"), "as 0").unwrap();
     map_devices_to_output(
+        blent_config::desktop::Desktop::KdeWayland,
         &crate::native_commands::AcknowledgedCommands,
         true,
         identity,
@@ -288,6 +292,7 @@ async fn mapping_contract(root: &Path, identity: &DeviceIdentity) {
     assert!(crate::test_logging::text().contains("did not appear in KWin"));
     outputs(root, "invalid");
     map_devices_to_output(
+        blent_config::desktop::Desktop::KdeWayland,
         &crate::native_commands::AcknowledgedCommands,
         true,
         identity,
@@ -296,6 +301,7 @@ async fn mapping_contract(root: &Path, identity: &DeviceIdentity) {
     )
     .await;
     map_devices_to_output(
+        blent_config::desktop::Desktop::KdeWayland,
         &crate::native_commands::AcknowledgedCommands,
         false,
         identity,
@@ -388,6 +394,7 @@ esac
     std::fs::write(root.join("busctl"), script).unwrap();
     let start = std::time::Instant::now();
     map_devices_to_output(
+        blent_config::desktop::Desktop::KdeWayland,
         &crate::native_commands::AcknowledgedCommands,
         true,
         &DeviceIdentity::for_instance(0).unwrap(),

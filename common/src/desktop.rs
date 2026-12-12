@@ -4,6 +4,7 @@
 pub enum Desktop {
     KdeWayland,
     X11,
+    CinnamonX11,
     Other,
 }
 
@@ -17,7 +18,13 @@ impl Desktop {
 
     pub fn detect(desktops: &str, session: &str) -> Self {
         if session.eq_ignore_ascii_case("x11") {
-            Self::X11
+            if desktops.split(':').any(|name| {
+                name.eq_ignore_ascii_case("cinnamon") || name.eq_ignore_ascii_case("x-cinnamon")
+            }) {
+                Self::CinnamonX11
+            } else {
+                Self::X11
+            }
         } else if session.eq_ignore_ascii_case("wayland")
             && desktops
                 .split(':')
@@ -35,10 +42,14 @@ impl Desktop {
         self == Self::KdeWayland
     }
 
+    pub fn is_x11(self) -> bool {
+        matches!(self, Self::X11 | Self::CinnamonX11)
+    }
+
     /// T2129: the host draws its own pointer overlay only on X11 sessions;
     /// elsewhere the compositor keeps its cursor and the setting has no effect.
     pub fn draws_cursor(self) -> bool {
-        self == Self::X11
+        self.is_x11()
     }
 }
 
@@ -51,7 +62,7 @@ mod tests {
         for (desktops, session, kind) in [
             ("KDE", "wayland", Desktop::KdeWayland),
             ("Plasma:kde", "Wayland", Desktop::KdeWayland),
-            ("X-Cinnamon", "x11", Desktop::X11),
+            ("X-Cinnamon", "x11", Desktop::CinnamonX11),
             ("KDE", "x11", Desktop::X11),
             ("GNOME", "wayland", Desktop::Other),
             ("KDEX", "wayland", Desktop::Other),
@@ -61,7 +72,10 @@ mod tests {
             let detected = Desktop::detect(desktops, session);
             assert_eq!(detected, kind, "{desktops} {session}");
             assert_eq!(detected.applies_position(), kind == Desktop::KdeWayland);
-            assert_eq!(detected.draws_cursor(), kind == Desktop::X11);
+            assert_eq!(
+                detected.draws_cursor(),
+                matches!(kind, Desktop::X11 | Desktop::CinnamonX11)
+            );
         }
     }
 }
