@@ -1,6 +1,6 @@
 # shellcheck shell=bash
 post_install() {
-  bash /usr/share/blent/setup-system.sh /usr/share/blent/setup || return
+  bash /usr/share/blent/setup-system.sh --activate-packaged || return
   # pacman's hicolor hook refreshes the icon cache; the mtime bump is what
   # KDE's own cache keys on.
   touch /usr/share/icons/hicolor 2>/dev/null || true

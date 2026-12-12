@@ -72,7 +72,11 @@ class EvdiSetupTest(unittest.TestCase):
             source = SOURCE + '''sudo() { "$@"; }
 bash() {
     case "$1" in
-        */setup-system.sh) setup_system "$BLENT_SETUP_FIXTURE/etc" "$BLENT_SETUP_RESOURCES" "$BLENT_SETUP_SCRIPTS" "$BLENT_SETUP_FIXTURE/drm" "$BLENT_SETUP_FIXTURE/init" ;;
+        */setup-system.sh) if [[ $2 == --activate-packaged ]]; then
+            activate_packaged_system "$BLENT_SETUP_FIXTURE/etc" "$BLENT_SETUP_FIXTURE/usr/lib" "$BLENT_SETUP_SCRIPTS"
+            return
+        fi
+        setup_system "$BLENT_SETUP_FIXTURE/etc" "$BLENT_SETUP_RESOURCES" "$BLENT_SETUP_SCRIPTS" "$BLENT_SETUP_FIXTURE/drm" "$BLENT_SETUP_FIXTURE/init" ;;
         *) command bash "$@" ;;
     esac
 }

@@ -64,25 +64,38 @@ evdi_boot_capacity() {
     awk "$match $result" "$1"
 }
 
-setup_system() {
-    local config=$1 resources=$2 scripts=$3 drm=$4 init=$5
-    local count=${6:-} mode=${7:-advisory} evdi=${8:-/sys/devices/evdi} failed=0
+activate_and_report() {
+    local scripts=$1 count=$2 evdi=$3 file=$4 mode=$5 failed=0
     local uinput=ok activation=ready
-    configure_boot_modules "$config" "$resources" "$scripts" "$drm" "$init" || return
-    configure_uinput "$config" "$resources/60-blent-uinput.rules" || return
     activate_uinput || { failed=1; uinput=failed; }
     activate_evdi "$scripts" "$count" "$evdi" || { failed=1; activation=deferred; }
-    printf 'blent setup: configuration installed; review any activation warnings above.\n'
-    # T2111: one machine-readable summary line for the GUI.
     printf 'blent-setup-result: uinput=%s evdi=%s boot-capacity=%s\n' "$uinput" "$activation" \
-        "$(evdi_boot_capacity "$config/modprobe.d/blent-evdi.conf")"
+        "$(evdi_boot_capacity "$file")"
     if [[ $mode == strict ]]; then return "$failed"; fi
 }
 
+activate_packaged_system() {
+    local file=$1/modprobe.d/blent-evdi.conf
+    if [[ ! -e $file && ! -L $file ]]; then file=$2/modprobe.d/blent-evdi.conf; fi
+    activate_and_report "$3" '' /sys/devices/evdi "$file" advisory
+}
+
+setup_system() {
+    local config=$1 resources=$2 scripts=$3 drm=$4 init=$5
+    local count=${6:-} mode=${7:-advisory} evdi=${8:-/sys/devices/evdi}
+    configure_boot_modules "$config" "$resources" "$scripts" "$drm" "$init" || return
+    configure_uinput "$config" "$resources/60-blent-uinput.rules" || return
+    activate_and_report "$scripts" "$count" "$evdi" "$config/modprobe.d/blent-evdi.conf" "$mode"
+}
+
 system_setup_main() {
-    if [[ $# != 1 ]]; then printf 'Usage: setup-system.sh RESOURCE_DIRECTORY\n' >&2; return 2; fi
+    if [[ $# != 1 ]]; then printf 'Usage: setup-system.sh RESOURCE_DIRECTORY | --activate-packaged\n' >&2; return 2; fi
     local scripts
     scripts=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || return
+    if [[ $1 == --activate-packaged ]]; then
+        activate_packaged_system /etc /usr/lib "$scripts"
+        return
+    fi
     setup_system /etc "$1" "$scripts" /sys/class/drm /run/systemd/system
 }
 

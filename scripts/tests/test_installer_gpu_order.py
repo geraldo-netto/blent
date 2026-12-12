@@ -250,7 +250,9 @@ udevadm() { :; }
         self.assertIn('sudo bash scripts/setup-system.sh packaging', commands)
         shared = (REPO / 'scripts/setup-system.sh').read_text()
         flow = shared[shared.index('setup_system()'):shared.index('system_setup_main()')]
-        self.assertLess(flow.index('configure_boot_modules'), flow.index('activate_evdi'))
+        self.assertLess(flow.index('configure_boot_modules'), flow.index('activate_and_report'))
+        activation = shared[shared.index('activate_and_report()'):shared.index('activate_packaged_system()')]
+        self.assertIn('activate_evdi', activation)
 
 
 if __name__ == '__main__':

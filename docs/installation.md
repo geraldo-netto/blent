@@ -106,7 +106,12 @@ The full installer and native package hooks preserve loaded EVDI devices:
 | Xorg is running, or its process inventory cannot be checked | Defer loading/growth to reboot. |
 | Provisioning fails | Report failure and ask you to check setup and reboot. |
 
-Source/tarball installation, `make setup-system`, Arch package hooks and GUI setup use the
+Arch package installation and upgrades activate EVDI and uinput using the
+package-owned module settings and udev rules under `/usr/lib`. An existing
+`/etc/modprobe.d/blent-evdi.conf` takes precedence in the boot-capacity report.
+The package hook leaves local overrides in place.
+
+Source/tarball installation, `make setup-system` and GUI setup use the
 same privileged setup transaction (`scripts/setup-system.sh`). They preserve an existing
 `/etc/modprobe.d/blent-evdi.conf` exactly. When the file is absent, the GUI writes
 its selected tablet capacity (one to four) and the other routes write the one-display
@@ -286,7 +291,7 @@ controls placement.
 
 ## GPU ordering before EVDI (T700)
 
-The full installer, `make setup-system`, Arch hooks and GUI system setup run
+The full installer, `make setup-system` and GUI system setup run
 `scripts/gpu-boot-order.sh` before provisioning EVDI. It writes
 `/etc/modprobe.d/blent-gpu-order.conf`, requesting that bound, loadable physical
 GPU drivers load before EVDI. To run it separately, with those drivers bound:

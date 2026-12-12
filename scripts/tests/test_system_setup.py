@@ -29,6 +29,41 @@ setup_system "$2/etc" "$3/packaging" "$2/scripts" "$2/drm" "$2/init" 2 "$4"
             env=dict(os.environ, SETUP_LOG=str(root/'calls'), SETUP_FAIL=fail),capture_output=True,text=True)
         return result
 
+    def test_t2256_arch_activation_preserves_overrides_and_uses_vendor_defaults(self):
+        from system_setup_fixture import SOURCE
+        for override, capacity in [(None, '2'), ('4', '4'), ('invalid', 'unknown')]:
+            with self.subTest(override=override), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                vendor = root / 'usr/lib/modprobe.d/blent-evdi.conf'
+                vendor.parent.mkdir(parents=True)
+                vendor.write_text('options evdi initial_device_count=2\n')
+                local = root / 'etc/modprobe.d/blent-evdi.conf'
+                if override is not None:
+                    local.parent.mkdir(parents=True)
+                    local.write_text(f'options evdi initial_device_count={override}\n')
+                script = SOURCE + """
+activate_uinput() { echo uinput-activated; }
+activate_evdi() { echo evdi-activated; }
+activate_packaged_system "$1/etc" "$1/usr/lib" "$1/scripts"
+"""
+                result = subprocess.run(['bash', '-eu', '-c', script, 'test', str(root)],
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn('uinput-activated', result.stdout)
+                self.assertIn('evdi-activated', result.stdout)
+                self.assertIn(f'uinput=ok evdi=ready boot-capacity={capacity}', result.stdout)
+                self.assertFalse((root / 'etc/udev').exists())
+                self.assertFalse((root / 'etc/modules-load.d').exists())
+                if override is None:
+                    self.assertFalse(local.exists())
+                else:
+                    self.assertEqual(local.read_text(), f'options evdi initial_device_count={override}\n')
+        probe = SOURCE + 'activate_packaged_system() { printf "%s\\n" "$@"; }; system_setup_main --activate-packaged'
+        result = subprocess.run(['bash', '-eu', '-c', probe], capture_output=True, text=True, check=True)
+        self.assertEqual(result.stdout.splitlines(), ['/etc', '/usr/lib', str(ROOT/'scripts')])
+        hook = (ROOT / 'packaging/arch/blent.install').read_text()
+        self.assertIn('setup-system.sh --activate-packaged', hook)
+
     def test_t1711_ready_and_deferred_setup_have_consistent_files(self):
         for evdi, gpu in [(0, 0), (1, 0), (0, 1), (1, 1)]:
             with self.subTest(evdi=evdi,gpu=gpu), tempfile.TemporaryDirectory() as directory:
