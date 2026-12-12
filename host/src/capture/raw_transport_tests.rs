@@ -7,12 +7,12 @@ fn t418_encoder_change_reconfigures_automatic_raw_transport() {
         ..Default::default()
     });
     let mut settings = manager_settings(&manager);
-    assert!(!manager.helper_settings_changed(&settings));
+    assert!(!manager.helper_settings_changed(&manager.projected_stream(&settings)));
     settings.quality += 1;
-    assert!(!manager.helper_settings_changed(&settings));
+    assert!(!manager.helper_settings_changed(&manager.projected_stream(&settings)));
     settings.encoder = "h264_nvenc".into();
     assert_eq!(
-        manager.helper_settings_changed(&settings),
+        manager.helper_settings_changed(&manager.projected_stream(&settings)),
         cfg!(feature = "inproc-encoder"),
         "T418: Auto must change input adapters when leaving the measured software backend"
     );

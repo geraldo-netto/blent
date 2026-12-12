@@ -52,7 +52,7 @@ fn t484_decoder_only_change_restarts_encoder_without_restarting_helper() {
         calibrating: false,
         decoder: Some(decoder),
     });
-    assert!(!manager.helper_settings_changed(&selected));
+    assert!(!manager.helper_settings_changed(&manager.projected_stream(&selected)));
     assert!(
         manager.stream_settings_changed(&selected),
         "T484: changed decoder retained old encoder generation"
@@ -804,7 +804,7 @@ fn t612_budget_restarts_only_encoder_and_expires_with_geometry_or_peer() {
     });
     assert_eq!(selected.selected_workers(), 2);
     assert!(!selected.same_stream(&before));
-    assert!(!manager.helper_settings_changed(&selected));
+    assert!(!manager.helper_settings_changed(&manager.projected_stream(&selected)));
     assert!(manager.stream_settings_changed(&selected));
     let mut resized = selected.clone();
     resized.width += 2;
@@ -837,4 +837,31 @@ fn t1027_capture_manager_retains_only_the_original_read_only_activity_view() {
     );
     manager.bind_activity(None);
     assert!(manager.activity.is_none());
+}
+
+#[tokio::test]
+async fn t2180_geometry_change_settles_the_original_helper_before_applying_the_new_mode() {
+    if crate::test_logging::isolated("capture::tests::t2180_geometry_change_settles_the_original_helper_before_applying_the_new_mode") {
+        return;
+    }
+    let mut manager = test_manager();
+    let mut run = super::ownership_tests::restart_run(&manager);
+    let mut settings = manager_settings(&manager);
+    settings.width += 2;
+    settings.quality += 1;
+    let (_settings, receiver) = watch::channel(settings.clone());
+    run.settings_rx = receiver;
+    let (child, mut messages) = fake_helper().await;
+    manager.helper.child = Some(child);
+
+    manager.apply_stream_settings(&mut run).await;
+    let mut stopped = String::new();
+    messages.read_to_string(&mut stopped).await.unwrap();
+    assert_eq!(stopped, "stopped\n");
+    assert!(!manager.helper.is_running());
+    assert!(crate::test_logging::text().contains("Capture helper configuration change"));
+    assert_eq!(manager.config.width, settings.width);
+    assert_eq!(manager.config.quality, settings.quality);
+    assert!(!manager.stream_settings_changed(&settings));
+    manager.shutdown().await;
 }

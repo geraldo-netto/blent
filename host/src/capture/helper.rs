@@ -242,8 +242,7 @@ impl HelperProcess {
             Some(m) if m.width > 0 && m.height > 0 => (m.width, m.height),
             _ => (config.width, config.height),
         };
-        let n = config.stream_scale.max(1);
-        (((w / n) & !1).max(2), ((h / n) & !1).max(2))
+        blent_config::display::scaled_dimensions(w, h, config.stream_scale)
     }
 
     pub(super) async fn wait_stream_size(&self, config: &CaptureConfig) {

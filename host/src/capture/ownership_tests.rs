@@ -358,7 +358,7 @@ async fn t727_live_encoder_updates_cannot_escape_the_selected_gpu_policy() {
         let mut settings = run.settings_rx.borrow().clone();
         settings.encoder = "h264_nvenc".into();
         assert!(
-            !manager.helper_settings_changed(&settings),
+            !manager.helper_settings_changed(&manager.projected_stream(&settings)),
             "T727 rejected GPU request changed raw transport"
         );
         assert!(

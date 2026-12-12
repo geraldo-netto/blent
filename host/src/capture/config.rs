@@ -1,3 +1,4 @@
+use crate::media::{HelperKey, StreamKey};
 use std::path::PathBuf;
 
 #[derive(Clone)]
@@ -46,6 +47,43 @@ pub struct CaptureConfig {
 }
 
 impl CaptureConfig {
+    pub(crate) fn helper_key(&self) -> HelperKey {
+        HelperKey {
+            width: self.width,
+            height: self.height,
+            width_mm: self.width_mm,
+            height_mm: self.height_mm,
+            fps: self.fps,
+            stream_scale: self.stream_scale,
+        }
+    }
+
+    pub(crate) fn stream_key(&self) -> StreamKey<'_> {
+        StreamKey {
+            helper: self.helper_key(),
+            encoder: &self.encoder,
+            selected_workers: self.selected_workers,
+            decoder: self.decoder.as_ref(),
+            bitrate: self.bitrate,
+            quality: self.quality,
+            geometry_ready: true,
+        }
+    }
+
+    pub(crate) fn apply_stream_key(&mut self, stream: &StreamKey<'_>) {
+        stream.encoder.clone_into(&mut self.encoder);
+        self.selected_workers = stream.selected_workers;
+        self.decoder = stream.decoder.cloned();
+        self.fps = stream.helper.fps;
+        self.bitrate = stream.bitrate;
+        self.width = stream.helper.width;
+        self.height = stream.helper.height;
+        self.quality = stream.quality;
+        self.width_mm = stream.helper.width_mm;
+        self.height_mm = stream.helper.height_mm;
+        self.stream_scale = stream.helper.stream_scale;
+    }
+
     pub(crate) fn worker_count(&self) -> u32 {
         if self.encoder_workers > 0 {
             self.encoder_workers

@@ -11,6 +11,15 @@ pub const V_PORCHES: (u32, u32, u32) = (3, 10, 25);
 /// Conservative supported DTD boundary, not a compositor compatibility claim.
 pub const MIN_PIXEL_CLOCK_10KHZ: u64 = 1000;
 
+/// Even stream dimensions after integer scaling; raw display dimensions stay intact.
+pub fn scaled_dimensions(width: u32, height: u32, scale: u32) -> (u32, u32) {
+    let scale = scale.max(1);
+    (
+        ((width / scale) & !1).max(2),
+        ((height / scale) & !1).max(2),
+    )
+}
+
 fn timing_area(width: u32, height: u32) -> Result<u64> {
     anyhow::ensure!(
         (1..=crate::MAX_DIMENSION).contains(&width) && (1..=crate::MAX_DIMENSION).contains(&height),
@@ -131,5 +140,18 @@ mod tests {
         config.sanitize();
         assert_eq!((config.width, config.height, config.fps), (640, 480, 25));
         assert!(config.validate().is_ok());
+    }
+
+    #[test]
+    fn t2180_scaled_dimensions_clamp_even_values_for_bounded_invalid_inputs() {
+        for width in [0, 1, 2, 3, 1920, u32::MAX] {
+            for height in [0, 1, 2, 3, 1080, u32::MAX] {
+                for scale in [0, 1, 2, 3, u32::MAX] {
+                    let (scaled_width, scaled_height) = scaled_dimensions(width, height, scale);
+                    assert!(scaled_width >= 2 && scaled_width.is_multiple_of(2));
+                    assert!(scaled_height >= 2 && scaled_height.is_multiple_of(2));
+                }
+            }
+        }
     }
 }

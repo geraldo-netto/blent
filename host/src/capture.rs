@@ -23,7 +23,7 @@ mod probe_quality;
 mod process;
 
 use crate::media::CodecConfig;
-use crate::media::EncoderSettings;
+use crate::media::{EncoderSettings, StreamKey};
 #[cfg(test)]
 use crate::media::VideoPacket;
 #[cfg(all(test, not(feature = "inproc-encoder")))]
@@ -177,9 +177,10 @@ impl CaptureManager {
                     updated = true;
                     let current = settings.borrow();
                     let different = if helper_only {
-                        current.helper_geometry() != initial.helper_geometry()
-                            || !current.geometry_ready
-                    } else { !current.same_stream(&initial) };
+                        current.helper_key() != initial.helper_key() || !current.geometry_ready
+                    } else {
+                        !current.same_stream(&initial)
+                    };
                     if different { return None; }
                 }
                 result = Self::while_active(display, shutdown, &mut operation) => {
@@ -212,47 +213,39 @@ impl CaptureManager {
         self.follow_capture(&tx, &mut run).await
     }
 
-    fn helper_settings_changed(&self, settings: &EncoderSettings) -> bool {
-        settings.fps != self.config.fps
-            || settings.width != self.config.width
-            || settings.height != self.config.height
-            || settings.width_mm != self.config.width_mm
-            || settings.height_mm != self.config.height_mm
-            || settings.stream_scale != self.config.stream_scale
-            || self.config.shared_raw()
-                != self
-                    .config
-                    .shared_raw_for(self.config.gpu_policy.encoder(settings.effective_encoder()))
+    fn projected_stream<'a>(&self, settings: &'a EncoderSettings) -> StreamKey<'a> {
+        let encoder = self.config.gpu_policy.encoder(settings.effective_encoder());
+        settings.stream_key_for_encoder(encoder)
+    }
+
+    fn helper_settings_changed(&self, stream: &StreamKey<'_>) -> bool {
+        stream.helper != self.config.helper_key()
+            || self.config.shared_raw() != self.config.shared_raw_for(stream.encoder)
     }
 
     fn stream_settings_changed(&self, settings: &EncoderSettings) -> bool {
-        !settings.geometry_ready
-            || self.helper_settings_changed(settings)
-            || self.config.gpu_policy.encoder(settings.effective_encoder()) != self.config.encoder
-            || settings.decoder_choice() != self.config.decoder.as_ref()
-            || settings.selected_workers() != self.config.selected_workers
-            || settings.bitrate != self.config.bitrate
-            || settings.quality != self.config.quality
+        let stream = self.projected_stream(settings);
+        stream != self.config.stream_key() || self.helper_settings_changed(&stream)
     }
 
     async fn apply_stream_settings(&mut self, run: &mut CaptureRun) {
-        let s = run.settings_rx.borrow_and_update().clone();
+        let settings = run.settings_rx.borrow_and_update().clone();
+        let projection = self.projected_stream(&settings);
         // Geometry and raw transport are selected when the helper starts.
-        let needs_helper_restart = self.helper_settings_changed(&s) && self.helper.is_running();
+        let needs_helper_restart =
+            self.helper_settings_changed(&projection) && self.helper.is_running();
         if needs_helper_restart {
             // fps is baked into the helper's pacing, and the
             // resolution into the EDID — restart with a fresh EDID
             info!(
-                shared_memory = self
-                    .config
-                    .shared_raw_for(self.config.gpu_policy.encoder(s.effective_encoder())),
+                shared_memory = self.config.shared_raw_for(projection.encoder),
                 "Capture helper configuration change: {}x{}@{} → {}x{}@{}",
                 self.config.width,
                 self.config.height,
                 self.config.fps,
-                s.width,
-                s.height,
-                s.fps
+                projection.helper.width,
+                projection.helper.height,
+                projection.helper.fps
             );
             self.helper.terminate().await;
             // Give the compositor a moment to process the unplug
@@ -263,21 +256,7 @@ impl CaptureManager {
             )
             .await;
         }
-        self.config.encoder = self
-            .config
-            .gpu_policy
-            .encoder(s.effective_encoder())
-            .to_string();
-        self.config.selected_workers = s.selected_workers();
-        self.config.decoder = s.decoder_choice().cloned();
-        self.config.fps = s.fps;
-        self.config.bitrate = s.bitrate;
-        self.config.width = s.width;
-        self.config.height = s.height;
-        self.config.quality = s.quality;
-        self.config.width_mm = s.width_mm;
-        self.config.height_mm = s.height_mm;
-        self.config.stream_scale = s.stream_scale;
+        self.config.apply_stream_key(&projection);
     }
 
     /// Keep the virtual monitor disconnected until a tablet uses it as a screen.

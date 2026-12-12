@@ -36,10 +36,11 @@ pub(super) struct CliEncoder<'a> {
 }
 impl CliEncoder<'_> {
     pub(super) fn log_encoder_dimensions(&self, w: u32, h: u32) {
-        let n = self.config.stream_scale.max(1);
-        let expected = (
-            ((self.config.width / n) & !1).max(2),
-            ((self.config.height / n) & !1).max(2),
+        let scale = self.config.stream_scale.max(1);
+        let expected = blent_config::display::scaled_dimensions(
+            self.config.width,
+            self.config.height,
+            self.config.stream_scale,
         );
         if (w, h) != expected {
             warn!(
@@ -47,10 +48,10 @@ impl CliEncoder<'_> {
                      the requested mode",
                 w, h, expected.0, expected.1
             );
-        } else if n > 1 {
+        } else if self.config.stream_scale > 1 {
             info!(
                 "Encoding at {}x{} (desktop {}x{}, stream scale {})",
-                w, h, self.config.width, self.config.height, n
+                w, h, self.config.width, self.config.height, scale
             );
         }
     }
