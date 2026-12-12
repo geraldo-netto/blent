@@ -1,18 +1,12 @@
 //! T600: production queue/storage with a paced synthetic loopback consumer.
 //! Excludes full daemon, capture, encoder, Android, and control-plane tasks.
+mod native_measurement;
 use blent::{media, video_queue};
+use native_measurement::{elapsed_ns, resource_usage, timeval_us};
 use std::io::Read;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::io::AsyncWriteExt;
-
-fn usage() -> libc::rusage {
-    let mut result = unsafe { std::mem::zeroed() };
-    assert_eq!(unsafe { libc::getrusage(libc::RUSAGE_SELF, &mut result) }, 0);
-    result
-}
-
-fn micros(time: libc::timeval) -> i64 { time.tv_sec * 1_000_000 + time.tv_usec }
 
 fn receiver(listener: std::net::TcpListener, start: Instant) -> Vec<u64> {
     let (mut socket, _) = listener.accept().unwrap();
@@ -24,7 +18,7 @@ fn receiver(listener: std::net::TcpListener, start: Instant) -> Vec<u64> {
         assert_eq!(u32::from_be_bytes(bytes[..4].try_into().unwrap()), index);
         assert!(bytes[12..].iter().all(|byte| *byte == 0x5a));
         let sent = u64::from_be_bytes(bytes[4..12].try_into().unwrap());
-        if (60..300).contains(&index) { rows.push(start.elapsed().as_nanos() as u64 - sent); }
+        if (60..300).contains(&index) { rows.push(elapsed_ns(start) - sent); }
     }
     rows
 }
@@ -36,7 +30,7 @@ fn producer(sender: video_queue::VideoSender, start: Instant) {
         std::thread::sleep(target.saturating_duration_since(Instant::now()));
         let mut bytes = vec![0x5a; 65536];
         bytes[..4].copy_from_slice(&index.to_be_bytes());
-        bytes[4..12].copy_from_slice(&(start.elapsed().as_nanos() as u64).to_be_bytes());
+        bytes[4..12].copy_from_slice(&(elapsed_ns(start)).to_be_bytes());
         let packet = media::VideoPacket { data: bytes.into(), seq:index, is_idr:true,
             codec_config:None, generation:generation.clone() };
         assert!(sender.send(packet).is_ok());
@@ -59,16 +53,16 @@ fn main() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
     let (sender, rx) = video_queue::channel(8, Default::default());
-    let before = usage();
+    let before = resource_usage(libc::RUSAGE_SELF);
     let start = Instant::now() + Duration::from_millis(50);
     let reader = std::thread::spawn(move || receiver(listener, start));
     let producer = std::thread::spawn(move || producer(sender, start));
     runtime.block_on(async { tokio::spawn(transfer(address, rx)).await.unwrap(); });
     producer.join().unwrap();
     let rows = reader.join().unwrap();
-    let after = usage();
+    let after = resource_usage(libc::RUSAGE_SELF);
     println!("{}", serde_json::json!({"workers":workers, "latency_ns":rows,
-        "cpu_us":micros(after.ru_utime)+micros(after.ru_stime)-micros(before.ru_utime)-micros(before.ru_stime),
+        "cpu_us":timeval_us(after.ru_utime)+timeval_us(after.ru_stime)-timeval_us(before.ru_utime)-timeval_us(before.ru_stime),
         "voluntary_switches":after.ru_nvcsw-before.ru_nvcsw,
         "involuntary_switches":after.ru_nivcsw-before.ru_nivcsw,
         "rss_peak_kib":after.ru_maxrss,"frames":360,"measured_frames":240}));

@@ -7,9 +7,10 @@ import argparse
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 
-from native_benchmark import alternating_order, build_crate, compiler_version, host_provenance, persist_report, prepare_crate, sha256
+from native_benchmark import alternating_order, build_c, build_crate, compiler_version, host_provenance, persist_report, prepare_crate, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 # Copy native private adapters verbatim; use the production library for shared
@@ -47,7 +48,7 @@ blent-config = { path = ''' + json.dumps(str(ROOT / 'common')) + ' }\n' +
 
 def build(folder):
     prepare_crate(folder, scratch_manifest(), lockfile=ROOT / 'Cargo.lock', exist_ok=True)
-    manifest = {}
+    manifest = {'native_measurement.rs': sha256(folder / 'src/native_measurement.rs')}
     for name in FILES:
         data = (ROOT / 'host/src' / name).read_bytes()
         target = folder / 'src' / name
@@ -55,21 +56,21 @@ def build(folder):
         manifest[name] = sha256(target)
     with (folder / 'src/encoder.rs').open('a') as source:
         source.write((ROOT / 'scripts/benchmarks/shared-encode.rs').read_text())
-    modules = ['encoder', 'encoder_io', 'raw_memory', 'raw_socket']
+    modules = ['encoder', 'encoder_io', 'native_measurement', 'raw_memory', 'raw_socket']
     (folder / 'src/main.rs').write_text('\n'.join('mod ' + name + ';' for name in modules) +
         '\nuse blent::{annex_scan, config, latency, media, media_storage};\nfn main() { encoder::benchmark(&std::env::args().skip(1).collect::<Vec<_>>()).unwrap(); }\n')
     build_crate(folder, 'blent-shared-encode-bench', target=target_directory(folder))
-    subprocess.run(['cc', '-O3', '-pthread', '-I', str(ROOT / 'host/evdi'),
-        str(ROOT / 'scripts/benchmarks/shared-encode-producer.c'),
-        str(ROOT / 'host/evdi/raw_ring.c'), str(ROOT / 'host/evdi/conversion.c'), str(ROOT / 'host/evdi/cursor_overlay.c'),
-        '-o', str(folder / 'producer')], check=True)
+    evdi = ROOT / 'host/evdi'
+    sources = [ROOT / 'scripts/benchmarks/shared-encode-producer.c',
+               evdi / 'raw_ring.c', evdi / 'conversion.c', evdi / 'cursor_overlay.c']
+    build_c(folder / 'producer', sources, flags=['-O3', '-pthread', '-I', str(evdi)])
     persist_report(folder / 'source-hashes.json', manifest)
 
 
 def run(args):
     binary = target_directory(args.directory) / 'release/blent-shared-encode-bench'
     rows = []
-    compiler = compiler_version('rustc').strip()
+    compiler = compiler_version('rustc').strip() if shutil.which('rustc') else None
     for repeat in range(args.repeats):
         for mode in alternating_order(['fifo', 'shared'], repeat, forward_on_even=True):
             prefix = args.directory / f'{repeat}-{mode}'

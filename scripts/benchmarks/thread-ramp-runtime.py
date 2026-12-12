@@ -34,7 +34,8 @@ blent = {{ path = {host}, default-features = false }}
 def run(args):
     args.output.mkdir(parents=True)
     binary, paths = build(args.output / 'build')
-    info = C.metadata([*paths, Path(__file__), Path(__file__).with_suffix('.rs'), Path(C.__file__)])
+    helper = args.output / 'build/src/native_measurement.rs'
+    info = C.metadata([*paths, Path(__file__), Path(__file__).with_suffix('.rs'), Path(C.__file__), helper])
     info['compiler'] = compiler_version('rustc').strip()
     info['boundary'] = 'synthetic 64KiB 60Hz production queue/storage to loopback; excludes full daemon and Android'
     persist_report(args.output / 'metadata.json', info)
@@ -59,6 +60,7 @@ if __name__ == '__main__':
     parser.add_argument('--build-only', action='store_true')
     args = parser.parse_args()
     if (args.output / 'metadata.json').exists():
-        measure(args.output, args.output / 'build/target/release/blent-runtime-ramp')
+        if not args.build_only:
+            measure(args.output, args.output / 'build/target/release/blent-runtime-ramp')
     else:
         run(args)

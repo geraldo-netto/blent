@@ -1,3 +1,14 @@
+// Own the exact producer child through errors and panics before settlement.
+struct BenchmarkProducer(std::process::Child);
+impl Drop for BenchmarkProducer {
+    fn drop(&mut self) {
+        if matches!(self.0.try_wait(), Ok(None)) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
 // Appended inside an exact copy of encoder.rs, so private production entry
 // points can be measured without widening the production API.
 pub fn benchmark(args: &[String]) -> anyhow::Result<()> {
@@ -5,11 +16,6 @@ pub fn benchmark(args: &[String]) -> anyhow::Result<()> {
     use std::os::fd::FromRawFd;
     use std::io::Write;
     use std::process::Stdio;
-    fn now() -> u64 {
-        let mut stamp: libc::timespec = unsafe { std::mem::zeroed() };
-        assert_eq!(unsafe { libc::clock_gettime(libc::CLOCK_MONOTONIC, &mut stamp) }, 0);
-        stamp.tv_sec as u64 * 1_000_000_000 + stamp.tv_nsec as u64
-    }
     let (width, height, frames, threads): (u32, u32, usize, u32) =
         (args[2].parse()?, args[3].parse()?, args[4].parse()?, args[5].parse()?);
     let fps = 60;
@@ -25,23 +31,24 @@ pub fn benchmark(args: &[String]) -> anyhow::Result<()> {
         (frames + warmup + cooldown).to_string(), fps.to_string(), threads.to_string()]);
     child.attach(&mut command)?;
     command.stdout(Stdio::piped()).stderr(Stdio::inherit());
-    let mut producer = command.as_std_mut().spawn()?;
+    let mut producer = BenchmarkProducer(command.as_std_mut().spawn()?);
     // Drop the command too: its pre_exec closure owns the child endpoint.
     drop(command); drop(child);
     let socket = (args[1] == "shared").then_some(parent);
-    let mut input = shared::Input::open_with_nonce(&path, socket, (width, height), 4, None)?;
+    // Each replay creates a private socket pair and a single producer.
+    let mut input = shared::Input::open_with_nonce(&path, socket, (width, height), 4, 1)?;
     let stop = StopSignal::new()?;
     let mut encoder = Encoder::with_device("libx264", width, height, fps, 60000, 18, 1, "/dev/dri/renderD128")?;
     let mut rows = Vec::new();
     let mut encoded = Vec::new();
     let mut usb = args.get(7).map(|fd| unsafe { std::net::TcpStream::from_raw_fd(fd.parse().unwrap()) });
-    for line in BufReader::new(producer.stdout.take().unwrap()).lines() {
+    for line in BufReader::new(producer.0.stdout.take().unwrap()).lines() {
         let line = line?;
         let fields: Vec<u64> = line.split_whitespace().map(|v| v.parse().unwrap()).collect();
         assert!(input.read(&mut encoder.frame, &stop)?);
-        let input_ready = now();
+        let input_ready = crate::native_measurement::clock_ns(libc::CLOCK_MONOTONIC);
         let packets = encoder.encode_prepared(fields[0] % fps as u64 == 0)?;
-        let packet_ready = now();
+        let packet_ready = crate::native_measurement::clock_ns(libc::CLOCK_MONOTONIC);
         assert_eq!(packets.len(), 1, "fixed zero-B-frame replay must produce one access unit per frame");
         if let Some(connection) = usb.as_mut() {
             benchmark_send(connection, fields[0] as u32 + 1, &packets[0].0)?;
@@ -57,7 +64,7 @@ pub fn benchmark(args: &[String]) -> anyhow::Result<()> {
     // release the socket; this keeps the last queued shared frame readable.
     drop(encoder);
     drop(input);
-    assert!(producer.wait()?.success());
+    assert!(producer.0.wait()?.success());
     assert_eq!(rows.len(), frames);
     if let Some(connection) = usb.as_mut() { connection.write_all(&2u32.to_be_bytes())?; }
     std::fs::write(&args[6], encoded)?;

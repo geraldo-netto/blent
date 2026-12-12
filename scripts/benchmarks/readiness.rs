@@ -1,6 +1,7 @@
 //! T405: isolated paced and idle FIFO replay. Includes the revision's reader.
 #![allow(dead_code)]
 mod reader;
+mod native_measurement;
 use reader::{read_frame, FifoReader, StopSignal};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read};
@@ -8,6 +9,7 @@ use std::os::fd::{AsRawFd, RawFd};
 use std::os::unix::fs::OpenOptionsExt;
 use std::sync::{atomic::{AtomicU64, Ordering}, Arc, Barrier};
 use std::time::{Duration, Instant};
+use native_measurement::{clock_ns, elapsed_ns, resource_usage, start_barrier};
 extern "C" {
     fn bench_write(fd: libc::c_int, bytes: *const u8, size: usize);
     fn bench_counts(counts: *mut u64);
@@ -30,16 +32,6 @@ fn source(path: &std::path::Path) -> File {
 fn writer(path: &std::path::Path) -> File {
     OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(path).unwrap()
 }
-fn nanos(clock: libc::clockid_t) -> u64 {
-    let mut value = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    assert_eq!(unsafe { libc::clock_gettime(clock, &mut value) }, 0);
-    value.tv_sec as u64 * 1_000_000_000 + value.tv_nsec as u64
-}
-fn usage() -> libc::rusage {
-    let mut value = std::mem::MaybeUninit::uninit();
-    assert_eq!(unsafe { libc::getrusage(libc::RUSAGE_SELF, value.as_mut_ptr()) }, 0);
-    unsafe { value.assume_init() }
-}
 fn produce(file: File, size: usize, frames: usize, epoch: Instant, start: Arc<Barrier>) -> [u64; 2] {
     let mut buffer = vec![0x5a; size];
     start.wait();
@@ -47,7 +39,7 @@ fn produce(file: File, size: usize, frames: usize, epoch: Instant, start: Arc<Ba
     for sequence in 0..frames {
         std::thread::sleep((schedule + Duration::from_nanos(sequence as u64 * 1_000_000_000 / 60)).saturating_duration_since(Instant::now()));
         buffer[..8].copy_from_slice(&(sequence as u64).to_le_bytes());
-        buffer[8..16].copy_from_slice(&(epoch.elapsed().as_nanos() as u64).to_le_bytes());
+        buffer[8..16].copy_from_slice(&(elapsed_ns(epoch)).to_le_bytes());
         unsafe { bench_write(file.as_raw_fd(), buffer.as_ptr(), buffer.len()) };
     }
     let mut counts = [0; 2];
@@ -67,18 +59,18 @@ fn consume(file: File, size: usize, frames: usize, epoch: Instant, start: Arc<Ba
             break;
         }
         assert!(complete);
-        let received = epoch.elapsed().as_nanos() as u64;
+        let received = elapsed_ns(epoch);
         assert_eq!(u64::from_le_bytes(buffer[..8].try_into().unwrap()), sequence as u64);
         let timestamp = u64::from_le_bytes(buffer[8..16].try_into().unwrap());
         assert!(buffer[16..].iter().all(|byte| *byte == 0x5a));
         ages.push(received - timestamp);
     }
-    serde_json::json!({"reads": reads.load(Ordering::Relaxed), "ages_ns": ages, "ended_ns": epoch.elapsed().as_nanos() as u64})
+    serde_json::json!({"reads": reads.load(Ordering::Relaxed), "ages_ns": ages, "ended_ns": elapsed_ns(epoch)})
 }
 fn cancel_after_idle(active: bool, epoch: Instant, stops: &[Arc<StopSignal>]) -> u64 {
     if active { return 0; }
     std::thread::sleep(Duration::from_secs(1));
-    let at = epoch.elapsed().as_nanos() as u64;
+    let at = elapsed_ns(epoch);
     for stop in stops { stop.request(); }
     at
 }
@@ -92,7 +84,7 @@ fn main() {
     let directory = tempfile::tempdir().unwrap();
     let epoch = Instant::now();
     let active = mode == "active";
-    let start = Arc::new(Barrier::new(sessions * (1 + usize::from(active)) + 1));
+    let start = start_barrier(sessions * (1 + usize::from(active)), true);
     let mut consumers = Vec::new();
     let mut producers = Vec::new();
     let mut stops = Vec::new();
@@ -113,14 +105,14 @@ fn main() {
             producers.push(std::thread::spawn(move || produce(output.unwrap(), size, frames, epoch, gate)));
         } else { held_writers.push(output); }
     }
-    let cpu = nanos(libc::CLOCK_PROCESS_CPUTIME_ID);
-    let previous = usage();
+    let cpu = clock_ns(libc::CLOCK_PROCESS_CPUTIME_ID);
+    let previous = resource_usage(libc::RUSAGE_SELF);
     start.wait();
     let cancellation = cancel_after_idle(active, epoch, &stops);
     let readers: Vec<_> = consumers.into_iter().map(|thread| thread.join().unwrap()).collect();
     let writers: Vec<_> = producers.into_iter().map(|thread| thread.join().unwrap()).collect();
-    let cpu_ns = nanos(libc::CLOCK_PROCESS_CPUTIME_ID) - cpu;
-    let after = usage();
+    let cpu_ns = clock_ns(libc::CLOCK_PROCESS_CPUTIME_ID) - cpu;
+    let after = resource_usage(libc::RUSAGE_SELF);
     println!("{}", serde_json::json!({"cpu_ns": cpu_ns, "voluntary_switches": after.ru_nvcsw - previous.ru_nvcsw,
         "involuntary_switches": after.ru_nivcsw - previous.ru_nivcsw, "capacities": capacities,
         "cancel_ns": cancellation, "readers": readers, "writers_write_poll": writers}));

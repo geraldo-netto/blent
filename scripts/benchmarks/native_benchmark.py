@@ -62,6 +62,8 @@ def prepare_crate(folder, manifest, *, lockfile=None, exist_ok=False):
     """Populate the owned isolated Cargo root with the caller's manifest bytes."""
     source = folder / 'src'
     source.mkdir(parents=True, exist_ok=exist_ok)
+    measurement = Path(__file__).with_name('native_measurement.rs')
+    shutil.copyfile(measurement, source / measurement.name)
     (folder / 'Cargo.toml').write_text(manifest)
     if lockfile is not None:
         shutil.copyfile(lockfile, folder / 'Cargo.lock')

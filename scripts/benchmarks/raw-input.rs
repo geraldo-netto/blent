@@ -1,9 +1,11 @@
 //! T389: isolated, real nonblocking FIFO-to-AVFrame replay; no display/encoder.
 mod encoder_io;
+mod native_measurement;
 #[path = "encoder_frame.rs"]
 mod frame_input;
 use encoder_io::{FifoReader, StopSignal};
 use ffmpeg_next::frame::Video;
+use native_measurement::{clock_ns, elapsed_ns, resource_usage, start_barrier};
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::OpenOptionsExt;
@@ -22,16 +24,6 @@ impl Read for Counted {
 }
 impl AsRawFd for Counted {
     fn as_raw_fd(&self) -> i32 { self.file.as_raw_fd() }
-}
-fn cpu() -> u64 {
-    let mut stamp: libc::timespec = unsafe { std::mem::zeroed() };
-    assert_eq!(unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut stamp) }, 0);
-    stamp.tv_sec as u64 * 1_000_000_000 + stamp.tv_nsec as u64
-}
-fn usage() -> libc::rusage {
-    let mut usage = unsafe { std::mem::zeroed() };
-    assert_eq!(unsafe { libc::getrusage(libc::RUSAGE_THREAD, &mut usage) }, 0);
-    usage
 }
 fn fifo() -> (tempfile::TempDir, std::fs::File, std::fs::File, i32) {
     let folder = tempfile::tempdir().unwrap();
@@ -78,12 +70,12 @@ fn produce(mut writer: std::fs::File, size: usize, count: usize,
     let mut bytes = vec![0u8; size];
     let mut started = 0;
     for sequence in 0..count + 32 {
-        if sequence == 32 { started = cpu(); }
+        if sequence == 32 { started = clock_ns(libc::CLOCK_THREAD_CPUTIME_ID); }
         sender.send(Instant::now()).unwrap();
         bytes.fill(sequence as u8);
         writer.write_all(&bytes).unwrap();
     }
-    cpu() - started
+    clock_ns(libc::CLOCK_THREAD_CPUTIME_ID) - started
 }
 fn trial(width: u32, height: u32, count: usize, mode: &str, gate: Arc<Barrier>) -> serde_json::Value {
     let (_folder, reader, writer, capacity) = fifo();
@@ -103,19 +95,19 @@ fn trial(width: u32, height: u32, count: usize, mode: &str, gate: Arc<Barrier>) 
     }
     gate.wait();
     let initial_reads = reads.load(std::sync::atomic::Ordering::Relaxed);
-    let initial_usage = usage();
-    let initial_cpu = cpu();
+    let initial_usage = resource_usage(libc::RUSAGE_THREAD);
+    let initial_cpu = clock_ns(libc::CLOCK_THREAD_CPUTIME_ID);
     let start = Instant::now();
     let mut ages = Vec::with_capacity(count);
     for sequence in 32..count + 32 {
         let captured = receive.recv().unwrap();
         prepare(mode, &mut input, &mut frame, &mut reader, &mut bytes, &stop);
-        ages.push(captured.elapsed().as_nanos() as u64);
+        ages.push(elapsed_ns(captured));
         verify(&frame, sequence as u8);
     }
-    let elapsed = start.elapsed().as_nanos() as u64;
-    let consumer_cpu = cpu() - initial_cpu;
-    let final_usage = usage();
+    let elapsed = elapsed_ns(start);
+    let consumer_cpu = clock_ns(libc::CLOCK_THREAD_CPUTIME_ID) - initial_cpu;
+    let final_usage = resource_usage(libc::RUSAGE_THREAD);
     let producer_cpu = producer.join().unwrap();
     serde_json::json!({"ns": elapsed, "cpu_ns": consumer_cpu + producer_cpu,
         "consumer_cpu_ns": consumer_cpu, "producer_cpu_ns": producer_cpu,
@@ -136,7 +128,7 @@ fn main() {
     let mode = &args[5];
     assert!(["rows", "contiguous", "direct"].contains(&mode.as_str()));
     ffmpeg_next::init().unwrap();
-    let barrier = Arc::new(Barrier::new(sessions));
+    let barrier = start_barrier(sessions, false);
     let rows = std::thread::scope(|scope| {
         let threads: Vec<_> = (0..sessions).map(|_| {
             let barrier = barrier.clone();

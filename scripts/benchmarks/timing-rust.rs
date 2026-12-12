@@ -11,7 +11,7 @@ pub fn replay_lookup(mode: String, count: usize, gate: std::sync::Arc<std::sync:
         let state = tracker.inner.lock().unwrap();
         checksum = checksum.wrapping_add(std::hint::black_box(probe_position(&state, std::hint::black_box(query))).unwrap_or(MAX_TRACKED));
     }
-    serde_json::json!({"wall_ns": start.elapsed().as_nanos() as u64, "checksum": checksum})
+    serde_json::json!({"wall_ns": crate::native_measurement::elapsed_ns(start), "checksum": checksum})
 }
 fn replay_window(tracker: &LatencyTracker) {
     for _ in 0..64 {

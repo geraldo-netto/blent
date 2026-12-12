@@ -156,3 +156,37 @@ class NativeCBuildTests(unittest.TestCase):
             original = BENCHMARKS.parents[1] / 'host/evdi/conversion.c'
             self.assertEqual(result['sources']['candidate']['host/evdi/conversion.c'],
                              hashlib.sha256(original.read_bytes()).hexdigest())
+
+
+class RuntimeReuseTests(unittest.TestCase):
+    def test_t2260_runtime_build_only_never_executes_a_reused_benchmark(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            (output / 'metadata.json').write_text('{}\n')
+            binary = output / 'build/target/release/blent-runtime-ramp'
+            binary.parent.mkdir(parents=True)
+            binary.write_text('#!/bin/sh\nexit 9\n')
+            binary.chmod(0o700)
+            result = subprocess.run([sys.executable, BENCHMARKS / 'thread-ramp-runtime.py',
+                                     '--output', output, '--build-only'], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertFalse((output / 'results.json').exists())
+
+
+class MeasurementTests(unittest.TestCase):
+    def test_t2260_shared_linux_measurement_module(self):
+        manifest = '''[package]
+name = "native-measurement-fixture"
+version = "0.0.0"
+edition = "2021"
+[dependencies]
+libc = "0.2"
+'''
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            source = NATIVE.prepare_crate(folder, manifest)
+            (source / 'main.rs').write_text('mod native_measurement;\nfn main() {}\n')
+            result = subprocess.run(['cargo', 'test', '--offline', '--target-dir', folder / 'target'],
+                                    cwd=folder, capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertIn('3 passed', result.stdout)

@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -15,7 +16,8 @@ def load_probe(name):
     script = ROOT / 'scripts/benchmarks' / (name + '.py')
     spec = importlib.util.spec_from_file_location(name, script)
     probe = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(probe)
+    with patch.object(sys, 'path', [str(script.parent), *sys.path]):
+        spec.loader.exec_module(probe)
     return probe
 
 
@@ -73,8 +75,11 @@ class EncoderBenchmarkSourceTest(unittest.TestCase):
             ('raw-input', (), 'blent-raw-input-bench'),
         ):
             with self.subTest(name=name), tempfile.TemporaryDirectory(dir=Path.cwd()) as output:
-                def cargo(command, *, cwd, env, check):
-                    target = cwd / Path(env['CARGO_TARGET_DIR']) / 'release' / binary
+                def cargo(command, *, cwd, check):
+                    self.assertTrue(check)
+                    directory = Path(command[command.index('--target-dir') + 1])
+                    self.assertEqual(directory, (cwd / 'target').resolve())
+                    target = cwd / directory / 'release' / binary
                     target.parent.mkdir(parents=True)
                     target.write_bytes(b'compiled')
 
@@ -86,20 +91,23 @@ class EncoderBenchmarkSourceTest(unittest.TestCase):
                         return cargo(cmd, **kwargs)
                     return real_run(cmd, **kwargs)
 
-                with patch.object(probe.subprocess, 'run', side_effect=run):
+                with patch.object(subprocess, 'run', side_effect=run):
                     built = probe.build(Path(output).relative_to(Path.cwd()) / 'trial', *variant)
                 self.assertEqual(built.read_bytes(), b'compiled')
 
     def test_t2087_timing_candidate_build_uses_current_summary(self):
         timing = load_probe('timing-rust')
 
-        def compile_candidate(command, *, cwd, env, check):
+        def compile_candidate(command, *, cwd, check):
+            self.assertTrue(check)
             self.assertEqual((cwd / 'src/latency_summary.rs').read_bytes(),
                              (ROOT / 'host/src/latency_summary.rs').read_bytes())
-            binary = Path(env['CARGO_TARGET_DIR']) / 'release/blent-timing-replay'
+            directory = Path(command[command.index('--target-dir') + 1])
+            self.assertEqual(directory, (cwd / 'target').resolve())
+            binary = directory / 'release/blent-timing-replay'
             binary.parent.mkdir(parents=True)
             binary.touch()
 
         with tempfile.TemporaryDirectory() as output:
-            with patch.object(timing.subprocess, 'run', side_effect=compile_candidate):
+            with patch.object(subprocess, 'run', side_effect=compile_candidate):
                 timing.build(Path(output), 'candidate')

@@ -1,5 +1,6 @@
 mod latency;
-use std::sync::{atomic::{AtomicBool, AtomicUsize, Ordering}, Arc, Barrier};
+mod native_measurement;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 struct Measured;
 static MEASURE: AtomicBool = AtomicBool::new(false);
 static ALLOCATIONS: AtomicUsize = AtomicUsize::new(0);
@@ -26,7 +27,7 @@ fn main() {
         println!("{}", latency::replay_reports(sessions, count));
         return;
     }
-    let gate = Arc::new(Barrier::new(sessions));
+    let gate = native_measurement::start_barrier(sessions, false);
     let workers: Vec<_> = (0..sessions).map(|_| {
         let (mode, gate) = (mode.clone(), gate.clone());
         std::thread::spawn(move || latency::replay_lookup(mode, count, gate))

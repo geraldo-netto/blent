@@ -4,6 +4,7 @@ mod linux {
     pub const SYN_REPORT: u16 = 0;
 }
 mod event_writer;
+mod native_measurement;
 use event_writer::EventBatch;
 use std::io::{self, Write};
 use std::sync::{Arc, Barrier};
@@ -44,7 +45,7 @@ fn main() {
     let sessions: usize = args[1].parse().unwrap();
     let rounds: usize = args[2].parse().unwrap();
     let events: Vec<Vec<(u16, u16, i32)>> = serde_json::from_str(include_str!("events.json")).unwrap();
-    let gate = Arc::new(Barrier::new(sessions + 1));
+    let gate = native_measurement::start_barrier(sessions, true);
     let workers: Vec<_> = (0..sessions).map(|_| {
         let (events, gate) = (events.clone(), gate.clone());
         std::thread::spawn(move || replay(events, rounds, gate))
