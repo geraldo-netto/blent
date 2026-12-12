@@ -76,7 +76,7 @@ impl Panel {
             self.summary(ui, status);
         }
         if let Some(error) = &self.error {
-            ui.colored_label(egui::Color32::RED, error);
+            ui.colored_label(ui.visuals().error_fg_color, error);
         }
         if self.pending.is_some() {
             ui.label("Waiting for command confirmation…");

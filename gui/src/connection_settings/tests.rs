@@ -959,3 +959,24 @@ fn t1598_inventory_failure_keeps_connection_and_trust_controls_visible() {
     ));
     assert!(labels.iter().any(|(label, _)| label == "Forget tablet"));
 }
+
+#[test]
+fn t2321_connection_error_uses_the_theme_error_color() {
+    let (mut panel, _) = fixture();
+    panel.error = Some("Connection error fixture".into());
+    let ctx = egui::Context::default();
+    let expected = egui::Color32::from_rgb(90, 12, 24);
+    ctx.style_mut(|s| s.visuals.error_fg_color = expected);
+    let output = ctx.run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| panel.show(ui));
+    });
+    let text = output
+        .shapes
+        .iter()
+        .find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.job.text == "Connection error fixture" => Some(t),
+            _ => None,
+        })
+        .expect("rendered error label");
+    assert_eq!(text.galley.job.sections[0].format.color, expected);
+}
