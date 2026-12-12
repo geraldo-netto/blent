@@ -51,7 +51,7 @@ static void test_t2025_quiet_capture(void)
     mock_grab_calls = 0;
     for (mock_monotonic_ms = 1000; mock_monotonic_ms <= 4100; mock_monotonic_ms++)
     {
-        assert(capture_tick(&g_capture, 16666667));
+        assert(capture_tick(&g_capture, 16666667, 0));
         if (t623_request_calls)
         {
             assert(mock_grab_calls == 0 && "T2025: GRABPIX before native readiness");

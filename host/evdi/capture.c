@@ -319,6 +319,7 @@ static void on_mode_changed(struct evdi_mode mode, void *user_data)
         publish_frame(capture);
     }
 
+    capture->publication.retry_us = 0;
     capture->have_mode = 1;
     capture_cadence_wake(&capture->cadence);
     fprintf(stderr, "[evdi-helper] Buffer 0 registered: %dx%d stride=%d (row_bytes=%d)\n",
@@ -502,6 +503,7 @@ static void resume_capture(capture_context_t *capture)
     frame_exchange_set_ready(capture->frames, 1);
     capture_cadence_wake(&capture->cadence);
     capture->cadence.next_request_ns = monotonic_ns() + capture_period_ns(capture->fps);
+    capture->publication.retry_us = 0;
     capture->publication.sent_us = 0;
     long long previous = capture->stats.grab_count;
     /* A queued flip must be acknowledged before any new update request (T599).
@@ -601,16 +603,24 @@ static int poll_capture_events(evdi_handle handle, struct evdi_event_context *ev
     return 1;
 }
 
+static int shared_capture_ready(capture_context_t *capture, long long now)
+{
+    capture_publication_t *publication = &capture->publication;
+    if (now < publication->retry_us || !capture_active(capture))
+        return 0;
+    if (!capture->have_mode || !frame_exchange_is_ready(capture->frames))
+        return 0;
+    return now - publication->sent_us >= capture_publication_interval_us(publication, capture->fps);
+}
+
 static int publish_shared_capture(capture_context_t *capture)
 {
-    if (!capture->raw_ring || !capture_active(capture))
-        return 1;
-    if (!capture->have_mode || !frame_exchange_is_ready(capture->frames))
-        return 1;
     long long now = monotonic_us();
-    long long interval = capture_publication_interval_us(&capture->publication, capture->fps);
-    if (now - capture->publication.sent_us < interval)
+    if (!capture->raw_ring || !shared_capture_ready(capture, now))
         return 1;
+    /* Setup/release hints cancel this deadline. A lost hint or full socket
+     * costs at most 100 ms before another attempt. Keep the latest damage. */
+    capture->publication.retry_us = now + 100000;
     uint32_t slot;
     unsigned char *pixels = raw_ring_acquire(capture->raw_ring, &slot);
     if (!pixels)
@@ -623,6 +633,7 @@ static int publish_shared_capture(capture_context_t *capture)
         return 0;
     if (result > 0)
     {
+        capture->publication.retry_us = 0;
         capture->publication.sent_us = now;
         capture->publication.pending = 0;
     }
@@ -633,8 +644,12 @@ static int service_shared_capture(capture_context_t *capture, short readiness)
 {
     if (!capture->raw_ring)
         return 1;
-    if ((readiness & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) && !raw_ring_service(capture->raw_ring))
-        return 0;
+    if (readiness & (POLLIN | POLLHUP | POLLERR | POLLNVAL))
+    {
+        if (!raw_ring_service(capture->raw_ring))
+            return 0;
+        capture->publication.retry_us = 0;
+    }
     return publish_shared_capture(capture);
 }
 
@@ -648,16 +663,16 @@ static int shared_poll_timeout(capture_context_t *capture, int timeout_ms)
     return due < timeout_ms ? due : timeout_ms;
 }
 
-static int capture_tick(capture_context_t *capture, long long request_period_ns)
+static int capture_tick(capture_context_t *capture, long long request_period_ns, short readiness)
 {
-    if (!capture_active(capture))
-        return publish_shared_capture(capture);
-    if (!capture->have_mode)
-        return 1;
-    long long now = monotonic_ms();
-    capture_if_due(capture, monotonic_ns(), request_period_ns);
-    capture_stats_report(&capture->stats, capture->frames, now, capture->have_mode, capture->dpms_on);
-    return publish_shared_capture(capture);
+    if (capture_active(capture) && capture->have_mode)
+    {
+        long long now = monotonic_ms();
+        capture_if_due(capture, monotonic_ns(), request_period_ns);
+        capture_stats_report(&capture->stats, capture->frames, now, capture->have_mode, capture->dpms_on);
+    }
+    /* Publish once, after any simultaneous fresh grab. */
+    return service_shared_capture(capture, readiness);
 }
 
 /* A begin record precedes the native call; its matching end only reports
@@ -740,10 +755,7 @@ int capture_run(capture_context_t *capture, evdi_handle handle)
         if (ret == 0)
             continue;
         service_display_progress(capture, handle);
-        if (!service_shared_capture(capture, fds[1].revents))
-            return 1;
-
-        if (!capture_tick(capture, request_period_ns))
+        if (!capture_tick(capture, request_period_ns, fds[1].revents))
             return 1;
     }
     return capture->capture_failed;

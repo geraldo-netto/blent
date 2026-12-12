@@ -22,7 +22,7 @@ static void test_t760_failed_mode(void) {
     event.buffer = malloc(4); assert(event.buffer); *event.buffer = 0xff000000;
     on_cursor_set(event, &g_capture); /* Must still free transferred image. */
     capture_stats_begin(&g_capture.stats, 0);
-    capture_tick(&g_capture, 16666667);
+    capture_tick(&g_capture, 16666667, 0);
     g_frames.writer_busy = 0;
     on_mode_changed((struct evdi_mode){16,16,60,32,0x34325258}, &g_capture);
     assert(g_capture.framebuffer == original && g_capture.mode_stride == 64);

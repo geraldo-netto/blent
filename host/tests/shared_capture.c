@@ -93,6 +93,24 @@ static void test_t418_ring(void)
     raw_ring_close(&ring);
 }
 
+/* T2314: isolate publication wakes from the independent EVDI read clock. */
+static void t2314_blocked_publication(void)
+{
+    int wakes = 0;
+    long long end = mock_monotonic_ms + 1000;
+    assert(publish_shared_capture(&g_capture) && g_capture.publication.pending);
+    while (mock_monotonic_ms < end)
+    {
+        int delay = shared_poll_timeout(&g_capture, 1000);
+        assert(delay > 0 && delay <= 100);
+        mock_monotonic_ms += delay;
+        wakes++;
+        assert(publish_shared_capture(&g_capture) && g_capture.publication.pending);
+    }
+    fprintf(stderr, "T2314 publication wakes per simulated second: %d\n", wakes);
+    assert(wakes == 10);
+}
+
 static void test_t418_capture(void)
 {
     raw_ring_t ring = RAW_RING_INITIALIZER;
@@ -110,10 +128,11 @@ static void test_t418_capture(void)
     assert(g_capture.have_mode);
     assert(g_capture.publication.pending);
     assert(!g_frames.fill);
+    mock_monotonic_ms = 1000;
+    t2314_blocked_publication();
     raw_ring_t hello = ring;
     hello.nonce = 8;
     t418_control(&hello, pair[1], 4);
-    mock_monotonic_ms = 1000;
     assert(service_shared_capture(&g_capture, POLLIN));
     assert(!g_capture.publication.pending && ring.sequence == 1);
     assert(shared_poll_timeout(&g_capture, 250) == 200);
@@ -137,10 +156,15 @@ static void test_t418_capture(void)
     g_capture.publication.pending = 1;
     mock_monotonic_ms += 200;
     assert(publish_shared_capture(&g_capture) && g_capture.publication.pending);
-    assert(shared_poll_timeout(&g_capture, 250) == 1);
+    t2314_blocked_publication();
+    memset(g_capture.framebuffer, 0xff, g_capture.fb_size);
+    mark_all_dirty(&g_capture);
     atomic_store_explicit((_Atomic uint32_t *)ring.memory, RAW_FREE, memory_order_release);
-    assert(publish_shared_capture(&g_capture) && !g_capture.publication.pending);
-    assert(ring.memory[RAW_CONTROL_BYTES] == 16); /* Final fresh update survives a full ring. */
+    assert(publish_shared_capture(&g_capture) && g_capture.publication.pending);
+    t418_control(&ring, pair[1], 3);
+    assert(service_shared_capture(&g_capture, POLLIN));
+    assert(!g_capture.publication.pending);
+    assert(ring.memory[RAW_CONTROL_BYTES] == 235); /* Final fresh update survives a full ring. */
     t418_drain(pair[1]);
     close(pair[1]);
     assert(!service_shared_capture(&g_capture, POLLIN));

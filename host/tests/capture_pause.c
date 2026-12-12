@@ -101,7 +101,7 @@ static void t1021_idle(void)
     grab_now(&g_capture);
     publish_frame(&g_capture);
     capture_stats_begin(&g_capture.stats, 0);
-    assert(capture_tick(&g_capture, 17000000));
+    assert(capture_tick(&g_capture, 17000000, 0));
     assert(capture_poll_timeout(&g_capture) == 100);
     assert(shared_poll_timeout(&g_capture, 100) == 100);
     assert(mock_grab_calls == grabs && t623_request_calls == requests);
@@ -347,13 +347,13 @@ static void test_t1025_resume_pacing(void)
     t1021_ack(peer, 1, 1);
     assert(mock_grab_calls == 1 && t623_request_calls == 0);
     capture_stats_begin(&g_capture.stats, mock_monotonic_ms);
-    assert(capture_tick(&g_capture, 17000000));
+    assert(capture_tick(&g_capture, 17000000, 0));
     assert(mock_grab_calls == 1 && "T1025: resume snapshot must satisfy fallback deadline");
     mock_monotonic_ms += 17;
-    assert(capture_tick(&g_capture, 17000000));
+    assert(capture_tick(&g_capture, 17000000, 0));
     assert(t623_request_calls == 0 && mock_grab_calls == 2);
     mock_monotonic_ms += 250;
-    assert(capture_tick(&g_capture, 17000000));
+    assert(capture_tick(&g_capture, 17000000, 0));
     assert(mock_grab_calls == 3);
     t1021_send(peer, 2, 0);
     t1021_poll(&control);
@@ -363,7 +363,7 @@ static void test_t1025_resume_pacing(void)
     t1021_poll(&control);
     t1021_ack(peer, 3, 1);
     assert(mock_grab_calls == 4);
-    assert(capture_tick(&g_capture, 17000000));
+    assert(capture_tick(&g_capture, 17000000, 0));
     assert(mock_grab_calls == 4);
     close(peer);
     close(control.fd);

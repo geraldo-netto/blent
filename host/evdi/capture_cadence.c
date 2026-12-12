@@ -64,6 +64,7 @@ int capture_publication_wait_ms(const capture_publication_t *publication, int fp
 {
     long long interval = capture_publication_interval_us(publication, fps);
     long long remaining = publication->sent_us + interval - now_us;
-    /* Keep existing full-ring policy: release wakes poll; 1 ms covers lost hints. */
+    if (publication->retry_us - now_us > remaining)
+        remaining = publication->retry_us - now_us;
     return remaining <= 0 ? 1 : (int)((remaining + 999) / 1000);
 }

@@ -20,6 +20,7 @@ typedef struct
 {
     int pending;
     long long sent_us;
+    long long retry_us; /* 0 unless setup or a free slot was unavailable. */
 } capture_publication_t;
 
 long long capture_period_ns(int fps);

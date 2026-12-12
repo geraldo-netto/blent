@@ -104,8 +104,7 @@ static void probe_tick(probe_t *probe, int frame)
     g_capture.cadence.next_request_ns = mock_monotonic_ms * 1000000 + 16666667;
     capture_stats_begin(&g_capture.stats, mock_monotonic_ms);
     assert(poll_capture_events(EVDI_INVALID_HANDLE, &events, fds, 0) == 1);
-    assert(service_shared_capture(&g_capture, fds[1].revents));
-    assert(capture_tick(&g_capture, 16666667));
+    assert(capture_tick(&g_capture, 16666667, fds[1].revents));
     if (probe->ring_peer >= 0)
         t418_drain(probe->ring_peer);
 }
@@ -174,11 +173,19 @@ static void ring_release(int hint)
 {
     probe_t probe = {0};
     probe_begin(&probe, 2);
-    atomic_store_explicit((_Atomic uint32_t *)probe.ring.memory, RAW_FREE, memory_order_release);
     g_capture.publication.sent_us = 0;
+    probe_tick(&probe, 0);
+    atomic_store_explicit((_Atomic uint32_t *)probe.ring.memory, RAW_FREE, memory_order_release);
+    if (!hint)
+    {
+        mock_monotonic_ms += 99;
+        probe_tick(&probe, 0);
+        assert(probe.ring.sequence == RAW_SLOTS);
+        mock_monotonic_ms++;
+    }
     if (hint)
         t418_control(&probe.ring, probe.ring_peer, 3);
-    assert(shared_poll_timeout(&g_capture, 100) == 1);
+    assert(shared_poll_timeout(&g_capture, 100) == (hint ? 100 : 1));
     probe_tick(&probe, 0);
     assert(probe.ring.sequence == RAW_SLOTS + 1);
     assert(atomic_load_explicit((_Atomic uint32_t *)probe.ring.memory, memory_order_acquire) == RAW_READY);

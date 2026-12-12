@@ -670,8 +670,9 @@ sequence, generation and seals are checked before admitting pixels.
 
 Shared capture runs in the capture loop without the FIFO writer or pixel
 exchange allocations. A full ring retains a pending fresh update and coalesces
-intermediate captures; release notifications wake publication, with a bounded
-fallback when a nonblocking notification cannot be sent. Each shared slot retains
+intermediate captures. The loop attempts publication once after the latest grab.
+Setup and release notifications wake it immediately. Missing hints and full
+sockets retry after 100 ms. Each shared slot retains
 its own dirty-row and bounded-span history (T570/T768). Conversion updates only
 that acquired slot's dirty regions and then clears its history; clean-slot idle
 publication reuses its existing pixels. Initial allocation and invalidation mark
