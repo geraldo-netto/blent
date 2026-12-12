@@ -308,7 +308,28 @@ fn t497_setup_and_lifecycle_actions_use_private_stub_commands() {
     }
     autostart_actions(&mut app, &ctx);
     restart_daemon().unwrap();
+    direct_daemon_reaped();
     assert_eq!(check_for_update(), Some("999.0.0".into()));
+}
+
+// T2143: direct launch retires its exact child and uses the private log.
+fn direct_daemon_reaped() {
+    start_daemon_with(false).unwrap();
+    let log = blent_config::paths::data_dir().unwrap().join("daemon.log");
+    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let pid = std::fs::read_to_string(&log)
+            .ok()
+            .and_then(|text| text.trim().parse::<u32>().ok());
+        if pid.is_some_and(|pid| !std::path::Path::new(&format!("/proc/{pid}")).exists()) {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "direct child was not reaped"
+        );
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 /// T1974: login startup and opening the tablet app are independent preferences.
@@ -347,7 +368,7 @@ fn isolated_actions() {
     );
     sandbox.script(
         "blent",
-        "printf '%s\\n' \"$*\" >> \"$BLENT_T497_GUI_ACTIONS\"",
+        "printf '%s\\n' \"$*\" >> \"$BLENT_T497_GUI_ACTIONS\"; printf '%s\\n' \"$$\"",
     );
     sandbox.script(
         "curl",
@@ -363,6 +384,7 @@ fn isolated_actions() {
         .env("PATH", &sandbox.0)
         .env("HOME", &sandbox.0)
         .env("XDG_CONFIG_HOME", &sandbox.0)
+        .env("XDG_DATA_HOME", &sandbox.0)
         .env_remove("APPIMAGE")
         .env_remove("APPDIR")
         .env_remove(blent_config::linux::appimage::LAUNCHER)
