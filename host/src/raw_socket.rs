@@ -91,25 +91,10 @@ impl Socket {
     }
 
     pub fn wait(&self, stop: &crate::encoder_io::StopSignal) -> Result<bool> {
-        let mut descriptors = [
-            libc::pollfd {
-                fd: self.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            },
-            libc::pollfd {
-                fd: stop.as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            },
-        ];
-        while !stop.requested() {
-            let ready = unsafe { libc::poll(descriptors.as_mut_ptr(), 2, -1) };
-            if poll_result(ready)? {
-                return Ok(!stop.requested());
-            }
-        }
-        Ok(false)
+        Ok(stop
+            .poll(self.as_raw_fd(), -1)
+            .context("poll raw capture")?
+            .is_some())
     }
 }
 
@@ -126,17 +111,6 @@ fn inherit_descriptor(source: RawFd, target: RawFd) -> std::io::Result<()> {
         return Err(std::io::Error::last_os_error());
     }
     Ok(())
-}
-
-fn poll_result(result: i32) -> Result<bool> {
-    if result >= 0 {
-        return Ok(true);
-    }
-    let error = std::io::Error::last_os_error();
-    if error.kind() == std::io::ErrorKind::Interrupted {
-        return Ok(false);
-    }
-    Err(error).context("poll raw capture")
 }
 
 impl AsRawFd for Socket {
@@ -189,12 +163,7 @@ mod tests {
                 packet::retryable(&std::io::Error::from_raw_os_error(error)),
                 error != libc::EIO
             );
-            unsafe {
-                *libc::__errno_location() = error;
-            }
-            assert_eq!(poll_result(-1).is_ok(), error == libc::EINTR);
         }
-        assert!(poll_result(1).unwrap());
         assert!(owned(-1).is_err());
         let (a, b) = Socket::pair().unwrap();
         let target =

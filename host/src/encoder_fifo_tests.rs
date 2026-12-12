@@ -56,14 +56,14 @@ fn t497_poll_interruption() {
         }
         request.request();
     });
-    let result = poll_ready(&mut [poll_descriptor(stop.event.as_raw_fd())], 3000, &stop);
+    let result = stop.poll(-1, 3000);
     worker.join().unwrap();
     assert_eq!(
         unsafe { libc::sigaction(libc::SIGUSR1, &previous, std::ptr::null_mut()) },
         0
     );
     assert!(
-        !result.unwrap(),
+        result.unwrap().is_none(),
         "T497 interrupted poll ignored latched cancellation"
     );
     assert_eq!(T497_INTERRUPTS.load(Ordering::SeqCst), 1);
@@ -81,7 +81,7 @@ fn t497_poll_rejects_excess_descriptors() {
         rlim_max: previous.rlim_max,
     };
     assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &bounded) }, 0);
-    let error = poll_ready(&mut [poll_descriptor(stop.event.as_raw_fd())], 0, &stop);
+    let error = stop.poll(-1, 0);
     assert_eq!(
         unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &previous) },
         0
@@ -438,4 +438,17 @@ fn t405_inode_move_falls_back_without_losing_live_writer_data() {
     let mut bytes = [0; 4];
     assert!(read_frame(&mut source, &mut bytes, &stop).unwrap());
     assert_eq!(bytes, [1, 2, 3, 4]);
+}
+
+#[test]
+fn t418_raw_poll_distinguishes_interrupts_from_other_kernel_errors() {
+    for number in [libc::EINTR, libc::EAGAIN, libc::EIO] {
+        unsafe { *libc::__errno_location() = number };
+        if number == libc::EINTR {
+            assert!(!poll_finished(-1).unwrap());
+        } else {
+            assert_eq!(poll_finished(-1).unwrap_err().raw_os_error(), Some(number));
+        }
+    }
+    assert!(poll_finished(1).unwrap());
 }

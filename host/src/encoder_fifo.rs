@@ -12,9 +12,27 @@ pub(crate) struct StopSignal {
     event: OwnedFd,
 }
 impl StopSignal {
-    pub fn as_raw_fd(&self) -> RawFd {
-        self.event.as_raw_fd()
+    /// Poll one borrowed data or watch descriptor alongside this latched stop.
+    /// A negative descriptor waits for just the stop event or the retry timeout.
+    pub fn poll(&self, source: RawFd, timeout: i32) -> io::Result<Option<i16>> {
+        let mut fds = [
+            poll_descriptor(source),
+            poll_descriptor(self.event.as_raw_fd()),
+        ];
+        while !self.requested() {
+            let result =
+                unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, timeout) };
+            if !poll_finished(result)? {
+                continue;
+            }
+            if fds.iter().any(|fd| fd.revents & libc::POLLNVAL != 0) {
+                return Err(io::Error::from_raw_os_error(libc::EBADF));
+            }
+            return Ok((!self.requested()).then_some(fds[0].revents));
+        }
+        Ok(None)
     }
+
     pub fn new() -> io::Result<Arc<Self>> {
         let event =
             descriptor(unsafe { libc::eventfd(0, libc::EFD_NONBLOCK | libc::EFD_CLOEXEC) })?;
@@ -77,24 +95,6 @@ impl<T: Read + AsRawFd> FifoReader<T> {
         Self { source, events }
     }
 
-    fn descriptors(&self, stop: &StopSignal, waiting: Waiting) -> [libc::pollfd; 3] {
-        let data = if waiting == Waiting::Data {
-            self.source.as_raw_fd()
-        } else {
-            -1
-        };
-        let events = if waiting == Waiting::Writer {
-            self.events.as_ref().map_or(-1, AsRawFd::as_raw_fd)
-        } else {
-            -1
-        };
-        [
-            poll_descriptor(stop.event.as_raw_fd()),
-            poll_descriptor(data),
-            poll_descriptor(events),
-        ]
-    }
-
     fn consume_events(&mut self, ready: bool) -> io::Result<()> {
         if !ready {
             return Ok(());
@@ -114,7 +114,10 @@ impl<T: Read> Read for FifoReader<T> {
 }
 impl<T: Read + AsRawFd> FrameSource for FifoReader<T> {
     fn wait(&mut self, waiting: Waiting, stop: &StopSignal) -> io::Result<bool> {
-        let mut descriptors = self.descriptors(stop, waiting);
+        let source = match waiting {
+            Waiting::Data => self.source.as_raw_fd(),
+            Waiting::Writer => self.events.as_ref().map_or(-1, AsRawFd::as_raw_fd),
+        };
         // poll(POLLIN) on a writerless FIFO can report HUP forever. Wait only
         // for inode/open events in that state; retain the old 5ms retry if
         // inotify is unavailable/removed. Cancellation remains event-driven.
@@ -123,10 +126,10 @@ impl<T: Read + AsRawFd> FrameSource for FifoReader<T> {
         } else {
             -1
         };
-        if !poll_ready(&mut descriptors, timeout, stop)? {
+        let Some(ready) = stop.poll(source, timeout)? else {
             return Ok(false);
-        }
-        self.consume_events(descriptors[2].revents != 0)?;
+        };
+        self.consume_events(waiting == Waiting::Writer && ready != 0)?;
         Ok(!stop.requested())
     }
 }
@@ -138,35 +141,15 @@ fn poll_descriptor(fd: RawFd) -> libc::pollfd {
         revents: 0,
     }
 }
-fn poll_ready(
-    descriptors: &mut [libc::pollfd],
-    timeout: i32,
-    stop: &StopSignal,
-) -> io::Result<bool> {
-    while !stop.requested() {
-        let result = unsafe {
-            libc::poll(
-                descriptors.as_mut_ptr(),
-                descriptors.len() as libc::nfds_t,
-                timeout,
-            )
-        };
-        if result < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(error);
-        }
-        if descriptors
-            .iter()
-            .any(|fd| fd.revents & libc::POLLNVAL != 0)
-        {
-            return Err(io::Error::from_raw_os_error(libc::EBADF));
-        }
-        return Ok(!stop.requested());
+fn poll_finished(result: i32) -> io::Result<bool> {
+    if result >= 0 {
+        return Ok(true);
     }
-    Ok(false)
+    let error = io::Error::last_os_error();
+    if error.kind() == io::ErrorKind::Interrupted {
+        return Ok(false);
+    }
+    Err(error)
 }
 
 fn watch_fifo(source: RawFd) -> io::Result<std::fs::File> {
