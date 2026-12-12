@@ -18,7 +18,23 @@ struct Observation {
     installed: Option<PackageCheck>,
     epoch: u64,
     eligible: bool,
+    identity: Option<String>,
     probed: bool,
+}
+
+impl Observation {
+    fn update(&mut self, probe: Probe) -> Option<String> {
+        // USB cache expiry controls probe frequency. Eligibility survives
+        // uncertainty independently, only for the same verified tablet.
+        if probe.identity.is_none() || probe.identity != self.identity {
+            self.eligible = false;
+        }
+        self.probed = true;
+        self.installed = probe.installed;
+        self.identity.clone_from(&probe.identity);
+        self.eligible = probe.eligible.unwrap_or(self.eligible);
+        probe.identity
+    }
 }
 
 struct Probe {
@@ -62,6 +78,7 @@ impl Discovery {
                     epoch: self.next_epoch,
                     installed: None,
                     eligible: false,
+                    identity: None,
                     probed: false,
                 }
             });
@@ -114,12 +131,7 @@ impl Discovery {
         if observation.epoch != result.epoch {
             return None;
         }
-        observation.probed = true;
-        observation.installed = result.installed;
-        if let Some(eligible) = result.eligible {
-            observation.eligible = eligible;
-        }
-        Some((serial, result.identity))
+        Some((serial, observation.update(result)))
     }
 
     pub async fn stop(&mut self) {

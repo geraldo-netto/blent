@@ -33,9 +33,12 @@ fn package_adb(root: &std::path::Path) -> PathBuf {
     std::fs::write(
         &path,
         r#"#!/bin/sh
-if [ "$4" = getprop ]; then echo "$2-identity"; exit 0; fi
+if [ "$4" = getprop ]; then
+    if [ -f "$0.identity" ]; then cat "$0.identity"; else echo "$2-identity"; fi
+    exit 0
+fi
 if [ "$4" = pm ]; then
-    if [ "$2" = OLD ] && [ -f "$0.fail" ]; then
+    if [ -f "$0.fail-all" ] || { [ "$2" = OLD ] && [ -f "$0.fail" ]; }; then
         echo 'error: transport unavailable' >&2
         exit 1
     fi
@@ -167,4 +170,38 @@ if [ "$4" = getprop ]; then cat "$0.id"; else echo package:/app/blent.apk; fi
     let calls = std::fs::read_to_string(adb.with_extension("calls")).unwrap();
     assert_eq!(calls.lines().filter(|line| *line == "getprop").count(), 6);
     assert_eq!(calls.lines().filter(|line| *line == "pm").count(), 5);
+}
+
+#[tokio::test]
+async fn t2287_package_uncertainty_preserves_only_the_same_verified_tablet() {
+    let dir = tempfile::tempdir().unwrap();
+    let adb = package_adb(dir.path());
+    for endpoint in ["USB", "remote:5555"] {
+        let mut discovery = discovery::Discovery::new(Duration::ZERO);
+        for (identity, failed, eligible) in [
+            ("first", false, true),
+            ("first", true, true),
+            ("first", true, true),
+            ("replacement", true, false),
+            ("replacement", false, true),
+            ("", true, false),
+        ] {
+            std::fs::write(adb.with_extension("identity"), identity).unwrap();
+            let failure = adb.with_extension("fail-all");
+            if failed {
+                std::fs::write(failure, "").unwrap();
+            } else if failure.exists() {
+                std::fs::remove_file(failure).unwrap();
+            }
+            discovery.refresh(vec![endpoint.into()], adb.to_str().unwrap());
+            let actual = discovery.next().await.unwrap().1;
+            assert_eq!(actual.as_deref().unwrap_or_default(), identity);
+            assert_eq!(
+                !discovery.eligible().is_empty(),
+                eligible,
+                "{endpoint} {identity}"
+            );
+        }
+        discovery.stop().await;
+    }
 }
