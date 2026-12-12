@@ -46,12 +46,12 @@ pub struct CameraSettings {
 #[serde(default, deny_unknown_fields)]
 pub struct CameraProfile {
     /// Select live tablet sensor tuning. Manual retains the user's sensor values.
-    #[cfg_attr(feature = "platform", arg(long, value_enum, default_value = "manual"))]
+    #[cfg_attr(feature = "platform", arg(long, value_enum, default_value_t = CameraProfile::default().image_mode))]
     pub image_mode: ImageMode,
     #[cfg_attr(feature = "platform", command(flatten))]
     pub sensor: tuning::Sensor,
     /// Lens selected by the desktop; Android still requires camera permission.
-    #[cfg_attr(feature = "platform", arg(long, value_enum, default_value = "front"))]
+    #[cfg_attr(feature = "platform", arg(long, value_enum, default_value_t = CameraProfile::default().lens))]
     pub lens: Lens,
     /// Continue capture when the tablet app is in the background or locked.
     #[cfg_attr(feature = "platform", arg(long))]
@@ -63,38 +63,38 @@ pub struct CameraProfile {
     #[cfg_attr(feature = "platform", arg(long, conflicts_with = "serial"))]
     #[serde(skip_serializing_if = "Option::is_none")]
     pub usb_peer: Option<String>,
-    #[cfg_attr(feature = "platform", arg(long, default_value_t = 1280))]
+    #[cfg_attr(feature = "platform", arg(long, default_value_t = CameraProfile::default().width))]
     pub width: u32,
-    #[cfg_attr(feature = "platform", arg(long, default_value_t = 720))]
+    #[cfg_attr(feature = "platform", arg(long, default_value_t = CameraProfile::default().height))]
     pub height: u32,
     /// Host image-filter workers; changing this requires a camera restart.
-    #[cfg_attr(feature = "platform", arg(long, default_value_t = 2, value_parser = clap::value_parser!(u8).range(1..=4)))]
+    #[cfg_attr(feature = "platform", arg(long, default_value_t = CameraProfile::default().filter_threads, value_parser = clap::value_parser!(u8).range(i64::from(*bounds::FILTER_THREADS.start())..=i64::from(*bounds::FILTER_THREADS.end()))))]
     pub filter_threads: u8,
-    #[cfg_attr(feature = "platform", arg(long, default_value_t = 30))]
+    #[cfg_attr(feature = "platform", arg(long, default_value_t = CameraProfile::default().fps))]
     pub fps: u32,
     /// Camera H.264 target bitrate in kbit/s; independent of display bitrate.
-    #[cfg_attr(feature = "platform", arg(long, default_value_t = 3000))]
+    #[cfg_attr(feature = "platform", arg(long, default_value_t = CameraProfile::default().bitrate))]
     pub bitrate: u32,
     /// Lower the camera target under congestion, then recover slowly.
-    #[cfg_attr(feature = "platform", arg(long, default_value_t = true, action = clap::ArgAction::Set))]
+    #[cfg_attr(feature = "platform", arg(long, default_value_t = CameraProfile::default().adaptive_bitrate, action = clap::ArgAction::Set))]
     pub adaptive_bitrate: bool,
     /// Adaptive floor in kbit/s, capped by the requested bitrate.
-    #[cfg_attr(feature = "platform", arg(long, default_value_t = 1000))]
+    #[cfg_attr(feature = "platform", arg(long, default_value_t = CameraProfile::default().min_bitrate))]
     pub min_bitrate: u32,
     /// Extra encoder-queue age and transport budget; not glass-to-glass latency.
-    #[cfg_attr(feature = "platform", arg(long, default_value_t = 150))]
+    #[cfg_attr(feature = "platform", arg(long, default_value_t = CameraProfile::default().freshness_ms))]
     pub freshness_ms: u32,
     /// Additional clockwise rotation after Android sensor/display correction.
-    #[cfg_attr(feature = "platform", arg(long, default_value_t = 0))]
+    #[cfg_attr(feature = "platform", arg(long, default_value_t = CameraProfile::default().rotation))]
     pub rotation: u16,
     /// Mirror exported camera video horizontally.
     #[cfg_attr(feature = "platform", arg(long))]
     pub mirror: bool,
     /// Host shadow correction. Auto uses smoothed central metering.
-    #[cfg_attr(feature = "platform", arg(long, value_enum, default_value = "auto"))]
+    #[cfg_attr(feature = "platform", arg(long, value_enum, default_value_t = CameraProfile::default().shadow_mode))]
     pub shadow_mode: ShadowMode,
     /// Maximum shadow correction strength, percent; highlights are protected.
-    #[cfg_attr(feature = "platform", arg(long, default_value_t = 40))]
+    #[cfg_attr(feature = "platform", arg(long, default_value_t = CameraProfile::default().shadow_strength))]
     pub shadow_strength: u8,
 }
 
@@ -160,7 +160,7 @@ impl CameraProfile {
     pub fn validate(&self) -> Result<()> {
         ensure!(self.shadow_strength <= 100, "shadow strength must be 0–100");
         ensure!(
-            (1..=4).contains(&self.filter_threads),
+            bounds::FILTER_THREADS.contains(&self.filter_threads),
             "camera filter threads must be 1–4"
         );
         self.sensor.validate()?;

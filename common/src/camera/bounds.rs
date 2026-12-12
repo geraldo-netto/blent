@@ -1,6 +1,7 @@
 //! Inclusive camera profile limits for domain settings and wire invitations.
 use std::ops::RangeInclusive;
 
+pub(crate) const FILTER_THREADS: RangeInclusive<u8> = 1..=4;
 pub(crate) const WIDTH: RangeInclusive<u32> = 160..=1920;
 pub(crate) const HEIGHT: RangeInclusive<u32> = 120..=1080;
 pub(crate) const FPS: RangeInclusive<u32> = 5..=30;

@@ -113,14 +113,8 @@ pub enum Commands {
 
 #[derive(clap::Args)]
 pub struct AudioArgs {
-    #[arg(long, value_enum, default_value = "microphone")]
-    pub direction: crate::audio::Direction,
-    #[arg(long, value_enum, default_value = "speech")]
-    pub processing: crate::audio::Processing,
-    #[arg(long, default_value_t = 40)]
-    pub buffer_ms: u16,
-    #[arg(long)]
-    pub background: bool,
+    #[command(flatten)]
+    pub profile: crate::audio::AudioProfile,
     #[arg(long)]
     pub serial: Option<String>,
     /// Explicit direct-USB tablet fingerprint; support depends on the backend.
@@ -130,12 +124,7 @@ pub struct AudioArgs {
 impl AudioArgs {
     pub fn options(&self) -> crate::audio::AudioOptions {
         crate::audio::AudioOptions {
-            profile: crate::audio::AudioProfile {
-                direction: self.direction,
-                processing: self.processing,
-                buffer_ms: self.buffer_ms,
-                background: self.background,
-            },
+            profile: self.profile,
             serial: self.serial.clone(),
             usb_peer: self.usb_peer.clone(),
         }

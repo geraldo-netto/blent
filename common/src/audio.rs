@@ -48,20 +48,27 @@ pub enum Processing {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+#[cfg_attr(feature = "platform", derive(clap::Args))]
 pub struct AudioProfile {
+    #[cfg_attr(feature = "platform", arg(long, value_enum, default_value_t = Direction::Microphone))]
     pub direction: Direction,
+    #[cfg_attr(feature = "platform", arg(long, value_enum, default_value_t = Processing::default()))]
     pub processing: Processing,
-    /// Target queued PCM in 10 ms steps; the queue admits one extra jitter block at maximum prefill.
+    // Target queued PCM in 10 ms steps; the queue admits one extra jitter block at maximum prefill.
+    #[cfg_attr(feature = "platform", arg(long, default_value_t = Self::DEFAULT_BUFFER_MS))]
     pub buffer_ms: u16,
+    #[cfg_attr(feature = "platform", arg(long))]
     pub background: bool,
 }
 
 impl AudioProfile {
+    const DEFAULT_BUFFER_MS: u16 = 40;
+
     pub fn new(direction: Direction) -> Self {
         Self {
             direction,
-            processing: Processing::Speech,
-            buffer_ms: 40,
+            processing: Processing::default(),
+            buffer_ms: Self::DEFAULT_BUFFER_MS,
             background: false,
         }
     }
