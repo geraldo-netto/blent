@@ -96,6 +96,10 @@ T497 now passes the combined per-function gate,
 including native host/GUI lifecycle counters.
 This CI uses Windows Server 2022; Windows 11 VM acceptance remains separate.
 
+The T2182 review retained `host/src/pipe_encoder.rs` and its regression suite
+for the planned T528/T529 capture integration. Production capture has no caller
+of this adapter today.
+
 T529's stock-FFmpeg pipe adapter now passes
 native Windows software encode/decode, partial-write retirement and shutdown
 regressions. Its 17 transport/process functions meet native coverage; FFmpeg
