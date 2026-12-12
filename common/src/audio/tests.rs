@@ -818,3 +818,38 @@ fn t2154_consent_wire_validates_each_octet_after_authentication() {
         }
     }
 }
+
+#[test]
+fn t2317_interpolation_deadline_precedes_consumption_and_never_wraps() {
+    for ppm in [-1000, 0, 1000] {
+        let mut queue = PcmQueue::new(AudioProfile::new(Direction::Microphone)).unwrap();
+        let mut samples = [0; BLOCK_FRAMES];
+        assert_eq!(
+            queue.render(0, &mut samples).unwrap().valid_through_ms,
+            None
+        );
+        for at in 1..=4 {
+            queue.push(block(Direction::Microphone, 1), at).unwrap();
+        }
+        queue
+            .adjust_drift((1_000_000 + ppm) as u64, 1_000_000)
+            .unwrap();
+        let first = queue.render(30, &mut samples).unwrap();
+        assert_eq!(first.valid_through_ms, Some(201));
+        let next = queue.render(31, &mut samples).unwrap();
+        assert_eq!(next.valid_through_ms, Some(if ppm < 0 { 201 } else { 202 }));
+        queue.clear();
+        for _ in 0..4 {
+            queue
+                .push(block(Direction::Microphone, 1), u64::MAX)
+                .unwrap();
+        }
+        assert_eq!(
+            queue
+                .render(u64::MAX, &mut samples)
+                .unwrap()
+                .valid_through_ms,
+            Some(u64::MAX)
+        );
+    }
+}

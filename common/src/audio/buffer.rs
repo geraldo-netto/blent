@@ -14,6 +14,9 @@ const SCALE: u64 = 1_000_000;
 pub struct RenderResult {
     pub silence: bool,
     pub discontinuity: bool,
+    /// Inclusive deadline in the local capture clock, absent for silence.
+    /// A split output block shares its earliest contributing source deadline.
+    pub valid_through_ms: Option<u64>,
 }
 
 pub struct PcmQueue {
@@ -65,6 +68,10 @@ impl PcmQueue {
         block_limit(self.target)
     }
 
+    fn max_age_ms(&self) -> u64 {
+        (self.capacity_blocks() * 10) as u64
+    }
+
     pub fn queued_frames(&self) -> usize {
         self.blocks.len() * BLOCK_FRAMES - self.offset
     }
@@ -88,7 +95,7 @@ impl PcmQueue {
     fn advance_clock(&mut self, now_ms: u64) -> Result<()> {
         ensure!(now_ms >= self.last_time, "audio clock moved backwards");
         self.last_time = now_ms;
-        let max_age_ms = (self.capacity_blocks() * 10) as u64;
+        let max_age_ms = self.max_age_ms();
         while self
             .blocks
             .front()
@@ -126,7 +133,7 @@ impl PcmQueue {
         ensure!(
             now_ms
                 .checked_sub(captured_ms)
-                .is_some_and(|age| age <= (self.capacity_blocks() * 10) as u64),
+                .is_some_and(|age| age <= self.max_age_ms()),
             "expired or future audio capture"
         );
         ensure!(
@@ -207,14 +214,20 @@ impl PcmQueue {
         let last = self.phase + (BLOCK_FRAMES - 1) as u64 * step;
         let needed = last.div_ceil(SCALE) as usize + 1;
         let silence = !self.primed || self.queued_frames() < needed.max((end / SCALE) as usize);
-        if silence {
+        let valid_through_ms = if silence {
             self.underflow();
+            None
         } else {
+            // Ordered timestamps and phase < SCALE make the queue front
+            // the first contributor even when interpolation crosses blocks.
+            let deadline = self.blocks[0].0.saturating_add(self.max_age_ms());
             self.interpolate(output, step);
             self.consume((end / SCALE) as usize);
             self.phase = end % SCALE;
-        }
+            Some(deadline)
+        };
         Ok(RenderResult {
+            valid_through_ms,
             silence,
             discontinuity: std::mem::take(&mut self.discontinuity),
         })

@@ -298,7 +298,9 @@ and interpolation phase. This trades a short gap for removal of accumulated
 stall delay. Clock-rate correction remains independent of queue-depth recovery.
 Overflow drops the oldest block (including any unconsumed remainder), preserving
 channel alignment and reporting discontinuity. The receiver discards blocks older than 200 ms on its local clock, or 210 ms
-when the requested prefill is 200 ms. The Android output enforces the same age before writing. Underflow returns an entire silent block;
+when the requested prefill is 200 ms. A partial microphone output block retains
+the earliest source deadline through interpolation and split PipeWire callbacks.
+The Android output enforces the same age before writing. Underflow returns an entire silent block;
 it never repeats old speech. Stop clears pending samples immediately. Queue and
 render calls reject backwards clocks and incompatible sizes/channel layouts.
 

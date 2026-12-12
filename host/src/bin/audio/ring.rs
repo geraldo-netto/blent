@@ -14,7 +14,7 @@ pub(super) struct Render {
     epoch: Instant,
     block: [i16; BLOCK_FRAMES],
     cursor: usize,
-    at: u64,
+    valid_through_ms: Option<u64>,
     clock: super::clock::Clock,
 }
 impl Render {
@@ -31,7 +31,7 @@ impl Render {
             epoch,
             block: [0; BLOCK_FRAMES],
             cursor: BLOCK_FRAMES,
-            at: 0,
+            valid_through_ms: None,
             clock: Default::default(),
         }
     }
@@ -42,30 +42,35 @@ impl Render {
         self.clock.quantum(maximum)
     }
     pub(super) fn fill(&mut self, output: &mut [u8]) {
+        self.fill_at(output, self.epoch.elapsed().as_millis() as u64);
+    }
+    fn fill_at(&mut self, output: &mut [u8], now: u64) {
         output.fill(0);
-        let now = self.epoch.elapsed().as_millis() as u64;
-        if now.saturating_sub(self.at) > 200 {
+        if self.valid_through_ms.is_some_and(|deadline| now > deadline) {
             self.cursor = BLOCK_FRAMES;
         }
         for bytes in output.as_chunks_mut::<2>().0 {
             if self.cursor == BLOCK_FRAMES {
-                self.next(now);
+                self.next();
             }
             bytes.copy_from_slice(&self.block[self.cursor].to_le_bytes());
             self.cursor += 1;
         }
     }
-    fn next(&mut self, now: u64) {
+    fn next(&mut self) {
         self.input.transfer(&mut self.queue, self.epoch);
         let delivered = self.epoch.elapsed().as_millis() as u64;
         self.queue.native_clock(self.clock.sample(), delivered);
-        let _ = self.queue.render(delivered, &mut self.block);
+        self.valid_through_ms = self
+            .queue
+            .render(delivered, &mut self.block)
+            .ok()
+            .and_then(|result| result.valid_through_ms);
         self.drift.store(
             self.queue.measured_drift().unwrap_or(i32::MIN),
             Ordering::Relaxed,
         );
         self.cursor = 0;
-        self.at = now;
     }
 }
 
@@ -81,6 +86,40 @@ mod tests {
             producer,
             Render::new(queue, playback, Arc::new(AtomicI32::new(i32::MIN)), epoch),
         )
+    }
+
+    #[test]
+    fn t2317_partial_playback_expires_at_the_first_source_deadline() {
+        for (target, deadline) in [(20, 200), (40, 200), (190, 200), (200, 210)] {
+            for at in [deadline - 1, deadline, deadline + 1, 220] {
+                let mut profile = AudioProfile::new(Direction::Microphone);
+                profile.buffer_ms = target;
+                let queue = PcmQueue::new(profile).unwrap();
+                let (mut producer, playback) = super::super::handoff::channel(&queue);
+                let epoch = Instant::now() - std::time::Duration::from_millis(30);
+                let mut render =
+                    Render::new(queue, playback, Arc::new(AtomicI32::new(i32::MIN)), epoch);
+                for _ in 0..target / 10 {
+                    producer
+                        .push(
+                            PcmBlock::from_le_bytes(Direction::Microphone, &[42; 960]).unwrap(),
+                            0,
+                        )
+                        .unwrap();
+                }
+                let mut head = [0; 958];
+                render.fill_at(&mut head, 30);
+                assert_eq!(head, [42; 958]);
+                render.epoch = Instant::now() - std::time::Duration::from_millis(at);
+                let mut tail = [99; 2];
+                render.fill_at(&mut tail, at);
+                assert_eq!(
+                    tail,
+                    if at <= deadline { [42; 2] } else { [0; 2] },
+                    "target={target} at={at}"
+                );
+            }
+        }
     }
 
     #[test]
@@ -153,7 +192,7 @@ mod tests {
                 .unwrap();
         }
         // The worker can publish after callback entry and before the transfer snapshot.
-        render.next(9);
+        render.next();
         assert!(
             render.block.iter().any(|sample| *sample != 0),
             "T718 stale callback timestamp caused false silence"
