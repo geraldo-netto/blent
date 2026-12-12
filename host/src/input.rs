@@ -1203,14 +1203,14 @@ esac
                 assert_t287_tilt(file.path(), degrees);
             }
             assert!(
-                pen_tilt_info().resolution > 0,
+                PEN_TILT.resolution > 0,
                 "T287: avoid fallback assumptions"
             );
         }
     }
 
     fn assert_t287_tilt(path: &std::path::Path, degrees: f64) {
-        let info = pen_tilt_info();
+        let info = PEN_TILT;
         for (axis, expected) in [(ABS_TILT_X, degrees), (ABS_TILT_Y, -degrees)] {
             let value = last_input_value(path, axis);
             assert!(

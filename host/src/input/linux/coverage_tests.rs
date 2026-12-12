@@ -88,7 +88,7 @@ fn construction_contract() {
         assert_eq!(devices.pointer.is_some(), cfg.pen && cfg.pointer);
     }
     let long_name = "x".repeat(160);
-    drop(UInputDevice::new_pointer(&long_name, u16::MAX).unwrap());
+    drop(UInputDevice::create(&POINTER, &long_name, u16::MAX).unwrap());
     let log = std::fs::read_to_string(std::env::var_os("BLENT_T497_UINPUT_LOG").unwrap()).unwrap();
     assert!(log.contains("axis 0 0 65535 211"));
     assert!(log.contains("axis 47 0 9 0"));
@@ -172,14 +172,15 @@ async fn t497_uinput_construction_errors_and_owned_retirement() {
     assert_intercepted();
     crate::test_logging::enable();
     if failure != "0" {
-        let error = match UInputDevice::new_pointer("fixture", 3) {
+        let error = match UInputDevice::create(&POINTER, "fixture", 3) {
             Ok(_) => panic!("T497 constructor ignored the injected syscall failure"),
             Err(error) => error,
         };
         assert!(!error.to_string().is_empty());
-        assert!(
-            create_device(true, "failed", || UInputDevice::new_pointer("fixture", 3)).is_none()
-        );
+        assert!(create_device(true, "failed", || UInputDevice::create(
+            &POINTER, "fixture", 3
+        ))
+        .is_none());
         return;
     }
     construction_contract();

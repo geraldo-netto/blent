@@ -218,14 +218,90 @@ pub(super) fn tilt_axis_units(degrees: f64) -> i32 {
     (degrees.clamp(-90.0, 90.0).to_radians() * f64::from(TILT_UNITS_PER_RADIAN)).round() as i32
 }
 
-pub(super) fn pen_tilt_info() -> InputAbsInfo {
-    InputAbsInfo {
-        minimum: tilt_axis_units(-90.0),
-        maximum: tilt_axis_units(90.0),
-        resolution: TILT_UNITS_PER_RADIAN,
-        ..Default::default()
-    }
+const AXIS_DEFAULT: InputAbsInfo = InputAbsInfo {
+    value: 0,
+    minimum: 0,
+    maximum: 0,
+    fuzz: 0,
+    flat: 0,
+    resolution: 0,
+};
+
+// ±90 degrees rounded to integer milliradians.
+pub(super) const PEN_TILT: InputAbsInfo = InputAbsInfo {
+    minimum: -1571,
+    maximum: 1571,
+    resolution: TILT_UNITS_PER_RADIAN,
+    ..AXIS_DEFAULT
+};
+
+struct DeviceSpec {
+    label: &'static str,
+    properties: &'static [i32],
+    keys: &'static [u16],
+    axes: &'static [(u16, InputAbsInfo)],
 }
+
+const POSITION: InputAbsInfo = InputAbsInfo {
+    maximum: COORD_MAX,
+    resolution: RESOLUTION_UNITS_PER_MM,
+    ..AXIS_DEFAULT
+};
+const PRESSURE: InputAbsInfo = InputAbsInfo {
+    maximum: 4096,
+    ..AXIS_DEFAULT
+};
+const TOUCH_SLOT: InputAbsInfo = InputAbsInfo {
+    maximum: 9,
+    ..AXIS_DEFAULT
+};
+const TRACKING_ID: InputAbsInfo = InputAbsInfo {
+    maximum: 65535,
+    ..AXIS_DEFAULT
+};
+
+// INPUT_PROP_DIRECT classifies touch devices as touchscreens.
+const TOUCH: DeviceSpec = DeviceSpec {
+    label: "touchscreen",
+    properties: &[INPUT_PROP_DIRECT],
+    keys: &[BTN_TOUCH, BTN_TOOL_FINGER],
+    axes: &[
+        (ABS_X, POSITION),
+        (ABS_Y, POSITION),
+        (ABS_PRESSURE, PRESSURE),
+        (ABS_MT_SLOT, TOUCH_SLOT),
+        (ABS_MT_POSITION_X, POSITION),
+        (ABS_MT_POSITION_Y, POSITION),
+        (ABS_MT_TRACKING_ID, TRACKING_ID),
+        (ABS_MT_PRESSURE, PRESSURE),
+    ],
+};
+
+// Omit INPUT_PROP_DIRECT so libinput classifies this as a tablet tool and
+// pen taps do not activate KDE's on-screen keyboard. BTN_TOOL_RUBBER lets
+// Android eraser events select GIMP's eraser tool. libinput requires BTN_STYLUS.
+const PEN: DeviceSpec = DeviceSpec {
+    label: "pen tablet",
+    properties: &[],
+    keys: &[BTN_TOUCH, BTN_TOOL_PEN, BTN_TOOL_RUBBER, BTN_STYLUS],
+    axes: &[
+        (ABS_X, POSITION),
+        (ABS_Y, POSITION),
+        (ABS_PRESSURE, PRESSURE),
+        (ABS_TILT_X, PEN_TILT),
+        (ABS_TILT_Y, PEN_TILT),
+    ],
+};
+
+// An absolute pointer, like a VM's virtual tablet. Parking it at the last
+// pen position keeps a mouse cursor visible after the pen leaves proximity.
+// Omit INPUT_PROP_DIRECT and BTN_TOOL_PEN to retain pointer classification.
+const POINTER: DeviceSpec = DeviceSpec {
+    label: "pointer",
+    properties: &[],
+    keys: &[BTN_LEFT],
+    axes: &[(ABS_X, POSITION), (ABS_Y, POSITION)],
+};
 
 #[repr(C)]
 pub(super) struct UinputAbsSetup {
@@ -260,124 +336,29 @@ impl UInputDevice {
             .context("Failed to open /dev/uinput. Ensure the uinput module is loaded and you have permissions (try: sudo modprobe uinput)")
     }
 
-    /// Touchscreen device: multitouch + single-touch axes, INPUT_PROP_DIRECT.
-    pub(super) fn new_touch(name: &str, product: u16) -> Result<Self> {
+    fn create(spec: &DeviceSpec, name: &str, product: u16) -> Result<Self> {
         let file = Self::open_uinput()?;
         let fd = file.as_raw_fd();
-        let w = COORD_MAX + 1;
-        let h = COORD_MAX + 1;
-
+        // The owned file keeps this descriptor live through setup and creation.
         unsafe {
-            Self::ioctl_val(fd, UI_SET_EVBIT, EV_SYN as i32)?;
-            Self::ioctl_val(fd, UI_SET_EVBIT, EV_KEY as i32)?;
-            Self::ioctl_val(fd, UI_SET_EVBIT, EV_ABS as i32)?;
-            Self::ioctl_val(fd, UI_SET_PROPBIT, INPUT_PROP_DIRECT)?;
-
-            Self::ioctl_val(fd, UI_SET_KEYBIT, BTN_TOUCH as i32)?;
-            Self::ioctl_val(fd, UI_SET_KEYBIT, BTN_TOOL_FINGER as i32)?;
-
-            Self::abs_setup(fd, ABS_X, 0, w - 1, RESOLUTION_UNITS_PER_MM)?;
-            Self::abs_setup(fd, ABS_Y, 0, h - 1, RESOLUTION_UNITS_PER_MM)?;
-            Self::abs_setup(fd, ABS_PRESSURE, 0, 4096, 0)?;
-            Self::abs_setup(fd, ABS_MT_SLOT, 0, 9, 0)?;
-            Self::abs_setup(fd, ABS_MT_POSITION_X, 0, w - 1, RESOLUTION_UNITS_PER_MM)?;
-            Self::abs_setup(fd, ABS_MT_POSITION_Y, 0, h - 1, RESOLUTION_UNITS_PER_MM)?;
-            Self::abs_setup(fd, ABS_MT_TRACKING_ID, 0, 65535, 0)?;
-            Self::abs_setup(fd, ABS_MT_PRESSURE, 0, 4096, 0)?;
-
+            for event in [EV_SYN, EV_KEY, EV_ABS] {
+                Self::ioctl_val(fd, UI_SET_EVBIT, i32::from(event))?;
+            }
+            for &property in spec.properties {
+                Self::ioctl_val(fd, UI_SET_PROPBIT, property)?;
+            }
+            for &key in spec.keys {
+                Self::ioctl_val(fd, UI_SET_KEYBIT, i32::from(key))?;
+            }
+            for &(code, info) in spec.axes {
+                Self::abs_setup_info(fd, code, info)?;
+            }
             Self::dev_setup_and_create(fd, name, product)?;
         }
 
-        info!("uinput touchscreen '{}' created", name);
+        info!("uinput {} '{}' created", spec.label, name);
         std::thread::sleep(std::time::Duration::from_millis(200));
         Ok(Self::from_writer(file))
-    }
-
-    /// Pen tablet device: stylus tool + pressure + tilt.
-    /// No INPUT_PROP_DIRECT — that flag means "touchscreen" and causes KDE to
-    /// activate the on-screen keyboard on every pen tap. Without it, libinput
-    /// classifies this as a tablet tool (Wacom-style): the cursor follows the
-    /// pen position and clicks work as mouse clicks.
-    pub(super) fn new_pen(name: &str, product: u16) -> Result<Self> {
-        let file = Self::open_uinput()?;
-        let fd = file.as_raw_fd();
-        let w = COORD_MAX + 1;
-        let h = COORD_MAX + 1;
-
-        unsafe {
-            Self::ioctl_val(fd, UI_SET_EVBIT, EV_SYN as i32)?;
-            Self::ioctl_val(fd, UI_SET_EVBIT, EV_KEY as i32)?;
-            Self::ioctl_val(fd, UI_SET_EVBIT, EV_ABS as i32)?;
-
-            Self::ioctl_val(fd, UI_SET_KEYBIT, BTN_TOUCH as i32)?;
-            Self::ioctl_val(fd, UI_SET_KEYBIT, BTN_TOOL_PEN as i32)?;
-            // Eraser end: reported as TOOL_TYPE_ERASER on Android, mapped to
-            // BTN_TOOL_RUBBER here so GIMP's eraser tool follows the pen.
-            Self::ioctl_val(fd, UI_SET_KEYBIT, BTN_TOOL_RUBBER as i32)?;
-            // libinput requires the stylus button capability on pen devices
-            Self::ioctl_val(fd, UI_SET_KEYBIT, BTN_STYLUS as i32)?;
-
-            Self::abs_setup(fd, ABS_X, 0, w - 1, RESOLUTION_UNITS_PER_MM)?;
-            Self::abs_setup(fd, ABS_Y, 0, h - 1, RESOLUTION_UNITS_PER_MM)?;
-            Self::abs_setup(fd, ABS_PRESSURE, 0, 4096, 0)?;
-            Self::abs_setup_info(fd, ABS_TILT_X, pen_tilt_info())?;
-            Self::abs_setup_info(fd, ABS_TILT_Y, pen_tilt_info())?;
-
-            Self::dev_setup_and_create(fd, name, product)?;
-        }
-
-        info!("uinput pen tablet '{}' created", name);
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        Ok(Self::from_writer(file))
-    }
-
-    /// An absolute-positioning pointer, the same shape as a VM's virtual
-    /// tablet. It exists for one reason: a tablet tool's cursor is hidden the
-    /// moment the tool leaves proximity, which is correct for a Wacom on a desk
-    /// but wrong here — lift the pen and you lose all sense of where you were
-    /// pointing. Parking this pointer at the last pen position leaves an
-    /// ordinary mouse cursor sitting there.
-    ///
-    /// No INPUT_PROP_DIRECT (that would make it a touchscreen and bring the
-    /// on-screen keyboard with it) and no BTN_TOOL_PEN (that would make it a
-    /// second tablet).
-    pub(super) fn new_pointer(name: &str, product: u16) -> Result<Self> {
-        let file = Self::open_uinput()?;
-        let fd = file.as_raw_fd();
-        let w = COORD_MAX + 1;
-
-        unsafe {
-            Self::ioctl_val(fd, UI_SET_EVBIT, EV_SYN as i32)?;
-            Self::ioctl_val(fd, UI_SET_EVBIT, EV_KEY as i32)?;
-            Self::ioctl_val(fd, UI_SET_EVBIT, EV_ABS as i32)?;
-            Self::ioctl_val(fd, UI_SET_KEYBIT, BTN_LEFT as i32)?;
-            Self::abs_setup(fd, ABS_X, 0, w - 1, RESOLUTION_UNITS_PER_MM)?;
-            Self::abs_setup(fd, ABS_Y, 0, w - 1, RESOLUTION_UNITS_PER_MM)?;
-            Self::dev_setup_and_create(fd, name, product)?;
-        }
-
-        info!("uinput pointer '{}' created", name);
-        std::thread::sleep(std::time::Duration::from_millis(200));
-        Ok(Self::from_writer(file))
-    }
-
-    pub(super) unsafe fn abs_setup(
-        fd: i32,
-        code: u16,
-        min: i32,
-        max: i32,
-        resolution: i32,
-    ) -> Result<()> {
-        Self::abs_setup_info(
-            fd,
-            code,
-            InputAbsInfo {
-                minimum: min,
-                maximum: max,
-                resolution,
-                ..Default::default()
-            },
-        )
     }
 
     pub(super) unsafe fn abs_setup_info(fd: i32, code: u16, absinfo: InputAbsInfo) -> Result<()> {
@@ -1177,13 +1158,13 @@ impl InjectDevices<File> {
     /// pen here and nowhere else has to know that rule.
     pub(super) fn create(cfg: &InputConfig, ident: &DeviceIdentity) -> Self {
         let touch = create_device(cfg.touch, "touch", || {
-            UInputDevice::new_touch(&ident.touch, ident.product_touch)
+            UInputDevice::create(&TOUCH, &ident.touch, ident.product_touch)
         });
         let pen = create_device(cfg.pen, "pen", || {
-            UInputDevice::new_pen(&ident.pen, ident.product_pen)
+            UInputDevice::create(&PEN, &ident.pen, ident.product_pen)
         });
         let pointer = create_device(cfg.pen && cfg.pointer, "pointer", || {
-            UInputDevice::new_pointer(&ident.pointer, ident.product_pointer)
+            UInputDevice::create(&POINTER, &ident.pointer, ident.product_pointer)
         });
         if pen.is_some() && pointer.is_none() {
             info!("No pointer device — the cursor will vanish when the pen lifts");
