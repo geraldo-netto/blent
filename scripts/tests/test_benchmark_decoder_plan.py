@@ -1,5 +1,6 @@
 """T399: reject misleading replay provenance before any visual workload."""
 import sys
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import tempfile
@@ -24,7 +25,7 @@ class DecoderPlanTests(unittest.TestCase):
             responses = ['fingerprint', 'package:/data/app/replay/base.apk\n', installed + '  /data/app/replay/base.apk\n']
             with patch.object(BENCH.Device, 'capture', side_effect=responses), patch.object(BENCH.DEVICE, 'trial') as trial:
                 with self.assertRaises(ValueError):
-                    BENCH.run(args)
+                    BENCH.run(args, lambda _: nullcontext())
                 trial.assert_not_called()
 
     def test_t399_invalid_burst_or_profile_cannot_mislabel_measurement(self):

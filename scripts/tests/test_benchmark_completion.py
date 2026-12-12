@@ -51,7 +51,7 @@ class CompletionTests(unittest.TestCase):
                                    output=root / 'output', serial='fixture')
             with patch.object(plan, 'verify_apk'), patch.object(plan.DEVICE, 'trial'), \
                     patch.object(plan.Device, 'capture', return_value='fixture') as capture:
-                plan.run(args)
+                plan.run(args, lambda _: nullcontext())
             self.assert_no_relaunch(capture)
 
     def test_t485_usb_completion_does_not_choose_foreground_app(self):

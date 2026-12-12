@@ -1,5 +1,6 @@
 """Codec fixture and measurement regressions."""
 import hashlib
+from contextlib import nullcontext
 import json
 from pathlib import Path
 import struct
@@ -109,7 +110,7 @@ class CodecDeliveryTests(unittest.TestCase):
                                                  trial=0, seconds=10, warmup=2)]))
             args.provenance.write_text(json.dumps(dict(package='candidate', apk_sha256='0'*64)))
             with patch.object(decoder_plan, 'Device', side_effect=AssertionError('unexpected device access')), self.assertRaises(ValueError):
-                decoder_plan.run(args)
+                decoder_plan.run(args, lambda _: nullcontext())
 
     def test_t2330_plan_digest_identifies_bytes_that_were_parsed(self):
         import decoder_plan
@@ -130,6 +131,37 @@ class CodecDeliveryTests(unittest.TestCase):
             with patch.object(json, 'loads', side_effect=swap), patch.object(decoder_plan, 'Device') as device, patch.object(decoder_plan.DEVICE, 'trial'):
                 device.return_value.fingerprint.return_value = 'fixture'
                 device.return_value.apk_sha256.return_value = '0'*64
-                decoder_plan.run(args)
+                decoder_plan.run(args, lambda _: nullcontext())
             saved = parse((args.output/'metadata.json').read_text())
             self.assertEqual(saved['plan_sha256'], hashlib.sha256(plan).hexdigest())
+
+    def test_t2331_cli_rejects_empty_plan_before_install(self):
+        import probe_install
+        cli = load('decoder-plan')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root/'plan').write_text('[]')
+            (root/'prov').write_text('{"package":"com.blent.decoderbench.candidate"}')
+            argv = ['bench', '--serial', 'fixture', '--plan', str(root/'plan'), '--provenance', str(root/'prov'),
+                    '--output', str(root/'out'), '--apk', str(root/'apk')]
+            with patch.object(sys, 'argv', argv), patch.object(probe_install, 'probe', side_effect=AssertionError('unexpected install')), self.assertRaises(ValueError):
+                cli.main()
+
+    def test_t2331_invalid_or_empty_plans_never_create_measurement_output(self):
+        import decoder_plan
+        with self.assertRaises(ValueError):
+            decoder_plan.validate([])
+        cli = load('codec-latency')
+        good = dict(encoder='libx264', scene='text', selected_quantizer=8)
+        bad = dict(good, selected_quantizer=None)
+        cases = [('0', [good]), ('-1', [good]), ('1', []), ('1', [good, bad])]
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root/'metadata.json').write_text(json.dumps(dict(scenes=[dict(scene='text')])))
+            for count, selections in cases:
+                (root/'selection').write_text(json.dumps(dict(selections=selections)))
+                argv = ['bench', '--trials', count, '--corpus', str(root), '--output', str(root/'output'),
+                        '--selection', str(root/'selection')]
+                with patch.object(sys, 'argv', argv), self.subTest(count=count), self.assertRaises(ValueError):
+                    cli.main()
+                self.assertFalse((root/'output').exists())

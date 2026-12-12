@@ -22,6 +22,8 @@ def validate_fields(row):
 
 
 def validate(plan):
+    if not isinstance(plan, list) or not plan:
+        raise ValueError('empty or invalid replay plan')
     seen = set()
     for row in plan:
         validate_fields(row)
@@ -40,7 +42,7 @@ def verify_apk(serial, provenance):
         raise ValueError('installed replay APK differs from supplied provenance')
 
 
-def run(args):
+def run(args, acquire):
     plan, plan_sha256 = document(args.plan)
     validate(plan)
     provenance = json.loads(args.provenance.read_text())
@@ -48,6 +50,11 @@ def run(args):
     if package not in ('com.blent.decoderbench.baseline', 'com.blent.decoderbench.candidate'):
         raise ValueError('unexpected replay package')
     variant = package.rsplit('.', 1)[1]
+    with acquire(package):
+        execute(args, plan, plan_sha256, provenance, variant)
+
+
+def execute(args, plan, plan_sha256, provenance, variant):
     args.output.mkdir()
     metadata = dict(plan=plan, plan_sha256=plan_sha256,
                     provenance=provenance, serial=args.serial,

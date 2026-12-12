@@ -9,6 +9,18 @@ import profile_process as owned
 from codec_latency import trial
 
 
+def planned(selections, trials, encoders, scenes):
+    if trials < 1:
+        raise ValueError('at least one trial is required')
+    rows = [item for item in selections if not encoders or item['encoder'] in encoders]
+    if not rows:
+        raise ValueError('no matching encoders in selection')
+    for item in rows:
+        if item['selected_quantizer'] is None or item['scene'] not in scenes:
+            raise ValueError(f'No eligible quality match for {item["encoder"]}')
+    return rows
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--corpus', type=Path, required=True)
@@ -21,19 +33,15 @@ def main():
     args = parser.parse_args()
     meta = json.loads((args.corpus / 'metadata.json').read_text())
     selection, selection_hash = document(args.selection)
-    selected = selection['selections']
-    if args.encoder:
-        selected = [item for item in selected if item['encoder'] in args.encoder]
+    scenes = {scene['scene']: scene for scene in meta['scenes']}
+    selected = planned(selection['selections'], args.trials, args.encoder, scenes)
     args.output.mkdir()
     (args.output / 'metadata.json').write_text(json.dumps(dict(corpus=meta, selection_sha256=selection_hash, ffmpeg=owned.output(['ffmpeg', '-version']).decode(),
         boundary='scheduled in-memory NV12 write start to stdout framecrc packet line; includes pipe/muxer/checksum costs',
         trials=args.trials, encoders=args.encoder, async_depth=args.async_depth), indent=2) + '\n')
-    scenes = {scene['scene']: scene for scene in meta['scenes']}
     for number in range(args.trials):
         order = selected if number % 2 == 0 else list(reversed(selected))
         for item in order:
-            if item['selected_quantizer'] is None:
-                raise ValueError(f'No quality match for {item["encoder"]}')
             trial(args, meta, scenes[item['scene']], item, number)
 
 
