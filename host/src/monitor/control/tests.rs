@@ -11,7 +11,7 @@ async fn t1275_manual_usb_control_preserves_full_primary_assignment() {
         .reserve(DisplayOwner::Adb("sibling".into()), 0)
         .unwrap();
     let peer = blent_config::connection::pairing::PeerId::parse("e".repeat(64)).unwrap();
-    let target = DisplayOwner::Peer(peer.clone());
+    let target = DisplayOwner::UsbPeer(peer.clone());
     state.slots.set_enabled(target, false).unwrap();
     state.slots.select(Some(peer));
     let owner = "f".repeat(64);
@@ -20,7 +20,9 @@ async fn t1275_manual_usb_control_preserves_full_primary_assignment() {
         &owner,
         &Command::Set {
             owner: owner.clone(),
-            target: blent_config::display_control::Target::Usb("e".repeat(64)),
+            target: blent_config::tablets::Identity::UsbPeer(
+                blent_config::connection::pairing::PeerId::parse("e".repeat(64)).unwrap(),
+            ),
             enabled: true,
             expected: None,
         },
@@ -90,7 +92,7 @@ async fn t1274_native_daemon_control_round_trip_and_caller_loss() {
         assert!(reply.error.is_none());
         let command = Command::Set {
             owner: reply.snapshot.owner,
-            target: blent_config::display_control::Target::Adb("offline-tablet".into()),
+            target: blent_config::tablets::Identity::Adb("offline-tablet".into()),
             enabled: true,
             expected: None,
         };
@@ -142,7 +144,7 @@ async fn caller_lost(state: &mut Monitor) {
     let owner = state.control.as_ref().unwrap().owner.clone();
     let command = Command::Set {
         owner,
-        target: blent_config::display_control::Target::Adb("caller-lost".into()),
+        target: blent_config::tablets::Identity::Adb("caller-lost".into()),
         enabled: false,
         expected: Some(ticket.lease()),
     };
@@ -174,7 +176,7 @@ async fn caller_lost(state: &mut Monitor) {
 async fn t1274_control_rejects_foreign_owner_and_stale_replacement() {
     let mut state = crate::monitor::tests::fixture();
     let owner = "a".repeat(64);
-    let target = blent_config::display_control::Target::Adb("first".into());
+    let target = blent_config::tablets::Identity::Adb("first".into());
     let ticket = state
         .slots
         .reserve(DisplayOwner::Adb("first".into()), 0)

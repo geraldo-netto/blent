@@ -1,6 +1,7 @@
 //! Host-owned webcam pipeline; independent of the display daemon/EVDI.
 use crate::camera_control::{self as control, Report};
 use blent_config::camera::CameraState as State;
+use blent_config::tablets::Identity;
 pub(crate) mod bridge;
 mod decoder;
 mod frame_pool;
@@ -24,10 +25,7 @@ mod tests;
 pub(crate) mod usb;
 
 use anyhow::{Context, Result};
-use blent_config::camera::{
-    connection::{Connection, Target},
-    CameraOptions, CameraProfile,
-};
+use blent_config::camera::{connection::Connection, CameraOptions, CameraProfile};
 use futures_util::{stream::FuturesUnordered, StreamExt};
 use std::{path::PathBuf, sync::Arc};
 type Producers = FuturesUnordered<crate::owned_task::Task>;
@@ -106,13 +104,15 @@ async fn run_attempt(
     result.and(cleanup)
 }
 
-fn validate_transport(target: Target<'_>) -> Result<()> {
+fn validate_transport(target: Option<Identity>) -> Result<()> {
     match target {
-        Target::Adb(_) => Ok(()),
+        None | Some(Identity::Adb(_)) => Ok(()),
         #[cfg(feature = "accessory-transport")]
-        Target::Usb(_) => Ok(()),
+        Some(Identity::UsbPeer(_)) => Ok(()),
         #[cfg(not(feature = "accessory-transport"))]
-        Target::Usb(_) => anyhow::bail!("direct-USB camera requires accessory-transport support"),
+        Some(Identity::UsbPeer(_)) => {
+            anyhow::bail!("direct-USB camera requires accessory-transport support")
+        }
     }
 }
 
@@ -123,7 +123,7 @@ async fn connection(
     _status: &Report,
 ) -> Result<Box<dyn Connection<CameraProfile>>> {
     match profile.target()? {
-        Target::Adb(serial) => {
+        target @ (None | Some(Identity::Adb(_))) => {
             let reservation = std::sync::Mutex::new(Some(
                 _status.reserve_native(control::NativeResource::Connection)?,
             ));
@@ -132,11 +132,17 @@ async fn connection(
                 Ok(())
             };
             Ok(Box::new(
-                bridge::Bridge::create(executable("adb")?, serial, listener, &observe).await?,
+                bridge::Bridge::create(
+                    executable("adb")?,
+                    target.as_ref().and_then(Identity::adb_serial),
+                    listener,
+                    &observe,
+                )
+                .await?,
             ))
         }
         #[cfg(feature = "accessory-transport")]
-        Target::Usb(_) => {
+        Some(Identity::UsbPeer(_)) => {
             use std::os::fd::AsFd;
             Ok(Box::new(usb::native(
                 profile,
@@ -151,7 +157,9 @@ async fn connection(
             )?))
         }
         #[cfg(not(feature = "accessory-transport"))]
-        Target::Usb(_) => anyhow::bail!("direct-USB camera requires accessory-transport support"),
+        Some(Identity::UsbPeer(_)) => {
+            anyhow::bail!("direct-USB camera requires accessory-transport support")
+        }
     }
 }
 

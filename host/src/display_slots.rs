@@ -6,10 +6,11 @@ use blent_config::connection::pairing::PeerId;
 
 mod contract;
 mod intent;
-pub use contract::{Owner, Plan, Reservations, Ticket};
+use blent_config::tablets::Identity;
+pub use contract::{Plan, Reservations, Ticket};
 
 struct Entry {
-    owner: Owner,
+    owner: Identity,
     ticket: Ticket,
     closing: bool,
 }
@@ -38,11 +39,11 @@ impl Slots {
         self.selected = peer;
     }
 
-    pub fn enabled(&self, owner: &Owner) -> bool {
+    pub fn enabled(&self, owner: &Identity) -> bool {
         self.intents.enabled(owner)
     }
 
-    pub fn set_enabled(&mut self, owner: Owner, enabled: bool) -> Result<()> {
+    pub fn set_enabled(&mut self, owner: Identity, enabled: bool) -> Result<()> {
         self.intents.set_enabled(owner, enabled)
     }
 
@@ -52,7 +53,7 @@ impl Slots {
             .iter()
             .flatten()
             .map(|entry| Assignment {
-                target: entry.owner.target(),
+                target: entry.owner.clone(),
                 lease: entry.ticket.lease(),
                 phase: if entry.closing {
                     Phase::Stopping
@@ -62,14 +63,14 @@ impl Slots {
             })
             .collect()
     }
-    pub fn owner(&self, ticket: Ticket) -> Option<&Owner> {
+    pub fn owner(&self, ticket: Ticket) -> Option<&Identity> {
         self.entry(ticket).map(|entry| &entry.owner)
     }
     /// Reservation lifecycle only; an open ticket is not media admission.
     pub fn closing(&self, ticket: Ticket) -> Option<bool> {
         self.entry(ticket).map(|entry| entry.closing)
     }
-    pub fn ticket(&self, owner: &Owner) -> Option<Ticket> {
+    pub fn ticket(&self, owner: &Identity) -> Option<Ticket> {
         self.entries
             .iter()
             .flatten()
@@ -103,7 +104,7 @@ impl Slots {
                     .iter()
                     .flatten()
                     .rev()
-                    .find(|entry| matches!(entry.owner, Owner::Adb(_)))
+                    .find(|entry| matches!(entry.owner, Identity::Adb(_)))
             })
             .map(|entry| entry.ticket.instance)
     }
@@ -111,10 +112,10 @@ impl Slots {
         let Some(peer) = &self.selected else {
             return Plan::None;
         };
-        if !self.enabled(&Owner::Peer(peer.clone())) {
+        if !self.enabled(&Identity::UsbPeer(peer.clone())) {
             return Plan::None;
         }
-        if let Some(ticket) = self.ticket(&Owner::Peer(peer.clone())) {
+        if let Some(ticket) = self.ticket(&Identity::UsbPeer(peer.clone())) {
             return if self.entry(ticket).expect("owned ticket").closing {
                 Plan::Wait
             } else {
@@ -127,7 +128,7 @@ impl Slots {
         {
             Some((slot, None)) => Plan::Ready(slot),
             Some((_, Some(entry)))
-                if !entry.closing && self.intents.preempts(&Owner::Peer(peer.clone())) =>
+                if !entry.closing && self.intents.preempts(&Identity::UsbPeer(peer.clone())) =>
             {
                 Plan::Replace(entry.ticket)
             }
@@ -143,7 +144,7 @@ impl Slots {
         };
         if entry
             .as_ref()
-            .is_some_and(|entry| matches!(entry.owner, Owner::Peer(_)))
+            .is_some_and(|entry| matches!(entry.owner, Identity::UsbPeer(_)))
         {
             return false;
         }
@@ -163,21 +164,21 @@ impl Slots {
     pub fn next_adb_extra(&self) -> Option<u32> {
         (1..self.entries.len() as u32).find(|slot| self.adb_available(*slot))
     }
-    fn allowed(&self, owner: &Owner, instance: u32) -> bool {
+    fn allowed(&self, owner: &Identity, instance: u32) -> bool {
         if !self.enabled(owner) {
             return false;
         }
         match owner {
-            Owner::Adb(serial) => {
+            Identity::Adb(serial) => {
                 blent_config::tablets::validate_adb_serial(serial).is_ok()
                     && self.adb_available(instance)
             }
-            Owner::Peer(peer) => {
+            Identity::UsbPeer(peer) => {
                 self.selected.as_ref() == Some(peer) && self.plan() == Plan::Ready(instance)
             }
         }
     }
-    pub fn reserve(&mut self, owner: Owner, instance: u32) -> Result<Ticket> {
+    pub fn reserve(&mut self, owner: Identity, instance: u32) -> Result<Ticket> {
         ensure!(self.allowed(&owner, instance), "display slot unavailable");
         ensure!(
             self.ticket(&owner).is_none(),
@@ -217,7 +218,7 @@ impl Slots {
 }
 impl Reservations for Slots {
     fn open_peer(&self, ticket: Ticket, peer: &PeerId) -> bool {
-        self.owner(ticket) == Some(&Owner::Peer(peer.clone()))
+        self.owner(ticket) == Some(&Identity::UsbPeer(peer.clone()))
             && self.closing(ticket) == Some(false)
     }
 }

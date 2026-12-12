@@ -2,13 +2,14 @@
 //! connection authority nor Android camera permission. Native adapters own both.
 use super::{CameraProfile, Lens};
 use crate::connection::management::Camera;
+use crate::tablets::Identity;
 use anyhow::{ensure, Result};
 
-pub use crate::connection::media::{Connection, Invitation, InvitationResult, Target, Transports};
+pub use crate::connection::media::{Connection, Invitation, InvitationResult, Transports};
 
 impl CameraProfile {
-    pub fn target(&self) -> Result<Target<'_>> {
-        Target::parse(self.serial.as_deref(), self.usb_peer.as_deref())
+    pub fn target(&self) -> Result<Option<Identity>> {
+        Identity::selection(self.serial.as_deref(), self.usb_peer.as_deref())
     }
 
     /// The invitation authorizes encoded output dimensions. The tablet selects its capture input.

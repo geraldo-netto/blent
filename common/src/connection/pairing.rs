@@ -3,8 +3,15 @@ use super::wire::MAX_COUNTER;
 use anyhow::{ensure, Result};
 
 /// SHA-256 of the exact DER certificate, computed by the stock TLS adapter.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(try_from = "String")]
 pub struct PeerId(String);
+impl TryFrom<String> for PeerId {
+    type Error = anyhow::Error;
+    fn try_from(value: String) -> Result<Self> {
+        Self::parse(value)
+    }
+}
 impl PeerId {
     pub fn parse(value: String) -> Result<Self> {
         ensure!(

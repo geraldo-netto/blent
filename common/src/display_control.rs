@@ -1,35 +1,11 @@
 //! Per-tablet display intent/status protocol, independent of native slots,
 //! process IDs, IPC mechanisms and UI. Replies acknowledge intent; only absence
 //! of the original lease in the same owner's complete snapshot means retirement.
-use crate::{connection::pairing::PeerId, tablets::Identity};
+use crate::tablets::Identity;
 use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
 
 pub const MAX_FRAME: usize = 32_768;
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "transport", content = "identity", rename_all = "snake_case")]
-pub enum Target {
-    Adb(String),
-    Usb(String),
-}
-
-impl Target {
-    pub fn from_identity(identity: &Identity) -> Self {
-        match identity {
-            Identity::Adb(serial) => Self::Adb(serial.clone()),
-            Identity::UsbPeer(peer) => Self::Usb(peer.as_str().to_owned()),
-        }
-    }
-    pub fn identity(&self) -> Result<Identity> {
-        let identity = match self {
-            Self::Adb(serial) => Identity::Adb(serial.clone()),
-            Self::Usb(peer) => Identity::UsbPeer(PeerId::parse(peer.clone())?),
-        };
-        identity.validate()?;
-        Ok(identity)
-    }
-}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -59,7 +35,7 @@ pub enum Phase {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Assignment {
-    pub target: Target,
+    pub target: Identity,
     pub lease: Lease,
     pub phase: Phase,
 }
@@ -85,7 +61,8 @@ impl Snapshot {
         let mut identities = Vec::new();
         for assignment in &self.assignments {
             assignment.lease.validate()?;
-            let identity = assignment.target.identity()?;
+            assignment.target.validate()?;
+            let identity = &assignment.target;
             ensure!(!identities.contains(&identity), "duplicate display target");
             ensure!(
                 slots.insert(assignment.lease.slot),
@@ -103,7 +80,7 @@ pub enum Command {
     Inspect {},
     Set {
         owner: String,
-        target: Target,
+        target: Identity,
         enabled: bool,
         expected: Option<Lease>,
     },
@@ -124,7 +101,7 @@ impl Command {
             crate::connection::media::valid_credential(owner),
             "invalid display owner"
         );
-        target.identity()?;
+        target.validate()?;
         ensure!(
             *enabled == expected.is_none(),
             "Stop requires an original lease; Start requires no lease"

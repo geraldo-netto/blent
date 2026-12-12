@@ -1,8 +1,9 @@
 //! Linux audio transport and isolated PipeWire adapter.
 use crate::{audio_control::Report, camera_control::cancelled};
 use anyhow::{ensure, Context, Result};
-use blent_config::audio::connection::{Connection, Target};
+use blent_config::audio::connection::Connection;
 use blent_config::audio::{AudioGrant, AudioOptions, AudioState, Direction};
+use blent_config::tablets::Identity;
 use std::{
     path::{Path, PathBuf},
     time::Duration,
@@ -74,14 +75,17 @@ async fn connection(
     _report: &Report,
 ) -> Result<Box<dyn Connection<blent_config::audio::AudioProfile>>> {
     match options.target()? {
-        Target::Adb(serial) => Ok(Box::new(
-            adb::Bridge::create(executable("adb")?, serial, listener, &|proof| {
-                _report.retain(proof)
-            })
+        target @ (None | Some(Identity::Adb(_))) => Ok(Box::new(
+            adb::Bridge::create(
+                executable("adb")?,
+                target.as_ref().and_then(Identity::adb_serial),
+                listener,
+                &|proof| _report.retain(proof),
+            )
             .await?,
         )),
         #[cfg(feature = "accessory-transport")]
-        Target::Usb(_) => {
+        Some(Identity::UsbPeer(_)) => {
             use std::os::fd::AsFd;
             let retained = std::net::TcpListener::from(listener.as_fd().try_clone_to_owned()?);
             Ok(Box::new(usb::native(
@@ -93,7 +97,9 @@ async fn connection(
             )?))
         }
         #[cfg(not(feature = "accessory-transport"))]
-        Target::Usb(_) => anyhow::bail!("direct-USB audio requires accessory-transport support"),
+        Some(Identity::UsbPeer(_)) => {
+            anyhow::bail!("direct-USB audio requires accessory-transport support")
+        }
     }
 }
 

@@ -206,7 +206,7 @@ async fn t1668_silent_peer_cannot_hold_authentication() {
 async fn t1668_missing_tablet_answer_fails_at_the_deadline() {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let deadline = tokio::time::Instant::now() + Duration::from_millis(50);
-    let error = protocol::receive(&listener, &token(), deadline, Target::Adb(None))
+    let error = protocol::receive(&listener, &token(), deadline, None)
         .await
         .unwrap_err();
     assert!(format!("{error:#}").contains("did not answer"));
@@ -221,7 +221,7 @@ async fn t1668_missing_tablet_answer_fails_at_the_deadline() {
         tokio::time::sleep(Duration::from_millis(500)).await;
     });
     let deadline = tokio::time::Instant::now() + Duration::from_millis(200);
-    let error = protocol::receive(&listener, &token(), deadline, Target::Adb(None))
+    let error = protocol::receive(&listener, &token(), deadline, None)
         .await
         .unwrap_err();
     assert!(format!("{error:#}").contains("did not finish"));

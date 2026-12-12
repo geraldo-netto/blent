@@ -1,6 +1,6 @@
 use super::*;
 use blent_config::{
-    display_control::{Command as DisplayCommand, Reply, Snapshot, Target},
+    display_control::{Command as DisplayCommand, Reply, Snapshot},
     linux::display_control::Server,
     tablets::Identity,
     workspace::{Device, Presence},
@@ -140,7 +140,7 @@ fn t1273_display_adapter_and_actions_use_exact_live_owner_and_target() {
             for index in 0..5 {
                 let call = server.next().await.unwrap();
                 if index == 0 { assert!(matches!(call.command, DisplayCommand::Inspect {})); }
-                else { assert!(matches!(&call.command, DisplayCommand::Set { target: Target::Adb(serial), .. } if serial == "first")); }
+                else { assert!(matches!(&call.command, DisplayCommand::Set { target: blent_config::tablets::Identity::Adb(serial), .. } if serial == "first")); }
                 server.respond(call, Reply { snapshot: Snapshot { owner: "a".repeat(64), assignments: vec![] }, error: (index == 2).then(|| "fixture admission rejected".into()) });
             }
             assert!(tokio::time::timeout(std::time::Duration::from_millis(100), server.next()).await.is_err());
@@ -158,7 +158,7 @@ fn t1273_display_adapter_and_actions_use_exact_live_owner_and_target() {
     assert!(status.display_error.is_none());
     let command = DisplayCommand::Set {
         owner: "a".repeat(64),
-        target: Target::Adb("first".into()),
+        target: blent_config::tablets::Identity::Adb("first".into()),
         enabled: true,
         expected: None,
     };
@@ -187,7 +187,7 @@ fn exercise_display_actions() {
         display: Some(Snapshot {
             owner: "a".repeat(64),
             assignments: vec![Assignment {
-                target: Target::Adb("first".into()),
+                target: blent_config::tablets::Identity::Adb("first".into()),
                 lease: Lease {
                     slot: 0,
                     generation: 1,

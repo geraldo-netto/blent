@@ -21,12 +21,45 @@ pub fn validate_adb_serial(serial: &str) -> Result<()> {
     Ok(())
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub enum Identity {
-    Adb(String),
+    #[serde(rename = "serial")]
+    Adb(#[serde(deserialize_with = "read_serial", serialize_with = "write_serial")] String),
+    #[serde(rename = "peer")]
     UsbPeer(PeerId),
 }
+
+fn write_serial<S: serde::Serializer>(
+    serial: &str,
+    output: S,
+) -> std::result::Result<S::Ok, S::Error> {
+    validate_adb_serial(serial).map_err(serde::ser::Error::custom)?;
+    output.serialize_str(serial)
+}
+
+fn read_serial<'de, D: serde::Deserializer<'de>>(
+    input: D,
+) -> std::result::Result<String, D::Error> {
+    let serial = String::deserialize(input)?;
+    validate_adb_serial(&serial).map_err(serde::de::Error::custom)?;
+    Ok(serial)
+}
+
 impl Identity {
+    /// An absent selection requests automatic ADB discovery. Peers must be explicit.
+    pub fn selection(serial: Option<&str>, peer: Option<&str>) -> Result<Option<Self>> {
+        match (serial, peer) {
+            (None, None) => Ok(None),
+            (Some(serial), None) => {
+                validate_adb_serial(serial)?;
+                Ok(Some(Self::Adb(serial.to_owned())))
+            }
+            (None, Some(peer)) => Ok(Some(Self::UsbPeer(PeerId::parse(peer.to_owned())?))),
+            (Some(_), Some(_)) => anyhow::bail!("serial and USB peer are mutually exclusive"),
+        }
+    }
+
     pub fn adb_serial(&self) -> Option<&str> {
         match self {
             Self::Adb(serial) => Some(serial),
@@ -45,7 +78,7 @@ impl Identity {
             Self::UsbPeer(peer) => format!("USB tablet ({})", &peer.as_str()[..12]),
         }
     }
-    pub(crate) fn validate(&self) -> Result<()> {
+    pub fn validate(&self) -> Result<()> {
         if let Self::Adb(serial) = self {
             validate_adb_serial(serial)?;
         }
@@ -78,20 +111,16 @@ impl TabletSession {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Record {
-    #[serde(default)]
-    serial: Option<String>,
-    #[serde(default)]
-    peer: Option<String>,
+    #[serde(flatten)]
+    identity: Identity,
     instance: u32,
     video_port: u16,
     input_port: u16,
 }
 #[derive(Serialize)]
 struct Output<'a> {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    serial: Option<&'a str>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    peer: Option<&'a str>,
+    #[serde(flatten)]
+    identity: &'a Identity,
     instance: u32,
     video_port: u16,
     input_port: u16,
@@ -99,13 +128,8 @@ struct Output<'a> {
 impl TryFrom<Record> for TabletSession {
     type Error = anyhow::Error;
     fn try_from(record: Record) -> Result<Self> {
-        let identity = match (record.serial, record.peer) {
-            (Some(serial), None) => Identity::Adb(serial),
-            (None, Some(peer)) => Identity::UsbPeer(PeerId::parse(peer)?),
-            _ => anyhow::bail!("ambiguous or missing display identity"),
-        };
         let session = Self {
-            identity,
+            identity: record.identity,
             instance: record.instance,
             video_port: record.video_port,
             input_port: record.input_port,
@@ -121,8 +145,7 @@ impl Serialize for TabletSession {
     ) -> std::result::Result<S::Ok, S::Error> {
         self.validate().map_err(serde::ser::Error::custom)?;
         Output {
-            serial: self.identity.adb_serial(),
-            peer: self.identity.peer().map(PeerId::as_str),
+            identity: &self.identity,
             instance: self.instance,
             video_port: self.video_port,
             input_port: self.input_port,

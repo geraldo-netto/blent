@@ -2,8 +2,9 @@
 //! The session never selects another tablet, reconnects or replays a request.
 use crate::{camera_control::cancelled, nfc_control::Report};
 use anyhow::{Context, Result};
-use blent_config::connection::media::{Connection, Target, Transports};
+use blent_config::connection::media::{Connection, Transports};
 use blent_config::nfc::{control::NfcState, NfcProfile, Outcome};
+use blent_config::tablets::Identity;
 use std::{path::PathBuf, time::Duration};
 use tokio::{net::TcpListener, sync::watch};
 
@@ -69,18 +70,24 @@ async fn connection(
     report: &Report,
 ) -> Result<Box<dyn Connection<NfcProfile>>> {
     match profile.target()? {
-        Target::Adb(serial) => {
+        target @ (None | Some(Identity::Adb(_))) => {
             let original = std::sync::Mutex::new(Some(report.reserve_native()?));
             let observe = |proof| {
                 original.lock().unwrap().take().unwrap().bind(proof);
                 Ok(())
             };
             Ok(Box::new(
-                adb::Bridge::create(adb()?, serial, listener, &observe).await?,
+                adb::Bridge::create(
+                    adb()?,
+                    target.as_ref().and_then(Identity::adb_serial),
+                    listener,
+                    &observe,
+                )
+                .await?,
             ))
         }
         #[cfg(feature = "accessory-transport")]
-        Target::Usb(_) => {
+        Some(Identity::UsbPeer(_)) => {
             use crate::broker::linux::client::Launch;
             Ok(Box::new(usb_connection(
                 profile,
@@ -91,7 +98,9 @@ async fn connection(
             )?))
         }
         #[cfg(not(feature = "accessory-transport"))]
-        Target::Usb(_) => anyhow::bail!("Direct-USB NFC requires accessory-transport support"),
+        Some(Identity::UsbPeer(_)) => {
+            anyhow::bail!("Direct-USB NFC requires accessory-transport support")
+        }
     }
 }
 

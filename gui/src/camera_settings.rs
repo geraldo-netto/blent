@@ -241,7 +241,7 @@ impl Panel {
         if !self.transports.supports(&target) {
             return Err("Selected camera transport is unavailable on this backend.".into());
         }
-        Ok(crate::media_owner::identity(target))
+        Ok(target)
     }
 
     fn start(&mut self, options: CameraProfile) -> Result<(), String> {

@@ -59,7 +59,7 @@ async fn held_resume(
     assert!(fixture.connections.status().is_empty());
     let ticket = fixture
         .slots
-        .ticket(&blent::display_slots::Owner::Peer(peer(2)))
+        .ticket(&blent_config::tablets::Identity::UsbPeer(peer(2)))
         .unwrap();
     assert_eq!(fixture.slots.closing(ticket), Some(false));
     discard_queued(&mut fixture.received);

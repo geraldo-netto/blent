@@ -15,9 +15,8 @@ mod retirement;
 mod routes;
 #[cfg(feature = "accessory-transport")]
 mod usb_display;
-use blent::display_slots::{
-    Owner as DisplayOwner, Plan as DisplayPlan, Slots, Ticket as DisplayTicket,
-};
+use blent::display_slots::{Plan as DisplayPlan, Slots, Ticket as DisplayTicket};
+use blent_config::tablets::Identity as DisplayOwner;
 type RetiredDisplay = (String, u32, DisplayTicket);
 pub(crate) use routes::RouteOwner;
 

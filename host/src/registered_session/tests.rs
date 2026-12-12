@@ -1,10 +1,7 @@
 use super::*;
-use crate::{
-    display_slots::{Owner as SlotOwner, Slots},
-    display_test_support::*,
-    media::EncoderSettings,
-};
+use crate::{display_slots::Slots, display_test_support::*, media::EncoderSettings};
 use blent_config::connection::{management::Credential, registration_client::Phase, routes::Link};
+use blent_config::tablets::Identity as SlotOwner;
 use std::sync::{atomic::Ordering, Arc, Mutex};
 use tokio::sync::watch;
 
@@ -25,7 +22,7 @@ impl Fixture {
         let mut slots = Slots::new(1).unwrap();
         slots.select(Some(candidate.peer().clone()));
         let ticket = slots
-            .reserve(SlotOwner::Peer(candidate.peer().clone()), 0)
+            .reserve(SlotOwner::UsbPeer(candidate.peer().clone()), 0)
             .unwrap();
         let request = Request::new(
             &slots,
@@ -110,14 +107,20 @@ fn t925_capacity_waits_for_both_registration_and_native_session() {
         fixture.session.poll(now).unwrap();
         assert_eq!(fixture.session.state(), State::Retiring);
         assert!(!fixture.session.retired());
-        assert!(fixture.slots.reserve(SlotOwner::Peer(peer(2)), 0).is_err());
+        assert!(fixture
+            .slots
+            .reserve(SlotOwner::UsbPeer(peer(2)), 0)
+            .is_err());
         fixture.native.done.store(true, Ordering::SeqCst);
         client.done.store(true, Ordering::SeqCst);
         fixture.session.poll(now).unwrap();
         assert!(fixture.session.retired());
         assert_eq!(fixture.session.state(), State::Retired);
         fixture.slots.retired(ticket).unwrap();
-        assert!(fixture.slots.reserve(SlotOwner::Peer(peer(2)), 0).is_ok());
+        assert!(fixture
+            .slots
+            .reserve(SlotOwner::UsbPeer(peer(2)), 0)
+            .is_ok());
     }
 }
 #[test]
@@ -204,7 +207,7 @@ fn t925_preflight_rejects_wrong_stale_capacity_ports_and_retry_bounds() {
     let candidate = candidate();
     let mut slots = Slots::new(1).unwrap();
     slots.select(Some(peer(2)));
-    let ticket = slots.reserve(SlotOwner::Peer(peer(2)), 0).unwrap();
+    let ticket = slots.reserve(SlotOwner::UsbPeer(peer(2)), 0).unwrap();
     for ports in [(0, 1), (1, 0), (1, 1), (u16::MAX, u16::MAX)] {
         assert!(Request::new(
             &slots,
@@ -236,7 +239,7 @@ fn t925_preflight_rejects_wrong_stale_capacity_ports_and_retry_bounds() {
     )
     .is_err());
     slots.select(Some(peer(3)));
-    let other = slots.reserve(SlotOwner::Peer(peer(3)), 0).unwrap();
+    let other = slots.reserve(SlotOwner::UsbPeer(peer(3)), 0).unwrap();
     assert!(Request::new(&slots, candidate, other, (1, 2), Duration::from_secs(1)).is_err());
 }
 
@@ -245,7 +248,7 @@ fn t925_closing_capacity_cannot_start_another_display_owner() {
     let candidate = candidate();
     let mut slots = Slots::new(1).unwrap();
     slots.select(Some(peer(2)));
-    let ticket = slots.reserve(SlotOwner::Peer(peer(2)), 0).unwrap();
+    let ticket = slots.reserve(SlotOwner::UsbPeer(peer(2)), 0).unwrap();
     slots.close(ticket).unwrap();
     assert!(
         Request::new(
@@ -290,7 +293,7 @@ fn t925_cancelled_preflight_cannot_bind_over_replacement_authority() {
     let candidate = candidate();
     let mut slots = Slots::new(1).unwrap();
     slots.select(Some(peer(2)));
-    let ticket = slots.reserve(SlotOwner::Peer(peer(2)), 0).unwrap();
+    let ticket = slots.reserve(SlotOwner::UsbPeer(peer(2)), 0).unwrap();
     let request = Request::new(
         &slots,
         candidate,
@@ -302,7 +305,7 @@ fn t925_cancelled_preflight_cannot_bind_over_replacement_authority() {
     slots.close(ticket).unwrap();
     slots.retired(ticket).unwrap();
     slots.select(Some(peer(3)));
-    slots.reserve(SlotOwner::Peer(peer(3)), 0).unwrap();
+    slots.reserve(SlotOwner::UsbPeer(peer(3)), 0).unwrap();
     let (settings, _) = watch::channel(settings());
     let attachment = Attachment::new(settings);
     let replacement = attachment

@@ -3,10 +3,11 @@
 //! error may release it only after proving no native work or exposure remains.
 use crate::{
     connection_discovery::{Candidate, Discovery},
-    display_slots::{Owner, Plan, Slots, Ticket},
+    display_slots::{Plan, Slots, Ticket},
     registered_session::{Bindings, Request, Session},
 };
 use anyhow::{ensure, Result};
+use blent_config::tablets::Identity;
 use blent_config::tablets::TabletSession;
 use std::{
     collections::BTreeMap,
@@ -157,9 +158,9 @@ impl Connections {
         }
     }
     fn eligible(&self, slots: &Slots, candidate: &Candidate, now: Instant) -> bool {
-        slots.enabled(&Owner::Peer(candidate.peer().clone()))
+        slots.enabled(&Identity::UsbPeer(candidate.peer().clone()))
             && slots
-                .ticket(&Owner::Peer(candidate.peer().clone()))
+                .ticket(&Identity::UsbPeer(candidate.peer().clone()))
                 .is_none()
             && self
                 .retries
@@ -177,7 +178,7 @@ impl Connections {
             .ports
             .get(instance as usize)
             .ok_or_else(|| anyhow::anyhow!("connection capacity mismatch"))?;
-        let ticket = slots.reserve(Owner::Peer(candidate.peer().clone()), instance)?;
+        let ticket = slots.reserve(Identity::UsbPeer(candidate.peer().clone()), instance)?;
         let request = Request::new(slots, candidate.clone(), ticket, ports, self.retry)
             .expect("validated reserved connection");
         self.starting.insert(

@@ -1,12 +1,13 @@
 //! Audio invitation policy, independent of transport/native implementation.
 use super::{AudioOptions, AudioProfile, Direction};
 use crate::connection::management::{Audio, Resource};
-pub use crate::connection::media::{Connection, Invitation, InvitationResult, Target, Transports};
+pub use crate::connection::media::{Connection, Invitation, InvitationResult, Transports};
+use crate::tablets::Identity;
 use anyhow::Result;
 
 impl AudioOptions {
-    pub fn target(&self) -> Result<Target<'_>> {
-        Target::parse(self.serial.as_deref(), self.usb_peer.as_deref())
+    pub fn target(&self) -> Result<Option<Identity>> {
+        Identity::selection(self.serial.as_deref(), self.usb_peer.as_deref())
     }
 
     pub fn validate(&self) -> Result<()> {

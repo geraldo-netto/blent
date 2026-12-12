@@ -1,6 +1,6 @@
 //! T1086: isolated fake ADB only; no native tablet discovery or media devices.
 use super::*;
-use blent_config::{connection::media::Target, retirement::Completion};
+use blent_config::{retirement::Completion, tablets::Identity};
 use std::{
     path::{Path, PathBuf},
     sync::Mutex,
@@ -135,40 +135,44 @@ async fn original_and_replacement(
 ) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     fixture.config("tablet-A", "ok");
-    let intent = OriginalTarget::new(Target::Adb(None)).unwrap();
+    let intent = OriginalTarget::new(None).unwrap();
     assert_eq!(
-        bind(&intent, record).await.unwrap().target(),
-        Target::Adb(Some("tablet-A"))
+        bind(&intent, record).await.unwrap(),
+        &Identity::Adb("tablet-A".to_owned())
     );
     proofs.settle().await;
     fixture.config("tablet-B", "ok");
     let bound = bind(&intent, record).await.unwrap();
-    assert_eq!(bound.target(), Target::Adb(Some("tablet-A")));
+    assert_eq!(bound, &Identity::Adb("tablet-A".to_owned()));
     assert_eq!(
         proofs.count(),
         0,
         "T1086 cached intent performed another native lookup"
     );
-    let Target::Adb(serial) = bound.target() else {
+    let Identity::Adb(serial) = bound else {
         panic!("T1086 changed transport")
     };
     assert!(crate::camera::bridge::Bridge::create(
         fixture.adb.clone(),
-        serial,
+        Some(serial),
         &listener,
         &|_| Ok(())
     )
     .await
     .is_err());
-    let fresh = OriginalTarget::new(Target::Adb(None)).unwrap();
-    let Target::Adb(serial) = bind(&fresh, record).await.unwrap().target() else {
+    let fresh = OriginalTarget::new(None).unwrap();
+    let Identity::Adb(serial) = bind(&fresh, record).await.unwrap() else {
         panic!("T1086 changed transport")
     };
-    assert_eq!(serial, Some("tablet-B"));
-    let bridge =
-        crate::camera::bridge::Bridge::create(fixture.adb.clone(), serial, &listener, &|_| Ok(()))
-            .await
-            .unwrap();
+    assert_eq!(serial, "tablet-B");
+    let bridge = crate::camera::bridge::Bridge::create(
+        fixture.adb.clone(),
+        Some(serial),
+        &listener,
+        &|_| Ok(()),
+    )
+    .await
+    .unwrap();
     bridge.close().await.unwrap();
     proofs.settle().await;
     let calls = fixture.calls();
@@ -189,23 +193,25 @@ async fn invalid_lookup_results(
 ) {
     for mode in ["empty", "fail", "invalid"] {
         fixture.config("unusable", mode);
-        let intent = OriginalTarget::new(Target::Adb(None)).unwrap();
+        let intent = OriginalTarget::new(None).unwrap();
         assert!(bind(&intent, record).await.is_err());
         proofs.settle().await;
     }
     let absent = fixture.root.path().join("absent");
     std::env::set_var("PATH", &absent);
-    let automatic = OriginalTarget::new(Target::Adb(None)).unwrap();
+    let automatic = OriginalTarget::new(None).unwrap();
     assert!(bind(&automatic, record).await.is_err());
-    let explicit = OriginalTarget::new(Target::Adb(Some(" exact serial; $(never) "))).unwrap();
+    let explicit =
+        OriginalTarget::new(Some(Identity::Adb(" exact serial; $(never) ".to_owned()))).unwrap();
     assert_eq!(
-        bind(&explicit, record).await.unwrap().target(),
-        Target::Adb(Some(" exact serial; $(never) "))
+        bind(&explicit, record).await.unwrap(),
+        &Identity::Adb(" exact serial; $(never) ".to_owned())
     );
-    let usb = OriginalTarget::new(Target::parse(None, Some(&"ab".repeat(32))).unwrap()).unwrap();
+    let usb =
+        OriginalTarget::new(Identity::selection(None, Some(&"ab".repeat(32))).unwrap()).unwrap();
     assert!(matches!(
-        bind(&usb, record).await.unwrap().target(),
-        Target::Usb(_)
+        bind(&usb, record).await.unwrap(),
+        &Identity::UsbPeer(_)
     ));
     assert!(
         crate::adb_command::output_observed(&absent, &["get-serialno"], record)
@@ -231,7 +237,7 @@ async fn cancelled_lookup(
     record: &(dyn Fn(Completion) + Send + Sync),
 ) {
     fixture.config("late-A", "hold");
-    let intent = OriginalTarget::new(Target::Adb(None)).unwrap();
+    let intent = OriginalTarget::new(None).unwrap();
     let mut pending = Box::pin(bind(&intent, record));
     let entry = fixture.root.path().join("entered");
     tokio::select! {
@@ -247,8 +253,8 @@ async fn cancelled_lookup(
     proofs.settle().await;
     fixture.config("first-effective-B", "ok");
     assert_eq!(
-        bind(&intent, record).await.unwrap().target(),
-        Target::Adb(Some("first-effective-B"))
+        bind(&intent, record).await.unwrap(),
+        &Identity::Adb("first-effective-B".to_owned())
     );
     proofs.settle().await;
 }
@@ -262,7 +268,7 @@ async fn bounded_output(
         std::env::set_var("BLENT_COMMAND_STDOUT_BYTES", limit.to_string());
         for length in [limit - 1, limit, limit + 1] {
             fixture.config(&"a".repeat(length), "ok");
-            let intent = OriginalTarget::new(Target::Adb(None)).unwrap();
+            let intent = OriginalTarget::new(None).unwrap();
             // Fake ADB emits one newline in addition to the serial bytes.
             assert_eq!(bind(&intent, record).await.is_ok(), length < limit);
             proofs.settle().await;

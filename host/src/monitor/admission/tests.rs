@@ -29,7 +29,10 @@ async fn t917_usb_preempts_adb_only_after_owned_cleanup_and_rejects_stale_retire
     assert_eq!(state.slots.plan(), DisplayPlan::Wait);
     state.retired(retired.clone());
     assert_eq!(state.slots.plan(), DisplayPlan::Ready(0));
-    let usb = state.slots.reserve(DisplayOwner::Peer(peer(1)), 0).unwrap();
+    let usb = state
+        .slots
+        .reserve(DisplayOwner::UsbPeer(peer(1)), 0)
+        .unwrap();
     state.retired(retired);
     assert_eq!(state.slots.plan(), DisplayPlan::Current(usb));
     let native_lease = state.config.tablet.lease();

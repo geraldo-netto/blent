@@ -146,7 +146,7 @@ impl Panel {
         if !(self.transports)(direction).supports(&target) {
             return Err("Selected audio transport is unavailable on this backend.".into());
         }
-        Ok(crate::media_owner::identity(target))
+        Ok(target)
     }
 
     fn start(&mut self, options: AudioOptions, direction: Direction) -> Result<(), String> {

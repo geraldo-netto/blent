@@ -17,15 +17,18 @@ use tokio::sync::watch;
 fn t1274_disabled_usb_target_does_not_block_or_stop_its_sibling() {
     let mut f = Fixture::new(2);
     f.links(&[(1, 2, 1), (2, 3, 1)]);
-    f.slots.set_enabled(Owner::Peer(peer(2)), false).unwrap();
+    f.slots.set_enabled(Identity::UsbPeer(peer(2)), false).unwrap();
     let admission = f.start();
-    assert_eq!(f.slots.owner(admission.ticket), Some(&Owner::Peer(peer(3))));
+    assert_eq!(
+        f.slots.owner(admission.ticket),
+        Some(&Identity::UsbPeer(peer(3)))
+    );
     let ticket = admission.ticket;
     let _live = f.bind(admission);
     assert_eq!(f.slots.closing(ticket), Some(false));
-    f.slots.set_enabled(Owner::Peer(peer(2)), true).unwrap();
+    f.slots.set_enabled(Identity::UsbPeer(peer(2)), true).unwrap();
     let next = f.start();
-    assert_eq!(f.slots.owner(next.ticket), Some(&Owner::Peer(peer(2))));
+    assert_eq!(f.slots.owner(next.ticket), Some(&Identity::UsbPeer(peer(2))));
     assert_eq!(f.slots.closing(ticket), Some(false));
     f.connections.failed(&mut f.slots, next, f.now);
 }
@@ -157,7 +160,7 @@ impl Fixture {
 #[test]
 fn t927_all_peers_progress_and_ambiguous_new_admission_never_preempts_adb() {
     let mut f = Fixture::new(3);
-    let adb = f.slots.reserve(Owner::Adb("ADB".into()), 0).unwrap();
+    let adb = f.slots.reserve(Identity::Adb("ADB".into()), 0).unwrap();
     f.links(&[(1, 2, 1), (2, 2, 1)]);
     assert!(matches!(
         f.connections.plan(&mut f.slots, f.now).unwrap(),
@@ -202,7 +205,7 @@ fn t927_source_loss_and_changed_ticket_hold_capacity_until_joined_cleanup() {
         f.links(&[(1, 2, 1)]);
         let admission = f.start();
         let (native, route) = f.bind(admission);
-        let ticket = f.slots.ticket(&Owner::Peer(peer(2))).unwrap();
+        let ticket = f.slots.ticket(&Identity::UsbPeer(peer(2))).unwrap();
         f.links(&[(1, 2, 2)]);
         assert!(f.connections.status().is_empty());
         assert_eq!(f.slots.closing(ticket), Some(true));
@@ -352,10 +355,10 @@ fn t927_bounded_invalid_ports_capacity_and_retry_fail_before_native_work() {
     }
     let mut f = Fixture::new(1);
     f.slots = Slots::new(2).unwrap();
-    f.slots.reserve(Owner::Adb("ADB".into()), 0).unwrap();
+    f.slots.reserve(Identity::Adb("ADB".into()), 0).unwrap();
     f.links(&[(1, 2, 1)]);
     assert!(f.connections.plan(&mut f.slots, f.now).is_err());
-    assert!(f.slots.ticket(&Owner::Peer(peer(2))).is_none());
+    assert!(f.slots.ticket(&Identity::UsbPeer(peer(2))).is_none());
 }
 #[test]
 fn t927_registration_failure_does_not_close_other_owner_or_hide_retirement() {
@@ -466,7 +469,7 @@ fn latest_instant(now: Instant) -> Instant {
 #[test]
 fn t927_exhausted_retry_clock_cannot_spin_or_preempt_another_display() {
     let mut f = Fixture::new(2);
-    let adb = f.slots.reserve(Owner::Adb("ADB".into()), 0).unwrap();
+    let adb = f.slots.reserve(Identity::Adb("ADB".into()), 0).unwrap();
     f.links(&[(1, 2, 1)]);
     let admission = f.start();
     f.now = latest_instant(f.now);

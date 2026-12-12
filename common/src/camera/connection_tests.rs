@@ -26,15 +26,22 @@ fn t1231_t1830_invites_the_encoded_output_and_preserves_the_export_profile() {
 
 #[test]
 fn t974_camera_transport_capabilities_are_independent_and_fail_closed() {
-    use connection::{Target, Transports};
+    use crate::tablets::Identity;
+    use connection::Transports;
     let peer = crate::connection::pairing::PeerId::parse("ab".repeat(32)).unwrap();
     for adb in [false, true] {
         for usb in [false, true] {
             let capabilities = Transports { adb, usb };
             assert_eq!(capabilities.available(), adb || usb);
-            assert_eq!(capabilities.supports(&Target::Adb(None)), adb);
-            assert_eq!(capabilities.supports(&Target::Adb(Some("tablet"))), adb);
-            assert_eq!(capabilities.supports(&Target::Usb(peer.clone())), usb);
+            assert_eq!(capabilities.supports(&None), adb);
+            assert_eq!(
+                capabilities.supports(&Some(Identity::Adb("tablet".to_owned()))),
+                adb
+            );
+            assert_eq!(
+                capabilities.supports(&Some(Identity::UsbPeer(peer.clone()))),
+                usb
+            );
         }
     }
     assert_eq!(
@@ -64,19 +71,19 @@ fn t931_usb_selection_rejects_ambiguous_or_invalid_settings() {
 
 #[test]
 fn t931_target_selection_and_saved_legacy_defaults_are_explicit() {
-    use connection::Target;
+    use crate::tablets::Identity;
     let mut profile: CameraProfile = serde_json::from_str("{}").unwrap();
-    assert_eq!(profile.target().unwrap(), Target::Adb(None));
+    assert_eq!(profile.target().unwrap(), None);
     let legacy = serde_json::to_value(&profile).unwrap();
     assert!(legacy.get("usb_peer").is_none());
     profile.serial = Some("tablet ' ; $()".into());
     assert_eq!(
         profile.target().unwrap(),
-        Target::Adb(profile.serial.as_deref())
+        profile.serial.clone().map(Identity::Adb)
     );
     profile.serial = None;
     profile.usb_peer = Some("1".repeat(64));
-    let Target::Usb(peer) = profile.target().unwrap() else {
+    let Some(Identity::UsbPeer(peer)) = profile.target().unwrap() else {
         panic!("T931 USB became ADB")
     };
     assert_eq!(peer.as_str(), "1".repeat(64));

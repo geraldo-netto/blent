@@ -1,7 +1,7 @@
 //! T1668: authenticate one tablet connection and read exactly one bounded outcome.
 use anyhow::{ensure, Context, Result};
-use blent_config::connection::media::Target;
 use blent_config::nfc::{wire, Outcome, ACK, FRAME_HEADER_BYTES, GREETING_BYTES};
+use blent_config::tablets::Identity;
 use futures_util::{stream::FuturesUnordered, StreamExt};
 use std::time::Duration;
 use tokio::{
@@ -21,9 +21,9 @@ pub(super) async fn receive(
     listener: &TcpListener,
     token: &str,
     deadline: Instant,
-    target: Target<'_>,
+    target: Option<Identity>,
 ) -> Result<Outcome> {
-    let usb = matches!(target, Target::Usb(_));
+    let usb = matches!(target, Some(Identity::UsbPeer(_)));
     let mut socket = tokio::time::timeout_at(deadline, authenticated_socket(listener, token, usb))
         .await
         .context("The tablet did not answer the NFC request in time")??;

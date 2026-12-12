@@ -125,7 +125,7 @@ impl Panel {
     /// even when a caller bypasses the disabled button.
     fn admissible(&self, profile: &NfcProfile) -> Result<Option<Identity>, String> {
         profile.validate().map_err(|e| e.to_string())?;
-        let target = crate::media_owner::identity(profile.target().map_err(|e| e.to_string())?);
+        let target = profile.target().map_err(|e| e.to_string())?;
         let transports = (self.transports)();
         let supported = |selected| crate::resource_workspace::supports(transports, selected);
         if !target.as_ref().map_or(transports.adb, supported) {

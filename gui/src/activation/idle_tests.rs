@@ -38,7 +38,7 @@ fn measured_window(mode: &str) {
     app.status.lock().unwrap().display = Some(blent_config::display_control::Snapshot {
         owner: "ab".repeat(32),
         assignments: vec![blent_config::display_control::Assignment {
-            target: blent_config::display_control::Target::Adb("T1551-tablet".into()),
+            target: blent_config::tablets::Identity::Adb("T1551-tablet".into()),
             lease: blent_config::display_control::Lease {
                 slot: 0,
                 generation: 1,

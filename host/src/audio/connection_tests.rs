@@ -195,7 +195,7 @@ async fn private_pipeline() {
     assert!(capabilities.adb);
     assert_eq!(capabilities.usb, cfg!(feature = "accessory-transport"));
     assert!(capabilities.available());
-    assert!(capabilities.supports(&blent_config::audio::connection::Target::Adb(None)));
+    assert!(capabilities.supports(&None));
 }
 async fn pipeline_once(root: &Path, direction: Direction, mode: u8) {
     let pending = mode == 0;

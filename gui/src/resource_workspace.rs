@@ -277,11 +277,11 @@ impl App {
         let Some(snapshot) = &status.display else {
             return;
         };
-        let target = blent_config::display_control::Target::from_identity(selected);
+        let target = selected.clone();
         let expected = snapshot
             .assignments
             .iter()
-            .find(|assignment| assignment.target == target)
+            .find(|assignment| &assignment.target == selected)
             .map(|assignment| assignment.lease);
         let command = blent_config::display_control::Command::Set {
             owner: snapshot.owner.clone(),
@@ -323,10 +323,7 @@ fn add_display_devices(
 ) -> Result<(), String> {
     snapshot.validate().map_err(|error| error.to_string())?;
     for assignment in &snapshot.assignments {
-        let identity = assignment
-            .target
-            .identity()
-            .map_err(|error| error.to_string())?;
+        let identity = &assignment.target;
         let device = Device::new(
             identity.clone(),
             identity.label(),
@@ -349,18 +346,17 @@ fn resource_tab(resource: Resource) -> Tab {
 }
 
 fn display_view(status: &Status, selected: &Identity) -> ResourceView {
-    use blent_config::display_control::{Phase, Target};
+    use blent_config::display_control::Phase;
     if !crate::capabilities().display || !status.daemon_running {
         return ResourceView::Unavailable;
     }
     let Some(snapshot) = &status.display else {
         return ResourceView::Here(Activity::Unknown);
     };
-    let target = Target::from_identity(selected);
     let Some(assignment) = snapshot
         .assignments
         .iter()
-        .find(|assignment| assignment.target == target)
+        .find(|assignment| &assignment.target == selected)
     else {
         return ResourceView::NotStarted;
     };

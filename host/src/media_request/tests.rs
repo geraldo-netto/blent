@@ -18,7 +18,7 @@ fn t991_camera_and_audio_requests_preserve_resource_profile_and_original_credent
                 background: true,
             })
         };
-        let target = Target::Usb(PeerId::parse("cd".repeat(32)).unwrap());
+        let target = Some(Identity::UsbPeer(PeerId::parse("cd".repeat(32)).unwrap()));
         let projected = request(target, resource, wire, &token).unwrap();
         assert_eq!(projected.peer.as_str(), "cd".repeat(32));
         assert_eq!(projected.resource, resource);
@@ -47,11 +47,11 @@ fn t991_camera_and_audio_reject_native_selection_resource_and_profile_mismatch_b
         buffer_ms: 40,
         background: false,
     });
-    let target = || Target::Usb(PeerId::parse("cd".repeat(32)).unwrap());
+    let target = || Some(Identity::UsbPeer(PeerId::parse("cd".repeat(32)).unwrap()));
     let token = "ab".repeat(32);
-    assert!(request(Target::Adb(None), Resource::Speakers, audio, &token).is_err());
+    assert!(request(None, Resource::Speakers, audio, &token).is_err());
     assert!(request(
-        Target::Adb(Some("tablet")),
+        Some(Identity::Adb("tablet".to_owned())),
         Resource::Microphone,
         audio,
         &token
@@ -112,7 +112,7 @@ fn t991_camera_and_audio_credential_byte_and_utf8_boundaries_are_checked_before_
 
 #[test]
 fn t991_camera_and_audio_original_requests_reject_mismatch_and_invalid_schema() {
-    let target = || Target::Usb(PeerId::parse("cd".repeat(32)).unwrap());
+    let target = || Some(Identity::UsbPeer(PeerId::parse("cd".repeat(32)).unwrap()));
     let wire = Profile::Audio(blent_config::connection::management::Audio {
         processing: 1,
         buffer_ms: 40,

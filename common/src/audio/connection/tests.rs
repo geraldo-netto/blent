@@ -23,24 +23,21 @@ fn t1650_audio_request_direction_is_checked_against_its_owner() {
 fn t977_transport_selection_is_explicit_and_independent_per_direction() {
     for direction in [Direction::Microphone, Direction::Speakers] {
         let mut options = AudioOptions::new(direction);
-        assert_eq!(options.target().unwrap(), Target::Adb(None));
+        assert_eq!(options.target().unwrap(), None);
         options.serial = Some("exact tablet; no shell interpolation".into());
         assert_eq!(
             options.target().unwrap(),
-            Target::Adb(options.serial.as_deref())
+            options.serial.clone().map(Identity::Adb)
         );
         options.usb_peer = Some("a".repeat(64));
         assert!(options.validate().is_err());
         options.serial = None;
-        let Target::Usb(peer) = options.target().unwrap() else {
+        let Some(Identity::UsbPeer(peer)) = options.target().unwrap() else {
             panic!("USB must stay USB")
         };
         assert_eq!(peer.as_str(), "a".repeat(64));
         assert!(options.validate().is_ok());
-        assert_eq!(
-            AudioOptions::new(direction).target().unwrap(),
-            Target::Adb(None)
-        );
+        assert_eq!(AudioOptions::new(direction).target().unwrap(), None);
     }
 }
 
@@ -126,7 +123,10 @@ fn t977_saved_adb_defaults_and_usb_roundtrips_are_passive() {
     let adb = r#"{"profile":{"direction":"microphone","processing":"raw","buffer_ms":20,"background":true},"serial":"original"}"#;
     let mut options: AudioOptions = serde_json::from_str(adb).unwrap();
     assert_eq!(options.usb_peer, None);
-    assert_eq!(options.target().unwrap(), Target::Adb(Some("original")));
+    assert_eq!(
+        options.target().unwrap(),
+        Some(Identity::Adb("original".to_owned()))
+    );
     assert!(!serde_json::to_string(&options)
         .unwrap()
         .contains("usb_peer"));
@@ -212,7 +212,10 @@ fn t977_cli_selects_exact_transport_and_preserves_profile() {
             background: true
         }
     );
-    assert!(matches!(options.target().unwrap(), Target::Usb(_)));
+    assert!(matches!(
+        options.target().unwrap(),
+        Some(Identity::UsbPeer(_))
+    ));
     assert!(
         Cli::try_parse_from(["blent", "audio", "--serial", "adb", "--usb-peer", &peer]).is_err()
     );
@@ -222,7 +225,7 @@ fn t977_cli_selects_exact_transport_and_preserves_profile() {
     };
     assert_eq!(
         args.options().target().unwrap(),
-        Target::Adb(Some("original"))
+        Some(Identity::Adb("original".to_owned()))
     );
     for value in ["-1", "65536", "NaN", ""] {
         assert!(Cli::try_parse_from(["blent", "audio", "--buffer-ms", value]).is_err());

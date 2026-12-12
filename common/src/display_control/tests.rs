@@ -4,7 +4,7 @@ fn snapshot() -> Snapshot {
     Snapshot {
         owner: "a".repeat(64),
         assignments: vec![Assignment {
-            target: Target::Adb("tablet".into()),
+            target: Identity::Adb("tablet".into()),
             lease: Lease {
                 slot: 0,
                 generation: 1,
@@ -18,7 +18,9 @@ fn snapshot() -> Snapshot {
 fn t1272_display_contract_round_trips_without_backend_types() {
     let mut snapshot = snapshot();
     snapshot.assignments.push(Assignment {
-        target: Target::Usb("b".repeat(64)),
+        target: Identity::UsbPeer(
+            crate::connection::pairing::PeerId::parse("b".repeat(64)).unwrap(),
+        ),
         lease: Lease {
             slot: 1,
             generation: 2,
@@ -29,17 +31,18 @@ fn t1272_display_contract_round_trips_without_backend_types() {
     let bytes = serde_json::to_vec(&snapshot).unwrap();
     let decoded: Snapshot = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(snapshot, decoded);
-    assert_eq!(
-        Target::from_identity(&Identity::Adb("x".into())),
-        Target::Adb("x".into())
-    );
-    let peer = Identity::UsbPeer(PeerId::parse("b".repeat(64)).unwrap());
-    assert_eq!(Target::from_identity(&peer).identity().unwrap(), peer);
+    for assignment in &decoded.assignments {
+        let wire = serde_json::to_value(&assignment.target).unwrap();
+        assert_eq!(
+            serde_json::from_value::<Identity>(wire).unwrap(),
+            assignment.target
+        );
+    }
     Command::Inspect {}.validate().unwrap();
     for enabled in [false, true] {
         let command = Command::Set {
             owner: snapshot.owner.clone(),
-            target: Target::Adb("tablet".into()),
+            target: Identity::Adb("tablet".into()),
             enabled,
             expected: (!enabled).then_some(Lease {
                 slot: 0,
@@ -66,19 +69,21 @@ fn t1272_display_contract_rejects_malformed_and_stale_lease_shapes() {
         }
     }
     for target in [
-        Target::Adb(String::new()),
-        Target::Adb("x".repeat(1025)),
-        Target::Adb("a\nb".into()),
-        Target::Usb("x".repeat(64)),
-        Target::Usb("b".repeat(63)),
+        Identity::Adb(String::new()),
+        Identity::Adb("x".repeat(1025)),
+        Identity::Adb("a\nb".into()),
     ] {
-        assert!(target.identity().is_err());
+        assert!(target.validate().is_err());
+        assert!(serde_json::to_string(&target).is_err());
+    }
+    for value in ["x".repeat(64), "b".repeat(63)] {
+        assert!(serde_json::from_value::<Identity>(serde_json::json!({"peer":value})).is_err());
     }
     let valid = snapshot();
     for enabled in [false, true] {
         let command = Command::Set {
             owner: valid.owner.clone(),
-            target: Target::Adb("tablet".into()),
+            target: Identity::Adb("tablet".into()),
             enabled,
             expected: enabled.then_some(Lease {
                 slot: 0,
@@ -96,7 +101,7 @@ fn t1272_display_snapshots_reject_ambiguous_targets_and_unbounded_inputs() {
     let mut duplicate = original.clone();
     duplicate.assignments.push(duplicate.assignments[0].clone());
     assert!(duplicate.validate().is_err());
-    duplicate.assignments[1].target = Target::Adb("other".into());
+    duplicate.assignments[1].target = Identity::Adb("other".into());
     assert!(duplicate.validate().is_err());
     let mut oversized = original.clone();
     oversized.assignments = vec![oversized.assignments[0].clone(); 5];
@@ -107,7 +112,7 @@ fn t1272_display_snapshots_reject_ambiguous_targets_and_unbounded_inputs() {
         assert!(invalid.validate().is_err());
         assert!(Command::Set {
             owner: invalid.owner,
-            target: Target::Adb("x".into()),
+            target: Identity::Adb("x".into()),
             enabled: true,
             expected: None
         }

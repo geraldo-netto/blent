@@ -4,7 +4,7 @@ use crate::tests::{click_settings_text, settings_test_app, sized_window_frame, w
 use blent_config::{
     audio::{AudioController, AudioOptions, AudioStatus},
     camera::{CameraBackend, CameraProfile, CameraState},
-    display_control::{Assignment, Lease, Phase, Snapshot, Target},
+    display_control::{Assignment, Lease, Phase, Snapshot},
 };
 use std::sync::{Arc, Mutex};
 
@@ -109,7 +109,7 @@ fn display() -> Snapshot {
     Snapshot {
         owner: "a".repeat(64),
         assignments: vec![Assignment {
-            target: Target::Adb("first".into()),
+            target: blent_config::tablets::Identity::Adb("first".into()),
             lease: Lease {
                 slot: 0,
                 generation: 1,
@@ -139,7 +139,7 @@ fn t1273_display_owner_stays_visible_without_adb_inventory() {
     let mut full = Catalog::new(1).unwrap();
     full.insert(devices[0].clone()).unwrap();
     let mut other = display();
-    other.assignments[0].target = Target::Adb("second".into());
+    other.assignments[0].target = blent_config::tablets::Identity::Adb("second".into());
     assert!(add_display_devices(&mut full, &other).is_err());
     assert_eq!(full.devices().len(), 1);
     let status = Status {
@@ -264,11 +264,9 @@ fn t1273_resource_helpers_preserve_exact_usb_and_adb_choices_and_all_states() {
         let mut usb = Some("old".into());
         set_target(selected, &mut serial, &mut usb);
         assert_eq!(
-            crate::media_owner::identity(
-                blent_config::connection::media::Target::parse(serial.as_deref(), usb.as_deref())
-                    .unwrap()
-            )
-            .as_ref(),
+            Identity::selection(serial.as_deref(), usb.as_deref())
+                .unwrap()
+                .as_ref(),
             Some(selected)
         );
         for adb in [false, true] {
@@ -619,7 +617,7 @@ fn t1789_configure_camera_carries_target_without_editing_preferences() {
         let started = received.lock().unwrap();
         assert_eq!(started.len(), 1);
         assert_eq!(
-            crate::media_owner::identity(started[0].target().unwrap()),
+            started[0].target().unwrap(),
             Some(target),
             "T1789 exact configured tablet"
         );

@@ -71,7 +71,7 @@ fn route(identity: &Identity) -> &'static str {
 }
 
 fn saved_target(options: &CameraProfile) -> String {
-    match options.target().map(crate::media_owner::identity) {
+    match options.target() {
         Ok(Some(identity)) => format!("{} · {}", identity.label(), route(&identity)),
         Ok(None) => "Automatically choose one ADB tablet".into(),
         Err(_) => "Invalid saved target; check Advanced camera settings".into(),

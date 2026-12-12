@@ -244,12 +244,12 @@ async fn t908_primary_and_extra_start_independently_and_retain_real_ports() {
         while fixture
             .state
             .slots
-            .ticket(&DisplayOwner::Peer(peer(2)))
+            .ticket(&DisplayOwner::UsbPeer(peer(2)))
             .is_some()
             || fixture
                 .state
                 .slots
-                .ticket(&DisplayOwner::Peer(peer(3)))
+                .ticket(&DisplayOwner::UsbPeer(peer(3)))
                 .is_some()
         {
             fixture.state.usb_progress();
@@ -286,7 +286,7 @@ async fn t908_selected_usb_preempts_adb_after_cleanup_and_ambiguity_preserves_it
     assert!(fixture
         .state
         .slots
-        .ticket(&DisplayOwner::Peer(peer(2)))
+        .ticket(&DisplayOwner::UsbPeer(peer(2)))
         .is_some());
     fixture.state.change_primary(&Some("another-adb".into()));
     assert!(fixture.state.current.is_none());
@@ -309,12 +309,12 @@ async fn t908_bind_failure_releases_only_unpublished_start_and_retries_later() {
     assert!(fixture
         .state
         .slots
-        .ticket(&DisplayOwner::Peer(peer(2)))
+        .ticket(&DisplayOwner::UsbPeer(peer(2)))
         .is_none());
     assert!(fixture
         .state
         .slots
-        .ticket(&DisplayOwner::Peer(peer(3)))
+        .ticket(&DisplayOwner::UsbPeer(peer(3)))
         .is_some());
     assert!(std::net::TcpListener::bind(("127.0.0.1", ports.0)).is_ok());
     drop(held);
@@ -480,12 +480,12 @@ async fn t908_stuck_startup_does_not_stall_another_peer_and_late_cancel_is_owned
     assert!(fixture
         .state
         .slots
-        .ticket(&DisplayOwner::Peer(peer(2)))
+        .ticket(&DisplayOwner::UsbPeer(peer(2)))
         .is_some());
     assert!(fixture
         .state
         .slots
-        .ticket(&DisplayOwner::Peer(peer(3)))
+        .ticket(&DisplayOwner::UsbPeer(peer(3)))
         .is_some());
     assert_eq!(fixture.state.config.usb.as_ref().unwrap().startups.len(), 1);
     fixture.links(&[(1, 2)]);
@@ -493,7 +493,7 @@ async fn t908_stuck_startup_does_not_stall_another_peer_and_late_cancel_is_owned
     let ticket = fixture
         .state
         .slots
-        .ticket(&DisplayOwner::Peer(peer(3)))
+        .ticket(&DisplayOwner::UsbPeer(peer(3)))
         .unwrap();
     assert_eq!(fixture.state.slots.closing(ticket), Some(true));
     release.send(()).unwrap();
@@ -527,14 +527,14 @@ async fn t908_panicked_startup_quarantines_capacity_and_other_peer_still_progres
     assert!(fixture
         .state
         .slots
-        .ticket(&DisplayOwner::Peer(peer(3)))
+        .ticket(&DisplayOwner::UsbPeer(peer(3)))
         .is_some());
     fixture.state.usb_progress();
     fixture.complete().await;
     assert!(fixture
         .state
         .slots
-        .ticket(&DisplayOwner::Peer(peer(2)))
+        .ticket(&DisplayOwner::UsbPeer(peer(2)))
         .is_some());
     // T928: startup exit alone cannot establish native cleanup. Preserve the
     // quarantine instead of releasing it; the fixture created no native work.
@@ -574,7 +574,7 @@ async fn t928_panicked_startup_reclaims_only_after_original_native_retirement() 
     let original = fixture
         .state
         .slots
-        .ticket(&DisplayOwner::Peer(peer(3)))
+        .ticket(&DisplayOwner::UsbPeer(peer(3)))
         .unwrap();
     let (release, hold) = std::sync::mpsc::channel();
     let (entered, started) = tokio::sync::oneshot::channel();
@@ -603,7 +603,7 @@ async fn t928_panicked_startup_reclaims_only_after_original_native_retirement() 
     assert!(fixture
         .state
         .slots
-        .ticket(&DisplayOwner::Peer(peer(2)))
+        .ticket(&DisplayOwner::UsbPeer(peer(2)))
         .is_some());
     release.send(()).unwrap();
     tokio::time::timeout(Duration::from_secs(5), async {
@@ -621,7 +621,7 @@ async fn t928_panicked_startup_reclaims_only_after_original_native_retirement() 
     assert!(fixture
         .state
         .slots
-        .ticket(&DisplayOwner::Peer(peer(2)))
+        .ticket(&DisplayOwner::UsbPeer(peer(2)))
         .is_some());
     fixture.stop().await;
 }
@@ -645,7 +645,7 @@ async fn t928_cancelled_unpublished_start_joins_original_task_before_reclaim() {
     let ticket = fixture
         .state
         .slots
-        .ticket(&DisplayOwner::Peer(peer(2)))
+        .ticket(&DisplayOwner::UsbPeer(peer(2)))
         .unwrap();
     let (entered, started) = tokio::sync::oneshot::channel();
     native.spawn(
@@ -701,12 +701,12 @@ async fn t928_exhausted_native_startup_capacity_releases_only_unexposed_ticket()
         assert!(fixture
             .state
             .slots
-            .ticket(&DisplayOwner::Peer(peer(2)))
+            .ticket(&DisplayOwner::UsbPeer(peer(2)))
             .is_none());
         assert!(fixture
             .state
             .slots
-            .ticket(&DisplayOwner::Peer(peer(3)))
+            .ticket(&DisplayOwner::UsbPeer(peer(3)))
             .is_some());
         assert!(!*fixture.runtime.stop_tx.borrow());
     }
@@ -743,7 +743,7 @@ async fn t928_shared_primary_starts_with_one_native_session_slot() {
     assert!(fixture
         .state
         .slots
-        .ticket(&DisplayOwner::Peer(peer(2)))
+        .ticket(&DisplayOwner::UsbPeer(peer(2)))
         .is_some());
     assert!(!*fixture.runtime.stop_tx.borrow());
     fixture.stop().await;
@@ -767,7 +767,7 @@ async fn t928_shared_startup_capacity_failure_releases_unexposed_binding() {
     assert!(fixture
         .state
         .slots
-        .ticket(&DisplayOwner::Peer(peer(2)))
+        .ticket(&DisplayOwner::UsbPeer(peer(2)))
         .is_none());
     assert!(!*fixture.runtime.stop_tx.borrow());
     drop(held);

@@ -3,9 +3,10 @@
 use anyhow::{ensure, Result};
 use blent_config::connection::{
     management::{Credential, Profile, Resource},
-    media::{valid_credential, Target},
+    media::valid_credential,
     registration_client::Request,
 };
+use blent_config::tablets::Identity;
 
 pub fn credential(token: &str) -> Result<Credential> {
     ensure!(valid_credential(token), "invalid media credential");
@@ -17,13 +18,13 @@ pub fn credential(token: &str) -> Result<Credential> {
 }
 
 pub fn request(
-    target: Target<'_>,
+    target: Option<Identity>,
     resource: Resource,
     profile: Profile,
     token: &str,
 ) -> Result<Request> {
     let peer = match target {
-        Target::Usb(peer) => peer,
+        Some(Identity::UsbPeer(peer)) => peer,
         _ => anyhow::bail!("media registration requires an explicit USB peer"),
     };
     ensure!(

@@ -2,8 +2,8 @@ use super::*;
 fn peer(byte: u8) -> PeerId {
     PeerId::parse(format!("{byte:02x}").repeat(32)).unwrap()
 }
-fn adb(serial: &str) -> Owner {
-    Owner::Adb(serial.into())
+fn adb(serial: &str) -> Identity {
+    Identity::Adb(serial.into())
 }
 fn retire(slots: &mut Slots, ticket: Ticket) {
     slots.close(ticket).unwrap();
@@ -18,7 +18,7 @@ fn t917_selected_usb_uses_free_capacity_then_replaces_one_adb() {
     assert_eq!(slots.plan(), Plan::Ready(1));
     assert_eq!(slots.next_adb_extra(), None);
     assert!(slots.reserve(adb("second"), 1).is_err());
-    let native = slots.reserve(Owner::Peer(peer(1)), 1).unwrap();
+    let native = slots.reserve(Identity::UsbPeer(peer(1)), 1).unwrap();
     assert_eq!(slots.plan(), Plan::Current(native));
     assert_eq!(slots.owner(primary), Some(&adb("first")));
     slots.select(Some(peer(2)));
@@ -26,10 +26,10 @@ fn t917_selected_usb_uses_free_capacity_then_replaces_one_adb() {
     slots.close(primary).unwrap();
     slots.close(primary).unwrap();
     assert_eq!(slots.plan(), Plan::Wait);
-    assert!(slots.reserve(Owner::Peer(peer(2)), 0).is_err());
+    assert!(slots.reserve(Identity::UsbPeer(peer(2)), 0).is_err());
     assert!(slots.retired(native).is_err());
     slots.retired(primary).unwrap();
-    let replacement = slots.reserve(Owner::Peer(peer(2)), 0).unwrap();
+    let replacement = slots.reserve(Identity::UsbPeer(peer(2)), 0).unwrap();
     assert_ne!(primary, replacement);
     assert!(slots.close(primary).is_err());
     assert!(slots.retired(primary).is_err());
@@ -58,7 +58,7 @@ fn t917_keeps_primary_and_waits_for_existing_retirement() {
 fn t917_selection_changes_do_not_release_native_ownership() {
     let mut slots = Slots::new(1).unwrap();
     slots.select(Some(peer(1)));
-    let old = slots.reserve(Owner::Peer(peer(1)), 0).unwrap();
+    let old = slots.reserve(Identity::UsbPeer(peer(1)), 0).unwrap();
     slots.select(None);
     assert_eq!(slots.plan(), Plan::None);
     assert!(!slots.adb_available(0));
@@ -68,7 +68,7 @@ fn t917_selection_changes_do_not_release_native_ownership() {
     slots.select(Some(peer(1)));
     assert_eq!(slots.plan(), Plan::Wait);
     slots.retired(old).unwrap();
-    let new = slots.reserve(Owner::Peer(peer(1)), 0).unwrap();
+    let new = slots.reserve(Identity::UsbPeer(peer(1)), 0).unwrap();
     assert!(slots.retired(old).is_err());
     assert_eq!(slots.plan(), Plan::Current(new));
     retire(&mut slots, new);
@@ -105,9 +105,9 @@ fn t917_bounded_invalid_inputs_and_identity_separation() {
         let valid = slots.reserve(adb(&"x".repeat(1024)), 0).unwrap();
         assert!(slots.reserve(adb(&"x".repeat(1024)), capacity - 1).is_err());
         retire(&mut slots, valid);
-        assert!(slots.reserve(Owner::Peer(peer(1)), 0).is_err());
+        assert!(slots.reserve(Identity::UsbPeer(peer(1)), 0).is_err());
         slots.select(Some(peer(1)));
-        assert!(slots.reserve(Owner::Peer(peer(2)), 0).is_err());
+        assert!(slots.reserve(Identity::UsbPeer(peer(2)), 0).is_err());
         slots.select(None);
         let alias = slots.reserve(adb(peer(1).as_str()), 0).unwrap();
         slots.select(Some(peer(1)));
@@ -147,7 +147,7 @@ fn t925_reservation_phase_rejects_stale_and_out_of_bounds_tickets() {
     let mut slots = Slots::new(1).unwrap();
     let peer = PeerId::parse("ab".repeat(32)).unwrap();
     slots.select(Some(peer.clone()));
-    let ticket = slots.reserve(Owner::Peer(peer), 0).unwrap();
+    let ticket = slots.reserve(Identity::UsbPeer(peer), 0).unwrap();
     assert_eq!(slots.closing(ticket), Some(false));
     for instance in (1..=128).chain([u32::MAX]) {
         assert_eq!(

@@ -60,9 +60,7 @@ fn snapshot(state: &Monitor, owner: &str) -> Snapshot {
     for assignment in &mut assignments {
         if assignment.phase == Phase::Starting
             && sessions.iter().any(|session| {
-                session.instance == assignment.lease.slot
-                    && blent_config::display_control::Target::from_identity(&session.identity)
-                        == assignment.target
+                session.instance == assignment.lease.slot && session.identity == assignment.target
             })
         {
             assignment.phase = Phase::Assigned;
@@ -89,7 +87,8 @@ fn apply(state: &mut Monitor, owner: &str, command: &Command) -> Result<()> {
         expected_owner == owner,
         "display service changed; refresh tablet state"
     );
-    let target = DisplayOwner::from_target(target)?;
+    target.validate()?;
+    let target = target.clone();
     if *enabled {
         anyhow::ensure!(
             state.slots.ticket(&target).is_none(),

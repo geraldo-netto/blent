@@ -100,7 +100,7 @@ async fn t1051_primary_native_pause_retains_capacity_and_configuration_through_f
     let ticket = fixture
         .state
         .slots
-        .ticket(&DisplayOwner::Peer(peer(2)))
+        .ticket(&DisplayOwner::UsbPeer(peer(2)))
         .unwrap();
     let mut feed = Feed::new(
         1,
@@ -136,7 +136,7 @@ async fn t1051_primary_native_pause_retains_capacity_and_configuration_through_f
     active(&mut fixture, Instant::now() + Duration::from_secs(2)).await;
     assert_eq!(count.load(Ordering::SeqCst), 2);
     assert_eq!(
-        fixture.state.slots.ticket(&DisplayOwner::Peer(peer(2))),
+        fixture.state.slots.ticket(&DisplayOwner::UsbPeer(peer(2))),
         Some(ticket)
     );
     assert_eq!(fixture.settings.borrow().width, 1920);

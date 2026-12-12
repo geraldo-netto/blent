@@ -1,8 +1,6 @@
 //! GUI admission metadata belongs to one panel. Native lifecycle remains in the
 //! controller; its consumed-owner fence survives selection and draft changes.
-use blent_config::{
-    connection::media::Target, retirement::Fence, tablets::Identity, workspace::Activity,
-};
+use blent_config::{retirement::Fence, tablets::Identity, workspace::Activity};
 
 #[derive(Default)]
 pub(super) struct Owner {
@@ -10,13 +8,6 @@ pub(super) struct Owner {
     target: Option<Identity>,
     start: Option<blent_config::media_start::Start>,
     fence: Option<Fence>,
-}
-
-pub(super) fn identity(target: Target<'_>) -> Option<Identity> {
-    match target {
-        Target::Adb(serial) => serial.map(|serial| Identity::Adb(serial.to_owned())),
-        Target::Usb(peer) => Some(Identity::UsbPeer(peer)),
-    }
 }
 
 impl Owner {
@@ -121,11 +112,11 @@ mod tests {
         owner.admit(None, blent_config::media_start::Start::pending().0);
         owner.release(Fence::Complete);
         assert_eq!(owner.activity(|| Activity::Off), Activity::Off);
-        assert_eq!(identity(Target::Adb(Some("first"))), target);
-        assert_eq!(identity(Target::Adb(None)), None);
+        assert_eq!(Identity::selection(Some("first"), None).unwrap(), target);
+        assert_eq!(Identity::selection(None, None).unwrap(), None);
         let peer = blent_config::connection::pairing::PeerId::parse("a".repeat(64)).unwrap();
         assert_eq!(
-            identity(Target::Usb(peer.clone())),
+            Identity::selection(None, Some(peer.as_str())).unwrap(),
             Some(Identity::UsbPeer(peer))
         );
     }

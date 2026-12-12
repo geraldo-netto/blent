@@ -1,7 +1,8 @@
 //! Camera-specific projection to an independent media-registration request.
 use anyhow::Result;
+use blent_config::tablets::Identity;
 use blent_config::{
-    camera::{connection::Target, CameraProfile},
+    camera::CameraProfile,
     connection::{
         management::{Profile, Resource},
         registration_client::Request,
@@ -10,11 +11,11 @@ use blent_config::{
 
 pub fn request(profile: &CameraProfile, token: &str) -> Result<Request> {
     let peer = match profile.target()? {
-        Target::Usb(peer) => peer,
+        Some(Identity::UsbPeer(peer)) => peer,
         _ => anyhow::bail!("USB camera registration requires an explicit USB peer"),
     };
     crate::media_request::request(
-        Target::Usb(peer),
+        Some(Identity::UsbPeer(peer)),
         Resource::Camera,
         Profile::Camera(profile.invitation_profile()?),
         token,

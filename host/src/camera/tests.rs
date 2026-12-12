@@ -14,10 +14,10 @@ fn t974_camera_native_availability_matches_selected_build_without_acquiring_devi
     assert_eq!(capabilities.usb, cfg!(feature = "accessory-transport"));
     let peer = blent_config::connection::pairing::PeerId::parse("ab".repeat(32)).unwrap();
     assert_eq!(
-        validate_transport(Target::Usb(peer)).is_ok(),
+        validate_transport(Some(Identity::UsbPeer(peer))).is_ok(),
         capabilities.usb
     );
-    assert!(validate_transport(Target::Adb(None)).is_ok());
+    assert!(validate_transport(None).is_ok());
 }
 
 pub(super) fn options() -> CameraOptions {

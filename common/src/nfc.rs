@@ -256,8 +256,8 @@ impl Default for NfcProfile {
 }
 
 impl NfcProfile {
-    pub fn target(&self) -> Result<crate::connection::media::Target<'_>> {
-        crate::connection::media::Target::parse(self.serial.as_deref(), self.usb_peer.as_deref())
+    pub fn target(&self) -> Result<Option<crate::tablets::Identity>> {
+        crate::tablets::Identity::selection(self.serial.as_deref(), self.usb_peer.as_deref())
     }
     pub fn validate(&self) -> Result<()> {
         validate_wait(self.wait_seconds)?;
