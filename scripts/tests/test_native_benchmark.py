@@ -6,6 +6,7 @@ from pathlib import Path
 import platform
 import random
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -73,3 +74,42 @@ class TrialReportTests(unittest.TestCase):
             self.assertEqual(link.read_text(), '{\n  "trials": [\n    1,\n    2\n  ]\n}\n')
             self.assertTrue(link.is_symlink())
             self.assertEqual(report.stat().st_mode & 0o777, 0o640)
+
+
+class ScratchCrateTests(unittest.TestCase):
+    def test_t2278_builds_isolated_variants_with_the_requested_features(self):
+        manifest = '''[package]
+name = "native-fixture"
+version = "0.0.0"
+edition = "2021"
+[features]
+one = []
+two = []
+'''
+        entry = 'fn main() { println!("{} {}", cfg!(feature = "one"), cfg!(feature = "two")); }'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            inherited = root / 'inherited'
+            with patch.dict(os.environ, {'CARGO_TARGET_DIR': str(inherited)}):
+                for name, features, expected in [('baseline', ['one'], 'true false'),
+                                                 ('candidate', ['two'], 'false true')]:
+                    folder = root / name
+                    source = NATIVE.prepare_crate(folder, manifest)
+                    self.assertEqual((folder / 'Cargo.toml').read_text(), manifest)
+                    (source / 'main.rs').write_text(entry)
+                    binary = NATIVE.build_crate(folder, 'native-fixture', features=features, artifact='replay')
+                    self.assertEqual(binary, folder / 'replay')
+                    self.assertEqual(subprocess.check_output([binary], text=True).strip(), expected)
+                    self.assertTrue((folder / 'target/release/native-fixture').is_file())
+            self.assertFalse(inherited.exists())
+
+
+    def test_t2278_runtime_benchmark_build_only_uses_the_current_queue(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'runtime'
+            result = subprocess.run([sys.executable, BENCHMARKS / 'thread-ramp-runtime.py',
+                                     '--output', output, '--build-only'], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertTrue((output / 'build/target/release/blent-runtime-ramp').is_file())
+            self.assertTrue((output / 'metadata.json').is_file())
+            self.assertFalse((output / 'results.json').exists())

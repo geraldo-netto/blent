@@ -7,10 +7,9 @@ import argparse
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 
-from native_benchmark import alternating_order, compiler_version, host_provenance, persist_report, sha256
+from native_benchmark import alternating_order, build_crate, compiler_version, host_provenance, persist_report, prepare_crate, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 # Copy native private adapters verbatim; use the production library for shared
@@ -24,20 +23,8 @@ def target_directory(folder):
     return Path(os.environ.get('CARGO_TARGET_DIR', folder / 'target')).resolve()
 
 
-def build(folder):
-    (folder / 'src').mkdir(parents=True, exist_ok=True)
-    manifest = {}
-    for name in FILES:
-        data = (ROOT / 'host/src' / name).read_bytes()
-        target = folder / 'src' / name
-        target.write_bytes(data)
-        manifest[name] = sha256(target)
-    with (folder / 'src/encoder.rs').open('a') as source:
-        source.write((ROOT / 'scripts/benchmarks/shared-encode.rs').read_text())
-    modules = ['encoder', 'encoder_io', 'raw_memory', 'raw_socket']
-    (folder / 'src/main.rs').write_text('\n'.join('mod ' + name + ';' for name in modules) +
-        '\nuse blent::{annex_scan, config, latency, media, media_storage};\nfn main() { encoder::benchmark(&std::env::args().skip(1).collect::<Vec<_>>()).unwrap(); }\n')
-    (folder / 'Cargo.toml').write_text('''[package]
+def scratch_manifest():
+    return ('''[package]
 name = "blent-shared-encode-bench"
 version = "0.0.0"
 edition = "2021"
@@ -56,10 +43,22 @@ ffmpeg-next = "9"
 blent-config = { path = ''' + json.dumps(str(ROOT / 'common')) + ' }\n' +
         'blent = { path = ' + json.dumps(str(ROOT / 'host')) +
         ', features = ["inproc-encoder"] }\n')
-    # Reuse the project dependency versions; resolution may only use local cache.
-    shutil.copyfile(ROOT / 'Cargo.lock', folder / 'Cargo.lock')
-    subprocess.run(['cargo', 'build', '--offline', '--release',
-                    '--target-dir', str(target_directory(folder))], cwd=folder, check=True)
+
+
+def build(folder):
+    prepare_crate(folder, scratch_manifest(), lockfile=ROOT / 'Cargo.lock', exist_ok=True)
+    manifest = {}
+    for name in FILES:
+        data = (ROOT / 'host/src' / name).read_bytes()
+        target = folder / 'src' / name
+        target.write_bytes(data)
+        manifest[name] = sha256(target)
+    with (folder / 'src/encoder.rs').open('a') as source:
+        source.write((ROOT / 'scripts/benchmarks/shared-encode.rs').read_text())
+    modules = ['encoder', 'encoder_io', 'raw_memory', 'raw_socket']
+    (folder / 'src/main.rs').write_text('\n'.join('mod ' + name + ';' for name in modules) +
+        '\nuse blent::{annex_scan, config, latency, media, media_storage};\nfn main() { encoder::benchmark(&std::env::args().skip(1).collect::<Vec<_>>()).unwrap(); }\n')
+    build_crate(folder, 'blent-shared-encode-bench', target=target_directory(folder))
     subprocess.run(['cc', '-O3', '-pthread', '-I', str(ROOT / 'host/evdi'),
         str(ROOT / 'scripts/benchmarks/shared-encode-producer.c'),
         str(ROOT / 'host/evdi/raw_ring.c'), str(ROOT / 'host/evdi/conversion.c'), str(ROOT / 'host/evdi/cursor_overlay.c'),

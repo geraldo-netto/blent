@@ -3,11 +3,10 @@
 import argparse
 import itertools
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
-from native_benchmark import alternating_order, compiler_version, host_provenance, persist_report, sha256
+from native_benchmark import alternating_order, build_crate, compiler_version, host_provenance, persist_report, prepare_crate, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = 'a7c06a8105384224c3c8c208a2e8b092e5da7416'  # Historical host/ tree
@@ -68,7 +67,7 @@ def prepare_reader(folder, variant):
 
 def prepare(folder, variant):
     folder.mkdir(parents=True)
-    (folder / 'src').mkdir()
+    prepare_crate(folder, MANIFEST)
     files = FILES
     if variant in ('candidate', 'writer-only'):
         files = [*files, 'host/evdi/monotonic.h']
@@ -79,7 +78,6 @@ def prepare(folder, variant):
     prepare_reader(folder, variant)
     for name, target in [('readiness.rs', 'src/main.rs'), ('readiness.c', 'bridge.c')]:
         shutil.copy2(ROOT / 'scripts/benchmarks' / name, folder / target)
-    (folder / 'Cargo.toml').write_text(MANIFEST)
     (folder / 'build.rs').write_text('''fn main() {
     let out = std::env::var("OUT_DIR").unwrap();
     assert!(std::process::Command::new("cc").args(["-O3", "-Wall", "-Wextra", "-Werror", "-c", "bridge.c", "-o"]).arg(format!("{out}/bridge.o")).status().unwrap().success());
@@ -97,12 +95,7 @@ def prepare(folder, variant):
 
 def build(folder, variant):
     prepare(folder, variant)
-    # Distinct target directories prevent stale cross-revision artifacts.
-    env = dict(os.environ, CARGO_TARGET_DIR=str((folder / 'target').resolve()))
-    subprocess.run(['cargo', 'build', '--offline', '--release'], cwd=folder, env=env, check=True)
-    binary = folder / 'readiness'
-    shutil.copy2(folder / 'target/release/blent-readiness-bench', binary)
-    return binary
+    return build_crate(folder, 'blent-readiness-bench', artifact='readiness')
 
 
 def cases(frames, control):

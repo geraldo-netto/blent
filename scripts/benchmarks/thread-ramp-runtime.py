@@ -5,33 +5,30 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
-from native_benchmark import compiler_version, persist_report
+from native_benchmark import build_crate, compiler_version, persist_report, prepare_crate
 import thread_ramp_common as C
 
 
 def build(folder):
-    source = folder / 'src'
-    source.mkdir(parents=True)
-    manifest = '''[package]
+    host = json.dumps(str(C.ROOT / 'host'))
+    manifest = f'''[package]
 name = "blent-runtime-ramp"
 version = "0.0.0"
 edition = "2021"
 [dependencies]
-tokio = { version = "1", features = ["full"] }
+tokio = {{ version = "1", features = ["full"] }}
 libc = "0.2"
 serde_json = "1"
-bytes = "1"
-tracing = "0.1"
+blent = {{ path = {host}, default-features = false }}
 [workspace]
 '''
-    (folder / 'Cargo.toml').write_text(manifest)
-    paths = [C.ROOT / 'host/src' / name for name in ['video_queue.rs', 'media_storage.rs']]
-    for path in paths:
-        shutil.copy2(path, source / path.name)
+    source = prepare_crate(folder, manifest, lockfile=C.ROOT / 'Cargo.lock')
+    paths = [C.ROOT / name for name in [
+        'Cargo.lock', 'host/Cargo.toml', 'host/src/video_queue.rs', 'host/src/video_queue/viewers.rs',
+        'host/src/media.rs', 'host/src/media_storage.rs', 'host/src/capture_contract.rs',
+    ]]
     shutil.copy2(Path(__file__).with_suffix('.rs'), source / 'main.rs')
-    shutil.copy2(C.ROOT / 'Cargo.lock', folder / 'Cargo.lock')
-    subprocess.run(['cargo', 'build', '--offline', '--release', '--manifest-path', str(folder / 'Cargo.toml')], check=True)
-    return folder / 'target/release/blent-runtime-ramp', paths
+    return build_crate(folder, 'blent-runtime-ramp'), paths
 
 
 def run(args):

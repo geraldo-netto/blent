@@ -56,3 +56,28 @@ def persist_report(path, value):
         if target.exists():
             shutil.copymode(target, draft)
         draft.replace(target)
+
+
+def prepare_crate(folder, manifest, *, lockfile=None, exist_ok=False):
+    """Populate the owned isolated Cargo root with the caller's manifest bytes."""
+    source = folder / 'src'
+    source.mkdir(parents=True, exist_ok=exist_ok)
+    (folder / 'Cargo.toml').write_text(manifest)
+    if lockfile is not None:
+        shutil.copyfile(lockfile, folder / 'Cargo.lock')
+    return source
+
+
+def build_crate(folder, package, *, features=(), target=None, artifact=None):
+    """Build the scratch package offline and optionally publish its executable."""
+    target = (folder / 'target' if target is None else target).resolve()
+    command = ['cargo', 'build', '--offline', '--release', '--target-dir', str(target)]
+    if features:
+        command += ['--features', ','.join(features)]
+    subprocess.run(command, cwd=folder, check=True)
+    binary = target / 'release' / package
+    if artifact is None:
+        return binary
+    published = folder / artifact
+    shutil.copy2(binary, published)
+    return published

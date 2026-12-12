@@ -3,11 +3,10 @@
 import argparse
 import itertools
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
-from native_benchmark import alternating_order, compiler_version, host_provenance, persist_report, sha256
+from native_benchmark import alternating_order, build_crate, compiler_version, host_provenance, persist_report, prepare_crate, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = '0dfe5c2c259c1b8aeb410db3b4949b407fa3e03a'
@@ -22,8 +21,16 @@ tracing = "0.1"
 '''
 
 
+def manifest_for(variant):
+    if variant != 'candidate':
+        return MANIFEST
+    common = json.dumps(str(ROOT / 'common'))
+    return (MANIFEST + f'blent-config = {{ path = {common}, default-features = false }}\n'
+            'tokio = { version = "1", features = ["sync", "time"] }\n')
+
+
 def build(folder, variant):
-    (folder / 'src').mkdir(parents=True)
+    source = prepare_crate(folder, manifest_for(variant))
     text = (subprocess.check_output(['git', 'cat-file', 'blob', BASE], cwd=ROOT, text=True)
             if variant == 'baseline' else (ROOT / 'host/src/latency.rs').read_text())
     (folder / 'original.rs.txt').write_text(text)
@@ -33,18 +40,9 @@ def build(folder, variant):
     text += (ROOT / 'scripts/benchmarks/timing-rust.rs').read_text()
     (folder / 'src/latency.rs').write_text(text)
     shutil.copy2(ROOT / 'scripts/benchmarks/timing-rust-main.rs', folder / 'src/main.rs')
-    manifest = MANIFEST
     if variant == 'candidate':
-        shutil.copy2(ROOT / 'host/src/latency_summary.rs', folder / 'src')
-        common = json.dumps(str(ROOT / 'common'))
-        manifest += f'blent-config = {{ path = {common}, default-features = false }}\n'
-        manifest += 'tokio = { version = "1", features = ["sync", "time"] }\n'
-    (folder / 'Cargo.toml').write_text(manifest)
-    subprocess.run(['cargo', 'build', '--offline', '--release'], cwd=folder,
-                   env=dict(os.environ, CARGO_TARGET_DIR=str((folder / 'target').resolve())), check=True)
-    binary = folder / 'timing'
-    shutil.copy2(folder / 'target/release/blent-timing-replay', binary)
-    return binary
+        shutil.copy2(ROOT / 'host/src/latency_summary.rs', source)
+    return build_crate(folder, 'blent-timing-replay', artifact='timing')
 
 
 def cases(count):

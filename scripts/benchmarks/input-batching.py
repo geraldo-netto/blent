@@ -2,12 +2,11 @@
 """T406: compare the recorded immediate emitter with the current batch writer."""
 import argparse
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-from native_benchmark import compiler_version, host_provenance, persist_report, sha256
+from native_benchmark import build_crate, compiler_version, host_provenance, persist_report, prepare_crate, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT / 'scripts/benchmarks/fixtures/input-batching-baseline-event-writer.rs.txt'
@@ -25,17 +24,13 @@ serde_json = "1"
 
 def build(root, variant):
     folder = root / variant
-    (folder / 'src').mkdir(parents=True)
+    prepare_crate(folder, MANIFEST)
     source = BASE if variant == 'baseline' else ROOT / 'host/src/input/event_writer.rs'
     shutil.copy2(source, folder / 'src/event_writer.rs')
     shutil.copy2(ROOT / 'scripts/benchmarks/input-batching.rs', folder / 'src/main.rs')
     shutil.copy2(ROOT / 'host/tests/fixtures/t406-input-events.json', folder / 'src/events.json')
-    (folder / 'Cargo.toml').write_text(MANIFEST)
-    command = ['cargo', 'build', '--offline', '--release']
-    if variant == 'baseline':
-        command += ['--features', 'baseline']
-    subprocess.run(command, cwd=folder, env=dict(os.environ, CARGO_TARGET_DIR=str(folder / 'target')), check=True)
-    binary = folder / 'target/release/blent-input-batching-replay'
+    features = ['baseline'] if variant == 'baseline' else []
+    binary = build_crate(folder, 'blent-input-batching-replay', features=features)
     return binary, sha256(source)
 
 

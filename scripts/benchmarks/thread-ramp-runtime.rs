@@ -1,18 +1,6 @@
 //! T600: production queue/storage with a paced synthetic loopback consumer.
 //! Excludes full daemon, capture, encoder, Android, and control-plane tasks.
-#![allow(dead_code)]
-mod media_storage;
-mod video_queue;
-mod media {
-    #[derive(Clone)]
-    pub struct VideoPacket {
-        pub data: crate::media_storage::MediaBytes,
-        pub is_idr: bool,
-        pub seq: u32,
-        pub codec_config: Option<crate::media_storage::MediaBytes>,
-        pub generation: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    }
-}
+use blent::{media, video_queue};
 use std::io::Read;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -55,7 +43,7 @@ fn producer(sender: video_queue::VideoSender, start: Instant) {
     }
 }
 
-async fn transfer(address: std::net::SocketAddr, mut rx: tokio::sync::broadcast::Receiver<media::VideoPacket>) {
+async fn transfer(address: std::net::SocketAddr, mut rx: video_queue::VideoReceiver) {
     let mut socket = tokio::net::TcpStream::connect(address).await.unwrap();
     socket.set_nodelay(true).unwrap();
     for _ in 0..360 {

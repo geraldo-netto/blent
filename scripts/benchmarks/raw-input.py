@@ -2,31 +2,15 @@
 """T389: build actual raw-input code and replay isolated FIFOs into AVFrame planes."""
 import argparse
 import json
-import os
 from pathlib import Path
 import shutil
 import subprocess
-from native_benchmark import alternating_order, compiler_version, host_provenance, persist_report, sha256
+from native_benchmark import alternating_order, build_crate, compiler_version, host_provenance, persist_report, prepare_crate, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = '428f630efbd22968b2787b9d26b4c6fc76cead08'
 FILES = ['host/src/encoder_frame.rs', 'host/src/encoder_io.rs', 'host/src/encoder_fifo.rs']
-
-
-def prepare(folder):
-    folder.mkdir(parents=True)
-    (folder / 'src').mkdir()
-    (folder / 'originals').mkdir()
-    for name in FILES:
-        data = (ROOT / name).read_bytes()
-        (folder / 'originals' / Path(name).name).write_bytes(data)
-        (folder / 'src' / Path(name).name).write_bytes(data)
-    source = subprocess.check_output(['git', '-c', f'safe.directory={ROOT}', 'cat-file', 'blob', BASE], cwd=ROOT, text=True)
-    (folder / 'originals/baseline_encoder.rs').write_text(source)
-    copy = source[source.index('fn copy_plane('):source.index('/// Read whole NV12 frames')]
-    (folder / 'src/baseline_copy.rs').write_text(copy.replace('fn copy_plane(', 'fn baseline_copy_plane('))
-    shutil.copy2(ROOT / 'scripts/benchmarks/raw-input.rs', folder / 'src/main.rs')
-    (folder / 'Cargo.toml').write_text('''[package]
+MANIFEST = '''[package]
 name = "blent-raw-input-bench"
 version = "0.0.0"
 edition = "2021"
@@ -40,16 +24,27 @@ serde_json = "1"
 tempfile = "3"
 anyhow = "1"
 ffmpeg-next = "9"
-''')
+'''
+
+
+def prepare(folder):
+    folder.mkdir(parents=True)
+    prepare_crate(folder, MANIFEST)
+    (folder / 'originals').mkdir()
+    for name in FILES:
+        data = (ROOT / name).read_bytes()
+        (folder / 'originals' / Path(name).name).write_bytes(data)
+        (folder / 'src' / Path(name).name).write_bytes(data)
+    source = subprocess.check_output(['git', '-c', f'safe.directory={ROOT}', 'cat-file', 'blob', BASE], cwd=ROOT, text=True)
+    (folder / 'originals/baseline_encoder.rs').write_text(source)
+    copy = source[source.index('fn copy_plane('):source.index('/// Read whole NV12 frames')]
+    (folder / 'src/baseline_copy.rs').write_text(copy.replace('fn copy_plane(', 'fn baseline_copy_plane('))
+    shutil.copy2(ROOT / 'scripts/benchmarks/raw-input.rs', folder / 'src/main.rs')
 
 
 def build(folder):
     prepare(folder)
-    subprocess.run(['cargo', 'build', '--offline', '--release'], cwd=folder,
-                   env=dict(os.environ, CARGO_TARGET_DIR=str((folder / 'target').resolve())), check=True)
-    binary = folder / 'raw-input'
-    shutil.copy2(folder / 'target/release/blent-raw-input-bench', binary)
-    return binary
+    return build_crate(folder, 'blent-raw-input-bench', artifact='raw-input')
 
 
 def run(args, binary):
