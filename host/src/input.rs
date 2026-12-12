@@ -374,7 +374,7 @@ async fn handle_connection(
 }
 
 async fn serve_controller(
-    mut ws_sender: futures_util::stream::SplitSink<InputSocket, Message>,
+    ws_sender: futures_util::stream::SplitSink<InputSocket, Message>,
     ws_receiver: futures_util::stream::SplitStream<InputSocket>,
     config: InputConfig,
     channels: ControlChannels,
@@ -388,11 +388,9 @@ async fn serve_controller(
         fixed_mode,
         activity,
     } = channels;
-    let mut activity = activity::Observer::new(activity);
-    let mut inbox = inbox::Inbox::new(ws_receiver);
     let settings =
         SessionSettings::new(&settings_tx, &mode_tx, config.pen).with_fixed_mode(fixed_mode);
-    let mut mode_rx = mode_tx.subscribe();
+    let mode = mode_tx.subscribe();
     let mut ownership = controllers.generation.subscribe();
     let Some(lease) = claim_controller(&controllers, attachment, &settings) else {
         return Ok(());
@@ -400,9 +398,15 @@ async fn serve_controller(
     if *ownership.borrow_and_update() != lease.id {
         return Ok(());
     }
-    // Subscribe after the claim: its capability reset is already in the greeting.
-    let mut settings_rx = settings_tx.as_ref().map(watch::Sender::subscribe);
-
+    // The claim's capability reset is already reflected in the greeting.
+    let mut stream = ControllerStream {
+        sender: ws_sender,
+        inbox: inbox::Inbox::new(ws_receiver),
+        ownership,
+        settings: settings_tx.as_ref().map(watch::Sender::subscribe),
+        mode,
+        activity: activity::Observer::new(activity),
+    };
     let dispatch = ControllerDispatch {
         controllers: &controllers,
         controller: lease.id,
@@ -411,97 +415,173 @@ async fn serve_controller(
         pen_enabled: config.pen,
         attachment,
     };
+    stream
+        .run(&config, &settings_tx, &dispatch, &settings)
+        .await
+}
 
-    // Arm before taking the greeting snapshot; keep this receiver until it fires.
-    let mut notice = activity.changed();
-    let mut resp = config.response("connected", *mode_rx.borrow_and_update(), &settings_tx);
-    resp.direct_input = controllers.devices.direct_status();
-    resp.transport = attachment.and_then(crate::attachment::Lease::transport);
-    resp.display_activity = activity.update()?;
+struct ControllerStream {
+    sender: futures_util::stream::SplitSink<InputSocket, Message>,
+    inbox: inbox::Inbox,
+    ownership: watch::Receiver<u64>,
+    settings: Option<watch::Receiver<EncoderSettings>>,
+    mode: watch::Receiver<bool>,
+    activity: activity::Observer,
+}
 
-    if !send_controller_message(
-        &mut ws_sender,
-        Message::Text(serde_json::to_string(&resp)?.into()),
-        &mut ownership,
-    )
-    .await?
-    {
-        return Ok(());
-    }
+enum ControllerWake {
+    Stop,
+    Incoming(inbox::Incoming),
+    Activity,
+    Refresh,
+    SettingsClosed,
+}
 
-    loop {
-        // Projection remembers coalesced stops during socket writes.
-        if let Some(signal) = activity.update()? {
-            if !send_controller_message(&mut ws_sender, activity::message(signal)?, &mut ownership)
+impl ControllerStream {
+    async fn run(
+        &mut self,
+        config: &InputConfig,
+        settings_tx: &Option<watch::Sender<EncoderSettings>>,
+        dispatch: &ControllerDispatch<'_>,
+        settings: &SessionSettings<'_>,
+    ) -> Result<()> {
+        // Arm before the greeting snapshot, retaining the notice across writes.
+        let mut notice = self.activity.changed();
+        if !self.greet(config, settings_tx, dispatch).await? {
+            return Ok(());
+        }
+        while self.publish_activity().await? {
+            let wake = self.next_wake(&mut notice).await;
+            if !self
+                .dispatch_wake(wake, &mut notice, config, settings_tx, dispatch, settings)
                 .await?
             {
                 break;
             }
         }
-        let msg = tokio::select! {
-            biased;
-            _ = ownership.changed() => break,
-            incoming = inbox.next() => match incoming {
-                Some(m) => Some(m),
-                None => break,
-            },
-            _ = &mut notice => { notice = activity.changed(); continue; },
-            changed = async {
-                match settings_rx.as_mut() {
-                    Some(rx) => rx.changed().await,
-                    None => std::future::pending().await,
-                }
-            } => {
-                if changed.is_err() { settings_rx = None; continue; }
-                None
-            }
-            // The mode changed — here, from the GUI, or from the command line.
-            // Whoever changed it, the tablet has to hear about it: it decides
-            // from this whether to expect a video stream at all.
-            changed = mode_rx.changed() => {
-                if changed.is_err() {
-                    break;
-                }
-                None
-            }
-        };
+        Ok(())
+    }
 
-        let Some(msg) = msg else {
-            let message = mode_message(&config, *mode_rx.borrow(), &settings_tx, &controllers)?;
-            if !send_controller_message(&mut ws_sender, message, &mut ownership)
+    async fn greet(
+        &mut self,
+        config: &InputConfig,
+        settings: &Option<watch::Sender<EncoderSettings>>,
+        dispatch: &ControllerDispatch<'_>,
+    ) -> Result<bool> {
+        let mut response = controller_response(
+            config,
+            "connected",
+            *self.mode.borrow_and_update(),
+            settings,
+            dispatch.controllers,
+        );
+        response.transport = dispatch
+            .attachment
+            .and_then(crate::attachment::Lease::transport);
+        response.display_activity = self.activity.update()?;
+        self.send_response(response).await
+    }
+
+    async fn send_response(&mut self, response: wire::InputResponse) -> Result<bool> {
+        let msg = Message::Text(serde_json::to_string(&response)?.into());
+        send_controller_message(&mut self.sender, msg, &mut self.ownership).await
+    }
+
+    async fn publish_activity(&mut self) -> Result<bool> {
+        match self.activity.update()? {
+            Some(signal) => {
+                send_controller_message(
+                    &mut self.sender,
+                    activity::message(signal)?,
+                    &mut self.ownership,
+                )
                 .await
-                .unwrap_or(false)
-            {
-                break;
             }
-            continue;
-        };
-        if !handle_controller_message(
-            msg,
-            &dispatch,
-            &settings,
-            &mut ws_sender,
-            &mut ownership,
-            &mut inbox,
-        )
-        .await?
-        {
-            break;
+            None => Ok(true),
         }
     }
 
-    Ok(())
+    // Five biased select arms count as five decisions in the manual complexity review.
+    async fn next_wake(&mut self, notice: &mut crate::activity_view::Change) -> ControllerWake {
+        tokio::select! {
+            biased;
+            _ = self.ownership.changed() => ControllerWake::Stop,
+            incoming = self.inbox.next() => incoming.map_or(ControllerWake::Stop, ControllerWake::Incoming),
+            _ = notice => ControllerWake::Activity,
+            result = settings_change(self.settings.as_mut()) => if result.is_ok() { ControllerWake::Refresh } else { ControllerWake::SettingsClosed },
+            result = self.mode.changed() => if result.is_ok() { ControllerWake::Refresh } else { ControllerWake::Stop },
+        }
+    }
+
+    async fn dispatch_wake(
+        &mut self,
+        wake: ControllerWake,
+        notice: &mut crate::activity_view::Change,
+        config: &InputConfig,
+        settings_tx: &Option<watch::Sender<EncoderSettings>>,
+        dispatch: &ControllerDispatch<'_>,
+        settings: &SessionSettings<'_>,
+    ) -> Result<bool> {
+        match wake {
+            ControllerWake::Incoming(msg) => {
+                handle_controller_message(
+                    msg,
+                    dispatch,
+                    settings,
+                    &mut self.sender,
+                    &mut self.ownership,
+                    &mut self.inbox,
+                )
+                .await
+            }
+            ControllerWake::Refresh => {
+                let response = controller_response(
+                    config,
+                    "mode",
+                    *self.mode.borrow(),
+                    settings_tx,
+                    dispatch.controllers,
+                );
+                // Serialization errors propagate, socket closure ends the session.
+                let message = Message::Text(serde_json::to_string(&response)?.into());
+                Ok(
+                    send_controller_message(&mut self.sender, message, &mut self.ownership)
+                        .await
+                        .unwrap_or(false),
+                )
+            }
+            ControllerWake::Stop => Ok(false),
+            ControllerWake::Activity => {
+                *notice = self.activity.changed();
+                Ok(true)
+            }
+            ControllerWake::SettingsClosed => {
+                self.settings = None;
+                Ok(true)
+            }
+        }
+    }
 }
 
-fn mode_message(
+async fn settings_change(
+    receiver: Option<&mut watch::Receiver<EncoderSettings>>,
+) -> std::result::Result<(), watch::error::RecvError> {
+    match receiver {
+        Some(rx) => rx.changed().await,
+        None => std::future::pending().await,
+    }
+}
+
+fn controller_response(
     config: &InputConfig,
+    status: &str,
     pen_only: bool,
     settings: &Option<watch::Sender<EncoderSettings>>,
     controllers: &Controllers,
-) -> Result<Message> {
-    let mut response = config.response("mode", pen_only, settings);
+) -> wire::InputResponse {
+    let mut response = config.response(status, pen_only, settings);
     response.direct_input = controllers.devices.direct_status();
-    Ok(Message::Text(serde_json::to_string(&response)?.into()))
+    response
 }
 
 async fn handle_controller_message(

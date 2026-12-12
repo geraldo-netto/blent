@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use tokio::sync::watch;
 use tokio_tungstenite::tungstenite::{Error, Message};
 
-type Incoming = std::result::Result<Message, Error>;
+pub(super) type Incoming = std::result::Result<Message, Error>;
 const PENDING_FRAMES: usize = 16;
 pub(super) struct Inbox {
     receiver: SplitStream<InputSocket>,
