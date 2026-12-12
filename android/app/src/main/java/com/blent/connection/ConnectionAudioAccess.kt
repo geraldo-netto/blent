@@ -5,7 +5,7 @@ import com.blent.*
 /** Independent audio metadata and original permission boundary. Speaker offers
  * never enter microphone SDK policy. Native capability is composed separately. */
 internal class ConnectionAudioAccess(private val binding: ConnectionBinding, private val resource: ConnectionManagement.Resource) {
-    init { require(resource == ConnectionManagement.Resource.MICROPHONE || resource == ConnectionManagement.Resource.SPEAKERS) }
+    init { requireAudioResource(resource) }
     private val access = ConnectionMediaAccess<ConnectionAudioChoice, AudioAccessOffer, AudioEndpoint, AudioConsumerTarget>(
         binding, ::choice, if (resource == ConnectionManagement.Resource.MICROPHONE) binding.microphoneTarget else binding.speakersTarget,
         { (it as? ConnectionAudioRouteChoice)?.route?.let(ConnectionAudioTarget::endpoint) },
@@ -23,7 +23,7 @@ internal class ConnectionAudioAccess(private val binding: ConnectionBinding, pri
             is ConnectionAudioOfferChoice -> choice.offer.profile
             is ConnectionAudioRouteChoice -> choice.route.profile
         }
-        return AudioAccessOffer(owner, if (resource == ConnectionManagement.Resource.MICROPHONE) 1 else 2,
+        return AudioAccessOffer(owner, audioDirection(resource),
             profile.background, (choice as? ConnectionAudioOfferChoice)?.offer?.permissionRequired == true,
             choice is ConnectionAudioRouteChoice, authority)
     }

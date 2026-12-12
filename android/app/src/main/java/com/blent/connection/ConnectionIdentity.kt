@@ -13,7 +13,7 @@ internal class ConnectionIdentity(certificate: ByteArray) {
     /** Canonical fingerprint of the exact bounded public certificate bytes. */
     fun fingerprint(): ConnectionPeer {
         val digest = MessageDigest.getInstance("SHA-256").digest(encoded)
-        return ConnectionPeer.parse(digest.joinToString("") { "%02x".format(it.toInt() and 255) })
+        return ConnectionPeer.parse(digest.toHexString())
     }
 }
 

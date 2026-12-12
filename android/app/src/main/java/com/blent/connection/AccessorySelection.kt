@@ -30,7 +30,7 @@ internal object AccessoryMetadata {
             hash.update(length.array())
             if (encoded != null) hash.update(encoded)
         }
-        return hash.digest().joinToString("") { "%02x".format(it.toInt() and 255) }
+        return hash.digest().toHexString()
     }
 }
 

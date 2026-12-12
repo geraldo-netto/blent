@@ -8,7 +8,7 @@ import com.blent.CameraLens
 internal object ConnectionCameraTarget {
     fun endpoint(route: MediaRoute): CameraEndpoint {
         val profile = route.profile as ConnectionManagement.Camera
-        val token = route.credential.bytes().joinToString("") { "%02x".format(it.toInt() and 255) }
+        val token = route.credential.bytes().toHexString()
         return CameraEndpoint(token, route.port, profile.width, profile.height,
             profile.fps, profile.bitrate, CameraLens.entries[profile.lens], profile.background,
             profile.freshnessMs, profile.adaptive, profile.minBitrate)

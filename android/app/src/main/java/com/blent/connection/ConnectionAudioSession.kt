@@ -9,8 +9,8 @@ import kotlinx.coroutines.Dispatchers
  * exact consumer authority; wire/worker implementation stays in this adapter. */
 internal object ConnectionAudioTarget {
     fun endpoint(route: MediaRoute): AudioEndpoint {
-        val token = route.credential.bytes().joinToString("") { "%02x".format(it.toInt() and 255) }
-        val direction = if (route.lease.key.resource == ConnectionManagement.Resource.MICROPHONE) 1 else 2
+        val token = route.credential.bytes().toHexString()
+        val direction = audioDirection(route.lease.key.resource)
         val profile = route.profile as ConnectionManagement.Audio
         return AudioEndpoint(token, route.port, direction, profile.processing, profile.bufferMs, profile.background)
     }
