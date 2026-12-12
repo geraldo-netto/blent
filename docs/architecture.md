@@ -1346,6 +1346,27 @@ delay for H.264 High; Constrained Baseline stayed responsive. Lower idle work
 therefore needs coordinated keyframe scheduling and profile-aware validation.
 This does not enable arbitrary encoded-reference dropping.
 
+On December 12, 2026, the RugKing Pad 2 Pro hardware decoder replayed the same
+360-picture H.264 Constrained Baseline fixture at 30 fps with four start phases
+per setting. The stream used 1280×800 pictures and a 60 Hz capture clock.
+SurfaceFlinger presentation timestamps were matched to individual decoder frames.
+
+| Tablet refresh | Smooth video | Matched / sent pictures | Gaps >42 ms | Gaps >47 ms | Median feed to presentation |
+|---|---|---|---|---|---|
+| 60 Hz | Off | 1,416 / 1,440 | 65 / 1,412 | 65 / 1,412 | 37.7 ms |
+| 60 Hz | On | 1,440 / 1,440 | 5 / 1,436 | 5 / 1,436 | 53.4 ms |
+| 90 Hz | Off | 1,440 / 1,440 | 91 / 1,436 | 0 / 1,436 | 33.2 ms |
+| 90 Hz | On | 1,440 / 1,440 | 8 / 1,436 | 1 / 1,436 | 51.1 ms |
+
+The decoder reported every picture rendered and zero explicit discards across
+these 16 trials. SurfaceFlinger lacked a match for 24 immediate pictures at
+60 Hz. Smoothing reduced long holds at the cost of 16–18 ms median latency
+on this profile. A second 16-trial set using H.264 High showed a smaller effect:
+at 60 Hz, gaps over 47 ms fell from 67/1,413 to 57/1,420. At 90 Hz neither
+setting produced a gap over 47 ms in 1,432 intervals each. These measurements
+cover decoder feed through surface presentation on one tablet. They exclude
+network transit and the time from touch input to the host drawing its response.
+
 The Linux idle worker consumes receipt and viewer changes on every wake, but
 repeats native lease publication only after a 250 ms renewal interval or a cadence
 change. Rejection clears immediately, including when the last published cadence
