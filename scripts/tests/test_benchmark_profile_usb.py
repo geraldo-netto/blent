@@ -6,7 +6,7 @@ import struct
 import sys
 from types import SimpleNamespace
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 import zlib
 
 BENCH = Path(__file__).resolve().parents[1] / 'benchmarks'
@@ -19,6 +19,62 @@ SPEC.loader.exec_module(DRIVER)
 
 
 class ProfileUsbTests(unittest.TestCase):
+    def test_t2263_shared_replay_preserves_a_preexisting_endpoint(self):
+        shared = PIPELINE.module('shared-usb')
+        device = Mock()
+        device.capture.return_value = 'UsbFfs tcp:49321 tcp:20202'
+        with patch('socket.socket') as factory:
+            factory.return_value.__enter__.return_value.getsockname.return_value = ('127.0.0.1', 49321)
+            with self.assertRaisesRegex(RuntimeError, 'route already exists'):
+                shared.one(device, SimpleNamespace(output=Path('unused')), 0, 'fifo')
+        self.assertEqual([call.args for call in device.capture.call_args_list], [('reverse', '--list')])
+
+    def test_t2263_route_cleanup_requires_exact_endpoints(self):
+        for current in ['', 'UsbFfs tcp:52 tcp:53', 'invalid']:
+            with self.subTest(current=current):
+                device = Mock()
+                device.capture.side_effect = ['', '', current]
+                with self.assertRaises((RuntimeError, ValueError)):
+                    with WIRE.replay_route(device, 52):
+                        pass
+                self.assertNotIn(call('reverse', '--remove', 'tcp:52'), device.capture.call_args_list)
+
+    def test_t2263_completed_route_rechecks_original_inventory(self):
+        other = 'UsbFfs tcp:21 tcp:22'
+        for after in [other, '', 'UsbFfs tcp:20 tcp:21']:
+            device = Mock()
+            device.capture.side_effect = [other, '', other + '\nUsbFfs tcp:52 tcp:52', '', after]
+            if after == other:
+                with WIRE.replay_route(device, 52):
+                    pass
+            else:
+                with self.assertRaisesRegex(RuntimeError, 'routes changed'):
+                    with WIRE.replay_route(device, 52):
+                        pass
+            self.assertIn(call('reverse', '--remove', 'tcp:52'), device.capture.call_args_list)
+
+    def test_t2263_session_joins_blocked_reader_before_retiring_route(self):
+        import socket
+        device = Mock()
+        observations = []
+        def routes(*parts):
+            if parts == ('reverse', '--list'):
+                return observations[-1] if observations else ''
+            if parts[1] == '--no-rebind':
+                observations.append('UsbFfs ' + ' '.join(parts[2:]))
+            if parts[1] == '--remove':
+                self.assertFalse(acks.thread.is_alive())
+                observations.append('')
+        def launch(folder, *parts, name):
+            peer = socket.create_connection(('127.0.0.1', int(parts[-1])))
+            self.addCleanup(peer.close)
+        device.capture.side_effect = routes
+        device.launch.side_effect = launch
+        metadata = {'selection': {'decoder_selection': PIPELINE.module('shared-usb').CHOICE}}
+        with WIRE.replay_session(device, 'test', metadata, BENCH, accept_timeout=5, io_timeout=4) as (_, acks):
+            self.assertTrue(acks.thread.is_alive())
+        self.assertEqual(observations[-1], '')
+
     def test_t492_sparse_usb_comparison_remains_bounded_by_duration_and_corpus(self):
         meta = dict(scenes=[dict(scene='text')], frames=240)
         row = dict(scene='text', encoder='h264_vaapi_baseline', rate=1, seconds=12)

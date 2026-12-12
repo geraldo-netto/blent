@@ -7,13 +7,12 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
-import socket
 import struct
 import subprocess
 import time
 from android_device import Device
 import profile_usb_pipeline as PIPELINE
-from profile_usb_wire import Acknowledgements, receipt
+from profile_usb_wire import replay_session
 
 PLAN = PIPELINE.module('decoder-plan')
 DEVICE = PLAN.DEVICE
@@ -31,44 +30,21 @@ def validate(rows, meta):
             raise ValueError('replay exceeds verified corpus')
 
 
-def connect(device, listener, port, metadata, folder):
-    device.run('shell', 'run-as', PACKAGE, 'rm', '-f', 'files/result.json', capture_output=True)
-    device.launch(folder, '-S', '-W', '-n',
-                            f'{PACKAGE}/com.blent.benchmark.MainActivity', '--ez', 'run', 'true',
-                            '--ei', 'usb_port', str(port))
-    connection, _ = listener.accept()
-    connection.settimeout(4)
-    connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-    data = json.dumps(metadata, separators=(',', ':')).encode('ascii')
-    connection.sendall(struct.pack('!H', len(data)) + data)
-    return connection
-
-
-def stream(device, args, row, meta, policy, connection, folder):
-    acks = Acknowledgements(connection, receipt(row['selection']['decoder_selection']))
-    acks.thread.start()
-    phases = []
-    try:
-        for number in range(2):
-            acks.wait_ready(number + 1)
-            phase_folder = folder / f'phase-{number}'
-            phase_folder.mkdir()
-            observed = PIPELINE.phase(args, row, meta, policy, connection, acks,
-                                      number * row['rate'] * row['seconds'], phase_folder)
-            phases.append(observed)
-            # Allow outstanding callbacks before a controlled decoder restart.
-            time.sleep(.3)
-            connection.sendall(struct.pack('!I', 1 if number == 0 else 2))
-        replay = DEVICE.wait_result(device, PACKAGE, 25)
-        if not replay.get('completed') or acks.failure:
-            raise RuntimeError(f'incomplete replay: {replay.get("error", acks.failure)}')
-        return dict(phases=phases, acknowledgements=acks.rows, setups=acks.ready, android=replay)
-    finally:
-        acks.stopping = True
-        connection.close()
-        acks.thread.join(timeout=5)
-        evidence = dict(phases=phases, acknowledgements=acks.rows, setups=acks.ready, error=acks.failure)
-        (folder / 'session-observation.json').write_text(json.dumps(evidence, indent=2) + '\n')
+def stream(device, args, row, meta, policy, connection, acks, folder, phases):
+    for number in range(2):
+        acks.wait_ready(number + 1)
+        phase_folder = folder / f'phase-{number}'
+        phase_folder.mkdir()
+        observed = PIPELINE.phase(args, row, meta, policy, connection, acks,
+                                  number * row['rate'] * row['seconds'], phase_folder)
+        phases.append(observed)
+        # Allow outstanding callbacks before a controlled decoder restart.
+        time.sleep(.3)
+        connection.sendall(struct.pack('!I', 1 if number == 0 else 2))
+    replay = DEVICE.wait_result(device, PACKAGE, 25)
+    if not replay.get('completed') or acks.failure:
+        raise RuntimeError(f'incomplete replay: {replay.get("error", acks.failure)}')
+    return dict(phases=phases, acknowledgements=acks.rows, setups=acks.ready, android=replay)
 
 
 def trial(args, row, meta, policy, number):
@@ -79,20 +55,14 @@ def trial(args, row, meta, policy, number):
     (folder / 'request.json').write_text(json.dumps(row, indent=2) + '\n')
     (folder / 'battery-before.txt').write_text(device.battery())
     metadata = dict(width=meta['width'], height=meta['height'], fps=meta['fps'], mime='video/avc', selection=row['selection'])
-    with socket.socket() as listener:
-        listener.bind(('127.0.0.1', 0))
-        listener.listen(1)
-        listener.settimeout(5)
-        port = listener.getsockname()[1]
-        route = f'tcp:{port}'
-        if route in device.capture('reverse', '--list').split():
-            raise RuntimeError('benchmark route already exists')
-        device.run('reverse', '--no-rebind', route, route, capture_output=True)
-        try:
-            connection = connect(device, listener, port, metadata, folder)
-            result = stream(device, args, row, meta, policy, connection, folder)
-        finally:
-            device.run('reverse', '--remove', route, capture_output=True)
+    phases, acks = [], None
+    try:
+        with replay_session(device, PACKAGE, metadata, folder, accept_timeout=5, io_timeout=4) as (connection, acks):
+            result = stream(device, args, row, meta, policy, connection, acks, folder, phases)
+    finally:
+        if acks is not None:
+            evidence = dict(phases=phases, acknowledgements=acks.rows, setups=acks.ready, error=acks.failure)
+            (folder / 'session-observation.json').write_text(json.dumps(evidence, indent=2) + '\n')
     (folder / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
     (folder / 'battery-after.txt').write_text(device.battery())
     (folder / 'thermal-after.txt').write_text(device.thermal())

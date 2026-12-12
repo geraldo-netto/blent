@@ -5,30 +5,16 @@ import json
 import mmap
 import os
 from pathlib import Path
-import socket
 import struct
 import subprocess
 import time
 import profile_usb_pipeline as P
 from android_device import Device
-from profile_usb_wire import Acknowledgements, receipt
+from profile_usb_wire import replay_session
 import thread_ramp_common as C
 
 USB = P.module('shared-usb')
 META = dict(width=1280, height=800, fps=60, frames=360)
-
-
-def connect(device, listener, port, folder):
-    device.capture('shell', 'run-as', USB.PACKAGE, 'rm', '-f', 'files/result.json')
-    device.require_foreground()
-    device.launch(folder, '-S', '-W', '-n',
-                     f'{USB.PACKAGE}/com.blent.benchmark.MainActivity', '--ez', 'run', 'true', '--ei', 'usb_port', str(port))
-    connection, _ = listener.accept()
-    connection.settimeout(10)
-    connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-    data = json.dumps(dict(META, mime='video/avc', selection=dict(decoder_protocol=2, decoder_selection=USB.CHOICE))).encode('ascii')
-    connection.sendall(struct.pack('!H', len(data)) + data)
-    return connection
 
 
 def encode(args, workers, connection, acks, folder):
@@ -57,42 +43,26 @@ def encode(args, workers, connection, acks, folder):
     return result
 
 
-def exchange(device, args, workers, connection, folder):
-    acks = Acknowledgements(connection, receipt(USB.CHOICE))
-    acks.thread.start()
-    try:
-        acks.wait_ready(1)
-        result = encode(args, workers, connection, acks, folder)
-        time.sleep(.5)
-        connection.sendall(struct.pack('!I', 2))
-        time.sleep(.5)
-        result.update(acknowledgements=acks.rows, setups=acks.ready, error=acks.failure)
-        result['android'] = json.loads(device.capture('shell', 'run-as', USB.PACKAGE, 'cat', 'files/result.json'))
-        C.save(folder / 'result.json', result)
-        if acks.failure or not result['android'].get('completed'):
-            raise RuntimeError('decoder replay failed; inspect retained result')
-        return result
-    finally:
-        acks.stopping = True
-        connection.shutdown(socket.SHUT_RDWR)
-        acks.thread.join(timeout=3)
+def exchange(device, args, workers, connection, acks, folder):
+    acks.wait_ready(1)
+    result = encode(args, workers, connection, acks, folder)
+    time.sleep(.5)
+    connection.sendall(struct.pack('!I', 2))
+    time.sleep(.5)
+    result.update(acknowledgements=acks.rows, setups=acks.ready, error=acks.failure)
+    result['android'] = json.loads(device.capture('shell', 'run-as', USB.PACKAGE, 'cat', 'files/result.json'))
+    C.save(folder / 'result.json', result)
+    if acks.failure or not result['android'].get('completed'):
+        raise RuntimeError('decoder replay failed; inspect retained result')
+    return result
 
 
 def trial(device, args, repeat, workers):
     folder = args.output / f'{repeat}-{workers}'
     folder.mkdir()
-    with socket.socket() as listener:
-        listener.bind(('127.0.0.1', 0))
-        listener.listen(1)
-        listener.settimeout(10)
-        port = listener.getsockname()[1]
-        route = f'tcp:{port}'
-        device.capture('reverse', '--no-rebind', route, route)
-        try:
-            with connect(device, listener, port, folder) as connection:
-                result = exchange(device, args, workers, connection, folder)
-        finally:
-            device.capture('reverse', '--remove', route)
+    metadata = dict(META, mime='video/avc', selection=dict(decoder_protocol=2, decoder_selection=USB.CHOICE))
+    with replay_session(device, USB.PACKAGE, metadata, folder, accept_timeout=10, io_timeout=10) as (connection, acks):
+        result = exchange(device, args, workers, connection, acks, folder)
     print('encoder', repeat, workers, len(result['acknowledgements']), 'ACKs', flush=True)
 
 

@@ -1,4 +1,8 @@
 """T479 isolated USB replay framing: bounded stock tee packets and ACKs."""
+from contextlib import contextmanager
+import errno
+import json
+import socket
 import struct
 import threading
 import time
@@ -124,3 +128,68 @@ def receipt(choice):
     stream = choice['stream']
     return ':'.join(map(str, [len(choice['name']), choice['name'], stream['codec'], stream['profile'],
                             stream['level'], stream['depth'], int(choice['low_latency']), choice['operating_rate'] or 0]))
+
+
+def reverse_routes(device):
+    rows = [tuple(line.split()) for line in device.capture('reverse', '--list').splitlines() if line.strip()]
+    if any(len(row) != 3 for row in rows):
+        raise ValueError('invalid ADB reverse route inventory')
+    return sorted(rows)
+
+
+@contextmanager
+def replay_route(device, port):
+    route = f'tcp:{port}'
+    before = reverse_routes(device)
+    if any(route in (remote, local) for _, remote, local in before):
+        raise RuntimeError('benchmark route already exists')
+    device.capture('reverse', '--no-rebind', route, route)
+    try:
+        yield
+    finally:
+        current = reverse_routes(device)
+        targets = [local for _, remote, local in current if remote == route]
+        if targets != [route]:
+            raise RuntimeError('benchmark route changed before cleanup')
+        device.capture('reverse', '--remove', route)
+        if reverse_routes(device) != before:
+            raise RuntimeError('ADB routes changed during replay')
+
+
+@contextmanager
+def read_acknowledgements(connection, expected):
+    acks = Acknowledgements(connection, expected)
+    acks.thread.start()
+    try:
+        yield acks
+    finally:
+        acks.stopping = True
+        try:
+            connection.shutdown(socket.SHUT_RDWR)
+        except OSError as error:
+            if error.errno != errno.ENOTCONN:
+                raise
+        finally:
+            acks.thread.join()
+
+
+@contextmanager
+def replay_session(device, package, metadata, folder, *, accept_timeout, io_timeout, launch_name='launch.txt'):
+    with socket.socket() as listener:
+        listener.bind(('127.0.0.1', 0))
+        listener.listen(1)
+        listener.settimeout(accept_timeout)
+        port = listener.getsockname()[1]
+        with replay_route(device, port):
+            device.capture('shell', 'run-as', package, 'rm', '-f', 'files/result.json')
+            device.require_foreground()
+            device.launch(folder, '-S', '-W', '-n', f'{package}/com.blent.benchmark.MainActivity',
+                          '--ez', 'run', 'true', '--ei', 'usb_port', str(port), name=launch_name)
+            connection, _ = listener.accept()
+            with connection:
+                connection.settimeout(io_timeout)
+                connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                data = json.dumps(metadata, separators=(',', ':')).encode('ascii')
+                connection.sendall(struct.pack('!H', len(data)) + data)
+                with read_acknowledgements(connection, receipt(metadata['selection']['decoder_selection'])) as acks:
+                    yield connection, acks

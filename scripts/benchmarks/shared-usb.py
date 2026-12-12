@@ -3,12 +3,10 @@
 import argparse
 import json
 from pathlib import Path
-import socket
-import struct
 import subprocess
 import time
 from android_device import Device
-from profile_usb_wire import Acknowledgements, receipt
+from profile_usb_wire import replay_session
 
 PACKAGE = 'com.blent.decoderbench.candidate'
 CHOICE = dict(name='c2.unisoc.avc.decoder', stream=dict(codec='h264', profile='baseline', level=50, depth=8),
@@ -19,53 +17,27 @@ def one(device, args, repeat, mode):
     prefix = args.output / f'{repeat}-{mode}'
     metadata = dict(width=1280, height=800, fps=60, mime='video/avc',
                     selection=dict(decoder_protocol=2, decoder_selection=CHOICE))
-    with socket.socket() as listener:
-        listener.bind(('127.0.0.1', 0))
-        listener.listen(1)
-        listener.settimeout(10)
-        port = listener.getsockname()[1]
-        route = f'tcp:{port}'
-        device.capture('reverse', '--no-rebind', route, route)
-        try:
-            device.capture('shell', 'run-as', PACKAGE, 'rm', '-f', 'files/result.json')
-            device.require_foreground()
-            device.launch(prefix.parent, '-S', '-W', '-n',
-                f'{PACKAGE}/com.blent.benchmark.MainActivity', '--ez', 'run', 'true', '--ei', 'usb_port', str(port),
-                name=prefix.with_suffix('.launch').name)
-            connection, _ = listener.accept()
-            with connection:
-                connection.settimeout(10)
-                connection.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                data = json.dumps(metadata, separators=(',', ':')).encode('ascii')
-                connection.sendall(struct.pack('!H', len(data)) + data)
-                acks = Acknowledgements(connection, receipt(CHOICE))
-                acks.thread.start()
-                try:
-                    acks.wait_ready(1)
-                    command = [str(args.directory / 'target/release/blent-shared-encode-bench'),
-                        str(args.directory / 'producer'), mode, '1280', '800', str(args.frames),
-                        str(args.workers), str(prefix.with_suffix('.h264')), str(connection.fileno())]
-                    with prefix.with_suffix('.log').open('w') as log:
-                        output = subprocess.check_output(command, pass_fds=(connection.fileno(),),
-                            stderr=log, text=True, timeout=25)
-                    time.sleep(1)
-                    host = json.loads(output)
-                    android = json.loads(device.capture('shell', 'run-as', PACKAGE, 'cat', 'files/result.json'))
-                    result = dict(repeat=repeat, mode=mode, host=host, acks=acks.rows, setups=acks.ready,
-                                  android=android, error=acks.failure)
-                    prefix.with_suffix('.json').write_text(json.dumps(result, indent=2) + '\n')
-                    measured = {row['sequence'] + 1 for row in host['frames']}
-                    received = {row['sequence'] for row in acks.rows}
-                    if not measured.issubset(received):
-                        raise RuntimeError('missing ACK for measured frame')
-                    if not android.get('completed') or acks.failure:
-                        raise RuntimeError(f'Incomplete replay: {android.get("error", acks.failure)}')
-                finally:
-                    acks.stopping = True
-                    connection.shutdown(socket.SHUT_RDWR)
-                    acks.thread.join(timeout=2)
-        finally:
-            device.capture('reverse', '--remove', route)
+    with replay_session(device, PACKAGE, metadata, prefix.parent, accept_timeout=10, io_timeout=10,
+                        launch_name=prefix.with_suffix('.launch').name) as (connection, acks):
+        acks.wait_ready(1)
+        command = [str(args.directory / 'target/release/blent-shared-encode-bench'),
+            str(args.directory / 'producer'), mode, '1280', '800', str(args.frames),
+            str(args.workers), str(prefix.with_suffix('.h264')), str(connection.fileno())]
+        with prefix.with_suffix('.log').open('w') as log:
+            output = subprocess.check_output(command, pass_fds=(connection.fileno(),),
+                stderr=log, text=True, timeout=25)
+        time.sleep(1)
+        host = json.loads(output)
+        android = json.loads(device.capture('shell', 'run-as', PACKAGE, 'cat', 'files/result.json'))
+        result = dict(repeat=repeat, mode=mode, host=host, acks=acks.rows, setups=acks.ready,
+                      android=android, error=acks.failure)
+        prefix.with_suffix('.json').write_text(json.dumps(result, indent=2) + '\n')
+        measured = {row['sequence'] + 1 for row in host['frames']}
+        received = {row['sequence'] for row in acks.rows}
+        if not measured.issubset(received):
+            raise RuntimeError('missing ACK for measured frame')
+        if not android.get('completed') or acks.failure:
+            raise RuntimeError(f'Incomplete replay: {android.get("error", acks.failure)}')
     print(repeat, mode, len(acks.rows), 'ACKs', flush=True)
 
 
