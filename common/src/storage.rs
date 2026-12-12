@@ -211,15 +211,19 @@ fn update_locked_synced(
 ) -> Result<SettingsCommit> {
     // A partial edit must never replace unreadable preferences with defaults.
     // Only a genuinely absent file starts a new configuration.
-    let mut config: FileConfig = match observe::read_snapshot(path) {
-        Ok(text) => toml::from_str(&text).context("parse config before update")?,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => FileConfig::default(),
+    let original = match observe::read_snapshot(path) {
+        Ok(text) => Some(text),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
         Err(error) => return Err(error).context("read config before update"),
+    };
+    let mut config: FileConfig = match original.as_deref() {
+        Some(text) => toml::from_str(text).context("parse config before update")?,
+        None => FileConfig::default(),
     };
     config.sanitize();
     edit(&mut config)?;
     config.sanitize_requested();
-    let durability_warning = write_with_sync(&config, path, sync)?;
+    let durability_warning = write_with_sync(&config, path, original.as_deref(), sync)?;
     Ok(SettingsCommit {
         config,
         durability_warning,
@@ -229,6 +233,7 @@ fn update_locked_synced(
 fn write_with_sync(
     config: &FileConfig,
     path: &Path,
+    original: Option<&str>,
     sync: impl FnOnce(&Path) -> Result<()>,
 ) -> Result<Option<String>> {
     config.validate()?;
@@ -237,9 +242,6 @@ fn write_with_sync(
     }
     let text = toml::to_string_pretty(config).context("serialize config")?;
     observe::check_size(text.len() as u64)?;
-    let changed = observe::read_snapshot(path)
-        .map(|old| diff::changes(&old, &text))
-        .unwrap_or_default();
     // Write-then-rename: a reader must never see a half-written file.
     let parent = path.parent().context("config directory")?;
     crate::file_storage::publish(
@@ -252,10 +254,19 @@ fn write_with_sync(
         tracing::warn!("Configuration published but directory sync failed: {error:#}");
         return Ok(Some(format!("{error:#}")));
     }
-    if !changed.is_empty() {
-        tracing::info!("Config written: {}", changed.join(", "));
+    if tracing::enabled!(tracing::Level::INFO) {
+        if let Some(old) = original {
+            log_committed_changes(old, &text);
+        }
     }
     Ok(None)
+}
+
+fn log_committed_changes(before: &str, after: &str) {
+    let changes = diff::changes(before, after);
+    if !changes.is_empty() {
+        tracing::info!("Config written: {}", changes.join(", "));
+    }
 }
 
 fn sync_directory(path: &Path) -> Result<()> {

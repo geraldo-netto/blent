@@ -48,7 +48,7 @@ fn t1531_success_requires_directory_sync_after_complete_publication() {
         ..Default::default()
     };
     let mut synced = false;
-    let warning = write_with_sync(&config, &path, |parent| {
+    let warning = write_with_sync(&config, &path, None, |parent| {
         assert_eq!(parent, directory.path());
         let published: FileConfig = toml::from_str(&std::fs::read_to_string(&path)?).unwrap();
         assert_eq!(published, config, "T1531: sync preceded publication");
@@ -69,8 +69,10 @@ fn t1531_sync_failure_is_reported_without_undoing_visible_publication() {
         fps: 30,
         ..Default::default()
     };
-    let warning =
-        write_with_sync(&config, &path, |_| anyhow::bail!("injected sync failure")).unwrap();
+    let warning = write_with_sync(&config, &path, None, |_| {
+        anyhow::bail!("injected sync failure")
+    })
+    .unwrap();
     assert_eq!(
         warning.as_deref(),
         Some("injected sync failure"),
@@ -84,7 +86,7 @@ fn t1531_sync_failure_is_reported_without_undoing_visible_publication() {
 fn t1531_rejected_publication_does_not_sync_directory() {
     let directory = tempfile::tempdir().unwrap();
     let config = FileConfig::default();
-    let result = write_with_sync(&config, directory.path(), |_| {
+    let result = write_with_sync(&config, directory.path(), None, |_| {
         panic!("T1531: sync after failed rename")
     });
     assert!(result.is_err());
@@ -109,7 +111,12 @@ fn recorded_write(config: &FileConfig, path: &Path) -> (Result<Option<String>>, 
         .with_writer(move || writer.try_clone().unwrap())
         .finish();
     let result = tracing::subscriber::with_default(subscriber, || {
-        write_with_sync(config, path, sync_directory)
+        write_with_sync(
+            config,
+            path,
+            std::fs::read_to_string(path).ok().as_deref(),
+            sync_directory,
+        )
     });
     (result, std::fs::read_to_string(log.path()).unwrap())
 }
@@ -144,7 +151,7 @@ fn t566_success_reports_only_committed_changes_and_noop_stays_quiet() {
     let directory = tempfile::tempdir().unwrap();
     let path = directory.path().join("config.toml");
     let original = FileConfig::default();
-    assert!(write_with_sync(&original, &path, sync_directory)
+    assert!(write_with_sync(&original, &path, None, sync_directory)
         .unwrap()
         .is_none());
     let changed = FileConfig {

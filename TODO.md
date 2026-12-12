@@ -97,7 +97,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2305 | open | low | small | Reuse the original configuration snapshot for change reporting and skip semantic diff construction when info logging is disabled. Preserve atomic publication and durability reporting. See common/src/storage.rs. |
 
 ## Installation and distribution
 
