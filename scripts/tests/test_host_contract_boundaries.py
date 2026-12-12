@@ -18,7 +18,7 @@ class HostContractBoundariesTest(unittest.TestCase):
                             'T824 filesystem adapter adds I/O to domain values')
 
     def test_t824_consumers_depend_on_persistence_contracts(self):
-        for name in ['gui/src/settings.rs', 'host/src/persistence.rs']:
+        for name in ['gui/src/settings.rs', 'host/src/config_jobs.rs', 'host/src/config_jobs/writer.rs']:
             source = (ROOT / name).read_text().split('\n#[cfg(test)]\nmod tests')[0]
             self.assertNotIn('ConfigStore', source, 'T824 concrete storage dependency: ' + name)
 

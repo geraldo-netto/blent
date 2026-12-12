@@ -1,5 +1,5 @@
 use super::*;
-use std::sync::Mutex;
+use std::sync::{mpsc, Mutex};
 
 struct Memory {
     value: Mutex<FileConfig>,
@@ -318,23 +318,25 @@ fn discarded_request(discarded: Arc<AtomicUsize>, panic: bool) -> Request {
     let probe = DiscardProbe { discarded, panic };
     let (reply, _response) = oneshot::channel();
     Request {
-        backend: Arc::new(blent_config::storage::ConfigStore::default()),
-        operation: Operation::Edit(Box::new(move |_| {
-            let _borrow = &probe;
-            Ok(())
-        })),
+        operation: Operation::Edit(
+            Arc::new(blent_config::storage::ConfigStore::default()),
+            Box::new(move |_| {
+                let _borrow = &probe;
+                Ok(())
+            }),
+        ),
         cancelled: Arc::new(AtomicBool::new(false)),
         reply,
-        _admission: Admission(Arc::new(AtomicUsize::new(1))),
+        _admission: Some(Admission(Arc::new(AtomicUsize::new(1)))),
     }
 }
 #[test]
 fn t1432_closed_queue_contains_discard_panic_and_continues_original_worker() {
     let discarded = Arc::new(AtomicUsize::new(0));
-    let (sender, receiver) = mpsc::sync_channel(2);
+    let (sender, receiver) = tokio::sync::mpsc::channel(2);
     for panic in [true, false] {
         sender
-            .send(discarded_request(discarded.clone(), panic))
+            .try_send(discarded_request(discarded.clone(), panic))
             .ok()
             .unwrap();
     }

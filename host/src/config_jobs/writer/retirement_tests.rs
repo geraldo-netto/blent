@@ -1,9 +1,11 @@
 //! T814: control deadlines must not wait for an already committing filesystem call.
 use super::*;
+use std::sync::atomic::AtomicBool;
 use std::{
     sync::{mpsc as sync, Mutex},
     time::Duration,
 };
+use tokio::sync::oneshot;
 struct Held {
     entered: Mutex<Option<oneshot::Sender<()>>>,
     release: Mutex<sync::Receiver<()>>,
@@ -31,8 +33,8 @@ impl Transactions for Held {
 async fn t814_held_commit_does_not_hold_control_shutdown() {
     let (entered, started) = oneshot::channel();
     let (release, hold) = sync::channel();
-    let pool = blent::control_workers::WorkerPool::new(1).unwrap();
-    let worker = Worker::with_pool(
+    let pool = crate::control_workers::WorkerPool::new(1).unwrap();
+    let worker = SettingsWorker::with_pool(
         Held {
             entered: Mutex::new(Some(entered)),
             release: Mutex::new(hold),
@@ -54,7 +56,7 @@ async fn t814_held_commit_does_not_hold_control_shutdown() {
     let pending = stopped.as_ref().is_ok_and(|ticket| !ticket.is_complete());
     let occupied = pool.active();
     let replacement_rejected =
-        blent::control_workers::Worker::spawn(pool.clone(), "T814 replacement", || {}).is_err();
+        crate::control_workers::Worker::spawn(pool.clone(), "T814 replacement", || {}).is_err();
     // Always release the fixture, including the pre-fix failure path.
     release.send(()).unwrap();
     assert_eq!(

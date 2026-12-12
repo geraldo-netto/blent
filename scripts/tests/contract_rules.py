@@ -7,7 +7,8 @@ FORBIDDEN = {
     'host/src/media.rs': {'capture', 'session', 'attachment', 'selection_worker', 'CaptureManager', 'VideoSender'},
     'host/src/capture_contract.rs': {'capture', 'attachment', 'session', 'VideoSender', 'Attachment', 'CodecConfig', 'LatencyTracker', 'JoinHandle', 'CaptureManager'},
     'common/src/persistence_contract.rs': {'storage', 'ConfigStore', 'Path', 'PathBuf', 'File', 'Mutex', 'RwLock'},
-    'host/src/persistence.rs': {'ConfigStore'},
+    'host/src/config_jobs.rs': {'ConfigStore'},
+    'host/src/config_jobs/writer.rs': {'ConfigStore'},
     'gui/src/settings.rs': {'ConfigStore'},
     'host/src/capture.rs': {'VideoSender'},
     'host/src/capture/encoding.rs': {'VideoSender'},
@@ -40,7 +41,7 @@ def uncomment(source):
 def violations(name, source):
     code = uncomment(source)
     # Consumer fixtures can use concrete implementations; production cannot.
-    if name in {'gui/src/settings.rs', 'host/src/persistence.rs', 'host/src/capture.rs', 'host/src/capture/encoding.rs'}:
+    if name in {'gui/src/settings.rs', 'host/src/config_jobs.rs', 'host/src/config_jobs/writer.rs', 'host/src/capture.rs', 'host/src/capture/encoding.rs'}:
         code = re.split(r'#\[cfg\(test\)\]\s*mod\s', code)[0]
     tokens = set(re.findall(r'\b[A-Za-z_]\w*\b', code))
     errors = []

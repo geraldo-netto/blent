@@ -11,22 +11,42 @@ use blent_config::{
 };
 use std::sync::{
     atomic::{AtomicBool, AtomicUsize, Ordering},
-    mpsc, Arc, Mutex,
+    Arc, Mutex,
 };
-use tokio::sync::oneshot;
+use tokio::sync::{mpsc, oneshot};
+
+mod writer;
+pub use writer::{SettingsWorker, Writer};
 
 trait Backend: Snapshots + Transactions {}
 impl<T: Snapshots + Transactions> Backend for T {}
 enum Operation {
-    Snapshot,
-    Edit(Edit<'static>),
+    Snapshot(Arc<dyn Snapshots>),
+    Edit(Arc<dyn Transactions>, Edit<'static>),
 }
 struct Request {
-    backend: Arc<dyn Backend>,
     operation: Operation,
     cancelled: Arc<AtomicBool>,
     reply: oneshot::Sender<Result<FileConfig>>,
-    _admission: Admission,
+    _admission: Option<Admission>,
+}
+impl Request {
+    fn new(
+        operation: Operation,
+        cancelled: Arc<AtomicBool>,
+        admission: Option<Admission>,
+    ) -> (Self, oneshot::Receiver<Result<FileConfig>>) {
+        let (reply, response) = oneshot::channel();
+        (
+            Self {
+                operation,
+                cancelled,
+                reply,
+                _admission: admission,
+            },
+            response,
+        )
+    }
 }
 struct Admission(Arc<AtomicUsize>);
 impl Drop for Admission {
@@ -42,7 +62,7 @@ impl Drop for Cancellation {
 }
 
 struct QueueOwner {
-    sender: Option<mpsc::SyncSender<Request>>,
+    sender: Option<mpsc::Sender<Request>>,
     workers: Vec<Worker>,
 }
 struct Executor {
@@ -55,7 +75,7 @@ impl Executor {
             (1..=64).contains(&count),
             "Configuration workers must be 1..64"
         );
-        let (sender, receiver) = mpsc::sync_channel(count);
+        let (sender, receiver) = mpsc::channel(count);
         let receiver = Arc::new(Mutex::new(receiver));
         let mut executor = Self {
             queue: Mutex::new(QueueOwner {
@@ -80,17 +100,20 @@ impl Executor {
         }
         Ok(Arc::new(executor))
     }
-    fn submit(&self, request: Request) -> Result<()> {
+    fn sender(&self) -> Result<mpsc::Sender<Request>> {
         crate::process_retirement::PROCESS.check_running()?;
-        let result = {
-            let queue = self.queue.lock().unwrap();
-            match &queue.sender {
-                Some(sender) => sender.try_send(request),
-                None => Err(mpsc::TrySendError::Disconnected(request)),
-            }
-        };
-        // Rejected closures/backends are dropped after the queue lock is released.
-        result.map_err(|_| anyhow::anyhow!("Configuration worker queue busy or unavailable"))
+        self.queue
+            .lock()
+            .unwrap()
+            .sender
+            .clone()
+            .context("Configuration worker unavailable")
+    }
+
+    fn submit(&self, request: Request) -> Result<()> {
+        self.sender()?
+            .try_send(request)
+            .map_err(|_| anyhow::anyhow!("Configuration worker queue busy or unavailable"))
     }
     fn close(&self) {
         let workers = {
@@ -142,31 +165,25 @@ impl Store {
     async fn request(&self, operation: Operation) -> Result<FileConfig> {
         let admission = self.reserve()?;
         let cancelled = Cancellation(Arc::new(AtomicBool::new(false)));
-        let (reply, response) = oneshot::channel();
-        self.executor.submit(Request {
-            backend: self.backend.clone(),
-            operation,
-            cancelled: cancelled.0.clone(),
-            reply,
-            _admission: admission,
-        })?;
+        let (request, response) = Request::new(operation, cancelled.0.clone(), Some(admission));
+        self.executor.submit(request)?;
         response.await.context("Configuration request failed")?
     }
 }
 impl AsyncSnapshots for Store {
     fn snapshot(&self) -> Reply<'_> {
-        Box::pin(self.request(Operation::Snapshot))
+        Box::pin(self.request(Operation::Snapshot(self.backend.clone())))
     }
 }
 impl AsyncTransactions for Store {
     fn transact(&self, edit: Edit<'static>) -> Reply<'_> {
-        Box::pin(self.request(Operation::Edit(edit)))
+        Box::pin(self.request(Operation::Edit(self.backend.clone(), edit)))
     }
 }
 fn run(receiver: Arc<Mutex<mpsc::Receiver<Request>>>, stopped: Arc<AtomicBool>) {
     loop {
-        let received = { receiver.lock().unwrap().recv() };
-        let Ok(request) = received else { return };
+        let received = { receiver.lock().unwrap().blocking_recv() };
+        let Some(request) = received else { return };
         // No user/storage code runs with the queue lock. Discarding a queued
         // closure/backend is also user code and retains the same panic boundary.
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -183,8 +200,8 @@ fn execute(request: Request) {
         return;
     }
     let result = match request.operation {
-        Operation::Snapshot => Ok(request.backend.snapshot()),
-        Operation::Edit(edit) => request.backend.transact(&request.cancelled, edit),
+        Operation::Snapshot(backend) => Ok(backend.snapshot()),
+        Operation::Edit(backend, edit) => backend.transact(&request.cancelled, edit),
     };
     let _ = request.reply.send(result);
 }

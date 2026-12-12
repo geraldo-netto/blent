@@ -50,7 +50,7 @@ use blent::media;
 use blent::media_storage;
 mod monitor;
 use blent::osk;
-mod persistence;
+use blent::config_jobs::{SettingsWorker, Writer};
 #[cfg(feature = "inproc-encoder")]
 mod raw_memory;
 #[cfg(feature = "inproc-encoder")]
@@ -532,7 +532,7 @@ exit 1
         };
         let (sender, receiver) = watch::channel(initial.clone());
         let cli = Cli::try_parse_from(["blent"]).unwrap();
-        let worker = persistence::Worker::new(config::storage::ConfigStore::default()).unwrap();
+        let worker = SettingsWorker::new(config::storage::ConfigStore::default()).unwrap();
         let writer = persist_settings_with(receiver, CliOverrides::new(&cli), worker.writer());
         tokio::pin!(writer);
         std::fs::write(config::config_path().unwrap(), "invalid = [").unwrap();
@@ -544,7 +544,8 @@ exit 1
         assert!(futures_util::poll!(&mut writer).is_pending());
         // T385: prove the first transaction actually failed before repairing
         // the file; polling an asynchronous writer alone cannot establish it.
-        worker.writer().barrier().await;
+        let barrier = worker.writer().update(|_| panic!("malformed TOML admitted an edit")).await;
+        assert!(barrier.is_err());
         assert_eq!(
             std::fs::read_to_string(config::config_path().unwrap()).unwrap(),
             "invalid = ["
@@ -1865,7 +1866,7 @@ where
     let relaunch = prepared.relaunch.clone();
     // Snapshot before any producer runs; scheduling the writer can come later.
     // CLI overrides remain temporary and must never be written back.
-    let persistence = persistence::Worker::new(config::storage::ConfigStore::default())?;
+    let persistence = SettingsWorker::new(config::storage::ConfigStore::default())?;
     let save_settings = persist_settings_with(
         settings_rx.clone(),
         CliOverrides::new(&cli),
@@ -2053,7 +2054,7 @@ fn create_session_token() -> Result<String> {
 fn persist_settings_with(
     mut settings_rx: watch::Receiver<media::EncoderSettings>,
     cli_overrides: CliOverrides,
-    writer: persistence::Writer,
+    writer: Writer,
 ) -> impl std::future::Future<Output = ()> + Send {
     // Capture the baseline at construction, even if this future is polled
     // after a tablet has already published its first settings change.
@@ -2153,7 +2154,7 @@ fn mode_channel(initial: bool) -> (watch::Sender<bool>, ModePersistence) {
 #[cfg(test)]
 impl ModePersistence {
     fn run(self) -> impl std::future::Future<Output = ()> + Send {
-        let worker = persistence::Worker::new(config::storage::ConfigStore::default()).unwrap();
+        let worker = SettingsWorker::new(config::storage::ConfigStore::default()).unwrap();
         async move {
             persist_mode(self.0, worker.writer()).await;
             worker.shutdown().await;
@@ -2161,7 +2162,7 @@ impl ModePersistence {
     }
 }
 
-async fn persist_mode(mut mode_rx: watch::Receiver<bool>, writer: persistence::Writer) {
+async fn persist_mode(mut mode_rx: watch::Receiver<bool>, writer: Writer) {
     while mode_rx.changed().await.is_ok() {
         let pen_only = *mode_rx.borrow();
         if let Err(e) = writer
@@ -2181,7 +2182,7 @@ fn persist_settings(
     settings_rx: watch::Receiver<media::EncoderSettings>,
     cli: CliOverrides,
 ) -> impl std::future::Future<Output = ()> + Send {
-    let worker = persistence::Worker::new(config::storage::ConfigStore::default()).unwrap();
+    let worker = SettingsWorker::new(config::storage::ConfigStore::default()).unwrap();
     let save = persist_settings_with(settings_rx, cli, worker.writer());
     async move {
         save.await;
