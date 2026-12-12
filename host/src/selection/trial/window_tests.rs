@@ -58,8 +58,11 @@ fn sample(ordinal: u64, at: tokio::time::Instant) -> RenderSample {
         sequence: 0,
         ordinal,
         output: ordinal,
+        ready_at: at,
         at,
         micros: 100,
+        media_pts_us: None,
+        keyframe: false,
     }
 }
 

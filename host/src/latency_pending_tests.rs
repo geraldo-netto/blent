@@ -27,16 +27,28 @@ fn t568_older_ack_preserves_newer_pending_frames_across_sequence_wrap() {
     );
 }
 
-#[cfg(not(feature = "inproc-encoder"))]
 #[test]
 fn t568_unpublished_outputs_keep_their_place_in_encoder_progress() {
     let tracker = LatencyTracker::new();
     let encoder = tracker.encoder_started("libx264", (640, 480, 60, 20000, 18));
-    tracker.on_encoder_output(&encoder);
-    tracker.on_encoder_output(&encoder);
+    tracker.on_encoded_packet_for(8, &encoder, Some(8), false, false);
+    tracker.on_encoded_packet_for(9, &encoder, Some(9), false, false);
     tracker.on_encoded_for(10, &encoder);
-    tracker.on_encoder_output(&encoder);
-    tracker.on_encoded_for(11, &encoder);
+    tracker.on_encoded_packet_for(11, &encoder, Some(11), false, false);
+    tracker.on_encoded_for(12, &encoder);
+    {
+        let state = tracker.inner.lock().unwrap();
+        assert_eq!(state.sent.len(), 5);
+        assert!(!state.sent[0].3 && !state.sent[1].3 && !state.sent[3].3);
+        assert_eq!(
+            state.sent[0].2.as_ref().unwrap().media_pts_us,
+            Some(8),
+            "T2179: no-viewer output metadata must remain recorded"
+        );
+        assert_eq!(state.lost, 0, "T2179: no-viewer output is not lost");
+    }
+    tracker.on_rendered(8, 100);
+    assert!(encoder.samples_after(0).is_empty());
     tracker.on_rendered(10, 100);
     assert_eq!(
         encoder.unrendered_output(),
@@ -44,7 +56,7 @@ fn t568_unpublished_outputs_keep_their_place_in_encoder_progress() {
         "T568: pending output was erased"
     );
     assert_eq!(encoder.samples_after(0)[0].output, 3);
-    tracker.on_rendered(11, 100);
+    tracker.on_rendered(12, 100);
     assert_eq!(encoder.unrendered_output(), 0);
     assert_eq!(encoder.samples_after(1)[0].output, 5);
 }

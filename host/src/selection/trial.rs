@@ -341,8 +341,11 @@ mod tests {
                 sequence: index as u32,
                 ordinal: index + 4,
                 output: index + 4,
+                ready_at: now + Duration::from_millis(index * spacing),
                 at: now + Duration::from_millis(index * spacing),
                 micros: latency,
+                media_pts_us: None,
+                keyframe: false,
             })
             .collect()
     }

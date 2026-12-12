@@ -83,21 +83,19 @@ async fn ack(
     seq: u32,
     pts: i64,
 ) {
-    handle.note(seq, Some(pts), seq.is_multiple_of(2));
-    tracker.on_encoded_for(seq, evidence);
+    tracker.on_encoded_packet_for(seq, evidence, Some(pts), seq.is_multiple_of(2), true);
     tokio::time::advance(Duration::from_millis(10)).await;
     tracker.on_rendered_from(
         seq,
         100,
         Some(&evidence.decoder.as_ref().unwrap().receipt()),
     );
+    let ordinal = evidence.rendered();
     native_until(|| {
-        !handle
-            .timings
-            .lock()
-            .unwrap()
-            .iter()
-            .any(|frame| frame.sequence == seq)
+        handle
+            .consumed_ordinal
+            .load(std::sync::atomic::Ordering::Acquire)
+            >= ordinal
     })
     .await;
 }
@@ -298,28 +296,26 @@ async fn t492_unknown_decoder_disabled_setting_and_invalid_fifo_never_start() {
 
 #[tokio::test(start_paused = true)]
 async fn t492_late_join_missing_timestamps_and_bounded_history_fail_closed() {
-    let dir = private_root();
     let tracker = LatencyTracker::new();
     let evidence = evidence(&tracker);
-    let handle = launch(lease(dir.path()), evidence.clone(), tracker.clone()).await;
     let origin = Instant::now();
     for seq in 0..300 {
-        handle.note(seq, Some(i64::from(seq)), false);
+        tracker.on_encoded_packet_for(seq, &evidence, Some(i64::from(seq)), false, true);
+        tracker.on_rendered_from(seq, 0, Some(&evidence.decoder.as_ref().unwrap().receipt()));
     }
-    assert_eq!(handle.timings.lock().unwrap().len(), MAX_TIMINGS);
-    assert!(take(&handle.timings, 0).is_none());
-    assert_eq!(take(&handle.timings, 298).unwrap().sequence, 298);
-    assert_eq!(handle.timings.lock().unwrap().len(), 1);
-    handle.note(300, None, true);
-    tracker.on_encoded_for(300, &evidence);
+    let samples = evidence.samples_after(0);
+    assert_eq!(samples.len(), 256);
+    assert_eq!(samples[0].sequence, 44);
+    assert_eq!(samples.last().unwrap().sequence, 299);
+    tracker.on_encoded_packet_for(300, &evidence, None, true, true);
     tracker.on_rendered_from(300, 0, Some(&evidence.decoder.as_ref().unwrap().receipt()));
     let mut policy = Policy::new(Mode::Adaptive, false, true);
+    let mut ordinal = 300;
     consume(
         &mut policy,
         Conditions::default(),
-        &handle.timings,
         &evidence,
-        &mut 0,
+        &mut ordinal,
         origin,
     );
     assert_eq!(policy.phase(), Phase::Rejected);
@@ -331,7 +327,6 @@ async fn t492_late_join_missing_timestamps_and_bounded_history_fail_closed() {
     consume(
         &mut policy,
         Conditions::default(),
-        &handle.timings,
         &evidence,
         &mut 0,
         origin,
@@ -432,7 +427,6 @@ async fn t492_completed_packets_retain_their_own_timing_before_broadcast() {
     let tracker = LatencyTracker::new();
     let evidence = evidence(&tracker);
     let handle = launch(lease(dir.path()), evidence.clone(), tracker.clone()).await;
-    let timings = handle.timings.clone();
     let pictures = vec![
         vec![
             0, 0, 1, 0x67, 0x11, 0, 0, 1, 0x68, 0x22, 0, 0, 1, 0x65, 0x80,
@@ -445,18 +439,24 @@ async fn t492_completed_packets_retain_their_own_timing_before_broadcast() {
         stream.as_slice(),
         tx.into(),
         Default::default(),
-        tracker,
+        tracker.clone(),
         Codec::H264,
         evidence.clone(),
         Some(handle),
     )
     .await
     .unwrap();
+    let receipt = evidence.decoder.as_ref().unwrap().receipt();
     for pts in 0..2 {
         let packet = rx.recv().await.unwrap();
-        let timing = take(&timings, packet.seq).unwrap();
-        assert_eq!(timing.pts_us, Some(pts));
-        assert_eq!(timing.keyframe, pts == 0);
+        tracker.on_rendered_from(packet.seq, 0, Some(&receipt));
+        let sample = evidence
+            .samples_after(0)
+            .into_iter()
+            .find(|sample| sample.sequence == packet.seq)
+            .unwrap();
+        assert_eq!(sample.media_pts_us, Some(pts));
+        assert_eq!(sample.keyframe, pts == 0);
     }
     assert!(
         !evidence.active(),
@@ -473,7 +473,7 @@ async fn t492_new_viewer_invalidates_sparse_admission_even_without_missing_frame
     let handle = launch_with(
         lease(dir.path()),
         evidence,
-        tracker,
+        tracker.clone(),
         tx.viewer_activity(),
         &Default::default(),
     )

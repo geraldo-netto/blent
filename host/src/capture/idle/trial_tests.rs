@@ -83,22 +83,20 @@ impl Trial {
         self.handle.as_ref().unwrap()
     }
     async fn receipt(&self, sequence: u32, pts: i64) {
-        self.handle().note(sequence, Some(pts), true);
-        self.tracker.on_encoded_for(sequence, &self.evidence);
+        self.tracker
+            .on_encoded_packet_for(sequence, &self.evidence, Some(pts), true, true);
         tokio::time::advance(Duration::from_millis(10)).await;
         self.tracker.on_rendered_from(
             sequence,
             100,
             Some(&self.evidence.decoder.as_ref().unwrap().receipt()),
         );
+        let ordinal = self.evidence.rendered();
         super::tests::native_until(|| {
-            !self
-                .handle()
-                .timings
-                .lock()
-                .unwrap()
-                .iter()
-                .any(|frame| frame.sequence == sequence)
+            self.handle()
+                .consumed_ordinal
+                .load(std::sync::atomic::Ordering::Acquire)
+                >= ordinal
         })
         .await;
     }

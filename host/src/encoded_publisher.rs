@@ -12,11 +12,18 @@ pub(crate) struct Publisher<'a> {
 
 impl Publisher<'_> {
     /// Return whether a viewer was present at admission, even if it leaves during send.
-    pub fn publish(&self, packet: VideoPacket) -> bool {
-        if self.output.receiver_count() == 0 {
+    pub fn publish(&self, packet: VideoPacket, media_pts_us: Option<i64>) -> bool {
+        let expect_ack = self.output.receiver_count() > 0;
+        self.latency.on_encoded_packet_for(
+            packet.seq,
+            self.evidence,
+            media_pts_us,
+            packet.is_idr,
+            expect_ack,
+        );
+        if !expect_ack {
             return false;
         }
-        self.latency.on_encoded_for(packet.seq, self.evidence);
         let _ = self.output.send(packet);
         true
     }
@@ -37,13 +44,16 @@ impl Publisher<'_> {
                 headers.publish(Some(config));
             }
         }
-        self.publish(VideoPacket {
-            seq: self.latency.next_sequence(),
-            data,
-            is_idr,
-            codec_config: headers.current(),
-            generation: generation.active.clone(),
-        });
+        self.publish(
+            VideoPacket {
+                seq: self.latency.next_sequence(),
+                data,
+                is_idr,
+                codec_config: headers.current(),
+                generation: generation.active.clone(),
+            },
+            None,
+        );
         self.latency.maybe_report();
     }
 }

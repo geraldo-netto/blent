@@ -190,7 +190,7 @@ pub(super) async fn read_loop_with_idle(
     latency: crate::latency::LatencyTracker,
     codec: Codec,
     evidence: std::sync::Arc<crate::latency::EncoderEvidence>,
-    idle: Option<super::idle::Handle>,
+    _idle: Option<super::idle::Handle>,
 ) -> Result<()> {
     let _activity = latency.encoder_activity(evidence.clone());
     let mut total: u64 = 0;
@@ -221,7 +221,7 @@ pub(super) async fn read_loop_with_idle(
             .then(|| packetizer.timestamp_us())
             .flatten();
         frames += access_units.len() as u64;
-        publish_packets(&publisher, access_units, idle.as_ref(), timestamp, started);
+        publish_packets(&publisher, access_units, timestamp, started);
         if n == 0 {
             return Ok(());
         }
@@ -234,18 +234,12 @@ pub(super) async fn read_loop_with_idle(
 fn publish_packets(
     publisher: &crate::encoded_publisher::Publisher<'_>,
     packets: Vec<crate::media::VideoPacket>,
-    idle: Option<&super::idle::Handle>,
     timestamp: Option<i64>,
     started: Instant,
 ) {
     for packet in packets {
         trace_packet(&packet, publisher.evidence.epoch, timestamp, started);
-        if let Some(idle) = idle {
-            idle.note(packet.seq, timestamp, packet.is_idr);
-        }
-        if !publisher.publish(packet) {
-            publisher.latency.on_encoder_output(publisher.evidence);
-        }
+        publisher.publish(packet, timestamp);
     }
 }
 

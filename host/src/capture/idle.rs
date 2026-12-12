@@ -7,7 +7,6 @@ use blent_config::idle::renewal::{Renewal, RENEW_US};
 use blent_config::idle::{unchanged::Conditions, Mode, Sample, COMPATIBLE_MS};
 use policy::{Phase, Policy};
 use std::{
-    collections::VecDeque,
     io::Read,
     os::unix::fs::{FileTypeExt, MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
@@ -32,39 +31,19 @@ fn retire_request(mut cleanup: impl FnMut() -> Result<()>, mut pause: impl FnMut
     }
 }
 
-const MAX_TIMINGS: usize = 256;
 static LEASE_FILES: Mutex<()> = Mutex::new(());
-#[derive(Clone, Copy)]
-struct Encoded {
-    sequence: u32,
-    pts_us: Option<i64>,
-    ready: Instant,
-    keyframe: bool,
-}
-type Timings = Arc<Mutex<VecDeque<Encoded>>>;
 
 pub(super) struct Handle {
-    timings: Timings,
     // Retain this view through Handle destruction, before task retirement.
     _lease: Arc<Lease>,
     // Lease views drop before native retirement exposes final dependency cleanup.
     task: worker::Worker,
+    #[cfg(test)]
+    consumed_ordinal: Arc<std::sync::atomic::AtomicU64>,
 }
 impl Handle {
     pub(super) fn completion(&self) -> blent_config::retirement::Completion {
         self.task.completion()
-    }
-    pub(super) fn note(&self, sequence: u32, pts_us: Option<i64>, keyframe: bool) {
-        let mut timings = self.timings.lock().unwrap();
-        timings.push_back(Encoded {
-            sequence,
-            pts_us,
-            ready: Instant::now(),
-            keyframe,
-        });
-        if timings.len() > MAX_TIMINGS {
-            timings.pop_front();
-        }
     }
 }
 impl Drop for Handle {
@@ -134,8 +113,9 @@ fn unchanged_available(
 // Queue views must drop before the worker retires its original held lease.
 struct Startup {
     ready: tokio::sync::oneshot::Receiver<Arc<Lease>>,
-    timings: Timings,
     task: Option<worker::Worker>,
+    #[cfg(test)]
+    consumed_ordinal: Arc<std::sync::atomic::AtomicU64>,
 }
 impl Startup {
     async fn finish(mut self) -> Result<Handle> {
@@ -143,9 +123,10 @@ impl Startup {
             .await
             .context("native idle startup failed")?;
         Ok(Handle {
-            timings: self.timings.clone(),
             _lease: lease,
             task: self.task.take().unwrap(),
+            #[cfg(test)]
+            consumed_ordinal: self.consumed_ordinal.clone(),
         })
     }
 }
@@ -161,10 +142,12 @@ fn spawn(
     subjects: subjects::Subjects,
     scope: &blent::native_scope::Scope,
 ) -> Result<Startup> {
-    let timings = Timings::default();
-    let work_timings = timings.clone();
     let runtime = tokio::runtime::Handle::current();
     let origin = Instant::now();
+    #[cfg(test)]
+    let consumed_ordinal = Arc::new(std::sync::atomic::AtomicU64::new(0));
+    #[cfg(test)]
+    let work_consumed_ordinal = consumed_ordinal.clone();
     let (ready, receiver) = tokio::sync::oneshot::channel();
     let running = stop.clone();
     let task = worker::Worker::spawn(stop, scope, move |holder| {
@@ -179,29 +162,31 @@ fn spawn(
         runtime.block_on(run(
             mode,
             lease,
-            work_timings,
             evidence,
             tracker,
             origin,
             subjects,
+            #[cfg(test)]
+            work_consumed_ordinal,
         ));
         Ok(())
     })?;
     Ok(Startup {
         ready: receiver,
-        timings,
         task: Some(task),
+        #[cfg(test)]
+        consumed_ordinal,
     })
 }
 
 async fn run(
     mode: Mode,
     lease: Arc<Lease>,
-    timings: Timings,
     evidence: Arc<EncoderEvidence>,
     tracker: LatencyTracker,
     origin: Instant,
     subjects: subjects::Subjects,
+    #[cfg(test)] consumed_ordinal: Arc<std::sync::atomic::AtomicU64>,
 ) {
     let mut updates = tracker.activity_updates();
     let mut timer = tokio::time::interval(Duration::from_micros(RENEW_US));
@@ -217,14 +202,9 @@ async fn run(
             return;
         }
         let conditions = subjects.current(mode, &evidence, &lease.stop);
-        consume(
-            &mut policy,
-            conditions,
-            &timings,
-            &evidence,
-            &mut ordinal,
-            origin,
-        );
+        consume(&mut policy, conditions, &evidence, &mut ordinal, origin);
+        #[cfg(test)]
+        consumed_ordinal.store(ordinal, std::sync::atomic::Ordering::Release);
         policy.tick(
             subjects.current(mode, &evidence, &lease.stop),
             micros(origin, Instant::now()),
@@ -289,7 +269,6 @@ fn publish_policy(
 fn consume(
     policy: &mut Policy,
     conditions: Conditions,
-    timings: &Timings,
     evidence: &EncoderEvidence,
     ordinal: &mut u64,
     origin: Instant,
@@ -300,15 +279,12 @@ fn consume(
             return;
         }
         *ordinal = ack.ordinal;
-        let encoded = take(timings, ack.sequence);
-        match encoded.and_then(|frame| {
-            frame.pts_us.map(|pts_us| Sample {
-                sequence: frame.sequence,
-                pts_us,
-                ready_us: micros(origin, frame.ready),
-                ack_us: micros(origin, ack.at),
-                keyframe: frame.keyframe,
-            })
+        match ack.media_pts_us.map(|pts_us| Sample {
+            sequence: ack.sequence,
+            pts_us,
+            ready_us: micros(origin, ack.ready_at),
+            ack_us: micros(origin, ack.at),
+            keyframe: ack.keyframe,
         }) {
             Some(sample) => policy.observe(conditions, sample),
             None => {
@@ -317,15 +293,6 @@ fn consume(
             }
         }
     }
-}
-
-fn take(timings: &Timings, sequence: u32) -> Option<Encoded> {
-    let mut timings = timings.lock().unwrap();
-    let position = timings
-        .iter()
-        .position(|frame| frame.sequence == sequence)?;
-    timings.drain(..position);
-    timings.pop_front()
 }
 
 fn micros(origin: Instant, at: Instant) -> u64 {

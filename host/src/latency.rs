@@ -38,19 +38,25 @@ pub struct RenderSample {
     pub sequence: u32,
     pub ordinal: u64,
     pub output: u64,
+    pub ready_at: tokio::time::Instant,
     pub at: tokio::time::Instant,
     pub micros: u32,
+    pub media_pts_us: Option<i64>,
+    pub keyframe: bool,
 }
 
 struct EncodedOutput {
     encoder: Arc<EncoderEvidence>,
     ordinal: u64,
+    ready_at: tokio::time::Instant,
+    media_pts_us: Option<i64>,
+    keyframe: bool,
 }
 
 #[derive(Default)]
 struct Inner {
-    /// (seq, time the complete access unit became ready for broadcast), oldest first.
-    sent: VecDeque<(u32, Instant, Option<EncodedOutput>)>,
+    /// (sequence, queue time, encoder metadata, acknowledgement expected), oldest first.
+    sent: VecDeque<(u32, Instant, Option<EncodedOutput>, bool)>,
     encoder: Option<Arc<EncoderEvidence>>,
     encoder_epoch: u64,
     discontinuous: bool,
@@ -141,7 +147,15 @@ impl EncoderEvidence {
             .collect()
     }
 
-    fn acknowledge(&self, sequence: u32, output: u64, micros: u32) {
+    fn acknowledge(
+        &self,
+        sequence: u32,
+        output: u64,
+        ready_at: tokio::time::Instant,
+        micros: u32,
+        media_pts_us: Option<i64>,
+        keyframe: bool,
+    ) {
         tracing::trace!(target: "blent::frame_timing",
             encoder_epoch = self.epoch, sequence, packet_ready_to_ack_us = micros,
             "Render ACK received");
@@ -152,8 +166,11 @@ impl EncoderEvidence {
             sequence,
             ordinal,
             output,
+            ready_at,
             at: tokio::time::Instant::now(),
             micros,
+            media_pts_us,
+            keyframe,
         });
         if samples.len() > MAX_TRACKED {
             samples.pop_front();
@@ -247,39 +264,49 @@ impl LatencyTracker {
 
     /// A complete encoded access unit is ready for broadcast.
     pub fn on_encoded(&self, seq: u32) {
-        self.record_encoded(seq, None);
+        self.record_encoded(seq, None, true);
     }
     pub fn on_encoded_for(&self, seq: u32, encoder: &Arc<EncoderEvidence>) {
+        self.on_encoded_packet_for(seq, encoder, None, false, true);
+    }
+    pub fn on_encoded_packet_for(
+        &self,
+        seq: u32,
+        encoder: &Arc<EncoderEvidence>,
+        media_pts_us: Option<i64>,
+        keyframe: bool,
+        expect_ack: bool,
+    ) {
         let output = encoder.encoded.fetch_add(1, Ordering::Relaxed) + 1;
         self.record_encoded(
             seq,
             Some(EncodedOutput {
                 encoder: encoder.clone(),
                 ordinal: output,
+                ready_at: tokio::time::Instant::now(),
+                media_pts_us,
+                keyframe,
             }),
+            expect_ack,
         );
         self.activity.send_replace(());
     }
-    #[cfg(not(feature = "inproc-encoder"))]
-    pub fn on_encoder_output(&self, encoder: &Arc<EncoderEvidence>) {
-        encoder.encoded.fetch_add(1, Ordering::Relaxed);
-        self.activity.send_replace(());
-    }
-    fn record_encoded(&self, seq: u32, encoder: Option<EncodedOutput>) {
+    fn record_encoded(&self, seq: u32, encoder: Option<EncodedOutput>, expect_ack: bool) {
         let Ok(mut g) = self.inner.lock() else { return };
         if g.last_report.is_none() {
             g.last_report = Some(Instant::now());
         }
         if g.sent
             .back()
-            .is_some_and(|(previous, _, _)| previous.wrapping_add(1) != seq)
+            .is_some_and(|(previous, _, _, _)| previous.wrapping_add(1) != seq)
         {
             g.discontinuous = true;
         }
-        g.sent.push_back((seq, Instant::now(), encoder));
+        g.sent.push_back((seq, Instant::now(), encoder, expect_ack));
         while g.sent.len() > MAX_TRACKED {
-            g.sent.pop_front();
-            g.lost += 1;
+            if g.sent.pop_front().is_some_and(|sample| sample.3) {
+                g.lost += 1;
+            }
         }
     }
 
@@ -335,7 +362,10 @@ impl Inner {
         // Everything queued before this frame is now known to be behind it;
         // drop it so the deque tracks only genuinely in-flight frames.
         let pos = self.position(seq)?;
-        let (_, at, encoder) = &self.sent[pos];
+        let (_, at, encoder, expect_ack) = &self.sent[pos];
+        if !expect_ack {
+            return None;
+        }
         if encoder
             .as_ref()
             .is_some_and(|output| output.encoder.decoder_receipt.as_deref() != decoder)
@@ -344,7 +374,14 @@ impl Inner {
         }
         let micros = at.elapsed().as_micros().min(u32::MAX as u128) as u32;
         if let Some(output) = encoder {
-            output.encoder.acknowledge(seq, output.ordinal, micros);
+            output.encoder.acknowledge(
+                seq,
+                output.ordinal,
+                output.ready_at,
+                micros,
+                output.media_pts_us,
+                output.keyframe,
+            );
         }
         self.sent.drain(..=pos);
         if self.sent.is_empty() {
@@ -358,7 +395,7 @@ impl Inner {
             return self
                 .sent
                 .iter()
-                .position(|(candidate, _, _)| *candidate == sequence);
+                .position(|(candidate, _, _, _)| *candidate == sequence);
         }
         // Contiguous sequences map directly from the deque's front, including
         // u32 wrap. Sparse/duplicate/out-of-order arrivals use the old search.
@@ -376,7 +413,7 @@ impl Inner {
             samples,
             decode_samples,
             lost: std::mem::take(&mut self.lost),
-            inflight: self.sent.len(),
+            inflight: self.sent.iter().filter(|sample| sample.3).count(),
         }
     }
 }
@@ -626,7 +663,7 @@ mod tests {
                 state
                     .sent
                     .iter()
-                    .map(|&(sequence, _, _)| sequence)
+                    .map(|&(sequence, _, _, _)| sequence)
                     .collect::<Vec<_>>(),
                 sequences[2..]
             );
