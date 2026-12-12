@@ -165,3 +165,15 @@ class CodecDeliveryTests(unittest.TestCase):
                 with patch.object(sys, 'argv', argv), self.subTest(count=count), self.assertRaises(ValueError):
                     cli.main()
                 self.assertFalse((root/'output').exists())
+
+    def test_t2350_oversized_completed_line_and_surplus_records_rejected(self):
+        import codec_latency
+        from unittest.mock import Mock
+        stream = Mock()
+        scenarios = [(b'#' * 65536, b'x\n'), (b'#h\n' * 65,), (b'0,0,0,1,1,ck\n' * 2,)]
+        for chunks in scenarios:
+            with self.subTest(lengths=list(map(len, chunks))):
+                output = codec_latency.PacketOutput(1)
+                with patch.object(codec_latency.os, 'read', side_effect=chunks), self.assertRaises(ValueError):
+                    for _ in chunks:
+                        output.read(stream)

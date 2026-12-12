@@ -56,7 +56,8 @@ class PacedInput:
 
 
 class PacketOutput:
-    def __init__(self):
+    def __init__(self, expected_frames):
+        self.expected_frames = expected_frames
         self.pending = bytearray()
         self.packets, self.headers = [], []
 
@@ -64,8 +65,12 @@ class PacketOutput:
         observed = time.monotonic_ns()
         text = raw.decode('ascii').strip()
         if text.startswith('#'):
+            if len(self.headers) >= 64:
+                raise ValueError('excess framecrc header records')
             self.headers.append(text)
         elif text:
+            if len(self.packets) >= self.expected_frames:
+                raise ValueError('excess framecrc packet records')
             cells = [cell.strip() for cell in text.split(',')]
             if len(cells) < 6:
                 raise ValueError('malformed encoder framecrc line')
@@ -76,6 +81,8 @@ class PacketOutput:
         self.pending.extend(data)
         while b'\n' in self.pending:
             end = self.pending.index(b'\n')
+            if end > 65536:
+                raise ValueError('encoder framecrc line exceeds limit')
             self.line(self.pending[:end])
             del self.pending[:end + 1]
         if len(self.pending) > 65536:
@@ -129,7 +136,7 @@ def replay(command, source, meta, folder):
         with mmap.mmap(pixels.fileno(), 0, access=mmap.ACCESS_READ) as raw, memoryview(raw) as view:
             process = owned.start(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, bufsize=0)
             try:
-                output = PacketOutput()
+                output = PacketOutput(meta['frames'])
                 frames = pace_streams(process, view, meta, deadline, output)
                 status = owned.wait(process, timeout=remaining(deadline))
                 if status != 0:
