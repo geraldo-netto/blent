@@ -69,6 +69,7 @@ class MetadataSnapshotTest {
         }
         assertEquals(4, reads)
         val absent = DecoderCapabilities.report(640, 480, 30, { error("enumeration failed") }, capabilities)
+        assertEquals("T2481: inventory failure must remain retryable", "unavailable", absent.getString("status"))
         assertEquals(0, absent.getJSONArray("codecs").length())
         val failed = DecoderCapabilities.report(640, 480, 30, source, { _, _ -> error("native capability failed") })
         assertEquals(0, failed.getJSONArray("details").length())

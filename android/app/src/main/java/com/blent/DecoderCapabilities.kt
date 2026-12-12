@@ -31,7 +31,7 @@ internal object DecoderCapabilities {
         readInventory: () -> Array<MediaCodecInfo>,
         readCapabilities: (MediaCodecInfo, String) -> MediaCodecInfo.CodecCapabilities,
     ): JSONObject {
-        val inventory = snapshot(readInventory)
+        val inventory = snapshot(readInventory) ?: return unavailable(width, height, fps)
         val decoders = VideoCodec.types.values.associateWith { mime ->
             compatible(mime, width, height, fps, inventory, readCapabilities)
         }
@@ -70,13 +70,14 @@ internal object DecoderCapabilities {
     internal fun hardware(info: MediaCodecInfo): Boolean =
         Build.VERSION.SDK_INT >= 29 && info.isHardwareAccelerated
 
-    private fun snapshot(read: () -> Array<MediaCodecInfo>): List<Entry> = try {
+    // Null means the inventory could not be read. An empty list is a completed query.
+    private fun snapshot(read: () -> Array<MediaCodecInfo>): List<Entry>? = try {
         read().mapNotNull { info ->
             try {
                 if (info.isEncoder) null else Entry(info, info.supportedTypes)
             } catch (_: Exception) { null }
         }
-    } catch (_: Exception) { emptyList() }
+    } catch (_: Exception) { null }
 
     private fun compatible(mime: String, width: Int, height: Int, fps: Int, inventory: List<Entry>,
         readCapabilities: (MediaCodecInfo, String) -> MediaCodecInfo.CodecCapabilities,
@@ -87,7 +88,8 @@ internal object DecoderCapabilities {
     } catch (_: Exception) { emptyList() }
 
     internal fun decoderName(format: MediaFormat, mime: String): String? {
-        val choices = matching(format, mime, snapshot(::nativeInventory), ::nativeCapabilities).map { it.info }
+        val inventory = snapshot(::nativeInventory) ?: return null
+        val choices = matching(format, mime, inventory, ::nativeCapabilities).map { it.info }
         return (choices.firstOrNull(::hardware) ?: choices.firstOrNull())?.name
     }
     private fun nativeCapabilities(info: MediaCodecInfo, mime: String) = info.getCapabilitiesForType(mime)

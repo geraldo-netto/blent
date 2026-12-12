@@ -16,6 +16,53 @@ import java.util.concurrent.TimeUnit
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [27, 34])
 class DecoderNegotiationTest {
+    @Test fun t2481TransientInventoryFailureRetriesTheSameOfferAndAcceptsEmptyInventory() {
+        recoverInventory(supersede = false)
+    }
+
+    @Test fun t2481SupersededInventoryRetryCannotPublishToTheNewOffer() {
+        recoverInventory(supersede = true)
+    }
+
+    private fun recoverInventory(supersede: Boolean) {
+        lateinit var socket: Socket
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        val retry = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val control = ControlSession(Any(), Input, WebSocket.Factory { _, listener ->
+            Socket(listener).also { socket = it }
+        }) { width, height, fps ->
+            DecoderCapabilities.report(width, height, fps, {
+                when (reads.incrementAndGet()) {
+                    1 -> error("T2481: transient inventory failure")
+                    2 -> {
+                        retry.countDown()
+                        release.await()
+                    }
+                }
+                emptyArray()
+            }) { _, _ -> error("empty inventory queried a codec") }
+        }
+        try {
+            control.connect()
+            socket.open()
+            socket.greeting()
+            assertTrue("T2481: failed inventory ended the request", retry.await(3, TimeUnit.SECONDS))
+            assertTrue(socket.sent.none { it.contains("capabilities") })
+            if (supersede) socket.greeting(1280)
+            release.countDown()
+            val report = socket.receiveCapabilities()
+            assertEquals(if (supersede) 1280 else 640, report.getInt("width"))
+            assertEquals(if (supersede) 3 else 2, reads.get())
+            assertEquals("7", report.getString("scope"))
+            assertFalse(report.has("status"))
+            assertEquals(0, report.getJSONArray("codecs").length())
+        } finally {
+            release.countDown()
+            control.disconnect()
+        }
+    }
+
     @Test fun t1560UnavailableQueryRetriesWithoutSendingAnEmptyInventory() {
         lateinit var socket: Socket
         val queries = java.util.concurrent.atomic.AtomicInteger()
@@ -98,21 +145,16 @@ class DecoderNegotiationTest {
             DecoderCapabilities.describe(width, height, fps) { _, _, _, _ -> true }
                 .put("details", org.json.JSONArray())
         }
-        fun receive(): JSONObject {
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
-            while (socket.sent.none { it.contains("capabilities") } && System.nanoTime() < deadline) Thread.sleep(10)
-            return JSONObject(socket.sent.single { it.contains("capabilities") }).getJSONObject("capabilities")
-        }
         try {
             control.connect(); socket.open(); socket.greeting()
-            val initial = receive()
+            val initial = socket.receiveCapabilities()
             assertEquals(2, initial.getInt("protocol"))
             assertEquals("7", initial.getString("scope"))
             assertTrue(initial.has("details"))
             assertTrue(initial.has("software"))
             socket.sent.clear()
             socket.listener.onMessage(socket, """{"decoder_protocol":2,"decoder_scope":"9","codec":"h264","fps":60,"video_width":640,"video_height":400}""")
-            val rich = receive()
+            val rich = socket.receiveCapabilities()
             assertEquals(2, rich.getInt("protocol"))
             assertEquals("9", rich.getString("scope"))
             assertTrue(rich.has("details"))
@@ -128,6 +170,11 @@ class DecoderNegotiationTest {
         override fun send(bytes: ByteString) = false
         override fun close(code: Int, reason: String?) = true
         override fun cancel() {}
+        fun receiveCapabilities(): JSONObject {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2)
+            while (sent.none { it.contains("capabilities") } && System.nanoTime() < deadline) Thread.sleep(10)
+            return JSONObject(sent.single { it.contains("capabilities") }).getJSONObject("capabilities")
+        }
         fun open() = listener.onOpen(this, Response.Builder().request(request()).protocol(Protocol.HTTP_1_1).code(101).message("test").build())
         fun greeting(width: Int = 640) = listener.onMessage(this,
             """{"status":"connected","decoder_protocol":2,"decoder_scope":"7","codec":"h264","fps":60,"video_width":$width,"video_height":400}""")
