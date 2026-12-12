@@ -159,7 +159,7 @@ fn t497_display_dropdowns_change_only_the_requested_preference() {
     for value in [0, 3, u32::MAX] {
         app.draft.edited.stream_scale = value;
         let labels = detail_frame(&mut app, &ctx, vec![]);
-        assert!(labels.iter().any(|(label, _)| label == scale_label(value)));
+        assert!(labels.iter().any(|(label, _)| label == crate::video_settings::scale_label(value)));
     }
 }
 
