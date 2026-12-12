@@ -47,6 +47,10 @@ class ConnectionJoinedAudioUiTest {
             click("Start speakers")
             val speaker = rig.speakers.admitPrepared()
             rig.play()
+            // T2309: keep the mock host streaming through a UI operation longer
+            // than a single PCM read deadline.
+            delay(400)
+            assertSame(speaker, rig.speakers.selectedRoute()?.route)
             click("Start microphone")
             rig.original.until { rig.microphone.sdk.size == 1 }
             assertTrue(rig.microphone.approve(true))
@@ -59,7 +63,6 @@ class ConnectionJoinedAudioUiTest {
             assertFalse(rig.microphone.native.cleanup.isCompleted)
             assertFalse(rig.terminal(microphone.lease))
             val rendered = rig.speakers.native.written.get()
-            rig.feedSpeakers(4)
             rig.original.until { rig.speakers.native.written.get() > rendered }
             assertSame(display, rig.original.connection.state.value.display)
             assertSame(speaker, rig.speakers.selectedRoute()?.route)
@@ -145,7 +148,6 @@ class ConnectionJoinedAudioUiTest {
             assertSame(speaker, rig.speakers.selectedRoute()?.route)
             assertTrue(rig.speakers.binding.sharing)
             val rendered = rig.speakers.native.written.get()
-            rig.feedSpeakers(4)
             rig.original.until { rig.speakers.native.written.get() > rendered }
             assertFalse(rig.speakers.native.exitRequested)
             click("Stop speakers"); rig.retire(rig.speakers, speaker)

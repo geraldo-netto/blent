@@ -15,6 +15,7 @@ internal class JoinedAudioUiFixture {
             runBlocking(audio.dispatcher) { audio.policy.background(offer, allowed) }
     }
 
+    private var speakerFeed: Job? = null
     val original = JoinedMediaConnectionFixture()
     val microphone = ConnectionJoinedAudioFixture(ConnectionManagement.Resource.MICROPHONE, original)
     val speakers = ConnectionJoinedAudioFixture(ConnectionManagement.Resource.SPEAKERS, original)
@@ -33,15 +34,16 @@ internal class JoinedAudioUiFixture {
     suspend fun play(native: JoinedAudioWorkerFixture = speakers.native, bootstrapBytes: Int = 76) {
         original.until { original.link.payload(ConnectionWire.SPEAKER).size >= bootstrapBytes }
         assertTrue(original.link.feedback(duplexGrant(native.tasks.single().endpoint), ConnectionWire.SPEAKER))
-        feedSpeakers(0)
-        withTimeout(4000) { native.audible.await() }
-    }
-
-    suspend fun feedSpeakers(first: Long) {
-        for (sequence in first..first + 3) {
-            assertTrue(original.link.feedback(duplexSpeakerPcm(sequence), ConnectionWire.SPEAKER))
-            delay(10)
+        speakerFeed?.cancelAndJoin()
+        speakerFeed = original.scope.launch {
+            var sequence = 0L
+            while (isActive && !native.exitRequested) {
+                if (!original.link.feedback(duplexSpeakerPcm(sequence), ConnectionWire.SPEAKER)) break
+                sequence++
+                delay(10)
+            }
         }
+        withTimeout(4000) { native.audible.await() }
     }
 
     suspend fun capture() {
@@ -65,6 +67,7 @@ internal class JoinedAudioUiFixture {
     }
 
     suspend fun close() {
+        speakerFeed?.cancelAndJoin()
         try { microphone.close() }
         finally {
             try { speakers.close() }
