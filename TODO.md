@@ -27,6 +27,7 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
+| T2376 | open | medium | small | In the hosted Android API 34 T1004 repeated duplex scenario, ConnectionJoinedSpeakerFixture.kt:55 timed out waiting for the committed microphone route and native task. The connection reported ADMITTED and held the microphone route, while AudioBinding remained idle with zero tasks. API 27 passed in the same run. Trace the grant, binding and native-worker handoff under the pending camera offer, reproduce the ordering deterministically, and establish whether the fixture or runtime loses the handoff. Preserve independent display, microphone and speaker ownership. |
 
 ## Desktop interface
 
