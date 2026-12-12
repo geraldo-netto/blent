@@ -3,7 +3,6 @@ pub mod capture_capacity;
 pub mod direct_input;
 pub mod monitors;
 mod native;
-pub mod paths;
 pub mod private;
 pub mod process;
 pub mod programs;

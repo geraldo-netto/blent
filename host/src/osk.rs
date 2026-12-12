@@ -35,9 +35,14 @@ pub use restoration::Restoration;
 static KEYBOARD_OPERATION: std::sync::LazyLock<Gate> = std::sync::LazyLock::new(Gate::default);
 type Observer<'a> = &'a (dyn Fn(Completion) -> io::Result<()> + Send + Sync);
 
-fn state_path() -> PathBuf {
-    let home = std::env::var("HOME").unwrap_or_default();
-    PathBuf::from(home).join(".local/share/blent/osk-restore")
+fn state_path() -> Option<PathBuf> {
+    match blent_config::paths::data_dir() {
+        Ok(directory) => Some(directory.join("osk-restore")),
+        Err(error) => {
+            warn!("Cannot locate keyboard restore state: {error}");
+            None
+        }
+    }
 }
 
 async fn get_mode(commands: &dyn CommandPort) -> Option<String> {
@@ -52,8 +57,9 @@ async fn set_mode(commands: &dyn CommandPort, mode: &str) -> bool {
 
 /// Turn the on-screen keyboard off, remembering how it was set.
 async fn disable(commands: &dyn CommandPort) {
+    let Some(path) = state_path() else { return };
     disable_from(
-        &state_path(),
+        &path,
         || get_mode(commands),
         || set_mode(commands, MODE_MANUAL),
     )
@@ -165,9 +171,11 @@ where
 }
 
 async fn restore_unlocked(commands: &dyn CommandPort) {
-    restore_from(&state_path(), |saved| async move {
-        set_mode(commands, &saved).await
-    })
+    let Some(path) = state_path() else { return };
+    restore_from(
+        &path,
+        |saved| async move { set_mode(commands, &saved).await },
+    )
     .await;
 }
 
@@ -250,6 +258,44 @@ where
 mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+    struct NoKeyboardCommands;
+
+    impl CommandPort for NoKeyboardCommands {
+        fn output<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a [&'a str],
+        ) -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = io::Result<std::process::Output>> + Send + 'a>,
+        > {
+            panic!("T2245 invalid backup home reached a desktop command");
+        }
+    }
+
+    #[tokio::test]
+    async fn t2245_invalid_home_rejects_keyboard_changes_before_native_commands() {
+        if std::env::var_os("BLENT_T2245_OSK_CHILD").is_some() {
+            disable(&NoKeyboardCommands).await;
+            restore_unlocked(&NoKeyboardCommands).await;
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        for home in ["", "relative"] {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "osk::tests::t2245_invalid_home_rejects_keyboard_changes_before_native_commands"])
+                .current_dir(root.path())
+                .env("HOME", home)
+                .env("BLENT_T2245_OSK_CHILD", "1")
+                .output()
+                .unwrap();
+            assert!(
+                output.status.success(),
+                "{}",
+                String::from_utf8_lossy(&output.stdout)
+            );
+        }
+    }
 
     #[tokio::test]
     async fn t334_invalid_existing_backup_never_suppresses_or_restores() {

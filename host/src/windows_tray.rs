@@ -28,7 +28,7 @@ impl Tray {
         stop: watch::Sender<bool>,
         release: watch::Receiver<crate::update::Available>,
     ) -> Result<Self> {
-        let launcher = blent_config::windows::paths::system()?.join("rundll32.exe");
+        let launcher = blent_config::paths::system()?.join("rundll32.exe");
         Self::start_at(state, stop, settings_program(), release, launcher)
     }
     fn start_at(

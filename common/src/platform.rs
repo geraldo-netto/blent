@@ -1,10 +1,5 @@
 //! Shared service entry points. Capabilities mean implemented backends, not
 //! successful permission, device or driver detection on the current machine.
-#[cfg(not(windows))]
-use anyhow::Context;
-use anyhow::Result;
-use std::path::PathBuf;
-
 #[cfg(target_os = "linux")]
 pub use crate::linux::{programs, runtime};
 #[cfg(windows)]
@@ -40,17 +35,6 @@ pub const fn capabilities() -> Capabilities {
     }
 }
 
-pub fn data_dir() -> Result<PathBuf> {
-    #[cfg(windows)]
-    return Ok(crate::windows::paths::local()?.join("blent"));
-    #[cfg(not(windows))]
-    std::env::var_os("HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .map(|home| home.join(".local/share/blent"))
-        .context("data location needs an absolute HOME")
-}
-
 pub fn executable_name(stem: &str) -> String {
     if cfg!(windows) {
         format!("{stem}.exe")
@@ -79,6 +63,6 @@ mod tests {
             executable_name("blent"),
             if cfg!(windows) { "blent.exe" } else { "blent" }
         );
-        assert!(data_dir().unwrap().is_absolute());
+        assert!(crate::paths::data_dir().unwrap().is_absolute());
     }
 }

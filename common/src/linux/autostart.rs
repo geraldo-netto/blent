@@ -1,5 +1,5 @@
 //! User autostart policy for systemd and XDG desktop sessions.
-use crate::{commands::SyncCommandExt, storage::config_home};
+use crate::{commands::SyncCommandExt, paths::config_home};
 use anyhow::{Context, Result};
 use std::{
     io::{self, Read, Write},

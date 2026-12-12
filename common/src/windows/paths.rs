@@ -33,12 +33,16 @@ fn known(id: &GUID) -> Result<PathBuf> {
     Ok(path)
 }
 
-pub fn roaming() -> Result<PathBuf> {
+pub fn config_home() -> Result<PathBuf> {
     known(&FOLDERID_RoamingAppData).context("locate roaming application data")
 }
 
 pub fn local() -> Result<PathBuf> {
     known(&FOLDERID_LocalAppData).context("locate local application data")
+}
+
+pub fn data_dir() -> Result<PathBuf> {
+    Ok(local()?.join("blent"))
 }
 
 pub fn system() -> Result<PathBuf> {

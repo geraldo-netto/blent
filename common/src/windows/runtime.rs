@@ -11,7 +11,7 @@ use windows_sys::Win32::Security::Cryptography::{
 
 /// Locate the default runtime without creating or replacing user state.
 pub fn runtime_dir() -> Result<PathBuf> {
-    Ok(super::paths::local()?.join("blent"))
+    crate::paths::data_dir()
 }
 
 /// Publish a token in the caller's validated, pinned runtime directory.

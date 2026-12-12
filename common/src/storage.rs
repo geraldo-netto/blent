@@ -12,29 +12,8 @@ mod observe;
 #[cfg(test)]
 mod write_tests;
 
-pub fn config_home() -> Result<PathBuf> {
-    #[cfg(windows)]
-    return crate::windows::paths::roaming();
-    #[cfg(not(windows))]
-    linux_config_home()
-}
-
-#[cfg(not(windows))]
-fn linux_config_home() -> Result<PathBuf> {
-    std::env::var_os("XDG_CONFIG_HOME")
-        .map(PathBuf::from)
-        .filter(|path| path.is_absolute())
-        .or_else(|| {
-            std::env::var_os("HOME")
-                .map(PathBuf::from)
-                .filter(|path| path.is_absolute())
-                .map(|path| path.join(".config"))
-        })
-        .context("configuration needs an absolute XDG_CONFIG_HOME or HOME")
-}
-
 pub fn config_path() -> Result<PathBuf> {
-    Ok(config_home()?.join("blent/config.toml"))
+    Ok(crate::paths::config_home()?.join("blent/config.toml"))
 }
 
 /// A filesystem adapter with an explicit location, shared by UI and daemon

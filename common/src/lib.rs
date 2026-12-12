@@ -48,6 +48,10 @@ pub mod diagnostics;
 pub mod windows;
 
 #[cfg(feature = "storage")]
+#[cfg_attr(windows, path = "windows/paths.rs")]
+#[cfg_attr(not(windows), path = "linux/paths.rs")]
+pub mod paths;
+#[cfg(feature = "storage")]
 pub mod storage;
 #[cfg(feature = "storage")]
 pub use storage::config_path;

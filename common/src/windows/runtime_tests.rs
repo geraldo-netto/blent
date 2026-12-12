@@ -47,7 +47,7 @@ fn assert_owner_only_file(path: &Path) {
 fn t493_runtime_location_uses_the_native_local_known_folder() {
     assert_eq!(
         runtime_dir().unwrap(),
-        crate::windows::paths::local().unwrap().join("blent")
+        crate::paths::local().unwrap().join("blent")
     );
 }
 

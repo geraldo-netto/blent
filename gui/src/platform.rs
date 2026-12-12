@@ -30,7 +30,7 @@ fn installed_binary() -> Option<PathBuf> {
         .filter(|home| home.is_absolute())
         .map(|home| home.join(".local/bin/blent"));
     #[cfg(windows)]
-    blent_config::platform::data_dir()
+    blent_config::paths::data_dir()
         .ok()
         .map(|dir| dir.join("blent.exe"))
 }

@@ -47,7 +47,7 @@ pub fn ensure_edid_sized(
     height_mm: u32,
     instance: u32,
 ) -> Result<PathBuf> {
-    let dir = blent_config::platform::data_dir()?.join("edid");
+    let dir = blent_config::paths::data_dir()?.join("edid");
     ensure_edid_in(&dir, width, height, refresh, width_mm, height_mm, instance)
 }
 

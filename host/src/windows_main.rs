@@ -82,7 +82,7 @@ async fn serve_usb(session: &lifecycle::Session, config: blent_config::FileConfi
     let (status, state) = watch::channel(State::Starting);
     let updates = blent::update::Subscription::start(
         config.check_updates,
-        blent_config::windows::paths::system()?
+        blent_config::paths::system()?
             .join("curl.exe")
             .into(),
     );
