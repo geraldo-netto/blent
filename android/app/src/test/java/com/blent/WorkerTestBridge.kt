@@ -7,6 +7,7 @@ import android.view.Surface
 import kotlinx.coroutines.*
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows
+import org.robolectric.util.ReflectionHelpers
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -117,13 +118,15 @@ internal class WorkerTestBridge(
     }
     suspend fun awaitExitAttempt(revision: Long) { original(revision)?.exit?.join() }
     companion object {
-        fun install(): WorkerTestBridge {
-            // Robolectric reuses class loaders across fresh Application objects.
-            // A real process has one Application and one query owner.
-            val previous = org.robolectric.util.ReflectionHelpers.getStaticField<WorkerQueries?>(RemoteMetadata::class.java, "owner")
-            kotlinx.coroutines.runBlocking {
+        private fun metadataOwner(): WorkerQueries? = ReflectionHelpers.getStaticField(RemoteMetadata::class.java, "owner")
+
+        // Drain callbacks while the original Application and its looper still exist.
+        // Take the owner monitor only for the snapshot and final handoff.
+        fun finishMetadata() {
+            val original = synchronized(RemoteMetadata) { metadataOwner() } ?: return
+            runBlocking {
                 withTimeout(4000) {
-                    while (previous?.busy == true) {
+                    while (original.busy) {
                         if (Looper.myLooper() === Looper.getMainLooper()) {
                             Shadows.shadowOf(Looper.getMainLooper()).idle()
                         }
@@ -131,7 +134,15 @@ internal class WorkerTestBridge(
                     }
                 }
             }
-            org.robolectric.util.ReflectionHelpers.setStaticField(RemoteMetadata::class.java, "owner", null)
+            synchronized(RemoteMetadata) {
+                check(metadataOwner() === original && !original.busy) { "Metadata owner changed during retirement" }
+                ReflectionHelpers.setStaticField(RemoteMetadata::class.java, "owner", null)
+            }
+        }
+
+        fun install(): WorkerTestBridge {
+            // Robolectric can reuse a class loader across fresh Applications.
+            finishMetadata()
             val app = RuntimeEnvironment.getApplication()
             val binder = WorkerTestBridge()
             Shadows.shadowOf(app).apply {

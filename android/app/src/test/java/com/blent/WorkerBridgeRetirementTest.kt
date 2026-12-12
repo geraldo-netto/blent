@@ -9,10 +9,49 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [27, 34])
 class WorkerBridgeRetirementTest {
+    private fun replaceOwner(expected: WorkerQueries?, next: WorkerQueries?): Boolean =
+        synchronized(RemoteMetadata) {
+            val owner = RemoteMetadata::class.java
+            if (ReflectionHelpers.getStaticField<WorkerQueries?>(owner, "owner") !== expected) return@synchronized false
+            ReflectionHelpers.setStaticField(owner, "owner", next)
+            true
+        }
+
+    @Test fun t2494InstallCannotClearAReplacementWhileWaitingForOriginalRetirement() = runBlocking {
+        val release = CompletableDeferred<Unit>()
+        val original = WorkerQueries({ _, _ -> object : LifecycleRun {
+            override suspend fun execute() {}
+            override fun cancel() {}
+            override suspend fun retire() { release.await() }
+        } })
+        WorkerTestBridge.finishMetadata()
+        val replacement = WorkerQueries({ _, _ -> error("Unexpected replacement query") })
+        val owner = RemoteMetadata::class.java
+        val main = android.os.Handler(android.os.Looper.getMainLooper())
+        val replace = Runnable {
+            check(replaceOwner(original, replacement))
+            release.complete(Unit)
+        }
+        try {
+            check(replaceOwner(null, original))
+            original.query(MediaTask.Metadata(320, 180, 30))
+            check(main.post(replace))
+            assertThrows(IllegalStateException::class.java) { WorkerTestBridge.install() }
+            assertFalse(original.busy)
+            assertSame(replacement, ReflectionHelpers.getStaticField<WorkerQueries>(owner, "owner"))
+        } finally {
+            main.removeCallbacks(replace)
+            release.complete(Unit)
+            withTimeout(4000) { while (original.busy) delay(1) }
+            if (!replaceOwner(replacement, null)) replaceOwner(original, null)
+        }
+    }
+
     @Test fun t1849InstallServicesMainLooperUntilOriginalMetadataQueryRetires() = runBlocking {
         val original = CompletableDeferred<Unit>()
         val posted = CompletableDeferred<Unit>()
@@ -25,18 +64,19 @@ class WorkerBridgeRetirementTest {
                 original.await()
             }
         } })
-        queries.query(MediaTask.Metadata(320, 180, 30))
-        posted.await()
-        assertTrue(queries.busy)
-        org.robolectric.util.ReflectionHelpers.setStaticField(RemoteMetadata::class.java, "owner", queries)
+        WorkerTestBridge.finishMetadata()
+        check(replaceOwner(null, queries))
         try {
+            queries.query(MediaTask.Metadata(320, 180, 30))
+            posted.await()
+            assertTrue(queries.busy)
             WorkerTestBridge.install()
             assertTrue(original.isCompleted)
             assertFalse(queries.busy)
         } finally {
             org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
             withTimeout(4000) { while (queries.busy) delay(1) }
-            org.robolectric.util.ReflectionHelpers.setStaticField(RemoteMetadata::class.java, "owner", null)
+            replaceOwner(queries, null)
         }
     }
 

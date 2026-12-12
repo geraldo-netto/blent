@@ -5,6 +5,9 @@ package com.blent
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.AndroidComposeTestRule
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeout
 import okhttp3.*
 import okio.ByteString
 import org.junit.Assert.*
@@ -74,6 +77,7 @@ class ActivityUiContractTest {
             CameraOwner.reset()
             AudioOwner.reset()
             ReflectionHelpers.setStaticField(Class.forName("androidx.compose.runtime.ComposerKt"), "compositionTracer", previousTracer)
+            WorkerTestBridge.finishMetadata()
         }
 
         override fun after() = stop()
@@ -95,6 +99,40 @@ class ActivityUiContractTest {
     @Test fun t809_activityMetadataContractUsesRemoteWorker() = kotlinx.coroutines.runBlocking {
         assertEquals(640, fixture.remoteCapabilities(640, 480, 30).getInt("width"))
     }
+
+    @Test fun t2494ActivityTeardownSettlesOriginalMetadataBeforeSandboxReset() = kotlinx.coroutines.runBlocking {
+        val posted = CompletableDeferred<Unit>()
+        val released = CompletableDeferred<WorkerQueries?>()
+        // The main callback resumes retirement on this loop. Idling Android
+        // alone cannot establish that the original coroutine has returned.
+        val queries = WorkerQueries({ _, _ -> object : LifecycleRun {
+            override suspend fun execute() {}
+            override fun cancel() {}
+            override suspend fun retire() {
+                android.os.Handler(android.os.Looper.getMainLooper()).post { released.complete(metadataOwner()) }
+                posted.complete(Unit)
+                released.await()
+            }
+        } }, scope = this)
+        assertNull(metadataOwner())
+        ReflectionHelpers.setStaticField(RemoteMetadata::class.java, "owner", queries)
+        try {
+            fixture.remoteCapabilities(640, 480, 30)
+            withTimeout(4000) { posted.await() }
+            assertTrue(queries.busy)
+            fixture.stop()
+            assertTrue(released.isCompleted)
+            assertSame(queries, released.await())
+            assertFalse("T2494 activity teardown left metadata retirement pending", queries.busy)
+            assertNull(metadataOwner())
+        } finally {
+            released.complete(null)
+            withTimeout(4000) { while (queries.busy) delay(1) }
+            if (metadataOwner() === queries) ReflectionHelpers.setStaticField(RemoteMetadata::class.java, "owner", null)
+        }
+    }
+
+    private fun metadataOwner(): WorkerQueries? = ReflectionHelpers.getStaticField(RemoteMetadata::class.java, "owner")
 
     @Test fun t497_realActivityCompositionRoutesDisplayChangesAndRetiresItsSession() {
         val activity = compose.activity
