@@ -45,7 +45,7 @@ fn disabled(nodes: &[egui::accesskit::Node], label: &str) -> bool {
 
 fn verify_controls(mode: u8, running: bool) {
     let (_root, mut app) = settings_test_app(Tab::Settings);
-    app.status.lock().unwrap().autostart = Some(false);
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).autostart = Some(false);
     let (sender, receiver) = std::sync::mpsc::channel();
     match mode {
         1 => {

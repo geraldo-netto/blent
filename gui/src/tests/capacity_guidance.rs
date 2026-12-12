@@ -27,7 +27,7 @@ fn report(line: &str) -> Option<SetupReport> {
 fn t2111_ready_single_display_is_explained_beside_tablets() {
     let (_root, mut app) = settings_test_app(Tab::Display);
     app.draft.edited.max_tablets = 1;
-    app.status.lock().unwrap().evdi = Observation::Devices(1);
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).evdi = Observation::Devices(1);
     let text = rendered(&mut app, |app, ui| {
         let status = app.status.lock().unwrap().clone();
         app.setting_tablets(ui, &status);
@@ -43,7 +43,7 @@ fn t2111_ready_single_display_is_explained_beside_tablets() {
 fn t2111_short_capacity_explains_setup_and_existing_boot_options() {
     let (_root, mut app) = settings_test_app(Tab::Settings);
     app.draft.edited.max_tablets = 2;
-    app.status.lock().unwrap().evdi = Observation::Devices(1);
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).evdi = Observation::Devices(1);
     let text = rendered(&mut app, |app, ui| {
         let status = app.status.lock().unwrap().clone();
         app.setting_tablets(ui, &status);

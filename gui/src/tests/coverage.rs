@@ -248,7 +248,7 @@ fn t497_setup_and_lifecycle_actions_use_private_stub_commands() {
         Observation::Devices(0),
         Observation::Devices(4),
     ] {
-        *app.status.lock().unwrap() = Status {
+        *std::sync::Arc::make_mut(&mut app.status.lock().unwrap()) = Status {
             evdi,
             ..Default::default()
         };
@@ -279,7 +279,7 @@ fn t497_setup_and_lifecycle_actions_use_private_stub_commands() {
         (false, "Start Blent service: Display service starting…"),
         (true, "Stop Blent service: Display service stopped"),
     ] {
-        app.status.lock().unwrap().daemon_running = running;
+        std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).daemon_running = running;
         click_settings_text(
             &mut app,
             &ctx,
@@ -340,7 +340,7 @@ fn autostart_actions(app: &mut App, ctx: &egui::Context) {
             (false, "Blent will start with the desktop"),
             (true, "Blent will not start with the desktop"),
         ] {
-            app.status.lock().unwrap().autostart = Some(enabled);
+            std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).autostart = Some(enabled);
             click_settings_text(app, ctx, "Start Blent with the desktop", autostart_frame);
             wait_for_work(app);
             assert_eq!(

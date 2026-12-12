@@ -4,6 +4,7 @@ use super::*;
 fn app(store: ConfigStore) -> App {
     let cfg = store.load();
     App {
+        workspace: None,
         selected: None,
         connection: connection_settings::Panel::default(),
         scheduling_status: "This process: High priority unavailable; using OS settings".into(),
@@ -17,7 +18,7 @@ fn app(store: ConfigStore) -> App {
         store,
         close_intent: Default::default(),
         draft: draft::Draft::new(cfg.clone(), cfg),
-        status: Arc::new(Mutex::new(Status::default())),
+        status: Arc::new(Mutex::new(Arc::new(Status::default()))),
         message: String::new(),
         feedback_area: FeedbackArea::default(),
         update: Arc::new(Mutex::new(None)),

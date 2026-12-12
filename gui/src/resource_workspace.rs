@@ -7,6 +7,7 @@ use blent_config::{
     workspace::{Activity, Resource, ResourceView},
 };
 use eframe::egui;
+use std::sync::Arc;
 
 // Four resources stay in complete rows; widths are egui logical points.
 fn resource_columns(width: f32) -> usize {
@@ -19,12 +20,53 @@ fn resource_columns(width: f32) -> usize {
     }
 }
 
+// Keep one immutable projection. All inputs are bounded by their source contracts.
+pub(super) struct Projection {
+    status: Arc<Status>,
+    connected: Arc<[Device]>,
+    targets: [Option<Identity>; 5],
+    devices: Arc<[Device]>,
+}
+
+impl Projection {
+    fn same_inventory(&self, status: &Arc<Status>) -> bool {
+        Arc::ptr_eq(status, &self.status)
+            || (status.tablets == self.status.tablets && status.display == self.status.display)
+    }
+}
+
 impl App {
-    pub(super) fn workspace_devices(&mut self, status: &Status) -> Vec<Device> {
-        let result = self.collect_workspace_devices(status);
-        match result {
-            Ok(catalog) => catalog.into_devices(),
+    pub(super) fn workspace_devices(&mut self, status: &Arc<Status>) -> Arc<[Device]> {
+        let connected = self.connection.tablets();
+        let targets = [
+            self.camera.target(),
+            self.microphone.target(),
+            self.speakers.target(),
+            self.nfc.target(),
+            self.selected.as_ref(),
+        ];
+        if let Some(cache) = &mut self.workspace {
+            if cache.same_inventory(status)
+                && Arc::ptr_eq(&connected, &cache.connected)
+                && cache.targets.each_ref().map(Option::as_ref) == targets
+            {
+                cache.status = status.clone();
+                return cache.devices.clone();
+            }
+        }
+        match collect_workspace_devices(status, &connected, targets) {
+            Ok(catalog) => {
+                let devices: Arc<[Device]> = catalog.into_devices().into();
+                self.workspace = Some(Projection {
+                    status: status.clone(),
+                    connected,
+                    targets: targets.map(|id| id.cloned()),
+                    devices: devices.clone(),
+                });
+                devices
+            }
             Err(error) => {
+                self.workspace = None;
                 self.message = format!("Tablet list incomplete: {error}");
                 self.feedback_area = crate::FeedbackArea::Display;
                 status
@@ -35,40 +77,6 @@ impl App {
                     .collect()
             }
         }
-    }
-
-    fn collect_workspace_devices(&mut self, status: &Status) -> Result<Catalog, String> {
-        let devices = status
-            .tablets
-            .iter()
-            .cloned()
-            .chain(self.connection.tablets());
-        let (mut catalog, result) = Catalog::from_devices(devices.map(Ok));
-        result.map_err(|error| error.to_string())?;
-        if let Some(display) = &status.display {
-            add_display_devices(&mut catalog, display)?;
-        }
-        for target in [
-            self.camera.target(),
-            self.microphone.target(),
-            self.speakers.target(),
-            self.nfc.target(),
-            self.selected.as_ref(),
-        ]
-        .into_iter()
-        .flatten()
-        {
-            if !catalog
-                .devices()
-                .iter()
-                .any(|device| device.identity() == target)
-            {
-                let device = Device::new(target.clone(), target.label(), Presence::Unknown, false)
-                    .map_err(|error| error.to_string())?;
-                catalog.insert(device).map_err(|error| error.to_string())?;
-            }
-        }
-        Ok(catalog)
     }
 
     pub(super) fn reconcile_selection(&mut self, devices: &[Device]) {
@@ -348,6 +356,27 @@ fn presence(presence: Presence) -> &'static str {
         Presence::Available => "Available to connect",
         Presence::Unknown => "Connection unconfirmed",
     }
+}
+
+fn collect_workspace_devices(
+    status: &Status,
+    connected: &[Device],
+    targets: [Option<&Identity>; 5],
+) -> Result<Catalog, String> {
+    let devices = status.tablets.iter().chain(connected).cloned().map(Ok);
+    let (mut catalog, result) = Catalog::from_devices(devices);
+    result.map_err(|error| error.to_string())?;
+    if let Some(display) = &status.display {
+        add_display_devices(&mut catalog, display)?;
+    }
+    for target in targets.into_iter().flatten() {
+        if !catalog.contains(target) {
+            let device = Device::new(target.clone(), target.label(), Presence::Unknown, false)
+                .map_err(|error| error.to_string())?;
+            catalog.insert(device).map_err(|error| error.to_string())?;
+        }
+    }
+    Ok(catalog)
 }
 
 fn add_display_devices(

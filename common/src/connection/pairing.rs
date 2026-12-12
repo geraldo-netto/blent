@@ -3,7 +3,7 @@ use super::wire::MAX_COUNTER;
 use anyhow::{ensure, Result};
 
 /// SHA-256 of the exact DER certificate, computed by the stock TLS adapter.
-#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[serde(try_from = "String")]
 pub struct PeerId(String);
 impl TryFrom<String> for PeerId {

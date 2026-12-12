@@ -6,7 +6,7 @@ fn t1552_external_snapshot_rebases_draft_and_discard_baseline() {
     external.height += 8;
     external.fps = 47;
     app.store.save_edits(&external, &app.draft.saved).unwrap();
-    app.status.lock().unwrap().config = Some(crate::config_refresh::Snapshot {
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).config = Some(crate::config_refresh::Snapshot {
         started: std::time::Instant::now(),
         config: Arc::new(app.store.load()),
     });
@@ -61,7 +61,7 @@ fn t1552_repeated_observation_preserves_new_edits_and_discard_is_current() {
     let external = FileConfig { fps: 45, ..app.draft.saved.clone() };
     app.store.save_edits(&external, &app.draft.saved).unwrap();
     let current = crate::config_refresh::Snapshot::read(&app.store).unwrap();
-    app.status.lock().unwrap().config = Some(current.clone());
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).config = Some(current.clone());
     app.draft.refresh(Some(&current));
     app.draft.edited.fps = 30;
     app.draft.refresh(Some(&current));

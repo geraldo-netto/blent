@@ -12,6 +12,9 @@ mod backend;
 pub(crate) use backend::SUPPORTED as DIRECT_USB_SUPPORTED;
 mod tablets;
 
+use blent_config::workspace::Device;
+use std::sync::Arc;
+
 struct Choice {
     ticket: Ticket,
     remember: bool,
@@ -22,6 +25,8 @@ pub(super) struct Panel {
     client: Option<Box<dyn Client>>,
     pending: Option<u64>,
     error: Option<String>,
+    tablet_view: Option<View>,
+    projected: Arc<[Device]>,
     choices: BTreeMap<u64, Choice>,
 }
 impl Default for Panel {
@@ -32,26 +37,35 @@ impl Default for Panel {
             client: None,
             pending: None,
             error: None,
+            tablet_view: None,
+            projected: Arc::default(),
             choices: BTreeMap::new(),
         }
     }
 }
 impl Panel {
-    pub(super) fn tablets(&mut self) -> Vec<blent_config::workspace::Device> {
-        let Some(status) = self.refresh() else {
-            return vec![];
+    pub(super) fn tablets(&mut self) -> Arc<[Device]> {
+        let view = self
+            .refresh()
+            .filter(|status| matches!(status.phase, Phase::Ready | Phase::Busy))
+            .and_then(|status| status.view);
+        let unchanged = match (&self.tablet_view, &view) {
+            (None, None) => true,
+            (Some(old), Some(new)) => std::ptr::eq(old.snapshot(), new.snapshot()),
+            _ => false,
         };
-        if !matches!(status.phase, Phase::Ready | Phase::Busy) {
-            return vec![];
+        if !unchanged {
+            self.projected = view.as_ref().map_or_else(Arc::default, |current| {
+                let snapshot = current.snapshot();
+                snapshot
+                    .links()
+                    .iter()
+                    .filter_map(|(id, link)| tablets::project(snapshot, *id, link))
+                    .collect()
+            });
+            self.tablet_view = view;
         }
-        let Some(view) = status.view else {
-            return vec![];
-        };
-        view.snapshot()
-            .links()
-            .iter()
-            .filter_map(|(connection, link)| tablets::project(view.snapshot(), *connection, link))
-            .collect()
+        self.projected.clone()
     }
     pub(super) fn show(&mut self, ui: &mut egui::Ui) {
         let status = self.refresh();

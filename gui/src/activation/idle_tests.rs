@@ -34,8 +34,8 @@ fn measured_window(mode: &str) {
     let (_root, mut app) = crate::tests::settings_test_app(crate::Tab::Overview);
     app.draft.edited = app.draft.saved.clone();
     app.selected = Some(blent_config::tablets::Identity::Adb("T1551-tablet".into()));
-    app.status.lock().unwrap().daemon_running = true;
-    app.status.lock().unwrap().display = Some(blent_config::display_control::Snapshot {
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).daemon_running = true;
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).display = Some(blent_config::display_control::Snapshot {
         owner: "ab".repeat(32),
         assignments: vec![blent_config::display_control::Assignment {
             target: blent_config::tablets::Identity::Adb("T1551-tablet".into()),

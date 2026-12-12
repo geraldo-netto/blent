@@ -323,6 +323,7 @@ pub(super) fn settings_test_app(tab: Tab) -> (tempfile::TempDir, App) {
         directory,
         App {
             placement: Default::default(),
+            workspace: None,
             selected: None,
             scheduling_status: "This process: High priority active".into(),
             camera: camera_settings::Panel::default(),
@@ -343,14 +344,14 @@ pub(super) fn settings_test_app(tab: Tab) -> (tempfile::TempDir, App) {
             message: String::new(),
             feedback_area: FeedbackArea::default(),
             action: None,
-            status: Arc::new(Mutex::new(Status {
+            status: Arc::new(Mutex::new(Arc::new(Status {
                 daemon_running: true,
                 ffmpeg_ok: true,
                 adb_ok: true,
                 evdi: blent_config::display_capacity::Observation::Devices(4),
                 uinput_ok: true,
                 ..Default::default()
-            })),
+            }))),
             update: Arc::new(Mutex::new(None)),
         },
     )
@@ -554,7 +555,7 @@ pub(super) fn sized_window_frame(
 fn t332_t321_invalid_display_draft_explains_error_before_save() {
     for (width, height, fps, message) in [(3840, 2160, 90, "655.35 MHz"), (640, 480, 10, "25 Hz")] {
         let (_settings_directory, mut app) = settings_test_app(Tab::Video);
-        app.status.lock().unwrap().daemon_running = false;
+        std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).daemon_running = false;
         app.draft.edited.width = width;
         app.draft.edited.height = height;
         app.draft.edited.fps = fps;
@@ -766,7 +767,7 @@ fn gpu_test_frame(
 fn t727_gpu_controls_preserve_save_apply_and_report_fallback() {
     let (_settings_directory, mut app) = settings_test_app(Tab::Video);
     let ctx = egui::Context::default();
-    app.status.lock().unwrap().gpus = blent_config::gpu::Catalog {
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).gpus = blent_config::gpu::Catalog {
         supported: true,
         adapters: vec![
             blent_config::gpu::Adapter {
@@ -800,7 +801,7 @@ fn t727_gpu_controls_preserve_save_apply_and_report_fallback() {
     click_settings_text(&mut app, &ctx, "CPU (software encoders)", gpu_test_frame);
     assert_eq!(app.draft.edited.encoding_gpu, "software");
     app.draft.edited.encoder = "h264_nvenc".into();
-    app.status.lock().unwrap().active_gpus =
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).active_gpus =
         vec!["Active encoder: libx264 · CPU / software".into()];
     let labels = gpu_test_frame(&mut app, &ctx, vec![]);
     assert!(labels
@@ -818,7 +819,7 @@ fn t727_gpu_controls_preserve_save_apply_and_report_fallback() {
         .iter()
         .any(|(label, _)| label.contains("Unavailable saved GPU: stale")));
     assert_eq!(app.draft.edited.encoding_gpu, "stale");
-    app.status.lock().unwrap().gpus = Default::default();
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).gpus = Default::default();
     let labels = gpu_test_frame(&mut app, &ctx, vec![]);
     assert!(labels
         .iter()
@@ -1019,7 +1020,8 @@ fn t415_dropdown_has_exact_choices_and_shows_effective_per_tablet_capacity() {
     let (_settings_directory, mut app) = settings_test_app(Tab::Video);
     app.draft.edited = app.draft.saved.clone();
     {
-        let mut status = app.status.lock().unwrap();
+        let mut guard = app.status.lock().unwrap();
+        let status = std::sync::Arc::make_mut(&mut guard);
         status.pipe_capacities = vec![(0, Some(1048576)), (1, Some(65536))];
         status.pipe_ceiling = Some(1048576);
     }

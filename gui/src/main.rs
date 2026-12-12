@@ -107,7 +107,7 @@ fn dispatch_action(
 
 fn start_status_worker(
     observed_store: ConfigStore,
-    status: Arc<Mutex<Status>>,
+    status: Arc<Mutex<Arc<Status>>>,
     repaint: egui::Context,
 ) -> status_worker::StatusWorker {
     let mut sampler = status_poll::StatusPoller::default();
@@ -116,8 +116,8 @@ fn start_status_worker(
             let mut current = sampler.poll(force);
             current.config = config_refresh::Snapshot::read(&observed_store);
             if let Ok(mut guard) = status.lock() {
-                let changed = *guard != current;
-                *guard = current;
+                let changed = **guard != current;
+                *guard = Arc::new(current);
                 if changed || force {
                     repaint.request_repaint();
                 }
@@ -130,6 +130,7 @@ fn start_status_worker(
 struct App {
     #[cfg(target_os = "linux")]
     placement: platform::placement::Initial,
+    workspace: Option<resource_workspace::Projection>,
     selected: Option<blent_config::tablets::Identity>,
     scheduling_status: String,
     camera: camera_settings::Panel,
@@ -145,7 +146,7 @@ struct App {
     store: ConfigStore,
     draft: draft::Draft,
     close_intent: window_lifecycle::CloseIntent,
-    status: Arc<Mutex<Status>>,
+    status: Arc<Mutex<Arc<Status>>>,
     message: String,
     feedback_area: FeedbackArea,
     /// Newer release, if the check made when the window opened found one.
@@ -167,7 +168,7 @@ impl App {
         workspace_style::configure_desktop(&cc.egui_ctx);
         let store = ConfigStore::default();
         let cfg = store.load();
-        let status = Arc::new(Mutex::new(Status::default()));
+        let status = Arc::new(Mutex::new(Arc::new(Status::default())));
 
         let update = Arc::new(Mutex::new(None));
         if cfg.check_updates {
@@ -196,6 +197,7 @@ impl App {
         Self {
             #[cfg(target_os = "linux")]
             placement: platform::placement::Initial::new(cc),
+            workspace: None,
             selected: None,
             #[cfg(windows)]
             monitors,
@@ -241,7 +243,6 @@ impl App {
     fn busy(&self) -> bool {
         self.action.is_some() || self.draft.pending.is_some()
     }
-
 }
 
 impl eframe::App for App {

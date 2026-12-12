@@ -79,6 +79,7 @@ impl Device {
 /// persistent connection registry. Rebuild it when source evidence changes.
 pub struct Catalog {
     devices: Vec<Device>,
+    positions: std::collections::HashMap<Identity, usize>,
     limit: usize,
 }
 
@@ -101,25 +102,28 @@ impl Catalog {
         );
         Ok(Self {
             devices: Vec::new(),
+            positions: Default::default(),
             limit,
         })
     }
 
     pub fn insert(&mut self, device: Device) -> Result<()> {
-        if let Some(current) = self
-            .devices
-            .iter_mut()
-            .find(|current| current.identity == device.identity)
-        {
-            current.merge(device);
+        if let Some(&index) = self.positions.get(&device.identity) {
+            self.devices[index].merge(device);
             return Ok(());
         }
         ensure!(
             self.devices.len() < self.limit,
             "workspace capacity exhausted"
         );
+        self.positions
+            .insert(device.identity.clone(), self.devices.len());
         self.devices.push(device);
         Ok(())
+    }
+
+    pub fn contains(&self, identity: &Identity) -> bool {
+        self.positions.contains_key(identity)
     }
 
     pub fn devices(&self) -> &[Device] {

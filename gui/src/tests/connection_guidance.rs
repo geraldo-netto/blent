@@ -20,7 +20,7 @@ fn rendered(app: &mut App, mut render: impl FnMut(&mut App, &mut egui::Ui)) -> S
 #[test]
 fn t1270_missing_adb_is_not_a_direct_usb_setup_failure() {
     let (_root, mut app) = settings_test_app(Tab::Video);
-    app.status.lock().unwrap().adb_ok = false;
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).adb_ok = false;
     let text = rendered(&mut app, |app, ui| {
         let status = app.status.lock().unwrap().clone();
         app.show_setup(ui, &status);
@@ -35,7 +35,7 @@ fn t1270_missing_adb_is_not_a_direct_usb_setup_failure() {
 fn t1270_disconnected_help_offers_direct_usb_without_debugging() {
     let (_root, mut app) = settings_test_app(Tab::Video);
     for running in [false, true] {
-        app.status.lock().unwrap().daemon_running = running;
+        std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).daemon_running = running;
         let text = rendered(&mut app, |app, ui| {
             let status = app.status.lock().unwrap().clone();
             app.show_status(ui, &status);
@@ -53,7 +53,8 @@ fn t1270_disconnected_help_offers_direct_usb_without_debugging() {
 fn t1270_optional_adb_does_not_hide_display_prerequisites() {
     let (_root, mut app) = settings_test_app(Tab::Video);
     {
-        let mut status = app.status.lock().unwrap();
+        let mut guard = app.status.lock().unwrap();
+        let status = std::sync::Arc::make_mut(&mut guard);
         status.adb_ok = false;
         status.ffmpeg_ok = false;
         status.evdi = blent_config::display_capacity::Observation::Devices(0);
@@ -104,7 +105,7 @@ fn t1270_connection_help_matches_each_capability_combination() {
 #[test]
 fn t1790_connections_distinguishes_adb_from_direct_usb() {
     let (_root, mut app) = settings_test_app(Tab::Connections);
-    app.status.lock().unwrap().tablets = vec![blent_config::workspace::Device::new(
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).tablets = vec![blent_config::workspace::Device::new(
         blent_config::tablets::Identity::Adb("known-adb".into()),
         "Known tablet".into(),
         blent_config::workspace::Presence::Connected,

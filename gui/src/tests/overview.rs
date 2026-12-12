@@ -30,7 +30,7 @@ fn t1268_assignments_have_individual_rows_even_with_commas_in_names() {
         })
         .collect();
     status_poll::apply_tablet_sessions(
-        &mut app.status.lock().unwrap(),
+        std::sync::Arc::make_mut(&mut app.status.lock().unwrap()),
         Some("TABLET0 device model:First,_Tablet\nTABLET1 device model:Second\n"),
         sessions,
     );
@@ -190,14 +190,12 @@ fn t1268_navigation_and_apply_stay_visible_when_content_scrolls() {
     }
 }
 
-
-
 #[test]
 fn t1268_bounded_assignment_names_wrap_without_horizontal_overflow() {
     for count in 0..=4 {
         for length in [0, 1, 32, 256] {
             let (_root, mut app) = settings_test_app(Tab::default());
-            app.status.lock().unwrap().tablets = (0..count)
+            std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).tablets = (0..count)
                 .map(|index| {
                     blent_config::workspace::Device::new(
                         blent_config::tablets::Identity::Adb(format!("tablet-{index}")),
