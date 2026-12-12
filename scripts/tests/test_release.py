@@ -239,6 +239,21 @@ exec "{shutil.which('git')}" "$@"
         self.assertEqual(requests[-1]['method'], 'PATCH')
         self.assertTrue(any(r['method'] == 'GET' for r in requests))
 
+    def test_t2291_rebuild_after_manifest_preserves_uploaded_checksum(self):
+        import json
+        self.enable_uploads()
+        wrapper = self.bin / 'python3'
+        wrapper.write_text(wrapper.read_text().replace('exec ',
+            'if [ "$1" = - ]; then echo rebuilt > dist/blent-1.2.3-x86_64.AppImage; fi\nexec '))
+        result = self.publish()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        state = json.loads((self.base / 'api-state').read_text())
+        checksums = dict(line.split('  ', 1)[::-1] for line in
+                         (self.root / 'dist/SHA256SUMS').read_text().splitlines())
+        for asset in state['assets']:
+            if asset['name'] in checksums:
+                self.assertEqual(asset['digest'], 'sha256:' + checksums[asset['name']])
+
     def test_t2284_every_declared_asset_is_hashed_under_its_upload_name(self):
         import hashlib
         import json

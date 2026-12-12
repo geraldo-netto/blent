@@ -103,23 +103,27 @@ for a in "${ASSETS[@]}"; do
 done
 echo "All $(( ${#ASSETS[@]} )) files present."
 
-python3 scripts/verify-release-apk.py "dist/blent-$VERSION/blent.apk"
+# Every later reader, including the APK verifier, sees this publication's copies.
+stage=$(mktemp -d dist/.release.XXXXXXXX)
+trap 'rm -rf -- "$stage"' EXIT
+for index in "${!ASSETS[@]}"; do
+  entry=${ASSETS[index]}
+  file=${entry%%:*}
+  staged="$stage/${file##*/}"
+  cp --reflink=auto -- "$file" "$staged"
+  ASSETS[index]="$staged:${entry#*:}"
+done
+python3 scripts/verify-release-apk.py "$stage/blent.apk"
 
-# Checksums for everything above, published alongside. The APK is uploaded as
-# blent.apk; hash it in place and record that name without touching dist/blent.apk.
-write_checksums() (
-  local entry file digest manifest
-  manifest=$(mktemp dist/.SHA256SUMS.XXXXXXXX) || return
-  trap 'rm -f -- "$manifest"' EXIT
-  for entry in "${ASSETS[@]}"; do
-    file=${entry%%:*}
-    digest=$(sha256sum < "$file") || return
-    printf '%s  %s\n' "${digest%% *}" "${file##*/}" >> "$manifest" || return
-  done
-  mv -fT -- "$manifest" dist/SHA256SUMS
-)
-write_checksums
-ASSETS+=("dist/SHA256SUMS:text/plain")
+for entry in "${ASSETS[@]}"; do
+  file=${entry%%:*}
+  digest=$(sha256sum < "$file")
+  printf '%s  %s\n' "${digest%% *}" "${file##*/}" >> "$stage/SHA256SUMS"
+done
+# Keep the local manifest atomic and upload the private original.
+cp -- "$stage/SHA256SUMS" "$stage/local-manifest"
+mv -fT -- "$stage/local-manifest" dist/SHA256SUMS
+ASSETS+=("$stage/SHA256SUMS:text/plain")
 
 check_release_refs
 # T263: HEAD/tag equality alone cannot detect edits to build inputs. Refuse
