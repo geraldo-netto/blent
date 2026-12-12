@@ -275,3 +275,59 @@ async fn t609_display_command_reports_spawn_and_exit_failure() {
     std::fs::write(&adb, "#!/bin/sh\ncat >/dev/null\nexit 1\n").unwrap();
     assert!(!redeliver_token_using("tablet", None, adb.to_str().unwrap()).await);
 }
+
+#[tokio::test]
+async fn t2346_idle_notifications_reuse_listeners_and_retire_replaced_members() {
+    let mut state = super::tests::fixture();
+    let runtime = session::Spec {
+        capture: capture::CaptureConfig {
+            instance: 1,
+            helper_path: "/missing-t2346-helper".into(),
+            ..Default::default()
+        },
+        ports: (0, 0),
+        token: None,
+        devices: blent_config::InputDevices::NONE,
+    }
+    .prepare(state.config.extra.mode_tx.clone())
+    .unwrap()
+    .start(state.config.extra.shutdown_rx.clone())
+    .await
+    .unwrap();
+    let mut interval = tokio::time::interval(Duration::from_secs(30));
+    let mut usb = tokio::time::interval(Duration::from_secs(30));
+    let (_sender, mut shutdown) = watch::channel(false);
+    interval.tick().await;
+    usb.tick().await;
+    let original = runtime.relaunch.clone();
+    state.extras.insert("extra".into(), runtime);
+    let mut idle = async |state: &mut Monitor| {
+        let event = state.event(&mut interval, &mut usb, &mut shutdown);
+        tokio::pin!(event);
+        assert!(futures_util::poll!(event).is_pending());
+    };
+    idle(&mut state).await;
+    let ((), counts) = crate::allocation_probe::measure_async(async {
+        for _ in 0..128 {
+            idle(&mut state).await;
+        }
+    }).await;
+    let session = state.extras.get_mut("extra").unwrap();
+    session.relaunch = Default::default();
+    let replacement = session.relaunch.clone();
+    original.notify_one();
+    idle(&mut state).await;
+    replacement.notify_one();
+    let event = state.event(&mut interval, &mut usb, &mut shutdown).await;
+    assert!(matches!(event, Event::ExtraToken(serial) if serial == "extra"));
+    let session = state.extras.remove("extra").unwrap();
+    replacement.notify_one();
+    let event = state.event(&mut interval, &mut usb, &mut shutdown);
+    {
+        tokio::pin!(event);
+        assert!(futures_util::poll!(event).is_pending());
+    }
+    session.stop().await;
+    state.stop().await;
+    assert_eq!(counts.allocations + counts.reallocations, 0);
+}

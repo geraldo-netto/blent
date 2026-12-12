@@ -115,10 +115,15 @@ async fn relaunch_contract() {
         .map(|index| (index.to_string(), Arc::new(tokio::sync::Notify::new())))
         .collect();
     requests[127].1.notify_one();
-    assert_eq!(wait_extra_relaunch(requests).await, "127");
+    let mut listeners = crate::monitor::Relaunches::default();
+    listeners.update(requests.iter().map(|(serial, signal)| (serial, signal)));
+    assert_eq!(listeners.next().await, "127");
+    requests[127].1.notify_one();
+    assert_eq!(listeners.next().await, "127");
+    listeners.update(std::iter::empty());
     assert!(tokio::time::timeout(
         std::time::Duration::from_millis(1),
-        wait_extra_relaunch(vec![])
+        listeners.next()
     )
     .await
     .is_err());

@@ -11,6 +11,8 @@ mod failure;
 mod forwarding;
 mod launch_policy;
 mod preparation;
+mod relaunches;
+pub(crate) use relaunches::Relaunches;
 mod retirement;
 mod routes;
 mod token_redelivery;
@@ -95,6 +97,7 @@ struct Monitor {
     tokens: token_redelivery::TokenRedelivery,
     launches: launch_policy::Launches,
     extras: HashMap<String, ExtraSession>,
+    relaunches: Relaunches,
     pending: HashMap<String, Pending>,
     retiring_slots: HashSet<u32>,
     retiring: JoinSet<RetiredDisplay>,
@@ -126,6 +129,7 @@ impl Monitor {
             tokens: Default::default(),
             launches: Default::default(),
             extras: HashMap::new(),
+            relaunches: Default::default(),
             pending: HashMap::new(),
             retiring_slots: HashSet::new(),
             retiring: JoinSet::new(),
@@ -146,11 +150,11 @@ impl Monitor {
         usb_interval: &mut tokio::time::Interval,
         shutdown: &mut watch::Receiver<bool>,
     ) -> Event {
-        let requests = self
-            .extras
-            .iter()
-            .map(|(serial, session)| (serial.clone(), session.relaunch.clone()))
-            .collect();
+        self.relaunches.update(
+            self.extras
+                .iter()
+                .map(|(serial, session)| (serial, &session.relaunch)),
+        );
         #[cfg(feature = "accessory-transport")]
         let usb_event = usb_display::event(&mut self.config.usb, usb_interval);
         #[cfg(not(feature = "accessory-transport"))]
@@ -168,7 +172,7 @@ impl Monitor {
             result = self.inventory.join_next(), if !self.inventory.is_empty() => Event::Inventory(result),
             result = self.retiring.join_next(), if !self.retiring.is_empty() => Event::Retired(result),
             _ = self.config.relaunch.notified() => Event::PrimaryToken,
-            serial = wait_extra_relaunch(requests) => Event::ExtraToken(serial),
+            serial = self.relaunches.next() => Event::ExtraToken(serial),
         }
     }
 

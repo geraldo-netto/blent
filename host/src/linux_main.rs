@@ -248,21 +248,6 @@ fn add_fake_tablets(devices: &mut Vec<String>) {
     }
 }
 
-async fn wait_extra_relaunch(
-    requests: Vec<(String, std::sync::Arc<tokio::sync::Notify>)>,
-) -> String {
-    if requests.is_empty() {
-        return std::future::pending::<String>().await;
-    }
-    let futures = requests.iter().map(|(serial, notify)| {
-        Box::pin(async move {
-            notify.notified().await;
-            serial.clone()
-        })
-    });
-    futures_util::future::select_all(futures).await.0
-}
-
 /// Historical upstream test (docs/benchmarks.md): median 32.0 ms without
 /// the radio lock, 22.8 ms with it, versus 22.0 ms over USB. Locked Wi-Fi
 /// still had a 78.6 ms p95 and multi-second outliers. Other networks differ.
