@@ -77,19 +77,23 @@ fn native_palette(visuals: &mut egui::Visuals, native: &crate::appearance_contra
     visuals.hyperlink_color = readable(rgb(native.accent), background);
     visuals.error_fg_color = readable(visuals.error_fg_color, background);
     visuals.weak_text_color = Some(foreground);
+    visuals.widgets.noninteractive.fg_stroke.color = foreground;
+    visuals.widgets.noninteractive.bg_fill = background;
+    visuals.widgets.noninteractive.weak_bg_fill = background;
+    let surface = rgb(native.surface);
+    let control_text = readable(rgb(native.foreground), surface);
     for widget in [
-        &mut visuals.widgets.noninteractive,
         &mut visuals.widgets.inactive,
         &mut visuals.widgets.hovered,
         &mut visuals.widgets.active,
         &mut visuals.widgets.open,
     ] {
-        widget.fg_stroke.color = foreground;
-        widget.bg_fill = rgb(native.surface);
-        widget.weak_bg_fill = background;
+        widget.fg_stroke.color = control_text;
+        widget.bg_fill = surface;
+        widget.weak_bg_fill = surface;
     }
     visuals.widgets.active.bg_stroke =
-        egui::Stroke::new(2.0_f32, readable(rgb(native.accent), background));
+        egui::Stroke::new(2.0_f32, readable(rgb(native.accent), surface));
 }
 
 fn luminance(color: Color32) -> f64 {
@@ -238,6 +242,29 @@ mod tests {
             font_points: 10.0,
             text_scale: 1.0,
             animations: false,
+        }
+    }
+
+    #[test]
+    fn t2358_each_control_uses_readable_text_on_its_own_surface() {
+        for (background, surface) in [([255; 3], [16; 3]), ([16; 3], [255; 3])] {
+            let native = crate::appearance_contract::Appearance {
+                background,
+                surface,
+                ..fixture()
+            };
+            let mut visuals = egui::Visuals::light();
+            native_palette(&mut visuals, &native);
+            assert!(contrast(visuals.text_color(), visuals.panel_fill) >= 4.5);
+            for widget in [
+                visuals.widgets.inactive,
+                visuals.widgets.hovered,
+                visuals.widgets.active,
+                visuals.widgets.open,
+            ] {
+                assert!(contrast(widget.fg_stroke.color, widget.bg_fill) >= 4.5);
+                assert!(contrast(widget.fg_stroke.color, widget.weak_bg_fill) >= 4.5);
+            }
         }
     }
 
