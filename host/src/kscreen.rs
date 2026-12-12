@@ -21,12 +21,17 @@ fn output_from_json(value: &Value) -> DisplayOutput {
             .unwrap_or(false),
         // Current KScreen inventories designate priority 1 as primary.
         primary: value.get("priority").and_then(Value::as_u64) == Some(1),
-        position: (integer(value, "/pos/x"), integer(value, "/pos/y")),
+        position: value
+            .pointer("/pos/x")
+            .and_then(Value::as_i64)
+            .zip(value.pointer("/pos/y").and_then(Value::as_i64)),
         pixel_size: (
             integer(value, "/size/width"),
             integer(value, "/size/height"),
         ),
-        scale: value.get("scale").and_then(Value::as_f64).unwrap_or(1.0),
+        scale: value
+            .get("scale")
+            .map_or(1.0, |v| v.as_f64().unwrap_or(0.0)),
         icc_profile: value
             .get("iccProfilePath")
             .and_then(Value::as_str)
@@ -172,24 +177,36 @@ struct Geometry {
 }
 
 impl Geometry {
-    fn from_output(out: &DisplayOutput) -> Option<Self> {
+    fn from_output(out: &DisplayOutput, id: u32) -> Option<Self> {
+        let (x, y) = if out.enabled { out.position? } else { (0, 0) };
         Some(Self {
-            id: out.id?,
+            id,
             enabled: out.enabled,
-            x: out.position.0,
-            y: out.position.1,
-            width: Self::logical_size(out.pixel_size.0, out.scale),
-            height: Self::logical_size(out.pixel_size.1, out.scale),
+            x,
+            y,
+            width: Self::logical_size(out.pixel_size.0, out.scale)?,
+            height: Self::logical_size(out.pixel_size.1, out.scale)?,
         })
     }
 
-    fn logical_size(raw: i64, scale: f64) -> i64 {
-        if scale > 0.0 {
-            // Match KScreen's occupied logical bounds at fractional scales.
-            (raw as f64 / scale).ceil() as i64
-        } else {
-            raw
+    fn logical_size(raw: i64, scale: f64) -> Option<i64> {
+        if !scale.is_finite() || scale <= 0.0 {
+            return None;
         }
+        // Pixel dimensions convert exactly. Reject saturation before casting
+        // the fractional-scale ceiling (i64::MAX rounds up to 2^63 as f64).
+        let size = (f64::from(u32::try_from(raw).ok()?) / scale).ceil();
+        (1.0..i64::MAX as f64)
+            .contains(&size)
+            .then_some(size as i64)
+    }
+
+    fn translated(self, x: i64, y: i64, dx: i64, dy: i64) -> Option<(u32, i64, i64)> {
+        let x = x.checked_add(dx)?;
+        let y = y.checked_add(dy)?;
+        x.checked_add(self.width)?;
+        y.checked_add(self.height)?;
+        Some((self.id, x, y))
     }
 
     fn already_placed(self, x: i64, y: i64, shift_x: i64, shift_y: i64) -> bool {
@@ -206,30 +223,30 @@ struct Bounds {
 }
 
 impl Bounds {
-    fn from_output(out: Geometry) -> Self {
-        Self {
+    fn from_output(out: Geometry) -> Option<Self> {
+        Some(Self {
             min_x: out.x,
             min_y: out.y,
-            max_x: out.x + out.width,
-            max_y: out.y + out.height,
-        }
+            max_x: out.x.checked_add(out.width)?,
+            max_y: out.y.checked_add(out.height)?,
+        })
     }
 
-    fn include(&mut self, out: Geometry) {
-        self.min_x = self.min_x.min(out.x);
-        self.min_y = self.min_y.min(out.y);
-        self.max_x = self.max_x.max(out.x + out.width);
-        self.max_y = self.max_y.max(out.y + out.height);
+    fn include(&mut self, other: Self) {
+        self.min_x = self.min_x.min(other.min_x);
+        self.min_y = self.min_y.min(other.min_y);
+        self.max_x = self.max_x.max(other.max_x);
+        self.max_y = self.max_y.max(other.max_y);
     }
 
-    fn adjacent(self, position: crate::config::Position, tablet: Geometry) -> (i64, i64) {
+    fn adjacent(self, position: crate::config::Position, tablet: Geometry) -> Option<(i64, i64)> {
         use crate::config::Position::*;
-        match position {
+        Some(match position {
             Right => (self.max_x, self.min_y),
-            Left => (self.min_x - tablet.width, self.min_y),
-            Above => (self.min_x, self.min_y - tablet.height),
+            Left => (self.min_x.checked_sub(tablet.width)?, self.min_y),
+            Above => (self.min_x, self.min_y.checked_sub(tablet.height)?),
             Below => (self.min_x, self.max_y),
-        }
+        })
     }
 }
 
@@ -246,43 +263,46 @@ impl Scene {
         let mut ids = std::collections::HashSet::with_capacity(outputs.len());
         for output in outputs {
             let name = output.label();
-            let geometry = Geometry::from_output(output)?;
+            let id = output.id?;
             // Disabled outputs also occupy the compositor's command namespace.
-            if !ids.insert(geometry.id) {
+            if !ids.insert(id) {
                 return None;
             }
             if !name.is_empty() && evdi_names.iter().any(|candidate| candidate == name) {
+                let geometry = Geometry::from_output(output, id)?;
                 if scene.tablet.replace(geometry).is_some() {
                     return None;
                 }
-            } else if geometry.enabled {
-                scene.add_other(geometry);
+            } else if output.enabled {
+                scene.add_other(Geometry::from_output(output, id)?)?;
             }
         }
         Some(scene)
     }
 
-    fn add_other(&mut self, output: Geometry) {
+    fn add_other(&mut self, output: Geometry) -> Option<()> {
+        let extent = Bounds::from_output(output)?;
         if let Some(bounds) = &mut self.bounds {
-            bounds.include(output);
+            bounds.include(extent);
         } else {
-            self.bounds = Some(Bounds::from_output(output));
+            self.bounds = Some(extent);
         }
         self.others.push(output);
+        Some(())
     }
 
     fn placement(self, position: crate::config::Position) -> Option<Placement> {
         let tablet = self.tablet?;
-        let (want_x, want_y) = self
-            .bounds
-            .map(|bounds| bounds.adjacent(position, tablet))
-            .unwrap_or((0, 0));
+        let (want_x, want_y) = match self.bounds {
+            Some(bounds) => bounds.adjacent(position, tablet)?,
+            None => (0, 0),
+        };
         let bounds = self.bounds.unwrap_or_default();
         // KWin requires nonnegative coordinates. Normalize the entire layout
         // to the origin so changing placement remains idempotent.
-        let shift_x = -want_x.min(bounds.min_x);
-        let shift_y = -want_y.min(bounds.min_y);
-        let (x, y) = (want_x + shift_x, want_y + shift_y);
+        let shift_x = want_x.min(bounds.min_x).checked_neg()?;
+        let shift_y = want_y.min(bounds.min_y).checked_neg()?;
+        let (_, x, y) = tablet.translated(want_x, want_y, shift_x, shift_y)?;
         Some(Placement {
             id: tablet.id,
             x,
@@ -293,8 +313,8 @@ impl Scene {
             moves: self
                 .others
                 .iter()
-                .map(|out| (out.id, out.x + shift_x, out.y + shift_y))
-                .collect(),
+                .map(|out| out.translated(out.x, out.y, shift_x, shift_y))
+                .collect::<Option<_>>()?,
         })
     }
 }
@@ -399,10 +419,8 @@ mod tests {
             assert!(!output.enabled);
             assert_eq!(output.id, None);
         }
-        let mut observed = outputs[2].clone();
-        observed.id = Some(1);
-        let geometry = Geometry::from_output(&observed).unwrap();
-        assert_eq!((geometry.width, geometry.height), (120, 80));
+        assert_eq!(outputs[2].pixel_size, (120, 80));
+        assert!(Geometry::from_output(&outputs[2], 1).is_none());
         assert_eq!(outputs[0].scale, 1.0);
     }
 
@@ -504,6 +522,56 @@ mod tests {
                 assert!(placement(&inventory(&screens), &names, Position::Right).is_none());
                 screens.reverse();
             }
+        }
+    }
+
+    #[test]
+    fn t2378_invalid_geometry_cannot_move_a_display() {
+        let names = ["DVI-I-1".into()];
+        for (field, invalid) in [
+            ("size", Value::Null),
+            ("size", json!({"width":0,"height":3})),
+            ("size", json!({"width":10,"height":-1})),
+            ("size", json!({"width":i64::MAX,"height":1})),
+            ("scale", json!(0)),
+            ("scale", json!(-1)),
+            ("scale", json!("1.5")),
+            ("scale", json!(1e-300)),
+            ("pos", json!({"x":u64::MAX,"y":0})),
+        ] {
+            for index in 0..2 {
+                let mut screens = [
+                    screen(1, "eDP-1", true, 0, 0),
+                    screen(2, "DVI-I-1", true, 0, 0),
+                ];
+                screens[index][field] = invalid.clone();
+                assert!(placement(&inventory(&screens), &names, Position::Below).is_none());
+            }
+        }
+    }
+
+    #[test]
+    fn t2378_extents_and_translations_stay_representable() {
+        let names = ["DVI-I-1".into()];
+        for (x, y, direction) in [
+            (i64::MAX, 0, Position::Right),
+            (0, i64::MAX, Position::Below),
+            (i64::MIN, 0, Position::Left),
+            (0, i64::MIN, Position::Above),
+            (i64::MIN, 0, Position::Right),
+            (0, i64::MIN, Position::Below),
+            (i64::MAX - 1000, 0, Position::Right),
+            (0, i64::MAX - 500, Position::Below),
+            // The tablet fits, but shifting an existing screen would overflow.
+            (i64::MAX - 1000, 0, Position::Left),
+            (0, i64::MAX - 500, Position::Above),
+        ] {
+            let screens = [
+                screen(1, "eDP-1", true, x, y),
+                screen(2, "DVI-I-1", false, 0, 0),
+                screen(3, "HDMI-1", true, -1500, -800),
+            ];
+            assert!(placement(&inventory(&screens), &names, direction).is_none());
         }
     }
 

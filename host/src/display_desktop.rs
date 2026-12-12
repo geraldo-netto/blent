@@ -11,7 +11,7 @@ pub struct DisplayOutput {
     pub name: Option<String>,
     pub enabled: bool,
     pub primary: bool,
-    pub position: (i64, i64),
+    pub position: Option<(i64, i64)>,
     pub pixel_size: (i64, i64),
     pub scale: f64,
     pub icc_profile: String,
