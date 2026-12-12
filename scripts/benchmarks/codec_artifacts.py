@@ -1,10 +1,13 @@
 """Content and provenance checks shared by codec measurement and replay tools."""
+from contextlib import contextmanager
 import hashlib
 import json
+import os
 from pathlib import Path
 import re
 import struct
 import subprocess
+from tempfile import TemporaryDirectory
 
 
 def digest(path):
@@ -39,8 +42,21 @@ def extract_packets(path, include_flags=False, require_keyframe=False):
     return packet_payloads(Path(path).read_bytes(), rows)
 
 
+@contextmanager
+def fixture_output(path, *, exclusive):
+    destination = Path(path)
+    with TemporaryDirectory(dir=destination.parent) as directory:
+        staged = Path(directory) / 'fixture'
+        with staged.open('xb') as target:
+            yield target
+        if exclusive:
+            os.link(staged, destination)
+        else:
+            staged.replace(destination)
+
+
 def write_camera(path, packets):
-    with Path(path).open('wb') as target:
+    with fixture_output(path, exclusive=False) as target:
         target.write(struct.pack('!I', len(packets)))
         for packet in packets:
             if not 0 < len(packet) <= 2 * 1024 * 1024:
@@ -50,7 +66,7 @@ def write_camera(path, packets):
 
 
 def write_usdb1(path, width, height, fps, packets, config=b''):
-    with Path(path).open('xb') as target:
+    with fixture_output(path, exclusive=True) as target:
         target.write(b'USDB0001' + struct.pack('>4I', width, height, fps, len(packets)))
         for packet in [config, *packets]:
             if not 0 < len(packet) <= 8 * 1024 * 1024:

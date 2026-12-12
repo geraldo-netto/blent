@@ -114,6 +114,24 @@ class ArtifactTests(unittest.TestCase):
                 ARTIFACTS.write_usdb1(root / 'oversized-usdb.bin', 1, 1, 1,
                                        [b'x' * (8 * 1024 * 1024 + 1)], b'config')
 
+    def test_t2306_failed_writes_preserve_fixtures_and_allow_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            camera, video = root / 'camera', root / 'video'
+            camera.write_bytes(b'previous camera')
+            with self.assertRaises(ValueError):
+                ARTIFACTS.write_camera(camera, [b'good', b''])
+            self.assertEqual(camera.read_bytes(), b'previous camera')
+            with self.assertRaises(ValueError):
+                ARTIFACTS.write_usdb1(video, 2, 2, 30, [b'good', b''], b'cfg')
+            self.assertEqual(list(root.iterdir()), [camera])
+            ARTIFACTS.write_usdb1(video, 2, 2, 30, [b'good'], b'cfg')
+            original = video.read_bytes()
+            with self.assertRaises(FileExistsError):
+                ARTIFACTS.write_usdb1(video, 2, 2, 30, [b'other'], b'cfg')
+            self.assertEqual(video.read_bytes(), original)
+            self.assertEqual(set(root.iterdir()), {camera, video})
+
     def test_t469_same_length_raw_change_is_rejected_before_encoding_or_replay(self):
         for module in [HOST, LATENCY]:
             with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:
