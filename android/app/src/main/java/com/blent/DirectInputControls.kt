@@ -11,7 +11,7 @@ import androidx.compose.runtime.getValue
 @Composable
 internal fun DirectInputControls(capture: TouchCapture?) {
     if (capture == null) return
-    val state by capture.motion.direct.state.collectAsState()
+    val state by capture.directInput.collectAsState()
     val value = state ?: return
     Row {
         Button(onClick = { capture.selectDirect("touch") }, enabled = value.ready && value.touch) { Text("Touch") }

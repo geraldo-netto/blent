@@ -52,12 +52,12 @@ class ControlLoadTest {
         return event
     }
 
-    private fun replay(capture: TouchCapture) {
+    private fun replay(capture: TabletControl) {
         for (index in 0 until 4800) {
-            if (!capture.isControlConnected()) break
+            if (!capture.control.isControlConnected()) break
             val event = stroke()
-            try { capture.handleMotionEvent(event, 100, 100) } finally { event.recycle() }
-            if (index % 4 == 0) capture.sendRendered(index, 1000)
+            try { capture.input.handleMotionEvent(event, 100, 100) } finally { event.recycle() }
+            if (index % 4 == 0) capture.control.sendRendered(index, 1000)
         }
     }
 
@@ -81,9 +81,9 @@ class ControlLoadTest {
 
     private fun measure(drain: Boolean) {
         lateinit var socket: Socket
-        val capture = TouchCapture(WebSocket.Factory { _, listener -> Socket(drain, listener).also { socket = it } })
-        capture.token = "a".repeat(64)
-        capture.connect()
+        val capture = TabletControl(WebSocket.Factory { _, listener -> Socket(drain, listener).also { socket = it } })
+        capture.control.token = "a".repeat(64)
+        capture.control.connect()
         socket.open()
         val count = gcCount()
         val gcTime = gcMs()
@@ -108,7 +108,7 @@ class ControlLoadTest {
                 put("sample_count", stats.sampledEvents); put("sample_age_total_ms", stats.totalSampleAgeMs)
                 put("sample_age_max_ms", stats.oldestSampleMs)
             })
-        } finally { capture.disconnect() }
+        } finally { capture.control.disconnect() }
     }
 
     private fun assertDrained(stats: ControlStatisticsSnapshot) {

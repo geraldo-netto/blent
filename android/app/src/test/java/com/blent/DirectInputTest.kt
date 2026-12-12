@@ -105,50 +105,50 @@ class DirectInputTest {
 
     @Test fun t673_failed_negotiation_send_never_accepts_retired_greeting() {
         lateinit var socket: Socket
-        val capture = TouchCapture(WebSocket.Factory { _, listener -> Socket(listener).also { socket = it } })
-        capture.token = "b".repeat(64)
+        val capture = TabletControl(WebSocket.Factory { _, listener -> Socket(listener).also { socket = it } })
+        capture.control.token = "b".repeat(64)
         try {
-            capture.connect(); socket.open(); socket.accept = false
+            capture.control.connect(); socket.open(); socket.accept = false
             socket.greet(status(ready = false))
-            assertFalse("T673: failed negotiation cannot authenticate a retired socket", capture.isControlConnected())
-            assertFalse(capture.controlConnected.value)
-            assertNull(capture.motion.direct.state.value)
-        } finally { capture.disconnect() }
+            assertFalse("T673: failed negotiation cannot authenticate a retired socket", capture.control.isControlConnected())
+            assertFalse(capture.control.controlConnected.value)
+            assertNull(capture.input.motion.direct.state.value)
+        } finally { capture.control.disconnect() }
     }
 
     @Test fun t673_negotiation_controls_and_disconnect_preserve_existing_touch_mode() {
         lateinit var socket: Socket
-        val capture = TouchCapture(WebSocket.Factory { _, listener -> Socket(listener).also { socket = it } })
-        capture.token = "a".repeat(64)
-        compose.setContent { BlentTheme { DirectInputControls(capture) } }
+        val capture = TabletControl(WebSocket.Factory { _, listener -> Socket(listener).also { socket = it } })
+        capture.control.token = "a".repeat(64)
+        compose.setContent { BlentTheme { DirectInputControls(capture.input) } }
         try {
             compose.onNodeWithText("Mouse").assertDoesNotExist()
-            capture.selectDirect("touch"); capture.rightClick(); capture.toggleDrag()
-            capture.connect(); socket.open(); socket.greet(status(ready = false))
+            capture.input.selectDirect("touch"); capture.input.rightClick(); capture.input.toggleDrag()
+            capture.control.connect(); socket.open(); socket.greet(status(ready = false))
             assertEquals(listOf("auth", "direct_input"), socket.messages.map { it.getString("type") })
             assertEquals("negotiate", socket.messages.last().getJSONObject("command").getString("type"))
             compose.onNodeWithText("Mouse").assertIsNotEnabled()
             socket.greet(status(), "input")
             val down = event(MotionEvent.ACTION_DOWN); val up = event(MotionEvent.ACTION_UP, time = 120)
-            capture.handleMotionEvent(down, 100, 100); capture.handleMotionEvent(up, 100, 100); down.recycle(); up.recycle()
+            capture.input.handleMotionEvent(down, 100, 100); capture.input.handleMotionEvent(up, 100, 100); down.recycle(); up.recycle()
             compose.onNodeWithText("Right-click").performClick()
             compose.onNodeWithText("Drag next gesture").performClick(); compose.onNodeWithText("Cancel drag").performClick()
-            capture.toggleDrag()
+            capture.input.toggleDrag()
             val held = event(MotionEvent.ACTION_DOWN)
-            capture.handleMotionEvent(held, 100, 100); held.recycle()
+            capture.input.handleMotionEvent(held, 100, 100); held.recycle()
             socket.greet(status(), "mode")
             val release = event(MotionEvent.ACTION_UP, time = 150)
-            capture.handleMotionEvent(release, 100, 100); release.recycle()
+            capture.input.handleMotionEvent(release, 100, 100); release.recycle()
             assertEquals("T673: repeated metadata must preserve drag release", "up", socket.messages.last().getJSONObject("command").getJSONObject("event").getString("phase"))
             compose.onNodeWithText("Touch").performClick(); socket.greet(status("touch"), "input")
             val touch = event(MotionEvent.ACTION_DOWN)
-            capture.handleMotionEvent(touch, 100, 100); touch.recycle()
+            capture.input.handleMotionEvent(touch, 100, 100); touch.recycle()
             assertEquals("touch", socket.messages.last().getString("type"))
             compose.onNodeWithText("Right-click").assertDoesNotExist()
             compose.onNodeWithText("Mouse").performClick(); socket.greet(status(), "input")
-            socket.accept = false; capture.selectDirect("touch")
-            assertFalse(capture.isControlConnected()); assertNull(capture.motion.direct.state.value)
-            capture.disconnect(); compose.onNodeWithText("Mouse").assertDoesNotExist()
-        } finally { capture.disconnect() }
+            socket.accept = false; capture.input.selectDirect("touch")
+            assertFalse(capture.control.isControlConnected()); assertNull(capture.input.motion.direct.state.value)
+            capture.control.disconnect(); compose.onNodeWithText("Mouse").assertDoesNotExist()
+        } finally { capture.control.disconnect() }
     }
 }

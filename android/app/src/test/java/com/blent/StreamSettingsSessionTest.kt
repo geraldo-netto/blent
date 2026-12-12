@@ -30,7 +30,7 @@ class StreamSettingsSessionTest {
         val prefs = Prefs(RuntimeEnvironment.getApplication()).apply { checkUpdates = false; streamOverrides = StreamOverrides() }
         val sockets = mutableListOf<Socket>()
         val callbacks = mutableListOf<() -> Unit>()
-        val capture = TouchCapture(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } })
+        val capture = TabletControl(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } })
         val session = SessionCoordinator(prefs, { callbacks.add(it) }, null, capture)
         fun start() { session.start(); sockets.last().open(); flush() }
         fun flush() { val batch = callbacks.toList(); callbacks.clear(); batch.forEach { it() } }
@@ -96,7 +96,7 @@ class StreamSettingsSessionTest {
             rig.flush()
             assertEquals(25005, rig.session.settings.bitrateKbps)
             rig.sockets.last().greet(6000, 60)
-            rig.capture.disconnect(); rig.capture.connect()
+            rig.capture.control.disconnect(); rig.capture.control.connect()
             rig.flush()
             assertEquals(25005, rig.session.settings.bitrateKbps)
         }

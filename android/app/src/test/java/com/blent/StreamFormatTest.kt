@@ -17,13 +17,13 @@ import org.robolectric.annotation.Config
 class StreamFormatTest {
     @Test fun t497_currentFormatNotificationsPreservePenModeAndRejectUnknownFormats() {
         Fixture().use { f ->
-            f.capture.onModeKnown!!(true)
+            f.capture.control.onModeKnown!!(true)
             f.sockets.last().greet("""{"codec":"hevc","video_width":640,"video_height":400,"fps":30}""")
             assertEquals("video/hevc", f.receiver.mimeType)
             assertTrue(f.session.penOnlyMode)
             f.sockets.last().greet("""{"codec":"unsupported"}""")
             assertEquals("video/hevc", f.receiver.mimeType)
-            f.capture.onModeKnown!!(false)
+            f.capture.control.onModeKnown!!(false)
             f.sockets.last().greet("""{"codec":"h264","video_width":640,"video_height":400,"fps":60}""")
             assertEquals("video/avc", f.receiver.mimeType)
             assertFalse(f.session.penOnlyMode)
@@ -62,7 +62,7 @@ class StreamFormatTest {
     }
     private class Fixture(dispatch: ((() -> Unit) -> Unit) = { it() }) : AutoCloseable {
         val sockets = mutableListOf<Socket>()
-        val capture = TouchCapture(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } })
+        val capture = TabletControl(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } })
         val receiver = VideoReceiver { error("T466: no physical video socket") }
         val session = SessionCoordinator(Prefs(RuntimeEnvironment.getApplication()), dispatch, receiver, capture)
         init { session.nativeResolution(3840, 2160, 300, 190); session.start() }
@@ -115,8 +115,8 @@ class StreamFormatTest {
             val old = f.sockets.last()
             f.session.stop(); f.session.start()
             val formats = mutableListOf<DecoderFormat?>()
-            val observer = f.capture.onStreamFormat!!
-            f.capture.onStreamFormat = { formats.add(it); observer(it) }
+            val observer = f.capture.control.onStreamFormat!!
+            f.capture.control.onStreamFormat = { formats.add(it); observer(it) }
             f.sockets.last().greet("""{"codec":"h264","pen_only":true}""")
             assertNull("T1262 incomplete greeting must not invent dimensions", formats.last())
             f.greet(640, 400, 30)

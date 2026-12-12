@@ -14,7 +14,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flowOf
 
 /** Read-only stream observations for Compose; owning a view never starts video. */
-internal class StreamPresentation(private val receiver: DisplaySession<android.view.SurfaceView>?, control: TouchCapture?) {
+internal class StreamPresentation(private val receiver: DisplaySession<android.view.SurfaceView>?, control: ControlSession?, touchCapture: TouchCapture?) {
     var connected by mutableStateOf(false); private set
     // Observation inputs are Float; retain boxed signed-zero/NaN equality.
     var fps by mutableStateOf(0f); private set
@@ -24,8 +24,8 @@ internal class StreamPresentation(private val receiver: DisplaySession<android.v
     val decoderDiagnostics = receiver?.decoderDiagnostics ?: MutableStateFlow(DecoderDiagnostics())
     val connectionState = control?.connectionState ?: MutableStateFlow(ControlConnection())
     val controlConnected: StateFlow<Boolean> = control?.controlConnected ?: MutableStateFlow(false)
-    val calibrating = control?.control?.calibrating ?: MutableStateFlow(false)
-    val directInput = control?.motion?.direct?.state ?: MutableStateFlow<DirectControlsState?>(null)
+    val calibrating = control?.calibrating ?: MutableStateFlow(false)
+    val directInput = touchCapture?.directInput ?: MutableStateFlow<DirectControlsState?>(null)
     init {
         val ui = Handler(Looper.getMainLooper())
         // Always enqueue, preserving worker/UI callback ordering (T300/T329).
@@ -80,7 +80,7 @@ internal class SessionCoordinator(
     private val prefs: Prefs,
     private val dispatchUi: (() -> Unit) -> Unit,
     private var videoReceiver: DisplaySession<android.view.SurfaceView>? = VideoReceiver(),
-    private var touchCapture: TouchCapture? = TouchCapture(),
+    tablet: TabletControl? = TabletControl(),
     releaseChecks: ReleaseChecks = UpdateCheck.requests,
     routeSequence: DisplayRouteSequence = DisplayRouteSequence(),
 ) : DisplayRouteTarget {
@@ -97,7 +97,9 @@ internal class SessionCoordinator(
     private var started by mutableStateOf(false)
     private var stopTokenObservation: (() -> Unit)? = null
     private var decoderAvailable by mutableStateOf(true)
-    val presentation = StreamPresentation(videoReceiver, touchCapture)
+    private val touchCapture = tablet?.input
+    private val control = tablet?.control
+    val presentation = StreamPresentation(videoReceiver, control, touchCapture)
 
     private data class WakeLocal(
         val saver: Boolean, val video: Boolean, val pen: Boolean, val foreground: Boolean,
@@ -108,11 +110,11 @@ internal class SessionCoordinator(
     fun powerDemandNow() = powerFor(wakeLocal(), presentation.connectionState.value)
     fun powerDemandUpdates() = combine(
         snapshotFlow { wakeLocal() }, presentation.connectionState,
-        touchCapture?.control?.displayActivityHints ?: flowOf(null),
+        control?.displayActivityHints ?: flowOf(null),
     ) { local, connection, _ -> powerFor(local, connection) }.distinctUntilChanged()
 
     private fun powerFor(local: WakeLocal, connection: ControlConnection): DisplayPowerDemand {
-        val source = touchCapture?.control?.displayActivityView
+        val source = control?.displayActivityView
         val update = source?.update
         val state = DisplayWakeSnapshot(local.foreground, connection.authenticated, metadataCurrent(local, update), update).wakeState()
         val permit = if (source == null || update == null) FixedDisplayPowerPermit else ActivityPowerPermit(source, update)
@@ -124,13 +126,13 @@ internal class SessionCoordinator(
         StreamingPower(local.saver, connection.authenticated && (local.video || local.pen), connection.transport, state)
 
     private val routeSelector = DisplayRouteSelector(
-        prefs, { touchCapture }, { videoReceiver }, routeSequence, { started }, ::connectControl,
+        prefs, control, { videoReceiver }, routeSequence, { started }, ::connectControl,
         ::restartRouteVideo, ::resetRouteVideo, { settings = settings.copy(streamError = it) },
     )
 
     init {
         routeSelector.clearInitialExternalRoutes()
-        touchCapture?.setQueueBudget(prefs.controlQueueBytes)
+        control?.setQueueBudget(prefs.controlQueueBytes)
         applyToken(false)
         connectStreamCallbacks()
     }
@@ -139,7 +141,7 @@ internal class SessionCoordinator(
         when (event) {
             is SettingsEvent.Stream -> requestStreamSettings(event)
             SettingsEvent.ClearStreamOverrides -> clearStreamOverrides()
-            is SettingsEvent.Mode -> touchCapture?.sendMode(event.penOnly)
+            is SettingsEvent.Mode -> control?.sendMode(event.penOnly)
             is SettingsEvent.CheckUpdates -> {
                 prefs.checkUpdates = event.value
                 updates.preferenceChanged()
@@ -162,7 +164,7 @@ internal class SessionCoordinator(
             is SettingsEvent.BatterySaver -> prefs.batterySaver = event.value
             is SettingsEvent.ControlQueue -> {
                 prefs.controlQueueBytes = event.bytes
-                touchCapture?.setQueueBudget(prefs.controlQueueBytes)
+                control?.setQueueBudget(prefs.controlQueueBytes)
             }
             else -> Unit
         }
@@ -171,21 +173,21 @@ internal class SessionCoordinator(
     private fun requestStreamSettings(event: SettingsEvent.Stream) {
         if (!displayAllowed()) videoReceiver?.stop()
         settings = settings.copy(bitrateKbps = event.bitrate ?: settings.bitrateKbps, fps = event.fps ?: settings.fps, streamError = null)
-        applyStreamSettings(prefs, touchCapture, videoReceiver, event.bitrate, event.fps)
+        applyStreamSettings(prefs, control, videoReceiver, event.bitrate, event.fps)
     }
 
     private fun clearStreamOverrides() {
         prefs.streamOverrides = StreamOverrides()
-        touchCapture?.clearConfig()
-        val observed = touchCapture?.control?.hostSettings?.value
+        control?.clearConfig()
+        val observed = control?.hostSettings?.value
         if (observed != null) showHostSettings(observed)
         settings = settings.copy(streamError = null)
     }
 
     private fun showHostSettings(observed: HostSettingsObservation) {
-        val control = touchCapture?.control ?: return
-        if (!control.isCurrentConnection(observed.source)) return
-        if (control.hostSettings.value !== observed) return
+        val session = control ?: return
+        if (!session.isCurrentConnection(observed.source)) return
+        if (session.hostSettings.value !== observed) return
         settings = settings.copy(bitrateKbps = observed.values.bitrateKbps, fps = observed.values.fps)
     }
 
@@ -200,7 +202,7 @@ internal class SessionCoordinator(
         width > 0 && height > 0 && touchCapture?.handleHoverEvent(event, width, height) == true
 
     fun nativeResolution(width: Int, height: Int, widthMm: Int, heightMm: Int) {
-        touchCapture?.setNativeResolution(width, height, widthMm, heightMm)
+        control?.setNativeResolution(width, height, widthMm, heightMm)
     }
 
     fun start() {
@@ -213,9 +215,9 @@ internal class SessionCoordinator(
         connectControl()
     }
     private fun connectControl() {
-        touchCapture?.connect()
+        control?.connect()
         val overrides = prefs.streamOverrides
-        touchCapture?.sendConfig(overrides.bitrateKbps, overrides.fps)
+        control?.sendConfig(overrides.bitrateKbps, overrides.fps)
     }
     fun stop() {
         started = false
@@ -226,19 +228,19 @@ internal class SessionCoordinator(
         stopTokenObservation?.invoke()
         stopTokenObservation = null
         videoReceiver?.stop()
-        touchCapture?.disconnect()
+        control?.disconnect()
     }
     fun checkUpdate(currentVersion: () -> String) {
         updates.check(currentVersion())
     }
 
     private fun connectStreamCallbacks() {
-        touchCapture?.onDisplayActivityKnown = { update -> activityDelivery.submit(update) }
+        control?.onDisplayActivityKnown = { update -> activityDelivery.submit(update) }
         // Close the host's latency measurement loop: every acknowledged frame
         // lets the host time encoded-packet readiness to receipt of the
         // render acknowledgement, including the return message path.
         videoReceiver?.onFrameRendered = { receipt ->
-            touchCapture?.sendRendered(receipt)
+            control?.sendRendered(receipt)
             // First frame ever on screen: say thanks once, then never again.
             if (!prefs.thankedOnce) {
                 prefs.thankedOnce = true
@@ -249,10 +251,10 @@ internal class SessionCoordinator(
         videoReceiver?.streamFps = settings.fps
         connectSettingsCallbacks()
         connectFormatCallbacks()
-        touchCapture?.onModeKnown = { penOnly ->
+        control?.onModeKnown = { penOnly ->
             withCurrentControl {
                 penOnlyMode = penOnly
-                modeSource = touchCapture?.displayActivityUpdate?.source
+                modeSource = control?.displayActivityUpdate?.source
                 reconcileDisplay()
             }
         }
@@ -260,8 +262,8 @@ internal class SessionCoordinator(
     }
 
     private fun connectFormatCallbacks() {
-        touchCapture?.onStreamFormat = { format ->
-            val observed = touchCapture?.control?.hostSettings?.value
+        control?.onStreamFormat = { format ->
+            val observed = control?.hostSettings?.value
             withCurrentControl {
                 if (observed != null) showHostSettings(observed)
                 decoderAvailable = format != null
@@ -271,9 +273,9 @@ internal class SessionCoordinator(
     }
 
     private fun connectSettingsCallbacks() {
-        touchCapture?.onSettingsRejected = { rejected ->
+        control?.onSettingsRejected = { rejected ->
             withCurrentControl {
-                if (touchCapture?.isCurrentSettings(rejected.requestSnapshot) == true) {
+                if (control?.isCurrentSettings(rejected.requestSnapshot) == true) {
                     restoreStreamSettings(rejected)
                 }
             }
@@ -288,7 +290,7 @@ internal class SessionCoordinator(
     }
 
     private fun applyDisplayActivity(update: DisplayActivityUpdate) {
-        val source = touchCapture ?: return
+        val source = control ?: return
         if (!started || source.displayActivityUpdate !== update) return
         val previous = appliedActivity
         if (previous?.source !== update.source || interrupted(previous, update)) videoReceiver?.stop()
@@ -301,7 +303,7 @@ internal class SessionCoordinator(
         return old?.stopped != current?.stopped
     }
     private fun currentActivity(): DisplayActivityUpdate? {
-        val source = touchCapture ?: return null
+        val source = control ?: return null
         val update = appliedActivity ?: return null
         if (source.displayActivityUpdate !== update || !source.connectionState.value.authenticated) return null
         return update
@@ -322,10 +324,10 @@ internal class SessionCoordinator(
     // A greeting can already be queued on the UI thread when onStop or a
     // token change retires its socket. Validate again when the action runs.
     private fun withCurrentControl(action: () -> Unit) {
-        val source = touchCapture ?: return
+        val source = control ?: return
         val original = source.connectionSnapshot
         dispatchUi {
-            if (started && touchCapture === source && source.isCurrentConnection(original)) action()
+            if (started && source.isCurrentConnection(original)) action()
         }
     }
 
@@ -346,10 +348,10 @@ internal class SessionCoordinator(
 
 }
 
-internal fun applyStreamSettings(prefs: Prefs?, touchCapture: TouchCapture?, videoReceiver: DisplaySession<android.view.SurfaceView>?, bitrateKbps: Int?, newFps: Int?) {
+internal fun applyStreamSettings(prefs: Prefs?, control: ControlSession?, videoReceiver: DisplaySession<android.view.SurfaceView>?, bitrateKbps: Int?, newFps: Int?) {
     val change = StreamOverrides(bitrateKbps, newFps)
     if (change.empty) return
     prefs?.streamOverrides = prefs?.streamOverrides?.merge(change) ?: change
     if (newFps != null) videoReceiver?.streamFps = newFps
-    touchCapture?.sendConfig(bitrateKbps, newFps)
+    control?.sendConfig(bitrateKbps, newFps)
 }

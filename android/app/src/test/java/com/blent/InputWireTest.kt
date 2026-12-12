@@ -25,8 +25,8 @@ class InputWireTest {
         override fun cancel() {}
     }
 
-    private fun capture(socket: Socket): TouchCapture {
-        val capture = TouchCapture()
+    private fun capture(socket: Socket): TabletControl {
+        val capture = TabletControl()
         ControlSession::class.java.getDeclaredField("webSocket").apply { isAccessible = true }.set(capture.control, socket)
         ControlSession::class.java.getDeclaredField("isConnected").apply { isAccessible = true }.set(capture.control, true)
         return capture
@@ -60,12 +60,12 @@ class InputWireTest {
                 socket.messages.clear()
                 val event = event(case.getInt("tool"), case.getInt("android_action"))
                 try {
-                    if (!capture.handleHoverEvent(event, 100, 100)) capture.handleMotionEvent(event, 100, 100)
+                    if (!capture.input.handleHoverEvent(event, 100, 100)) capture.input.handleMotionEvent(event, 100, 100)
                 } finally { event.recycle() }
                 assertEquals(case.getString("name"), 1, socket.messages.size)
                 compare(case.getJSONObject("wire"), socket.messages.single())
             }
-        } finally { capture.disconnect() }
+        } finally { capture.control.disconnect() }
     }
 
     @Test fun t375_historicalEraserSamplesKeepOrderTiltAndPressure() {
@@ -79,7 +79,7 @@ class InputWireTest {
         }
         event.addBatch(20, arrayOf(next), 0)
         try {
-            capture.handleMotionEvent(event, 100, 100)
+            capture.input.handleMotionEvent(event, 100, 100)
             assertEquals(2, socket.messages.size)
             val first = socket.messages[0]
             val last = socket.messages[1]
@@ -93,6 +93,6 @@ class InputWireTest {
                 assertTrue(message.getBoolean("eraser"))
                 assertEquals(2, message.getInt("action"))
             }
-        } finally { event.recycle(); capture.disconnect() }
+        } finally { event.recycle(); capture.control.disconnect() }
     }
 }

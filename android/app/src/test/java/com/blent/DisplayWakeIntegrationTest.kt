@@ -21,12 +21,13 @@ import org.robolectric.util.ReflectionHelpers
 class DisplayWakeIntegrationTest {
     internal class Rig(receiver: DisplaySession<android.view.SurfaceView>? = null) {
         val sockets = ArrayList<Pair<DisplayRouteSocket, WebSocketListener>>()
-        val control = TouchCapture(WebSocket.Factory { request, listener ->
+        val tablet = TabletControl(WebSocket.Factory { request, listener ->
             DisplayRouteSocket(request).also { sockets.add(it to listener) }
         }, capabilities = { _, _, _ -> JSONObject() })
+        val control = tablet.control
         val actions = ConcurrentLinkedQueue<() -> Unit>()
         val prefs = Prefs(RuntimeEnvironment.getApplication()).apply { hostToken = "ab".repeat(32); checkUpdates = false }
-        val session = SessionCoordinator(prefs, { actions.add(it) }, receiver, control)
+        val session = SessionCoordinator(prefs, { actions.add(it) }, receiver, tablet)
         fun start() {
             session.start()
             opened()
@@ -53,7 +54,7 @@ class DisplayWakeIntegrationTest {
         }
         suspend fun close() {
             session.stop(); drain()
-            val scope = ReflectionHelpers.getField<CoroutineScope>(control.control, "scope")
+            val scope = ReflectionHelpers.getField<CoroutineScope>(control, "scope")
             checkNotNull(scope.coroutineContext[Job]).cancelAndJoin()
         }
     }
@@ -95,7 +96,7 @@ class DisplayWakeIntegrationTest {
         shadowOf(Looper.getMainLooper()).idle()
         val nativeObserver = checkNotNull(ReflectionHelpers.getField<CoroutineScope>(binding, "scope").coroutineContext[Job])
         val originalWindow = windowObserver(window)
-        val hints = ReflectionHelpers.getField<MutableStateFlow<com.blent.activity.DisplayActivityUpdate>>(rig.control.control, "activityHints")
+        val hints = ReflectionHelpers.getField<MutableStateFlow<com.blent.activity.DisplayActivityUpdate>>(rig.control, "activityHints")
         val owner = checkNotNull(PowerServiceNotice.read(power.app.starts.single())).notice.original.owner
         try {
             rig.until { hints.subscriptionCount.value == 2 }

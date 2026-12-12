@@ -80,7 +80,7 @@ internal class DisplayRouteSequence(initial: Long = 1) {
  * and publication boundaries as the selected route is cleared or replaced. */
 internal class DisplayRouteSelector(
     private val prefs: Prefs,
-    private val controlSession: () -> TouchCapture?,
+    private val control: ControlSession?,
     private val displaySession: () -> DisplaySession<SurfaceView>?,
     private val routeSequence: DisplayRouteSequence,
     private val started: () -> Boolean,
@@ -89,7 +89,6 @@ internal class DisplayRouteSelector(
     private val resetVideo: () -> Unit,
     private val streamError: (String?) -> Unit,
 ) : DisplayRouteTarget {
-    private val touchCapture get() = controlSession()
     private val videoReceiver get() = displaySession()
     private var externalDisplay = !prefs.adbDeliveryPermitted
     private var externalAvailable = false
@@ -99,24 +98,24 @@ internal class DisplayRouteSelector(
     }
 
     private fun cleanupRoutes() = cleanupAll(
-        { touchCapture?.routes = null }, { videoReceiver?.routes = null },
-        { touchCapture?.disconnect() }, { videoReceiver?.stop() },
+        { control?.routes = null }, { videoReceiver?.routes = null },
+        { control?.disconnect() }, { videoReceiver?.stop() },
     )
 
     fun applyToken(restart: Boolean) {
         val token = prefs.hostToken
         if (externalDisplay) { adbAfterExternal(token); return }
         if (token == null) { retireToken(); return }
-        val changed = touchCapture?.token != token
-        touchCapture?.token = token
+        val changed = control?.token != token
+        control?.token = token
         videoReceiver?.token = token
         // Active reconnect loops also captured the previous token. Retire them
         // even when control is temporarily disconnected. Background sessions
         // stay stopped; onStart connects with the updated credentials.
         if (started() && restart && changed) {
             Log.i("Blent", "New session token — reconnecting")
-            touchCapture?.disconnect()
-            touchCapture?.connect()
+            control?.disconnect()
+            control?.connect()
             restartVideo()
         }
     }
@@ -139,7 +138,7 @@ internal class DisplayRouteSelector(
         check(failures.isEmpty()) { "Display route cleanup incomplete" }
     }
     private fun installRoutes(routes: DisplayRoutes) {
-        touchCapture?.routes = routes
+        control?.routes = routes
         videoReceiver?.routes = routes
         // Codec and mode come from the new control greeting before video starts.
         resetVideo()
@@ -166,10 +165,10 @@ internal class DisplayRouteSelector(
     private fun retireToken() {
         // Null at initial ADB startup still permits its token-delivery handshake.
         // Once credentials existed, clearing them must retire their captured work.
-        if (touchCapture?.token == null && videoReceiver?.token == null) return
-        touchCapture?.disconnect()
+        if (control?.token == null && videoReceiver?.token == null) return
+        control?.disconnect()
         videoReceiver?.stop()
-        touchCapture?.token = null
+        control?.token = null
         videoReceiver?.token = null
     }
 

@@ -35,9 +35,10 @@ class DisplayActivityLifecycleTest {
             }
         }
         val sockets = ArrayList<Pair<DisplayRouteSocket, WebSocketListener>>()
-        val control = TouchCapture(WebSocket.Factory { request, listener ->
+        val tablet = TabletControl(WebSocket.Factory { request, listener ->
             DisplayRouteSocket(request).also { sockets.add(it to listener) }
         })
+        val control = tablet.control
         val actions = java.util.concurrent.ConcurrentLinkedQueue<() -> Unit>()
         val prefs = Prefs(RuntimeEnvironment.getApplication()).apply { hostToken = "ab".repeat(32); checkUpdates = false }
         val rejectUi = java.util.concurrent.atomic.AtomicBoolean(rejectInitially)
@@ -45,7 +46,7 @@ class DisplayActivityLifecycleTest {
         val session = SessionCoordinator(prefs, { action ->
             if (rejectUi.get() && Thread.currentThread() !== uiThread) throw java.util.concurrent.RejectedExecutionException("T1057 activity UI rejected")
             actions.add(action)
-        }, receiver, control)
+        }, receiver, tablet)
         init {
             val view = object : SurfaceView(RuntimeEnvironment.getApplication()) {
                 override fun getHolder(): SurfaceHolder = Proxy.newProxyInstance(SurfaceHolder::class.java.classLoader,

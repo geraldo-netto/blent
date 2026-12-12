@@ -37,7 +37,7 @@ class ActivityUiContractTest {
     class ActivityFixture : org.junit.rules.ExternalResource() {
         lateinit var controller: org.robolectric.android.controller.ActivityController<MainActivity>
         lateinit var prefs: Prefs
-        lateinit var capture: TouchCapture
+        internal lateinit var capture: TabletControl
         internal lateinit var remoteCapabilities: suspend (Int, Int, Int) -> org.json.JSONObject
         internal lateinit var receiver: VideoReceiver
         internal val socket = OfflineSocket()
@@ -54,10 +54,10 @@ class ActivityUiContractTest {
             prefs = Prefs(RuntimeEnvironment.getApplication()).apply { checkUpdates = false }
             controller = Robolectric.buildActivity(MainActivity::class.java).create()
             val activity = controller.get()
-            val original = ReflectionHelpers.getField<TouchCapture>(activity.session, "touchCapture")
-            val reports = ReflectionHelpers.getField<ControlCapabilityReports>(original.control, "capabilities")
+            val original = ReflectionHelpers.getField<ControlSession>(activity.session, "control")
+            val reports = ReflectionHelpers.getField<ControlCapabilityReports>(original, "capabilities")
             remoteCapabilities = ReflectionHelpers.getField(reports, "query")
-            capture = TouchCapture(WebSocket.Factory { _, _ -> socket })
+            capture = TabletControl(WebSocket.Factory { _, _ -> socket })
             receiver = VideoReceiver { error("T497 no physical video connection") }
             activity.session.stop()
             ReflectionHelpers.setField(activity, "session", SessionCoordinator(prefs, { it() }, receiver, capture))
@@ -106,7 +106,7 @@ class ActivityUiContractTest {
             compose.runOnIdle {
                 assertEquals(25, prefs.brightnessPercent)
                 assertEquals(0.25f, activity.window.attributes.screenBrightness, 0.001f)
-                assertFalse(fixture.capture.isControlConnected())
+                assertFalse(fixture.capture.control.isControlConnected())
             }
             compose.onNodeWithText("System default").performScrollTo().performClick().assertIsSelected()
             compose.runOnIdle { assertEquals(0f, prefs.displayRefreshRate, 0f) }
@@ -193,7 +193,7 @@ class ActivityUiContractTest {
         val activity = replacement.get()
         activity.session.stop()
         ReflectionHelpers.setField(activity, "session", SessionCoordinator(fixture.prefs, { it() },
-            VideoReceiver { error("T961 no physical connection") }, TouchCapture(WebSocket.Factory { _, _ -> OfflineSocket() })))
+            VideoReceiver { error("T961 no physical connection") }, TabletControl(WebSocket.Factory { _, _ -> OfflineSocket() })))
         replacement.start().resume()
         val endpoint = CameraEndpoint("ab".repeat(32), 12345, 640, 480, 30, 1000, CameraLens.FRONT)
         try {

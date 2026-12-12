@@ -30,7 +30,7 @@ class SessionRevocationTest {
     private class Fixture(token: String? = "a".repeat(64)) {
         val prefs = Prefs(RuntimeEnvironment.getApplication()).apply { checkUpdates = false; hostToken = token }
         val sockets = mutableListOf<Pair<Socket, WebSocketListener>>()
-        val capture = TouchCapture(WebSocket.Factory { _, listener -> Socket().also { sockets.add(it to listener) } })
+        val capture = TabletControl(WebSocket.Factory { _, listener -> Socket().also { sockets.add(it to listener) } })
         val receiver = VideoReceiver { error("T904 must never open native video") }
         val callbacks = mutableListOf<() -> Unit>()
         val session = SessionCoordinator(prefs, { callbacks.add(it) }, receiver, capture)
@@ -44,15 +44,15 @@ class SessionRevocationTest {
             session.start()
             receiver.start() // No Surface: job waits, no video or codec I/O.
             val oldJob = checkNotNull(job())
-            val oldGeneration = capture.connectionSnapshot
+            val oldGeneration = capture.control.connectionSnapshot
             val (socket, listener) = sockets.single()
-            capture.onModeKnown!!.invoke(false) // Queue UI callback from the old generation.
+            capture.control.onModeKnown!!.invoke(false) // Queue UI callback from the old generation.
             try {
                 clear()
-                assertTrue("T904 clearing credentials must retire old control", !capture.isCurrentConnection(oldGeneration))
+                assertTrue("T904 clearing credentials must retire old control", !capture.control.isCurrentConnection(oldGeneration))
                 assertTrue("T904 clearing credentials must cancel captured video token", oldJob.isCancelled)
                 assertTrue(socket.cancelled)
-                assertNull(capture.token)
+                assertNull(capture.control.token)
                 assertNull(receiver.token)
                 callbacks.toList().forEach { it() }
                 listener.onFailure(socket, java.io.IOException("late failure"), null)
@@ -63,7 +63,7 @@ class SessionRevocationTest {
                 prefs.hostToken = "b".repeat(64)
                 shadowOf(Looper.getMainLooper()).idle()
                 assertEquals(2, sockets.size)
-                assertEquals(prefs.hostToken, capture.token)
+                assertEquals(prefs.hostToken, capture.control.token)
                 assertEquals(prefs.hostToken, receiver.token)
                 assertNotSame(oldJob, job())
             } finally { session.stop() }
@@ -76,12 +76,12 @@ class SessionRevocationTest {
             session.start(); session.stop()
             try {
                 clear()
-                assertNull(capture.token)
+                assertNull(capture.control.token)
                 assertNull(receiver.token)
                 assertNull(job())
                 assertEquals(1, sockets.size)
                 session.start()
-                assertNull(capture.token)
+                assertNull(capture.control.token)
                 assertNull(receiver.token)
                 assertNull(job())
             } finally { session.stop() }
@@ -106,9 +106,9 @@ class SessionRevocationTest {
         with(fixture) {
             try {
                 session.start()
-                val generation = capture.connectionSnapshot
+                val generation = capture.control.connectionSnapshot
                 session.applyToken(true)
-                assertEquals(generation, capture.connectionSnapshot)
+                assertEquals(generation, capture.control.connectionSnapshot)
                 assertEquals(1, sockets.size)
                 assertNull(receiver.token)
             } finally { session.stop() }
@@ -120,13 +120,13 @@ class SessionRevocationTest {
             session.start()
             receiver.start()
             try {
-                capture.onStreamFormat!!.invoke(DecoderFormat("video/avc", 64, 64, 30))
+                capture.control.onStreamFormat!!.invoke(DecoderFormat("video/avc", 64, 64, 30))
                 callbacks.toList().forEach { it() }; callbacks.clear()
                 assertEquals(30, receiver.streamFps)
-                capture.onStreamFormat!!.invoke(DecoderFormat("video/avc", 64, 64, 60))
+                capture.control.onStreamFormat!!.invoke(DecoderFormat("video/avc", 64, 64, 60))
                 callbacks.toList().forEach { it() }; callbacks.clear()
                 assertEquals(60, receiver.streamFps)
-                capture.onStreamFormat!!.invoke(DecoderFormat("video/avc", 64, 64, 30))
+                capture.control.onStreamFormat!!.invoke(DecoderFormat("video/avc", 64, 64, 30))
                 clear()
                 callbacks.toList().forEach { it() }
                 assertEquals(60, receiver.streamFps)

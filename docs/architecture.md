@@ -1191,14 +1191,16 @@ a socket-input replay found no useful
 latency improvement on the measured tablet. Direct buffers remove one application
 copy here; they do not establish kernel-to-decoder zero-copy.
 
-Android's `TouchCapture` is the Activity-facing facade. `ControlSession` owns
-socket generations, authentication and reconnects. `ControlGreeting` reads
-host input, format and mode observations. `ControlSettings` retains stream
-settings across reconnects, and `ControlCapabilityReports` uploads decoder
-capabilities for the original socket. `MotionTranslator` owns pointer slots and ordered Android samples;
-`PenMessage` and `TouchMessage` own their JSON field layouts. Connection callbacks
-and touch handling share the facade monitor so input cannot overtake the opening
-handshake. The control session accepts a WebSocket factory for isolated tests.
+Android's `SessionCoordinator` holds `ControlSession` for the WebSocket,
+authentication and reconnects. `ControlGreeting` reads host input, format and
+mode observations. `ControlSettings` retains stream settings across reconnects.
+`ControlCapabilityReports` uploads decoder capabilities for the original socket.
+`TouchCapture` binds the input
+surface to `MotionTranslator`, which owns pointer slots and ordered Android
+samples. `PenMessage` and `TouchMessage` own their JSON field layouts. Connection
+callbacks and touch handling share the `TouchCapture` monitor so input cannot
+overtake the opening handshake. The control session accepts a WebSocket factory
+for isolated tests.
 Host control transport/controller leases live in `input.rs`; `input/wire.rs`
 owns the JSON schema. Dispatch uses narrow `InputSink` and `SettingsSink`
 interfaces. The Linux backend owns uinput devices and follows attachment, mode

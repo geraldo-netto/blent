@@ -16,8 +16,8 @@ class SessionSurfaceContractTest {
         val app = RuntimeEnvironment.getApplication()
         val prefs = Prefs(app).apply { checkUpdates = false }
         val receiver = VideoReceiver { error("T497 must not open a video socket") }
-        val control = TouchCapture(okhttp3.WebSocket.Factory { _, _ -> error("T497 must not connect") })
-        val session = SessionCoordinator(prefs, { it() }, receiver, control)
+        val tablet = TabletControl(okhttp3.WebSocket.Factory { _, _ -> error("T497 must not connect") })
+        val session = SessionCoordinator(prefs, { it() }, receiver, tablet)
         try {
             assertFalse(session.showThanks)
             receiver.onFrameRendered!!(RenderAcknowledgement(1, 123))
@@ -38,7 +38,7 @@ class SessionSurfaceContractTest {
             val touch = MotionEvent.obtain(0, 0, MotionEvent.ACTION_DOWN, 10f, 10f, 0)
             try {
                 assertTrue("T497 surface must consume touches even while disconnected", view.dispatchTouchEvent(touch))
-                assertFalse(control.isControlConnected())
+                assertFalse(tablet.control.isControlConnected())
             } finally { touch.recycle() }
             session.surfaceDestroyed()
             assertNull(receiver.decoder.mediaCodec)

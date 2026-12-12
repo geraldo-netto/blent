@@ -68,23 +68,23 @@ class DisplayRoutesTest {
     }
     @Test fun t856ControlSnapshotsPortsAndCredentialsAndRejectsStaleOpen() {
         val sockets = mutableListOf<ControlSocket>()
-        val capture = TouchCapture(WebSocket.Factory { request, listener -> ControlSocket(request, listener).also(sockets::add) })
+        val capture = TabletControl(WebSocket.Factory { request, listener -> ControlSocket(request, listener).also(sockets::add) })
         try {
-            capture.routes = route(); assertEquals(route(), capture.routes); capture.connect()
+            capture.control.routes = route(); assertEquals(route(), capture.control.routes); capture.control.connect()
             assertEquals(12002, sockets[0].request().url.port)
-            capture.token = "b".repeat(64); sockets[0].open()
+            capture.control.token = "b".repeat(64); sockets[0].open()
             assertEquals(token, JSONObject(sockets[0].sent.single()).getString("token"))
-            val before = capture.connectionSnapshot
+            val before = capture.control.connectionSnapshot
             val replacement = DisplayRoutes(3, "c".repeat(64), 13001, 13002)
-            capture.routes = replacement; assertTrue(!capture.isCurrentConnection(before))
+            capture.control.routes = replacement; assertTrue(!capture.control.isCurrentConnection(before))
             assertEquals(13002, sockets[1].request().url.port)
             val oldCount = sockets[0].sent.size; sockets[0].open(); assertEquals(oldCount, sockets[0].sent.size)
             sockets[1].open(); assertEquals(replacement.token, JSONObject(sockets[1].sent.single()).getString("token"))
-            capture.routes = replacement; assertEquals(2, sockets.size)
-            rejected { capture.routes = route() }; assertEquals(replacement, capture.routes)
-            capture.routes = null; capture.routes = null; capture.token = token; capture.connect()
-            assertNull(capture.routes); assertNull(capture.token); assertEquals(2, sockets.size)
-        } finally { capture.disconnect() }
+            capture.control.routes = replacement; assertEquals(2, sockets.size)
+            rejected { capture.control.routes = route() }; assertEquals(replacement, capture.control.routes)
+            capture.control.routes = null; capture.control.routes = null; capture.control.token = token; capture.control.connect()
+            assertNull(capture.control.routes); assertNull(capture.control.token); assertEquals(2, sockets.size)
+        } finally { capture.control.disconnect() }
     }
     private class VideoSocket : Socket() {
         var destination: InetSocketAddress? = null

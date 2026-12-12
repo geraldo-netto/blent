@@ -441,7 +441,7 @@ fn select_tablet(devices: &[String], current: Option<&str>) -> Option<String> {
 }
 
 /// The ports the tablet app dials on its own loopback. Fixed in the app
-/// (VideoReceiver.PORT, TouchCapture.WS_URL), so `adb reverse` maps them per
+/// (AdbDisplayRoutes), so `adb reverse` maps them per
 /// device onto whatever this daemon actually listens on: the configured
 /// ports for the first tablet, base + 2 per instance for the others.
 const APP_VIDEO_PORT: u16 = 8890;

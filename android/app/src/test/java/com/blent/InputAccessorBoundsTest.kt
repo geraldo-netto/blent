@@ -35,16 +35,16 @@ class InputAccessorBoundsTest {
     }
 
     @Test fun t497_inputFacadeKeepsSettingsCallbacksAndOfflineMode() {
-        val capture = TouchCapture(okhttp3.WebSocket.Factory { _, _ -> error("T497 offline facade") })
-        assertFalse(capture.isPenOnly)
+        val capture = TabletControl(okhttp3.WebSocket.Factory { _, _ -> error("T497 offline facade") })
+        assertFalse(capture.control.isPenOnly)
         var fps = 0
         var format: DecoderFormat? = null
-        capture.onStreamFormat = { format = it; fps = it?.fps ?: 0 }
+        capture.control.onStreamFormat = { format = it; fps = it?.fps ?: 0 }
         val expected = DecoderFormat(VideoReceiver.MIME_TYPE, 640, 480, 60)
-        capture.onStreamFormat!!(expected)
+        capture.control.onStreamFormat!!(expected)
         assertEquals(60, fps)
         assertSame(expected, format)
-        capture.onStreamFormat = null
-        assertNull(capture.onStreamFormat)
+        capture.control.onStreamFormat = null
+        assertNull(capture.control.onStreamFormat)
     }
 }

@@ -31,10 +31,10 @@ class CalibrationStartupTest {
     }
     @Test fun t714_trialsKeepOneCalibrationScreenUntilFinalSelection() {
         val sockets = mutableListOf<Socket>()
-        val capture = TouchCapture(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } })
+        val capture = TabletControl(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } })
         val receiver = VideoReceiver { error("T714: no physical socket") }
-        val presentation = StreamPresentation(receiver, capture)
-        capture.connect()
+        val presentation = StreamPresentation(receiver, capture.control, capture.input)
+        capture.control.connect()
         compose.setContent { BlentTheme { BlentMain({}, presentation = presentation) } }
         try {
             compose.runOnIdle { sockets.last().open(); sockets.last().greet("\"calibrating\":true") }
@@ -51,13 +51,13 @@ class CalibrationStartupTest {
             compose.onNodeWithText("Waiting for your computer…").assertDoesNotExist()
             compose.runOnIdle { receiver.onDisconnected!!.invoke() }
             compose.onNodeWithText("Waiting for your computer…").assertIsDisplayed()
-        } finally { capture.disconnect(); receiver.stop() }
+        } finally { capture.control.disconnect(); receiver.stop() }
     }
     @Test fun t714_timeoutDoesNotResetOnTrialUpdatesAndDisconnectRetiresState() {
         val sockets = mutableListOf<Socket>()
-        val capture = TouchCapture(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } })
-        val presentation = StreamPresentation(null, capture)
-        capture.connect()
+        val capture = TabletControl(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } })
+        val presentation = StreamPresentation(null, capture.control, capture.input)
+        capture.control.connect()
         compose.setContent { BlentTheme { BlentMain({}, presentation = presentation) } }
         try {
             compose.runOnIdle { sockets.last().open(); sockets.last().greet("\"calibrating\":true") }
@@ -67,19 +67,19 @@ class CalibrationStartupTest {
             compose.mainClock.advanceTimeBy(60_500)
             compose.onNodeWithText("Display optimization timed out. Reconnect to try again.").assertIsDisplayed()
             val retired = sockets.last()
-            compose.runOnIdle { capture.disconnect(); capture.connect(); retired.greet("\"calibrating\":true") }
+            compose.runOnIdle { capture.control.disconnect(); capture.control.connect(); retired.greet("\"calibrating\":true") }
             compose.onNodeWithText("Waiting for your computer…").assertIsDisplayed()
             compose.runOnIdle { sockets.last().open(); sockets.last().greet("\"calibrating\":true") }
             compose.onNodeWithText("Optimizing display…").assertIsDisplayed()
             compose.runOnIdle { sockets.last().listener.onClosing(sockets.last(), 1000, "retired") }
             compose.onNodeWithText("Waiting for your computer…").assertIsDisplayed()
-        } finally { capture.disconnect() }
+        } finally { capture.control.disconnect() }
     }
 
     @Test fun t714_malformedMetadataAndLegacyPeersCannotSuppressConnectionStatus() {
         val sockets = mutableListOf<Socket>()
-        val capture = TouchCapture(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } })
-        capture.connect()
+        val capture = TabletControl(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } })
+        capture.control.connect()
         try {
             val socket = sockets.last()
             socket.open()
@@ -89,20 +89,20 @@ class CalibrationStartupTest {
                 socket.greet("\"calibrating\":$value")
                 assertFalse("T714 invalid calibration metadata: $value", capture.control.calibrating.value)
             }
-            capture.disconnect(); capture.connect()
+            capture.control.disconnect(); capture.control.connect()
             sockets.last().open()
             sockets.last().greet("\"touch\":true")
             assertFalse(capture.control.calibrating.value)
             assertEquals("Reconnecting to your computer…", connectionTitle(true, true, true))
-        } finally { capture.disconnect() }
+        } finally { capture.control.disconnect() }
     }
 
     @Test fun t715_calibrationCompletionNeverFadesThroughWaitingScreen() {
         val sockets = mutableListOf<Socket>()
-        val capture = TouchCapture(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } })
+        val capture = TabletControl(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } })
         val receiver = VideoReceiver { error("T715: no physical socket") }
-        capture.connect()
-        compose.setContent { BlentTheme { BlentMain({}, presentation = StreamPresentation(receiver, capture)) } }
+        capture.control.connect()
+        compose.setContent { BlentTheme { BlentMain({}, presentation = StreamPresentation(receiver, capture.control, capture.input)) } }
         try {
             compose.runOnIdle {
                 sockets.last().open()
@@ -115,7 +115,7 @@ class CalibrationStartupTest {
             compose.mainClock.advanceTimeByFrame()
             compose.mainClock.advanceTimeByFrame()
             compose.onNodeWithText("Waiting for your computer…").assertDoesNotExist()
-        } finally { compose.mainClock.autoAdvance = true; capture.disconnect(); receiver.stop() }
+        } finally { compose.mainClock.autoAdvance = true; capture.control.disconnect(); receiver.stop() }
     }
 
 }

@@ -45,27 +45,27 @@ class PenLifecycleTest {
         }
     }
 
-    private fun forward(capture: TouchCapture, surface: SurfaceView?, event: MotionEvent) {
+    private fun forward(capture: TabletControl, surface: SurfaceView?, event: MotionEvent) {
         val hover = event.actionMasked in listOf(MotionEvent.ACTION_HOVER_ENTER,
             MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_HOVER_EXIT)
         if (surface != null && hover) surface.dispatchGenericMotionEvent(event)
-        else if (!capture.handleHoverEvent(event, 100, 100)) capture.handleMotionEvent(event, 100, 100)
+        else if (!capture.input.handleHoverEvent(event, 100, 100)) capture.input.handleMotionEvent(event, 100, 100)
     }
 
     private fun replay(case: JSONObject, useSurface: Boolean) {
         lateinit var socket: Socket
-        val capture = TouchCapture(WebSocket.Factory { _, listener -> Socket(listener).also { socket = it } })
+        val capture = TabletControl(WebSocket.Factory { _, listener -> Socket(listener).also { socket = it } })
         val surface = if (useSurface) SurfaceView(RuntimeEnvironment.getApplication()).also {
-            it.layout(0, 0, 100, 100); capture.setSurfaceView(it)
+            it.layout(0, 0, 100, 100); capture.input.setSurfaceView(it)
         } else null
-        capture.connect()
+        capture.control.connect()
         socket.open()
         try {
             val steps = case.getJSONArray("events")
             for (index in 0 until steps.length()) {
                 val step = steps.getJSONObject(index)
                 if (step.getString("name") == "reconnect-enter") {
-                    capture.disconnect(); capture.connect(); socket.open()
+                    capture.control.disconnect(); capture.control.connect(); socket.open()
                 }
                 socket.messages.clear()
                 val event = event(case.getInt("tool"), step)
@@ -73,7 +73,7 @@ class PenLifecycleTest {
                 assertEquals(step.getString("name"), 1, socket.messages.size)
                 compare(step.getString("name"), step.getJSONObject("wire"), socket.messages.single())
             }
-        } finally { capture.disconnect() }
+        } finally { capture.control.disconnect() }
     }
 
     @Test fun t318_buttonStateSurvivesContactAndEndsOnExitOrCancel() {

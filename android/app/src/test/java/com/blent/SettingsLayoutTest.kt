@@ -49,11 +49,11 @@ class SettingsLayoutTest {
     @Test fun t332_newRequestBeforeUiCallbackCaptureStillWins() {
         lateinit var listener: WebSocketListener
         val socket = Socket()
-        val capture = TouchCapture(WebSocket.Factory { _, created -> listener = created; socket })
+        val capture = TabletControl(WebSocket.Factory { _, created -> listener = created; socket })
         val prefs = Prefs(org.robolectric.RuntimeEnvironment.getApplication())
         val session = SessionCoordinator(prefs, { it() }, null, capture)
-        val callback = capture.onSettingsRejected!!
-        capture.onSettingsRejected = { rejected ->
+        val callback = capture.control.onSettingsRejected!!
+        capture.control.onSettingsRejected = { rejected ->
             session.handle(SettingsEvent.Stream(15000, 30))
             callback(rejected)
         }
@@ -71,7 +71,7 @@ class SettingsLayoutTest {
     @Test fun t332_queuedRejectionCannotRollBackANewerUiEdit() {
         lateinit var listener: WebSocketListener
         val socket = Socket()
-        val capture = TouchCapture(WebSocket.Factory { _, created -> listener = created; socket })
+        val capture = TabletControl(WebSocket.Factory { _, created -> listener = created; socket })
         val prefs = Prefs(org.robolectric.RuntimeEnvironment.getApplication())
         val pending = mutableListOf<() -> Unit>()
         val receiver = VideoReceiver { error("T332 must not open video") }
@@ -93,7 +93,7 @@ class SettingsLayoutTest {
     @Test fun t332_rejectedStreamSettingsRestoreConfirmedValuesAndShowReason() {
         lateinit var listener: WebSocketListener
         val socket = Socket()
-        val capture = TouchCapture(WebSocket.Factory { _, created -> listener = created; socket })
+        val capture = TabletControl(WebSocket.Factory { _, created -> listener = created; socket })
         val prefs = Prefs(org.robolectric.RuntimeEnvironment.getApplication())
         prefs.streamOverrides = StreamOverrides(20000, 60)
         val session = SessionCoordinator(prefs, { it() }, null, capture)
@@ -171,7 +171,7 @@ class SettingsLayoutTest {
     @Test fun t388_pen_only_power_requires_live_host_acknowledgement() {
         lateinit var listener: WebSocketListener
         val socket = Socket()
-        val capture = TouchCapture(WebSocket.Factory { _, value -> listener = value; socket })
+        val capture = TabletControl(WebSocket.Factory { _, value -> listener = value; socket })
         val prefs = Prefs(org.robolectric.RuntimeEnvironment.getApplication()).apply { batterySaver = true }
         val session = SessionCoordinator(prefs, { it() }, null, capture)
         session.start()
@@ -192,7 +192,7 @@ class SettingsLayoutTest {
 
     @Test fun t388_hidden_stats_do_not_schedule_presentation_samples() {
         val receiver = VideoReceiver { error("T388: UI test must not connect") }
-        val presentation = StreamPresentation(receiver, null)
+        val presentation = StreamPresentation(receiver, null, null)
         val field = VideoReceiver::class.java.getDeclaredField("statistics").apply { isAccessible = true }
         val statistics = field.get(receiver) as ReceiverStatistics
         repeat(60) { statistics.frameRendered() }
@@ -352,7 +352,7 @@ class SettingsLayoutTest {
     @Test fun t300_queuedVideoCallbacksCannotUndoNewerConnectionState() {
         val receiver = VideoReceiver()
         val running = VideoReceiver::class.java.getDeclaredField("isRunning").apply { isAccessible = true }
-        val presentation = StreamPresentation(receiver, null)
+        val presentation = StreamPresentation(receiver, null, null)
         compose.setContent { BlentTheme { BlentMain({}, presentation = presentation) } }
         try {
             compose.onNodeWithText("Waiting for your computer…").assertIsDisplayed()
@@ -380,7 +380,7 @@ class SettingsLayoutTest {
 
     @Test fun t248_stoppingVideoRestoresTheWaitingScreen() {
         val receiver = VideoReceiver()
-        val presentation = StreamPresentation(receiver, null)
+        val presentation = StreamPresentation(receiver, null, null)
         compose.setContent { BlentTheme { BlentMain({}, presentation = presentation) } }
         try {
             compose.onNodeWithText("Waiting for your computer…").assertIsDisplayed()
@@ -409,17 +409,17 @@ class SettingsLayoutTest {
         val old = Socket()
         val fresh = Socket()
         val sockets = java.util.ArrayDeque(listOf(old, fresh))
-        val capture = TouchCapture(WebSocket.Factory { _, _ -> sockets.removeFirst() })
+        val capture = TabletControl(WebSocket.Factory { _, _ -> sockets.removeFirst() })
         val receiver = VideoReceiver()
         val listener = ControlSession::class.java.getDeclaredField("wsListener")
             .apply { isAccessible = true }.get(capture.control) as WebSocketListener
         val response = Response.Builder().request(old.request()).protocol(Protocol.HTTP_1_1)
             .code(101).message("Switching Protocols").build()
-        val presentation = StreamPresentation(receiver, capture)
+        val presentation = StreamPresentation(receiver, capture.control, capture.input)
         compose.setContent { BlentTheme { BlentMain({}, penOnly = true, presentation = presentation) } }
         try {
             compose.onNodeWithText(draw).assertDoesNotExist()
-            compose.runOnIdle { capture.connect(); listener.onOpen(old, response) }
+            compose.runOnIdle { capture.control.connect(); listener.onOpen(old, response) }
             compose.onNodeWithText(draw).assertDoesNotExist() // WebSocket open is not authentication.
             compose.runOnIdle { listener.onMessage(old, greeting) }
             compose.onNodeWithText(draw).assertIsDisplayed()
@@ -431,7 +431,7 @@ class SettingsLayoutTest {
             compose.onNodeWithText(draw).assertDoesNotExist()
             compose.onNodeWithText("Reconnecting to your computer…").assertIsDisplayed()
             compose.runOnIdle {
-                capture.connect()
+                capture.control.connect()
                 listener.onOpen(fresh, response)
                 listener.onMessage(old, greeting)
             }
@@ -441,10 +441,10 @@ class SettingsLayoutTest {
                 listener.onClosed(old, 1000, "late old close")
             }
             compose.onNodeWithText(draw).assertIsDisplayed()
-            compose.runOnIdle { capture.disconnect() }
+            compose.runOnIdle { capture.control.disconnect() }
             compose.onNodeWithText(draw).assertDoesNotExist()
             val running = VideoReceiver::class.java.getDeclaredField("isRunning").apply { isAccessible = true }
             assertFalse(running.get(receiver) as Boolean)
-        } finally { capture.disconnect(); receiver.stop() }
+        } finally { capture.control.disconnect(); receiver.stop() }
     }
 }

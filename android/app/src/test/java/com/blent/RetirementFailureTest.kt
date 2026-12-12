@@ -80,7 +80,7 @@ class RetirementFailureTest {
         val controller = Robolectric.buildActivity(MainActivity::class.java).create()
         val activity = controller.get()
         fun field(target: Any, name: String) = target.javaClass.getDeclaredField(name).apply { isAccessible = true }
-        field(activity.session, "touchCapture").set(activity.session, null)
+        field(activity.session, "control").set(activity.session, null)
         field(activity.session, "videoReceiver").set(activity.session, null)
         val rig = PowerRuntimeFixture()
         var failures = 0

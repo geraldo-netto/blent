@@ -53,7 +53,7 @@ class MainActivity : ComponentActivity() {
         windowPolicy.applyOrientation()
         session = SessionCoordinator(prefs, { runOnUiThread(it) },
             videoReceiver = RemoteDisplay(applicationContext),
-            touchCapture = TouchCapture(capabilities = { width, height, fps -> RemoteMetadata.report(applicationContext, width, height, fps) }))
+            tablet = TabletControl(capabilities = { width, height, fps -> RemoteMetadata.report(applicationContext, width, height, fps) }))
         reportNativeResolution()
         setContent {
             BlentTheme {

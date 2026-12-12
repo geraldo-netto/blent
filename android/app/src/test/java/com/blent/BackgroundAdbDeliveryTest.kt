@@ -64,7 +64,7 @@ class BackgroundAdbDeliveryTest {
 
     private fun close(rig: SessionDisplayRig) = runBlocking {
         rig.session.stop()
-        val scope = ReflectionHelpers.getField<CoroutineScope>(rig.control.control, "scope")
+        val scope = ReflectionHelpers.getField<CoroutineScope>(rig.control, "scope")
         checkNotNull(scope.coroutineContext[Job]).cancelAndJoin()
         rig.drain(); idle()
     }

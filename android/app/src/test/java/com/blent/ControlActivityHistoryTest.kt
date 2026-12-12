@@ -16,9 +16,9 @@ import org.robolectric.util.ReflectionHelpers
 class ControlActivityHistoryTest {
     private class Rig : AutoCloseable {
         val sockets = ArrayList<Pair<DisplayRouteSocket, WebSocketListener>>()
-        val control = TouchCapture(WebSocket.Factory { request, listener ->
+        val control = TabletControl(WebSocket.Factory { request, listener ->
             DisplayRouteSocket(request).also { sockets.add(it to listener) }
-        }, capabilities = { _, _, _ -> JSONObject() })
+        }, capabilities = { _, _, _ -> JSONObject() }).control
         init { control.token = "ab".repeat(32) }
         fun open() {
             control.connect()
@@ -28,7 +28,7 @@ class ControlActivityHistoryTest {
         fun message(value: JSONObject) { val (socket, listener) = sockets.last(); listener.onMessage(socket, value.toString()) }
         override fun close() {
             control.disconnect()
-            val scope = ReflectionHelpers.getField<CoroutineScope>(control.control, "scope")
+            val scope = ReflectionHelpers.getField<CoroutineScope>(control, "scope")
             runBlocking { checkNotNull(scope.coroutineContext[Job]).cancelAndJoin() }
         }
     }
@@ -57,13 +57,13 @@ class ControlActivityHistoryTest {
     }
     @Test fun t1068ControlKeepsOnePureReaderThroughOriginalSourceReplacement() {
         Rig().use { rig ->
-            val view = rig.control.control.displayActivityView
+            val view = rig.control.displayActivityView
             rig.open(); rig.message(greeting(active()))
             val original = view.update
             assertSame(original, rig.control.displayActivityUpdate)
             assertTrue(view.current(original))
             rig.control.disconnect(); rig.open()
-            assertSame(view, rig.control.control.displayActivityView)
+            assertSame(view, rig.control.displayActivityView)
             assertFalse(view.current(original))
             assertSame(view.update, rig.control.displayActivityUpdate)
             assertTrue(view.current(view.update))

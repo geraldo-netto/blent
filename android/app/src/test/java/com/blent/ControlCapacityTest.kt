@@ -49,50 +49,50 @@ class ControlCapacityTest {
 
     @Test fun t803_exactUtf8BudgetAndInvalidLimitsAreSafe() {
         lateinit var socket: SlowSocket
-        val capture = TouchCapture(WebSocket.Factory { _, listener -> SlowSocket(listener).also { socket = it } })
+        val capture = TabletControl(WebSocket.Factory { _, listener -> SlowSocket(listener).also { socket = it } })
         try {
             for (invalid in listOf(Int.MIN_VALUE, -1, 0, 8191, 1048577, Int.MAX_VALUE)) {
-                assertThrows(IllegalArgumentException::class.java) { capture.setQueueBudget(invalid) }
+                assertThrows(IllegalArgumentException::class.java) { capture.control.setQueueBudget(invalid) }
             }
-            capture.setQueueBudget(8192)
-            capture.token = "a".repeat(64); capture.connect(); socket.open()
+            capture.control.setQueueBudget(8192)
+            capture.control.token = "a".repeat(64); capture.control.connect(); socket.open()
             val message = JSONObject().put("type", "test").put("value", "é😀")
             val size = message.toString().toByteArray(Charsets.UTF_8).size
             socket.bytes = 8192L - size
             capture.control.sendWhenConnected(message)
             assertEquals(8192, socket.bytes)
-            assertTrue(capture.isControlConnected())
+            assertTrue(capture.control.isControlConnected())
             capture.control.sendWhenConnected(message)
             assertTrue(socket.cancelled)
-        } finally { capture.disconnect() }
+        } finally { capture.control.disconnect() }
     }
 
     @Test fun t803_retiredReceiptAndConnectionCannotSendAfterWaitingForControlLock() {
         lateinit var socket: SlowSocket
-        val capture = TouchCapture(WebSocket.Factory { _, listener -> SlowSocket(listener).also { socket = it } })
-        capture.token = "a".repeat(64)
+        val capture = TabletControl(WebSocket.Factory { _, listener -> SlowSocket(listener).also { socket = it } })
+        capture.control.token = "a".repeat(64)
         try {
             for (reconnect in listOf(false, true)) {
-                capture.connect(); socket.open()
+                capture.control.connect(); socket.open()
                 val original = socket
                 val current = java.util.concurrent.atomic.AtomicBoolean(true)
                 val receipt = RenderAcknowledgement(17, 123, "old-decoder", current::get)
-                val worker = Thread { capture.sendRendered(receipt) }
-                synchronized(capture) {
+                val worker = Thread { capture.control.sendRendered(receipt) }
+                synchronized(capture.input) {
                     worker.start()
                     val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(2)
                     while (worker.state != Thread.State.BLOCKED && System.nanoTime() < deadline) Thread.yield()
                     assertEquals(Thread.State.BLOCKED, worker.state)
-                    if (reconnect) { capture.disconnect(); capture.connect(); socket.open() }
+                    if (reconnect) { capture.control.disconnect(); capture.control.connect(); socket.open() }
                     else current.set(false)
                 }
                 worker.join(2000)
                 assertFalse(worker.isAlive)
                 assertTrue(original.messages.none { it.type == "rendered" })
                 assertTrue(socket.messages.none { it.type == "rendered" })
-                capture.disconnect()
+                capture.control.disconnect()
             }
-        } finally { capture.disconnect() }
+        } finally { capture.control.disconnect() }
     }
 
     @Test fun t803_capacityArithmeticMatchesBoundedReference() {
@@ -111,22 +111,22 @@ class ControlCapacityTest {
 
     @Test fun t803_acceptingSlowTransportCannotAccumulateUnboundedInputAndAcks() {
         lateinit var socket: SlowSocket
-        val capture = TouchCapture(WebSocket.Factory { _, listener -> SlowSocket(listener).also { socket = it } })
+        val capture = TabletControl(WebSocket.Factory { _, listener -> SlowSocket(listener).also { socket = it } })
         try {
-            capture.token = "a".repeat(64); capture.connect(); socket.open()
+            capture.control.token = "a".repeat(64); capture.control.connect(); socket.open()
             for (tick in 0 until 2000) {
                 socket.now = tick * 10L
                 socket.drain(100)
                 for (kind in listOf("touch", "mouse", "rendered")) {
                     capture.control.sendWhenConnected(JSONObject().put("type", kind).put("sample", "x".repeat(100)), socket.now)
                 }
-                if (!capture.isControlConnected()) break
+                if (!capture.control.isControlConnected()) break
             }
             println("T803_SLOW peak_bytes=${socket.peak} retirement_ms=${socket.now} drained_age_ms=${socket.ages}")
             assertTrue("T803 accepting transport retained ${socket.peak} bytes", socket.peak <= 65_536)
             assertTrue(socket.cancelled)
-            assertFalse(capture.isControlConnected())
+            assertFalse(capture.control.isControlConnected())
             assertEquals(1, capture.control.statistics().rejected)
-        } finally { capture.disconnect() }
+        } finally { capture.control.disconnect() }
     }
 }

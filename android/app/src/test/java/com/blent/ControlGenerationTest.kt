@@ -106,7 +106,7 @@ class ControlGenerationTest {
 
     @Test fun t1179QueuedModeCannotSurviveTerminalConnectionCutoff() {
         val sockets = mutableListOf<Socket>()
-        val capture = TouchCapture(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } }, initialConnectionGeneration = Long.MAX_VALUE - 1)
+        val capture = TabletControl(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } }, initialConnectionGeneration = Long.MAX_VALUE - 1)
         val prefs = Prefs(org.robolectric.RuntimeEnvironment.getApplication()).apply { hostToken = "ab".repeat(32); checkUpdates = false; streamOverrides = StreamOverrides() }
         val callbacks = mutableListOf<() -> Unit>()
         val receiver = VideoReceiver { error("T1179 no native video") }
@@ -115,11 +115,11 @@ class ControlGenerationTest {
             session.start(); sockets.single().open()
             receiver.start()
             val old = org.robolectric.util.ReflectionHelpers.getField<kotlinx.coroutines.Job>(receiver, "job")
-            capture.onModeKnown!!.invoke(true)
-            val notice = capture.connectionSnapshot
-            capture.disconnect(); capture.connect()
+            capture.control.onModeKnown!!.invoke(true)
+            val notice = capture.control.connectionSnapshot
+            capture.control.disconnect(); capture.control.connect()
             callbacks.toList().forEach { it() }
-            assertFalse(capture.isCurrentConnection(notice))
+            assertFalse(capture.control.isCurrentConnection(notice))
             assertFalse(session.penOnlyMode)
             assertTrue("T1179 terminal close notification did not retire video", old.isCancelled)
             assertEquals(1, sockets.size)
@@ -128,18 +128,18 @@ class ControlGenerationTest {
 
     @Test fun t1179QueuedRejectionCannotRestoreDeniedSettings() {
         val sockets = mutableListOf<Socket>()
-        val capture = TouchCapture(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } }, initialSettingsGeneration = Long.MAX_VALUE - 1)
+        val capture = TabletControl(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } }, initialSettingsGeneration = Long.MAX_VALUE - 1)
         val prefs = Prefs(org.robolectric.RuntimeEnvironment.getApplication()).apply { hostToken = "ab".repeat(32); checkUpdates = false; streamOverrides = StreamOverrides() }
         val callbacks = mutableListOf<() -> Unit>()
         val session = SessionCoordinator(prefs, { callbacks.add(it) }, null, capture)
         try {
             session.start(); sockets.single().open()
             session.handle(SettingsEvent.Stream(20000, 60))
-            val notice = capture.settingsSnapshot
-            capture.onSettingsRejected!!.invoke(RejectedStreamSettings("old", 9000, 30, notice, StreamOverrides(9000, 30)))
+            val notice = capture.control.settingsSnapshot
+            capture.control.onSettingsRejected!!.invoke(RejectedStreamSettings("old", 9000, 30, notice, StreamOverrides(9000, 30)))
             session.handle(SettingsEvent.Stream(12000, 60))
             callbacks.toList().forEach { it() }
-            assertFalse(capture.isCurrentSettings(notice))
+            assertFalse(capture.control.isCurrentSettings(notice))
             assertEquals(12000, prefs.streamOverrides.bitrateKbps)
             assertEquals(60, prefs.streamOverrides.fps)
             assertEquals(1, sockets.single().configurations())

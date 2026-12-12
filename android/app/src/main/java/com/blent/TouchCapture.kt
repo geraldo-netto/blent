@@ -2,68 +2,24 @@ package com.blent
 
 import android.view.MotionEvent
 import android.view.SurfaceView
-import okhttp3.WebSocket
+import kotlinx.coroutines.flow.StateFlow
+import org.json.JSONObject
 
-/** Activity-facing input facade. The shared monitor orders socket handshakes and input. */
-class TouchCapture(factory: WebSocket.Factory = defaultControlClient(),
-    initialConnectionGeneration: Long = 0,
-    initialSettingsGeneration: Long = 0,
-    capabilities: suspend (Int, Int, Int) -> org.json.JSONObject = DecoderCapabilities::report,
+/** Owns Android input translation and the shared control monitor. */
+internal class TouchCapture(
+    private val connected: () -> Boolean,
+    send: (JSONObject, Long?) -> Unit,
 ) {
-    companion object {
-        const val TAG = "BlentTouch"
-        const val RECONNECT_DELAY_MS = 2000L
-    }
+    internal val motion = MotionTranslator(send)
+    val directInput: StateFlow<DirectControlsState?> get() = motion.direct.state
 
-    internal val motion: MotionTranslator = MotionTranslator { message, sampleTimeMs -> control.sendWhenConnected(message, sampleTimeMs) }
-    internal val control: ControlSession = ControlSession(this, motion, factory, initialConnectionGeneration, initialSettingsGeneration, capabilities)
-    internal val connectionSnapshot get() = control.connectionSnapshot
-    internal fun isCurrentConnection(original: ControlNotice): Boolean = control.isCurrentConnection(original)
-    val controlConnected get() = control.controlConnected
-    internal val connectionState get() = control.connectionState
-    internal val displayActivityUpdate get() = control.displayActivityUpdate
-    internal var onDisplayActivityKnown: ((com.blent.activity.DisplayActivityUpdate) -> Unit)?
-        get() = control.onDisplayActivityKnown
-        set(value) { control.onDisplayActivityKnown = value }
-    val isPenOnly get() = control.isPenOnly
-    internal var routes: DisplayRoutes?
-        get() = control.routes
-        set(value) { control.routes = value }
-    var token: String?
-        get() = control.token
-        set(value) { control.token = value }
-    var onModeKnown: ((Boolean) -> Unit)?
-        get() = control.onModeKnown
-        set(value) { control.onModeKnown = value }
-    internal var onStreamFormat: ((DecoderFormat?) -> Unit)?
-        get() = control.onStreamFormat
-        set(value) { control.onStreamFormat = value }
-
-    internal val settingsSnapshot get() = control.settingsSnapshot
-    internal fun isCurrentSettings(original: ControlNotice): Boolean = control.isCurrentSettings(original)
-    internal var onSettingsRejected: ((RejectedStreamSettings) -> Unit)?
-        get() = control.onSettingsRejected
-        set(value) { control.onSettingsRejected = value }
-
-    fun setNativeResolution(width: Int, height: Int, widthMm: Int = 0, heightMm: Int = 0) =
-        control.setNativeResolution(width, height, widthMm, heightMm)
-    fun connect() = control.connect()
-    fun disconnect() = control.disconnect()
-    fun isControlConnected() = control.isControlConnected()
-    fun sendConfig(bitrateKbps: Int?, fps: Int?) = control.sendConfig(bitrateKbps, fps)
-    fun clearConfig() = control.clearConfig()
-    fun sendMode(penOnly: Boolean) = control.sendMode(penOnly)
     @Synchronized fun selectDirect(mode: String) {
-        if (!isControlConnected()) return
+        if (!connected()) return
         motion.direct.select(mode)
         if (motion.direct.state.value?.ready == false) motion.setTouchEnabled(false)
     }
-    @Synchronized fun rightClick() { if (isControlConnected()) motion.direct.rightClick() }
-    @Synchronized fun toggleDrag() { if (isControlConnected()) motion.direct.toggleDrag() }
-    internal fun setQueueBudget(bytes: Int) = control.setQueueBudget(bytes)
-    internal fun sendRendered(receipt: RenderAcknowledgement) = control.sendRendered(receipt)
-    fun sendRendered(seq: Int, decodeUs: Int, decoder: String? = null) = control.sendRendered(seq, decodeUs, decoder)
-
+    @Synchronized fun rightClick() { if (connected()) motion.direct.rightClick() }
+    @Synchronized fun toggleDrag() { if (connected()) motion.direct.toggleDrag() }
     // The surface only forwards touches to the host; there is no click to perform.
     @android.annotation.SuppressLint("ClickableViewAccessibility")
     fun setSurfaceView(surface: SurfaceView) {
@@ -72,13 +28,13 @@ class TouchCapture(factory: WebSocket.Factory = defaultControlClient(),
             true
         }
         surface.setOnHoverListener { view, event ->
-            isControlConnected() && motion.handleSurfaceHover(event, view.width, view.height)
+            connected() && motion.handleSurfaceHover(event, view.width, view.height)
         }
     }
 
     fun handleHoverEvent(event: MotionEvent, width: Int, height: Int): Boolean =
-        isControlConnected() && motion.handleHoverEvent(event, width, height)
+        connected() && motion.handleHoverEvent(event, width, height)
 
     @Synchronized fun handleMotionEvent(event: MotionEvent, width: Int, height: Int): Boolean =
-        isControlConnected() && motion.handleMotionEvent(event, width, height)
+        connected() && motion.handleMotionEvent(event, width, height)
 }

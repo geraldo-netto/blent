@@ -26,41 +26,41 @@ class ControlCredentialTest {
     }
     private class Fixture {
         val sockets = mutableListOf<Socket>()
-        val capture = TouchCapture(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } })
+        val capture = TabletControl(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } })
     }
     @Test fun t864PendingSocketNeverUsesReplacementCredential() {
         val fixture = Fixture(); val capture = fixture.capture
         val original = "a".repeat(64); val replacement = "b".repeat(64)
         try {
-            capture.token = original; capture.connect()
+            capture.control.token = original; capture.control.connect()
             // Exact applyToken interleaving: publication precedes disconnect,
             // so the old current socket's asynchronous onOpen may run here.
-            capture.token = replacement; fixture.sockets[0].open()
+            capture.control.token = replacement; fixture.sockets[0].open()
             assertEquals("T864: new credential crossed into old connection", listOf(original), fixture.sockets[0].credentials())
-            capture.disconnect(); capture.connect(); fixture.sockets[1].open()
+            capture.control.disconnect(); capture.control.connect(); fixture.sockets[1].open()
             assertEquals(listOf(replacement), fixture.sockets[1].credentials())
             val oldCount = fixture.sockets[0].sent.size
             fixture.sockets[0].open()
             assertEquals("T864: retired open callback sent authentication", oldCount, fixture.sockets[0].sent.size)
             assertEquals(listOf(replacement), fixture.sockets[1].credentials())
-        } finally { capture.disconnect() }
+        } finally { capture.control.disconnect() }
     }
     @Test fun t864MissingStartupCredentialStaysAbsentOnItsAttempt() {
         val fixture = Fixture(); val capture = fixture.capture
         try {
-            capture.connect(); capture.token = "b".repeat(64); fixture.sockets[0].open()
+            capture.control.connect(); capture.control.token = "b".repeat(64); fixture.sockets[0].open()
             assertTrue("T864: tokenless startup borrowed later credentials", fixture.sockets[0].credentials().isEmpty())
-            capture.disconnect(); capture.connect(); fixture.sockets[1].open()
+            capture.control.disconnect(); capture.control.connect(); fixture.sockets[1].open()
             assertEquals(listOf("b".repeat(64)), fixture.sockets[1].credentials())
-        } finally { capture.disconnect() }
+        } finally { capture.control.disconnect() }
     }
     @Test fun t864NullAndMalformedUpdatesCannotChangePendingAuthentication() {
         for (candidate in listOf(null, "", "bad", "z".repeat(64), "a".repeat(65))) {
             val fixture = Fixture(); val capture = fixture.capture
             try {
-                capture.token = "c".repeat(64); capture.connect(); capture.token = candidate; fixture.sockets[0].open()
+                capture.control.token = "c".repeat(64); capture.control.connect(); capture.control.token = candidate; fixture.sockets[0].open()
                 assertEquals(listOf("c".repeat(64)), fixture.sockets[0].credentials())
-            } finally { capture.disconnect() }
+            } finally { capture.control.disconnect() }
         }
     }
 }

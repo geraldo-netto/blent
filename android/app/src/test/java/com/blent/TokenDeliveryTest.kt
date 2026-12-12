@@ -41,15 +41,15 @@ class TokenDeliveryTest {
     @Test fun t1358_fresh_and_rotated_credentials_reach_waiting_android_session() {
         val app = RuntimeEnvironment.getApplication()
         val prefs = Prefs(app).apply { hostToken = null }
-        val capture = TouchCapture(WebSocket.Factory { _, _ -> Socket() })
+        val capture = TabletControl(WebSocket.Factory { _, _ -> Socket() })
         val session = SessionCoordinator(prefs, { it() }, null, capture)
         session.start()
         try {
-            assertNull(capture.token)
+            assertNull(capture.control.token)
             for (token in listOf("1".repeat(64), "2".repeat(64))) {
                 TokenReceiver().onReceive(app, Intent().putExtra("token", token))
                 shadowOf(Looper.getMainLooper()).idle()
-                assertEquals(token, capture.token)
+                assertEquals(token, capture.control.token)
                 assertEquals(token, prefs.hostToken)
             }
             assertNull(shadowOf(app).nextStartedActivity)
@@ -67,30 +67,30 @@ class TokenDeliveryTest {
 
     @Test fun t420_live_token_delivery_restarts_waiting_control_without_activity_launch() {
         val prefs = Prefs(RuntimeEnvironment.getApplication()).apply { hostToken = "a".repeat(64) }
-        val capture = TouchCapture(WebSocket.Factory { _, _ -> Socket() })
+        val capture = TabletControl(WebSocket.Factory { _, _ -> Socket() })
         val session = SessionCoordinator(prefs, { it() }, null, capture)
         session.start()
         try {
-            val old = capture.connectionSnapshot
+            val old = capture.control.connectionSnapshot
             prefs.hostToken = "b".repeat(64)
             shadowOf(Looper.getMainLooper()).idle()
-            assertEquals("T420: foreground retries must consume delivered credentials", prefs.hostToken, capture.token)
-            assertTrue(!capture.isCurrentConnection(old))
+            assertEquals("T420: foreground retries must consume delivered credentials", prefs.hostToken, capture.control.token)
+            assertTrue(!capture.control.isCurrentConnection(old))
         } finally { session.stop() }
     }
 
     @Test fun t420_background_delivery_stays_stopped_and_is_consumed_on_resume() {
         val prefs = Prefs(RuntimeEnvironment.getApplication()).apply { hostToken = "a".repeat(64) }
-        val capture = TouchCapture(WebSocket.Factory { _, _ -> Socket() })
+        val capture = TabletControl(WebSocket.Factory { _, _ -> Socket() })
         val session = SessionCoordinator(prefs, { it() }, null, capture)
         session.start()
         session.stop()
-        val stopped = capture.connectionSnapshot
+        val stopped = capture.control.connectionSnapshot
         prefs.hostToken = "b".repeat(64)
         shadowOf(Looper.getMainLooper()).idle()
-        assertEquals("T420: background delivery must not connect", stopped, capture.connectionSnapshot)
+        assertEquals("T420: background delivery must not connect", stopped, capture.control.connectionSnapshot)
         session.start()
-        try { assertEquals("T420: resume must use the latest delivered token", prefs.hostToken, capture.token) }
+        try { assertEquals("T420: resume must use the latest delivered token", prefs.hostToken, capture.control.token) }
         finally { session.stop() }
     }
 }

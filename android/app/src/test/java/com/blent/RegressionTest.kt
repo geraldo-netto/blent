@@ -23,7 +23,7 @@ class RegressionTest {
     private fun owner(target: Any, name: String): Any = when (target) {
         is MainActivity -> if (name == "tiltListener") target.windowPolicy else target.session
         is VideoReceiver -> videoOwner(target, name)
-        is TouchCapture -> if (name == "touchSlots") target.motion else target.control
+        is TabletControl -> if (name == "touchSlots") target.input.motion else target.control
         else -> target
     }
     private fun videoOwner(target: VideoReceiver, name: String): Any = when (name) {
@@ -119,7 +119,7 @@ class RegressionTest {
 
     @Test fun t319_latePalmClassificationReleasesOnlyItsExistingTouch() {
         for (palmAction in listOf(MotionEvent.ACTION_MOVE, MotionEvent.ACTION_POINTER_UP)) {
-            val capture = TouchCapture()
+            val capture = TabletControl()
             val socket = Socket()
             set(capture, "webSocket", socket)
             set(capture, "isConnected", true)
@@ -132,7 +132,7 @@ class RegressionTest {
                     pointers.map { MotionEvent.PointerCoords().apply {
                         x = 30f; y = 40f; pressure = 0.5f
                     } }.toTypedArray(), 0, 0, 1f, 1f, 0, 0, 0, 0)
-                try { capture.handleMotionEvent(motion, 100, 100) }
+                try { capture.input.handleMotionEvent(motion, 100, 100) }
                 finally { motion.recycle() }
                 return socket.messages.map { org.json.JSONObject(it) }
             }
@@ -156,20 +156,20 @@ class RegressionTest {
                 assertEquals(setOf(first, second),
                     send(MotionEvent.ACTION_CANCEL, 11 to finger, 31 to finger)
                         .map { it.getInt("slot") }.toSet())
-            } finally { capture.disconnect() }
+            } finally { capture.control.disconnect() }
         }
     }
 
     @Test fun t303_platformPalmCannotBecomeAFingerContact() {
         // AOSP's hidden MotionEvent.TOOL_TYPE_PALM is 5, not an SDK API.
-        val capture = TouchCapture()
+        val capture = TabletControl()
         val socket = Socket()
         set(capture, "webSocket", socket)
         set(capture, "isConnected", true)
         try {
             for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP)) {
                 val motion = event(5, action)
-                try { capture.handleMotionEvent(motion, 100, 100) }
+                try { capture.input.handleMotionEvent(motion, 100, 100) }
                 finally { motion.recycle() }
             }
             assertTrue("T303: palm produced host input: ${socket.messages}", socket.messages.isEmpty())
@@ -178,7 +178,7 @@ class RegressionTest {
                 socket.messages.clear()
                 for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
                     val motion = event(tool, action)
-                    try { capture.handleMotionEvent(motion, 100, 100) }
+                    try { capture.input.handleMotionEvent(motion, 100, 100) }
                     finally { motion.recycle() }
                 }
                 val messages = socket.messages.map { org.json.JSONObject(it) }
@@ -187,18 +187,18 @@ class RegressionTest {
                 val type = if (tool in listOf(MotionEvent.TOOL_TYPE_STYLUS, MotionEvent.TOOL_TYPE_ERASER)) "pen" else "touch"
                 assertEquals(listOf(type, type), messages.map { it.getString("type") })
             }
-        } finally { capture.disconnect() }
+        } finally { capture.control.disconnect() }
     }
 
     @Test fun t282_concurrentControlMessagesFollowAuthentication() {
-        assertAuthFirst("config") { it.sendConfig(2000, 30) }
-        assertAuthFirst("mode") { it.sendMode(true) }
-        assertAuthFirst("rendered") { it.sendRendered(12, 100) }
+        assertAuthFirst("config") { it.control.sendConfig(2000, 30) }
+        assertAuthFirst("mode") { it.control.sendMode(true) }
+        assertAuthFirst("rendered") { it.control.sendRendered(12, 100) }
         for (action in listOf(MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_HOVER_EXIT,
                               MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_BUTTON_RELEASE)) {
             assertAuthFirst("pen") { capture ->
                 val motion = event(MotionEvent.TOOL_TYPE_STYLUS, action)
-                try { capture.handleHoverEvent(motion, 100, 100) }
+                try { capture.input.handleHoverEvent(motion, 100, 100) }
                 finally { motion.recycle() }
             }
         }
@@ -216,7 +216,7 @@ class RegressionTest {
             !thread.isAlive || thread.state == Thread.State.BLOCKED)
     }
 
-    private fun assertAuthFirst(type: String, action: (TouchCapture) -> Unit) {
+    private fun assertAuthFirst(type: String, action: (TabletControl) -> Unit) {
         val authEntered = java.util.concurrent.CountDownLatch(1)
         val authRelease = java.util.concurrent.CountDownLatch(1)
         val socket = Socket {
@@ -228,9 +228,9 @@ class RegressionTest {
         // T899: use the real route-selection path; manually installing only the
         // socket bypasses the captured credential required by T856.
         lateinit var listener: WebSocketListener
-        val capture = TouchCapture(WebSocket.Factory { _, callbacks -> listener = callbacks; socket })
-            .apply { token = "a".repeat(64) }
-        capture.connect()
+        val capture = TabletControl(WebSocket.Factory { _, callbacks -> listener = callbacks; socket })
+            .apply { control.token = "a".repeat(64) }
+        capture.control.connect()
         val response = Response.Builder().request(socket.request()).protocol(Protocol.HTTP_1_1)
             .code(101).message("Switching Protocols").build()
         val failures = java.util.concurrent.ConcurrentLinkedQueue<Throwable>()
@@ -244,7 +244,7 @@ class RegressionTest {
             authRelease.countDown()
             opener.join(3000)
             sender?.join(3000)
-            capture.disconnect()
+            capture.control.disconnect()
         }
         assertFalse(opener.isAlive)
         assertFalse(sender!!.isAlive)
@@ -283,7 +283,7 @@ class RegressionTest {
         val prefs = Prefs(app).apply { checkUpdates = false; hostToken = "a".repeat(64) }
         val controller = Robolectric.buildActivity(MainActivity::class.java).create()
         val activity = controller.get()
-        val capture = get(activity, "touchCapture") as TouchCapture
+        val capture = get(activity, "control") as ControlSession
         val receiver = localVideo(activity)
         try {
             set(activity, "started", true)
@@ -389,7 +389,7 @@ class RegressionTest {
         val controller = Robolectric.buildActivity(MainActivity::class.java).create()
         val activity = controller.get()
         // Avoid network work; exercise the real activity lifecycle with a recording sensor.
-        set(activity, "touchCapture", null)
+        set(activity, "control", null)
         set(activity, "videoReceiver", null)
         controller.start()
         var disabled = false
@@ -409,42 +409,42 @@ class RegressionTest {
     }
 
     @Test fun t042_controlSocketPingsDetectDeadLinks() {
-        val capture = TouchCapture()
+        val capture = TabletControl()
         assertEquals(5000, (get(capture, "client") as OkHttpClient).pingIntervalMillis)
     }
 
     @Test fun t112_replacedAndDisconnectedCallbacksCannotResurrectControl() {
-        val capture = TouchCapture()
+        val capture = TabletControl()
         val old = Socket()
         val current = Socket()
         val listener = get(capture, "wsListener") as WebSocketListener
         var callbacks = 0
-        capture.token = "a".repeat(64)
-        capture.sendConfig(2000, 30)
-        capture.onModeKnown = { callbacks++ }
-        capture.onStreamFormat = { callbacks++ }
+        capture.control.token = "a".repeat(64)
+        capture.control.sendConfig(2000, 30)
+        capture.control.onModeKnown = { callbacks++ }
+        capture.control.onStreamFormat = { callbacks++ }
         set(capture, "webSocket", current)
         val response = Response.Builder().request(old.request()).protocol(Protocol.HTTP_1_1).code(101).message("Switching Protocols").build()
         listener.onOpen(old, response)
         listener.onMessage(old, """{"pen_only":true,"codec":"hevc"}""")
-        assertFalse(capture.isControlConnected())
+        assertFalse(capture.control.isControlConnected())
         assertEquals(0, callbacks)
         assertTrue(old.messages.isEmpty())
         listener.onOpen(current, response)
-        assertTrue(capture.isControlConnected())
+        assertTrue(capture.control.isControlConnected())
         assertTrue(current.messages.isNotEmpty())
-        capture.disconnect()
+        capture.control.disconnect()
         current.messages.clear()
         listener.onOpen(current, response)
         listener.onMessage(current, """{"pen_only":false,"codec":"h264"}""")
-        assertFalse(capture.isControlConnected())
+        assertFalse(capture.control.isControlConnected())
         assertEquals(0, callbacks)
         assertTrue(current.messages.isEmpty())
     }
 
     @Test fun t112_closedSocketCannotOpenAgain() {
         for (failed in listOf(false, true)) {
-            val capture = TouchCapture()
+            val capture = TabletControl()
             val socket = Socket()
             val listener = get(capture, "wsListener") as WebSocketListener
             val response = Response.Builder().request(socket.request()).protocol(Protocol.HTTP_1_1).code(101).message("Switching Protocols").build()
@@ -453,8 +453,8 @@ class RegressionTest {
             if (failed) listener.onFailure(socket, java.io.IOException("closed"), null)
             else listener.onClosed(socket, 1000, "closed")
             listener.onOpen(socket, response)
-            try { assertFalse(capture.isControlConnected()) }
-            finally { capture.disconnect() }
+            try { assertFalse(capture.control.isControlConnected()) }
+            finally { capture.control.disconnect() }
         }
     }
 
@@ -462,7 +462,7 @@ class RegressionTest {
         Prefs(app).checkUpdates = false
         val controller = Robolectric.buildActivity(MainActivity::class.java).create()
         val activity = controller.get()
-        val capture = get(activity, "touchCapture") as TouchCapture
+        val capture = get(activity, "control") as ControlSession
         val receiver = localVideo(activity)
         try {
             assertFalse(get(activity, "started") as Boolean)
@@ -478,7 +478,7 @@ class RegressionTest {
         Prefs(app).checkUpdates = false
         val controller = Robolectric.buildActivity(MainActivity::class.java).create()
         val activity = controller.get()
-        val capture = get(activity, "touchCapture") as TouchCapture
+        val capture = get(activity, "control") as ControlSession
         val receiver = localVideo(activity)
         try {
             set(activity, "started", true)
@@ -494,7 +494,7 @@ class RegressionTest {
 
     @Test fun t146_motionCoordinatesStayNormalizedIncludingReleases() {
         for (tool in listOf(MotionEvent.TOOL_TYPE_FINGER, MotionEvent.TOOL_TYPE_STYLUS)) {
-            val capture = TouchCapture()
+            val capture = TabletControl()
             val socket = Socket()
             set(capture, "webSocket", socket)
             set(capture, "isConnected", true)
@@ -504,7 +504,7 @@ class RegressionTest {
                     arrayOf(MotionEvent.PointerProperties().apply { id = 0; toolType = tool }),
                     arrayOf(MotionEvent.PointerCoords().apply { this.x = x; this.y = y; pressure = 2f }),
                     0, 0, 1f, 1f, 0, 0, 0, 0)
-                try { assertTrue(capture.handleMotionEvent(e, 100, 100)) } finally { e.recycle() }
+                try { assertTrue(capture.input.handleMotionEvent(e, 100, 100)) } finally { e.recycle() }
                 return org.json.JSONObject(socket.messages.single())
             }
             val down = send(MotionEvent.ACTION_DOWN, -20f, 140f)
@@ -522,7 +522,7 @@ class RegressionTest {
     }
 
     @Test fun t087_sparsePointerIdsKeepDistinctSlotsAcrossReordering() {
-        val capture = TouchCapture()
+        val capture = TabletControl()
         val socket = Socket()
         set(capture, "webSocket", socket)
         set(capture, "isConnected", true)
@@ -532,7 +532,7 @@ class RegressionTest {
                 ids.map { MotionEvent.PointerProperties().apply { id = it; toolType = MotionEvent.TOOL_TYPE_FINGER } }.toTypedArray(),
                 ids.map { MotionEvent.PointerCoords().apply { x = it.toFloat(); y = 40f; pressure = 0.5f } }.toTypedArray(),
                 0, 0, 1f, 1f, 0, 0, 0, 0)
-            try { capture.handleMotionEvent(e, 100, 100) } finally { e.recycle() }
+            try { capture.input.handleMotionEvent(e, 100, 100) } finally { e.recycle() }
             return socket.messages.map { org.json.JSONObject(it) }
         }
         val first = send(MotionEvent.ACTION_DOWN, 10).single().getInt("slot")
@@ -607,7 +607,7 @@ class RegressionTest {
         Prefs(app).checkUpdates = false
         val controller = Robolectric.buildActivity(MainActivity::class.java).create()
         val activity = controller.get()
-        val capture = get(activity, "touchCapture") as TouchCapture
+        val capture = get(activity, "control") as ControlSession
         val receiver = localVideo(activity)
         val socket = Socket()
         set(capture, "webSocket", socket)
@@ -657,7 +657,7 @@ class RegressionTest {
     )
 
     @Test fun t062_disabledDevicesSendNoTouchPenHoverOrButtonEvents() {
-        val capture = TouchCapture()
+        val capture = TabletControl()
         val socket = Socket()
         set(capture, "webSocket", socket)
         set(capture, "isConnected", true)
@@ -666,15 +666,15 @@ class RegressionTest {
         for (tool in listOf(MotionEvent.TOOL_TYPE_FINGER, MotionEvent.TOOL_TYPE_STYLUS)) {
             for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_HOVER_EXIT, MotionEvent.ACTION_BUTTON_PRESS)) {
                 val e = event(tool, action)
-                capture.handleMotionEvent(e, 100, 100)
-                capture.handleHoverEvent(e, 100, 100)
+                capture.input.handleMotionEvent(e, 100, 100)
+                capture.input.handleHoverEvent(e, 100, 100)
                 e.recycle()
             }
         }
         assertTrue("Disabled input must not generate packets: ${socket.messages}", socket.messages.isEmpty())
         listener.onMessage(socket, """{"touch":true,"pen":true}""")
         val e = event(MotionEvent.TOOL_TYPE_FINGER, MotionEvent.ACTION_DOWN)
-        capture.handleMotionEvent(e, 100, 100)
+        capture.input.handleMotionEvent(e, 100, 100)
         e.recycle()
         assertEquals(1, socket.messages.size)
     }

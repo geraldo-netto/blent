@@ -49,10 +49,10 @@ class ControlBackpressureTest {
     private class Connection {
         val sockets = mutableListOf<Socket>()
         val created = java.util.concurrent.LinkedBlockingQueue<Socket>()
-        val capture = TouchCapture(WebSocket.Factory { _, listener ->
+        val capture = TabletControl(WebSocket.Factory { _, listener ->
             Socket(listener).also { sockets.add(it); created.add(it) }
-        }).apply { token = "a".repeat(64); setNativeResolution(100, 200) }
-        fun connect(): Socket { capture.connect(); return sockets.last() }
+        }).apply { control.token = "a".repeat(64); control.setNativeResolution(100, 200) }
+        fun connect(): Socket { capture.control.connect(); return sockets.last() }
         fun recover(): Socket = connect().also { it.open(); it.greet() }
     }
 
@@ -63,27 +63,26 @@ class ControlBackpressureTest {
         val display = shadowOf(screen.windowManager.defaultDisplay)
         try {
             val coordinator: SessionCoordinator = getField(screen, "session")
-            val capture: TouchCapture = getField(coordinator, "touchCapture")
+            val control: ControlSession = getField(coordinator, "control")
             display.setRealWidth(1280)
             display.setRealHeight(800)
             screen.onConfigurationChanged(screen.resources.configuration)
-            assertEquals(1280 to 800, panelResolution(capture))
+            assertEquals(1280 to 800, panelResolution(control))
             display.setRealWidth(900)
             display.setRealHeight(1600)
             screen.onConfigurationChanged(screen.resources.configuration)
-            assertEquals(1600 to 900, panelResolution(capture))
+            assertEquals(1600 to 900, panelResolution(control))
         } finally { activity.destroy() }
     }
 
-    private fun panelResolution(capture: TouchCapture): Pair<Int, Int> {
-        val session = capture.control
+    private fun panelResolution(session: ControlSession): Pair<Int, Int> {
         val socket = Socket(getField(session, "wsListener"))
         setField(session, "webSocket", socket)
         try {
             socket.open()
             val resolution = socket.accepted.single { it.getString("type") == "resolution" }
             return resolution.getInt("width") to resolution.getInt("height")
-        } finally { capture.disconnect() }
+        } finally { session.disconnect() }
     }
 
     @Test fun t1966_liveGeometryWaitsForGreetingAndDeduplicatesWireSnapshots() {
@@ -91,24 +90,24 @@ class ControlBackpressureTest {
         val capture = connection.capture
         try {
             val socket = connection.connect().also { it.open() }
-            capture.setNativeResolution(1280, 800, 218, 136)
-            capture.setNativeResolution(1600, 900, 220, 140)
+            capture.control.setNativeResolution(1280, 800, 218, 136)
+            capture.control.setNativeResolution(1600, 900, 220, 140)
             assertEquals(listOf(100), socket.resolutions().map { it.getInt("width") })
             socket.greet()
             assertEquals(listOf(100, 1600), socket.resolutions().map { it.getInt("width") })
-            capture.setNativeResolution(1600, 900, 220, 140)
-            capture.setNativeResolution(1600, 900, 240, 150)
-            capture.setNativeResolution(1920, 1080, 240, 150)
+            capture.control.setNativeResolution(1600, 900, 220, 140)
+            capture.control.setNativeResolution(1600, 900, 240, 150)
+            capture.control.setNativeResolution(1920, 1080, 240, 150)
             assertEquals(listOf(100, 1600, 1600, 1920), socket.resolutions().map { it.getInt("width") })
             assertEquals(1080, socket.resolutions().last().getInt("height"))
             assertEquals(240, socket.resolutions().last().getInt("width_mm"))
             assertEquals(150, socket.resolutions().last().getInt("height_mm"))
-            capture.setNativeResolution(1920, 1080, 0, 150)
-            capture.setNativeResolution(1920, 1080, 240, 0)
-            capture.setNativeResolution(0, 1080)
+            capture.control.setNativeResolution(1920, 1080, 0, 150)
+            capture.control.setNativeResolution(1920, 1080, 240, 0)
+            capture.control.setNativeResolution(0, 1080)
             assertEquals(5, socket.resolutions().size)
             assertFalse(socket.resolutions().last().has("width_mm"))
-        } finally { capture.disconnect() }
+        } finally { capture.control.disconnect() }
     }
 
     @Test fun t1966_currentGeometryNeverPublishesThroughClosingOrReplacedSocket() {
@@ -117,19 +116,19 @@ class ControlBackpressureTest {
         try {
             val original = connection.recover()
             original.listener.onClosing(original, 1000, "T1966")
-            capture.setNativeResolution(1280, 800)
+            capture.control.setNativeResolution(1280, 800)
             original.greet()
-            assertFalse(capture.controlConnected.value)
-            capture.disconnect()
+            assertFalse(capture.control.controlConnected.value)
+            capture.control.disconnect()
             val replacement = connection.connect().also { it.open() }
-            capture.setNativeResolution(1600, 900)
+            capture.control.setNativeResolution(1600, 900)
             original.open()
             original.greet()
             assertEquals(listOf(100), original.resolutions().map { it.getInt("width") })
             assertEquals(listOf(1280), replacement.resolutions().map { it.getInt("width") })
             replacement.greet()
             assertEquals(listOf(1280, 1600), replacement.resolutions().map { it.getInt("width") })
-        } finally { capture.disconnect() }
+        } finally { capture.control.disconnect() }
     }
 
     @Test fun t1966_refusedLiveGeometryRetiresOriginalAndReplaysNewestAfterAuth() {
@@ -138,14 +137,14 @@ class ControlBackpressureTest {
         try {
             val original = connection.recover()
             original.rejectType = "resolution"
-            capture.setNativeResolution(1280, 800)
+            capture.control.setNativeResolution(1280, 800)
             assertTrue(original.cancelled)
-            capture.setNativeResolution(1920, 1080)
+            capture.control.setNativeResolution(1920, 1080)
             val replacement = connection.recover()
             assertEquals(listOf("auth", "resolution"), replacement.types())
             assertEquals(1920, replacement.resolutions().single().getInt("width"))
             assertEquals(listOf(100), original.resolutions().map { it.getInt("width") })
-        } finally { capture.disconnect() }
+        } finally { capture.control.disconnect() }
     }
 
     @Test fun t629_openAndReconnectPublishPhysicalSizeAfterAuthentication() {
@@ -153,7 +152,7 @@ class ControlBackpressureTest {
         val capture = connection.capture
         try {
             for ((widthMm, heightMm) in listOf(218 to 136, 0 to 136, 218 to 0)) {
-                capture.setNativeResolution(1280, 800, widthMm, heightMm)
+                capture.control.setNativeResolution(1280, 800, widthMm, heightMm)
                 val socket = connection.recover()
                 assertEquals(listOf("auth", "resolution"), socket.types().take(2))
                 val resolution = socket.accepted.single { it.getString("type") == "resolution" }
@@ -166,9 +165,9 @@ class ControlBackpressureTest {
                     assertFalse(resolution.has("width_mm"))
                     assertFalse(resolution.has("height_mm"))
                 }
-                capture.disconnect()
+                capture.control.disconnect()
             }
-        } finally { capture.disconnect() }
+        } finally { capture.control.disconnect() }
     }
 
     @Test fun t388_route_is_authenticated_generation_scoped_and_unknown_for_old_hosts() {
@@ -177,46 +176,46 @@ class ControlBackpressureTest {
         try {
             val socket = connection.connect().also { it.open() }
             socket.listener.onMessage(socket, """{"status":"mode","transport":"usb"}""")
-            assertEquals(ControlConnection(), capture.connectionState.value)
+            assertEquals(ControlConnection(), capture.control.connectionState.value)
             socket.listener.onMessage(socket, """{"status":"connected","transport":"network"}""")
-            assertEquals(ControlConnection(true, StreamTransport.NETWORK), capture.connectionState.value)
+            assertEquals(ControlConnection(true, StreamTransport.NETWORK), capture.control.connectionState.value)
             socket.listener.onMessage(socket, """{"status":"mode","pen_only":true}""")
-            assertEquals(StreamTransport.NETWORK, capture.connectionState.value.transport)
+            assertEquals(StreamTransport.NETWORK, capture.control.connectionState.value.transport)
             socket.listener.onClosing(socket, 1000, "T388")
-            assertEquals(ControlConnection(), capture.connectionState.value)
-            capture.disconnect()
+            assertEquals(ControlConnection(), capture.control.connectionState.value)
+            capture.control.disconnect()
             val next = connection.recover() // Old host with no transport field.
-            assertEquals(ControlConnection(true), capture.connectionState.value)
+            assertEquals(ControlConnection(true), capture.control.connectionState.value)
             socket.listener.onMessage(socket, """{"status":"connected","transport":"usb"}""")
-            assertEquals(ControlConnection(true), capture.connectionState.value)
+            assertEquals(ControlConnection(true), capture.control.connectionState.value)
             next.listener.onMessage(next, """{"status":"connected","transport":"usb"}""")
-            assertEquals(StreamTransport.USB, capture.connectionState.value.transport)
+            assertEquals(StreamTransport.USB, capture.control.connectionState.value.transport)
             next.listener.onFailure(next, java.io.IOException("T388 disconnect"), null)
-            assertEquals(ControlConnection(), capture.connectionState.value)
-        } finally { capture.disconnect() }
+            assertEquals(ControlConnection(), capture.control.connectionState.value)
+        } finally { capture.control.disconnect() }
     }
 
     @Test fun t387_rejectedHandshakeStopsAndRetainsPendingSettings() {
         for (kind in listOf("auth", "resolution", "config", "mode")) {
             val connection = Connection()
             val capture = connection.capture
-            capture.sendConfig(2000, 30)
-            capture.sendMode(true)
+            capture.control.sendConfig(2000, 30)
+            capture.control.sendMode(true)
             try {
                 val socket = connection.connect()
                 socket.rejectType = kind
                 socket.open()
-                assertFalse("T387 rejected $kind left connection usable", capture.isControlConnected())
+                assertFalse("T387 rejected $kind left connection usable", capture.control.isControlConnected())
                 assertTrue(socket.cancelled)
                 assertEquals(kind, socket.attempted.last().getString("type"))
                 socket.greet()
-                assertFalse(capture.controlConnected.value)
+                assertFalse(capture.control.controlConnected.value)
                 val next = connection.recover()
                 assertEquals(listOf("auth", "resolution", "config", "mode"), next.types())
                 assertTrue(next.accepted.last().getBoolean("pen_only"))
-                capture.disconnect()
+                capture.control.disconnect()
                 assertEquals(listOf("auth", "resolution", "config"), connection.recover().types())
-            } finally { capture.disconnect() }
+            } finally { capture.control.disconnect() }
         }
     }
 
@@ -227,16 +226,16 @@ class ControlBackpressureTest {
             try {
                 val socket = connection.recover()
                 socket.rejectType = kind
-                if (kind == "mode") capture.sendMode(true) else capture.sendConfig(2000, 30)
-                assertFalse(capture.isControlConnected())
-                assertFalse(capture.controlConnected.value)
-                capture.sendConfig(4000, 60)
-                capture.sendMode(false)
+                if (kind == "mode") capture.control.sendMode(true) else capture.control.sendConfig(2000, 30)
+                assertFalse(capture.control.isControlConnected())
+                assertFalse(capture.control.controlConnected.value)
+                capture.control.sendConfig(4000, 60)
+                capture.control.sendMode(false)
                 val next = connection.recover()
                 assertEquals(listOf("auth", "resolution", "config", "mode"), next.types())
                 assertEquals(4000, next.accepted[2].getInt("bitrate"))
                 assertFalse(next.accepted[3].getBoolean("pen_only"))
-            } finally { capture.disconnect() }
+            } finally { capture.control.disconnect() }
         }
     }
 
@@ -247,9 +246,9 @@ class ControlBackpressureTest {
         0, 0, 1f, 1f, 0, 0, 0, 0
     )
 
-    private fun contact(capture: TouchCapture, action: Int) {
+    private fun contact(capture: TabletControl, action: Int) {
         val event = touches(action)
-        try { capture.handleMotionEvent(event, 100, 100) } finally { event.recycle() }
+        try { capture.input.handleMotionEvent(event, 100, 100) } finally { event.recycle() }
     }
 
     @Test fun t387_rejectedReleaseRetiresTheWholeGestureWithoutReplayingIt() {
@@ -261,14 +260,14 @@ class ControlBackpressureTest {
             contact(capture, MotionEvent.ACTION_POINTER_DOWN or (1 shl MotionEvent.ACTION_POINTER_INDEX_SHIFT))
             socket.rejectType = "touch"
             contact(capture, MotionEvent.ACTION_CANCEL)
-            assertFalse(capture.isControlConnected())
+            assertFalse(capture.control.isControlConnected())
             assertTrue(socket.cancelled)
             val next = connection.recover()
             contact(capture, MotionEvent.ACTION_MOVE)
             assertEquals(listOf("auth", "resolution"), next.types())
             contact(capture, MotionEvent.ACTION_DOWN)
             assertEquals(0, next.accepted.last().getInt("slot"))
-        } finally { capture.disconnect() }
+        } finally { capture.control.disconnect() }
     }
 
     @Test fun t387_rejectedRenderAckRetiresSocketAndOldCallbacksStayStale() {
@@ -276,21 +275,21 @@ class ControlBackpressureTest {
         val capture = connection.capture
         try {
             val socket = connection.recover()
-            val generation = capture.connectionSnapshot
+            val generation = capture.control.connectionSnapshot
             socket.rejectType = "rendered"
-            capture.sendRendered(10, 20)
-            assertFalse(capture.isControlConnected())
+            capture.control.sendRendered(10, 20)
+            assertFalse(capture.control.isControlConnected())
             assertTrue(socket.cancelled)
-            assertTrue(!capture.isCurrentConnection(generation))
+            assertTrue(!capture.control.isCurrentConnection(generation))
             val next = connection.recover()
-            val current = capture.connectionSnapshot
+            val current = capture.control.connectionSnapshot
             socket.listener.onFailure(socket, java.io.IOException("late failure"), null)
             socket.listener.onClosed(socket, 1000, "late close")
             socket.open()
-            assertEquals(current, capture.connectionSnapshot)
-            capture.sendRendered(11, 30)
+            assertEquals(current, capture.control.connectionSnapshot)
+            capture.control.sendRendered(11, 30)
             assertEquals(11, next.accepted.last().getInt("seq"))
-        } finally { capture.disconnect() }
+        } finally { capture.control.disconnect() }
     }
     @Test fun t387_refusalSchedulesAutomaticRecoveryAndReportsQueuePressure() {
         val connection = Connection()
@@ -300,7 +299,7 @@ class ControlBackpressureTest {
             connection.created.clear()
             val before = socket.queueSize()
             socket.rejectType = "rendered"
-            capture.sendRendered(1, 10)
+            capture.control.sendRendered(1, 10)
             val stats = capture.control.statistics()
             assertEquals(2L, stats.accepted)
             assertEquals(1L, stats.rejected)
@@ -310,9 +309,9 @@ class ControlBackpressureTest {
             assertNotNull("T387 failed send must schedule reconnect", next)
             next!!.open()
             next.greet()
-            assertTrue(capture.controlConnected.value)
+            assertTrue(capture.control.controlConnected.value)
             assertEquals(listOf("auth", "resolution"), next.types())
-        } finally { capture.disconnect() }
+        } finally { capture.control.disconnect() }
     }
 
     @Test fun t387_statisticsUseBoundedScalarsAndClampFutureSamples() {
@@ -328,32 +327,32 @@ class ControlBackpressureTest {
         val capture = connection.capture
         try {
             val old = connection.connect().also { it.open() }
-            assertFalse(capture.controlConnected.value)
+            assertFalse(capture.control.controlConnected.value)
             old.listener.onMessage(old, """{"status":"connected"}""")
-            assertTrue(capture.controlConnected.value)
+            assertTrue(capture.control.controlConnected.value)
             old.listener.onMessage(old, """{"status":"mode"}""")
-            assertTrue(capture.controlConnected.value)
-            capture.disconnect()
-            assertFalse(capture.controlConnected.value)
+            assertTrue(capture.control.controlConnected.value)
+            capture.control.disconnect()
+            assertFalse(capture.control.controlConnected.value)
             val next = connection.connect().also { it.open() }
             old.listener.onMessage(old, """{"status":"connected"}""")
-            assertFalse(capture.controlConnected.value)
+            assertFalse(capture.control.controlConnected.value)
             next.listener.onMessage(next, """{"status":"connected"}""")
-            assertTrue(capture.controlConnected.value)
-        } finally { capture.disconnect() }
+            assertTrue(capture.control.controlConnected.value)
+        } finally { capture.control.disconnect() }
     }
 
     @Test fun t1039_faultyOptionalObserverCannotPreventControlRevocationAndOriginalClose() {
         val connection = Connection()
         val capture = connection.capture
         val original = connection.recover()
-        capture.onDisplayActivityKnown = { error("T1039 observer fault") }
+        capture.control.onDisplayActivityKnown = { error("T1039 observer fault") }
         try {
-            val stopped = runCatching { capture.disconnect() }
+            val stopped = runCatching { capture.control.disconnect() }
             assertTrue("T1039 optional observer interrupted native control cleanup", stopped.isSuccess)
-            assertFalse(capture.controlConnected.value)
+            assertFalse(capture.control.controlConnected.value)
             assertTrue(original.closed)
-        } finally { capture.onDisplayActivityKnown = null; capture.disconnect() }
+        } finally { capture.control.onDisplayActivityKnown = null; capture.control.disconnect() }
     }
 
 }

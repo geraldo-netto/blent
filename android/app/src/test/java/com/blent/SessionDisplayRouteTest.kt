@@ -27,12 +27,13 @@ internal class DisplayRouteSocket(private val request: Request) : WebSocket {
 internal class SessionDisplayRig(sequence: DisplayRouteSequence = DisplayRouteSequence()) {
     val prefs = Prefs(RuntimeEnvironment.getApplication()).apply { checkUpdates = false; hostToken = "a".repeat(64) }
     val sockets = ArrayList<Pair<DisplayRouteSocket, WebSocketListener>>()
-    val control = TouchCapture(WebSocket.Factory { request, listener ->
+    val tablet = TabletControl(WebSocket.Factory { request, listener ->
         DisplayRouteSocket(request).also { sockets.add(it to listener) }
     })
+    val control = tablet.control
     val receiver = VideoReceiver { error("T907 no native video without a Surface") }
     val callbacks = java.util.concurrent.ConcurrentLinkedQueue<() -> Unit>()
-    val session = SessionCoordinator(prefs, { callbacks.add(it) }, receiver, control, routeSequence = sequence)
+    val session = SessionCoordinator(prefs, { callbacks.add(it) }, receiver, tablet, routeSequence = sequence)
     val endpoint = DisplayEndpoint("b".repeat(64), 23456, 23457)
     fun selectDisplay(endpoint: DisplayEndpoint?) {
         prefs.cutOffAdbDelivery()
@@ -124,7 +125,7 @@ class SessionDisplayRouteTest {
                 get() = rig.receiver.routes
                 set(value) { rig.receiver.routes = value; if (value != null) error("endpoint rejected") }
         }
-        val session = SessionCoordinator(rig.prefs, {}, broken, rig.control)
+        val session = SessionCoordinator(rig.prefs, {}, broken, rig.tablet)
         session.start()
         try {
             rig.prefs.cutOffAdbDelivery()

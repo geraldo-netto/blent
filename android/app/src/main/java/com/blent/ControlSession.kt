@@ -41,7 +41,7 @@ internal class ControlSession(
 ) {
     private companion object {
         const val TAG = CONTROL_LOG_TAG
-        const val RECONNECT_DELAY_MS = TouchCapture.RECONNECT_DELAY_MS
+        const val RECONNECT_DELAY_MS = 2000L
     }
 
     private val activity = DisplayActivitySource()
