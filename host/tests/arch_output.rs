@@ -66,6 +66,15 @@ fn prepare(root: &Path, version: &str) -> std::path::PathBuf {
     }
     // T1811: use the canonical renderer/setup assets staged by the current package.
     for (name, content) in [
+        ("Makefile", include_str!("../../Makefile")),
+        (
+            "packaging/appimage/rust_build.py",
+            include_str!("../../packaging/appimage/rust_build.py"),
+        ),
+        (
+            "packaging/linux-payload.conf",
+            include_str!("../../packaging/linux-payload.conf"),
+        ),
         (
             "scripts/blent.service",
             include_str!("../../scripts/blent.service"),
@@ -91,7 +100,23 @@ fn prepare(root: &Path, version: &str) -> std::path::PathBuf {
         "evdi-2713cd41932f2bd8697953a205862a68a966b5ba/library/libevdi.so.1.15.0",
         "fixture",
     );
-    executable(root, "bin/make", "#!/bin/sh\ncase \"$*\" in *host/accessory*) mkdir -p target/release; printf '#!/bin/sh\\necho fresh-blent-usb-io\\n' > target/release/blent-usb-io;; esac\nexit 0\n");
+    executable(
+        root,
+        "bin/make",
+        r#"#!/bin/sh
+set -eu
+case " $* " in
+    *" build "*) exec /usr/bin/make MAKE=make "$@" ;;
+    *" -C host/accessory "*)
+        for arg in "$@"; do
+            case "$arg" in OUTPUT=*) output=${arg#OUTPUT=} ;; esac
+        done
+        mkdir -p "$(dirname "$output")"
+        printf '#!/bin/sh\necho fresh-blent-usb-io\n' > "$output"
+        ;;
+esac
+"#,
+    );
     executable(root, "bin/gcc", "#!/bin/sh\nexit 0\n");
     let output = Command::new("cargo")
         .args(["generate-lockfile", "--offline"])
