@@ -96,11 +96,9 @@ fn token_path() -> Result<PathBuf> {
     Ok(runtime_dir()?.join("token"))
 }
 
-pub use crate::credentials::{random_token, token_matches};
-
 /// Create the initial private credential file; attachments rotate it thereafter.
 pub fn new_session_token() -> Result<String> {
-    let token = random_token()?;
+    let token = crate::credentials::random_token()?;
     let path = token_path()?;
     let _ = std::fs::remove_file(&path);
     let mut f = std::fs::OpenOptions::new()
@@ -154,6 +152,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::credentials::{random_token, token_matches};
     use std::os::unix::fs::PermissionsExt;
 
     #[test]

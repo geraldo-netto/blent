@@ -46,7 +46,7 @@ pub(super) async fn run() -> Result<()> {
     } else {
         Arc::new(TcpListener::bind("127.0.0.1:0").await?)
     };
-    let token = blent_config::runtime::random_token()?;
+    let token = blent_config::credentials::random_token()?;
     let mut mapping = Observations::<1>::default();
     let created = probe::Lease::create(
         "/usr/bin/adb".into(),

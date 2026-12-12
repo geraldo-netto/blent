@@ -38,7 +38,7 @@ pub async fn header(reader: &mut (impl AsyncRead + Unpin), token: &str) -> Resul
     ensure!(&bytes[..8] == MAGIC, "unsupported camera protocol");
     let presented = std::str::from_utf8(&bytes[8..72])?;
     ensure!(
-        blent_config::runtime::token_matches(token, presented),
+        blent_config::credentials::token_matches(token, presented),
         "camera authentication failed"
     );
     ensure!(bytes[72] <= 1, "invalid camera identity");
