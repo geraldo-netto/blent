@@ -2,7 +2,7 @@
 """T400: paced raw-input admission to stock FFmpeg framecrc packet delivery."""
 import codec_host as HOST
 import argparse
-import hashlib
+from codec_artifacts import document
 import json
 from pathlib import Path
 import profile_process as owned
@@ -20,12 +20,12 @@ def main():
     parser.add_argument('--vaapi-device', default='/dev/dri/renderD128')
     args = parser.parse_args()
     meta = json.loads((args.corpus / 'metadata.json').read_text())
-    selected = json.loads(args.selection.read_text())['selections']
+    selection, selection_hash = document(args.selection)
+    selected = selection['selections']
     if args.encoder:
         selected = [item for item in selected if item['encoder'] in args.encoder]
     args.output.mkdir()
-    (args.output / 'metadata.json').write_text(json.dumps(dict(corpus=meta, selection_sha256=
-        hashlib.sha256(args.selection.read_bytes()).hexdigest(), ffmpeg=owned.output(['ffmpeg', '-version']).decode(),
+    (args.output / 'metadata.json').write_text(json.dumps(dict(corpus=meta, selection_sha256=selection_hash, ffmpeg=owned.output(['ffmpeg', '-version']).decode(),
         boundary='scheduled in-memory NV12 write start to stdout framecrc packet line; includes pipe/muxer/checksum costs',
         trials=args.trials, encoders=args.encoder, async_depth=args.async_depth), indent=2) + '\n')
     scenes = {scene['scene']: scene for scene in meta['scenes']}

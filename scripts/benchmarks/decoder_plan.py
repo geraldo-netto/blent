@@ -1,6 +1,6 @@
 """Run an explicit decoder experiment plan, aborting on interruption or failure."""
 import decoder_device as DEVICE
-import hashlib
+from codec_artifacts import document
 import json
 from pathlib import Path
 import re
@@ -41,7 +41,7 @@ def verify_apk(serial, provenance):
 
 
 def run(args):
-    plan = json.loads(args.plan.read_text())
+    plan, plan_sha256 = document(args.plan)
     validate(plan)
     provenance = json.loads(args.provenance.read_text())
     package = provenance['package']
@@ -49,7 +49,7 @@ def run(args):
         raise ValueError('unexpected replay package')
     variant = package.rsplit('.', 1)[1]
     args.output.mkdir()
-    metadata = dict(plan=plan, plan_sha256=hashlib.sha256(args.plan.read_bytes()).hexdigest(),
+    metadata = dict(plan=plan, plan_sha256=plan_sha256,
                     provenance=provenance, serial=args.serial,
                     fingerprint=Device(args.serial).fingerprint())
     verify_apk(args.serial, provenance)

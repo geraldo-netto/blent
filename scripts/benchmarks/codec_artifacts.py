@@ -10,6 +10,11 @@ import subprocess
 from tempfile import TemporaryDirectory
 
 
+def document(path):
+    data = path.read_bytes()
+    return json.loads(data), hashlib.sha256(data).hexdigest()
+
+
 def digest(path):
     with Path(path).open('rb') as source:
         return hashlib.file_digest(source, 'sha256').hexdigest()

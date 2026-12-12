@@ -110,3 +110,26 @@ class CodecDeliveryTests(unittest.TestCase):
             args.provenance.write_text(json.dumps(dict(package='candidate', apk_sha256='0'*64)))
             with patch.object(decoder_plan, 'Device', side_effect=AssertionError('unexpected device access')), self.assertRaises(ValueError):
                 decoder_plan.run(args)
+
+    def test_t2330_plan_digest_identifies_bytes_that_were_parsed(self):
+        import decoder_plan
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            args = SimpleNamespace(plan=root/'plan', provenance=root/'provenance', output=root/'output', serial='device')
+            args.provenance.write_text(json.dumps(dict(package='com.blent.decoderbench.candidate', apk_sha256='0'*64)))
+            plan = json.dumps([dict(scene='motion', profile='legacy', rate=60,
+                                    seconds=2, warmup=0, trial=0, fixture='clip')]).encode()
+            args.plan.write_bytes(plan)
+            parse = json.loads
+            def swap(data):
+                result = parse(data)
+                if isinstance(result, list):
+                    args.plan.write_bytes(b'[]')
+                return result
+            with patch.object(json, 'loads', side_effect=swap), patch.object(decoder_plan, 'Device') as device, patch.object(decoder_plan.DEVICE, 'trial'):
+                device.return_value.fingerprint.return_value = 'fixture'
+                device.return_value.apk_sha256.return_value = '0'*64
+                decoder_plan.run(args)
+            saved = parse((args.output/'metadata.json').read_text())
+            self.assertEqual(saved['plan_sha256'], hashlib.sha256(plan).hexdigest())
