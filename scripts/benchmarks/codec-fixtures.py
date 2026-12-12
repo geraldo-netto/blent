@@ -2,7 +2,6 @@
 """T400: preserve selected encoded access units in versioned decoder fixtures."""
 import codec_artifacts as ARTIFACTS
 import argparse
-import hashlib
 import json
 from pathlib import Path
 from codec_fixtures import (
@@ -36,8 +35,8 @@ def main():
         config = config_for(frames[0], codec)
         write_fixture(fixture, MIMES[codec], meta, config, frames)
         results.append(dict(scene=row['scene'], encoder=row['encoder'], codec=codec, mime=MIMES[codec],
-            fixture=fixture.name, fixture_sha256=hashlib.sha256(fixture.read_bytes()).hexdigest(),
-            source_sha256=hashlib.sha256(source.read_bytes()).hexdigest(), command=command,
+            fixture=fixture.name, fixture_sha256=ARTIFACTS.digest(fixture),
+            source_sha256=ARTIFACTS.digest(source), command=command,
             quality=row['quality'], config_bytes=len(config), frames=len(frames), wire_payload_bytes=sum(map(len, frames))))
     (args.output / 'metadata.json').write_text(json.dumps(dict(corpus=meta, fixtures=results), indent=2) + '\n')
 

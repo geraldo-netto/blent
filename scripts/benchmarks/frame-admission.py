@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T399: skip whole raw pictures before encoding; quantify held-frame quality."""
 import argparse
-import hashlib
+from codec_artifacts import digest
 import json
 import math
 import mmap
@@ -55,7 +55,7 @@ def trial(args, meta, scene, rate):
                        'packet=pts_time,flags', '-of', 'json', str(encoded)], text=True))['packets']
     row = dict(scene=scene['scene'], fps=rate, source_sha256=scene['sha256'], command=command,
                admitted_frames=expected, omitted_raw_frames=meta['frames'] - expected, encoded_bytes=encoded.stat().st_size,
-               encoded_sha256=hashlib.sha256(encoded.read_bytes()).hexdigest(), encode_wall_seconds=elapsed,
+               encoded_sha256=digest(encoded), encode_wall_seconds=elapsed,
                keyframe_times=[p['pts_time'] for p in probe if p['flags'].startswith('K')],
                held_picture_quality=held_quality(source, decoded, frame_bytes, meta['frames'], step))
     (folder / 'result.json').write_text(json.dumps(row, indent=2) + '\n')

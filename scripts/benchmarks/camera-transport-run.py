@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run T608 trials in disposable user/network namespaces; never alter host routes."""
 import argparse
+from codec_artifacts import digest
 import hashlib
 import json
 import os
@@ -27,7 +28,7 @@ def run(args):
                 row = json.loads(path.read_text())
                 row['trial'] = trial
                 records.append(row)
-    metadata = dict(kernel=platform.platform(), fixture_sha256=hashlib.sha256(args.fixture.read_bytes()).hexdigest(),
+    metadata = dict(kernel=platform.platform(), fixture_sha256=digest(args.fixture),
                     trials=args.trials, timestamp=time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
                     netem_seed='unsupported by installed iproute2; interleaved independent random trials',
                     sources={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in [*script.parent.glob('camera*transport*.py'), script.parent / 'camera_datagram.py']})

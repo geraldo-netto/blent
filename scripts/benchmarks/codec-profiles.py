@@ -4,7 +4,6 @@ import codec_artifacts as ARTIFACTS
 import codec_host as HOST
 import codec_fixtures as FIXTURE
 import argparse
-import hashlib
 import json
 from pathlib import Path
 import shutil
@@ -33,7 +32,7 @@ def trial(args, meta, scene, profile, coder):
     frames = FIXTURE.annex_frames(raw)
     fixture = folder / 'stream.bin'
     FIXTURE.write_fixture(fixture, 'video/avc', meta, FIXTURE.config_for(frames[0], 'h264'), frames)
-    result.update(encoded_bytes=encoded_size, sha256=encoded_hash, fixture_sha256=hashlib.sha256(fixture.read_bytes()).hexdigest())
+    result.update(encoded_bytes=encoded_size, sha256=encoded_hash, fixture_sha256=ARTIFACTS.digest(fixture))
     (folder / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
     print(name, result['encoded_bytes'], result['psnr_db'], flush=True)
 

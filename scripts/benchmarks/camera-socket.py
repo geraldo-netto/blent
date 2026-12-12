@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """T607 byte-exact H264 replay receiver; run under strace for isolated counts."""
 import argparse
-import hashlib
+from codec_artifacts import digest
 import json
 from pathlib import Path
 import resource
@@ -27,7 +27,7 @@ def main():
             connection.settimeout(20)
             rows.append(receive(connection, packets))
     result = dict(rows=rows, max_rss_kib=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss,
-                  fixture_sha256=hashlib.sha256(args.fixture.read_bytes()).hexdigest())
+                  fixture_sha256=digest(args.fixture))
     (args.output / 'host.json').write_text(json.dumps(result, indent=2) + '\n')
 
 

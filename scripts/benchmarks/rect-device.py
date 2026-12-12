@@ -2,7 +2,7 @@
 """T419 short, foreground-guarded local rectangle/hardware-video comparisons."""
 import argparse
 import base64
-import hashlib
+from codec_artifacts import digest
 import json
 from pathlib import Path
 import time
@@ -78,7 +78,7 @@ def trial(device, args, scene, rate, codec, number):
                '--es', 'selection', encoded]
     device.launch(folder, *command)
     observed = observed_trial(device, args, folder)
-    observed.update(scene=scene, case=codec, fixture_sha256=hashlib.sha256(fixture.read_bytes()).hexdigest())
+    observed.update(scene=scene, case=codec, fixture_sha256=digest(fixture))
     (folder / 'result.json').write_text(json.dumps(observed, indent=2) + '\n')
     (folder / 'battery-after.txt').write_text(device.battery())
     (folder / 'thermal-after.txt').write_text(device.thermal())

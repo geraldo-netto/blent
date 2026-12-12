@@ -20,5 +20,5 @@ def generate(args):
     config = config_for(frames[0], 'h264')
     write_fixture(args.output, 'video/avc', dict(width=1280, height=800, fps=60, frames=360), config, frames)
     metadata = dict(command=command, ffmpeg=subprocess.check_output(['ffmpeg', '-version'], text=True), scene=args.scene,
-                    fixture_sha256=hashlib.sha256(args.output.read_bytes()).hexdigest(), stream_sha256=hashlib.sha256(data).hexdigest(), frames=len(frames))
+                    fixture_sha256=artifacts.digest(args.output), stream_sha256=hashlib.sha256(data).hexdigest(), frames=len(frames))
     args.output.with_suffix('.json').write_text(json.dumps(metadata, indent=2) + '\n')
