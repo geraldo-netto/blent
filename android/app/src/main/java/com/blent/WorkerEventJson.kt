@@ -8,7 +8,7 @@ internal object WorkerEventJson {
     fun encode(event: WorkerEvent): String = when (event) {
         is WorkerEvent.Status -> JSONObject().put("type", "status").put("text", event.text.take(2048))
         is WorkerEvent.Result -> JSONObject().put("type", "result").put("text", event.text)
-        is WorkerEvent.Ended -> JSONObject().put("type", "ended").put("failure", event.failure?.take(2048))
+        is WorkerEvent.Ended -> JSONObject().put("type", "ended").put("released", event.released).put("failure", event.failure?.take(2048))
         is WorkerEvent.Rendered -> JSONObject().put("type", "rendered").put("sequence", event.sequence).put("decode", event.decodeMicros).put("decoder", event.decoder)
         is WorkerEvent.Display -> display(event)
         is WorkerEvent.WakeReady -> WakeTaskJson.encodeReady(event)
@@ -20,7 +20,7 @@ internal object WorkerEventJson {
         return when (v.getString("type")) {
             "status" -> WorkerEvent.Status(v.getString("text"))
             "result" -> WorkerEvent.Result(v.getString("text"))
-            "ended" -> WorkerEvent.Ended(optional(v, "failure"))
+            "ended" -> WorkerEvent.Ended(optional(v, "failure"), requireNotNull(v.opt("released") as? Boolean))
             "rendered" -> WorkerEvent.Rendered(v.getInt("sequence"), v.getInt("decode"), optional(v, "decoder"))
             "wake_ready" -> WakeTaskJson.decodeReady(v)
             "display" -> WorkerEvent.Display(v.getBoolean("connected"), v.getDouble("fps").toFloat(), v.getDouble("mbps").toFloat(),

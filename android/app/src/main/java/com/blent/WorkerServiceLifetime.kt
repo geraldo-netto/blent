@@ -16,13 +16,15 @@ internal enum class WorkerServiceMode(
     CONNECTION(true, false, true, true),
 }
 
+internal data class WorkerCompletion(val failure: Exception?, val released: Boolean)
+
 /** Service-process owner of the first START, its callback and its retained run.
  * STOP requests cancellation. Ended follows retirement attempts, and only the
  * client observing original process death can settle forced retirement. */
 internal class WorkerServiceLifetime<R : LifecycleRun>(
     private val mode: WorkerServiceMode,
     private val terminate: () -> Unit,
-    private val ended: (Exception?) -> Unit,
+    private val ended: (WorkerCompletion) -> Unit,
     private val running: (R) -> Unit = {},
     private val settled: () -> Unit = {},
 ) {
@@ -35,6 +37,8 @@ internal class WorkerServiceLifetime<R : LifecycleRun>(
     @Volatile var finished = false
         private set
     private var execution: Job? = null
+    // Keep an uncertain native borrow reachable until process death.
+    private var borrowedRelease: (() -> Unit)? = null
     @Volatile private var run: R? = null
     @Volatile private var callback: IBinder? = null
     private val clientDeath = IBinder.DeathRecipient { terminate() }
@@ -69,9 +73,10 @@ internal class WorkerServiceLifetime<R : LifecycleRun>(
     fun launch(task: suspend CoroutineScope.() -> Unit): Job = scope.launch(block = task)
 
     fun start(remote: IBinder, deliver: suspend () -> Unit, create: () -> R, release: () -> Unit = {}) {
+        borrowedRelease = release
         callback = remote
         if (mode.linkBeforeExecution) linkAndDeliver(remote, deliver)
-        execution = launch { execute(remote, deliver, create, release) }
+        execution = launch { execute(remote, deliver, create) }
     }
 
     private fun linkAndDeliver(remote: IBinder, deliver: suspend () -> Unit) {
@@ -90,7 +95,7 @@ internal class WorkerServiceLifetime<R : LifecycleRun>(
         catch (error: Exception) { terminate(); throw error }
     }
 
-    private suspend fun execute(remote: IBinder, deliver: suspend () -> Unit, create: () -> R, release: () -> Unit) {
+    private suspend fun execute(remote: IBinder, deliver: suspend () -> Unit, create: () -> R) {
         var failure: Exception? = null
         try {
             linkOnExecution(remote, deliver)
@@ -103,19 +108,26 @@ internal class WorkerServiceLifetime<R : LifecycleRun>(
             if (error !is CancellationException) failure = error
         } finally {
             withContext(NonCancellable) {
-                try { finish(failure, release) }
+                try { finish(failure) }
                 finally { finished = true; settled() }
             }
         }
     }
 
-    private suspend fun finish(original: Exception?, release: () -> Unit) {
+    private suspend fun finish(original: Exception?) {
         var failure = original
         try { run?.let(::cancelNative) } catch (error: Exception) { failure = reportFailure(failure, error) }
-        try { run?.retire() } catch (error: Exception) { failure = reportFailure(failure, error) }
-        try { release() } catch (error: Exception) { failure = reportFailure(failure, error) }
+        // The native run may still borrow the surface if its retirement throws.
+        val completion = try {
+            run?.retire()
+            borrowedRelease?.invoke()
+            borrowedRelease = null
+            WorkerCompletion(failure, released = true)
+        } catch (error: Exception) {
+            WorkerCompletion(reportFailure(failure, error), released = false)
+        }
         finished = true
-        ended(failure)
+        ended(completion)
     }
 
     private fun reportFailure(original: Exception?, cleanup: Exception): Exception =

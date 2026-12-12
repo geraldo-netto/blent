@@ -75,7 +75,7 @@ internal class WorkerTestBridge(
     private suspend fun settle(original: Execution, failure: Exception?) = withContext(NonCancellable) {
         val cleanup = close(original)
         original.settled.complete(cleanup)
-        WorkerIpc.event(original.remote, original.revision, WorkerEventJson.encode(WorkerEvent.Ended((cleanup ?: failure)?.message)))
+        WorkerIpc.event(original.remote, original.revision, WorkerEventJson.encode(WorkerEvent.Ended((cleanup ?: failure)?.message, released = cleanup == null)))
         if (cleanup != null && cleanup !is Exception) throw cleanup
     }
     private suspend fun close(original: Execution): Throwable? {

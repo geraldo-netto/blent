@@ -11,7 +11,10 @@ import kotlinx.coroutines.*
 abstract class MediaWorkerService : Service() {
     private val events = WorkerMailbox()
     private val lifetime = WorkerServiceLifetime<LifecycleRun>(
-        WorkerServiceMode.MEDIA, ::terminate, { publish(WorkerEvent.Ended(it?.message)) },
+        WorkerServiceMode.MEDIA, ::terminate, { result ->
+            val message = result.failure?.let { it.message ?: it.javaClass.simpleName }
+            publish(WorkerEvent.Ended(message, result.released))
+        },
     )
     internal abstract fun accepts(task: MediaTask): Boolean
     internal open fun createRun(task: MediaTask, surface: Surface?, report: (WorkerEvent) -> Unit): LifecycleRun =

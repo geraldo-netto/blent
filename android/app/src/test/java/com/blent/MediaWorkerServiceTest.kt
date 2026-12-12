@@ -107,6 +107,23 @@ class MediaWorkerServiceTest {
             } finally { controller.destroy(); surface.release() }
         }
     }
+    @Test fun t2445TerminalCarriesNativeReleaseOutcomeIndependentlyOfMessages() = runBlocking {
+        for (error in listOf(null, Exception(), Exception("surface release failed"))) {
+            val controller = Robolectric.buildService(WorkerProbeService::class.java).create()
+            val service = controller.get()
+            val lifetime = ReflectionHelpers.getField<WorkerServiceLifetime<LifecycleRun>>(service, "lifetime")
+            val mailbox = ReflectionHelpers.getField<WorkerMailbox>(service, "events")
+            try {
+                lifetime.start(Events(), {}, { failingRun("execute", AtomicInteger()) }, { error?.let { throw it } })
+                val terminal = withTimeout(2000) { mailbox.receive() }
+                assertEquals(error == null, org.json.JSONObject(terminal.text).opt("released"))
+                assertNotNull((terminal.event as WorkerEvent.Ended).failure)
+                val retained = ReflectionHelpers.getField<(() -> Unit)?>(lifetime, "borrowedRelease")
+                assertEquals(error != null, retained != null)
+            } finally { controller.destroy(); service.awaitServiceRetirement() }
+        }
+    }
+
     // T866: keep fault injection separate from worker ownership assertions.
     private fun failingRun(phase: String, retired: AtomicInteger): LifecycleRun {
         if (phase == "create") error("create")

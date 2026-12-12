@@ -12,7 +12,7 @@ internal sealed interface MediaTask {
 internal sealed interface WorkerEvent {
     data class Status(val text: String) : WorkerEvent
     data class Result(val text: String) : WorkerEvent
-    data class Ended(val failure: String?) : WorkerEvent
+    data class Ended(val failure: String?, val released: Boolean) : WorkerEvent
     data class Rendered(val sequence: Int, val decodeMicros: Int, val decoder: String?) : WorkerEvent
     data class Display(val connected: Boolean, val fps: Float, val mbps: Float,
         val startup: String?, val retirement: String?, val diagnostics: DecoderDiagnostics) : WorkerEvent

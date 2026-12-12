@@ -21,6 +21,7 @@ internal class AndroidWorkerRun(
     private val generation = generations.next()
     private val app = context.applicationContext
     private val mailbox = WorkerMailbox()
+    private val releaseConfirmed = java.util.concurrent.atomic.AtomicReference<Boolean?>()
     private val stopped = AtomicBoolean()
     private val admitted = AtomicBoolean()
     private val control = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -40,7 +41,10 @@ internal class AndroidWorkerRun(
     }
     private fun receiveEvent(text: String) {
         val event = WorkerEventJson.decode(text)
-        if (event is WorkerEvent.Ended) process.ended.complete(Unit)
+        if (event is WorkerEvent.Ended) {
+            if (!releaseConfirmed.compareAndSet(null, event.released)) return
+            process.ended.complete(Unit)
+        }
         if (!stopped.get()) check(mailbox.offer(WorkerMessage(event, text))) { "Worker event backlog exceeded" }
     }
     private val process = WorkerProcessLifetime(app, control, graceMillis,
@@ -95,6 +99,7 @@ internal class AndroidWorkerRun(
             val event = mailbox.receive().event
             if (event is WorkerEvent.Ended) {
                 event.failure?.let { throw IOException(it) }
+                if (!event.released) throw IOException("Media worker release unconfirmed")
                 return
             }
             if (!stopped.get()) report(event)
@@ -111,8 +116,8 @@ internal class AndroidWorkerRun(
     override suspend fun retire() {
         cancel()
         process.retire(exitMillis, original = { outgoing?.join() })
-        // A terminal event follows worker-side release of the borrowed output.
-        if (process.startExposed && !process.ended.isCompleted) onUncleanExit()
+        // Process death ends access. Reusing the same surface also requires confirmed release.
+        if (process.startExposed && releaseConfirmed.get() != true) onUncleanExit()
     }
     internal fun serviceClass(value: MediaTask): Class<out MediaWorkerService> = when (value) {
         is MediaTask.Display -> DisplayWorkerService::class.java

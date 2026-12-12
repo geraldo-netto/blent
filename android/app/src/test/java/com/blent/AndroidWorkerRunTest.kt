@@ -90,7 +90,7 @@ class AndroidWorkerRunTest {
         var failLink = false
         var failStop = false
         var stop: (Endpoint) -> Unit = {}
-        var start: (Endpoint) -> Unit = { it.emit(WorkerEvent.Result("ok")); it.emit(WorkerEvent.Ended(null)) }
+        var start: (Endpoint) -> Unit = { it.emit(WorkerEvent.Result("ok")); it.emit(WorkerEvent.Ended(null, released = true)) }
         override fun linkToDeath(recipient: IBinder.DeathRecipient, flags: Int) {
             if (failLink) throw RemoteException("dead binding")
             deaths.add(recipient)
@@ -150,7 +150,7 @@ class AndroidWorkerRunTest {
     @Test fun t809_workerResultRequiresGenerationAndConfirmedDeathBeforeRetirement() = runBlocking {
         val endpoint = Endpoint().apply { start = {
             it.emit(WorkerEvent.Status("stale"), it.revision - 1)
-            it.emit(WorkerEvent.Result("ok")); it.emit(WorkerEvent.Ended(null))
+            it.emit(WorkerEvent.Result("ok")); it.emit(WorkerEvent.Ended(null, released = true))
         } }
         val context = Context(endpoint)
         val events = mutableListOf<WorkerEvent>()
@@ -184,7 +184,7 @@ class AndroidWorkerRunTest {
         assertTrue(runCatching { run.retire() }.exceptionOrNull() is TimeoutCancellationException)
         assertEquals("T885 keep incomplete ownership bound", 0, context.unbinds)
         endpoint.alive = false; run.retire(); assertEquals(1, context.unbinds)
-        val error = Endpoint().apply { start = { it.emit(WorkerEvent.Ended("native failed")) } }
+        val error = Endpoint().apply { start = { it.emit(WorkerEvent.Ended("native failed", released = true)) } }
         val failed = AndroidWorkerRun(Context(error), task, graceMillis = 1)
         assertEquals("native failed", runCatching { failed.execute() }.exceptionOrNull()?.message)
         failed.retire()
@@ -391,7 +391,7 @@ class AndroidWorkerRunTest {
                 remote.emit(WorkerEvent.Status("stale"), revision)
             }
             remote.emit(WorkerEvent.Result("current"))
-            remote.emit(WorkerEvent.Ended(null))
+            remote.emit(WorkerEvent.Ended(null, released = true))
         } }
         val context = Context(endpoint)
         val generations = WorkerGenerations(Long.MAX_VALUE - 1)
@@ -415,12 +415,27 @@ class AndroidWorkerRunTest {
         assertTrue(endpoint.commands.containsAll(listOf(WorkerIpc.START, WorkerIpc.STOP, WorkerIpc.EXIT)))
     }
 
+    @Test fun t2445UnconfirmedReleaseRequiresFreshSurfaceEvenAfterOriginalDeath() = runBlocking {
+        for (detail in listOf("", ",\"failure\":\"cleanup failed\"")) {
+            val endpoint = Endpoint().apply {
+                start = { it.raw("""{"type":"ended","released":false$detail}""") }
+            }
+            var invalidated = false
+            val run = AndroidWorkerRun(Context(endpoint), task, onUncleanExit = { invalidated = true })
+            try {
+                runCatching { run.execute() }
+            } finally { run.retire() }
+            assertFalse(endpoint.alive)
+            assertTrue("T2445 terminal event with unconfirmed release reused the original surface", invalidated)
+        }
+    }
+
     @Test fun t1563EndedAcknowledgementBypassesGraceButNotOriginalDeath() = runBlocking {
         for (endedBeforeStop in listOf(false, true)) {
             val endpoint = Endpoint().apply {
                 killWorks = false
-                start = { if (endedBeforeStop) it.emit(WorkerEvent.Ended(null)) }
-                stop = { if (!endedBeforeStop) it.emit(WorkerEvent.Ended(null)) }
+                start = { if (endedBeforeStop) it.emit(WorkerEvent.Ended(null, released = true)) }
+                stop = { if (!endedBeforeStop) it.emit(WorkerEvent.Ended(null, released = true)) }
             }
             val context = Context(endpoint)
             val run = AndroidWorkerRun(context, task, graceMillis = 60000, exitMillis = 40)
@@ -453,11 +468,11 @@ class AndroidWorkerRunTest {
             withTimeout(2000) { while (endpoint.callback == null) delay(1) }
             run.cancel()
             withTimeout(2000) { while (!endpoint.commands.contains(WorkerIpc.STOP)) delay(1) }
-            endpoint.emit(WorkerEvent.Ended(null), endpoint.revision - 1)
+            endpoint.emit(WorkerEvent.Ended(null, released = true), endpoint.revision - 1)
             endpoint.emit(WorkerEvent.Status("late"))
             delay(50)
             assertFalse(endpoint.commands.contains(WorkerIpc.EXIT))
-            endpoint.emit(WorkerEvent.Ended("cleanup failed"))
+            endpoint.emit(WorkerEvent.Ended("cleanup failed", released = false))
             withTimeout(1000) { while (!endpoint.commands.contains(WorkerIpc.EXIT)) delay(1) }
             assertEquals(0, context.unbinds)
         } finally {
@@ -468,7 +483,7 @@ class AndroidWorkerRunTest {
     }
 
     @Test fun t1563MeasureHostedRetirementWithDefaultGrace() = runBlocking {
-        val endpoint = Endpoint().apply { start = {}; stop = { it.emit(WorkerEvent.Ended(null)) } }
+        val endpoint = Endpoint().apply { start = {}; stop = { it.emit(WorkerEvent.Ended(null, released = true)) } }
         val context = Context(endpoint)
         val run = AndroidWorkerRun(context, task)
         val execution = async(Dispatchers.Default) { runCatching { run.execute() } }

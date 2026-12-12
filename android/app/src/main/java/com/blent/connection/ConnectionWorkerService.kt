@@ -112,7 +112,8 @@ open class ConnectionWorkerService : Service() {
             check(events.trySend(event).isSuccess) { "Connection event backlog exceeded" }
         } catch (_: Exception) { terminate() }
     }
-    private fun ended(failure: Exception?) {
+    private fun ended(completion: com.blent.WorkerCompletion) {
+        val failure = completion.failure
         publish(ConnectionWorkerEvent.Ended(failure?.message?.replace('\u0000', '?')?.take(512)))
     }
 

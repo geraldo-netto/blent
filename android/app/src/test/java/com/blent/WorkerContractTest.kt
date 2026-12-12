@@ -81,7 +81,7 @@ class WorkerContractTest {
     }
     @Test fun t809_eventsRoundTripNullDiagnosticsAndBoundedText() {
         val active = ActiveDecoderDiagnostics("codec", "video/avc", 1280, 720, 60, true, false, null, listOf("Standard low latency=1", "quote \\\" [{}]"))
-        val events = listOf(WorkerEvent.Status("ready"), WorkerEvent.Result("{\"value\":1}"), WorkerEvent.Ended(null), WorkerEvent.Ended("failed"),
+        val events = listOf(WorkerEvent.Status("ready"), WorkerEvent.Result("{\"value\":1}"), WorkerEvent.Ended(null, released = true), WorkerEvent.Ended("failed", released = false),
             WorkerEvent.Rendered(Int.MIN_VALUE, -1, null), WorkerEvent.Rendered(Int.MAX_VALUE, 0, "receipt"),
             WorkerEvent.Display(false, 0f, 0f, null, null, DecoderDiagnostics()),
             WorkerEvent.Display(true, 59f, 2f, "starting", "stopping", DecoderDiagnostics(active, true)))
