@@ -290,41 +290,74 @@ pub(super) async fn map_x11_devices(
         let output = match output {
             Ok(Some(output)) => output,
             Ok(None) => {
+                if attempt == 39 {
+                    report_missing_x11_target(pen_only, card, connectors);
+                    return;
+                }
                 cache = Default::default();
                 continue;
             }
             Err(()) => return,
         };
-        let Some(devices) = x11_query(
-            commands,
-            xinput,
-            &["list", "--short"],
-            "xinput",
-            "xinput could not list input devices",
-        )
-        .await
-        else {
-            return;
-        };
-        if map_x11_list(
-            commands,
-            &String::from_utf8_lossy(&devices.stdout),
-            ident,
-            xinput,
-            &output,
-            expected,
-            &mut cache,
-        )
-        .await
-        {
-            return;
-        }
-        if x11_unsupported_inventory(&String::from_utf8_lossy(&devices.stdout), ident, expected) {
-            warn!("X11 exposes an owned input device without pointer capability; mapping skipped for that device");
+        if x11_inputs_settled(commands, xinput, ident, &output, expected, &mut cache).await {
             return;
         }
     }
-    warn!("X11 output or input devices not ready after 10s; check xrandr providers and xinput");
+    warn!("X11 target output is active but input mapping is incomplete after 10s; check xinput");
+}
+
+fn report_missing_x11_target(
+    pen_only: bool,
+    card: Option<u32>,
+    connectors: &[crate::vdisplay::EvdiConnector],
+) {
+    let connected = connectors
+        .iter()
+        .any(|c| c.connected && card.is_none_or(|id| id == c.card));
+    if !pen_only && !connected {
+        info!("X11 input mapping is waiting for the EVDI connector");
+    } else {
+        warn!("X11 target output is unavailable after 10s; check xrandr providers");
+    }
+}
+
+async fn x11_inputs_settled(
+    commands: &dyn CommandPort,
+    xinput: &str,
+    ident: &DeviceIdentity,
+    output: &x11_cache::Target,
+    expected: usize,
+    cache: &mut x11_cache::Mappings,
+) -> bool {
+    let Some(devices) = x11_query(
+        commands,
+        xinput,
+        &["list", "--short"],
+        "xinput",
+        "xinput could not list input devices",
+    )
+    .await
+    else {
+        return true;
+    };
+    if map_x11_list(
+        commands,
+        &String::from_utf8_lossy(&devices.stdout),
+        ident,
+        xinput,
+        output,
+        expected,
+        cache,
+    )
+    .await
+    {
+        return true;
+    }
+    if x11_unsupported_inventory(&String::from_utf8_lossy(&devices.stdout), ident, expected) {
+        warn!("X11 exposes an owned input device without pointer capability; mapping skipped for that device");
+        return true;
+    }
+    false
 }
 
 /// Cached resources suffice while only input devices are arriving. Missing or

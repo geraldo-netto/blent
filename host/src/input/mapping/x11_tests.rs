@@ -557,3 +557,42 @@ fn t1496_equal_geometry_with_distinct_serials_maps_to_its_own_connector() {
         Some("DVI-I-3-2")
     );
 }
+
+#[tokio::test]
+async fn t2133_pending_evdi_connector_reports_wait_before_input_discovery() {
+    const NAME: &str =
+        "input::mapping::x11_tests::t2133_pending_evdi_connector_reports_wait_before_input_discovery";
+    if crate::test_logging::isolated(NAME) {
+        return;
+    }
+    map_x11_devices(
+        &crate::native_commands::SystemCommands,
+        false,
+        &DeviceIdentity::for_instance(0).unwrap(),
+        Some(1),
+        1,
+        "/unavailable/xinput",
+        "/bin/true",
+        Some(&[]),
+    )
+    .await;
+    let log = crate::test_logging::text();
+    assert!(log.contains("waiting for the EVDI connector"), "{log}");
+    assert!(!log.contains("xinput"), "{log}");
+}
+
+#[test]
+fn t2133_connected_target_and_pen_mode_keep_output_diagnostics() {
+    const NAME: &str =
+        "input::mapping::x11_tests::t2133_connected_target_and_pen_mode_keep_output_diagnostics";
+    if crate::test_logging::isolated(NAME) {
+        return;
+    }
+    let devices = [connector(1, "DVI-I-1", 1280)];
+    report_missing_x11_target(false, Some(2), &devices);
+    report_missing_x11_target(false, Some(1), &devices);
+    report_missing_x11_target(true, None, &[]);
+    let log = crate::test_logging::text();
+    assert_eq!(log.matches("waiting for the EVDI connector").count(), 1);
+    assert_eq!(log.matches("check xrandr providers").count(), 2);
+}

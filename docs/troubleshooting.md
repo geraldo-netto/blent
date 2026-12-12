@@ -16,6 +16,25 @@ desktop login entry. States such as `static`, `masked` and `enabled-runtime` are
 reported by name; a failed or unreadable observation is reported as unavailable.
 Doctor does not enable, disable or rewrite either autostart route.
 
+## Tablet output returns slowly after a service restart on Cinnamon X11
+
+On December 12, 2026, the tablet output returned 13.2 seconds after daemon
+startup. The helper started about 1.2 seconds after the daemon and spent about
+11.9 seconds acquiring the EVDI card. Relative to the DRM connector event,
+RandR reported the tablet output after 27 ms, Cinnamon requested the tablet
+mode after 90 ms, and the encoder supplied its configuration after 212 ms.
+Xorg and Cinnamon kept their original process IDs through the layout change.
+
+At cold login on the same host, the interval from daemon startup to EVDI
+connection was 8.0 seconds. Mode negotiation followed in 75 ms. Both timings
+come from one observation each. The native acquisition trace identifies the
+wait before EVDI connects, without isolating an individual library call.
+
+Input mapping retries when the helper announces its card. A pending connector
+during startup needs no XInput change. If the target stays unavailable after
+EVDI connects, check the active outputs with `xrandr --current --prop`.
+If the output is active and mapping still fails, check `xinput list --short`.
+
 ## "Failed to start helper" / "evdi-helper exited prematurely"
 
 Read the preceding error. Possible causes include a missing/incompatible
