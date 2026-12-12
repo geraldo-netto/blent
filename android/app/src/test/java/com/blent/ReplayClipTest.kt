@@ -25,8 +25,14 @@ class ReplayClipTest {
         try { file.writeBytes(bytes); check(ReplayClip(file)) } finally { file.delete() }
     }
 
-    @Test fun t400_version_one_retains_h264_framing() {
-        clip(bytes(0x5553444230303031L, "ignored", byteArrayOf(1, 2), listOf(byteArrayOf(3, 4)))) {
+    @Test fun t2327_rejects_obsolete_header() {
+        assertThrows(IllegalArgumentException::class.java) {
+            clip(bytes(0x5553444230303031L, "ignored", byteArrayOf(1), listOf(byteArrayOf(2)))) { }
+        }
+    }
+
+    @Test fun t400_retains_h264_framing() {
+        clip(bytes(0x5553444230303032L, "video/avc", byteArrayOf(1, 2), listOf(byteArrayOf(3, 4)))) {
             assertEquals("video/avc", it.mime)
             assertArrayEquals(byteArrayOf(1, 2), it.config)
             assertArrayEquals(byteArrayOf(3, 4), it.frames.single())

@@ -65,15 +65,6 @@ def write_camera(path, packets):
             target.write(packet)
 
 
-def write_usdb1(path, width, height, fps, packets, config=b''):
-    with fixture_output(path, exclusive=True) as target:
-        target.write(b'USDB0001' + struct.pack('>4I', width, height, fps, len(packets)))
-        for packet in [config, *packets]:
-            if not 0 < len(packet) <= 8 * 1024 * 1024:
-                raise ValueError('codec sample exceeds fixture bound')
-            target.write(struct.pack('>I', len(packet)) + packet)
-
-
 def verify_file(path, sha256, size):
     if not isinstance(sha256, str) or not re.fullmatch('[0-9a-f]{64}', sha256):
         raise ValueError(f'Missing or invalid SHA-256 for {path}; run a fresh measurement')

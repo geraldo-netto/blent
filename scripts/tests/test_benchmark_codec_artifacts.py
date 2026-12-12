@@ -105,14 +105,15 @@ class ArtifactTests(unittest.TestCase):
             ARTIFACTS.write_camera(camera, [b'frame', b'next'])
             self.assertEqual(camera.read_bytes(), b'\x00\x00\x00\x02\x00\x00\x00\x05frame\x00\x00\x00\x04next')
             usdb = root / 'video.bin'
-            ARTIFACTS.write_usdb1(usdb, 1280, 800, 60, [b'frame'], b'config')
-            self.assertEqual(usdb.read_bytes(), b'USDB0001' + struct.pack('>4I', 1280, 800, 60, 1) +
+            FIXTURES.write_fixture(usdb, 'video/avc', dict(width=1280, height=800, fps=60, frames=1), b'config', [b'frame'])
+            self.assertEqual(usdb.read_bytes(), b'USDB0002' + struct.pack('>4IH', 1280, 800, 60, 1, 9) + b'video/avc' +
                              b'\x00\x00\x00\x06config\x00\x00\x00\x05frame')
             with self.assertRaises(ValueError):
                 ARTIFACTS.write_camera(root / 'oversized-camera.bin', [b'x' * (2 * 1024 * 1024 + 1)])
             with self.assertRaises(ValueError):
-                ARTIFACTS.write_usdb1(root / 'oversized-usdb.bin', 1, 1, 1,
-                                       [b'x' * (8 * 1024 * 1024 + 1)], b'config')
+                FIXTURES.write_fixture(root / 'oversized-usdb.bin', 'video/avc',
+                                       dict(width=16, height=16, fps=1, frames=1), b'config',
+                                       [b'x' * (8 * 1024 * 1024 + 1)])
 
     def test_t2306_failed_writes_preserve_fixtures_and_allow_retry(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -123,12 +124,12 @@ class ArtifactTests(unittest.TestCase):
                 ARTIFACTS.write_camera(camera, [b'good', b''])
             self.assertEqual(camera.read_bytes(), b'previous camera')
             with self.assertRaises(ValueError):
-                ARTIFACTS.write_usdb1(video, 2, 2, 30, [b'good', b''], b'cfg')
+                FIXTURES.write_fixture(video, 'video/avc', dict(width=16, height=16, fps=30, frames=2), b'cfg', [b'good', b''])
             self.assertEqual(list(root.iterdir()), [camera])
-            ARTIFACTS.write_usdb1(video, 2, 2, 30, [b'good'], b'cfg')
+            FIXTURES.write_fixture(video, 'video/avc', dict(width=16, height=16, fps=30, frames=1), b'cfg', [b'good'])
             original = video.read_bytes()
             with self.assertRaises(FileExistsError):
-                ARTIFACTS.write_usdb1(video, 2, 2, 30, [b'other'], b'cfg')
+                FIXTURES.write_fixture(video, 'video/avc', dict(width=16, height=16, fps=30, frames=1), b'cfg', [b'other'])
             self.assertEqual(video.read_bytes(), original)
             self.assertEqual(set(root.iterdir()), {camera, video})
 

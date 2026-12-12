@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """T419: matched RGB rectangle and VAAPI H.264 local replay fixtures."""
-from codec_fixtures import config_for
+from codec_fixtures import config_for, write_fixture
 import codec_corpus
 import profile_usb_pipeline
 import argparse
@@ -102,7 +102,8 @@ def h264(args, row, policy):
     frames = artifacts.extract_packets(stream)
     assert len(frames) == row['count']
     config = config_for(frames[0], 'h264')
-    artifacts.write_usdb1(args.output / (stem + '.video'), 1280, 800, 60, frames, config)
+    write_fixture(args.output / (stem + '.video'), 'video/avc',
+                  dict(width=1280, height=800, fps=60, frames=row['count']), config, frames)
     if row['scene'] == 'text' and row['rate'] == 5:
         idle_control(args.output, config, frames)
     with (args.output / (stem + '-decode.log')).open('w') as log:
@@ -118,7 +119,7 @@ def idle_control(folder, config, frames):
         starts = re.finditer(b'\x00\x00(?:\x00)?\x01', frame)
         assert any(frame[start.end()] & 31 == 5 for start in starts)
     target = folder / 'text-1.video'
-    artifacts.write_usdb1(target, 1280, 800, 60, selected, config)
+    write_fixture(target, 'video/avc', dict(width=1280, height=800, fps=60, frames=len(selected)), config, selected)
     record = dict(source_sha256=sha(folder / 'text-5.video'), selected_picture_indices=list(range(0, len(frames), 5)),
                   all_selected_pictures_are_idr=True, sha256=sha(target), source_cadence=5, control_cadence=1, nominal_fps=60)
     (folder / 'idle-control.json').write_text(json.dumps(record, indent=2) + '\n')
