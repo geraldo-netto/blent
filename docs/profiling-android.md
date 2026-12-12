@@ -34,7 +34,8 @@ python3 scripts/benchmarks/android-allocations.py --workload connection \
 ```
 
 The driver owns a temporary profile APK install. Each trial starts a fresh
-`:connection_profile` process and exercises the production session, frame runner
+`:connection_profile` process through a profile-only broadcast receiver. No
+Activity is launched. The workload exercises the production session, frame runner
 and native stream workers over a private loopback connection. The synthetic peer
 checks one capability record and 256 display offers that are rejected, revoked
 and acknowledged in order. The runner must retire its original I/O workers,
@@ -53,6 +54,25 @@ covers the process lifetime.
 The comparison reports minimum, median and maximum across the matched trials.
 A counter unavailable in any trial has a JSON null comparison. T1910 uses the
 same connected-stage rejection workload for the physical baseline.
+
+
+### Physical connection baseline (T1910)
+
+On 2026-12-12, a RugKing Pad 2 Pro on Android 16 (API 36) completed three
+fresh-process trials. Each trial retired its original transport and peer
+thread after 256 rejection and revocation exchanges and 1,539 wire frames.
+Median ART allocation was 1,875,968 bytes. No GC occurred during the exchange
+interval. Median settled Java and native heap use was 4,866,784 and 6,351,152
+bytes. Median settled and peak RSS was 121,444 and 121,508 KiB. These
+process-level counters include the loopback peer and sampling.
+
+The production Activity remained foreground and its application, power and
+display PIDs held across the sampled window. The original profile APK and
+persistent file digests were verified after restoration. The profile APK SHA-256
+was `06a589abafae9be24b9389a374cf34f1009c33ab29db0a63e44b0cb523be2c98`.
+Raw evidence is in
+`/backups/disk2/blent-work/batch7-oOy0Io/evidence/tablet/T1910`.
+T1527 owns the separate workload and change comparisons.
 
 SIGKILL, host power loss or an unreachable tablet can prevent cleanup. Reconnect
 and explicitly remove only the named disposable package before retrying:

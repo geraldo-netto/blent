@@ -9,8 +9,8 @@
             android:permission="android.permission.DUMP" android:excludeFromRecents="true" />
         <activity android:name=".CameraChunkProfileActivity" android:exported="true"
             android:permission="android.permission.DUMP" android:excludeFromRecents="true" />
-        <activity android:name=".ConnectionAllocationProfileActivity" android:exported="true"
-            android:permission="android.permission.DUMP" android:excludeFromRecents="true"
+        <receiver android:name=".ConnectionAllocationProfileReceiver" android:exported="true"
+            android:permission="android.permission.DUMP"
             android:process=":connection_profile" />
         <!-- Synthetic USB probe only; no production tokens/media authority. -->
         <activity android:name=".AoaProbeActivity" android:exported="true"

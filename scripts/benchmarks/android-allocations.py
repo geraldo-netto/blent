@@ -12,7 +12,8 @@ import probe_install
 from android_device import Device, PROFILE_PACKAGE as PACKAGE
 
 
-CONNECTION_ACTIVITY = PACKAGE + '/com.blent.ConnectionAllocationProfileActivity'
+CONNECTION_RECEIVER = PACKAGE + '/com.blent.ConnectionAllocationProfileReceiver'
+CONNECTION_ACTION = 'com.blent.PROFILE_CONNECTION_ALLOCATIONS'
 CONNECTION_PROCESS = PACKAGE + ':connection_profile'
 CONNECTION_RESULT = 'files/connection-allocations.json'
 CONNECTION_EXCHANGES = 256
@@ -120,7 +121,11 @@ def connection_summary(data, observed_pid):
 def connection_trial(device, output, trial):
     device.capture('shell', 'run-as', PACKAGE, 'rm', '-f', CONNECTION_RESULT)
     try:
-        device.launch(output, '-W', '-n', CONNECTION_ACTIVITY, name=f'{trial}-launch.txt')
+        trigger = device.capture('shell', 'am', 'broadcast', '--include-stopped-packages',
+                                 '-a', CONNECTION_ACTION, '-n', CONNECTION_RECEIVER)
+        (output / f'{trial}-launch.txt').write_text(trigger)
+        if 'Broadcast completed: result=-1' not in trigger.splitlines():
+            raise RuntimeError(f'connection profile broadcast did not settle: {trigger}')
         data = device.wait_json(PACKAGE, CONNECTION_RESULT, seconds=60, interval=.25,
                                 message='connection workload did not complete within 60 seconds')
         (output / f'{trial}.json').write_text(json.dumps(data, indent=2) + '\n')

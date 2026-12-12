@@ -1,7 +1,9 @@
 package com.blent
 
 import android.app.Activity
-import android.os.Bundle
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
 import android.os.Debug
 import android.os.Process
 import android.os.SystemClock
@@ -28,25 +30,29 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.concurrent.thread
 import org.json.JSONObject
 
-/** Profile-package-only workload. No UI, external connections or media endpoints. */
-class ConnectionAllocationProfileActivity : Activity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        if (!started.compareAndSet(false, true)) {
-            finish()
-            return
-        }
+/** Profile-only trigger. The production Activity keeps its existing lifecycle. */
+class ConnectionAllocationProfileReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != ACTION || !started.compareAndSet(false, true)) return
+        val pending = goAsync()
         thread(name = "connection-allocation-profile") {
-            val result = runCatching { ConnectionAllocationWorkload.measure() }
-                .getOrElse { JSONObject().put("error", it.stackTraceToString()) }
-            val temporary = File(filesDir, "$RESULT.tmp")
-            temporary.writeText(result.toString(2))
-            check(temporary.renameTo(File(filesDir, RESULT)))
-            runOnUiThread { finish() }
+            try {
+                writeProfile(context)
+                pending.resultCode = Activity.RESULT_OK
+            } finally { pending.finish() }
         }
     }
 
+    private fun writeProfile(context: Context) {
+        val result = runCatching { ConnectionAllocationWorkload.measure() }
+            .getOrElse { JSONObject().put("error", it.stackTraceToString()) }
+        val temporary = File(context.filesDir, "$RESULT.tmp")
+        temporary.writeText(result.toString(2))
+        check(temporary.renameTo(File(context.filesDir, RESULT)))
+    }
+
     private companion object {
+        const val ACTION = "com.blent.PROFILE_CONNECTION_ALLOCATIONS"
         const val RESULT = "connection-allocations.json"
         val started = AtomicBoolean()
     }
