@@ -57,21 +57,19 @@ async fn t853_cancelled_discovery_drops_task_and_native_resource() {
     .unwrap()
     .is_err());
     drop(handle);
-    tokio::time::timeout(Duration::from_secs(2), async {
-        while !task.is_complete() {
-            tokio::task::yield_now().await;
-        }
-    })
-    .await
-    .unwrap();
-    assert!(native.is_complete());
+    task.settled_within(Duration::from_secs(2)).await.unwrap();
+    native.settled_within(Duration::from_secs(2)).await.unwrap();
 }
 #[tokio::test]
-async fn t853_invalid_setup_fails_without_native_leak() {
-    let (resource, _peer) = resource();
+async fn t853_t2375_invalid_setup_fails_without_native_leak() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let stopped = Arc::new(AtomicBool::new(false));
+    let resource = factory::delayed(stopped.clone());
+    let inner = resource.owner.completion();
+    let pool = Pool::new(1).unwrap();
     let mut options = settings();
     options.setup_timeout = Duration::ZERO;
-    let mut handle = start_fixture(resource, options).unwrap();
+    let mut handle = Handle::start_factory(&pool, move || Ok(resource), options).unwrap();
     let native = handle.native_completion();
     assert!(tokio::time::timeout(
         Duration::from_secs(2),
@@ -80,7 +78,16 @@ async fn t853_invalid_setup_fails_without_native_leak() {
     .await
     .unwrap()
     .is_err());
-    assert!(native.is_complete());
+    let native_pending = !native.is_complete();
+    let inner_pending = !inner.is_complete();
+    let capacity_held = pool.reserve().is_err();
+    stopped.store(true, Ordering::SeqCst);
+    assert!(native_pending);
+    assert!(inner_pending);
+    assert!(capacity_held);
+    native.settled_within(Duration::from_secs(3)).await.unwrap();
+    assert!(inner.is_complete());
+    assert!(pool.reserve().is_ok());
     assert!(now(Instant::now()).unwrap() < 1000);
     let (out, _input) = mpsc::channel(1);
     let peer = PeerId::parse("a".repeat(64)).unwrap();

@@ -129,7 +129,7 @@ impl Owner for Delayed {
         })
     }
 }
-fn delayed(stopped: Arc<AtomicBool>) -> Resource {
+pub(super) fn delayed(stopped: Arc<AtomicBool>) -> Resource {
     let (stream, _remote) = tokio::io::duplex(32);
     Resource {
         stream: Box::new(stream),
