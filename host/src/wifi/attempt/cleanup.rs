@@ -42,8 +42,7 @@ pub(super) async fn remove<C: Commands>(
 ) -> Result<()> {
     *state = Creation::RemovalPending;
     let command = adb
-        .0
-        .execute_route(vec!["disconnect".into(), address.into()])
+        .execute_route(vec!["disconnect".into(), address.into()], None)
         .await;
     let confirmed = command
         .output
@@ -61,22 +60,16 @@ pub(super) async fn remove<C: Commands>(
 
 /// None means confirmed absent; Some(false) means present but not ready.
 pub(super) async fn observe<C: Commands>(adb: &Adb<C>, address: &str) -> Result<Option<bool>> {
-    let command = adb.0.execute_route(vec!["devices".into()]).await;
-    observed(command.output?, address)
+    transport(adb, address).await.state
 }
 
-pub(super) fn observed(output: std::process::Output, address: &str) -> Result<Option<bool>> {
-    ensure!(
-        output.status.success() && output.stdout.len() <= 65536,
-        "ADB transport inventory unavailable"
-    );
-    let entries = crate::adb_inventory::entries(std::str::from_utf8(&output.stdout)?)
-        .context("Invalid ADB transport inventory")?;
+pub(super) async fn transport<C: Commands>(
+    adb: &Adb<C>,
+    address: &str,
+) -> crate::usb::TransportObservation {
     let key = crate::wifi::endpoint_key(address);
-    Ok(entries
-        .iter()
-        .find(|(serial, _)| crate::wifi::endpoint_key(serial) == key)
-        .map(|(_, state)| *state == "device"))
+    adb.transport_state(|serial| crate::wifi::endpoint_key(serial) == key)
+        .await
 }
 
 #[cfg(test)]

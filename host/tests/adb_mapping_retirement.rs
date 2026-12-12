@@ -2,8 +2,6 @@
 #![cfg(target_os = "linux")]
 #[path = "../src/adb_command.rs"]
 mod adb_command;
-#[path = "../src/adb_inventory.rs"]
-mod adb_inventory;
 #[path = "../src/adb_mapping/mod.rs"]
 mod adb_mapping;
 #[path = "../src/camera/bridge.rs"]
@@ -15,6 +13,7 @@ mod cleanup_retry;
 #[path = "adb_mapping/polling.rs"]
 mod polling;
 
+use blent::{adb_inventory, usb};
 use blent_config::retirement::observations::{Observations, Reservation};
 use std::{os::unix::fs::PermissionsExt, path::Path, sync::Mutex, time::Duration};
 

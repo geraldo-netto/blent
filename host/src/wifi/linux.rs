@@ -9,7 +9,7 @@ use anyhow::Result;
 /// --off forgets/disconnects that address but does not disable the listener.
 pub async fn setup(off: bool) -> Result<()> {
     let outcome = crate::wifi::setup(
-        &crate::usb::Adb(crate::usb::NativeCommands("adb".into())),
+        &crate::usb::Adb(crate::usb::NativeCommands::new("adb".into())),
         &blent_config::storage::ConfigStore::default(),
         off,
     )

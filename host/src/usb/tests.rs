@@ -48,7 +48,7 @@ fn output(code: u32, text: &str) -> Output {
     }
 }
 impl Commands for Fake {
-    fn execute_route(&self, arguments: Vec<String>) -> RouteFuture<'_> {
+    fn execute_route(&self, arguments: Vec<String>, _: Option<Vec<u8>>) -> RouteFuture<'_> {
         Box::pin(async move {
             // This independent adapter injects failure before any effect is started.
             let rejected = self

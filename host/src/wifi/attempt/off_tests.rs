@@ -25,7 +25,7 @@ impl Commands for FailedInventory {
         unreachable!("T1539: use fenced route outcomes")
     }
 
-    fn execute_route(&self, args: Vec<String>) -> RouteFuture<'_> {
+    fn execute_route(&self, args: Vec<String>, _: Option<Vec<u8>>) -> RouteFuture<'_> {
         Box::pin(async move {
             assert_eq!(args, ["devices"], "T1539: failed read admitted a mutation");
             self.0.reads.fetch_add(1, Ordering::AcqRel);
@@ -107,8 +107,8 @@ impl Commands for MissingProgram {
     fn execute(&self, _: Vec<String>, _: Option<Vec<u8>>) -> CommandFuture<'_> {
         unreachable!("T1539: native route outcomes only")
     }
-    fn execute_route(&self, arguments: Vec<String>) -> RouteFuture<'_> {
-        self.0.execute_route(arguments)
+    fn execute_route(&self, arguments: Vec<String>, _: Option<Vec<u8>>) -> RouteFuture<'_> {
+        self.0.execute_route(arguments, None)
     }
 }
 
@@ -117,7 +117,7 @@ impl Commands for MissingProgram {
 async fn t1539_actual_missing_program_settles_without_endpoint_cleanup() {
     let directory = tempfile::tempdir().unwrap();
     let owners = Owners::new(1).unwrap();
-    let adb = Adb(MissingProgram(crate::usb::NativeCommands(
+    let adb = Adb(MissingProgram(crate::usb::NativeCommands::new(
         directory.path().join("missing-adb"),
     )));
     let error = Attempt::with_owner(&owners, adb, "t1539-native:5", false)

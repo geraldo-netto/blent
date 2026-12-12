@@ -117,7 +117,7 @@ async fn t673_native_usb_session_delivers_replaces_reconnects_and_cleans_owned_i
         .unwrap();
     let (_stop, stop) = watch::channel(false);
     let mut monitor = Monitor::new(
-        Adb(NativeCommands(root.path().join("adb.exe"))),
+        Adb(NativeCommands::new(root.path().join("adb.exe"))),
         config,
         stop,
     )

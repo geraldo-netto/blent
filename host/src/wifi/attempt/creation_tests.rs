@@ -91,7 +91,7 @@ impl Commands for Script {
     fn execute(&self, _: Vec<String>, _: Option<Vec<u8>>) -> CommandFuture<'_> {
         unreachable!()
     }
-    fn execute_route(&self, _: Vec<String>) -> crate::usb::RouteFuture<'_> {
+    fn execute_route(&self, _: Vec<String>, _: Option<Vec<u8>>) -> crate::usb::RouteFuture<'_> {
         Box::pin(async { self.0.lock().unwrap().pop_front().unwrap() })
     }
 }

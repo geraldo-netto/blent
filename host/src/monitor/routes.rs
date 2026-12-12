@@ -14,7 +14,7 @@ impl RouteOwner {
         owned
             .as_mut()
             .unwrap()
-            .prepare(&Adb(NativeCommands(adb.into())))
+            .prepare(&Adb(NativeCommands::new(adb.into())))
             .await
     }
 
@@ -39,7 +39,7 @@ impl RouteOwner {
     pub(crate) async fn retire(&self, adb: &str) -> Result<()> {
         let mut owned = self.0.lock().await;
         if let Some(routes) = owned.as_mut() {
-            routes.retire(&Adb(NativeCommands(adb.into()))).await?;
+            routes.retire(&Adb(NativeCommands::new(adb.into()))).await?;
         }
         Ok(())
     }

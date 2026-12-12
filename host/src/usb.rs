@@ -4,7 +4,7 @@ use blent_config::{
     adb::{transport_of, Transport},
     commands::{AsyncCommandExt, COMMAND_TIMEOUT},
 };
-use std::{future::Future, path::PathBuf, pin::Pin, process::Output, time::Duration};
+use std::{future::Future, path::PathBuf, pin::Pin, process::Output, sync::Arc, time::Duration};
 
 pub mod connection;
 pub mod monitor;
@@ -53,10 +53,10 @@ pub trait Commands: Send + Sync {
     /// override this and await original child/collector fences before returning.
     /// Errors conservatively retain a possible delegated effect unless the
     /// adapter independently proves no creator started.
-    fn execute_route(&self, arguments: Vec<String>) -> RouteFuture<'_> {
+    fn execute_route(&self, arguments: Vec<String>, input: Option<Vec<u8>>) -> RouteFuture<'_> {
         Box::pin(async move {
             RouteCommand {
-                output: self.execute(arguments, None).await,
+                output: self.execute(arguments, input).await,
                 started: true,
             }
         })
@@ -66,14 +66,39 @@ pub trait Commands: Send + Sync {
 /// Uses the common native adapter: argument arrays and Windows job ownership,
 /// never a host shell. Only Android shell commands are sent through stdin.
 #[derive(Clone)]
-pub struct NativeCommands(pub PathBuf);
+pub struct NativeCommands {
+    program: PathBuf,
+    proofs: Option<Arc<route_command::Proofs>>,
+}
+impl NativeCommands {
+    pub fn new(program: PathBuf) -> Self {
+        Self {
+            program,
+            proofs: None,
+        }
+    }
+
+    /// Keep both command proofs in the original serialized worker's control.
+    /// The worker must await each command before issuing another.
+    pub fn retained(program: PathBuf) -> Self {
+        Self {
+            program,
+            proofs: Some(Arc::new(route_command::Proofs::default())),
+        }
+    }
+}
 impl Commands for NativeCommands {
     fn display_route_lease(&self, identity: &str, ports: (u16, u16)) -> Result<Box<dyn Send>> {
         route_lock::display(identity, ports)
     }
 
-    fn execute_route(&self, arguments: Vec<String>) -> RouteFuture<'_> {
-        Box::pin(route_command::native(&self.0, arguments))
+    fn execute_route(&self, arguments: Vec<String>, input: Option<Vec<u8>>) -> RouteFuture<'_> {
+        Box::pin(route_command::native(
+            &self.program,
+            arguments,
+            input,
+            self.proofs.as_deref(),
+        ))
     }
     fn route_lease(&self, address: &str) -> Result<Box<dyn Send>> {
         route_lock::acquire(address)
@@ -90,7 +115,7 @@ impl Commands for NativeCommands {
         timeout: Duration,
     ) -> CommandFuture<'_> {
         Box::pin(async move {
-            Ok(tokio::process::Command::new(&self.0)
+            Ok(tokio::process::Command::new(&self.program)
                 .args(arguments)
                 .output_input_timeout(input.as_deref(), timeout)
                 .await?)
@@ -102,8 +127,15 @@ impl Commands for NativeCommands {
 pub struct Adb<C>(pub C);
 impl Adb<NativeCommands> {
     pub fn native(program: impl Into<PathBuf>) -> Self {
-        Self(NativeCommands(program.into()))
+        Self(NativeCommands::new(program.into()))
     }
+}
+
+/// Preserve proof of pre-spawn failure separately from an unconfirmed snapshot.
+pub struct TransportObservation {
+    pub started: bool,
+    /// None means absent. Some(false) means the transport exists without readiness.
+    pub state: Result<Option<bool>>,
 }
 
 impl<C: Commands> Adb<C> {
@@ -123,10 +155,7 @@ impl<C: Commands> Adb<C> {
         crate::adb_inventory::parse(std::str::from_utf8(&output.stdout).ok()?)
     }
     pub async fn identity(&self, serial: &str) -> Option<String> {
-        let bytes = self
-            .checked(args(serial, &["shell", "getprop", "ro.serialno"]), None)
-            .await
-            .ok()?;
+        let bytes = self.checked(identity_args(serial), None).await.ok()?;
         blent_config::adb::physical_identity(&bytes).map(str::to_owned)
     }
     pub async fn installed(&self, serial: &str) -> Option<bool> {
@@ -144,15 +173,38 @@ impl<C: Commands> Adb<C> {
         crate::adb_inventory::package_presence(&output)
     }
     pub async fn checked(&self, arguments: Vec<String>, input: Option<Vec<u8>>) -> Result<Vec<u8>> {
-        let output = self.0.execute(arguments, input).await?;
-        checked_reply(output)
+        checked_output(self.0.execute(arguments, input).await?)
+    }
+    pub async fn execute_route(
+        &self,
+        arguments: Vec<String>,
+        input: Option<Vec<u8>>,
+    ) -> RouteCommand {
+        self.0.execute_route(arguments, input).await
+    }
+    async fn fenced_query(&self, arguments: Vec<String>) -> Result<Vec<u8>> {
+        checked_output(self.execute_route(arguments, None).await.output?)
     }
     pub async fn routes(&self, serial: &str) -> Result<String> {
-        String::from_utf8(
-            self.checked(args(serial, &["reverse", "--list"]), None)
-                .await?,
-        )
-        .context("ADB reverse listing is not UTF-8")
+        reverse_listing(self.checked(reverse_args(serial), None).await?)
+    }
+    pub async fn fenced_routes(&self, serial: &str) -> Result<String> {
+        reverse_listing(self.fenced_query(reverse_args(serial)).await?)
+    }
+    pub async fn fenced_identity(&self, serial: &str) -> Result<String> {
+        let bytes = self.fenced_query(identity_args(serial)).await?;
+        blent_config::adb::physical_identity(&bytes)
+            .map(str::to_owned)
+            .context("ADB physical identity unavailable")
+    }
+    pub async fn transport_state(&self, matches: impl Fn(&str) -> bool) -> TransportObservation {
+        let command = self.execute_route(vec!["devices".into()], None).await;
+        TransportObservation {
+            started: command.started,
+            state: command
+                .output
+                .and_then(|output| transport_state(output, matches)),
+        }
     }
     pub async fn app_command(&self, serial: &str, script: String, timeout: Duration) -> Result<()> {
         let reply = self
@@ -163,7 +215,7 @@ impl<C: Commands> Adb<C> {
                 timeout,
             )
             .await?;
-        checked_reply(reply)?;
+        checked_output(reply)?;
         Ok(())
     }
 
@@ -181,8 +233,8 @@ impl<C: Commands> Adb<C> {
     }
 }
 
-fn checked_reply(output: Output) -> Result<Vec<u8>> {
-    // Android diagnostics may contain the credential command. Never log it.
+fn checked_output(output: Output) -> Result<Vec<u8>> {
+    // Android diagnostics may contain the credential command. Never log them.
     ensure!(
         output.status.success(),
         "ADB command failed (exit {:?})",
@@ -190,6 +242,29 @@ fn checked_reply(output: Output) -> Result<Vec<u8>> {
     );
     ensure!(output.stdout.len() <= 65536, "ADB reply exceeds 64 KiB");
     Ok(output.stdout)
+}
+
+fn identity_args(serial: &str) -> Vec<String> {
+    args(serial, &["shell", "getprop", "ro.serialno"])
+}
+
+fn reverse_args(serial: &str) -> Vec<String> {
+    args(serial, &["reverse", "--list"])
+}
+
+fn reverse_listing(bytes: Vec<u8>) -> Result<String> {
+    String::from_utf8(bytes).context("ADB reverse listing is not UTF-8")
+}
+
+fn transport_state(output: Output, matches: impl Fn(&str) -> bool) -> Result<Option<bool>> {
+    let bytes = checked_output(output)?;
+    let listing = std::str::from_utf8(&bytes)?;
+    let entries =
+        crate::adb_inventory::entries(listing).context("ADB transport inventory is invalid")?;
+    Ok(entries
+        .iter()
+        .find(|(serial, _)| matches(serial))
+        .map(|(_, state)| *state == "device"))
 }
 
 pub fn args(serial: &str, arguments: &[&str]) -> Vec<String> {
@@ -219,9 +294,9 @@ impl<C: Commands> Commands for Option<C> {
     fn is_configured(&self) -> bool {
         self.as_ref().is_some_and(Commands::is_configured)
     }
-    fn execute_route(&self, arguments: Vec<String>) -> RouteFuture<'_> {
+    fn execute_route(&self, arguments: Vec<String>, input: Option<Vec<u8>>) -> RouteFuture<'_> {
         match self {
-            Some(commands) => commands.execute_route(arguments),
+            Some(commands) => commands.execute_route(arguments, input),
             None => Box::pin(async {
                 RouteCommand {
                     output: Err(anyhow::anyhow!("ADB executable unavailable")),

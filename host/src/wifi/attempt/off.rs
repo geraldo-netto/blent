@@ -12,11 +12,11 @@ impl std::fmt::Display for Unavailable {
 impl std::error::Error for Unavailable {}
 
 async fn present<C: Commands>(adb: &Adb<C>, address: &str) -> Result<bool> {
-    let command = adb.0.execute_route(vec!["devices".into()]).await;
+    let command = cleanup::transport(adb, address).await;
     if !command.started {
         return Err(Unavailable.into());
     }
-    Ok(cleanup::observed(command.output?, address)?.is_some())
+    Ok(command.state?.is_some())
 }
 
 pub(super) async fn run<C: Commands>(

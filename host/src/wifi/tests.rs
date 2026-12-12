@@ -37,7 +37,7 @@ pub(super) fn output(code: u32, text: &str) -> Output {
     }
 }
 impl Commands for Fake {
-    fn execute_route(&self, args: Vec<String>) -> crate::usb::RouteFuture<'_> {
+    fn execute_route(&self, args: Vec<String>, _: Option<Vec<u8>>) -> crate::usb::RouteFuture<'_> {
         Box::pin(async move {
             let output = self.execute(args.clone(), None).await;
             // This in-memory fixture performs no mutation for rejected replies.
@@ -239,7 +239,7 @@ mod native_fixture;
 async fn t691_native_adb_setup_and_off_use_owned_commands_and_store() {
     let root = tempfile::tempdir().unwrap();
     native_fixture::fixture(root.path());
-    let adb = Adb(NativeCommands(
+    let adb = Adb(NativeCommands::new(
         root.path()
             .join(blent_config::platform::executable_name("adb")),
     ));

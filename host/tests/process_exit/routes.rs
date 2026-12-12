@@ -50,7 +50,7 @@ impl Drop for Lease {
     }
 }
 impl Commands for Fake {
-    fn execute_route(&self, args: Vec<String>) -> RouteFuture<'_> {
+    fn execute_route(&self, args: Vec<String>, _: Option<Vec<u8>>) -> RouteFuture<'_> {
         Box::pin(async move {
             if args.get(3).is_some_and(|arg| arg == "--remove")
                 && !self.state.release.load(Ordering::Acquire)

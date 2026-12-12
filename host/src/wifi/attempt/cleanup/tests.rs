@@ -7,7 +7,7 @@ impl Commands for Script {
     fn execute(&self, _: Vec<String>, _: Option<Vec<u8>>) -> CommandFuture<'_> {
         unreachable!("route commands require fenced outcomes")
     }
-    fn execute_route(&self, _: Vec<String>) -> RouteFuture<'_> {
+    fn execute_route(&self, _: Vec<String>, _: Option<Vec<u8>>) -> RouteFuture<'_> {
         Box::pin(async { self.0.lock().unwrap().pop_front().unwrap() })
     }
 }

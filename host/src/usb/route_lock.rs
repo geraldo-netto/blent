@@ -147,7 +147,7 @@ mod tests {
         }
         #[cfg(target_os = "linux")]
         let _root = private_runtime();
-        let commands = super::super::NativeCommands("unused".into());
+        let commands = super::super::NativeCommands::new("unused".into());
         use super::super::Commands;
         let first = commands
             .display_route_lease("T1344-owner", (61234, 61235))

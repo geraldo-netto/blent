@@ -33,7 +33,7 @@ impl Commands for Removal {
     fn execute(&self, _: Vec<String>, _: Option<Vec<u8>>) -> CommandFuture<'_> {
         unreachable!("T1539: fenced commands only")
     }
-    fn execute_route(&self, args: Vec<String>) -> RouteFuture<'_> {
+    fn execute_route(&self, args: Vec<String>, _: Option<Vec<u8>>) -> RouteFuture<'_> {
         Box::pin(async move {
             let output = if args == ["devices"] {
                 self.inventory()

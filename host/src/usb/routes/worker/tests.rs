@@ -15,7 +15,7 @@ impl Commands for Native {
         unreachable!("every cleanup query must retain its original command fence")
     }
 
-    fn execute_route(&self, args: Vec<String>) -> RouteFuture<'_> {
+    fn execute_route(&self, args: Vec<String>, _: Option<Vec<u8>>) -> RouteFuture<'_> {
         Box::pin(async move {
             self.calls
                 .lock()

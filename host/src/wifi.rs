@@ -47,7 +47,7 @@ impl Reconnect {
     }
     pub async fn connect(&self) -> Option<String> {
         reconnect(
-            &crate::usb::Adb(crate::usb::NativeCommands(self.adb.clone().into())),
+            &crate::usb::Adb(crate::usb::NativeCommands::new(self.adb.clone().into())),
             &blent_config::storage::ConfigStore::new(self.path.clone()),
         )
         .await

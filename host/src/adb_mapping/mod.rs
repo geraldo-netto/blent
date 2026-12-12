@@ -1,5 +1,6 @@
 //! Retained temporary mappings. External tools must leave admitted endpoints
 //! unchanged through cleanup; unrelated ADB operations remain independent.
+use crate::usb::{Adb, NativeCommands};
 use anyhow::{ensure, Result};
 use blent_config::retirement::observations::Reservation;
 use blent_config::retirement::{Admission, Completion, Observe, Pool};
@@ -49,7 +50,7 @@ impl Target {
 struct Control {
     target: Target,
     endpoints: Mutex<Option<Endpoints>>,
-    commands: Mutex<Vec<Completion>>,
+    adb: Adb<NativeCommands>,
     settled: AtomicBool,
 }
 
@@ -149,9 +150,9 @@ impl Lease {
             .enable_all()
             .build()?;
         let control = Arc::new(Control {
+            adb: Adb(NativeCommands::retained(target.adb.clone())),
             target,
             endpoints: Mutex::new(Some(opening.endpoints)),
-            commands: Mutex::new(Vec::with_capacity(2)),
             settled: AtomicBool::new(false),
         });
         let (requests, receiver) = mpsc::channel(1);

@@ -14,7 +14,7 @@ async fn t278_wifi_setup_never_uses_mdns_as_the_usb_prerequisite() {
     ]
     .map(String::from);
     assert_eq!(
-        usb_tablet(&Adb(crate::usb::NativeCommands(adb.clone())), &network).await,
+        usb_tablet(&Adb(crate::usb::NativeCommands::new(adb.clone())), &network).await,
         None
     );
     assert!(
@@ -24,7 +24,7 @@ async fn t278_wifi_setup_never_uses_mdns_as_the_usb_prerequisite() {
     let mut both = network.to_vec();
     both.push("USB_TABLET".into());
     assert_eq!(
-        usb_tablet(&Adb(crate::usb::NativeCommands(adb.clone())), &both)
+        usb_tablet(&Adb(crate::usb::NativeCommands::new(adb.clone())), &both)
             .await
             .as_deref(),
         Some("USB_TABLET")
@@ -42,7 +42,7 @@ async fn t142_wifi_setup_requires_an_installed_usb_tablet() {
     let path = root.path().join("adb");
     std::fs::write(&path, "#!/bin/sh\ncase \"$2\" in TABLET*|192.0.2.1:5555) echo package:/data/app/com.blent/base.apk;; esac\n").unwrap();
     std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
-    let adb = Adb(crate::usb::NativeCommands(path));
+    let adb = Adb(crate::usb::NativeCommands::new(path));
     assert_eq!(
         usb_tablet(&adb, &["PHONE".into(), "192.0.2.1:5555".into()]).await,
         None

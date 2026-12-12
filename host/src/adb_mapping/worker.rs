@@ -1,4 +1,5 @@
 use super::{native, Control, Invocation};
+use crate::usb::args;
 use anyhow::{ensure, Result};
 use blent_config::adb_reverse::temporary::{self, Cleanup, Creation, Route};
 use std::sync::{atomic::Ordering, Arc};
@@ -26,25 +27,22 @@ pub(super) async fn run(
 
 async fn create(control: &Control, creation: &mut Creation) -> Result<()> {
     let target = &control.target;
-    let listing = native::list(control).await?;
+    let listing = control.adb.fenced_routes(&target.serial).await?;
     ensure!(
         temporary::route(&listing, &target.remote, &target.local)? == Route::Missing,
         "ADB temporary endpoint already exists"
     );
     *creation = Creation::Uncertain;
-    let attempt = native::execute(
-        control,
-        &[
-            "-s",
-            &target.serial,
-            "reverse",
-            "--no-rebind",
-            &target.remote,
-            &target.local,
-        ],
-        None,
-    )
-    .await;
+    let attempt = control
+        .adb
+        .execute_route(
+            args(
+                &target.serial,
+                &["reverse", "--no-rebind", &target.remote, &target.local],
+            ),
+            None,
+        )
+        .await;
     let confirmed = attempt
         .output
         .as_ref()
@@ -98,19 +96,20 @@ async fn cleanup_once(control: &Control, creation: &mut Creation) -> Result<bool
     }
     native::present(control).await?;
     let target = &control.target;
-    let listing = native::list(control).await?;
+    let listing = control.adb.fenced_routes(&target.serial).await?;
     let route = temporary::route(&listing, &target.remote, &target.local)?;
     match creation.cleanup(route) {
         Cleanup::Complete => Ok(true),
         Cleanup::Wait => Ok(false),
         Cleanup::Remove => {
             *creation = Creation::RemovalPending;
-            let attempt = native::execute(
-                control,
-                &["-s", &target.serial, "reverse", "--remove", &target.remote],
-                None,
-            )
-            .await;
+            let attempt = control
+                .adb
+                .execute_route(
+                    args(&target.serial, &["reverse", "--remove", &target.remote]),
+                    None,
+                )
+                .await;
             let confirmed = attempt
                 .output
                 .as_ref()

@@ -147,7 +147,7 @@ async fn usb_loop(
         let _ = stop.wait_for(|stop| *stop).await;
         return Ok(());
     };
-    let mut monitor = Monitor::new(Adb(NativeCommands(program)), config, stop.clone())?
+    let mut monitor = Monitor::new(Adb(NativeCommands::new(program)), config, stop.clone())?
         .with_network(blent_config::storage::ConfigStore::default());
     let result = poll_usb(session, &mut monitor, &mut stop, status).await;
     let cleanup = monitor.shutdown().await;

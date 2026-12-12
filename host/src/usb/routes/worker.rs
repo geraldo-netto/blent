@@ -39,7 +39,7 @@ pub(super) async fn run<C: Commands>(
 impl<C: Commands> State<C> {
     async fn new(adb: Adb<C>, control: Arc<Control>) -> Result<Self> {
         let initial = control.serial.lock().unwrap().clone();
-        let physical = match physical(&adb, &initial).await {
+        let physical = match adb.fenced_identity(&initial).await {
             Ok(identity) => Some(identity),
             Err(error) => {
                 ensure!(transport_of(&initial) == Transport::Usb, "{error}");
@@ -67,7 +67,7 @@ impl<C: Commands> State<C> {
     async fn check_identity(&self, serial: &str) -> Result<()> {
         match &self.physical {
             Some(identity) => ensure!(
-                physical(&self.adb, serial).await?.as_str() == identity,
+                self.adb.fenced_identity(serial).await?.as_str() == identity,
                 "Display route transport identity changed"
             ),
             None => ensure!(
@@ -79,11 +79,9 @@ impl<C: Commands> State<C> {
     }
     async fn cleanup_serial(&self) -> Result<String> {
         let serial = self.control.serial.lock().unwrap().clone();
-        let listing = checked(&self.adb, vec!["devices".into()]).await?;
-        let devices = crate::adb_inventory::entries(&listing)
-            .context("Display route inventory is invalid")?;
+        let observed = self.adb.transport_state(|device| device == serial).await;
         ensure!(
-            devices.iter().any(|(device, _)| *device == serial),
+            observed.state?.is_some(),
             "Display route tablet absent; original cleanup retained"
         );
         self.check_identity(&serial).await?;
@@ -127,7 +125,7 @@ impl<C: Commands> State<C> {
     }
     async fn missing(&self) -> Result<(String, Vec<(u16, u16)>)> {
         let serial = self.serial().await?;
-        let listing = listing(&self.adb, &serial).await?;
+        let listing = self.adb.fenced_routes(&serial).await?;
         let missing = blent_config::adb_reverse::missing(&listing, &self.control.expected)?;
         Ok((serial, missing))
     }
@@ -162,16 +160,18 @@ impl<C: Commands> State<C> {
         self.created[index] = Creation::Uncertain;
         let attempt = self
             .adb
-            .0
-            .execute_route(args(
-                serial,
-                &[
-                    "reverse",
-                    "--no-rebind",
-                    &format!("tcp:{remote}"),
-                    &format!("tcp:{local}"),
-                ],
-            ))
+            .execute_route(
+                args(
+                    serial,
+                    &[
+                        "reverse",
+                        "--no-rebind",
+                        &format!("tcp:{remote}"),
+                        &format!("tcp:{local}"),
+                    ],
+                ),
+                None,
+            )
             .await;
         let confirmed = attempt
             .output
@@ -209,7 +209,7 @@ impl<C: Commands> State<C> {
             return Ok(true);
         }
         let serial = self.cleanup_serial().await?;
-        let listing = listing(&self.adb, &serial).await?;
+        let listing = self.adb.fenced_routes(&serial).await?;
         for index in 0..2 {
             self.cleanup_route(index, &serial, &listing).await?;
         }
@@ -229,8 +229,7 @@ impl<C: Commands> State<C> {
                 self.created[index] = Creation::RemovalPending;
                 let attempt = self
                     .adb
-                    .0
-                    .execute_route(args(serial, &["reverse", "--remove", &remote]))
+                    .execute_route(args(serial, &["reverse", "--remove", &remote]), None)
                     .await;
                 let confirmed = attempt
                     .output
@@ -247,22 +246,4 @@ impl<C: Commands> State<C> {
         }
         Ok(())
     }
-}
-async fn checked<C: Commands>(adb: &Adb<C>, arguments: Vec<String>) -> Result<String> {
-    let output = adb.0.execute_route(arguments).await.output?;
-    ensure!(output.status.success(), "Display route query failed");
-    ensure!(
-        output.stdout.len() <= 65536,
-        "Display route query exceeds 64 KiB"
-    );
-    String::from_utf8(output.stdout).context("Display route query is not UTF-8")
-}
-async fn listing<C: Commands>(adb: &Adb<C>, serial: &str) -> Result<String> {
-    checked(adb, args(serial, &["reverse", "--list"])).await
-}
-async fn physical<C: Commands>(adb: &Adb<C>, serial: &str) -> Result<String> {
-    let value = checked(adb, args(serial, &["shell", "getprop", "ro.serialno"])).await?;
-    blent_config::adb::physical_identity(value.as_bytes())
-        .map(str::to_owned)
-        .context("Display route physical identity unavailable")
 }

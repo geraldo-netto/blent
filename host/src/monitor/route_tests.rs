@@ -46,7 +46,7 @@ fn t1425_route_fixture_ignores_an_owned_foreign_runtime_namespace() {
     }
     // Hold the actual native namespace, using the public lease contract rather
     // than duplicating its stripe algorithm. Every path is this child's own.
-    let _held = NativeCommands("unused".into())
+    let _held = NativeCommands::new("unused".into())
         .display_route_lease("USB", (18000, 18001))
         .unwrap();
     let result = std::process::Command::new(std::env::current_exe().unwrap())
@@ -333,7 +333,7 @@ async fn t1346_failed_removals_keep_ticket_until_original_effects_arrive() {
 async fn namespace_released() {
     use blent::usb::{Commands, NativeCommands};
     tokio::time::timeout(Duration::from_secs(3), async {
-        while NativeCommands("unused".into())
+        while NativeCommands::new("unused".into())
             .display_route_lease("USB", (18000, 18001))
             .is_err()
         {
@@ -357,7 +357,7 @@ async fn t1346_monitor_loss_retains_cleanup_and_namespace_until_reconnect() {
     std::fs::write(adb.with_extension("offline"), "").unwrap();
     state.change_primary(&None);
     drop(state); // Includes cancellation of the retirement coroutine.
-    let overlap = NativeCommands("unused".into()).display_route_lease("USB", (18000, 18001));
+    let overlap = NativeCommands::new("unused".into()).display_route_lease("USB", (18000, 18001));
     let refused = overlap.is_err();
     drop(overlap);
     std::fs::remove_file(adb.with_extension("offline")).unwrap();

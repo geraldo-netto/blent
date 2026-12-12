@@ -12,7 +12,7 @@ impl Commands for Recorded {
         unreachable!("cleanup requires original command fences")
     }
 
-    fn execute_route(&self, args: Vec<String>) -> RouteFuture<'_> {
+    fn execute_route(&self, args: Vec<String>, _: Option<Vec<u8>>) -> RouteFuture<'_> {
         Box::pin(async move {
             self.calls.lock().unwrap().push((Instant::now(), args));
             self.replies.lock().unwrap().pop_front().unwrap()

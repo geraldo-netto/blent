@@ -249,8 +249,7 @@ async fn connect_route<C: Commands>(
     }
     *creation = Creation::Uncertain;
     let command = adb
-        .0
-        .execute_route(vec!["connect".into(), address.into()])
+        .execute_route(vec!["connect".into(), address.into()], None)
         .await;
     creation.creator_returned(command.started, false);
     let output = command.output?;
