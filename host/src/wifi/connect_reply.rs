@@ -1,5 +1,22 @@
-//! Completed ADB server replies that prove transport creation never began.
+//! Completed ADB connect replies: exact success and precreation refusal.
 //! A generic failed-connect reply can follow registration and is not proof.
+
+use super::address::{endpoint_key, valid_address};
+
+pub(super) fn connected(bytes: &[u8], address: &str) -> bool {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return false;
+    };
+    // Exact ADB success prefixes; "failed to connect" cannot authorize a route.
+    let Some(target) = text
+        .trim()
+        .strip_prefix("connected to ")
+        .or_else(|| text.trim().strip_prefix("already connected to "))
+    else {
+        return false;
+    };
+    valid_address(address) && valid_address(target) && endpoint_key(address) == endpoint_key(target)
+}
 
 pub(super) fn not_created(bytes: &[u8], address: &str) -> bool {
     let Some(target) = error_target(address) else {
@@ -32,7 +49,7 @@ fn reply_line(bytes: &[u8]) -> Option<&str> {
 }
 
 fn error_target(address: &str) -> Option<String> {
-    if !super::valid_address(address) {
+    if !valid_address(address) {
         return None;
     }
     let (host, port) = address.rsplit_once(':')?;

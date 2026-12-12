@@ -44,7 +44,7 @@ impl Owners {
     }
     fn reserve(&self, address: &str) -> Result<(blent_config::retirement::Admission, Address)> {
         ensure!(super::valid_address(address), "Invalid Wi-Fi address");
-        let address = super::policy::endpoint_key(address);
+        let address = super::address::endpoint_key(address);
         let slot = self.pool.reserve()?;
         let mut addresses = self.addresses.lock().unwrap();
         ensure!(!addresses.closed, "Wi-Fi process is closing");
@@ -260,7 +260,7 @@ async fn connect_route<C: Commands>(
         creation.creator_returned(false, false);
     }
     ensure!(
-        super::policy::connected(&output.stdout, address),
+        super::connect_reply::connected(&output.stdout, address),
         "ADB did not confirm network connection"
     );
     creation.creator_returned(command.started, true);

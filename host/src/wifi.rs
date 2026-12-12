@@ -2,16 +2,15 @@
 use crate::usb::{Adb, Commands};
 use anyhow::Result;
 use blent_config::persistence_contract::{Snapshots, Transactions};
+mod address;
 mod attempt;
 mod connect_reply;
 pub use attempt::ProcessExit;
 mod outcome;
 mod policy;
+pub(crate) use address::endpoint_key;
+pub use address::valid_address;
 pub use outcome::Setup;
-#[cfg(test)]
-use policy::connected;
-pub(crate) use policy::endpoint_key;
-pub use policy::valid_address;
 
 pub async fn reconnect<
     C: Commands + Clone + 'static,

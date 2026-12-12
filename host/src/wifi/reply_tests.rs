@@ -1,5 +1,5 @@
 //! T1544: reply identity uses the same endpoint equivalence as ownership.
-use super::policy::connected;
+use super::connect_reply::connected;
 
 #[test]
 fn t1544_canonical_success_matches_the_original_endpoint() {

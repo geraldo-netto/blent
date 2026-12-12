@@ -1,55 +1,11 @@
 //! Shared Wi-Fi policy: all persistence is asynchronous through explicit ports.
+use super::address::valid_address;
 use crate::{
     persistence_port::{AsyncPersistence, AsyncSnapshots, AsyncTransactions},
     usb::{args, Adb, Commands},
 };
 use anyhow::{Context, Result};
 use blent_config::adb::{transport_of, Transport};
-
-pub fn valid_address(address: &str) -> bool {
-    if address.len() > 253 || address.chars().any(char::is_whitespace) {
-        return false;
-    }
-    if let Ok(endpoint) = address.parse::<std::net::SocketAddr>() {
-        return endpoint.port() != 0
-            && !endpoint.ip().is_unspecified()
-            && !endpoint.ip().is_multicast();
-    }
-    let Some((host, port)) = address.rsplit_once(':') else {
-        return false;
-    };
-    valid_host(host) && valid_port(port)
-}
-/// Identity used by in-process reservations, native locks and transport observations.
-pub(crate) fn endpoint_key(address: &str) -> String {
-    if let Ok(endpoint) = address.parse::<std::net::SocketAddr>() {
-        return endpoint.to_string();
-    }
-    match address.rsplit_once(':') {
-        Some((host, port)) => match port.parse::<u16>() {
-            Ok(port) => format!("{}:{port}", host.to_ascii_lowercase()),
-            Err(_) => address.to_owned(),
-        },
-        None => address.to_owned(),
-    }
-}
-
-fn valid_port(port: &str) -> bool {
-    port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<u16>().is_ok_and(|port| port > 0)
-}
-
-fn valid_host(host: &str) -> bool {
-    host.bytes().any(|b| b.is_ascii_alphabetic()) && host.split('.').all(valid_label)
-}
-fn valid_label(label: &str) -> bool {
-    !label.is_empty()
-        && label.len() <= 63
-        && !label.starts_with('-')
-        && !label.ends_with('-')
-        && label
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || b == b'-')
-}
 
 pub async fn reconnect<C: Commands + Clone + 'static>(
     adb: &Adb<C>,
@@ -68,20 +24,6 @@ pub async fn reconnect<C: Commands + Clone + 'static>(
         .is_ok_and(|config| config.wifi_address == address);
     attempt.finish(current).await.ok()?;
     current.then_some(address)
-}
-pub(super) fn connected(bytes: &[u8], address: &str) -> bool {
-    let Ok(text) = std::str::from_utf8(bytes) else {
-        return false;
-    };
-    // Exact ADB success prefixes; "failed to connect" cannot authorize a route.
-    let Some(target) = text
-        .trim()
-        .strip_prefix("connected to ")
-        .or_else(|| text.trim().strip_prefix("already connected to "))
-    else {
-        return false;
-    };
-    valid_address(address) && valid_address(target) && endpoint_key(address) == endpoint_key(target)
 }
 pub async fn setup<C: Commands + Clone + 'static>(
     adb: &Adb<C>,

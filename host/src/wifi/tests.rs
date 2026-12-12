@@ -1,3 +1,4 @@
+use super::connect_reply::connected;
 use super::*;
 mod atomic;
 mod off;
