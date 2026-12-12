@@ -1,23 +1,35 @@
 use super::*;
-use std::os::fd::{AsRawFd, OwnedFd};
-fn pair() -> (OwnedFd, OwnedFd) {
-    let mut fds = [-1; 2];
+fn connected() -> (OwnedFd, OwnedFd) {
+    pair().unwrap()
+}
+
+#[test]
+fn t2240_inheritance_flags_preserve_parent_ownership() {
+    let (parent, child) = connected();
+    let target =
+        unsafe { owned(libc::fcntl(child.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 64)) }.unwrap();
+    assert!(inherit(-1).is_err());
+    assert!(unsafe { owned(-1) }.is_err());
+    inherit(target.as_raw_fd()).unwrap();
     assert_eq!(
-        unsafe {
-            libc::socketpair(
-                libc::AF_UNIX,
-                libc::SOCK_SEQPACKET | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
-                0,
-                fds.as_mut_ptr(),
-            )
-        },
+        unsafe { libc::fcntl(target.as_raw_fd(), libc::F_GETFD) } & libc::FD_CLOEXEC,
         0
     );
-    unsafe { (owned(fds[0]).unwrap(), owned(fds[1]).unwrap()) }
+    for endpoint in [parent, child] {
+        assert_ne!(
+            unsafe { libc::fcntl(endpoint.as_raw_fd(), libc::F_GETFD) } & libc::FD_CLOEXEC,
+            0
+        );
+        assert_ne!(
+            unsafe { libc::fcntl(endpoint.as_raw_fd(), libc::F_GETFL) } & libc::O_NONBLOCK,
+            0
+        );
+    }
 }
+
 #[test]
 fn t871_packets_preserve_boundaries_and_owned_cloexec_rights() {
-    let (left, right) = pair();
+    let (left, right) = connected();
     let file = tempfile::tempfile().unwrap();
     assert!(receive(right.as_raw_fd(), &mut [0; 4]).unwrap().is_none());
     send(left.as_raw_fd(), b"test", &[file.as_raw_fd()]).unwrap();
@@ -40,7 +52,7 @@ fn t871_packets_preserve_boundaries_and_owned_cloexec_rights() {
 }
 #[test]
 fn t871_packet_parameter_bounds_and_native_errors_are_rejected() {
-    let (left, right) = pair();
+    let (left, right) = connected();
     assert!(receive(right.as_raw_fd(), &mut []).is_err());
     for size in [MAX_BYTES + 1, MAX_BYTES * 2] {
         assert!(send(left.as_raw_fd(), &vec![0; size], &[]).is_err());
@@ -60,7 +72,7 @@ fn t871_packet_parameter_bounds_and_native_errors_are_rejected() {
 }
 #[test]
 fn t871_payload_truncation_and_unknown_control_release_received_rights() {
-    let (left, right) = pair();
+    let (left, right) = connected();
     let file = tempfile::tempfile().unwrap();
     let before = aliases(file.as_raw_fd());
     send(left.as_raw_fd(), b"oversized", &[file.as_raw_fd()]).unwrap();
@@ -94,7 +106,7 @@ fn aliases(fd: i32) -> usize {
 }
 #[test]
 fn t871_full_packet_and_maximum_rights_are_bounded() {
-    let (left, right) = pair();
+    let (left, right) = connected();
     let file = tempfile::tempfile().unwrap();
     send(
         left.as_raw_fd(),
@@ -113,7 +125,7 @@ fn t871_full_packet_and_maximum_rights_are_bounded() {
 fn t871_excess_and_truncated_rights_close_every_delivered_descriptor() {
     for credentials in [false, true] {
         for count in [MAX_FDS + 1, 32, 64] {
-            let (left, right) = pair();
+            let (left, right) = connected();
             let file = tempfile::tempfile().unwrap();
             let before = aliases(file.as_raw_fd());
             pass_credentials(right.as_raw_fd(), credentials);
@@ -131,7 +143,7 @@ fn t871_excess_and_truncated_rights_close_every_delivered_descriptor() {
 
 #[test]
 fn t871_empty_payload_owns_and_closes_rights_before_rejection() {
-    let (left, right) = pair();
+    let (left, right) = connected();
     let file = tempfile::tempfile().unwrap();
     let before = aliases(file.as_raw_fd());
     send(left.as_raw_fd(), &[], &[file.as_raw_fd()]).unwrap();

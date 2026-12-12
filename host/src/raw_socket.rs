@@ -2,15 +2,11 @@
 use anyhow::{ensure, Context, Result};
 use blent_config::linux::packet;
 use blent_config::raw_frame::{Message, MESSAGE_BYTES};
-use std::os::fd::{AsRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
 use std::sync::Arc;
 
 #[derive(Clone)]
 pub(crate) struct Socket(Arc<OwnedFd>);
-
-fn owned(fd: RawFd) -> std::io::Result<OwnedFd> {
-    unsafe { packet::owned(fd) }
-}
 
 impl Socket {
     /// Take the one inherited descriptor before worker threads start.
@@ -19,7 +15,7 @@ impl Socket {
             fd >= 3 && unsafe { libc::fcntl(fd, libc::F_GETFD) } >= 0,
             "Invalid inherited raw descriptor"
         );
-        let descriptor = owned(fd)?;
+        let descriptor = unsafe { packet::owned(fd) }?;
         let mut kind = 0i32;
         let mut len = std::mem::size_of::<i32>() as libc::socklen_t;
         ensure!(
@@ -38,38 +34,18 @@ impl Socket {
         Ok(Self(Arc::new(descriptor)))
     }
     pub fn pair() -> Result<(Self, Self)> {
-        let mut pair = [-1; 2];
-        let result = unsafe {
-            libc::socketpair(
-                libc::AF_UNIX,
-                libc::SOCK_SEQPACKET | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
-                0,
-                pair.as_mut_ptr(),
-            )
-        };
-        ensure!(
-            result == 0,
-            "socketpair: {}",
-            std::io::Error::last_os_error()
-        );
-        Ok((
-            Self(Arc::new(owned(pair[0])?)),
-            Self(Arc::new(owned(pair[1])?)),
-        ))
+        let (parent, child) =
+            packet::pair().map_err(|error| anyhow::anyhow!("socketpair: {error}"))?;
+        Ok((Self(Arc::new(parent)), Self(Arc::new(child))))
     }
 
     /// Only the child endpoint crosses exec. The parent's endpoint stays CLOEXEC.
     pub fn attach(&self, command: &mut tokio::process::Command) -> Result<()> {
-        // Reserve an owned descriptor above stdio before fork. A fixed dup target
-        // could overwrite the exec-error pipe or another inherited resource.
-        let child = owned(unsafe { libc::fcntl(self.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 3) })?;
-        command
-            .arg("--capture-socket-fd")
-            .arg(child.as_raw_fd().to_string());
-        unsafe {
-            command.pre_exec(move || inherit_descriptor(child.as_raw_fd(), child.as_raw_fd()));
-        }
-        Ok(())
+        Ok(packet::pass_to_child(
+            self.0.as_fd(),
+            "--capture-socket-fd",
+            command,
+        )?)
     }
 
     pub fn send(&self, message: Message, fd: Option<RawFd>) -> Result<()> {
@@ -98,21 +74,6 @@ impl Socket {
     }
 }
 
-/// The only operations between fork and exec are async-signal-safe syscalls.
-fn inherit_descriptor(source: RawFd, target: RawFd) -> std::io::Result<()> {
-    let result = unsafe {
-        if source == target {
-            libc::fcntl(source, libc::F_SETFD, 0)
-        } else {
-            libc::dup3(source, target, 0)
-        }
-    };
-    if result < 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(())
-}
-
 impl AsRawFd for Socket {
     fn as_raw_fd(&self) -> RawFd {
         self.0.as_raw_fd()
@@ -128,9 +89,19 @@ mod tests {
         let (_parent, endpoint) = Socket::pair().unwrap();
         let sentinel = tempfile::tempfile().unwrap();
         let source = sentinel.as_raw_fd();
-        let mut command = tokio::process::Command::new("/bin/true");
+        let mut command = tokio::process::Command::new("/bin/sh");
+        command.args([
+            "-c",
+            r#"test "$1" = --capture-socket-fd && test "$2" -ge 3 && test -S /proc/self/fd/"$2""#,
+            "capture",
+        ]);
         unsafe {
-            command.pre_exec(move || inherit_descriptor(source, 198));
+            command.pre_exec(move || {
+                if libc::dup3(source, 198, 0) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                Ok(())
+            });
         }
         endpoint.attach(&mut command).unwrap();
         unsafe {
@@ -164,18 +135,7 @@ mod tests {
                 error != libc::EIO
             );
         }
-        assert!(owned(-1).is_err());
         let (a, b) = Socket::pair().unwrap();
-        let target =
-            owned(unsafe { libc::fcntl(a.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 64) }).unwrap();
-        inherit_descriptor(target.as_raw_fd(), target.as_raw_fd()).unwrap();
-        inherit_descriptor(a.as_raw_fd(), target.as_raw_fd()).unwrap();
-        assert_eq!(
-            unsafe { libc::fcntl(target.as_raw_fd(), libc::F_GETFD) } & libc::FD_CLOEXEC,
-            0
-        );
-        assert!(inherit_descriptor(-1, target.as_raw_fd()).is_err());
-        drop(target);
         drop(b);
         assert!(a.receive().is_err());
     }

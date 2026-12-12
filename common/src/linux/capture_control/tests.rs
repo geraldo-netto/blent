@@ -148,16 +148,13 @@ async fn t1023_exec_inherits_only_reserved_endpoint() {
         0
     );
     let mut child = tokio::process::Command::new("/bin/sh");
-    child.args(["-c", "test -S /proc/self/fd/\"$2\"", "control"]);
+    child.args([
+        "-c",
+        r#"test "$1" = --capture-activity-fd && test "$2" -ge 3 && test -S /proc/self/fd/"$2""#,
+        "control",
+    ]);
     peer.attach(&mut child).unwrap();
     assert!(child.status().await.unwrap().success());
-    assert!(inherit(-1).is_err());
-    let sentinel = tempfile::tempfile().unwrap();
-    inherit(sentinel.as_raw_fd()).unwrap();
-    assert_eq!(
-        unsafe { libc::fcntl(sentinel.as_raw_fd(), libc::F_GETFD) } & libc::FD_CLOEXEC,
-        0
-    );
 }
 
 #[tokio::test]

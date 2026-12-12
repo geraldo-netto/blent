@@ -3,7 +3,7 @@ use crate::capture_activity::{Request, RECORD_BYTES};
 use crate::linux::packet;
 use anyhow::{ensure, Result};
 use std::io;
-use std::os::fd::{AsRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::io::unix::AsyncFd;
@@ -29,40 +29,14 @@ impl Inherited {
     /// Reserve a child-owned descriptor above stdio before fork. Only this
     /// endpoint crosses exec; unrelated descriptors and the error pipe survive.
     pub fn attach(self, command: &mut tokio::process::Command) -> io::Result<()> {
-        let fd = unsafe { libc::fcntl(self.0.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 3) };
-        let child = unsafe { packet::owned(fd) }?;
-        command.arg("--capture-activity-fd").arg(fd.to_string());
-        unsafe {
-            command.pre_exec(move || inherit(child.as_raw_fd()));
-        }
-        Ok(())
+        packet::pass_to_child(self.0.as_fd(), "--capture-activity-fd", command)
     }
-}
-
-fn inherit(child: i32) -> io::Result<()> {
-    if unsafe { libc::fcntl(child, libc::F_SETFD, 0) } < 0 {
-        return Err(io::Error::last_os_error());
-    }
-    Ok(())
 }
 
 impl Control {
     pub fn pair(budget: Duration) -> io::Result<(Self, Inherited)> {
         let budget = crate::retirement_limits::observation_budget(budget)?;
-        let mut pair = [-1; 2];
-        let result = unsafe {
-            libc::socketpair(
-                libc::AF_UNIX,
-                libc::SOCK_SEQPACKET | libc::SOCK_NONBLOCK | libc::SOCK_CLOEXEC,
-                0,
-                pair.as_mut_ptr(),
-            )
-        };
-        if result < 0 {
-            return Err(io::Error::last_os_error());
-        }
-        let parent = unsafe { packet::owned(pair[0]) }?;
-        let child = unsafe { packet::owned(pair[1]) }?;
+        let (parent, child) = packet::pair()?;
         Ok((
             Self {
                 socket: Arc::new(AsyncFd::new(parent)?),

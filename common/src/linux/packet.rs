@@ -1,13 +1,55 @@
 //! Bounded Linux sequenced-packet descriptor transport shared by local adapters.
 //! Every received descriptor becomes owned before payload/control rejection.
 use std::io;
-use std::os::fd::{FromRawFd, OwnedFd, RawFd};
+use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd, RawFd};
+use tokio::process::Command;
 mod control;
 pub const MAX_BYTES: usize = 4096;
 pub const MAX_FDS: usize = 8;
 pub struct Packet {
     pub length: usize,
     pub descriptors: Vec<OwnedFd>,
+}
+
+/// Create two independently owned, nonblocking local packet endpoints.
+pub fn pair() -> io::Result<(OwnedFd, OwnedFd)> {
+    let mut fds = [-1; 2];
+    let result = unsafe {
+        libc::socketpair(
+            libc::AF_UNIX,
+            libc::SOCK_SEQPACKET | libc::SOCK_CLOEXEC | libc::SOCK_NONBLOCK,
+            0,
+            fds.as_mut_ptr(),
+        )
+    };
+    if result < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // A successful socketpair transfers ownership of both distinct descriptors.
+    Ok(unsafe { (OwnedFd::from_raw_fd(fds[0]), OwnedFd::from_raw_fd(fds[1])) })
+}
+
+/// Attach a duplicate above stdio. The command owns the duplicate until drop.
+/// Clearing close-on-exec only in the child preserves the parent's descriptors
+/// and avoids replacing another inherited resource or the exec-error pipe.
+pub fn pass_to_child(
+    endpoint: BorrowedFd<'_>,
+    option: &str,
+    command: &mut Command,
+) -> io::Result<()> {
+    let duplicate = unsafe { libc::fcntl(endpoint.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 3) };
+    let child = unsafe { owned(duplicate) }?;
+    command.arg(option).arg(child.as_raw_fd().to_string());
+    // The pre-exec closure only issues an async-signal-safe descriptor syscall.
+    unsafe { command.pre_exec(move || inherit(child.as_raw_fd())) };
+    Ok(())
+}
+
+fn inherit(child: RawFd) -> io::Result<()> {
+    if unsafe { libc::fcntl(child, libc::F_SETFD, 0) } < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 /// Adopt a descriptor freshly returned by an ownership-transferring syscall.
