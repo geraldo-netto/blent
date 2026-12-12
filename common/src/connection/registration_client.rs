@@ -99,6 +99,41 @@ impl Status {
     }
 }
 
+/// Consistency of successive live snapshots from one original client.
+#[derive(Default)]
+pub struct Observation {
+    route: Option<RouteId>,
+    active: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Inconsistent {
+    Unavailable,
+    ChangedRoute,
+    WithdrawnAdmission,
+}
+
+impl Observation {
+    pub fn accept(&mut self, status: &Status) -> std::result::Result<(), Inconsistent> {
+        if !status.live() {
+            return Err(Inconsistent::Unavailable);
+        }
+        if self.route.is_some() && self.route != status.route {
+            return Err(Inconsistent::ChangedRoute);
+        }
+        if self.active && status.phase != Phase::Active {
+            return Err(Inconsistent::WithdrawnAdmission);
+        }
+        self.route = status.route;
+        self.active = status.phase == Phase::Active;
+        Ok(())
+    }
+
+    pub fn active(&self) -> bool {
+        self.active
+    }
+}
+
 /// Serialized protocol owner. Popping an outgoing message records possible
 /// exposure BEFORE native I/O; cancellation must not assume an interrupted send
 /// had no effect. The adapter must continue receiving cleanup proof after close.

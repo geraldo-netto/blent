@@ -6,6 +6,7 @@ use crate::{
 use blent_config::connection::{
     control::State as LinkState,
     management::{Audio, Credential, Profile},
+    registration_client::Phase,
 };
 use std::sync::atomic::Ordering;
 

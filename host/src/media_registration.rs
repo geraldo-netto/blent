@@ -5,8 +5,7 @@ use crate::connection_discovery::{Candidate, Discovery};
 use anyhow::{ensure, Result};
 use blent_config::connection::{
     management::Resource,
-    registration_client::{Client, Factory, Phase, Request},
-    routes::RouteId,
+    registration_client::{Client, Factory, Inconsistent, Observation, Request},
 };
 use std::time::Instant;
 
@@ -25,8 +24,7 @@ pub struct MediaRegistration {
     request: Request,
     candidate: Option<Candidate>,
     client: Option<Box<dyn Client>>,
-    route: Option<RouteId>,
-    active: bool,
+    observation: Observation,
     closing: bool,
 }
 
@@ -43,8 +41,7 @@ impl MediaRegistration {
             request,
             candidate: None,
             client: None,
-            route: None,
-            active: false,
+            observation: Observation::default(),
             closing: false,
         })
     }
@@ -84,21 +81,14 @@ impl MediaRegistration {
             return Ok(());
         };
         let status = client.status();
-        ensure!(
-            !client.retired() && status.live(),
-            "USB media registration unavailable"
-        );
-        ensure!(
-            self.route.is_none() || self.route == status.route,
-            "USB media registration changed route"
-        );
-        ensure!(
-            !self.active || status.phase == Phase::Active,
-            "USB media admission withdrawn"
-        );
-        self.route = status.route;
-        self.active = status.phase == Phase::Active;
-        Ok(())
+        ensure!(!client.retired(), "USB media registration unavailable");
+        self.observation.accept(&status).map_err(|error| {
+            anyhow::anyhow!(match error {
+                Inconsistent::Unavailable => "USB media registration unavailable",
+                Inconsistent::ChangedRoute => "USB media registration changed route",
+                Inconsistent::WithdrawnAdmission => "USB media admission withdrawn",
+            })
+        })
     }
 
     pub fn state(&self) -> State {
@@ -108,7 +98,7 @@ impl MediaRegistration {
             } else {
                 State::Retiring
             }
-        } else if self.active {
+        } else if self.observation.active() {
             State::Active
         } else if self.client.is_some() {
             State::Registering
@@ -119,7 +109,6 @@ impl MediaRegistration {
 
     pub fn close(&mut self) {
         self.closing = true;
-        self.active = false;
         self.source.close();
         if let Some(client) = &self.client {
             client.close();

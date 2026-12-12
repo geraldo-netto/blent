@@ -7,8 +7,8 @@ use blent_config::{
     connection::{
         management::{Credential, Profile, Resource},
         pairing::PeerId,
-        registration_client::{Client, Factory as Registration, Phase, Request, Status},
-        routes::{Link, RouteId},
+        registration_client::{Client, Factory as Registration, Observation, Request, Status},
+        routes::Link,
     },
     credentials::Entropy,
 };
@@ -26,8 +26,7 @@ pub enum State {
 struct Attempt {
     route: RegisteredRoute,
     client: Box<dyn Client>,
-    id: Option<RouteId>,
-    admitted: bool,
+    observation: Observation,
     closing: bool,
     revoked: Option<Lease>,
 }
@@ -49,33 +48,20 @@ impl Attempt {
         }
     }
     fn observe(&mut self, status: Status) {
-        if !self.route.current() || !self.accepts(&status) {
+        let was_active = self.observation.active();
+        if self.closing || !self.route.current() || self.observation.accept(&status).is_err() {
             self.close();
             return;
         }
-        if status.phase == Phase::Active && !self.admitted {
-            if self.route.admitted() {
-                self.admitted = true;
-            } else {
-                self.close();
-            }
+        if self.observation.active() && !was_active && !self.route.admitted() {
+            self.close();
         }
-    }
-    fn accepts(&mut self, status: &Status) -> bool {
-        if self.closing || !status.live() {
-            return false;
-        }
-        if self.id.is_some() && self.id != status.route {
-            return false;
-        }
-        self.id = status.route;
-        !self.admitted || status.phase == Phase::Active
     }
 
     fn state(&self) -> State {
         if self.closing {
             State::Retiring
-        } else if self.admitted {
+        } else if self.observation.active() {
             State::Active
         } else {
             State::Registering
@@ -218,8 +204,7 @@ impl Display {
         self.attempt = Some(Attempt {
             route,
             client,
-            id: None,
-            admitted: false,
+            observation: Observation::default(),
             closing: false,
             revoked: None,
         });
