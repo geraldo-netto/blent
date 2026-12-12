@@ -13,7 +13,7 @@ internal class CameraBinding(
     private val createRun: (CameraEndpoint, CameraLens, () -> Int, (String) -> Unit) -> LifecycleRun,
     private val invitations: StateFlow<CameraEndpoint?>,
     private val scope: CoroutineScope,
-    private val backgroundService: (String?) -> Unit,
+    backgroundService: (String?) -> Unit,
     initialGeneration: Long = 0,
 ) {
     private val mutableState = kotlinx.coroutines.flow.MutableStateFlow(CameraLifecycleState())
@@ -30,15 +30,10 @@ internal class CameraBinding(
     private val source = CameraCaptureSource()
     private var active = false
     private var requestedRotation: Int? = null
-    private var backgroundRun: String? = null
-    private val backgroundRunning get() = backgroundRun != null
     private var pending: CameraCapturePermission? = null
     val permissionPending: CameraCapturePermission? get() = pending
     private var observer: Job? = null
-    private val statusUpdates = LatestDispatch(scope) { status = "Status update failed: ${it.message}" }
-    private val generations = GenerationFence(initialGeneration)
-    private var serviceError: Exception? = null
-    private val guard = ResourceLane(scope, { status = it })
+    private val runs = MediaRunLane(scope, initialGeneration, "Camera", backgroundService) { status = it }
 
     fun start() {
         if (active) return
@@ -57,7 +52,7 @@ internal class CameraBinding(
     fun useTarget(value: CameraCaptureTarget?) {
         val previous = source.target
         if (!source.target(value)) return
-        stopTarget(previous)
+        runs.stopTarget(previous?.authority)
         applyHost(source.endpoint)
     }
 
@@ -70,31 +65,24 @@ internal class CameraBinding(
         if (lens == null) background(false) else choose(lens)
     }
 
-    private fun stopTarget(value: CameraCaptureTarget?) {
-        try { value?.authority?.stop() }
-        catch (failure: Exception) { status = "Camera control failed: ${failure.message}" }
-    }
-
     fun choose(lens: CameraLens?) {
         stopCapture()
         pending = null
         status = idleStatus()
-        if (lens == null) { stopTarget(source.target); background(false); return }
-        if (!active && !backgroundRunning) return
+        if (lens == null) { runs.stopTarget(source.target?.authority); background(false); return }
+        if (!active && !runs.backgroundRunning) return
         val host = endpoint ?: return
         if (!active && !host.background) { background(false); return }
         if (!allowCapture(host, lens)) return
         try {
-            guard.checkAvailable()
-            check(serviceError == null) { "Background cleanup incomplete: ${serviceError?.message}" }
-            val revision = checkNotNull(generations.acquire()) { "Camera generations exhausted" }
+            val revision = runs.acquire()
             background(host.background)
             launch(host, lens, revision)
         } catch (error: Exception) {
-            generations.revoke()
+            runs.revoke()
             selected = null
             status = error.message ?: "Camera background service unavailable."
-            stopTarget(source.target)
+            runs.stopTarget(source.target?.authority)
             background(false)
         }
     }
@@ -113,16 +101,16 @@ internal class CameraBinding(
     fun permissionChanged() {
         if (selected == null || hasPermission()) return
         pending = null
-        stopTarget(source.target)
+        runs.stopTarget(source.target?.authority)
         stopCapture()
         background(false)
         status = "Camera permission unavailable."
     }
 
     private fun allowCapture(host: CameraEndpoint, lens: CameraLens): Boolean {
-        if (!generations.available()) {
+        if (!runs.generationAvailable) {
             status = "Camera generations exhausted"
-            stopTarget(source.target)
+            runs.stopTarget(source.target?.authority)
             background(false)
             return false
         }
@@ -130,7 +118,7 @@ internal class CameraBinding(
         if (source.target != null) {
             // External offers obtain permission before admission. Permission loss
             // after admission closes that original target, never a legacy prompt.
-            stopTarget(source.target)
+            runs.stopTarget(source.target?.authority)
             status = "Camera permission unavailable."
             return false
         }
@@ -152,72 +140,47 @@ internal class CameraBinding(
     }
 
     private fun launch(host: CameraEndpoint, lens: CameraLens, revision: Long) {
-        check(generations.current(revision)) { "Camera request no longer current" }
+        runs.checkCurrent(revision)
         val angle = rotation()
         require(angle in 0..3) { "Invalid display rotation" }
         requestedRotation = angle
         selected = lens
         status = "${lens.label} camera selected."
-        val target = source.target
-        val claim = target?.authority?.retain()
-        check(target == null || claim != null) { "Camera target no longer current" }
-        try {
-            check(generations.current(revision)) { "Camera request no longer current" }
-            guard.replace({ MediaConsumerRun(claim, ::hasPermission) {
-                createRun(host, lens, { angle }) { text ->
-                    statusUpdates.submit { if (generations.current(revision)) status = text }
-                }
-            } }, { failure ->
-                if (generations.current(revision)) {
-                    generations.revoke()
-                    stopTarget(target)
-                    if (failure != null) status = failure.message ?: "Camera sharing failed."
-                    selected = null
-                    background(false)
-                }
-            }, { proof -> claim?.retired(proof) })
-        } catch (failure: Exception) {
-            claim?.retired(ResourceRetirement.NOT_STARTED)
-            throw failure
+        val authority = source.target?.authority
+        runs.withClaim(authority) { claim ->
+            runs.checkCurrent(revision)
+            runs.replace(revision, claim, ::hasPermission, { report -> createRun(host, lens, { angle }, report) }) { failure ->
+                runs.stopTarget(authority)
+                if (failure != null) status = failure.message ?: "Camera sharing failed."
+                selected = null
+                background(false)
+            }
         }
     }
 
-    private fun idleStatus(): String = guard.error?.let { "Native cleanup incomplete: ${it.message}" }
-        ?: if (guard.stalled) "Native cleanup stalled; replacement waiting." else "Camera sharing is off."
+    private fun idleStatus(): String = runs.cleanupStatus("Native cleanup incomplete", includeBackground = false)
+        ?: "Camera sharing is off."
 
     private fun stopCapture() {
-        generations.revoke()
-        guard.stop()
+        runs.revoke()
+        runs.stopResources()
         requestedRotation = null
         selected = null
     }
 
     private fun background(enabled: Boolean) {
-        if (backgroundRunning == enabled) return
-        if (!enabled) { stopBackground(); return }
-        backgroundRun = java.util.UUID.randomUUID().toString()
-        backgroundService(backgroundRun)
-    }
-
-    private fun stopBackground() {
-        try {
-            backgroundService(null)
-            backgroundRun = null
-            serviceError = null
-        } catch (error: Exception) {
-            serviceError = error
-            status = "Background cleanup incomplete: ${error.message}"
-        }
+        if (runs.backgroundRunning == enabled) return
+        if (enabled) runs.startBackground() else runs.stopBackground()
     }
 
     fun stop() {
         active = false
         pending = null
-        if (backgroundRunning && selected != null && hasPermission()) return
+        if (runs.backgroundRunning && selected != null && hasPermission()) return
         shutdown()
     }
 
-    fun ownsBackground(run: String?): Boolean = run != null && backgroundRun == run
+    fun ownsBackground(run: String?): Boolean = runs.ownsBackground(run)
 
     fun backgroundStopped(run: String?) {
         if (ownsBackground(run)) shutdown()
@@ -228,7 +191,7 @@ internal class CameraBinding(
         observer?.cancel()
         observer = null
         pending = null
-        stopTarget(source.target)
+        runs.stopTarget(source.target?.authority)
         source.target(null)
         stopCapture()
         endpoint = null

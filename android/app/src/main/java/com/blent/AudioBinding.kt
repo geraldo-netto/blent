@@ -13,7 +13,7 @@ internal class AudioBinding(
     private val createRun: (AudioEndpoint, AudioPreferences, (String) -> Unit) -> LifecycleRun,
     private val invitations: MutableStateFlow<AudioEndpoint?>,
     private val scope: CoroutineScope,
-    private val service: (String?) -> Unit,
+    service: (String?) -> Unit,
     val direction: Int,
     private val save: (AudioPreferences) -> Unit,
     initialGeneration: Long = 0,
@@ -42,12 +42,8 @@ internal class AudioBinding(
             mutableState.update { it.copy(pending = value) }
         }
     private var visible = false
-    private val statusUpdates = LatestDispatch(scope) { status = "Status update failed: ${it.message}" }
-    private val generations = GenerationFence(initialGeneration)
     private var observer: Job? = null
-    private var backgroundRun: String? = null
-    private var serviceError: Exception? = null
-    private val retirement = ResourceLane(scope, { status = it })
+    private val runs = MediaRunLane(scope, initialGeneration, "Audio", service) { status = it }
 
     fun hasPermission(): Boolean = permission()
 
@@ -78,7 +74,7 @@ internal class AudioBinding(
         if (!visible || targetStarted) return
         targetStarted = true
         try {
-            check(generations.available()) { "Audio generations exhausted" }
+            check(runs.generationAvailable) { "Audio generations exhausted" }
             check(permission()) { "Audio permission unavailable" }
             launch(preferences.effective(value.endpoint), value)
         } catch (error: Exception) {
@@ -86,15 +82,11 @@ internal class AudioBinding(
             status = error.message ?: "Audio unavailable."
         }
     }
-    private fun stopTarget(value: AudioConsumerTarget?) {
-        try { value?.authority?.stop() }
-        catch (error: Exception) { status = "Audio control failed: ${error.message}" }
-    }
     private fun invite(endpoint: AudioEndpoint) {
         stopSharing()
         if (!visible) return
         if (!endpoint.valid() || endpoint.direction != direction) { status = "Invalid audio request."; return }
-        if (!generations.available()) { status = "Audio generations exhausted"; return }
+        if (!runs.generationAvailable) { status = "Audio generations exhausted"; return }
         pending = endpoint
         if (!permission()) { requestPermission(); return }
         accept()
@@ -114,63 +106,33 @@ internal class AudioBinding(
         } catch (error: Exception) { stopSharing(); status = error.message ?: "Audio unavailable." }
     }
     private fun launch(endpoint: AudioEndpoint, owner: AudioConsumerTarget?) {
-        retirement.checkAvailable()
-        check(serviceError == null) { "Background cleanup incomplete: ${serviceError?.message}" }
-        val revision = checkNotNull(generations.acquire()) { "Audio generations exhausted" }
-        val claim = owner?.authority?.retain()
-        check(owner == null || claim != null) { "Audio target no longer current" }
-        try { launchOwned(endpoint, owner, claim, revision) }
-        catch (error: Exception) { claim?.retired(ResourceRetirement.NOT_STARTED); throw error }
-    }
-    private fun launchOwned(endpoint: AudioEndpoint, owner: AudioConsumerTarget?, claim: MediaConsumerClaim?, revision: Long) {
-        check(generations.current(revision)) { "Audio request no longer current" }
-        val settings = preferences
-        if (endpoint.background) {
-            backgroundRun = java.util.UUID.randomUUID().toString()
-            service(backgroundRun)
-        }
-        check(generations.current(revision)) { "Audio request no longer current" }
-        sharing = true; status = "Starting $label…"
-        retirement.replace({
-            val create = {
-                createRun(endpoint, settings) { text ->
-                    statusUpdates.submit { if (generations.current(revision)) status = text }
-                }
-            }
-            MediaConsumerRun(claim, permission, create)
-        }, { failure ->
-            if (generations.current(revision)) {
-                generations.revoke()
-                stopTarget(owner)
+        val revision = runs.acquire()
+        val authority = owner?.authority
+        runs.withClaim(authority) { claim ->
+            runs.checkCurrent(revision)
+            val settings = preferences
+            if (endpoint.background) runs.startBackground()
+            runs.checkCurrent(revision)
+            sharing = true
+            status = "Starting $label…"
+            runs.replace(revision, claim, permission, { report -> createRun(endpoint, settings, report) }) { failure ->
+                runs.stopTarget(authority)
                 if (failure != null) status = failure.message ?: "Audio stopped."
                 sharing = false
-                stopBackground()
+                runs.stopBackground()
             }
-        }, { proof -> claim?.retired(proof) })
-    }
-    private fun stopBackground() {
-        if (backgroundRun == null) return
-        try {
-            service(null)
-            backgroundRun = null
-            serviceError = null
-        } catch (error: Exception) {
-            serviceError = error
-            status = "Background cleanup incomplete: ${error.message}"
         }
     }
     fun stopSharing() {
-        generations.revoke()
+        runs.revoke()
         pending = null
         targetStarted = true
-        stopTarget(target)
-        retirement.stop()
+        runs.stopTarget(target?.authority)
+        runs.stopResources()
         sharing = false
-        stopBackground()
-        val failure = retirement.error ?: serviceError
-        status = failure?.let { "Cleanup incomplete: ${it.message}" }
-            ?: if (retirement.stalled) "Native cleanup stalled; replacement waiting."
-            else "${label.replaceFirstChar { it.uppercase() }} sharing is off. Start again on your computer."
+        runs.stopBackground()
+        status = runs.cleanupStatus("Cleanup incomplete", includeBackground = true)
+            ?: "${label.replaceFirstChar { it.uppercase() }} sharing is off. Start again on your computer."
     }
     fun configure(value: AudioPreferences) {
         require(value.valid(direction))
@@ -180,9 +142,9 @@ internal class AudioBinding(
         visible = false
         observer?.cancel(); observer = null
         pending = null
-        if (backgroundRun == null) stopSharing()
+        if (!runs.backgroundRunning) stopSharing()
     }
-    fun ownsBackground(run: String?): Boolean = run != null && run == backgroundRun
+    fun ownsBackground(run: String?): Boolean = runs.ownsBackground(run)
     fun backgroundStopped(run: String?) { if (ownsBackground(run)) stopSharing() }
     fun shutdown() {
         stop(); stopSharing(); target = null; scope.cancel()

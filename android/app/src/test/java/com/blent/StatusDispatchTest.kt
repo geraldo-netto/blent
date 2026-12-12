@@ -105,8 +105,10 @@ class StatusDispatchTest {
     }
 
     private fun injectFailure(binding: Any) {
-        val field = binding.javaClass.getDeclaredField("statusUpdates").apply { isAccessible = true }
-        (field.get(binding) as LatestDispatch).submit { error("injected") }
+        val lane = binding.javaClass.getDeclaredField("runs").apply { isAccessible = true }.get(binding)
+        val dispatch = MediaRunLane::class.java.getDeclaredField("updates").apply { isAccessible = true }
+            .get(lane) as LatestDispatch
+        dispatch.submit { error("injected") }
     }
     private fun heldRun() = object : LifecycleRun {
         override suspend fun execute() = awaitCancellation()
