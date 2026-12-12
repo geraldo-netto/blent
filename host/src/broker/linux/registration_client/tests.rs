@@ -1,4 +1,5 @@
 use super::*;
+use blent_config::retirement::Pool;
 use crate::broker::linux::{
     async_io::{AsyncListener, AsyncSocket},
     owner::Owner,
@@ -132,7 +133,7 @@ async fn t911_close_while_idle_sends_unregister_without_waiting_for_another_repl
 #[tokio::test]
 async fn t911_cancel_during_registration_preserves_descriptors_until_exact_retirement() {
     let mut fixture = Fixture::new();
-    fixture.factory.pool = Pool::new(1).unwrap();
+    fixture.factory.core.pool = Pool::new(1).unwrap();
     let endpoints = listeners();
     let addresses = endpoints
         .iter()
@@ -224,7 +225,7 @@ async fn t911_foreign_reply_revokes_and_keeps_cleanup_channel_for_exact_proof() 
 #[tokio::test]
 async fn t911_lost_ipc_quarantines_capacity_and_listener_ownership() {
     let mut fixture = Fixture::new();
-    fixture.factory.pool = Pool::new(2).unwrap();
+    fixture.factory.core.pool = Pool::new(2).unwrap();
     let (client, server) = fixture.active().await;
     server.close();
     until(|| client.status().failure.is_some()).await;
@@ -242,7 +243,7 @@ async fn t911_lost_ipc_quarantines_capacity_and_listener_ownership() {
         .await
         .unwrap();
     until(|| sibling.retired()).await;
-    assert_eq!(fixture.factory.pool.active(), 1);
+    assert_eq!(fixture.factory.core.pool.active(), 1);
     assert!(!client.retired());
     // White-box proof injection cleans the isolated fixture only. Production
     // never synthesizes retirement when its IPC lifetime has been lost.
@@ -375,7 +376,7 @@ async fn t911_drop_sends_cancellation_and_retains_owner_until_broker_proof() {
 async fn t911_missing_broker_cancels_before_exposure_and_releases_after_native_exit() {
     let mut fixture = Fixture::new();
     fixture.factory.settings.startup = Duration::from_millis(30);
-    fixture.factory.connector = Arc::new(
+    fixture.factory.core.connector = Arc::new(
         Connector::new(
             Launch {
                 executable: "/bin/false".into(),
@@ -428,7 +429,7 @@ async fn t911_settings_and_endpoint_inputs_reject_invalid_boundaries() {
     let mut invalid = request();
     invalid.resource = Resource::Camera;
     assert!(fixture.factory.start(invalid, listeners()).is_err());
-    assert_eq!(fixture.factory.pool.active(), 0);
+    assert_eq!(fixture.factory.core.pool.active(), 0);
 }
 
 #[tokio::test]
@@ -588,7 +589,7 @@ async fn t1007_original_broker_exit_recovers_lost_ipc_capacity_and_endpoints() {
     client.close();
     assert!(!client.retired());
     assert!(!client.status().remote_retired);
-    assert_eq!(factory.pool.active(), 1);
+    assert_eq!(factory.core.pool.active(), 1);
     assert!(factory.start(request(), listeners()).is_err());
     assert!(addresses
         .iter()
@@ -598,7 +599,7 @@ async fn t1007_original_broker_exit_recovers_lost_ipc_capacity_and_endpoints() {
     until(|| client.retired()).await;
     assert!(client.status().remote_retired);
     assert!(!client.status().live());
-    assert_eq!(factory.pool.active(), 0);
+    assert_eq!(factory.core.pool.active(), 0);
     assert!(addresses
         .iter()
         .all(|address| TcpListener::bind(address).is_ok()));
@@ -701,7 +702,7 @@ async fn t1007_dead_original_and_unrelated_process_exit_cannot_release_replaceme
     server.close();
     until(|| replacement.status().failure.is_some()).await;
     assert!(!replacement.retired());
-    assert_eq!(factory.pool.active(), 1);
+    assert_eq!(factory.core.pool.active(), 1);
     // Exact route retirement only to clean the isolated, still-live parent broker.
     replacement
         .shared

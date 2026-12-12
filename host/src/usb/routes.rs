@@ -1,6 +1,7 @@
 //! Display route creation and cleanup have one retained, bounded native owner.
 use super::*;
 use blent_config::retirement::{Admission, Completion, Observe, Pool, PoolCache};
+use blent_config::retirement_work::runtime;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
     Arc, Mutex,
@@ -94,9 +95,6 @@ impl Routes {
     }
     fn start<C: Commands + 'static>(&self, adb: Adb<C>) -> Result<Worker> {
         let admission = reserve()?;
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
         let control = Arc::new(Control {
             serial: self.serial.clone(),
             expected: self.expected,
@@ -109,14 +107,12 @@ impl Routes {
         let (failure, errors) = watch::channel(None);
         let owned = control.clone();
         let final_report = failure.clone();
-        let handle = std::thread::Builder::new()
-            .name("blent-display-routes".into())
-            .spawn(move || {
-                runtime.block_on(worker::run(adb, owned, receiver, stopping, failure))
-            })?;
+        let thread = runtime::spawn_with_runtime("blent-display-routes", move || {
+            worker::run(adb, owned, receiver, stopping, failure)
+        })?;
         let completion = admission.completion();
         admission.retain(Retiring {
-            thread: blent_config::retirement_work::Thread::new(handle),
+            thread,
             control,
             _report: final_report,
         });

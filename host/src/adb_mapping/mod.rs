@@ -4,6 +4,7 @@ use crate::usb::{Adb, NativeCommands};
 use anyhow::{ensure, Result};
 use blent_config::retirement::observations::Reservation;
 use blent_config::retirement::{Admission, Completion, Observe, Pool, PoolCache};
+use blent_config::retirement_work::runtime;
 use std::{
     io,
     net::TcpListener,
@@ -139,9 +140,6 @@ impl Lease {
     }
 
     async fn start(target: Target, opening: Opening) -> Result<Self> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()?;
         let control = Arc::new(Control {
             adb: Adb(NativeCommands::retained(target.adb.clone())),
             target,
@@ -153,14 +151,12 @@ impl Lease {
         let (report, failure) = watch::channel(None);
         let (ready, received) = oneshot::channel();
         let owner = control.clone();
-        let handle = std::thread::Builder::new()
-            .name("blent-adb-mapping".into())
-            .spawn(move || {
-                runtime.block_on(worker::run(owner, receiver, stopping, ready, report))
-            })?;
+        let thread = runtime::spawn_with_runtime("blent-adb-mapping", move || {
+            worker::run(owner, receiver, stopping, ready, report)
+        })?;
         let completion = opening.admission.completion();
         opening.admission.retain(Retiring {
-            thread: blent_config::retirement_work::Thread::new(handle),
+            thread,
             control: control.clone(),
         });
         let lease = Self {

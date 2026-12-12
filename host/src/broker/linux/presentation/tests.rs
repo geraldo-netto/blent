@@ -411,11 +411,11 @@ fn t901_shared_status_bounds_errors_and_rejects_late_activation_after_close() {
 #[tokio::test]
 async fn t901_factory_admission_waits_for_real_native_thread_retirement() {
     let fixture = Fixture::new();
-    let admission = fixture.factory.pool.reserve().unwrap();
+    let admission = fixture.factory.core.pool.reserve().unwrap();
     let completion = admission.completion();
     let (release, wait) = std::sync::mpsc::channel();
     let thread = std::thread::spawn(move || wait.recv_timeout(Duration::from_secs(3)).unwrap());
-    admission.retain(retirement_work::Thread::new(thread));
+    admission.retain(blent_config::retirement_work::Thread::new(thread));
     assert!(!completion.is_complete());
     assert!(fixture.factory.start().is_err());
     release.send(()).unwrap();

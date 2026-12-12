@@ -23,30 +23,30 @@ impl Worker {
             endpoints,
         }
     }
-    pub(super) fn run(self) {
-        match tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-        {
+    pub(super) fn run(self, runtime: std::io::Result<tokio::runtime::Runtime>) {
+        match runtime {
             Ok(runtime) => self.finish_runtime(runtime, self.drive()),
             Err(_) => self.shared.fail(Failure::Native),
         }
     }
+
     fn finish_runtime(
         &self,
         runtime: tokio::runtime::Runtime,
         operation: impl Future<Output = Result<(), Failure>>,
     ) {
-        let result =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runtime.block_on(operation)))
-                .unwrap_or(Err(Failure::Native));
-        if let Err(error) = result {
-            self.shared.fail(error);
-        }
-        // Retained thread waits for any native Connector starter operation here.
-        // Neither UI nor the shared retirement reaper blocks on runtime teardown.
-        drop(runtime);
+        client_core::finish(
+            runtime,
+            operation,
+            || Err(Failure::Native),
+            |result| {
+                if let Err(error) = result {
+                    self.shared.fail(error);
+                }
+            },
+        );
     }
+
     async fn drive(&self) -> Result<(), Failure> {
         let socket = tokio::select! { biased;
             _ = self.shared.wake.notified() => return Ok(()),

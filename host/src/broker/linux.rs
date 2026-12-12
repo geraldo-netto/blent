@@ -8,6 +8,7 @@ use std::os::unix::ffi::OsStrExt;
 use std::{io, path::Path};
 pub mod async_io;
 pub mod client;
+mod client_core;
 pub mod display_registration;
 mod endpoints;
 pub mod entry;

@@ -2,14 +2,14 @@
 //! listener capabilities survive until both native exit and broker retirement.
 use super::{
     client::{Connector, Launch},
-    lifetime, Endpoints,
+    client_core, lifetime, Endpoints,
 };
 use anyhow::{ensure, Result};
 use blent_config::{
     connection::registration_client::{Client, Failure, Model, Phase, Request, Status},
     connection::resources::AdmissionTimeout,
-    retirement::{Completion, Observe, Pool},
-    retirement_work,
+    retirement::{Completion, Observe},
+    retirement_work::{self, runtime},
 };
 use std::{
     net::TcpListener,
@@ -59,19 +59,13 @@ impl Settings {
 }
 pub struct Factory {
     settings: Settings,
-    connector: Arc<Connector>,
-    pool: Pool,
+    core: client_core::Core,
 }
 impl Factory {
     pub fn new(settings: Settings) -> Result<Self> {
         settings.validate()?;
-        let connector = Arc::new(Connector::new(settings.launch.clone(), 1)?);
-        let pool = Pool::new(settings.capacity)?;
-        Ok(Self {
-            settings,
-            connector,
-            pool,
-        })
+        let core = client_core::Core::new(settings.launch.clone(), settings.capacity)?;
+        Ok(Self { settings, core })
     }
     /// Pass owned duplicates of the session's listeners, video then control for
     /// display. This client never accepts on them. Arbitrary ports are not proof.
@@ -81,20 +75,20 @@ impl Factory {
             request.resource,
             listeners.into_iter().map(OwnedFd::from).collect(),
         )?);
-        let admission = self.pool.reserve()?;
+        let admission = self.core.pool.reserve()?;
         let completion = admission.completion();
         let shared = Arc::new(Shared::new(model));
         let worker = worker::Worker::new(
             self.settings.clone(),
-            self.connector.clone(),
+            self.core.connector.clone(),
             shared.clone(),
             endpoints.clone(),
         );
-        let thread = std::thread::Builder::new()
-            .name("blent-media-registration".into())
-            .spawn(move || worker.run())?;
+        let thread = runtime::spawn("blent-media-registration", move || {
+            worker.run(runtime::build_runtime())
+        })?;
         admission.retain(Retained {
-            thread: retirement_work::Thread::new(thread),
+            thread,
             shared: shared.clone(),
             _endpoints: endpoints,
         });

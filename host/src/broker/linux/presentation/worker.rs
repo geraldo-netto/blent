@@ -14,11 +14,13 @@ impl Worker {
             shared,
         }
     }
-    pub(super) fn run(self, commands: mpsc::Receiver<Request>, stop: oneshot::Receiver<()>) {
-        let runtime = match tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-        {
+    pub(super) fn run(
+        self,
+        runtime: std::io::Result<tokio::runtime::Runtime>,
+        commands: mpsc::Receiver<Request>,
+        stop: oneshot::Receiver<()>,
+    ) {
+        let runtime = match runtime {
             Ok(runtime) => runtime,
             Err(error) => {
                 self.shared.finish(Err(error.into()));
@@ -32,19 +34,20 @@ impl Worker {
             }
         });
     }
+
     fn finish_runtime(
         &self,
         runtime: tokio::runtime::Runtime,
         operation: impl std::future::Future<Output = Result<()>>,
     ) {
-        let result =
-            std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| runtime.block_on(operation)))
-                .unwrap_or_else(|_| Err(anyhow::anyhow!("broker client worker panicked")));
-        self.shared.finish(result);
-        // Runtime Drop waits for any outstanding native starter operation. It is
-        // deliberately on this retained thread, never the UI or shared reaper.
-        drop(runtime);
+        client_core::finish(
+            runtime,
+            operation,
+            || Err(anyhow::anyhow!("broker client worker panicked")),
+            |result| self.shared.finish(result),
+        );
     }
+
     async fn drive(&self, mut commands: mpsc::Receiver<Request>) -> Result<()> {
         let socket = self.connector.connect(self.settings.startup).await?;
         let mut model = Model::default();
@@ -279,7 +282,7 @@ mod native_failure_tests {
             std::fs::File::open("/dev/null").unwrap_err().raw_os_error(),
             Some(libc::EMFILE)
         );
-        worker.run(receive, stopped);
+        worker.run(runtime::build_runtime(), receive, stopped);
         drop(files);
         assert_eq!(
             unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &original) },

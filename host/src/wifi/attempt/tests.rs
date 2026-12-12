@@ -167,6 +167,14 @@ async fn t834_optional_command_port_preserves_execution_and_lease_errors() {
     let none = None::<Fake>;
     assert!(none.route_lease("host:5").is_err());
     assert!(none.execute(vec![], None).await.is_err());
+    let owners = Owners::new(1).unwrap();
+    let error = Attempt::with_owner(&owners, Adb(none), "host:5", true)
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(error.to_string(), "ADB executable unavailable");
+    quiet(&owners).await;
+    assert!(owners.reserve("host:5").is_ok());
 }
 
 #[test]

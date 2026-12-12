@@ -1,6 +1,9 @@
 //! Linux adapter for the independent presentation port. One process-owned
 //! factory reserves one worker until its thread and Tokio runtime really retire.
-use super::client::{Connector, Launch};
+use super::{
+    client::{Connector, Launch},
+    client_core,
+};
 use anyhow::{ensure, Result};
 use blent_config::{
     connection::{
@@ -8,8 +11,8 @@ use blent_config::{
         control_view::{Action, Assembler, Limits, View},
         wire::MAX_COUNTER,
     },
-    retirement::{Completion, Pool},
-    retirement_work,
+    retirement::Completion,
+    retirement_work::runtime,
 };
 use std::{
     sync::{
@@ -60,8 +63,7 @@ impl Settings {
 
 pub struct Factory {
     settings: Settings,
-    connector: Arc<Connector>,
-    pool: Pool,
+    core: client_core::Core,
 }
 impl blent_config::connection::control_client::Factory for Factory {
     fn start(&mut self) -> Result<Box<dyn Client>> {
@@ -83,28 +85,24 @@ impl Factory {
 
     pub fn new(settings: Settings) -> Result<Self> {
         settings.validate()?;
-        let connector = Arc::new(Connector::new(settings.launch.clone(), 1)?);
-        Ok(Self {
-            settings,
-            connector,
-            pool: Pool::new(1)?,
-        })
+        let core = client_core::Core::new(settings.launch.clone(), 1)?;
+        Ok(Self { settings, core })
     }
     pub fn start(&self) -> Result<Handle> {
-        let admission = self.pool.reserve()?;
+        let admission = self.core.pool.reserve()?;
         let completion = admission.completion();
         let (commands, receiver) = mpsc::channel(self.settings.queue);
         let (stop, stopped) = oneshot::channel();
         let shared = Arc::new(Shared::new());
         let worker = worker::Worker::new(
             self.settings.clone(),
-            self.connector.clone(),
+            self.core.connector.clone(),
             shared.clone(),
         );
-        let thread = std::thread::Builder::new()
-            .name("blent-pairing-client".into())
-            .spawn(move || worker.run(receiver, stopped))?;
-        admission.retain(retirement_work::Thread::new(thread));
+        let thread = runtime::spawn("blent-pairing-client", move || {
+            worker.run(runtime::build_runtime(), receiver, stopped)
+        })?;
+        admission.retain(thread);
         Ok(Handle {
             commands: Mutex::new(Submissions {
                 next: 0,

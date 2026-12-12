@@ -7,6 +7,8 @@ use std::{
     time::{Duration, Instant},
 };
 mod native;
+#[cfg(feature = "commands")]
+pub mod runtime;
 
 struct Shared {
     work: Mutex<Option<Box<dyn FnOnce() + Send>>>,

@@ -4,7 +4,7 @@ use crate::usb::{Adb, Commands};
 use anyhow::{ensure, Context, Result};
 use blent_config::{
     retirement::{Completion, Observe, Pool, PoolCache},
-    retirement_work::Thread,
+    retirement_work::{runtime, Thread},
 };
 use std::{
     collections::HashSet,
@@ -134,16 +134,14 @@ impl Attempt {
         let (ready, reply) = oneshot::channel();
         let ownership = Arc::new(RouteOwnership::default());
         let worker = ownership.clone();
-        let handle = std::thread::Builder::new()
-            .name("blent-wifi-attempt".into())
-            .spawn(move || {
-                run(adb, address, connect, ready, chosen, &worker);
-                worker
-                    .settled
-                    .store(true, std::sync::atomic::Ordering::Release);
-            })?;
+        let thread = runtime::spawn("blent-wifi-attempt", move || {
+            run(adb, address, connect, ready, chosen, &worker);
+            worker
+                .settled
+                .store(true, std::sync::atomic::Ordering::Release);
+        })?;
         slot.retain(Retiring {
-            thread: Thread::new(handle),
+            thread,
             _address: lease,
             ownership,
         });
@@ -189,10 +187,7 @@ fn run<C: Commands>(
         }
     };
     *ownership.native.lock().unwrap() = Some(lease);
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build();
-    let runtime = match runtime {
+    let runtime = match runtime::build_runtime() {
         Ok(runtime) => runtime,
         Err(error) => {
             let _ = ready.send(Err(error.into()));
