@@ -54,6 +54,7 @@ class Device:
             self.run('shell', '-T', 'run-as', package, 'tee', target, stdin=data, stdout=subprocess.DEVNULL)
         if self.sha256('shell', 'run-as', package, target) != expected:
             raise RuntimeError('fixture transfer hash mismatch')
+        return expected
 
     def require_foreground(self, activity=BLENT_ACTIVITY):
         lines = self.capture('shell', 'dumpsys', 'activity', 'activities').splitlines()

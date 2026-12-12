@@ -1,5 +1,7 @@
 """Run separate baseline/candidate decoder APKs; never replace the Blent APK."""
 import base64
+from contextlib import contextmanager
+import uuid
 from datetime import datetime, timezone
 import itertools
 import json
@@ -11,8 +13,8 @@ VARIANTS = [('baseline', 'legacy'), ('candidate', 'legacy'), ('candidate', 'sync
 INPUT_VARIANTS = [('candidate', 'socket-heap'), ('candidate', 'socket-direct')]
 
 
-def wait_result(device, package, seconds):
-    return device.wait_json(package, 'files/result.json', transport=('exec-out',), seconds=seconds,
+def wait_result(device, package, seconds, path):
+    return device.wait_json(package, path, transport=('exec-out',), seconds=seconds,
                             interval=1, partial=True, message='decoder activity did not finish')
 
 
@@ -31,20 +33,43 @@ def selection_args(args):
     return ['--es', 'selection', value]
 
 
+@contextmanager
+def remote_trial(device, package):
+    identity = uuid.uuid4().hex
+    path = 'files/replay-' + identity
+    device.run('shell', 'run-as', package, 'mkdir', path)
+    try:
+        yield identity, path
+    finally:
+        device.run('shell', 'run-as', package, 'rm', '-rf', path)
+
+
+def replay_result(device, args, folder, package, profile, scene, rate):
+    with remote_trial(device, package) as (identity, path):
+        digest = device.upload(package, getattr(args, scene), path + '/stream.bin')
+        burst = getattr(args, 'burst', 1)
+        device.launch(folder, '-S', '-W', '-n', f'{package}/com.blent.benchmark.MainActivity',
+                      '--ez', 'run', 'true', '--es', 'profile', profile, '--ei', 'rate', str(rate),
+                      '--ei', 'seconds', str(args.seconds), '--ei', 'warmup', str(args.warmup),
+                      '--ei', 'burst', str(burst), '--es', 'run_id', identity, *selection_args(args))
+        result = wait_result(device, package, args.seconds + args.warmup + 20, path + '/result.json')
+        expected = dict(run_id=identity, fixture_sha256=digest, profile=profile, send_fps=rate,
+                        seconds=args.seconds, warmup=args.warmup, burst=burst, selection=getattr(args, 'selection', None))
+        if result.get('run_id') != identity:
+            raise ValueError('replay result belongs to another trial')
+        if result.get('completed') and any(result.get(key) != value for key, value in expected.items()):
+            raise ValueError('completed replay result differs from the admitted request')
+        return result
+
+
 def trial(args, variant, profile, scene, rate, number):
     folder = args.output / f'{scene}-{rate}-{number}-{variant}-{profile}'
     folder.mkdir()
     package = f'com.blent.decoderbench.{variant}'
     device = Device(args.serial)
-    device.upload(package, getattr(args, scene), 'files/stream.bin')
-    device.run('shell', 'run-as', package, 'rm', '-f', 'files/result.json', capture_output=True)
     (folder / 'battery-before.txt').write_text(device.battery())
     started = datetime.now(timezone.utc).isoformat()
-    device.launch(folder, '-S', '-W', '-n', f'{package}/com.blent.benchmark.MainActivity',
-                      '--ez', 'run', 'true', '--es', 'profile', profile, '--ei', 'rate', str(rate),
-                      '--ei', 'seconds', str(args.seconds), '--ei', 'warmup', str(args.warmup),
-                      '--ei', 'burst', str(getattr(args, 'burst', 1)), *selection_args(args))
-    result = wait_result(device, package, args.seconds + args.warmup + 20)
+    result = replay_result(device, args, folder, package, profile, scene, rate)
     result.update(variant=variant, scene=scene, trial=number, host_started_utc=started,
                   host_finished_utc=datetime.now(timezone.utc).isoformat())
     (folder / 'result.json').write_text(json.dumps(result, indent=2) + '\n')

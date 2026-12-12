@@ -42,7 +42,7 @@ def stream(device, args, row, meta, policy, connection, acks, folder, phases):
         # Allow outstanding callbacks before a controlled decoder restart.
         time.sleep(.3)
         connection.sendall(struct.pack('!I', 1 if number == 0 else 2))
-    replay = DEVICE.wait_result(device, PACKAGE, 25)
+    replay = DEVICE.wait_result(device, PACKAGE, 25, 'files/result.json')
     if not replay.get('completed') or acks.failure:
         raise RuntimeError(f'incomplete replay: {replay.get("error", acks.failure)}')
     return dict(phases=phases, acknowledgements=acks.rows, setups=acks.ready, android=replay)

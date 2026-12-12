@@ -14,6 +14,12 @@ import org.json.JSONObject
 class MainActivity : Activity(), SurfaceHolder.Callback {
     private companion object { val runs = ReplayRuns() }
     private val run = runs.open()
+    private val runId: String? by lazy {
+        if (intent.hasExtra("usb_port") || intent.hasExtra("rect")) null else {
+            requireNotNull(intent.getStringExtra("run_id")).also { require(it.matches(Regex("[0-9a-f]{32}"))) }
+        }
+    }
+    private val trialDirectory: File by lazy { runId?.let { File(filesDir, "replay-$it") } ?: filesDir }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -34,7 +40,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
         runOnUiThread {
             try {
                 runs.retire(run) {
-                    if (staged?.renameTo(File(filesDir, "result.json")) != true) {
+                    if (staged?.renameTo(File(trialDirectory, "result.json")) != true) {
                         android.util.Log.e("BlentDecoderBench", "Replay result publication failed")
                     }
                     finish()
@@ -46,9 +52,10 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
     private fun stage(result: JSONObject): File? {
         var file: File? = null
         return try {
+            result.put("run_id", runId)
             result.put("metrics", com.blent.BenchMetrics.snapshot())
             result.put("display_hz", windowManager.defaultDisplay.refreshRate)
-            File.createTempFile("replay-", ".json", filesDir).also {
+            File.createTempFile("replay-", ".json", trialDirectory).also {
                 file = it
                 it.writeText(result.toString(2))
             }
@@ -67,7 +74,7 @@ class MainActivity : Activity(), SurfaceHolder.Callback {
             val selection = intent.getStringExtra("selection")?.let {
                 JSONObject(String(android.util.Base64.decode(it, android.util.Base64.DEFAULT), Charsets.UTF_8))
             }
-            return DecoderReplay(surface, profile, run.active, burst, selection).run(ReplayClip(File(filesDir, "stream.bin")), rate, seconds, warmup)
+            return DecoderReplay(surface, profile, run.active, burst, selection).run(ReplayClip(File(trialDirectory, "stream.bin")), rate, seconds, warmup)
     }
     override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
     override fun surfaceDestroyed(holder: SurfaceHolder) { runs.cancel(run) }

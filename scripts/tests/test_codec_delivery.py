@@ -212,3 +212,22 @@ class CodecDeliveryTests(unittest.TestCase):
         self.assertTrue(state.stalled(351))
         self.assertEqual(state.observe(b'frame=2', 352), 2)
         self.assertFalse(state.stalled(400))
+
+    def test_t2367_mismatched_completed_result_never_claims_trial(self):
+        import decoder_device
+        from types import SimpleNamespace
+        from unittest.mock import MagicMock
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            args = SimpleNamespace(output=root, serial='stub', motion=root/'clip', warmup=0, seconds=2)
+            args.motion.write_bytes(b'clip')
+            device = MagicMock()
+            device.battery.return_value = device.thermal.return_value = ''
+            device.capture.return_value = ''
+            device.upload.return_value = hashlib.sha256(b'clip').hexdigest()
+            wrong = dict(completed=True, run_id='previous', fixture_sha256='wrong', profile='legacy',
+                         send_fps=60, stats=dict(rendered=1), sent=1)
+            device.wait_json.return_value = wrong
+            with patch.object(decoder_device, 'Device', return_value=device), self.assertRaises(ValueError):
+                decoder_device.trial(args, 'candidate', 'legacy', 'motion', 60, 0)
+            self.assertFalse(any(root.rglob('result.json')))
