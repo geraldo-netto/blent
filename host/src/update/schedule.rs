@@ -1,26 +1,27 @@
 //! Bounded retry cadence; successful checks restore the daily interval.
 use super::{Duration, INTERVAL};
+use blent_config::backoff::Backoff;
 
 const FIRST_RETRY: Duration = Duration::from_secs(60);
 const MAX_RETRY: Duration = Duration::from_secs(60 * 60);
 
 pub(super) struct Schedule {
-    retry: Duration,
+    retry: Backoff,
 }
 
 impl Schedule {
     pub(super) fn new() -> Self {
-        Self { retry: FIRST_RETRY }
+        Self {
+            retry: Backoff::new(FIRST_RETRY, MAX_RETRY).unwrap(),
+        }
     }
 
     pub(super) fn delay(&mut self, success: bool) -> Duration {
         if success {
-            self.retry = FIRST_RETRY;
+            self.retry.reset();
             return INTERVAL;
         }
-        let delay = self.retry;
-        self.retry = (self.retry * 2).min(MAX_RETRY);
-        delay
+        self.retry.advance()
     }
 }
 

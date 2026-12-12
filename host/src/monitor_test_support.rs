@@ -55,10 +55,10 @@ pub(crate) async fn deliver_extra_token(
 ) {
     let assigned: Vec<_> = policies.keys().cloned().collect();
     let mut state = fixture(&assigned, true, token, adb);
-    state.token_retries = std::mem::take(policies);
+    state.tokens.extras = std::mem::take(policies);
     state.extra_token(requested.into(), now);
     finish(&mut state).await;
-    *policies = std::mem::take(&mut state.token_retries);
+    *policies = std::mem::take(&mut state.tokens.extras);
     state.stop().await;
 }
 
@@ -71,11 +71,11 @@ pub(crate) async fn tick_assigned_apps(
     adb: &str,
 ) {
     let mut state = fixture(assigned, auto_launch, token, adb);
-    state.token_retries = std::mem::take(policies);
+    state.tokens.extras = std::mem::take(policies);
     state.last_reconnect = now - Duration::from_secs(11);
     state.tick();
     finish(&mut state).await;
-    *policies = std::mem::take(&mut state.token_retries);
+    *policies = std::mem::take(&mut state.tokens.extras);
     state.stop().await;
 }
 
@@ -93,13 +93,15 @@ pub(crate) async fn deliver_assigned_tokens(assigned: &[String], token: Option<&
 async fn t431_inflight_mutation_does_not_consume_token_backoff() {
     let mut state = fixture(&["tablet".into()], true, None, "/missing-t431-adb");
     state
-        .token_retries
+        .tokens
+        .extras
         .insert("tablet".into(), RelaunchBackoff::default());
     state
         .mutations
         .schedule("tablet".into(), std::future::pending());
-    state.extra_token("tablet".into(), Instant::now());
-    assert!(state.token_retries["tablet"].next.is_none());
+    let now = Instant::now();
+    state.extra_token("tablet".into(), now);
+    assert!(state.tokens.extras["tablet"].ready(now));
     state.stop().await;
 }
 
@@ -107,7 +109,8 @@ async fn t431_inflight_mutation_does_not_consume_token_backoff() {
 async fn t431_reassignment_rejects_late_recovery_and_cancels_work() {
     let mut state = fixture(&["OLD".into()], true, None, "/missing-t431-adb");
     state
-        .token_retries
+        .tokens
+        .extras
         .insert("OLD".into(), RelaunchBackoff::default());
     state
         .mutations
@@ -127,7 +130,7 @@ async fn t431_reassignment_rejects_late_recovery_and_cancels_work() {
     state.mutation_ready("OLD".into(), Ok(Mutation::Token));
     state.extra_token("OLD".into(), Instant::now());
     assert!(!state.ready.contains("OLD"));
-    assert!(!state.token_retries.contains_key("OLD"));
+    assert!(!state.tokens.extras.contains_key("OLD"));
     assert!(!state.mutations.contains("OLD"));
     state.stop().await;
 }

@@ -36,12 +36,18 @@ async fn t497_reconnected_inventory_and_failed_extra_admission_preserve_state() 
     }
     crate::test_logging::enable();
     let mut state = tests::fixture();
+    apply_event(&mut state, Event::Tick).await;
+    assert!(state.checked_adb);
     for _ in 0..2 {
-        state.inventory_ready(Inventory {
-            devices: Some(vec![]),
-            synthetic: vec![],
-            reconnected: Some("192.0.2.8:5555".into()),
-        });
+        apply_event(
+            &mut state,
+            Event::Inventory(Some(Ok(Inventory {
+                devices: Some(vec![]),
+                synthetic: vec![],
+                reconnected: Some("192.0.2.8:5555".into()),
+            }))),
+        )
+        .await;
     }
     assert!(state.wifi_announced);
     assert_eq!(

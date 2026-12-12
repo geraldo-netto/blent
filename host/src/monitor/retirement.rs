@@ -60,7 +60,7 @@ impl Monitor {
         let ready = self.ready.remove(serial);
         self.attachments.remove(serial);
         let task = self.mutations.retire(serial);
-        self.token_retries.remove(serial);
+        self.tokens.forget(serial);
         let pending = self.pending.remove(serial);
         let assigned = ready || pending.is_some() || task.is_some();
         let session = pending

@@ -13,6 +13,8 @@ mod launch_policy;
 mod preparation;
 mod retirement;
 mod routes;
+mod token_redelivery;
+pub(crate) use token_redelivery::RelaunchBackoff;
 #[cfg(feature = "accessory-transport")]
 mod usb_display;
 use blent::display_slots::{Plan as DisplayPlan, Slots, Ticket as DisplayTicket};
@@ -87,7 +89,7 @@ struct Monitor {
     attachments: HashMap<String, attachment::Attachment>,
     identities: HashMap<String, String>,
     forwarding: HashMap<String, RelaunchBackoff>,
-    token_retries: HashMap<String, RelaunchBackoff>,
+    tokens: token_redelivery::TokenRedelivery,
     launches: launch_policy::Launches,
     extras: HashMap<String, ExtraSession>,
     pending: HashMap<String, Pending>,
@@ -101,9 +103,6 @@ struct Monitor {
     inventory: JoinSet<Inventory>,
     checked_adb: bool,
     last_reconnect: Instant,
-    last_relaunch: Instant,
-    relaunch_wait: Duration,
-    relaunches: u32,
     wifi_announced: bool,
 }
 
@@ -120,7 +119,7 @@ impl Monitor {
             attachments: HashMap::new(),
             identities: HashMap::new(),
             forwarding: HashMap::new(),
-            token_retries: HashMap::new(),
+            tokens: Default::default(),
             launches: Default::default(),
             extras: HashMap::new(),
             pending: HashMap::new(),
@@ -132,9 +131,6 @@ impl Monitor {
             inventory: JoinSet::new(),
             checked_adb: false,
             last_reconnect: now,
-            last_relaunch: now - Duration::from_secs(60),
-            relaunch_wait: Duration::from_secs(5),
-            relaunches: 0,
             wifi_announced: false,
         }
     }
@@ -469,8 +465,7 @@ impl Monitor {
             self.extras.insert(serial.clone(), session);
         } else {
             let _ = self.config.tablet.send(true);
-            self.relaunches = 0;
-            self.relaunch_wait = Duration::from_secs(5);
+            self.tokens.reset_primary();
         }
         announce_transport(&serial);
         info!(
@@ -479,8 +474,7 @@ impl Monitor {
             transport_of(&serial).label()
         );
         self.ready.insert(serial.clone());
-        self.token_retries
-            .insert(serial, RelaunchBackoff::default());
+        self.tokens.prepared(serial);
     }
 
     fn mutation_ready(
@@ -499,57 +493,6 @@ impl Monitor {
                     self.retire(serial, pending.instance, pending.session, None);
                 }
             }
-        }
-    }
-
-    fn redeliver(&mut self, serial: String) {
-        if !self.ready.contains(&serial)
-            || self.mutations.contains(&serial)
-            || is_fake_serial(&serial)
-        {
-            return;
-        }
-        let adb = self.config.adb.clone();
-        let Some(Ok(token)) = self
-            .attachments
-            .get(&serial)
-            .map(attachment::Attachment::token)
-        else {
-            return;
-        };
-        let job_serial = serial.clone();
-        self.mutations.schedule(serial, async move {
-            redeliver_token_using(&job_serial, token.as_deref(), &adb).await;
-            Mutation::Token
-        });
-    }
-
-    fn primary_token(&mut self) {
-        let Some(serial) = self.current.clone() else {
-            return;
-        };
-        if self.mutations.contains(&serial) || self.last_relaunch.elapsed() < self.relaunch_wait {
-            return;
-        }
-        self.last_relaunch = Instant::now();
-        self.relaunches += 1;
-        if self.relaunches == 3 {
-            warn!("Repeated missing-token connections; update the Android app. Token retries back off to ten minutes.");
-        }
-        self.relaunch_wait = (self.relaunch_wait * 2).min(Duration::from_secs(600));
-        self.redeliver(serial);
-    }
-
-    fn extra_token(&mut self, serial: String, now: Instant) {
-        if self.mutations.contains(&serial) {
-            return;
-        }
-        if self
-            .token_retries
-            .get_mut(&serial)
-            .is_some_and(|policy| policy.allow(now))
-        {
-            self.redeliver(serial);
         }
     }
 
@@ -652,7 +595,7 @@ async fn apply_event(state: &mut Monitor, event: Event) {
         Event::Mutation(serial, result) => state.mutation_ready(serial, result),
         Event::Inventory(Some(Ok(result))) => state.inventory_ready(result),
         Event::Retired(Some(Ok(route))) => state.retired(route),
-        Event::PrimaryToken => state.primary_token(),
+        Event::PrimaryToken => state.primary_token(Instant::now()),
         Event::ExtraToken(serial) => state.extra_token(serial, Instant::now()),
 
         _ => {}

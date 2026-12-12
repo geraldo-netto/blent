@@ -1,6 +1,6 @@
 //! T1682: current retry delay, native retirement and cancellation contracts.
 use super::*;
-use crate::capture::{ownership_tests, SessionChanges, RECONNECT_DELAY_MS};
+use crate::capture::{capture_backoff, ownership_tests, SessionChanges};
 use std::time::Duration;
 use tokio::sync::watch;
 
@@ -18,7 +18,7 @@ impl Fixture {
         let (stop, shutdown_rx) = watch::channel(false);
         run.display_rx = display_rx;
         run.shutdown_rx = shutdown_rx;
-        run.backoff_ms = RECONNECT_DELAY_MS;
+        run.retry = capture_backoff();
         Self {
             manager,
             run,
@@ -56,17 +56,19 @@ async fn t1682_crash_waits_current_delay_before_growing_to_cap() {
     ] {
         f.run.pipeline_started_at = std::time::Instant::now();
         assert_eq!(f.recover(crash()).await, Duration::from_millis(wait));
-        assert_eq!(f.run.backoff_ms, next);
+        assert_eq!(f.run.retry.current().as_millis(), next);
     }
 }
 
 #[tokio::test(start_paused = true)]
 async fn t1682_stable_session_resets_delay_before_waiting() {
     let mut f = Fixture::new();
-    f.run.backoff_ms = 30_000;
+    (0..4).for_each(|_| {
+        f.run.retry.advance();
+    });
     f.run.pipeline_started_at = std::time::Instant::now() - Duration::from_secs(30);
     assert_eq!(f.recover(crash()).await, Duration::from_secs(2));
-    assert_eq!(f.run.backoff_ms, 4000);
+    assert_eq!(f.run.retry.current().as_millis(), 4000);
 }
 
 #[tokio::test(start_paused = true)]
@@ -81,11 +83,13 @@ async fn t1682_clean_reconfiguration_neither_waits_nor_grows_delay() {
         ..crash()
     };
     assert_eq!(f.recover(changes).await, Duration::ZERO);
-    assert_eq!(f.run.backoff_ms, 2000);
+    assert_eq!(f.run.retry.current().as_millis(), 2000);
     f.run.pipeline_started_at = std::time::Instant::now() - Duration::from_secs(30);
-    f.run.backoff_ms = 30_000;
+    (0..4).for_each(|_| {
+        f.run.retry.advance();
+    });
     assert_eq!(f.recover(changes).await, Duration::ZERO);
-    assert_eq!(f.run.backoff_ms, 2000);
+    assert_eq!(f.run.retry.current().as_millis(), 2000);
 }
 
 #[tokio::test(start_paused = true)]
@@ -100,7 +104,7 @@ async fn t1682_pending_native_retirement_prevents_retry_and_backoff_growth() {
         .recover_encoder_session(crash(), &mut f.run)
         .await
         .is_err());
-    assert_eq!(f.run.backoff_ms, 2000);
+    assert_eq!(f.run.retry.current().as_millis(), 2000);
     assert_eq!(f.run.encoder_mode, Some((1280, 800)));
     assert!(!original.is_complete());
     drop(slot);
@@ -122,6 +126,6 @@ async fn t1682_retry_sleep_is_cancelled_by_display_loss_or_shutdown() {
         }
         assert!(futures_util::poll!(&mut recovery).is_ready());
         drop(recovery);
-        assert_eq!(f.run.backoff_ms, 4000);
+        assert_eq!(f.run.retry.current().as_millis(), 4000);
     }
 }

@@ -135,7 +135,11 @@ async fn cancel_waiting_encoder() -> (bool, bool) {
         mode_rx: manager.helper.mode_rx.clone(),
         stream_rx: manager.helper.stream_rx.clone(),
         fifo_reset_rx: manager.helper.fifo_reset_rx.clone(),
-        backoff_ms: 0,
+        retry: blent_config::backoff::Backoff::new(
+            std::time::Duration::ZERO,
+            std::time::Duration::from_secs(30),
+        )
+        .unwrap(),
         explained_evdi: false,
         pipeline_started_at: Instant::now(),
         encoder_mode: Some((64, 64)),

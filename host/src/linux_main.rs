@@ -97,6 +97,7 @@ use blent_config::commands::AsyncCommandExt;
 use blent_config::linux::daemon::PidFile;
 #[cfg(test)]
 use monitor::test_support::{deliver_extra_token, tick_assigned_apps};
+use monitor::RelaunchBackoff;
 #[cfg(test)]
 use session::start_servers;
 use session::Runtime as ExtraSession;
@@ -260,33 +261,6 @@ async fn wait_extra_relaunch(
         })
     });
     futures_util::future::select_all(futures).await.0
-}
-
-struct RelaunchBackoff {
-    next: Option<std::time::Instant>,
-    delay: std::time::Duration,
-}
-impl Default for RelaunchBackoff {
-    fn default() -> Self {
-        Self {
-            next: None,
-            delay: std::time::Duration::from_secs(5),
-        }
-    }
-}
-impl RelaunchBackoff {
-    fn ready(&self, now: std::time::Instant) -> bool {
-        self.next.is_none_or(|next| now >= next)
-    }
-
-    fn allow(&mut self, now: std::time::Instant) -> bool {
-        if !self.ready(now) {
-            return false;
-        }
-        self.next = Some(now + self.delay);
-        self.delay = (self.delay * 2).min(std::time::Duration::from_secs(600));
-        true
-    }
 }
 
 /// Historical upstream test (docs/benchmarks.md): median 32.0 ms without

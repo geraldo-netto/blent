@@ -4,6 +4,7 @@ pub mod adb_reverse;
 pub mod android;
 pub mod audio;
 pub mod auxiliary_activity;
+pub mod backoff;
 pub mod camera;
 pub mod capture_activity;
 pub mod capture_capacity;

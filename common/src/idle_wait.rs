@@ -1,24 +1,21 @@
 //! Bounded observation cadence, independent of native readiness/ownership.
 //! Three durations belong to one control loop. No resource or borrowed view is
 //! retained; waiting never proves completion. Progress resets the short cadence.
+use crate::backoff;
 use std::time::Duration;
 
 pub(crate) struct Backoff {
-    minimum: Duration,
-    maximum: Duration,
-    next: Duration,
+    delays: backoff::Backoff,
     initial_polls: u8,
     remaining: u8,
 }
 impl Backoff {
     fn new(minimum: Duration, maximum: Duration) -> Option<Self> {
-        if minimum.is_zero() || minimum > maximum || maximum > Duration::from_secs(1) {
+        if minimum.is_zero() || maximum > Duration::from_secs(1) {
             return None;
         }
         Some(Self {
-            minimum,
-            maximum,
-            next: minimum,
+            delays: backoff::Backoff::new(minimum, maximum)?,
             initial_polls: 0,
             remaining: 0,
         })
@@ -35,17 +32,15 @@ impl Backoff {
         }
     }
     pub(crate) fn reset(&mut self) {
-        self.next = self.minimum;
+        self.delays.reset();
         self.remaining = self.initial_polls;
     }
     pub(crate) fn next(&mut self) -> Duration {
         if self.remaining > 0 {
             self.remaining -= 1;
-            return self.minimum;
+            return self.delays.current();
         }
-        let delay = self.next;
-        self.next = delay.saturating_mul(2).min(self.maximum);
-        delay
+        self.delays.advance()
     }
 }
 

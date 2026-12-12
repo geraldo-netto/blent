@@ -38,7 +38,10 @@ use std::sync::Arc;
 use std::time::Instant;
 use tokio::sync::watch;
 use tracing::{error, info, warn};
-const RECONNECT_DELAY_MS: u64 = 2000;
+fn capture_backoff() -> blent_config::backoff::Backoff {
+    use std::time::Duration;
+    blent_config::backoff::Backoff::new(Duration::from_secs(2), Duration::from_secs(30)).unwrap()
+}
 
 pub struct CaptureManager {
     // Read-only source view; display policy consumption is T1015.
@@ -206,7 +209,7 @@ impl CaptureManager {
             mode_rx: self.helper.mode_rx.clone(),
             stream_rx: self.helper.stream_rx.clone(),
             fifo_reset_rx: self.helper.fifo_reset_rx.clone(),
-            backoff_ms: RECONNECT_DELAY_MS,
+            retry: capture_backoff(),
             explained_evdi: false,
             pipeline_started_at: Instant::now(),
             encoder_mode: None,
@@ -303,7 +306,8 @@ impl CaptureManager {
         if let Err(e) = result {
             error!(
                 "Failed to start helper: {}. Retrying in {}ms...",
-                e, run.backoff_ms
+                e,
+                run.retry.current().as_millis()
             );
             // Say why, once, instead of repeating an opaque line
             // forever. Retrying is right for a transient failure and
@@ -391,7 +395,8 @@ impl CaptureManager {
             Err(e) => {
                 error!(
                     "Failed to start encoder: {}. Retrying in {}ms...",
-                    e, run.backoff_ms
+                    e,
+                    run.retry.current().as_millis()
                 );
                 run.back_off().await;
                 return false;
@@ -554,7 +559,7 @@ struct CaptureRun {
     mode_rx: watch::Receiver<Option<DetectedMode>>,
     stream_rx: watch::Receiver<Option<(u32, u32)>>,
     fifo_reset_rx: watch::Receiver<Option<fifo::Identity>>,
-    backoff_ms: u64,
+    retry: blent_config::backoff::Backoff,
     explained_evdi: bool,
     pipeline_started_at: Instant,
     encoder_mode: Option<(u32, u32)>,
@@ -568,18 +573,18 @@ impl CaptureRun {
             || self.settings_rx.has_changed().is_err()
     }
 
-    async fn pause(&mut self, milliseconds: u64) {
+    async fn pause(&mut self, delay: std::time::Duration) {
         CaptureManager::while_active(
             &mut self.display_rx,
             &mut self.shutdown_rx,
-            tokio::time::sleep(std::time::Duration::from_millis(milliseconds)),
+            tokio::time::sleep(delay),
         )
         .await;
     }
 
     async fn back_off(&mut self) {
-        self.pause(self.backoff_ms).await;
-        self.backoff_ms = (self.backoff_ms * 2).min(30_000);
+        self.pause(self.retry.current()).await;
+        self.retry.advance();
     }
 
     fn explain_evdi_failure(&mut self) {
@@ -597,7 +602,7 @@ impl CaptureRun {
 
     fn reset_backoff_if_stable(&mut self) {
         if self.pipeline_started_at.elapsed().as_secs() >= 30 {
-            self.backoff_ms = RECONNECT_DELAY_MS;
+            self.retry.reset();
         }
     }
 }

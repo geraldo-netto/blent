@@ -181,11 +181,12 @@ async fn t444_failed_credential_delivery_retries_before_first_launch() {
     let failure = root.path().join("adb.fail-token");
     std::fs::write(&failure, "fail").unwrap();
     state.change_primary(&Some("USB".into()));
+    let now = Instant::now();
     state.prepare_primary();
     let (serial, result) = state.mutations.next().await;
     state.mutation_ready(serial, result);
     assert!(!state.ready.contains("USB"));
-    assert!(state.forwarding["USB"].next.is_some());
+    assert!(!state.forwarding["USB"].ready(now));
     let token = state.config.tablet.token().unwrap();
     assert!(!std::fs::read_to_string(root.path().join("adb.commands"))
         .unwrap()
@@ -284,30 +285,51 @@ fi
 #[tokio::test]
 async fn t444_auth_retry_uses_current_key_with_bounded_background_delivery() {
     if crate::monitor::tests::isolated("monitor::credential_tests::t444_auth_retry_uses_current_key_with_bounded_background_delivery") { return; }
+    crate::test_logging::enable();
     let root = tempfile::tempdir().unwrap();
     let mut state = authenticated(root.path());
     state.change_primary(&Some("USB".into()));
     ready(&mut state).await;
+    apply_event(&mut state, Event::PrimaryToken).await;
+    let mut now = Instant::now();
     for count in 1..=4 {
-        state.last_relaunch = Instant::now() - state.relaunch_wait;
-        apply_event(&mut state, Event::PrimaryToken).await;
+        if count > 1 {
+            state.primary_token(now);
+        }
         let (serial, result) = state.mutations.next().await;
         state.mutation_ready(serial, result);
-        assert_eq!(state.relaunches, count);
-        apply_event(&mut state, Event::PrimaryToken).await;
+        assert_eq!(state.tokens.primary.attempts, count);
+        assert_eq!(
+            crate::test_logging::text()
+                .matches("Repeated missing-token connections")
+                .count(),
+            usize::from(count >= 3)
+        );
+        state.primary_token(now);
         assert!(
             !state.mutations.contains("USB"),
             "T444: retry ignored backoff"
         );
+        now += state.tokens.primary.delays.current();
     }
-    state.relaunch_wait = Duration::from_secs(600);
-    state.last_relaunch = Instant::now() - state.relaunch_wait;
-    state.primary_token();
-    assert_eq!(state.relaunch_wait, Duration::from_secs(600));
+    for _ in 0..8 {
+        assert!(state.tokens.primary.allow(now));
+        now += state.tokens.primary.delays.current();
+    }
+    state.primary_token(now);
+    assert_eq!(
+        state.tokens.primary.delays.current(),
+        Duration::from_secs(600)
+    );
     let (serial, result) = state.mutations.next().await;
     state.mutation_ready(serial, result);
+    state.tokens.reset_primary();
+    assert_eq!(state.tokens.primary.attempts, 0);
+    assert_eq!(state.tokens.primary.delays.current(), Duration::from_secs(5));
+    assert!(!state.tokens.primary.allow(now + Duration::from_secs(4)));
+    assert!(state.tokens.primary.allow(now + Duration::from_secs(5)));
     state.current = None;
-    state.primary_token();
+    state.primary_token(now);
     let commands = std::fs::read_to_string(root.path().join("adb.commands")).unwrap();
     assert_eq!(commands.matches("am broadcast").count(), 6);
     assert!(!commands.contains("am start"));
