@@ -166,7 +166,7 @@ async fn receive_packets(
         let packet =
             tokio::time::timeout(Duration::from_secs(5), buffer.received(socket, live)).await??;
         let packet = super::source_color::normalize(packet)?;
-        tokio::time::timeout(budget, write_access_unit(input, &packet))
+        tokio::time::timeout(budget, write_access_unit(input, packet))
             .await
             .context("camera decoder input stalled")??;
         sequence = sequence
@@ -184,15 +184,10 @@ async fn receive_packets(
 /// Configuration-only packets do not introduce empty access units.
 async fn write_access_unit(
     input: &mut (impl tokio::io::AsyncWrite + Unpin),
-    packet: &[u8],
+    packet: super::source_color::Normalized<'_>,
 ) -> std::io::Result<()> {
-    input.write_all(packet).await?;
-    let picture = crate::annex_scan::annex_b_offsets(packet).any(|(_, offset)| {
-        packet
-            .get(offset)
-            .is_some_and(|header| crate::annex_scan::valid_h264_picture_header(*header))
-    });
-    if picture {
+    input.write_all(&packet.bytes).await?;
+    if packet.picture {
         // AUD with primary_pic_type=7 (all slice types), then rbsp_stop_one_bit.
         input
             .write_all(&[0, 0, 0, 1, crate::annex_scan::NAL_TYPE_AUD, 0xf0])

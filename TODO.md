@@ -33,7 +33,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2339 | open | low | small | After T2338, avoid the intermediate SPS Vec and repeat packet traversal in host/src/camera/source_color.rs:18–85 and camera/decoder.rs:168,190. Append serialized scratch output directly to the bounded destination and carry picture presence from the scan. Verify bytes, retained backing, size limits and allocation counts for changed and unchanged packets. |
 
 ## Desktop interface
 

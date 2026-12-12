@@ -1,3 +1,4 @@
+use super::super::source_color::{normalize, Normalized};
 use super::*;
 use blent_config::commands::AsyncCommandExt;
 use tokio::io::AsyncReadExt;
@@ -8,7 +9,18 @@ async fn t1585_only_complete_valid_picture_headers_receive_a_delimiter() {
         for header in 0..=255u8 {
             let packet = [prefix, &[header, 0x80]].concat();
             let mut output = Vec::new();
-            write_access_unit(&mut output, &packet).await.unwrap();
+            // Exercise the writer for every possible header, including the
+            // malformed two-byte SPS that the color parser would reject.
+            let unit = if header & 31 == 7 {
+                assert!(normalize(&packet).is_err());
+                Normalized {
+                    bytes: std::borrow::Cow::Borrowed(&packet),
+                    picture: crate::annex_scan::valid_h264_picture_header(header),
+                }
+            } else {
+                normalize(&packet).unwrap()
+            };
+            write_access_unit(&mut output, unit).await.unwrap();
             let picture = header < 128 && (1..=5).contains(&(header % 32));
             assert!(output.starts_with(&packet));
             assert_eq!(output.len(), packet.len() + if picture { 6 } else { 0 });
@@ -16,7 +28,9 @@ async fn t1585_only_complete_valid_picture_headers_receive_a_delimiter() {
         for end in 0..=prefix.len() {
             let packet = &prefix[..end];
             let mut output = Vec::new();
-            write_access_unit(&mut output, packet).await.unwrap();
+            write_access_unit(&mut output, normalize(packet).unwrap())
+                .await
+                .unwrap();
             assert_eq!(output, packet);
         }
     }
@@ -27,7 +41,7 @@ async fn t1585_pipe_failure_is_returned_without_retrying_the_packet() {
     let (mut input, output) = tokio::io::duplex(16);
     drop(output);
     assert_eq!(
-        write_access_unit(&mut input, &[0, 0, 1, 0x65])
+        write_access_unit(&mut input, normalize(&[0, 0, 1, 0x65]).unwrap())
             .await
             .unwrap_err()
             .kind(),

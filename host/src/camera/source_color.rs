@@ -6,7 +6,12 @@ use std::borrow::Cow;
 
 const MAX_SPS: usize = 4096;
 
-fn sps(bytes: &[u8]) -> Result<Vec<u8>> {
+pub(super) struct Normalized<'a> {
+    pub bytes: Cow<'a, [u8]>,
+    pub picture: bool,
+}
+
+fn sps<'a>(bytes: &[u8], output: &'a mut [u8; MAX_SPS]) -> Result<&'a [u8]> {
     ensure!(bytes.len() <= MAX_SPS, "Camera SPS exceeds metadata budget");
     let nal = RefNal::new(bytes, &[], true);
     let header = nal
@@ -15,11 +20,10 @@ fn sps(bytes: &[u8]) -> Result<Vec<u8>> {
     let mut parsed = SeqParameterSet::from_bits(nal.rbsp_bits())
         .map_err(|error| anyhow::anyhow!("Invalid camera SPS: {error:?}"))?;
     defaults(&mut parsed);
-    let mut output = [0u8; MAX_SPS];
     let mut writer = std::io::Cursor::new(output.as_mut_slice());
     parsed.write_with_header(header, &mut writer)?;
     let length = writer.position() as usize;
-    Ok(output[..length].to_vec())
+    Ok(&output[..length])
 }
 
 fn defaults(parsed: &mut SeqParameterSet) {
@@ -58,28 +62,44 @@ fn append(output: &mut Vec<u8>, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn normalize(packet: &[u8]) -> Result<Cow<'_, [u8]>> {
-    ensure!(
-        packet.len() <= super::protocol::MAX_PACKET,
-        "Camera packet exceeds budget"
-    );
-    let mut starts = crate::annex_scan::annex_b_offsets(packet).peekable();
+/// Keep packet bytes borrowed until the first changed SPS. The decoder owns
+/// this view through the final asynchronous write, including the AUD delimiter.
+pub(super) fn normalize(packet: &[u8]) -> Result<Normalized<'_>> {
+    use super::protocol::MAX_PACKET;
+    use crate::annex_scan::{annex_b_offsets, valid_h264_picture_header, NAL_TYPE_SPS};
+    ensure!(packet.len() <= MAX_PACKET, "Camera packet exceeds budget");
+    let mut starts = annex_b_offsets(packet).peekable();
+    let mut picture = false;
     let mut output = Vec::new();
     let mut copied = 0;
     while let Some((_, start)) = starts.next() {
         let end = starts.peek().map_or(packet.len(), |&(next, _)| next);
         let nal = &packet[start..end];
-        if nal.first().is_some_and(|header| header & 31 == 7) {
-            append(&mut output, &packet[copied..start])?;
-            append(&mut output, &sps(nal)?)?;
-            copied = end;
+        let Some(&header) = nal.first() else { continue };
+        picture |= valid_h264_picture_header(header);
+        if header & 31 != NAL_TYPE_SPS {
+            continue;
         }
+        let mut scratch = [0; MAX_SPS];
+        let rewritten = sps(nal, &mut scratch)?;
+        if rewritten == nal {
+            continue;
+        }
+        if copied == 0 {
+            let projected = packet.len() - nal.len() + rewritten.len();
+            output.try_reserve_exact(projected.min(MAX_PACKET))?;
+        }
+        append(&mut output, &packet[copied..start])?;
+        append(&mut output, rewritten)?;
+        copied = end;
     }
-    if copied == 0 {
-        return Ok(Cow::Borrowed(packet));
-    }
-    append(&mut output, &packet[copied..])?;
-    Ok(Cow::Owned(output))
+    let bytes = if copied == 0 {
+        Cow::Borrowed(packet)
+    } else {
+        append(&mut output, &packet[copied..])?;
+        Cow::Owned(output)
+    };
+    Ok(Normalized { bytes, picture })
 }
 
 #[cfg(test)]
