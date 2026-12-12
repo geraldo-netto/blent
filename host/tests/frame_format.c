@@ -50,7 +50,34 @@ static void test_t752_bounds(void) {
     frame_exchange_free(&g_frames);pthread_cond_destroy(&g_frames.ready);
 }
 
-static void test_t752_allocation(void) {
+static void t2315_initial_frame(int aligned)
+{
+    frame_exchange_t frames = FRAME_EXCHANGE_INITIALIZER;
+    atomic_int running = 1;
+    capture_context_t capture = CAPTURE_INITIALIZER(&frames, &g_conversion, &running);
+    frame_exchange_init(&frames);
+    allocation_countdown = aligned ? 0 : 100;
+    t2315_initialized = 0;
+    on_mode_changed((struct evdi_mode){1920, 1080, 60, 32, 0x34325258}, &capture);
+    allocation_countdown = 0;
+    assert(capture.have_mode && capture.framebuffer);
+    size_t size = 1920u * 1080 * 4;
+    size_t allocated = aligned ? 8u << 20 : size;
+    fprintf(stderr, "T2315 aligned=%d initialized=%zu bytes\n", aligned, t2315_initialized);
+    assert(t2315_initialized == allocated);
+    for (size_t i = 0; i < allocated; i++)
+        assert(capture.framebuffer[i] == (i < size ? 0x18 : 0));
+    assert(retire_mode_buffers(&capture));
+    free(capture.framebuffer);
+    frame_exchange_free(&frames);
+    pthread_cond_destroy(&frames.ready);
+    pthread_mutex_destroy(&frames.mutex);
+}
+
+static void test_t752_allocation(void)
+{
+    t2315_initial_frame(0);
+    t2315_initial_frame(1);
     frame_exchange_init(&g_frames);g_running=1;
     allocation_countdown=1;
     on_mode_changed((struct evdi_mode){6,6,60,32,0x34324258},&g_capture);

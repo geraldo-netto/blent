@@ -53,7 +53,15 @@ static void t779_counted_copy(unsigned char *destination, const unsigned char *s
 #define conv_copy_rgba_to_bgra t779_counted_copy
 #include "../evdi/capture_cadence.c"
 #include "../evdi/capture_stats.c"
+static size_t t2315_initialized;
+static void *t2315_count_fill(void *destination, int value, size_t count)
+{
+    t2315_initialized += count;
+    return memset(destination, value, count);
+}
+#define memset t2315_count_fill
 #include "../evdi/capture.c"
+#undef memset
 #undef conv_copy_rgba_to_bgra
 #undef add_period
 #include "../evdi/idle_control.c"

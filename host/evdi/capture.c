@@ -219,33 +219,36 @@ static int configure_mode_geometry(capture_context_t *capture, struct evdi_mode 
     return 1;
 }
 
-static void allocate_framebuffer(capture_context_t *capture) {
+/* Page-aligned capture storage. MADV_HUGEPAGE is best-effort. The initial
+ * dark frame and zeroed tail prefault each byte once, regardless of backing. */
+static unsigned char *initial_framebuffer(size_t size)
+{
+    size_t huge = 2u << 20;
+    size_t len = (size + huge - 1) / huge * huge;
+    void *aligned = NULL;
+    if (posix_memalign(&aligned, huge, len) == 0 && aligned)
+    {
+        madvise(aligned, len, MADV_HUGEPAGE);
+        memset((unsigned char *)aligned + size, 0, len - size);
+        return memset(aligned, 0x18, size);
+    }
+    void *ordinary = malloc(size);
+    return ordinary ? memset(ordinary, 0x18, size) : NULL;
+}
+
+static void allocate_framebuffer(capture_context_t *capture)
+{
     capture->cursor.drawn = (cursor_rect_t){0};
     free(capture->framebuffer);
     free(capture->native_framebuffer);
     capture->native_framebuffer = NULL;
-    if (capture->swap_rb && capture->normalize_rgba) {
-        capture->native_framebuffer = malloc(capture->fb_size);
-        if (capture->native_framebuffer) memset(capture->native_framebuffer, 0x18, capture->fb_size);
-    }
-    /* Page-aligned, prefaulted capture storage. MADV_HUGEPAGE is best-effort:
-       accepting the advice does not prove huge-page backing or remove the
-       kernel-to-userspace capture copy. Measure actual backing and faults
-       before attributing a speedup to page size; retain ordinary allocation
-       when aligned allocation is unavailable. */
+    if (capture->swap_rb && capture->normalize_rgba)
     {
-        size_t huge = 2u << 20;
-        size_t len = ((size_t)capture->fb_size + huge - 1) / huge * huge;
-        void *p = NULL;
-        if (posix_memalign(&p, huge, len) == 0 && p) {
-            madvise(p, len, MADV_HUGEPAGE);
-            memset(p, 0, len);
-            capture->framebuffer = p;
-        } else {
-            capture->framebuffer = malloc(capture->fb_size);
-        }
+        capture->native_framebuffer = malloc(capture->fb_size);
+        if (capture->native_framebuffer)
+            memset(capture->native_framebuffer, 0x18, capture->fb_size);
     }
-
+    capture->framebuffer = initial_framebuffer(capture->fb_size);
 }
 
 static void allocate_stream_buffers(capture_context_t *capture) {
@@ -294,9 +297,6 @@ static void on_mode_changed(struct evdi_mode mode, void *user_data)
         reject_mode(capture);
         return;
     }
-
-    /* Dark gray initial frame so the tablet shows something immediately */
-    memset(capture->framebuffer, 0x18, capture->fb_size);
 
     struct evdi_buffer buf = {
         .id = 0,
