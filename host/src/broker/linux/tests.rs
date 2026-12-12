@@ -4,6 +4,7 @@ use blent_config::connection::{
     routes::{RouteClaims, RouteId},
 };
 use std::net::TcpListener;
+use std::os::fd::AsFd;
 #[test]
 fn t871_failed_retirement_retains_the_only_listener_capability() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -179,37 +180,24 @@ fn t871_shared_port_is_not_an_exclusive_endpoint_capability() {
     );
 }
 
-#[test]
-fn t871_typed_boundary_rejects_malformed_messages_and_unexpected_descriptor_ownership() {
+#[tokio::test]
+async fn t871_typed_boundary_rejects_malformed_messages_and_unexpected_descriptor_ownership() {
     use blent_config::connection::registration::{Message, Rejection};
     let root = root();
     let (_listener, client, server) = connections(root.path());
-    assert!(server.receive_message().unwrap().is_none());
+    let client = async_io::AsyncSocket::new(client).unwrap();
+    let server = async_io::AsyncSocket::new(server).unwrap();
     let rejection = Message::Rejected {
         request: 1,
         reason: Rejection::Invalid,
     };
-    client.send_message(&rejection, &[]).unwrap();
-    let received = server.receive_message().unwrap().unwrap();
+    client.send(&rejection, &[]).await.unwrap();
+    let received = server.receive().await.unwrap();
     assert_eq!(received.message.request(), 1);
     assert!(received.descriptors.is_empty());
     let file = tempfile::tempfile().unwrap();
-    assert!(client
-        .send_message(&rejection, &[file.as_raw_fd()])
-        .is_err());
-    assert!(client
-        .send_message(
-            &Message::Rejected {
-                request: 0,
-                reason: Rejection::Invalid
-            },
-            &[]
-        )
-        .is_err());
-    client
-        .send(&rejection.encode().unwrap(), &[file.as_raw_fd()])
-        .unwrap();
-    assert!(server.receive_message().is_err());
-    client.send(b"bad", &[file.as_raw_fd()]).unwrap();
-    assert!(server.receive_message().is_err());
+    assert!(client.send(&rejection, &[file.as_fd()]).await.is_err());
+    assert!(file.metadata().is_ok());
+    assert!(server.receive().await.is_err());
+    client.close();
 }

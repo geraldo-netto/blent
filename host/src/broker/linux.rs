@@ -142,14 +142,16 @@ impl Socket {
             uid: credentials.uid,
         })
     }
-    pub fn send_message(&self, message: &Message, descriptors: &[RawFd]) -> io::Result<()> {
-        if descriptors.len() != message.descriptor_count() {
-            return Err(packet::invalid("wrong local message descriptor count"));
+    pub(super) fn encode_message(
+        message: &Message,
+        descriptor_count: usize,
+    ) -> io::Result<Vec<u8>> {
+        if descriptor_count != message.descriptor_count() {
+            return Err(packet::invalid("wrong local descriptor count"));
         }
-        let bytes = message
+        message
             .encode()
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        self.send(&bytes, descriptors)
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))
     }
     pub fn receive_message(&self) -> io::Result<Option<Received>> {
         let mut bytes = [0; MAX_PACKET];

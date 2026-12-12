@@ -72,12 +72,7 @@ impl AsyncSocket {
         message: &Message,
         descriptors: &[BorrowedFd<'_>],
     ) -> io::Result<()> {
-        if descriptors.len() != message.descriptor_count() {
-            return Err(super::packet::invalid("wrong local descriptor count"));
-        }
-        let bytes = message
-            .encode()
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        let bytes = super::Socket::encode_message(message, descriptors.len())?;
         let mut raw = [0; 2];
         for (slot, descriptor) in raw.iter_mut().zip(descriptors) {
             *slot = descriptor.as_raw_fd();
