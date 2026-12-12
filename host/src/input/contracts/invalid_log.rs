@@ -23,7 +23,7 @@ async fn t1501_invalid_frame_and_parser_error_have_bounded_log_output() {
             &controllers,
             lease.id,
             &Recorder::default(),
-            &crate::latency::LatencyTracker::new(),
+            &crate::input::feedback::Feedback::default(),
             true
         )
         .finish()
@@ -45,10 +45,10 @@ async fn t1501_invalid_input_bursts_are_counted_between_warning_windows() {
     let controllers = Arc::new(Controllers::new(Arc::new(Recorder::default())));
     let lease = controllers.claim();
     let settings = Recorder::default();
-    let latency = crate::latency::LatencyTracker::new();
+    let feedback = crate::input::feedback::Feedback::default();
     for _ in 0..32 {
         assert!(
-            dispatch_controller_text("{", &controllers, lease.id, &settings, &latency, true)
+            dispatch_controller_text("{", &controllers, lease.id, &settings, &feedback, true)
                 .finish()
                 .await
         );
@@ -64,7 +64,7 @@ async fn t1501_invalid_input_bursts_are_counted_between_warning_windows() {
     drop(lease);
     let lease = controllers.claim();
     assert!(
-        dispatch_controller_text("{", &controllers, lease.id, &settings, &latency, true)
+        dispatch_controller_text("{", &controllers, lease.id, &settings, &feedback, true)
             .finish()
             .await
     );
@@ -77,7 +77,7 @@ async fn t1501_invalid_input_bursts_are_counted_between_warning_windows() {
     );
     tokio::time::advance(std::time::Duration::from_secs(1)).await;
     assert!(
-        dispatch_controller_text("{", &controllers, lease.id, &settings, &latency, true)
+        dispatch_controller_text("{", &controllers, lease.id, &settings, &feedback, true)
             .finish()
             .await
     );
@@ -90,7 +90,7 @@ async fn t1501_invalid_input_bursts_are_counted_between_warning_windows() {
             &controllers,
             lease.id,
             &settings,
-            &latency,
+            &feedback,
             true
         )
         .finish()

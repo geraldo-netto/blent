@@ -10,12 +10,19 @@ pub(super) async fn optimize(
     base: &CaptureConfig,
     settings: &watch::Sender<EncoderSettings>,
     snapshot: &EncoderSettings,
-    latency: &LatencyTracker,
+    feedback: &Feedback,
     attachment: &dyn ProfileSource,
     scope: &blent::native_scope::Scope,
 ) {
     let cache = cache::Cache::open(base, snapshot, attachment, scope).await;
-    optimize_with(&HostProbes(base, scope), settings, snapshot, latency, cache).await;
+    optimize_with(
+        &HostProbes(base, scope),
+        settings,
+        snapshot,
+        feedback,
+        cache,
+    )
+    .await;
 }
 
 trait Probes {
@@ -44,12 +51,12 @@ async fn optimize_with(
     probes: &impl Probes,
     settings: &watch::Sender<EncoderSettings>,
     snapshot: &EncoderSettings,
-    latency: &LatencyTracker,
+    feedback: &Feedback,
     cache: Option<Arc<cache::Cache>>,
 ) {
     let mut reuse = cache.as_deref();
     loop {
-        let Some(prepared) = prepare(probes, settings, snapshot, latency, reuse).await else {
+        let Some(prepared) = prepare(probes, settings, snapshot, feedback, reuse).await else {
             publish(
                 settings,
                 &snapshot.selection_key(),
@@ -60,13 +67,20 @@ async fn optimize_with(
         };
         match prepared {
             Prepared::Measured(candidates) => {
-                supervise(settings, snapshot, latency, candidates, cache.clone()).await;
+                supervise(
+                    settings,
+                    snapshot,
+                    &feedback.rendered,
+                    candidates,
+                    cache.clone(),
+                )
+                .await;
                 return;
             }
             Prepared::Cached(candidate) => {
                 watch_cached(
                     reuse.unwrap(),
-                    latency,
+                    &feedback.rendered,
                     &snapshot.selection_key(),
                     &candidate,
                 )
@@ -87,24 +101,25 @@ async fn prepare(
     probes: &impl Probes,
     settings: &watch::Sender<EncoderSettings>,
     snapshot: &EncoderSettings,
-    latency: &LatencyTracker,
+    feedback: &Feedback,
     cache: Option<&cache::Cache>,
 ) -> Option<Prepared> {
     if !snapshot.decoders.as_ref()?.valid() {
         return None;
     }
     // T714: verify the saved winner before idle admission or expensive probes.
-    if let Some(candidate) = cached(settings, snapshot, latency, cache).await {
+    if let Some(candidate) = cached(settings, snapshot, &feedback.rendered, cache).await {
         return Some(Prepared::Cached(Box::new(candidate)));
     }
-    let mut input = latency.interaction_updates();
+    let mut input = feedback.interactions.subscribe();
     if !super::super::trial::quiet(&mut input).await {
         return None;
     }
     super::super::trial::uninterrupted(&mut input, async {
         let admission = admission::begin(&probes.scope()).await?;
         let candidates = probes.candidates(snapshot, admission.scope()).await;
-        let candidates = measured::benchmark(settings, snapshot, latency, candidates).await;
+        let candidates =
+            measured::benchmark(settings, snapshot, &feedback.rendered, candidates).await;
         Some(Prepared::Measured(candidates))
     })
     .await

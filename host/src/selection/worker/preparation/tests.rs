@@ -51,13 +51,13 @@ async fn t480_reused_profile_failure_releases_admission_and_restarts_measurement
         row: row.clone(),
         calls: AtomicUsize::new(0),
     };
-    let latency = LatencyTracker::new();
+    let feedback = Feedback::default();
     let (tx, mut updates) = watch::channel(snapshot.clone());
-    let work = optimize_with(&probes, &tx, &snapshot, &latency, Some(cache.clone()));
+    let work = optimize_with(&probes, &tx, &snapshot, &feedback, Some(cache.clone()));
     let driver = async {
         drop(updates.wait_for(|s| s.selection.is_some()).await.unwrap());
         assert!(!tx.borrow().selection.as_ref().unwrap().verified);
-        let evidence = acknowledge(&latency, &snapshot, &row);
+        let evidence = acknowledge(&feedback.rendered, &snapshot, &row);
         drop(
             updates
                 .wait_for(|s| s.selection.as_ref().is_some_and(|s| s.verified))
@@ -76,7 +76,7 @@ async fn t480_reused_profile_failure_releases_admission_and_restarts_measurement
             .reason
             .contains("historical profile"));
         for seq in 3..6 {
-            latency.on_encoded_for(seq, &evidence);
+            feedback.rendered.on_encoded_for(seq, &evidence);
         }
         drop(
             updates
@@ -123,11 +123,11 @@ async fn t480_interaction_cancels_calibration_without_claiming_success() {
         row,
         calls: AtomicUsize::new(0),
     };
-    let latency = LatencyTracker::new();
-    let work = optimize_with(&probes, &tx, &snapshot, &latency, None);
+    let feedback = Feedback::default();
+    let work = optimize_with(&probes, &tx, &snapshot, &feedback, None);
     let driver = async {
         tokio::task::yield_now().await;
-        latency.note_interaction();
+        feedback.interactions.record();
     };
     tokio::join!(work, driver);
     assert!(tx
@@ -150,7 +150,7 @@ async fn t480_empty_current_inventory_and_optional_save_failures_preserve_fallba
         &CaptureConfig::default(),
         &tx,
         &snapshot,
-        &LatencyTracker::new(),
+        &Feedback::default(),
         &attachment,
         &Default::default(),
     )
@@ -182,12 +182,12 @@ async fn t714_tuned_start_verifies_rendering_without_probe_matrix() {
         row: row.clone(),
         calls: AtomicUsize::new(0),
     };
-    let latency = LatencyTracker::new();
+    let feedback = Feedback::default();
     let (tx, mut updates) = watch::channel(snapshot.clone());
-    let work = prepare(&probes, &tx, &snapshot, &latency, Some(&cache));
+    let work = prepare(&probes, &tx, &snapshot, &feedback, Some(&cache));
     let driver = async {
         drop(updates.wait_for(|s| s.selection.is_some()).await.unwrap());
-        acknowledge(&latency, &snapshot, &row)
+        acknowledge(&feedback.rendered, &snapshot, &row)
     };
     let (result, _evidence) = tokio::join!(work, driver);
     assert!(matches!(result, Some(Prepared::Cached(_))));
@@ -268,13 +268,13 @@ async fn t715_saved_profile_waits_for_native_encoder_start_without_recalibrating
             row: row.clone(),
             calls: AtomicUsize::new(0),
         };
-        let latency = LatencyTracker::new();
+        let feedback = Feedback::default();
         let (tx, mut updates) = watch::channel(snapshot.clone());
-        let work = prepare(&probes, &tx, &snapshot, &latency, Some(&cache));
+        let work = prepare(&probes, &tx, &snapshot, &feedback, Some(&cache));
         let driver = async {
             drop(updates.wait_for(|s| s.selection.is_some()).await.unwrap());
             tokio::time::sleep(Duration::from_secs(delay)).await;
-            acknowledge(&latency, &snapshot, &row)
+            acknowledge(&feedback.rendered, &snapshot, &row)
         };
         let (result, _evidence) = tokio::join!(work, driver);
         assert!(
@@ -349,7 +349,7 @@ async fn t1033_preparation_cancellation_retains_original_global_probe_admission(
     let snapshot = super::super::tests::settings();
     let (settings, _) = watch::channel(snapshot.clone());
     let work = tokio::spawn(async move {
-        prepare(&probes, &settings, &snapshot, &LatencyTracker::new(), None).await;
+        prepare(&probes, &settings, &snapshot, &Feedback::default(), None).await;
     });
     started.await.unwrap();
     work.abort();

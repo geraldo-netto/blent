@@ -181,7 +181,10 @@ impl Fixture {
             blent::session::SessionResources {
                 codec_config: headers.clone(),
                 idr_wanted: manager.keyframe_requests(),
-                latency: manager.latency_tracker(),
+                feedback: blent::input::feedback::Feedback {
+                    rendered: manager.latency_tracker(),
+                    ..Default::default()
+                },
             },
             Box::new(Capture {
                 manager,

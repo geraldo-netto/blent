@@ -49,6 +49,10 @@ impl Spec {
             .expect("fixed native display participant capacity");
         let settings = self.settings();
         let manager = capture::CaptureManager::new(self.capture.clone());
+        let feedback = input::feedback::Feedback {
+            rendered: manager.latency_tracker(),
+            ..Default::default()
+        };
         let backend = Arc::new(input::LinuxBackend::new(manager.card_rx())?);
         Ok(blent::session::Spec {
             settings,
@@ -62,9 +66,11 @@ impl Spec {
             SessionResources {
                 codec_config: manager.codec_config(),
                 idr_wanted: manager.keyframe_requests(),
-                latency: manager.latency_tracker(),
+                feedback: feedback.clone(),
             },
             Box::new(LinuxCapture {
+                #[cfg(not(feature = "inproc-encoder"))]
+                feedback,
                 manager,
                 config: self.capture,
                 participants,
@@ -76,6 +82,8 @@ impl Spec {
 }
 
 struct LinuxCapture {
+    #[cfg(not(feature = "inproc-encoder"))]
+    feedback: input::feedback::Feedback,
     manager: capture::CaptureManager,
     config: capture::CaptureConfig,
     participants: Vec<blent::display_quiescence::Participant>,
@@ -83,6 +91,8 @@ struct LinuxCapture {
 impl CaptureBackend for LinuxCapture {
     fn start(self: Box<Self>, context: CaptureContext) -> CaptureWorkers {
         let Self {
+            #[cfg(not(feature = "inproc-encoder"))]
+            feedback,
             mut manager,
             config,
             mut participants,
@@ -109,7 +119,7 @@ impl CaptureBackend for LinuxCapture {
             context.settings,
             context.display.clone(),
             context.stop.clone(),
-            manager.latency_tracker(),
+            feedback,
             context.identity,
             crate::selection::WorkContext {
                 scope: blent::native_scope::Scope::new(Some(context.retirement)),

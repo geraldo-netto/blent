@@ -541,7 +541,7 @@ async fn controller_down(controllers: &super::Controllers, lease: u64, slot: u8)
         controllers,
         lease,
         &settings,
-        &crate::latency::LatencyTracker::new(),
+        &crate::input::feedback::Feedback::default(),
         false,
     )
     .finish()

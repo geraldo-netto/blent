@@ -10,6 +10,8 @@ mod config;
 mod contracts;
 mod diagnostics;
 pub mod direct;
+pub mod feedback;
+use feedback::Feedback;
 #[cfg(target_os = "linux")]
 mod event_writer;
 #[cfg(target_os = "linux")]
@@ -116,7 +118,7 @@ pub struct InputServer {
     /// channel rather than a field because the mode is switchable at runtime
     /// and several parts of the daemon have to follow it.
     mode_tx: watch::Sender<bool>,
-    latency: crate::latency::LatencyTracker,
+    feedback: Feedback,
     /// Woken when a client fails to authenticate, so the daemon can push the
     /// token to the app again over adb (a manually launched app never got
     /// one).
@@ -132,7 +134,7 @@ impl InputServer {
         config: InputConfig,
         settings_tx: Option<watch::Sender<EncoderSettings>>,
         mode_tx: watch::Sender<bool>,
-        latency: crate::latency::LatencyTracker,
+        feedback: Feedback,
         relaunch: Arc<tokio::sync::Notify>,
         card_rx: watch::Receiver<Option<u32>>,
         tablet_rx: watch::Receiver<bool>,
@@ -141,7 +143,7 @@ impl InputServer {
             config,
             settings_tx,
             mode_tx,
-            latency,
+            feedback,
             relaunch,
             tablet_rx,
             Arc::new(linux::Backend::new(card_rx)?),
@@ -152,7 +154,7 @@ impl InputServer {
         config: InputConfig,
         settings_tx: Option<watch::Sender<EncoderSettings>>,
         mode_tx: watch::Sender<bool>,
-        latency: crate::latency::LatencyTracker,
+        feedback: Feedback,
         relaunch: Arc<tokio::sync::Notify>,
         tablet_rx: watch::Receiver<bool>,
         backend: Arc<dyn InputBackend>,
@@ -165,7 +167,7 @@ impl InputServer {
             config,
             settings_tx,
             mode_tx,
-            latency,
+            feedback,
             relaunch,
             tablet_rx,
         }
@@ -250,12 +252,12 @@ impl InputServer {
                 let cfg = config.clone();
                 let settings = self.settings_tx.clone();
                 let mode_tx = self.mode_tx.clone();
-                let latency = self.latency.clone();
+                let feedback = self.feedback.clone();
                 let devices = controllers.clone();
                 let relaunch = self.relaunch.clone();
                 async move {
                     if let Err(e) = handle_connection(
-                        incoming, cfg, settings, mode_tx, latency, devices, relaunch,
+                        incoming, cfg, settings, mode_tx, feedback, devices, relaunch,
                     )
                     .await
                     {
@@ -306,7 +308,7 @@ async fn handle_connection(
     config: InputConfig,
     settings_tx: Option<watch::Sender<EncoderSettings>>,
     mode_tx: watch::Sender<bool>,
-    latency: crate::latency::LatencyTracker,
+    feedback: Feedback,
     controllers: Arc<Controllers>,
     relaunch: Arc<tokio::sync::Notify>,
 ) -> Result<()> {
@@ -352,7 +354,7 @@ async fn handle_connection(
         config,
         channels,
         attachment.as_ref(),
-        latency,
+        feedback,
         controllers,
     );
     match retirement.as_mut() {
@@ -375,7 +377,7 @@ async fn serve_controller(
     config: InputConfig,
     channels: ControlChannels,
     attachment: Option<&crate::attachment::Lease>,
-    latency: crate::latency::LatencyTracker,
+    feedback: Feedback,
     controllers: Arc<Controllers>,
 ) -> Result<()> {
     let ControlChannels {
@@ -407,7 +409,7 @@ async fn serve_controller(
         controllers: &controllers,
         controller: lease.id,
         settings: &settings,
-        latency: &latency,
+        feedback: &feedback,
         pen_enabled: config.devices.pen,
         attachment,
     };
@@ -659,7 +661,7 @@ struct ControllerDispatch<'a> {
     controllers: &'a Controllers,
     controller: u64,
     settings: &'a dyn SettingsSink,
-    latency: &'a crate::latency::LatencyTracker,
+    feedback: &'a Feedback,
     pen_enabled: bool,
     attachment: Option<&'a crate::attachment::Lease>,
 }
@@ -672,7 +674,7 @@ impl ControllerDispatch<'_> {
                 self.controllers,
                 self.controller,
                 self.settings,
-                self.latency,
+                self.feedback,
                 self.pen_enabled,
             )
         };
@@ -691,7 +693,7 @@ fn dispatch_controller_text(
     controllers: &Controllers,
     lease: u64,
     settings: &dyn SettingsSink,
-    latency: &crate::latency::LatencyTracker,
+    feedback: &Feedback,
     pen_enabled: bool,
 ) -> Dispatch {
     match serde_json::from_str::<InputEvent>(text) {
@@ -700,7 +702,7 @@ fn dispatch_controller_text(
             if *generation != lease {
                 return Dispatch::Immediate(false);
             }
-            return dispatch_event(event, &controllers.devices, settings, latency, pen_enabled);
+            return dispatch_event(event, &controllers.devices, settings, feedback, pen_enabled);
         }
         Err(e) => controllers.invalid.report(&e, text),
     }
@@ -749,14 +751,14 @@ fn dispatch_event(
     event: InputEvent,
     devices: &dyn InputSink,
     settings: &dyn SettingsSink,
-    latency: &crate::latency::LatencyTracker,
+    feedback: &Feedback,
     pen_enabled: bool,
 ) -> Dispatch {
     match event {
         InputEvent::Touch {
             x, y, action, slot, ..
         } if devices.uses_direct_input() => {
-            latency.note_interaction();
+            feedback.interactions.record();
             Dispatch::Direct {
                 completion: direct::touch_command(x, y, action, slot)
                     .and_then(|command| devices.direct(command)),
@@ -764,7 +766,7 @@ fn dispatch_event(
             }
         }
         InputEvent::Direct { command } => {
-            latency.note_interaction();
+            feedback.interactions.record();
             let status_requested = matches!(
                 command,
                 direct::Command::Negotiate { .. } | direct::Command::Select { .. }
@@ -776,7 +778,7 @@ fn dispatch_event(
         }
         InputEvent::Pen { .. } if devices.uses_direct_input() => Dispatch::Immediate(false),
         event => {
-            handle_event(event, devices, settings, latency, pen_enabled);
+            handle_event(event, devices, settings, feedback, pen_enabled);
             Dispatch::Immediate(true)
         }
     }
@@ -845,7 +847,7 @@ fn handle_event(
     event: InputEvent,
     uinput: &dyn InputSink,
     settings: &dyn SettingsSink,
-    latency: &crate::latency::LatencyTracker,
+    feedback: &Feedback,
     pen_enabled: bool,
 ) {
     match event {
@@ -856,7 +858,7 @@ fn handle_event(
             action,
             slot,
         } => {
-            latency.note_interaction();
+            feedback.interactions.record();
             uinput.touch((x, y, pressure), action, slot);
         }
         InputEvent::Pen {
@@ -869,7 +871,7 @@ fn handle_event(
             button,
             action,
         } => {
-            latency.note_interaction();
+            feedback.interactions.record();
             uinput.pen(
                 PenSample {
                     position: (x, y, pressure),
@@ -894,7 +896,9 @@ fn handle_event(
             seq,
             decode_us,
             decoder,
-        } => latency.on_rendered_from(seq, decode_us, decoder.as_deref()),
+        } => feedback
+            .rendered
+            .on_rendered_from(seq, decode_us, decoder.as_deref()),
         InputEvent::Config {
             bitrate,
             fps,
@@ -1190,7 +1194,7 @@ esac
                 ..InjectDevices::empty()
             }));
             let (mode, _rx) = watch::channel(false);
-            let tracker = crate::latency::LatencyTracker::new();
+            let tracker = Feedback::default();
             for degrees in [
                 45.0_f64, -45.0, 0.0, 0.25, -0.25, 89.9, -89.9, 90.0, -90.0, 100.0, -100.0,
             ] {
@@ -1247,7 +1251,7 @@ esac
                 ..InjectDevices::empty()
             }));
             let (mode, _rx) = watch::channel(false);
-            let tracker = crate::latency::LatencyTracker::new();
+            let tracker = Feedback::default();
             for step in case["events"].as_array().unwrap() {
                 handle_event(
                     serde_json::from_value(step["wire"].clone()).unwrap(),
@@ -1530,7 +1534,8 @@ esac
             }
             let devices = Arc::new(std::sync::Mutex::new(devices));
             let (mode, _rx) = watch::channel(false);
-            let tracker = crate::latency::LatencyTracker::new();
+            let tracker = Feedback::default();
+            let interactions = tracker.interactions.subscribe();
             let send = |action, x, y, pressure| {
                 let event = if pen {
                     InputEvent::Pen {
@@ -1569,6 +1574,7 @@ esac
             };
             let last = |code| last_input_value(file.path(), code);
             send(0, -0.2, 1.4, 2.0);
+            assert!(interactions.has_changed().unwrap(), "T2187 pen={pen}");
             assert_eq!(last(ABS_X), 0, "T146 pen={pen}");
             assert_eq!(last(ABS_Y), COORD_MAX);
             assert_eq!(last(ABS_PRESSURE), 4096);
@@ -1589,7 +1595,7 @@ esac
             ..InjectDevices::empty()
         }));
         let (mode, _rx) = watch::channel(false);
-        let tracker = crate::latency::LatencyTracker::new();
+        let tracker = Feedback::default();
         let send = |slot, action, x, y, pressure| {
             handle_event(
                 InputEvent::Touch {
@@ -1636,7 +1642,7 @@ esac
                 InputConfig::default(),
                 None,
                 mode,
-                crate::latency::LatencyTracker::new(),
+                Feedback::default(),
                 Arc::new(Controllers::new(Arc::new(std::sync::Mutex::new(
                     InjectDevices::empty(),
                 )))),
@@ -1673,7 +1679,7 @@ esac
             },
             None,
             mode,
-            crate::latency::LatencyTracker::new(),
+            Feedback::default(),
             Arc::new(tokio::sync::Notify::new()),
             card,
             tablet,
@@ -1736,7 +1742,7 @@ esac
             InputConfig::default(),
             None,
             mode,
-            crate::latency::LatencyTracker::new(),
+            Feedback::default(),
             controllers.clone(),
             Arc::new(tokio::sync::Notify::new()),
         ));
@@ -1789,7 +1795,7 @@ esac
                 InputConfig::default(),
                 None,
                 mode.clone(),
-                crate::latency::LatencyTracker::new(),
+                Feedback::default(),
                 controllers.clone(),
                 Arc::new(tokio::sync::Notify::new()),
             )));
@@ -1879,7 +1885,7 @@ esac
             },
             None,
             mode_tx.clone(),
-            crate::latency::LatencyTracker::new(),
+            Feedback::default(),
             Arc::new(tokio::sync::Notify::new()),
             card_rx,
             tablet_rx,
@@ -2350,7 +2356,7 @@ fi
                 },
                 Some(tx),
                 mode_tx,
-                crate::latency::LatencyTracker::new(),
+                Feedback::default(),
                 Arc::new(Controllers::new(Arc::new(std::sync::Mutex::new(
                     InjectDevices::empty(),
                 )))),
@@ -2824,7 +2830,7 @@ fi
                     ..blent_config::InputDevices::NONE
                 },
             ),
-            &crate::latency::LatencyTracker::new(),
+            &Feedback::default(),
             true,
         );
         assert_eq!(rx.borrow().encoder, "libx264");

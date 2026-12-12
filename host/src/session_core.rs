@@ -1,5 +1,5 @@
 //! Portable session ownership. Native capture and input arrive as explicit adapters.
-use crate::{attachment::Attachment, input, latency::LatencyTracker, media, stream, video_queue};
+use crate::{attachment::Attachment, input, media, stream, video_queue};
 use anyhow::Result;
 use std::{
     panic::{catch_unwind, AssertUnwindSafe},
@@ -18,7 +18,7 @@ pub use crate::session_supervision::{SessionAdmission, Workers};
 pub struct SessionResources {
     pub codec_config: media::CodecConfig,
     pub idr_wanted: Arc<crate::media::KeyframeRequests>,
-    pub latency: LatencyTracker,
+    pub feedback: input::feedback::Feedback,
 }
 
 pub struct Spec {
@@ -69,7 +69,7 @@ impl Spec {
             config,
             Some(settings.clone()),
             mode.clone(),
-            resources.latency.clone(),
+            resources.feedback.clone(),
             relaunch.clone(),
             tablet.subscribe(),
             backend,

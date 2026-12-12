@@ -70,7 +70,7 @@ async fn control(instance: u32) -> Control {
         },
         None,
         mode.clone(),
-        crate::latency::LatencyTracker::new(),
+        crate::input::feedback::Feedback::default(),
         Default::default(),
         card_rx,
         tablet_rx,

@@ -7,6 +7,7 @@ use crate::{
     latency::LatencyTracker,
     media::EncoderSettings,
 };
+use blent::input::feedback::Feedback;
 use std::{cmp::Ordering, future::Future, sync::Arc, time::Duration};
 use tokio::sync::watch;
 
@@ -30,7 +31,7 @@ pub(crate) async fn run(
     settings: watch::Sender<EncoderSettings>,
     mut display: watch::Receiver<bool>,
     mut stop: watch::Receiver<bool>,
-    latency: LatencyTracker,
+    feedback: Feedback,
     attachment: Arc<dyn blent::capture_contract::ProfileSource>,
     work: WorkContext,
 ) {
@@ -78,7 +79,7 @@ pub(crate) async fn run(
                     &config,
                     &settings,
                     &snapshot,
-                    &latency,
+                    &feedback,
                     attachment.as_ref(),
                     &trial,
                 ),
@@ -581,7 +582,10 @@ fn spawn(
         settings,
         display,
         stop,
-        latency,
+        Feedback {
+            rendered: latency,
+            ..Default::default()
+        },
         Arc::new(attachment),
         WorkContext {
             scope: Default::default(),

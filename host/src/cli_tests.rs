@@ -1456,7 +1456,7 @@ async fn t031_server_bind_failure_prevents_successful_startup() {
             },
             Some(settings_tx),
             mode_tx,
-            latency::LatencyTracker::new(),
+            Default::default(),
             Default::default(),
             card_rx,
             tablet_rx,

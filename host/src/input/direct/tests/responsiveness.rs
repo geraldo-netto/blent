@@ -224,13 +224,13 @@ async fn t1402_controller_replacement_revokes_blocked_dispatch_promptly() {
     let first = controllers.claim();
     let (mode, _) = watch::channel(false);
     let settings = SessionSettings::new(&None, &mode, blent_config::InputDevices::NONE);
-    let latency = crate::latency::LatencyTracker::new();
+    let feedback = crate::input::feedback::Feedback::default();
     let pending = dispatch_controller_text(
         r#"{"type":"direct_input","command":{"type":"negotiate","version":1}}"#,
         &controllers,
         first.id,
         &settings,
-        &latency,
+        &feedback,
         false,
     );
     entered(observe).await;

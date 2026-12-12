@@ -79,7 +79,6 @@ pub struct LatencyTracker {
     inner: Arc<Mutex<Inner>>,
     next_sequence: Arc<AtomicU32>,
     activity: tokio::sync::watch::Sender<()>,
-    interaction: tokio::sync::watch::Sender<Option<tokio::time::Instant>>,
 }
 
 impl Default for LatencyTracker {
@@ -88,7 +87,6 @@ impl Default for LatencyTracker {
             inner: Default::default(),
             next_sequence: Default::default(),
             activity: tokio::sync::watch::channel(()).0,
-            interaction: tokio::sync::watch::channel(None).0,
         }
     }
 }
@@ -186,18 +184,6 @@ impl LatencyTracker {
     /// Shared by every encoder generation in this daemon instance.
     pub fn next_sequence(&self) -> u32 {
         self.next_sequence.fetch_add(1, Ordering::Relaxed)
-    }
-
-    pub fn note_interaction(&self) {
-        self.interaction
-            .send_replace(Some(tokio::time::Instant::now()));
-    }
-
-    #[cfg(not(feature = "inproc-encoder"))]
-    pub fn interaction_updates(
-        &self,
-    ) -> tokio::sync::watch::Receiver<Option<tokio::time::Instant>> {
-        self.interaction.subscribe()
     }
 
     pub fn encoder_started(

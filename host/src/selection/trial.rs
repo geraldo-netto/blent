@@ -288,10 +288,10 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn t479_tablet_interaction_cancels_work_and_quiet_wait_is_bounded() {
-        let tracker = LatencyTracker::new();
-        let mut input = tracker.interaction_updates();
+        let tracker = blent::input::feedback::Interactions::default();
+        let mut input = tracker.subscribe();
         let pending = uninterrupted(&mut input, async {
-            tracker.note_interaction();
+            tracker.record();
             std::future::pending::<()>().await;
         });
         assert!(pending.await.is_none());
@@ -300,7 +300,7 @@ mod tests {
             let tracker = tracker.clone();
             async move {
                 loop {
-                    tracker.note_interaction();
+                    tracker.record();
                     tokio::time::sleep(Duration::from_millis(500)).await;
                 }
             }

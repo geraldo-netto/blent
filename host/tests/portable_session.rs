@@ -157,7 +157,8 @@ async fn t523_shared_session_authenticates_streams_and_joins_native_workers() {
     let ports = ports().await;
     let state = Arc::new(State::default());
     let (prepared, frames) = prepare(ports, state.clone());
-    let tracker = prepared.resources.latency.clone();
+    let interactions = prepared.resources.feedback.interactions.subscribe();
+    let tracker = prepared.resources.feedback.rendered.clone();
     let evidence = tracker.encoder_started("libx264", (640, 480, 30, 20000, 18));
     let _activity = tracker.encoder_activity(evidence.clone());
     let (_daemon, shutdown) = watch::channel(false);
@@ -220,6 +221,10 @@ async fn t523_shared_session_authenticates_streams_and_joins_native_workers() {
     })
     .await
     .unwrap();
+    assert!(
+        !interactions.has_changed().unwrap(),
+        "T2187: render receipts are not input activity"
+    );
     assert_eq!(evidence.unrendered_output(), 0);
     runtime.tablet_tx.begin(Some("replacement".into()));
     let mut byte = [0];

@@ -38,7 +38,7 @@ async fn t1504_two_contact_and_render_ack_replay_preserves_every_input_frame() {
             InputConfig::default(),
             None,
             watch::channel(false).0,
-            crate::latency::LatencyTracker::new(),
+            crate::input::feedback::Feedback::default(),
             controllers,
             Arc::new(tokio::sync::Notify::new()),
         )

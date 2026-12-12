@@ -40,10 +40,13 @@ impl SettingsSink for Recorder {
 fn t484_old_decoder_receipt_cannot_acknowledge_new_encoder_packets() {
     let choice: blent_config::negotiation::DecoderChoice = serde_json::from_str(
         r#"{"name":"vendor.avc","stream":{"codec":"h264","profile":"baseline","level":41,"depth":8},"low_latency":false,"operating_rate":120}"#).unwrap();
-    let tracker = crate::latency::LatencyTracker::new();
-    let encoder =
-        tracker.encoder_started_with_decoder("libx264", (640, 480, 60, 20000, 18), Some(choice));
-    tracker.on_encoded_for(1, &encoder);
+    let tracker = crate::input::feedback::Feedback::default();
+    let encoder = tracker.rendered.encoder_started_with_decoder(
+        "libx264",
+        (640, 480, 60, 20000, 18),
+        Some(choice),
+    );
+    tracker.rendered.on_encoded_for(1, &encoder);
     let event = serde_json::from_str(
         r#"{"type":"rendered","seq":1,"decode_us":100,"decoder":"retired-decoder"}"#,
     )
@@ -73,7 +76,7 @@ async fn t370_dispatch_preserves_order_and_controller_ownership_with_adapters() 
     let settings = Recorder::default();
     let controllers = Arc::new(Controllers::new(sink.clone()));
     let first = controllers.claim();
-    let latency = crate::latency::LatencyTracker::new();
+    let feedback = crate::input::feedback::Feedback::default();
     for text in [
         r#"{"type":"touch","x":0.2,"y":0.3,"pressure":0.4,"action":0,"slot":2}"#,
         r#"{"type":"resolution","width":1280,"height":800,"width_mm":240,"height_mm":150}"#,
@@ -81,7 +84,7 @@ async fn t370_dispatch_preserves_order_and_controller_ownership_with_adapters() 
         r#"{"type":"mode","pen_only":true}"#,
     ] {
         assert!(
-            dispatch_controller_text(text, &controllers, first.id, &settings, &latency, true)
+            dispatch_controller_text(text, &controllers, first.id, &settings, &feedback, true)
                 .finish()
                 .await
         );
@@ -93,7 +96,7 @@ async fn t370_dispatch_preserves_order_and_controller_ownership_with_adapters() 
             &controllers,
             first.id,
             &settings,
-            &latency,
+            &feedback,
             true,
         )
         .finish()
@@ -156,7 +159,7 @@ fn injected_server(backend: FakeBackend) -> InputServer {
         },
         None,
         watch::channel(false).0,
-        crate::latency::LatencyTracker::new(),
+        crate::input::feedback::Feedback::default(),
         Arc::new(tokio::sync::Notify::new()),
         watch::channel(false).1,
         Arc::new(backend),
@@ -262,12 +265,12 @@ async fn t281_retired_socket_cannot_claim_or_dispatch_into_current_controller() 
     assert!(claim_controller(&controllers, Some(&old), &claim_settings).is_none());
     assert_eq!(*controllers.generation.borrow(), controller.id);
     let settings = Recorder::default();
-    let latency = crate::latency::LatencyTracker::new();
+    let feedback = crate::input::feedback::Feedback::default();
     let mut dispatch = ControllerDispatch {
         controllers: &controllers,
         controller: controller.id,
         settings: &settings,
-        latency: &latency,
+        feedback: &feedback,
         pen_enabled: true,
         attachment: Some(&old),
     };
@@ -305,7 +308,7 @@ async fn t281_socket_accepted_before_replacement_cannot_authenticate_after_it() 
         },
         None,
         watch::channel(false).0,
-        crate::latency::LatencyTracker::new(),
+        crate::input::feedback::Feedback::default(),
         controllers,
         Arc::new(tokio::sync::Notify::new()),
     ));
@@ -397,7 +400,7 @@ async fn t1176_exhausted_claim_keeps_original_authority_and_cleanup() {
             &controllers,
             original.id,
             &Recorder::default(),
-            &crate::latency::LatencyTracker::new(),
+            &crate::input::feedback::Feedback::default(),
             true,
         )
         .finish()
