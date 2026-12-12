@@ -139,23 +139,27 @@ impl Connections {
             slots.select(None);
             return Ok(Decision::None);
         }
-        let candidate = self
-            .candidates
-            .iter()
-            .find(|candidate| self.eligible(slots, candidate, now))
-            .cloned();
-        let Some(candidate) = candidate else {
-            slots.select(None);
-            return Ok(Decision::None);
-        };
-        slots.select(Some(candidate.peer().clone()));
-        match slots.plan() {
-            Plan::Ready(instance) => self
-                .reserve(slots, candidate, instance)
-                .map(Decision::Start),
-            Plan::Replace(ticket) => Ok(Decision::Replace(ticket)),
-            _ => Ok(Decision::Wait),
+        let mut waiting = false;
+        for candidate in &self.candidates {
+            if !self.eligible(slots, candidate, now) {
+                continue;
+            }
+            slots.select(Some(candidate.peer().clone()));
+            match slots.plan() {
+                Plan::Ready(instance) => {
+                    return self
+                        .reserve(slots, candidate.clone(), instance)
+                        .map(Decision::Start)
+                }
+                Plan::Replace(ticket) => return Ok(Decision::Replace(ticket)),
+                _ => waiting = true,
+            }
         }
+        if waiting {
+            return Ok(Decision::Wait);
+        }
+        slots.select(None);
+        Ok(Decision::None)
     }
     fn eligible(&self, slots: &Slots, candidate: &Candidate, now: Instant) -> bool {
         slots.enabled(&Identity::UsbPeer(candidate.peer().clone()))

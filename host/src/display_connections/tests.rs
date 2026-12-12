@@ -514,3 +514,28 @@ fn t928_original_completion_is_required_and_stale_proof_cannot_retire_replacemen
     }
     f.connections.failed(&mut f.slots, replacement, f.now);
 }
+
+#[test]
+fn t2344_manual_wait_never_blocks_automatic_display_replacement() {
+    for manual in [2, 3] {
+        let mut f = Fixture::new(1);
+        let adb = f.slots.reserve(Identity::Adb("ADB".into()), 0).unwrap();
+        f.slots
+            .set_enabled(Identity::UsbPeer(peer(manual)), true)
+            .unwrap();
+        f.links(&[(1, 2, 1), (2, 3, 1)]);
+        assert!(
+            matches!(f.connections.plan(&mut f.slots,f.now).unwrap(),Decision::Replace(t) if t==adb)
+        );
+        assert_eq!(f.slots.plan(), Plan::Replace(adb));
+        f.slots.close(adb).unwrap();
+        assert!(matches!(
+            f.connections.plan(&mut f.slots, f.now).unwrap(),
+            Decision::Wait
+        ));
+        f.slots.retired(adb).unwrap();
+        let admission = f.start();
+        assert_eq!(admission.instance(), 0);
+        f.connections.failed(&mut f.slots, admission, f.now);
+    }
+}
