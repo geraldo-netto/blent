@@ -63,15 +63,24 @@ Then select the desired capacity in Blent and **Save**. If that request was
 already saved, the active helper retries it automatically. Confirm the
 **effective capacity** in the GUI; no display restart is required.
 
-For persistence on distributions that load `/etc/sysctl.d` during boot, create
-this dedicated file (inspect it first if it already exists):
+For persistence on distributions that load `/etc/sysctl.d` during boot, run
+this command. If the file already exists, the command stops without changing
+it or applying its contents. Inspect the existing policy in that case.
 
 ```sh
-printf 'fs.pipe-max-size = 8388608\n' | sudo tee /etc/sysctl.d/90-blent-pipe.conf
-sudo sysctl -p /etc/sysctl.d/90-blent-pipe.conf
+sudo sh -ec '
+file=/etc/sysctl.d/90-blent-pipe.conf
+tmp=$(mktemp "$file.XXXXXX")
+trap "rm -f -- $tmp" EXIT
+printf "%s\n" "fs.pipe-max-size = 8388608" > "$tmp"
+chmod 0644 "$tmp"
+ln -T -- "$tmp" "$file"
+echo "Created $file"
+sysctl -p "$file"
+'
 ```
 
-The second command loads only this file. Other sysctl files can override its
+The command loads only the newly created file. Other sysctl files can override its
 value at boot; check the live `/proc` value again after reboot. On distributions
 with a different boot-time sysctl mechanism, use that mechanism to load this
 setting. Blent does not require systemd for the runtime resize and does not
@@ -101,14 +110,11 @@ for the per-user accounting rules.
 ## Undo
 
 Choose **1 MiB** in Blent and **Save** first, then wait for its effective
-capacity to drop. Remove the dedicated persistent file only if you created it
-for this purpose:
+capacity to drop. Remove `/etc/sysctl.d/90-blent-pipe.conf` only if you saw
+the `Created` message and verified that the file remains unchanged. Leave
+preexisting files in place.
 
-```sh
-sudo rm /etc/sysctl.d/90-blent-pipe.conf
-```
-
-Restore the original ceiling you recorded earlier. For example, if it was
+If you changed the ceiling, restore the value you recorded earlier. For example, if it was
 1048576 bytes:
 
 ```sh

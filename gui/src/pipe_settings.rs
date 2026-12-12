@@ -4,7 +4,16 @@ use blent_config::model::PIPE_CAPACITIES_MIB;
 use eframe::egui;
 
 const TEMPORARY: &str = "sudo sysctl -w fs.pipe-max-size=8388608";
-const PERSISTENT: &str = "printf 'fs.pipe-max-size = 8388608\\n' | sudo tee /etc/sysctl.d/90-blent-pipe.conf\nsudo sysctl -p /etc/sysctl.d/90-blent-pipe.conf";
+const PERSISTENT: &str = r#"sudo sh -ec '
+file=/etc/sysctl.d/90-blent-pipe.conf
+tmp=$(mktemp "$file.XXXXXX")
+trap "rm -f -- $tmp" EXIT
+printf "%s\n" "fs.pipe-max-size = 8388608" > "$tmp"
+chmod 0644 "$tmp"
+ln -T -- "$tmp" "$file"
+echo "Created $file"
+sysctl -p "$file"
+'"#;
 
 pub(super) fn show(ui: &mut egui::Ui, requested: &mut u32, status: &Status) {
     let label = ui.label("Capture pipe buffer").id;
@@ -57,9 +66,100 @@ fn show_limit_help(ui: &mut egui::Ui, ceiling: Option<u32>) {
         let value = ceiling.map(size_label).unwrap_or_else(|| "unknown".into());
         ui.label(format!("Current per-pipe ceiling: {value}. These commands affect all unprivileged applications, not just Blent. Record the old value first; only raise it if below 8 MiB."));
         ui.monospace("cat /proc/sys/fs/pipe-max-size");
-        ui.label("Until reboot (run in a terminal):"); command(ui, TEMPORARY);
-        ui.label("Persist on systems that load /etc/sysctl.d:"); command(ui, PERSISTENT);
-        ui.label("Choose a buffer size and Save. No display restart is needed. Per-user pipe-memory limits can still refuse an increase; check effective capacity.");
-        ui.label("Undo: remove /etc/sysctl.d/90-blent-pipe.conf if you created it, then restore the recorded value with sudo sysctl -w fs.pipe-max-size=OLD_VALUE. Existing pipes are not automatically shrunk.");
+        ui.label("Choose a buffer size and Save. No display restart is needed. Per-user pipe-memory limits can still refuse an increase. Check effective capacity.");
+        ui.label("Until reboot (run in a terminal):");
+        command(ui, TEMPORARY);
+        ui.label("Persist on systems that load /etc/sysctl.d. If the file exists, this stops without applying changes. Inspect the existing policy.");
+        command(ui, PERSISTENT);
+        ui.label("To undo, remove /etc/sysctl.d/90-blent-pipe.conf only if you saw the Created message and the file is unchanged. If you changed the ceiling, restore it with sudo sysctl -w fs.pipe-max-size=OLD_VALUE. Existing pipes are not automatically shrunk.");
     });
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::PERSISTENT;
+    use std::{fs, os::unix::fs::symlink, path::Path, process::Command};
+
+    fn run_in(root: &Path) -> bool {
+        let command = PERSISTENT.replace("/etc/sysctl.d/", "./");
+        assert!(!command.contains("/etc/"));
+        Command::new("/bin/sh")
+            .args(["-c", &command])
+            .current_dir(root)
+            .env_clear()
+            .env("PATH", root)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    }
+
+    fn fixture() -> tempfile::TempDir {
+        use std::os::unix::fs::PermissionsExt;
+        let root = tempfile::tempdir().unwrap();
+        for tool in ["sh", "tee", "mktemp", "ln", "chmod", "rm"] {
+            symlink(format!("/usr/bin/{tool}"), root.path().join(tool)).unwrap();
+        }
+        for (name, script) in [
+            ("sudo", "#!/bin/sh\nexec \"$@\"\n"),
+            (
+                "sysctl",
+                "#!/bin/sh\n[ \"$1\" = -p ] && [ -f \"$2\" ] && printf '%s' \"$2\" >> applied\n",
+            ),
+        ] {
+            let path = root.path().join(name);
+            fs::write(&path, script).unwrap();
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        root
+    }
+
+    #[test]
+    fn t2468_preserve_existing_configuration_without_applying_it() {
+        let dir = fixture();
+        let root = dir.path();
+        let path = root.join("90-blent-pipe.conf");
+        fs::write(&path, "administrator policy\n").unwrap();
+        assert!(!run_in(root));
+        assert_eq!(fs::read_to_string(&path).unwrap(), "administrator policy\n");
+        fs::remove_file(&path).unwrap();
+        symlink("untouched", &path).unwrap();
+        assert!(!run_in(root));
+        assert!(!root.join("untouched").exists());
+        assert!(!root.join("applied").exists());
+    }
+
+    #[test]
+    fn t2468_failed_setup_neither_publishes_nor_applies() {
+        let dir = fixture();
+        let root = dir.path();
+        fs::remove_file(root.join("chmod")).unwrap();
+        let before = fs::read_dir(root).unwrap().count();
+        assert!(!run_in(root));
+        assert!(!root.join("90-blent-pipe.conf").exists());
+        assert!(!root.join("applied").exists());
+        assert_eq!(fs::read_dir(root).unwrap().count(), before);
+    }
+
+    #[test]
+    fn t2468_create_once_and_apply_only_the_new_file() {
+        let dir = fixture();
+        let root = dir.path();
+        let before = fs::read_dir(root).unwrap().count();
+        assert!(run_in(root));
+        let path = root.join("90-blent-pipe.conf");
+        assert_eq!(
+            fs::read_to_string(&path).unwrap(),
+            "fs.pipe-max-size = 8388608\n"
+        );
+        assert!(!run_in(root));
+        assert_eq!(
+            fs::read_to_string(root.join("applied")).unwrap(),
+            "./90-blent-pipe.conf"
+        );
+        assert_eq!(fs::read_dir(root).unwrap().count(), before + 2);
+        let guide = include_str!("../../docs/pipe-buffer.md");
+        assert!(guide.contains(PERSISTENT));
+        assert!(!guide.contains("sudo rm /etc/sysctl.d/90-blent-pipe.conf"));
+    }
 }
