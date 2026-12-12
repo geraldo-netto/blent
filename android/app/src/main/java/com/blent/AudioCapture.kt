@@ -2,12 +2,7 @@ package com.blent
 
 import android.content.Context
 import java.net.Socket
-import java.net.InetSocketAddress
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
-import okio.buffer
-import okio.source
-import okio.sink
 
 /** The IO worker retires the device and returns any native-start socket borrow. */
 internal class AudioCapture(private val context: Context,
@@ -15,30 +10,16 @@ internal class AudioCapture(private val context: Context,
     private val open: (AudioEndpoint, AudioPreferences) -> MicrophoneDevice = { endpoint, prefs -> AudioMicrophone(context, endpoint, prefs) }) {
     suspend fun run(endpoint: AudioEndpoint, preferences: AudioPreferences, resources: AudioResources,
         status: (String) -> Unit) = withContext(Dispatchers.IO) {
-        Socket().use { socket ->
-            resources.attach(socket)
-            try {
-                socket.connect(InetSocketAddress("127.0.0.1", endpoint.port), 2000)
-                socket.tcpNoDelay = true
-                val source = socket.source().buffer(); val sink = socket.sink().buffer()
-                sink.timeout().timeout(250, TimeUnit.MILLISECONDS)
-                val wire = AudioWire(endpoint)
-                val device = try { open(endpoint, preferences) } catch (error: Exception) {
-                    wire.unavailable(sink); throw error
-                }
-                device.use capture@{ microphone ->
-                    wire.request(sink, microphone.capabilities, microphone.aecEnabled)
-                    negotiate(wire, source)
-                    currentCoroutineContext().ensureActive()
-                    if (!resources.startMicrophone(socket, microphone::start)) return@capture
-                    status(if (microphone.aecEnabled) "Microphone sharing · speech AEC enabled" else "Microphone sharing · AEC unavailable or raw mode")
-                    val samples = ShortArray(480)
-                    while (!socket.isClosed) {
-                        microphone.read(samples)
-                        wire.send(sink, samples, android.os.SystemClock.elapsedRealtimeNanos() / 1000, preferences.gain, microphone.clockSample())
-                    }
-                }
-            } finally { resources.attach(null) }
+        withAudioSession(endpoint, Socket(), resources::attach, { open(endpoint, preferences) },
+            request = { microphone -> wire.request(sink, microphone.capabilities, microphone.aecEnabled) },
+            negotiate = negotiate) { microphone ->
+            if (!resources.startMicrophone(socket, microphone::start)) return@withAudioSession
+            status(if (microphone.aecEnabled) "Microphone sharing · speech AEC enabled" else "Microphone sharing · AEC unavailable or raw mode")
+            val samples = ShortArray(480)
+            while (!socket.isClosed) {
+                microphone.read(samples)
+                wire.send(sink, samples, android.os.SystemClock.elapsedRealtimeNanos() / 1000, preferences.gain, microphone.clockSample())
+            }
         }
     }
 }

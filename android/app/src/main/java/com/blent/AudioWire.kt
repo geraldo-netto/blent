@@ -1,5 +1,13 @@
 package com.blent
 
+import java.net.InetSocketAddress
+import java.net.Socket
+import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import okio.buffer
+import okio.source
+import okio.sink
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import okio.BufferedSource
@@ -53,5 +61,34 @@ internal class AudioWire(private val endpoint: AudioEndpoint) {
         sink.writeLong(clock?.epoch ?: 0).writeLong(clock?.frames ?: 0).writeLong(clock?.nanos ?: 0)
         for (sample in pcm) sink.writeShortLe((sample.toInt() * gain / 100).coerceIn(-32768, 32767))
         sink.flush(); sequence++; lastTime = timestampUs
+    }
+}
+
+/** Socket and buffers borrowed only while the negotiated IO worker owns the session. */
+internal class AudioSession(val socket: Socket, val wire: AudioWire,
+    val source: BufferedSource, val sink: BufferedSink)
+
+internal suspend fun <D : AutoCloseable> withAudioSession(endpoint: AudioEndpoint, socket: Socket,
+    connected: (Socket?) -> Unit, open: () -> D, request: AudioSession.(D) -> Unit,
+    negotiate: (AudioWire, BufferedSource) -> Unit = AudioWire::negotiate,
+    stream: suspend AudioSession.(D) -> Unit) {
+    socket.use {
+        connected(socket)
+        try {
+            socket.connect(InetSocketAddress("127.0.0.1", endpoint.port), 2000)
+            socket.tcpNoDelay = true
+            val session = AudioSession(socket, AudioWire(endpoint), socket.source().buffer(), socket.sink().buffer())
+            session.sink.timeout().timeout(250, TimeUnit.MILLISECONDS)
+            val device = try { open() } catch (error: Exception) {
+                session.wire.unavailable(session.sink)
+                throw error
+            }
+            device.use {
+                session.request(device)
+                negotiate(session.wire, session.source)
+                currentCoroutineContext().ensureActive()
+                session.stream(device)
+            }
+        } finally { connected(null) }
     }
 }

@@ -2,13 +2,8 @@ package com.blent
 
 import android.content.Context
 import android.os.SystemClock
-import java.net.InetSocketAddress
 import java.net.Socket
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.*
-import okio.buffer
-import okio.sink
-import okio.source
 
 /** Independent socket reader and bounded renderer. No IO on Android callbacks. */
 internal class AudioPlayback(private val context: Context,
@@ -17,25 +12,13 @@ internal class AudioPlayback(private val context: Context,
     private val open: (AudioEndpoint, AudioPreferences) -> SpeakerDevice = { endpoint, prefs -> AudioSpeaker.open(context, endpoint, prefs) }) {
     suspend fun run(endpoint: AudioEndpoint, preferences: AudioPreferences, connected: (Socket?) -> Unit,
         status: (String) -> Unit) = withContext(dispatcher) {
-        socketFactory().use { socket ->
-            connected(socket)
-            try {
-                socket.connect(InetSocketAddress("127.0.0.1", endpoint.port), 2000)
-                socket.tcpNoDelay = true
-                val source = socket.source().buffer(); val sink = socket.sink().buffer()
-                sink.timeout().timeout(250, TimeUnit.MILLISECONDS)
-                val wire = AudioWire(endpoint)
-                val player = try { open(endpoint, preferences) } catch (error: Exception) { wire.unavailable(sink); throw error }
-                player.use {
-                    wire.request(sink, 7, false); wire.negotiate(source)
-                    currentCoroutineContext().ensureActive()
-                    if (!socket.isClosed) {
-                        player.start()
-                        val queue = AudioPlaybackQueue(endpoint.bufferMs, SystemClock::elapsedRealtime)
-                        stream(socket, wire, source, player, queue, status)
-                    }
-                }
-            } finally { connected(null) }
+        withAudioSession(endpoint, socketFactory(), connected, { open(endpoint, preferences) },
+            request = { wire.request(sink, 7, false) }) { player ->
+            if (!socket.isClosed) {
+                player.start()
+                val queue = AudioPlaybackQueue(endpoint.bufferMs, SystemClock::elapsedRealtime)
+                stream(socket, wire, source, player, queue, status)
+            }
         }
     }
     private suspend fun stream(socket: Socket, wire: AudioWire, source: okio.BufferedSource,
