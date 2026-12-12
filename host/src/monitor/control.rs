@@ -94,7 +94,7 @@ fn apply(state: &mut Monitor, owner: &str, command: &Command) -> Result<()> {
             state.slots.ticket(&target).is_none(),
             "original display lease still exists"
         );
-        return state.slots.set_enabled(target, true);
+        return set_enabled(state, target, true);
     }
     let ticket = state
         .slots
@@ -104,12 +104,22 @@ fn apply(state: &mut Monitor, owner: &str, command: &Command) -> Result<()> {
         Some(ticket.lease()) == *expected,
         "display lease changed; refresh tablet state"
     );
-    state.slots.set_enabled(target.clone(), false)?;
+    set_enabled(state, target.clone(), false)?;
     state.slots.close(ticket)?;
     if let DisplayOwner::Adb(serial) = target {
         stop_adb(state, &serial);
     }
     Ok(())
+}
+
+fn set_enabled(state: &mut Monitor, target: DisplayOwner, enabled: bool) -> Result<()> {
+    match target {
+        DisplayOwner::Adb(serial) => {
+            let physical = state.identities.get(&serial).map(String::as_str);
+            state.slots.set_adb_enabled(serial, physical, enabled)
+        }
+        DisplayOwner::UsbPeer(_) => state.slots.set_enabled(target, enabled),
+    }
 }
 
 fn stop_adb(state: &mut Monitor, serial: &str) {

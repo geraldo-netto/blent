@@ -277,3 +277,54 @@ async fn t1274_primary_stop_keeps_other_tablet_and_lease() {
     state.slots.retired(other).unwrap();
     state.stop().await;
 }
+
+#[tokio::test]
+async fn t2343_stop_follows_proven_aliases_and_start_restores_only_that_tablet() {
+    if crate::monitor::tests::isolated("monitor::control::tests::t2343_stop_follows_proven_aliases_and_start_restores_only_that_tablet") {
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let adb = root.path().join("adb");
+    std::fs::write(&adb, "#!/bin/sh\nif [ \"$4\" = getprop ]; then echo same; elif [ \"$4\" = pm ]; then echo package:/base.apk; else exit 1; fi\n").unwrap();
+    std::fs::set_permissions(&adb, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut state = crate::monitor::tests::fixture();
+    state.config.adb = adb.to_str().unwrap().into();
+    let network = "192.0.2.8:5555";
+    state.discovery.refresh(vec!["USB".into(), network.into()], &state.config.adb);
+    for _ in 0..2 {
+        let (serial, identity) = state.discovery.next().await.unwrap();
+        state.probe_ready(serial, identity);
+    }
+    state.change_primary(&Some("USB".into()));
+    let ticket = state.slots.reserve(DisplayOwner::Adb("USB".into()),0).unwrap();
+    state.ready.insert("USB".into());
+    let owner = "e".repeat(64);
+    apply(&mut state, &owner, &Command::Set {
+        owner: owner.clone(), target: DisplayOwner::Adb("USB".into()), enabled: false, expected: Some(ticket.lease())
+    }).unwrap();
+    let retired = state.retiring.join_next().await.unwrap().unwrap();
+    state.retired(retired);
+    state.reconcile().await;
+    assert!(state.current.is_none());
+    state.discovery.refresh(vec![], &state.config.adb);
+    state.identities.clear();
+    state.discovery.refresh(vec![network.into()], &state.config.adb);
+    let (serial, identity) = state.discovery.next().await.unwrap();
+    state.probe_ready(serial, identity);
+    state.reconcile().await;
+    assert!(state.current.is_none());
+    state.probe_ready(network.into(), Some("replacement".into()));
+    state.forwarding.entry(network.into()).or_default().allow(Instant::now());
+    state.reconcile().await;
+    assert_eq!(state.current.as_deref(), Some(network));
+    state.probe_ready(network.into(), Some("same".into()));
+    state.reconcile().await;
+    assert!(state.current.is_none());
+    apply(&mut state, &owner, &Command::Set {
+        owner: owner.clone(), target: DisplayOwner::Adb(network.into()), enabled: true, expected: None
+    }).unwrap();
+    state.reconcile().await;
+    assert_eq!(state.current.as_deref(), Some(network));
+    state.stop().await;
+}

@@ -47,7 +47,23 @@ impl Slots {
     }
 
     pub fn set_enabled(&mut self, owner: Identity, enabled: bool) -> Result<()> {
-        self.intents.set_enabled(owner, enabled)
+        self.intents.set_enabled(owner, enabled, None)
+    }
+
+    /// The caller supplies the latest proven identity. Unknown transports never
+    /// share a suppression just because their identity lookups both failed.
+    pub fn adb_enabled(&self, serial: &str, physical: Option<&str>) -> bool {
+        self.intents.adb_enabled(serial, physical)
+    }
+
+    pub fn set_adb_enabled(
+        &mut self,
+        serial: String,
+        physical: Option<&str>,
+        enabled: bool,
+    ) -> Result<()> {
+        self.intents
+            .set_enabled(Identity::Adb(serial), enabled, physical)
     }
 
     pub fn assignments(&self) -> Vec<blent_config::display_control::Assignment> {

@@ -430,7 +430,10 @@ impl Monitor {
             .discovery
             .eligible()
             .into_iter()
-            .filter(|serial| self.slots.enabled(&DisplayOwner::Adb(serial.clone())))
+            .filter(|serial| {
+                self.slots
+                    .adb_enabled(serial, self.identities.get(serial).map(String::as_str))
+            })
             .collect();
         let devices =
             select_device_transports(&eligible, self.current.as_deref(), &self.identities);

@@ -796,6 +796,9 @@ starting a due reconnect. A busy job keeps recovery due until the next free
 tick. Independent CLI invocations remain separate.
 Existing eligible devices remain available while their refresh is pending.
 Known physical identities keep the USB preference and stable primary selection.
+Display Stop suppresses every proven ADB alias of that tablet for the service
+lifetime. Start on a recognized alias clears the suppression. A replacement
+with a different physical identity remains independently eligible.
 
 Every ten seconds, ready display routes also schedule bounded reverse-mapping
 verification through the same per-device mutation owner (T557). The portable
