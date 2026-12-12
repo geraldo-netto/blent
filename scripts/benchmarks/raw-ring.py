@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
-from native_benchmark import compiler_version, host_provenance, sha256
+from native_benchmark import alternating_order, compiler_version, host_provenance, persist_report, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 VARIANTS = [('fifo', 'aligned'), ('fifo', 'anon'), ('fifo', 'thp'), ('ring', 'anon'), ('ring', 'thp')]
@@ -38,12 +38,12 @@ def run(args, binary):
         result[path] = Path('/sys/kernel/mm/transparent_hugepage', path).read_text().strip()
     for case, (size, sessions) in enumerate([(size, n) for size in [1536000, 12441600] for n in [1, 4]]):
         for repeat in range(args.trials):
-            variants = VARIANTS if (case + repeat) % 2 else list(reversed(VARIANTS))
+            variants = alternating_order(VARIANTS, case + repeat, forward_on_even=False)
             for transport, allocation in variants:
                 streams = replay(binary, size, args.frames, sessions, transport, allocation)
                 result['trials'].append(dict(size=size, frames=args.frames, sessions=sessions, trial=repeat,
                                              transport=transport, allocation=allocation, streams=streams))
-                args.output.write_text(json.dumps(result, indent=2) + '\n')
+                persist_report(args.output, result)
         print(f'T389 ring: case {case + 1}/4', flush=True)
 
 

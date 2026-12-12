@@ -6,7 +6,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-from native_benchmark import compiler_version, host_provenance, sha256
+from native_benchmark import alternating_order, compiler_version, host_provenance, persist_report, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = '428f630efbd22968b2787b9d26b4c6fc76cead08'
@@ -59,15 +59,13 @@ def run(args, binary):
     cases = [(w, h, n) for w, h in [(1280, 800), (1920, 1080), (3840, 2160), (1282, 800)] for n in [1, 2, 4]]
     for case, (width, height, sessions) in enumerate(cases):
         for repeat in range(args.trials):
-            modes = ['rows', 'contiguous', 'direct']
-            if (case + repeat) % 2:
-                modes.reverse()
+            modes = alternating_order(['rows', 'contiguous', 'direct'], case + repeat, forward_on_even=True)
             for mode in modes:
                 command = [str(binary), str(width), str(height), str(args.frames), str(sessions), mode]
                 row = json.loads(subprocess.check_output(command, text=True, timeout=120))
                 row.update(width=width, height=height, sessions=sessions, frames=args.frames, mode=mode, trial=repeat)
                 result['trials'].append(row)
-                args.output.write_text(json.dumps(result, indent=2) + '\n')
+                persist_report(args.output, result)
         print(f'T389 raw input: case {case + 1}/{len(cases)}', flush=True)
 
 

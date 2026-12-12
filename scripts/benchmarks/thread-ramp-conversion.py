@@ -3,7 +3,7 @@
 import conversion
 import argparse
 from pathlib import Path
-from native_benchmark import compiler_version
+from native_benchmark import compiler_version, persist_report
 import thread_ramp_common as C
 
 
@@ -11,19 +11,20 @@ def run(args):
     args.output.mkdir(parents=True)
     binary, sources = conversion.build(args.output / 'build', dimensions=(args.width, args.height))
     results = []
+    expected = {}
     info = C.metadata([Path(__file__), Path(C.__file__), Path(conversion.__file__),
                        C.ROOT / 'scripts/benchmarks/conversion.c'])
     info.update(compiler=compiler_version('cc').splitlines()[0], production_sources=sources, width=args.width, height=args.height,
                 boundary='scale-1 isolated unpaced conversion; no encode/USB/render', samples=256)
-    C.save(args.output / 'metadata.json', info)
+    persist_report(args.output / 'metadata.json', info)
     for repeat, workers in C.order():
         for damage in [1, 3]:
             row = conversion.measure(binary, info['affinity'], 1, workers, 1, damage, 1, 256)
             row.update(repeat=repeat)
+            conversion.check_trial_checksum(expected, dict(row, variant='production'))
             results.append(row)
-        C.save(args.output / 'results.json', results)
+        persist_report(args.output / 'results.json', results)
         print('conversion', repeat, workers, flush=True)
-    conversion.verify_checksums([dict(row, variant='production') for row in results])
 
 
 if __name__ == '__main__':

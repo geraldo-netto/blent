@@ -7,7 +7,7 @@ from pathlib import Path
 import random
 import subprocess
 import tempfile
-from native_benchmark import compiler_version, host_provenance, sha256
+from native_benchmark import compiler_version, host_provenance, persist_report, sha256, shuffled_order
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'scripts/benchmarks/pipe-capacity.c'
@@ -43,13 +43,11 @@ def run(args, binary):
     cases = list(itertools.product([1536000, 8205120], [1, 2, 4], ['peak', 'paced', 'slow']))
     for index, (size, sessions, mode) in enumerate(cases):
         for trial in range(args.trials):
-            capacities = CAPACITIES.copy()
-            randomizer.shuffle(capacities)
-            for capacity in capacities:
+            for capacity in shuffled_order(CAPACITIES, randomizer):
                 row = measure(binary, capacity, size, sessions, mode, args.frames)
                 row['trial'] = trial
                 result['trials'].append(row)
-            args.output.write_text(json.dumps(result, indent=2) + '\n')
+            persist_report(args.output, result)
             print(f'T405 pipe ramp: case {index + 1}/{len(cases)}, trial {trial + 1}/{args.trials}', flush=True)
     return result
 

@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-from native_benchmark import compiler_version, host_provenance, sha256
+from native_benchmark import alternating_order, compiler_version, host_provenance, persist_report, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = 'a7c06a8105384224c3c8c208a2e8b092e5da7416'  # Historical host/ tree
@@ -122,13 +122,13 @@ def run(args, binaries):
     assert len(set(result['binary_sha256'].values())) == len(binaries)
     for number, (size, sessions, frames, mode) in enumerate(cases(args.frames, args.control)):
         for trial in range(args.trials):
-            order = list(binaries) if (number + trial) % 2 else list(reversed(binaries))
+            order = alternating_order(binaries, number + trial, forward_on_even=False)
             for variant in order:
                 command = [str(binaries[variant]), str(sessions), str(size), str(frames), mode]
                 row = json.loads(subprocess.check_output(command, text=True, timeout=60))
                 row.update(variant=variant, trial=trial, size=size, sessions=sessions, frames=frames, mode=mode)
                 result['trials'].append(row)
-                args.output.write_text(json.dumps(result, indent=2) + '\n')
+                persist_report(args.output, result)
         print(f'T405 readiness: completed case {number + 1}', flush=True)
 
 

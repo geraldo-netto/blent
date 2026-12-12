@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
-from native_benchmark import compiler_version
+from native_benchmark import compiler_version, persist_report
 import thread_ramp_common as C
 
 
@@ -40,7 +40,7 @@ def run(args):
     info = C.metadata([*paths, Path(__file__), Path(__file__).with_suffix('.rs'), Path(C.__file__)])
     info['compiler'] = compiler_version('rustc').strip()
     info['boundary'] = 'synthetic 64KiB 60Hz production queue/storage to loopback; excludes full daemon and Android'
-    C.save(args.output / 'metadata.json', info)
+    persist_report(args.output / 'metadata.json', info)
     if args.build_only:
         return
     measure(args.output, binary)
@@ -52,7 +52,7 @@ def measure(output, binary):
         result = subprocess.check_output([str(binary), str(workers)], text=True, timeout=20)
         row = dict(json.loads(result), repeat=repeat)
         rows.append(row)
-        C.save(output / 'results.json', rows)
+        persist_report(output / 'results.json', rows)
         print('runtime', repeat, workers, flush=True)
 
 

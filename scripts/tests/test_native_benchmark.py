@@ -4,9 +4,11 @@ import importlib.util
 import os
 from pathlib import Path
 import platform
+import random
 import subprocess
 import tempfile
 import unittest
+from unittest.mock import patch
 
 BENCHMARKS = Path(__file__).resolve().parents[1] / 'benchmarks'
 SPEC = importlib.util.spec_from_file_location('native_benchmark', BENCHMARKS / 'native_benchmark.py')
@@ -38,3 +40,36 @@ class ProvenanceTests(unittest.TestCase):
             self.assertEqual(NATIVE.source_hashes([]), {})
             with self.assertRaises(FileNotFoundError):
                 NATIVE.sha256(Path(directory) / 'missing')
+
+
+class TrialReportTests(unittest.TestCase):
+    def test_t2281_seed_stream_and_alternating_pair_order(self):
+        capacities = [1, 2, 4, 8, 12, 16, 24, 32]
+        randomizer = random.Random(405389)
+        self.assertEqual(NATIVE.shuffled_order(capacities, randomizer), [1, 2, 8, 16, 4, 24, 32, 12])
+        self.assertEqual(NATIVE.shuffled_order(capacities, randomizer), [2, 32, 12, 1, 24, 8, 4, 16])
+        self.assertEqual(capacities, [1, 2, 4, 8, 12, 16, 24, 32])
+        pair = ('baseline', 'candidate')
+        for index in range(4):
+            self.assertEqual(NATIVE.alternating_order(pair, index, forward_on_even=True),
+                             list(pair[::1 if index % 2 == 0 else -1]))
+            self.assertEqual(NATIVE.alternating_order(pair, index, forward_on_even=False),
+                             list(pair[::1 if index % 2 else -1]))
+        self.assertEqual(NATIVE.alternating_order([], 0, forward_on_even=False), [])
+
+    def test_t2281_interrupted_publish_preserves_the_previous_snapshot_and_symlink(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            report, link = root / 'results.json', root / 'latest.json'
+            link.symlink_to(report.name)
+            NATIVE.persist_report(link, {'trials': [1]})
+            report.chmod(0o640)
+            with patch.object(Path, 'replace', side_effect=KeyboardInterrupt):
+                with self.assertRaises(KeyboardInterrupt):
+                    NATIVE.persist_report(link, {'trials': [1, 2]})
+            self.assertEqual(report.read_text(), '{\n  "trials": [\n    1\n  ]\n}\n')
+            self.assertEqual(set(root.iterdir()), {report, link})
+            NATIVE.persist_report(link, {'trials': [1, 2]})
+            self.assertEqual(link.read_text(), '{\n  "trials": [\n    1,\n    2\n  ]\n}\n')
+            self.assertTrue(link.is_symlink())
+            self.assertEqual(report.stat().st_mode & 0o777, 0o640)

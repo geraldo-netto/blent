@@ -13,6 +13,7 @@ from android_device import Device
 from profile_usb_wire import replay_session
 import thread_ramp_common as C
 import shared_usb as USB
+from native_benchmark import persist_report
 
 META = dict(width=1280, height=800, fps=60, frames=360)
 
@@ -26,7 +27,7 @@ def encode(args, workers, connection, acks, folder):
     command[at:at] = ['-threads:v', str(workers)]
     resources = '{"user_seconds":%U,"system_seconds":%S,"rss_peak_kib":%M,"voluntary_switches":%w,"involuntary_switches":%c}'
     command = ['/usr/bin/time', '-o', str(folder / 'resources.json'), '-f', resources, *command]
-    C.save(folder / 'command.json', command)
+    persist_report(folder / 'command.json', command)
     with args.source.open('rb') as source, mmap.mmap(source.fileno(), 0, access=mmap.ACCESS_READ) as raw, \
             (folder / 'encoder.log').open('wb') as log, (folder / 'encoded.h264').open('wb') as encoded:
         process = owned.start(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, bufsize=0)
@@ -47,7 +48,7 @@ def exchange(device, args, workers, connection, acks, folder):
     time.sleep(.5)
     result.update(acknowledgements=acks.rows, setups=acks.ready, error=acks.failure)
     result['android'] = json.loads(device.capture('shell', 'run-as', USB.PACKAGE, 'cat', 'files/result.json'))
-    C.save(folder / 'result.json', result)
+    persist_report(folder / 'result.json', result)
     if acks.failure or not result['android'].get('completed'):
         raise RuntimeError('decoder replay failed; inspect retained result')
     return result
@@ -72,7 +73,7 @@ def run(args):
     info.update(workload=META, warmup_frames=60, cooldown_frames=60,
                 ffmpeg=owned.output([str(args.ffmpeg), '-version']).decode(),
                 boundary='raw-input admission to USB render callback ACK; no capture/compositor/optical latency; only encoder threads overridden')
-    C.save(args.output / 'metadata.json', info)
+    persist_report(args.output / 'metadata.json', info)
     before = device.capture('reverse', '--list')
     (args.output / 'routes-before.txt').write_text(before)
     try:

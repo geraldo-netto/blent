@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
-from native_benchmark import compiler_version, host_provenance, sha256
+from native_benchmark import alternating_order, compiler_version, host_provenance, persist_report, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = '0dfe5c2c259c1b8aeb410db3b4949b407fa3e03a'
@@ -58,7 +58,7 @@ def run(args, binaries):
     checksums = {}
     for number, (sessions, mode, count) in enumerate(cases(args.count)):
         for trial in range(args.trials):
-            order = list(binaries) if (number + trial) % 2 else list(reversed(binaries))
+            order = alternating_order(binaries, number + trial, forward_on_even=False)
             for variant in order:
                 row = json.loads(subprocess.check_output([str(binaries[variant]), str(sessions), mode, str(count)], text=True))
                 signature = [lane['checksum'] for lane in row.get('lanes', [])]
@@ -68,7 +68,7 @@ def run(args, binaries):
                 checksums[key] = signature
                 row.update(variant=variant, sessions=sessions, mode=mode, count=count, trial=trial)
                 result['trials'].append(row)
-        args.output.write_text(json.dumps(result, indent=2) + '\n')
+        persist_report(args.output, result)
         print(f'T404 Rust: case {number + 1}/15', flush=True)
 
 

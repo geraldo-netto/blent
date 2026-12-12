@@ -7,7 +7,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
-from native_benchmark import compiler_version, host_provenance, sha256
+from native_benchmark import compiler_version, host_provenance, persist_report, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 BASE = ROOT / 'scripts/benchmarks/fixtures/input-batching-baseline-event-writer.rs.txt'
@@ -39,7 +39,7 @@ def build(root, variant):
     return binary, sha256(source)
 
 
-def run(root, rounds):
+def run(root, rounds, output):
     builds = {variant: build(root, variant) for variant in ['baseline', 'candidate']}
     result = dict(**host_provenance(), source_sha256={variant: data[1] for variant, data in builds.items()},
                   compiler=compiler_version('rustc').strip(), trials=[])
@@ -53,6 +53,7 @@ def run(root, rounds):
             expected = signatures
             row.update(variant=variant, binary_sha256=sha256(binary))
             result['trials'].append(row)
+        persist_report(output, result)
     return result
 
 
@@ -64,8 +65,7 @@ def main():
     if not 1 <= args.rounds <= 100000:
         parser.error('rounds must be in 1..100000')
     with tempfile.TemporaryDirectory(prefix='blent-input-batching-') as directory:
-        result = run(Path(directory), args.rounds)
-    args.output.write_text(json.dumps(result, indent=2) + '\n')
+        run(Path(directory), args.rounds, args.output)
 
 
 if __name__ == '__main__':

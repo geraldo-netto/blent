@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 import statistics
 import thread_ramp_common as C
+from native_benchmark import persist_report
 from benchmark_stats import group_by, nearest_rank
 
 
@@ -74,7 +75,7 @@ def main(args):
                encoder=[encoder_trial(p) for p in sorted((args.input / 'encoder').glob('*/result.json'))])
     summary = {name: aggregate(rows, ['workers', 'damage'] if name.startswith('conversion') else ['workers'])
                for name, rows in raw.items()}
-    C.save(args.output, dict(method='nearest-rank per trial, median of three trials per setting', summary=summary, trials=raw))
+    persist_report(args.output, dict(method='nearest-rank per trial, median of three trials per setting', summary=summary, trials=raw))
 
 
 if __name__ == '__main__':

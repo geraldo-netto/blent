@@ -145,7 +145,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2281 | open | low | small | Share native trial ordering and result persistence. Preserve seeded shuffles, reversed pair order, per-driver timeouts, progress supervision and readable partial results after interruption. Define ordering and persistence independently of the selected native compiler. |
 | T2278 | open | low | small | Share native benchmark scratch-crate construction for raw input, timing, readiness, batching, runtime and shared encode. Preserve manifest inputs, features and per-variant target isolation. Keep existing historical variants and adapters intact pending T2271. |
 | T2279 | open | low | small | Share C benchmark builds in pipe-capacity.py, io-uring.py, raw-ring.py and conversion.py. Verify each driver’s flags, source digests and baseline/candidate checksum comparison. |
 | T2260 | open | low | small | Share Rust benchmark clock, resource-usage and start-barrier helpers across scratch crates. Preserve process versus thread counters and synchronized starts. Integrate T2278–T2281 across the Rust and C drivers with build-only, reuse and matched-trial checks. Changes to historical variants still await T2271. T2278 and T2279 can proceed in parallel. T2280 and T2281 define the common measurement and reporting behavior used for final integration. |

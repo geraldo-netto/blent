@@ -10,7 +10,7 @@ from pathlib import Path
 import shutil
 import subprocess
 
-from native_benchmark import compiler_version, host_provenance, sha256
+from native_benchmark import alternating_order, compiler_version, host_provenance, persist_report, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 # Copy native private adapters verbatim; use the production library for shared
@@ -64,7 +64,7 @@ blent-config = { path = ''' + json.dumps(str(ROOT / 'common')) + ' }\n' +
         str(ROOT / 'scripts/benchmarks/shared-encode-producer.c'),
         str(ROOT / 'host/evdi/raw_ring.c'), str(ROOT / 'host/evdi/conversion.c'), str(ROOT / 'host/evdi/cursor_overlay.c'),
         '-o', str(folder / 'producer')], check=True)
-    (folder / 'source-hashes.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    persist_report(folder / 'source-hashes.json', manifest)
 
 
 def run(args):
@@ -72,7 +72,7 @@ def run(args):
     rows = []
     compiler = compiler_version('rustc').strip()
     for repeat in range(args.repeats):
-        for mode in (['fifo', 'shared'] if repeat % 2 == 0 else ['shared', 'fifo']):
+        for mode in alternating_order(['fifo', 'shared'], repeat, forward_on_even=True):
             prefix = args.directory / f'{repeat}-{mode}'
             with prefix.with_suffix('.log').open('w') as log:
                 output = subprocess.check_output([str(binary), str(args.directory / 'producer'), mode,
@@ -80,9 +80,9 @@ def run(args):
                     stderr=log, text=True, timeout=60)
             row = json.loads(output)
             row['repeat'] = repeat
-            prefix.with_suffix('.json').write_text(json.dumps(row, indent=2) + '\n')
+            persist_report(prefix.with_suffix('.json'), row)
             rows.append(row)
-            args.output.write_text(json.dumps(dict(**host_provenance(), compiler=compiler, trials=rows), indent=2) + '\n')
+            persist_report(args.output, dict(**host_provenance(), compiler=compiler, trials=rows))
             print(repeat, mode, len(row['frames']), 'frames', flush=True)
 
 

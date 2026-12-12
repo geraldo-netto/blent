@@ -13,7 +13,7 @@ from conversion_sources import copy_sources
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mutation'))
 from monitor import supervise
-from native_benchmark import compiler_version, host_provenance, sha256
+from native_benchmark import alternating_order, compiler_version, host_provenance, persist_report, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 DAMAGE = ['empty', 'sparse', 'overlap', 'full']
@@ -67,14 +67,11 @@ def cases(affinity, quick, large, native):
     return itertools.product([affinity, affinity[:4]], [1, 2, 4], [1, 2, 4, 8], [1, 2, 3, 4], range(4), [1])
 
 
-def verify_checksums(trials):
-    expected = {}
-    for row in trials:
-        key = (row['sessions'], row['scale'], row['multiplier'])
-        actual = [lane['checksum'] for lane in row['lanes']]
-        if key in expected and expected[key] != actual:
-            raise RuntimeError(f"pixel mismatch for {key}: {row['variant']}")
-        expected[key] = actual
+def check_trial_checksum(expected, row):
+    key = (row['sessions'], row['scale'], row['multiplier'])
+    actual = [lane['checksum'] for lane in row['lanes']]
+    if expected.setdefault(key, actual) != actual:
+        raise RuntimeError(f"pixel mismatch for {key}: {row['variant']}")
 
 
 def run(args, temporary):
@@ -86,16 +83,18 @@ def run(args, temporary):
                   parent=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
                   harness_sha256=sha256(ROOT / 'scripts/benchmarks/conversion.c'),
                   sources={name: value[1] for name, value in variants.items()}, trials=[])
+    expected = {}
     for number, case in enumerate(cases(host['affinity'], args.quick, args.large, args.native)):
         for trial in range(args.trials):
-            names = list(variants) if (number + trial) % 2 else list(reversed(variants))
+            names = alternating_order(variants, number + trial, forward_on_even=False)
             for name in names:
                 row = measure(variants[name][0], *case, args.samples)
                 row.update(variant=name, trial=trial)
+                check_trial_checksum(expected, row)
                 result['trials'].append(row)
+            persist_report(args.output, result)
         if number % 24 == 0:
             print(f'T383 completed case {number + 1}', flush=True)
-    verify_checksums(result['trials'])
     return result
 
 
@@ -112,8 +111,7 @@ def main():
     if not 1 <= args.samples <= 256 or args.trials < 1:
         parser.error('samples must be 1..256 and trials positive')
     with tempfile.TemporaryDirectory(prefix='blent-conversion-') as folder:
-        result = run(args, Path(folder))
-    args.output.write_text(json.dumps(result, indent=2) + '\n')
+        run(args, Path(folder))
 
 
 if __name__ == '__main__':

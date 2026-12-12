@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import subprocess
 import tempfile
-from native_benchmark import compiler_version, host_provenance, sha256
+from native_benchmark import alternating_order, compiler_version, host_provenance, persist_report, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'scripts/benchmarks/io-uring.c'
@@ -41,11 +41,12 @@ def run(args, binary):
     cases = itertools.product(['pipe', 'tcp'], [1, 2, 4], [0, 1])
     for index, case in enumerate(cases):
         for trial in range(args.trials):
-            backends = ['poll', 'uring'] if (index + trial) % 2 else ['uring', 'poll']
+            backends = alternating_order(['poll', 'uring'], index + trial, forward_on_even=False)
             for backend in backends:
                 row = measure(binary, cpus, backend, *case)
                 row['trial'] = trial
                 result['trials'].append(row)
+            persist_report(args.output, result)
         print(f'T405 completed case {index + 1}/12', flush=True)
     return result
 
@@ -60,8 +61,7 @@ def main():
     if bool(args.include) != bool(args.library) or args.trials < 1:
         parser.error('include/library must be supplied together; trials must be positive')
     with tempfile.TemporaryDirectory(prefix='blent-uring-') as directory:
-        result = run(args, Path(directory) / 'transport')
-    args.output.write_text(json.dumps(result, indent=2) + '\n')
+        run(args, Path(directory) / 'transport')
 
 
 if __name__ == '__main__':
