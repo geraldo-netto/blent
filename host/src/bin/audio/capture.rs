@@ -10,7 +10,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-const BYTES: usize = 1920;
+const BYTES: usize =
+    blent_config::audio::BLOCK_FRAMES * Direction::Speakers.channels() * size_of::<i16>();
 pub(super) struct Capture {
     queue: Arc<Mutex<PcmQueue>>,
     epoch: Instant,
@@ -142,22 +143,13 @@ fn output(
 ) -> Result<()> {
     let mut due = Instant::now();
     while running.load(Ordering::Acquire) {
-        let mut packet = [0; 1 + BYTES + blent_config::audio::CLOCK_BYTES];
-        let pcm = packet.len() - BYTES;
+        let mut packet = [0; Direction::Speakers.pipe_record_bytes()];
         if let Some(block) = queue
             .lock()
             .map_err(|_| anyhow::anyhow!("audio queue poisoned"))?
             .pop(epoch.elapsed().as_millis() as u64)?
         {
-            packet[0] = u8::from(block.discontinuity);
-            packet[1..pcm].copy_from_slice(&blent_config::audio::ClockSample::encode(block.clock)?);
-            for (sample, bytes) in block
-                .samples()
-                .iter()
-                .zip(packet[pcm..].as_chunks_mut::<2>().0.iter_mut())
-            {
-                bytes.copy_from_slice(&sample.to_le_bytes());
-            }
+            block.encode_pipe(&mut packet)?;
         }
         writer.write_all(&packet)?;
         writer.flush()?;

@@ -142,7 +142,68 @@ pub struct PcmBlock {
     pub clock: Option<super::ClockSample>,
 }
 
+const PIPE_PREFIX: usize = 1 + super::CLOCK_BYTES;
+
+impl Direction {
+    pub const fn pipe_record_bytes(self) -> usize {
+        PIPE_PREFIX + self.channels() * BLOCK_FRAMES * size_of::<i16>()
+    }
+}
+
+/// One connection keeps this storage until the original native write finishes.
+pub struct PipeStaging([u8; Direction::Speakers.pipe_record_bytes()]);
+
+impl Default for PipeStaging {
+    fn default() -> Self {
+        Self([0; Direction::Speakers.pipe_record_bytes()])
+    }
+}
+
+impl PipeStaging {
+    pub fn payload<'a>(&'a mut self, frames: &FrameReader, header: &[u8]) -> Result<&'a mut [u8]> {
+        let size = frames.payload_bytes(header)?;
+        Ok(&mut self.0[1..1 + size])
+    }
+
+    pub fn finish<'a>(&'a mut self, frames: &mut FrameReader, header: &[u8]) -> Result<&'a [u8]> {
+        let record = &mut self.0[..frames.direction.pipe_record_bytes()];
+        let view = frames.validate_parts(header, &record[1..])?;
+        record[0] = u8::from(view.discontinuity);
+        Ok(record)
+    }
+}
+
 impl PcmBlock {
+    pub fn decode_pipe(direction: Direction, bytes: &[u8]) -> Result<Self> {
+        ensure!(
+            bytes.len() == direction.pipe_record_bytes(),
+            "invalid native audio packet length"
+        );
+        ensure!(bytes[0] <= 1, "invalid native audio discontinuity");
+        let mut block = Self::from_le_bytes(direction, &bytes[PIPE_PREFIX..])?;
+        block.clock = super::ClockSample::decode(&bytes[1..PIPE_PREFIX])?;
+        block.discontinuity = bytes[0] != 0;
+        Ok(block)
+    }
+
+    pub fn encode_pipe(&self, bytes: &mut [u8]) -> Result<()> {
+        ensure!(
+            bytes.len() == PIPE_PREFIX + size_of_val(self.samples()),
+            "invalid native audio packet length"
+        );
+        let clock = super::ClockSample::encode(self.clock)?;
+        bytes[0] = u8::from(self.discontinuity);
+        bytes[1..PIPE_PREFIX].copy_from_slice(&clock);
+        for (sample, out) in self
+            .samples()
+            .iter()
+            .zip(bytes[PIPE_PREFIX..].as_chunks_mut::<2>().0)
+        {
+            *out = sample.to_le_bytes();
+        }
+        Ok(())
+    }
+
     /// Trusted native PCM still receives exact size/channel validation.
     pub fn from_le_bytes(direction: Direction, bytes: &[u8]) -> Result<Self> {
         ensure!(

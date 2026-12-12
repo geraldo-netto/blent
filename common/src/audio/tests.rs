@@ -770,3 +770,34 @@ fn t717_only_live_control_states_retain_stop() {
     assert!(!AudioState::Stopped.is_active());
     assert!(!AudioState::Failed.is_active());
 }
+
+#[test]
+fn t2153_helper_pipe_records_keep_exact_direction_clock_and_pcm_bytes() {
+    for (direction, pcm_bytes) in [(Direction::Microphone, 960), (Direction::Speakers, 1920)] {
+        let clock = ClockSample {
+            epoch: 5,
+            frames: 1234,
+            nanos: 9876,
+        };
+        let pcm = [0x81, 0x7f, 0x44, 0xc3].repeat(pcm_bytes / 4);
+        let mut original = vec![1];
+        for counter in [clock.epoch, clock.frames, clock.nanos] {
+            original.extend_from_slice(&counter.to_be_bytes());
+        }
+        original.extend_from_slice(&pcm);
+        assert_eq!(direction.pipe_record_bytes(), original.len());
+        let block = PcmBlock::decode_pipe(direction, &original).unwrap();
+        assert_eq!(block.clock, Some(clock));
+        assert!(block.discontinuity);
+        assert_eq!(block.samples()[..2], [0x7f81, -15548]);
+        let mut encoded = vec![0; original.len()];
+        block.encode_pipe(&mut encoded).unwrap();
+        assert_eq!(encoded, original);
+        for size in [0, 1, original.len() - 1, original.len() + 1] {
+            let mut invalid = vec![0xab; size];
+            assert!(block.encode_pipe(&mut invalid).is_err());
+            assert!(invalid.iter().all(|byte| *byte == 0xab));
+            assert!(PcmBlock::decode_pipe(direction, &invalid).is_err());
+        }
+    }
+}

@@ -272,11 +272,11 @@ async fn speakers(
         .context("missing audio helper output")?;
     let mut writer = blent_config::audio::FrameWriter::new(grant);
     let epoch = std::time::Instant::now();
-    let mut bytes = vec![0; 1945];
-    let mut packet = Vec::with_capacity(blent_config::audio::FRAME_HEADER_BYTES + 1944);
+    let mut bytes = vec![0; Direction::Speakers.pipe_record_bytes()];
+    let mut packet = Vec::with_capacity(blent_config::audio::FRAME_HEADER_BYTES + bytes.len() - 1);
     loop {
         tokio::time::timeout(Duration::from_millis(250), output.read_exact(&mut bytes)).await??;
-        let block = protocol::captured(&bytes)?;
+        let block = blent_config::audio::PcmBlock::decode_pipe(Direction::Speakers, &bytes)?;
         writer.encode_into(&block, epoch.elapsed().as_micros() as u64, &mut packet)?;
         tokio::time::timeout(Duration::from_millis(250), socket.write_all(&packet)).await??;
     }

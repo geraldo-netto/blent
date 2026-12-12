@@ -332,12 +332,18 @@ async fn t719_speaker_transport_preserves_stereo_and_native_gaps() {
 #[test]
 fn t719_native_speaker_packets_reject_bounded_invalid_flags_and_sizes() {
     for size in [0, 1, 1920, 1922, 4096] {
-        assert!(protocol::captured(&vec![0; size]).is_err());
+        assert!(
+            blent_config::audio::PcmBlock::decode_pipe(Direction::Speakers, &vec![0; size])
+                .is_err()
+        );
     }
     for flag in 0..=255 {
         let mut bytes = [0; 1945];
         bytes[0] = flag;
-        assert_eq!(protocol::captured(&bytes).is_ok(), flag <= 1);
+        assert_eq!(
+            blent_config::audio::PcmBlock::decode_pipe(Direction::Speakers, &bytes).is_ok(),
+            flag <= 1
+        );
     }
 }
 
@@ -387,11 +393,11 @@ async fn t720_native_clock_request_and_packet_transfer_are_explicit_and_atomic()
     let mut captured = vec![1];
     captured.extend_from_slice(&ClockSample::encode(Some(clock)).unwrap());
     captured.extend_from_slice(&[1; 1920]);
-    let block = protocol::captured(&captured).unwrap();
+    let block = blent_config::audio::PcmBlock::decode_pipe(Direction::Speakers, &captured).unwrap();
     assert_eq!(block.clock, Some(clock));
     assert!(block.discontinuity);
     captured[1..9].fill(0);
-    assert!(protocol::captured(&captured).is_err());
+    assert!(blent_config::audio::PcmBlock::decode_pipe(Direction::Speakers, &captured).is_err());
 }
 
 #[tokio::test]

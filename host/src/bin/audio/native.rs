@@ -1,5 +1,7 @@
 use anyhow::{ensure, Result};
-use blent_config::audio::{AudioProfile, Direction, PcmQueue, BLOCK_FRAMES};
+#[cfg(test)]
+use blent_config::audio::BLOCK_FRAMES;
+use blent_config::audio::{AudioProfile, Direction, PcmQueue};
 use pipewire as pw;
 use pw::{properties::properties, spa};
 use std::{
@@ -89,15 +91,10 @@ fn input_worker(mut producer: handoff::Input, epoch: Instant, stop: Arc<stop::Si
 }
 
 fn input(reader: &mut impl Read, producer: &mut handoff::Input, epoch: Instant) -> Result<()> {
-    let mut bytes = vec![0; 1 + BLOCK_FRAMES * 2 + blent_config::audio::CLOCK_BYTES];
-    let pcm = bytes.len() - BLOCK_FRAMES * 2;
+    let mut bytes = vec![0; Direction::Microphone.pipe_record_bytes()];
     loop {
         reader.read_exact(&mut bytes)?;
-        ensure!(bytes[0] <= 1, "Invalid native discontinuity flag");
-        let mut block =
-            blent_config::audio::PcmBlock::from_le_bytes(Direction::Microphone, &bytes[pcm..])?;
-        block.discontinuity = bytes[0] != 0;
-        block.clock = blent_config::audio::ClockSample::decode(&bytes[1..pcm])?;
+        let block = blent_config::audio::PcmBlock::decode_pipe(Direction::Microphone, &bytes)?;
         producer.push(block, epoch.elapsed().as_millis() as u64)?;
     }
 }

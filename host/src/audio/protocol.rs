@@ -97,16 +97,6 @@ async fn request(
     )))
 }
 
-pub(super) fn captured(bytes: &[u8]) -> Result<blent_config::audio::PcmBlock> {
-    ensure!(bytes.len() == 1945, "invalid native speaker packet length");
-    ensure!(bytes[0] <= 1, "invalid native speaker discontinuity");
-    let pcm = bytes.len() - 1920;
-    let mut block =
-        blent_config::audio::PcmBlock::from_le_bytes(Direction::Speakers, &bytes[pcm..])?;
-    block.discontinuity = bytes[0] != 0;
-    block.clock = blent_config::audio::ClockSample::decode(&bytes[1..pcm])?;
-    Ok(block)
-}
 pub(super) async fn grant(
     socket: &mut (impl tokio::io::AsyncWrite + Unpin),
     ticket: &str,
@@ -128,12 +118,12 @@ pub(super) async fn grant(
 /// Fixed staging owned by one connection. A borrow prevents overwrite while the
 /// native writer still consumes the packet. Partial I/O retires the connection.
 pub(super) struct Staging {
-    bytes: [u8; 1 + blent_config::audio::CLOCK_BYTES + blent_config::audio::MAX_SAMPLES * 2],
+    bytes: blent_config::audio::PipeStaging,
 }
 impl Staging {
     pub(super) fn new() -> Self {
         Self {
-            bytes: [0; 1 + blent_config::audio::CLOCK_BYTES + blent_config::audio::MAX_SAMPLES * 2],
+            bytes: Default::default(),
         }
     }
     /// One deadline belongs around this whole operation, including partial reads.
@@ -144,11 +134,10 @@ impl Staging {
     ) -> Result<&[u8]> {
         let mut header = [0; blent_config::audio::FRAME_HEADER_BYTES];
         reader.read_exact(&mut header).await?;
-        let size = frames.payload_bytes(&header)?;
-        reader.read_exact(&mut self.bytes[1..1 + size]).await?;
-        let view = frames.validate_parts(&header, &self.bytes[1..1 + size])?;
-        self.bytes[0] = u8::from(view.discontinuity);
-        Ok(&self.bytes[..1 + size])
+        reader
+            .read_exact(self.bytes.payload(frames, &header)?)
+            .await?;
+        self.bytes.finish(frames, &header)
     }
 }
 
@@ -226,7 +215,14 @@ mod version_tests {
 
     #[test]
     fn t1298_native_speaker_frame_has_one_fixed_layout() {
-        assert!(captured(&[0; 1921]).is_err());
-        assert_eq!(captured(&[0; 1945]).unwrap().clock, None);
+        assert!(
+            blent_config::audio::PcmBlock::decode_pipe(Direction::Speakers, &[0; 1921]).is_err()
+        );
+        assert_eq!(
+            blent_config::audio::PcmBlock::decode_pipe(Direction::Speakers, &[0; 1945])
+                .unwrap()
+                .clock,
+            None
+        );
     }
 }
