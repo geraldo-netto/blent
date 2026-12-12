@@ -85,6 +85,10 @@ within ±3 EV (±2 EV for Auto). The accepted wire endpoints are the resulting
 minimum and maximum converted to whole hundredths toward zero. An accepted
 value selects the nearest native index, with exact ties rounded away from zero.
 Zero is the only allowed compensation when the camera has no exposure step.
+On each connection the host checks the session's manual preset against the
+new lens. If unsupported, it reports the limitation and sends device defaults.
+The preset remains available for a capable lens. A change to the effective
+controls advances the command revision before the new lens can acknowledge it.
 The original host session owns one latest snapshot; Android applies it on its
 original capture worker before native retirement. Repeated revisions have no
 native effects. Receipt status 0 accepts, 1 rejects unsupported input, 2 reports

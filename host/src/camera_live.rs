@@ -74,7 +74,7 @@ impl Session {
                 image: Image::from_profile(&profile),
                 mode: profile.image_mode,
                 manual: profile.sensor,
-                effective: adjustment_for_mode(&profile),
+                effective: preset(profile.image_mode, profile.sensor, None).unwrap_or_default(),
                 feedback: Feedback::default(),
                 encoding: Encoding::from_profile(&profile),
                 capabilities: None,
@@ -97,9 +97,10 @@ impl Session {
             profile.target()? == self.profile.target()?,
             "Stop camera before changing tablet"
         );
-        let unsupported = state.manual_error(profile);
-        if unsupported.is_none() || state.mode != profile.image_mode {
-            state.update(profile, unsupported.is_some())?;
+        let requested = preset(profile.image_mode, profile.sensor, state.capabilities);
+        let unsupported = requested.as_ref().err().map(ToString::to_string);
+        if requested.is_ok() || state.mode != profile.image_mode {
+            state.update(profile, requested.unwrap_or_default())?;
         }
         state.restart = restart_required(&self.profile, profile);
         let mut status = state.status();
@@ -124,9 +125,12 @@ impl Session {
                 == (self.profile.width, self.profile.height),
             "tablet encoded dimensions differ from the camera invitation"
         );
-        if state.mode == ImageMode::Auto && state.effective != Adjustment::default() {
+        // Preserve the requested preset across lenses. Rebind the effective
+        // controls before committing the new peer or accepting its receipts.
+        let effective = preset(state.mode, state.manual, Some(capabilities)).unwrap_or_default();
+        if state.effective != effective {
             state.advance()?;
-            state.effective = Adjustment::default();
+            state.effective = effective;
         }
         state.capabilities = Some(capabilities);
         state.geometry = Some(geometry);
@@ -206,14 +210,21 @@ impl Session {
         self.state.lock().unwrap().closed = true;
     }
 }
-fn adjustment_for_mode(profile: &CameraProfile) -> Adjustment {
-    match profile.image_mode {
-        ImageMode::Manual => Adjustment {
-            sensor: profile.sensor,
-            ..Adjustment::default()
-        },
-        ImageMode::Auto => Adjustment::default(),
+fn preset(
+    mode: ImageMode,
+    sensor: Sensor,
+    capabilities: Option<Capabilities>,
+) -> Result<Adjustment> {
+    if mode == ImageMode::Auto {
+        return Ok(Adjustment::default());
     }
+    if let Some(caps) = capabilities {
+        caps.accepts(sensor)?;
+    }
+    Ok(Adjustment {
+        sensor,
+        ..Adjustment::default()
+    })
 }
 
 fn restart_required(original: &CameraProfile, requested: &CameraProfile) -> bool {
@@ -244,16 +255,7 @@ impl State {
         self.revision += 1;
         Ok(())
     }
-    fn manual_error(&self, profile: &CameraProfile) -> Option<String> {
-        if profile.image_mode == ImageMode::Auto {
-            return None;
-        }
-        self.capabilities?
-            .accepts(profile.sensor)
-            .err()
-            .map(|e| e.to_string())
-    }
-    fn update(&mut self, profile: &CameraProfile, unsupported: bool) -> Result<()> {
+    fn update(&mut self, profile: &CameraProfile, preset: Adjustment) -> Result<()> {
         let image = Image::from_profile(profile);
         let encoding = Encoding::from_profile(profile);
         if (image, encoding, profile.image_mode, profile.sensor)
@@ -264,14 +266,9 @@ impl State {
         self.advance()?;
         if self.mode != profile.image_mode {
             self.feedback = Feedback::default();
-            self.effective = adjustment_for_mode(profile);
         }
-        if profile.image_mode == ImageMode::Manual {
-            self.effective.sensor = if unsupported {
-                Sensor::default()
-            } else {
-                profile.sensor
-            };
+        if self.mode != profile.image_mode || profile.image_mode == ImageMode::Manual {
+            self.effective = preset;
         }
         self.mode = profile.image_mode;
         self.manual = profile.sensor;
@@ -298,6 +295,9 @@ impl State {
         Ok(())
     }
     fn error(&self) -> Option<String> {
+        if let Err(error) = preset(self.mode, self.manual, self.capabilities) {
+            return Some(error.to_string());
+        }
         if self.received != self.revision {
             return None;
         }

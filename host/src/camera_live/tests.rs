@@ -403,3 +403,89 @@ fn t2134_camera_summary_and_distinct_receipts_reconstruct_the_session() {
         assert_eq!(text.matches(field).count(), 1, "{field} in {text}");
     }
 }
+
+#[test]
+fn t2423_unchanged_manual_preset_is_recomputed_for_each_lens() {
+    let mut profile = CameraProfile {
+        image_mode: ImageMode::Auto,
+        ..Default::default()
+    };
+    profile.sensor.exposure = 250;
+    let live = Session::new(profile.clone());
+    let limited = live.begin_peer(tuning_caps(), geometry()).unwrap();
+    profile.image_mode = ImageMode::Manual;
+    assert!(live.update(&profile).unwrap().error.is_some());
+    let fallback = live.command().unwrap();
+    assert_eq!(fallback.sensor, Sensor::default());
+    live.receipt(fallback.revision, 0).unwrap();
+    live.applied(fallback.revision);
+    drop(limited);
+
+    let capable = Capabilities {
+        maximum: 9,
+        ..tuning_caps()
+    };
+    let peer = live.begin_peer(capable, geometry()).unwrap();
+    assert!(live.update(&profile).unwrap().error.is_none());
+    let restored = live.command().unwrap();
+    assert_eq!(restored.sensor, profile.sensor, "T2423: request was lost");
+    assert_eq!(restored.revision, fallback.revision + 1);
+    live.applied(restored.revision);
+    live.receipt(fallback.revision, 0).unwrap();
+    assert!(live.status().pending);
+    live.receipt(restored.revision, 0).unwrap();
+    assert!(!live.update(&profile).unwrap().pending);
+    assert_eq!(live.command().unwrap(), restored);
+    drop(peer);
+
+    let _limited = live.begin_peer(tuning_caps(), geometry()).unwrap();
+    let reset = live.command().unwrap();
+    assert_eq!(reset.sensor, Sensor::default());
+    assert_eq!(reset.revision, restored.revision + 1);
+    assert!(live.status().error.unwrap().contains("Exposure"));
+    live.receipt(reset.revision, 0).unwrap();
+    assert!(live.update(&profile).unwrap().error.is_some());
+}
+
+#[test]
+fn t2423_first_peer_cannot_use_an_unsupported_saved_preset() {
+    let mut profile = CameraProfile::default();
+    profile.sensor.exposure = 250;
+    let live = Session::new(profile.clone());
+    let first = live.begin_peer(tuning_caps(), geometry()).unwrap();
+    let safe = live.command().unwrap();
+    assert_eq!(safe.sensor, Sensor::default());
+    live.receipt(safe.revision, 0).unwrap();
+    assert!(live.status().error.unwrap().contains("Exposure"));
+    drop(first);
+    assert!(live.status().error.is_none());
+
+    let capable = Capabilities {
+        maximum: 9,
+        ..tuning_caps()
+    };
+    let _second = live.begin_peer(capable, geometry()).unwrap();
+    let restored = live.command().unwrap();
+    assert_eq!(restored.sensor, profile.sensor);
+    assert_eq!(restored.revision, safe.revision + 1);
+    assert!(live.status().error.is_none());
+}
+
+#[test]
+fn t2423_exhausted_revision_rejects_rebinding_without_installing_peer_state() {
+    let mut profile = CameraProfile::default();
+    profile.sensor.exposure = 250;
+    let live = Session::new(profile.clone());
+    live.state.lock().unwrap().revision = i64::MAX as u64;
+    assert!(live.begin_peer(tuning_caps(), geometry()).is_err());
+    let status = live.status();
+    assert!(status.capabilities.is_none());
+    assert!(status.geometry.is_none());
+    assert_eq!(live.command().unwrap().sensor, profile.sensor);
+    let capable = Capabilities {
+        maximum: 9,
+        ..tuning_caps()
+    };
+    let _peer = live.begin_peer(capable, geometry()).unwrap();
+    assert_eq!(live.command().unwrap().revision, i64::MAX as u64);
+}
