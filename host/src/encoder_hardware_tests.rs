@@ -53,7 +53,7 @@ fn t787_plane_bounds_reject_missing_short_negative_and_outside_storage() {
 }
 
 fn upload_case(node: &str) {
-    let pool = Frames::new(&node, 64, 64).unwrap();
+    let pool = Frames::new(node, 64, 64).unwrap();
     let mut source = Video::new(Pixel::NV12, 64, 64);
     source.data_mut(0).fill(64);
     source.data_mut(1).fill(128);
@@ -83,7 +83,7 @@ fn upload_case(node: &str) {
 }
 
 fn rejection_case(node: &str) {
-    let pool = Frames::new(&node, 64, 64).unwrap();
+    let pool = Frames::new(node, 64, 64).unwrap();
     assert!(pool.upload(&Video::new(Pixel::RGB24, 64, 64)).is_err());
     assert!(pool.upload(&Video::new(Pixel::NV12, 66, 64)).is_err());
     let mut empty = Video::empty();
