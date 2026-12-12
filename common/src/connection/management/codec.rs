@@ -12,10 +12,8 @@ impl Header {
             input.len() == HEADER_BYTES,
             "invalid management header length"
         );
-        ensure!(
-            &input[..5] == b"BLMG\x01" && input[7] == 0,
-            "invalid management prefix"
-        );
+        super::super::prefix::validate(input, b"BLMG\x01", "invalid management prefix")?;
+        ensure!(input[7] == 0, "invalid management prefix");
         let operation = input[5];
         let key = Self::key(operation, input)?;
         let body = u32::from_be_bytes(input[24..28].try_into()?) as usize;

@@ -5,6 +5,7 @@ pub mod flow;
 pub mod hello;
 pub mod mux;
 pub mod pairing;
+mod prefix;
 pub mod queue;
 pub mod ready;
 pub mod wire;

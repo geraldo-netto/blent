@@ -42,10 +42,8 @@ impl Message {
             (HEADER_BYTES..=MAX_PACKET).contains(&packet.len()),
             "invalid registration packet size"
         );
-        ensure!(
-            &packet[..5] == PREFIX && packet[6..8] == [0, 0],
-            "invalid registration prefix"
-        );
+        super::super::prefix::validate(packet, PREFIX, "invalid registration prefix")?;
+        ensure!(packet[6..8] == [0, 0], "invalid registration prefix");
         let request = u64::from_be_bytes(packet[8..16].try_into()?);
         super::super::counter::validate(request, "invalid local registration counter")?;
         decode_body(packet[5], request, &packet[HEADER_BYTES..])

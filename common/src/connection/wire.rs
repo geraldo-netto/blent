@@ -123,10 +123,8 @@ impl Header {
     }
     pub fn decode(input: &[u8]) -> Result<Self> {
         ensure!(input.len() == HEADER_BYTES, "invalid header length");
-        ensure!(
-            &input[..5] == b"BLNT\x01" && input[7] == 0,
-            "invalid header prefix"
-        );
+        super::prefix::validate(input, b"BLNT\x01", "invalid header prefix")?;
+        ensure!(input[7] == 0, "invalid header prefix");
         let header = Self {
             kind: Kind::try_from(input[5])?,
             channel: Channel::try_from(input[6])?,
