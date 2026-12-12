@@ -26,12 +26,12 @@ class StreamSettingsSessionTest {
         fun greet(bitrate: Int, fps: Int) = message(JSONObject().put("bitrate", bitrate).put("fps", fps))
         fun configs() = sent.map(::JSONObject).filter { it.optString("type") == "config" }
     }
-    private class Rig : AutoCloseable {
+    private class Rig(val receiver: DisplaySession<android.view.SurfaceView>? = null) : AutoCloseable {
         val prefs = Prefs(RuntimeEnvironment.getApplication()).apply { checkUpdates = false; streamOverrides = StreamOverrides() }
         val sockets = mutableListOf<Socket>()
         val callbacks = mutableListOf<() -> Unit>()
         val capture = TabletControl(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } })
-        val session = SessionCoordinator(prefs, { callbacks.add(it) }, null, capture)
+        val session = SessionCoordinator(prefs, { callbacks.add(it) }, receiver, capture)
         fun start() { session.start(); sockets.last().open(); flush() }
         fun flush() { val batch = callbacks.toList(); callbacks.clear(); batch.forEach { it() } }
         override fun close() = session.stop()
@@ -92,6 +92,29 @@ class StreamSettingsSessionTest {
             rig.flush()
             assertEquals(StreamOverrides(15000, 60), rig.prefs.streamOverrides)
             assertEquals(60, rig.session.settings.fps)
+        }
+    }
+
+    @Test fun t2373ClearRestoresDecoderHintAndLaterHostFormatsStillApply() {
+        val receiver = VideoReceiver { error("No surface in this fixture") }
+        Rig(receiver).use { rig ->
+            rig.start()
+            val socket = rig.sockets.last()
+            socket.greet(25005, 60); rig.flush()
+            rig.session.handle(SettingsEvent.Stream(null, 90))
+            assertEquals(90, receiver.streamFps)
+            rig.session.handle(SettingsEvent.ClearStreamOverrides)
+            socket.message(JSONObject().put("status", "settings_rejected").put("operation", "config")
+                .put("requested", JSONObject().put("fps", 90)).put("bitrate", 25005).put("fps", 60))
+            rig.flush()
+            assertEquals(60, receiver.streamFps)
+            assertEquals(receiver.streamFps, rig.session.settings.fps)
+            socket.message(JSONObject().put("bitrate", 15000).put("fps", 30).put("codec", "h264")
+                .put("video_width", 1280).put("video_height", 720)); rig.flush()
+            assertEquals(30, receiver.streamFps)
+            assertEquals(30, rig.session.settings.fps)
+            assertTrue(rig.prefs.streamOverrides.empty)
+            assertEquals(1, socket.configs().size)
         }
     }
 

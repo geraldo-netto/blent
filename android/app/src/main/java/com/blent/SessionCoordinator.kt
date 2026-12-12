@@ -181,15 +181,16 @@ internal class SessionCoordinator(
         prefs.streamOverrides = StreamOverrides()
         control?.clearConfig()
         val observed = control?.hostSettings?.value
-        if (observed != null) showHostSettings(observed)
+        if (observed != null) showHostSettings(observed, restoreDecoderHint = true)
         settings = settings.copy(streamError = null)
     }
 
-    private fun showHostSettings(observed: HostSettingsObservation) {
+    private fun showHostSettings(observed: HostSettingsObservation, restoreDecoderHint: Boolean = false) {
         val session = control ?: return
         if (!session.isCurrentConnection(observed.source)) return
         if (session.hostSettings.value !== observed) return
         settings = settings.copy(bitrateKbps = observed.values.bitrateKbps, fps = observed.values.fps)
+        if (restoreDecoderHint) configureVideo { it.streamFps = observed.values.fps }
     }
 
     fun dismissThanks() { showThanks = false }

@@ -98,7 +98,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2373 | open | medium | small | SessionCoordinator.kt:180–191 restores displayed host FPS after Use host settings, while applyStreamSettings at :352–357 has already set the decoder hint to the requested FPS. If the cleared request is subsequently rejected, ControlSettings.kt:77–82 ignores that old submission and the decoder can keep a different FPS from the UI until another format arrives. Apply a current host observation consistently to the UI and decoder. Verify edit, clear, late refusal and later accepted host changes without undoing host-side edits. |
 
 ## Tablet NFC sharing
 
