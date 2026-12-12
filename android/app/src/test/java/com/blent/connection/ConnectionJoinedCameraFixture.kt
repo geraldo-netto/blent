@@ -72,7 +72,7 @@ internal class ConnectionJoinedCameraFixture(private val capabilities: Int = 3, 
         override fun pending() = synchronized(gate) { joined.pending() }
         override fun choose(lease: ConnectionResourceLease, choice: MediaLocalConsent, now: Long) =
             synchronized(gate) { joined.choose(lease, choice, now) }
-        override fun permissionResult(prompt: CameraPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long) =
+        override fun permissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long) =
             synchronized(gate) { joined.permissionResult(prompt, granted, choice, now) }
         override fun consumerRetired(lease: ConnectionResourceLease, now: Long) = synchronized(gate) { joined.consumerRetired(lease, now) }
         override fun audioOffered(resource: ConnectionManagement.Resource) = synchronized(gate) { joined.audioOffered(resource) }
@@ -84,7 +84,7 @@ internal class ConnectionJoinedCameraFixture(private val capabilities: Int = 3, 
         override fun nfcConsumerRetired(lease: ConnectionResourceLease, now: Long) = synchronized(gate) { joined.nfcConsumerRetired(lease, now) }
         override fun nextDeadline() = synchronized(gate) { ConnectionDeadline.UNKNOWN.combine(joined.nextDeadline()) }
         override fun pendingAudio() = synchronized(gate) { joined.pendingAudio() }
-        override fun audioPermissionResult(prompt: AudioPermissionRequest, granted: Boolean, choice: com.blent.MediaLocalConsent, now: Long) =
+        override fun audioPermissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: com.blent.MediaLocalConsent, now: Long) =
             synchronized(gate) { joined.audioPermissionResult(prompt, granted, choice, now) }
     }
     private val admission = object : AccessoryAdmission {

@@ -10,7 +10,7 @@ import org.junit.Test
 
 /** Actual JVM TCP/pumps and production camera management. Camera capture and
  * Android OS permission/worker acceptance stay under T932/T858. */
-private class CameraLoopbackRig : CameraConsentAuthority {
+private class CameraLoopbackRig : ConnectionMediaConsentAuthority {
     val protocol = TabletSessionRig(capabilities = 3, timeout = 60000)
     val lease = protocol.offered(ConnectionManagement.Resource.CAMERA)
     val offer = protocol.invitation(ConnectionManagement.Resource.CAMERA).let {
@@ -20,10 +20,10 @@ private class CameraLoopbackRig : CameraConsentAuthority {
     var owned = true
     var opened = 0
     val choice = MediaLocalConsent(true, true)
-    val consent = ConnectionCameraConsent(offer, this)
-    val group = LocalResourceGroup(offer, protocol.tablet, 4096, ConnectionRunLimits(), CameraLocalPermit(consent) { choice })
+    val consent = offer.mediaOffer().consent(this)
+    val group = LocalResourceGroup(offer, protocol.tablet, 4096, ConnectionRunLimits(), FixtureMediaPermit(consent) { choice })
     init {
-        check(consent.update(choice) is CameraConsentAction.Prepare)
+        check(consent.update(choice) is ConnectionMediaConsentAction.Prepare)
         group.open(0) { now -> opened++; LocalEndpointOwner(LocalSocketEndpoint(), now) }
     }
     override fun owns(lease: ConnectionResourceLease) = owned && this.lease == lease
@@ -62,11 +62,11 @@ class LocalCameraLoopbackTest {
         var port: Int
         try {
             rig.await { rig.protocol.messages.any { it == ConnectionManagement.Prepared(rig.lease.key) } }
-            assertEquals(1, rig.opened); assertNull(rig.group.cameraRoute())
+            assertEquals(1, rig.opened); assertNull(rig.group.mediaRoute())
             rig.protocol.send(ConnectionManagement.Commit(rig.lease.key))
             rig.protocol.host.activate(ConnectionWire.CAMERA, rig.lease.key.generation)
-            rig.await { rig.group.cameraRoute() != null }
-            val route = checkNotNull(rig.group.cameraRoute()); port = route.port
+            rig.await { rig.group.mediaRoute() != null }
+            val route = checkNotNull(rig.group.mediaRoute()); port = route.port
             assertEquals(rig.offer.profile, route.profile); assertNull(rig.group.route())
             socket = Socket("127.0.0.1", port).apply { soTimeout = 1000 }
             val greeting = com.blent.CameraTuningFixture.greeting("0".repeat(64))
@@ -89,7 +89,7 @@ class LocalCameraLoopbackTest {
             rig.await { rig.protocol.payloads.sumOf { it.second.size } == greeting.size + receipt.size }
             assertArrayEquals(greeting + receipt, rig.protocol.payloads.flatMap { it.second.toList() }.toByteArray())
         } finally { socket?.close(); rig.stop() }
-        assertNull(rig.group.cameraRoute())
+        assertNull(rig.group.mediaRoute())
         ServerSocket(port, 1, java.net.InetAddress.getByName("127.0.0.1")).close()
     }
 }

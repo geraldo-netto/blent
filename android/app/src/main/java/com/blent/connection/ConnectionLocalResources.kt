@@ -70,17 +70,14 @@ internal class ConnectionLocalResources(
             ConnectionManagement.Resource.NFC -> nfcAuthority?.let { LocalNfcOwner(event, endpoints, block, limits, it) }
             ConnectionManagement.Resource.DISPLAY -> if (event.profile == ConnectionManagement.Display)
                 LocalResourceGroup(event, endpoints, block, limits) else null
-            ConnectionManagement.Resource.CAMERA -> cameraAuthority?.let {
-                LocalCameraOwner(event, endpoints, block, limits, it)
-            }
-            ConnectionManagement.Resource.SPEAKERS -> audioAuthority?.let {
-                LocalSpeakerOwner(event, endpoints, block, limits, it)
-            }
-            ConnectionManagement.Resource.MICROPHONE -> microphoneAuthority?.let {
-                LocalAudioOwner(event, endpoints, block, limits, it)
-            }
+            ConnectionManagement.Resource.CAMERA -> media(event, cameraAuthority)
+            ConnectionManagement.Resource.SPEAKERS -> media(event, audioAuthority)
+            ConnectionManagement.Resource.MICROPHONE -> media(event, microphoneAuthority)
         }
     } catch (_: IllegalArgumentException) { null } // Constructors are pure; no native work was exposed.
+    private fun media(event: ConnectionSessionEvent.Offered, authority: ConnectionResourceAuthority?) =
+        authority?.let { LocalMediaOwner(event, endpoints, block, limits, it) }
+
     private fun state(event: ConnectionSessionEvent.State, now: Long) {
         val index = event.lease.key.resource.ordinal
         val group = slots[index] ?: return // Protocol can reject unsupported offers itself.
@@ -98,15 +95,16 @@ internal class ConnectionLocalResources(
         time(now)
         return nfcControl()?.nfcConsumerRetired(lease, now) == true
     }
-    private fun cameraControl(): LocalCameraControl? = slots[ConnectionManagement.Resource.CAMERA.ordinal] as? LocalCameraControl
+    private fun mediaOwner(resource: ConnectionManagement.Resource) = slots[resource.ordinal] as? LocalMediaOwner
+    private fun cameraControl() = mediaOwner(ConnectionManagement.Resource.CAMERA)
     override fun offered(): MediaOffer? = cameraControl()?.offered()
-    override fun pending(): CameraPermissionRequest? = cameraControl()?.pending()
-    override fun camera(): MediaRoute? = cameraControl()?.camera()
+    override fun pending(): MediaPermissionRequest? = cameraControl()?.pending()
+    override fun camera(): MediaRoute? = cameraControl()?.route()
     override fun choose(lease: ConnectionResourceLease, choice: MediaLocalConsent, now: Long): Boolean {
         time(now)
         return !stopped && cameraControl()?.choose(lease, choice, now) == true
     }
-    override fun permissionResult(prompt: CameraPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean {
+    override fun permissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean {
         time(now)
         return !stopped && cameraControl()?.permissionResult(prompt, granted, choice, now) == true
     }
@@ -114,23 +112,25 @@ internal class ConnectionLocalResources(
         time(now)
         return cameraControl()?.consumerRetired(lease, now) == true
     }
-    private fun audioControl(resource: ConnectionManagement.Resource): LocalAudioControl? = slots[resource.ordinal] as? LocalAudioControl
-    override fun audioOffered(resource: ConnectionManagement.Resource): MediaOffer? = audioControl(resource)?.audioOffered(resource)
-    override fun audio(resource: ConnectionManagement.Resource): MediaRoute? = audioControl(resource)?.audio(resource)
+    private fun audioControl(resource: ConnectionManagement.Resource) = when (resource) {
+        ConnectionManagement.Resource.MICROPHONE, ConnectionManagement.Resource.SPEAKERS -> mediaOwner(resource)
+        else -> null
+    }
+    override fun audioOffered(resource: ConnectionManagement.Resource): MediaOffer? = audioControl(resource)?.offered()
+    override fun audio(resource: ConnectionManagement.Resource): MediaRoute? = audioControl(resource)?.route()
     override fun chooseAudio(lease: ConnectionResourceLease, choice: MediaLocalConsent, now: Long): Boolean {
         time(now)
-        return !stopped && audioControl(lease.key.resource)?.chooseAudio(lease, choice, now) == true
+        return !stopped && audioControl(lease.key.resource)?.choose(lease, choice, now) == true
     }
     override fun audioConsumerRetired(lease: ConnectionResourceLease, now: Long): Boolean {
         time(now)
-        return audioControl(lease.key.resource)?.audioConsumerRetired(lease, now) == true
+        return audioControl(lease.key.resource)?.consumerRetired(lease, now) == true
     }
-    private fun audioPermissionControl(): LocalAudioPermissionControl? =
-        slots[ConnectionManagement.Resource.MICROPHONE.ordinal] as? LocalAudioPermissionControl
-    override fun pendingAudio(): AudioPermissionRequest? = audioPermissionControl()?.pendingAudio()
-    override fun audioPermissionResult(prompt: AudioPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean {
+    private fun audioPermissionControl() = mediaOwner(ConnectionManagement.Resource.MICROPHONE)
+    override fun pendingAudio(): MediaPermissionRequest? = audioPermissionControl()?.pending()
+    override fun audioPermissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean {
         time(now)
-        return !stopped && audioPermissionControl()?.audioPermissionResult(prompt, granted, choice, now) == true
+        return !stopped && audioPermissionControl()?.permissionResult(prompt, granted, choice, now) == true
     }
     override fun stop(now: Long) {
         time(now)
@@ -165,10 +165,10 @@ internal class ConnectionLocalRun(
     private fun cameraControl(): LocalCameraControl? = local as? LocalCameraControl
     override fun offered(): MediaOffer? = if (stopping) null else cameraControl()?.offered()
     override fun camera(): MediaRoute? = if (stopping) null else cameraControl()?.camera()
-    override fun pending(): CameraPermissionRequest? = if (stopping) null else cameraControl()?.pending()
+    override fun pending(): MediaPermissionRequest? = if (stopping) null else cameraControl()?.pending()
     override fun choose(lease: ConnectionResourceLease, choice: MediaLocalConsent, now: Long): Boolean =
         !stopping && cameraControl()?.choose(lease, choice, now) == true
-    override fun permissionResult(prompt: CameraPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean =
+    override fun permissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean =
         !stopping && cameraControl()?.permissionResult(prompt, granted, choice, now) == true
     override fun consumerRetired(lease: ConnectionResourceLease, now: Long): Boolean =
         cameraControl()?.consumerRetired(lease, now) == true
@@ -182,8 +182,8 @@ internal class ConnectionLocalRun(
     override fun audioConsumerRetired(lease: ConnectionResourceLease, now: Long): Boolean =
         audioControl()?.audioConsumerRetired(lease, now) == true
     private fun audioPermissionControl(): LocalAudioPermissionControl? = local as? LocalAudioPermissionControl
-    override fun pendingAudio(): AudioPermissionRequest? = if (stopping) null else audioPermissionControl()?.pendingAudio()
-    override fun audioPermissionResult(prompt: AudioPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean =
+    override fun pendingAudio(): MediaPermissionRequest? = if (stopping) null else audioPermissionControl()?.pendingAudio()
+    override fun audioPermissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean =
         !stopping && audioPermissionControl()?.audioPermissionResult(prompt, granted, choice, now) == true
     override fun endpoints(): ConnectionEndpoints = transport.endpoints()
     override fun advance(now: Long) {

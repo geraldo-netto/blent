@@ -32,3 +32,18 @@ internal data class MediaRoute(
 ) : LocalMediaRoute<ConnectionManagement.MediaProfile> {
     init { require(port in 1..65535); ConsentMediaLease.profile(lease, profile) }
 }
+
+/** A reply must identify the original prompt object as well as its lease. */
+internal class MediaPermissionRequest(val lease: ConnectionResourceLease) {
+    init { ConsentMediaLease.prompting(lease) }
+}
+
+internal fun ConnectionSessionEvent.Offered.mediaOffer(): MediaOffer {
+    val profile = profile as? ConnectionManagement.MediaProfile
+        ?: throw IllegalArgumentException("Expected a camera or audio profile")
+    return MediaOffer(lease, profile)
+}
+
+internal fun MediaOffer.consent(authority: ConnectionMediaConsentAuthority) =
+    ConnectionMediaConsent(lease, profile.background, lease.key.resource != Resource.SPEAKERS,
+        authority, ::MediaPermissionRequest)

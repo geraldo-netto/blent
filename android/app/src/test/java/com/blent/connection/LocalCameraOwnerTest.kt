@@ -6,6 +6,29 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class LocalCameraOwnerTest {
+    @Test fun t2214CameraAndMicrophoneCannotSpendEachOthersPendingPrompt() {
+        val camera = CameraOwnerRig()
+        val mic = MicrophoneOwnerRig()
+        val local = ConnectionLocalResources(mic.port, 4096, cameraAuthority = camera, microphoneAuthority = mic,
+            factory = { error("Neither original prompt was granted") })
+        mic.endpoints.events.add(ConnectionSessionEvent.Offered(camera.lease, camera.credential, camera.profile))
+        mic.endpoints.events.add(ConnectionSessionEvent.Offered(mic.lease, mic.credential, mic.profile))
+        local.advance(0)
+        val choice = MediaLocalConsent(true, false)
+        assertFalse(local.chooseAudio(camera.lease, choice, 0))
+        assertNull(local.audioOffered(ConnectionManagement.Resource.CAMERA))
+        assertTrue(local.choose(camera.lease, choice, 0))
+        assertTrue(local.chooseAudio(mic.lease, choice, 0))
+        val first = checkNotNull(local.pending())
+        val second = checkNotNull(local.pendingAudio())
+        assertFalse(local.permissionResult(second, true, mic.choose(true), 0))
+        assertFalse(local.audioPermissionResult(first, true, mic.choose(true), 0))
+        assertSame(first, local.pending())
+        assertSame(second, local.pendingAudio())
+        local.stop(0)
+        assertTrue(local.retired())
+    }
+
     @Test fun t937StoppingPendingCameraCancelsBeforePublishingNativeRetirement() {
         val rig = TabletSessionRig(capabilities = 3)
         var opened = 0
@@ -61,7 +84,7 @@ class LocalCameraControlTest {
         assertTrue(rig.local.permissionResult(prompt, true, MediaLocalConsent(true, true), 0))
         rig.local.advance(0); assertEquals(1, rig.native.size); assertEquals(listOf(rig.lease), rig.endpoint.prepared)
         assertFalse(rig.local.permissionResult(prompt, false, MediaLocalConsent(true, false), 0))
-        assertFalse(rig.local.permissionResult(CameraPermissionRequest(rig.lease), true, MediaLocalConsent(true, true), 0))
+        assertFalse(rig.local.permissionResult(MediaPermissionRequest(rig.lease), true, MediaLocalConsent(true, true), 0))
         rig.admit(); assertNull(rig.local.offered()); assertNotNull(rig.local.camera()); assertNull(rig.local.display())
         rig.close(); assertNull(rig.local.camera()); assertNull(rig.local.pending())
         assertFalse(rig.local.choose(rig.lease, MediaLocalConsent(true, true), 2))
@@ -120,7 +143,7 @@ class LocalCameraControlTest {
         assertFalse(rig.local.permissionResult(prompt, true, MediaLocalConsent(true, true), 1))
         assertTrue(rig.native.isEmpty()); assertNull(rig.local.pending()); assertNull(rig.local.offered())
         assertFalse(rig.local.choose(rig.lease.copy(owner = 2), MediaLocalConsent(true, true), 1))
-        assertFalse(rig.local.permissionResult(CameraPermissionRequest(rig.lease.copy(owner = 2)), true, MediaLocalConsent(true, true), 1))
+        assertFalse(rig.local.permissionResult(MediaPermissionRequest(rig.lease.copy(owner = 2)), true, MediaLocalConsent(true, true), 1))
         rig.local.advance(1); rig.local.stop(1); assertTrue(rig.local.retired())
     }
 
@@ -139,7 +162,7 @@ class LocalCameraControlTest {
         val endpoint = object : ConnectionEndpoints by rig.endpoint {
             override fun nativeRetired(lease: ConnectionResourceLease) { attempts++; throw java.io.IOException("publication failed") }
         }
-        val owner = LocalCameraOwner(ConnectionSessionEvent.Offered(rig.lease, rig.credential, rig.profile), endpoint, 4096, ConnectionRunLimits(), rig)
+        val owner = LocalMediaOwner(ConnectionSessionEvent.Offered(rig.lease, rig.credential, rig.profile), endpoint, 4096, ConnectionRunLimits(), rig)
         owner.open(0) { error("Pending consent must not allocate") }; owner.stop(0)
         assertTrue(owner.quarantined()); assertFalse(owner.retired()); assertEquals(1, attempts)
         owner.advance(1); owner.stop(1); assertEquals(1, attempts)
@@ -151,13 +174,13 @@ class LocalCameraControlTest {
         rig.local.advance(0); assertTrue(rig.native.isEmpty()); assertEquals(listOf(rig.lease), rig.endpoint.rejected)
         assertThrows(IllegalArgumentException::class.java) { MediaOffer(rig.displayLease, rig.profile, false) }
         assertThrows(IllegalArgumentException::class.java) { MediaOffer(rig.lease, rig.profile.copy(width = Int.MAX_VALUE), false) }
-        val owner = LocalCameraOwner(ConnectionSessionEvent.Offered(rig.lease, rig.credential, rig.profile), rig.endpoint, 4096, ConnectionRunLimits(), rig)
+        val owner = LocalMediaOwner(ConnectionSessionEvent.Offered(rig.lease, rig.credential, rig.profile), rig.endpoint, 4096, ConnectionRunLimits(), rig)
         for (now in listOf(Long.MIN_VALUE, -1, Long.MAX_VALUE)) assertThrows(IllegalArgumentException::class.java) { owner.open(now) { error("No native allocation") } }
         owner.open(1) { error("Pending native factory") }
         assertThrows(IllegalStateException::class.java) { owner.open(1) { error("Duplicate factory") } }
         assertThrows(IllegalArgumentException::class.java) { owner.advance(0) }
         assertThrows(IllegalArgumentException::class.java) { owner.choose(rig.lease, MediaLocalConsent(true, true), 0) }
-        owner.stop(1); assertFalse(owner.permissionResult(CameraPermissionRequest(rig.lease), true, MediaLocalConsent(true, true), 1))
+        owner.stop(1); assertFalse(owner.permissionResult(MediaPermissionRequest(rig.lease), true, MediaLocalConsent(true, true), 1))
     }
 
     @Test fun t937RealPendingAuthorityExpiresBeforeTimerAndAdmittedResourceRemainsCurrent() {

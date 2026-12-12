@@ -37,7 +37,7 @@ class ConnectionAudioPermissionCodecTest {
         rejected { ConnectionWorkerCodec.command(command.copyOf().also { it[2] = 4 }) }
         rejected { ConnectionWorkerCodec.event(offered.copyOf().also { it[2] = 4 }) }
         rejected { ConnectionWorkerCommand.MediaPermission(audioLease(), true, MediaLocalConsent(true, true, true, false)) }
-        rejected { AudioPermissionRequest(audioLease()) }
+        rejected { MediaPermissionRequest(audioLease()) }
     }
     @Test fun t997CounterBoundsAndSeededMutationsNeverCreateUncheckedMetadata() {
         val command = commands().first()
@@ -46,7 +46,7 @@ class ConnectionAudioPermissionCodecTest {
             val invalid = listOf(lease.copy(owner = value), lease.copy(connection = lease.connection.copy(epoch = value)),
                 lease.copy(key = lease.key.copy(request = value)), lease.copy(key = lease.key.copy(generation = value)))
             for (bad in invalid) {
-                rejected { AudioPermissionRequest(bad) }; rejected { command.copy(lease = bad) }
+                rejected { MediaPermissionRequest(bad) }; rejected { command.copy(lease = bad) }
             }
         }
         val maximum = command.lease.let { it.copy(owner = Long.MAX_VALUE, connection = it.connection.copy(epoch = Long.MAX_VALUE),

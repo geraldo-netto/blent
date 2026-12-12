@@ -10,7 +10,7 @@ internal class CameraRuntimeRun : ConnectionRun, LocalCameraControl {
     val endpoints = ResourceEndpoints()
     var offer: MediaOffer? = MediaOffer(cameraLease(), cameraProfile(), false)
     var route: MediaRoute? = null
-    var prompt: CameraPermissionRequest? = null
+    var prompt: MediaPermissionRequest? = null
     var stopped = false
     var advanced = false
     var gone = false
@@ -31,7 +31,7 @@ internal class CameraRuntimeRun : ConnectionRun, LocalCameraControl {
         if (lease != cameraLease()) return false
         choices.add(choice); return true
     }
-    override fun permissionResult(prompt: CameraPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean {
+    override fun permissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean {
         if (prompt !== this.prompt) return false
         replies++; this.prompt = null; return true
     }
@@ -70,7 +70,7 @@ class ConnectionCameraRuntimeTest {
         assertTrue(runtime.command(ConnectionWorkerCommand.MediaChoice(cameraLease(), choice)))
         assertEquals(listOf(choice), run.choices)
         val response = ConnectionWorkerCommand.MediaPermission(cameraLease(), true, MediaLocalConsent(true, true))
-        assertFalse(runtime.command(response)); run.prompt = CameraPermissionRequest(cameraLease())
+        assertFalse(runtime.command(response)); run.prompt = MediaPermissionRequest(cameraLease())
         assertFalse(runtime.command(response.copy(lease = cameraLease(2))))
         assertTrue(runtime.command(response)); assertEquals(1, run.replies)
         assertFalse(runtime.command(response)); assertEquals(1, run.replies)
@@ -99,7 +99,7 @@ class ConnectionCameraRuntimeTest {
     @Test fun t940BoundedForeignLeaseControlsNeverReachOriginalConsent() {
         val setup = RuntimeSetup(); val run = CameraRuntimeRun(); val runtime = owner(setup, run)
         val random = java.util.Random(940)
-        run.prompt = CameraPermissionRequest(cameraLease())
+        run.prompt = MediaPermissionRequest(cameraLease())
         val choices = MediaLocalConsent(true, true)
         val counters = listOf(2L, Long.MAX_VALUE) + List(128) { (random.nextLong() and Long.MAX_VALUE).coerceAtLeast(2) }
         for (counter in counters) {
@@ -126,7 +126,7 @@ class ConnectionCameraRuntimeTest {
         assertEquals(camera.offer, run.offered()); assertNull(run.camera())
         val choice = MediaLocalConsent(true, true)
         assertTrue(run.choose(cameraLease(), choice, 0))
-        val prompt = CameraPermissionRequest(cameraLease()); camera.prompt = prompt
+        val prompt = MediaPermissionRequest(cameraLease()); camera.prompt = prompt
         assertSame(prompt, run.pending()); assertTrue(run.permissionResult(prompt, true, choice, 0))
         camera.route = cameraRoute(); assertEquals(camera.route, run.camera())
         run.stop(1); assertNull(run.offered()); assertNull(run.pending()); assertNull(run.camera())
@@ -135,7 +135,7 @@ class ConnectionCameraRuntimeTest {
     }
     @Test fun t940DisplayOnlyCompositionHasNoImplicitCameraControl() {
         val choice = MediaLocalConsent(true, true)
-        val prompt = CameraPermissionRequest(cameraLease())
+        val prompt = MediaPermissionRequest(cameraLease())
         val displayOnly = ConnectionLocalRun(RuntimeRun(), object : LocalConnectionResources {
             override fun advance(now: Long) {}
             override fun display(): LocalDisplayRoute? = null

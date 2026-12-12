@@ -6,10 +6,10 @@ import org.junit.Test
 
 private class PermissionRuntimeRun(val base: AudioRuntimeRun) : ConnectionRun by base,
     LocalAudioControl by base, LocalAudioPermissionControl {
-    var prompt: AudioPermissionRequest? = null
+    var prompt: MediaPermissionRequest? = null
     val replies = mutableListOf<ConnectionWorkerCommand.MediaPermission>()
     override fun pendingAudio() = prompt
-    override fun audioPermissionResult(prompt: AudioPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean {
+    override fun audioPermissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean {
         if (this.prompt !== prompt) return false
         this.prompt = null; replies.add(ConnectionWorkerCommand.MediaPermission(prompt.lease, granted, choice)); return true
     }
@@ -24,11 +24,11 @@ class ConnectionAudioPermissionRuntimeTest {
         val runtime = ConnectionRuntimeOwner(setup, ConnectionRunFactory { run }, { 0 })
         val reply = ConnectionWorkerCommand.MediaPermission(lease, true, context)
         assertFalse(runtime.command(reply)); runtime.advance()
-        assertFalse(runtime.command(reply)); run.prompt = AudioPermissionRequest(lease)
+        assertFalse(runtime.command(reply)); run.prompt = MediaPermissionRequest(lease)
         assertFalse(runtime.command(reply.copy(lease = lease.copy(owner = 2))))
         assertTrue(runtime.command(reply)); assertEquals(listOf(reply), run.replies)
         assertFalse(runtime.command(reply))
-        val random = java.util.Random(997); run.prompt = AudioPermissionRequest(lease)
+        val random = java.util.Random(997); run.prompt = MediaPermissionRequest(lease)
         repeat(128) {
             val counter = (random.nextLong() and Long.MAX_VALUE).coerceAtLeast(2)
             assertFalse(runtime.command(reply.copy(lease = lease.copy(owner = counter))))

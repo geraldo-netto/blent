@@ -25,7 +25,7 @@ internal class MicrophoneOwnerRig(val background: Boolean = false) : ConnectionR
     fun offer() { endpoints.events.add(ConnectionSessionEvent.Offered(lease, credential, profile)); local.advance(0) }
     fun choose(permission: Boolean = false, foreground: Boolean = true, enabled: Boolean = true, background: Boolean = false) =
         MediaLocalConsent(foreground, permission, enabled, background)
-    fun request(): AudioPermissionRequest {
+    fun request(): MediaPermissionRequest {
         offer(); assertTrue(local.chooseAudio(lease, choose(), 0)); return checkNotNull(local.pendingAudio())
     }
     fun start() { offer(); local.chooseAudio(lease, choose(true), 0); local.advance(0) }
@@ -38,13 +38,13 @@ class LocalMicrophoneOwnerTest {
     @Test fun t997PendingOriginalPermissionOpensNoEndpointAndGrantRechecksFreshContext() {
         val rig = MicrophoneOwnerRig()
         assertNull(rig.local.pendingAudio()); assertNull(rig.local.audioOffered(microphone))
-        assertFalse(rig.local.audioPermissionResult(AudioPermissionRequest(rig.lease), true, rig.choose(true), 0))
+        assertFalse(rig.local.audioPermissionResult(MediaPermissionRequest(rig.lease), true, rig.choose(true), 0))
         val prompt = rig.request()
         assertEquals(rig.lease, prompt.lease); assertEquals(listOf(rig.lease), rig.permissions)
         val offer = checkNotNull(rig.local.audioOffered(microphone))
         assertTrue(offer.permissionRequired); assertSame(offer, rig.local.audioOffered(microphone))
         repeat(32) { rig.local.advance(0); assertTrue(rig.natives.isEmpty()); assertSame(prompt, rig.local.pendingAudio()) }
-        assertFalse(rig.local.audioPermissionResult(AudioPermissionRequest(rig.lease), true, rig.choose(true), 0))
+        assertFalse(rig.local.audioPermissionResult(MediaPermissionRequest(rig.lease), true, rig.choose(true), 0))
         assertTrue(rig.local.audioPermissionResult(prompt, true, rig.choose(true), 0))
         assertNull(rig.local.pendingAudio()); assertFalse(checkNotNull(rig.local.audioOffered(microphone)).permissionRequired)
         assertFalse(rig.local.audioPermissionResult(prompt, true, rig.choose(true), 0))
@@ -78,7 +78,7 @@ class LocalMicrophoneOwnerTest {
         val replacement = MicrophoneOwnerRig(); val fresh = replacement.request()
         val random = java.util.Random(997)
         repeat(128) {
-            val foreign = AudioPermissionRequest(replacement.lease.copy(owner = (random.nextLong() and Long.MAX_VALUE).coerceAtLeast(2)))
+            val foreign = MediaPermissionRequest(replacement.lease.copy(owner = (random.nextLong() and Long.MAX_VALUE).coerceAtLeast(2)))
             assertFalse(replacement.local.audioPermissionResult(foreign, true, replacement.choose(true), 0))
         }
         assertFalse(replacement.local.audioPermissionResult(prompt, true, replacement.choose(true), 0))
@@ -125,16 +125,16 @@ class LocalMicrophoneOwnerTest {
 
     @Test fun t997InvalidAudioProfileAndClockRejectBeforeNativeWork() {
         val rig = MicrophoneOwnerRig()
-        val owner = LocalAudioOwner(ConnectionSessionEvent.Offered(rig.lease, rig.credential, rig.profile), rig.port, 4096, ConnectionRunLimits(), rig)
+        val owner = LocalMediaOwner(ConnectionSessionEvent.Offered(rig.lease, rig.credential, rig.profile), rig.port, 4096, ConnectionRunLimits(), rig)
         for (now in listOf(Long.MIN_VALUE, -1, Long.MAX_VALUE))
             assertThrows(IllegalArgumentException::class.java) { owner.open(now) { error("No native work") } }
         owner.open(1) { error("No local intent") }
-        assertThrows(IllegalArgumentException::class.java) { owner.audioPermissionResult(AudioPermissionRequest(rig.lease), true, rig.choose(true), 0) }
-        assertFalse(owner.chooseAudio(rig.lease.copy(owner = 2), rig.choose(true), 1))
+        assertThrows(IllegalArgumentException::class.java) { owner.permissionResult(MediaPermissionRequest(rig.lease), true, rig.choose(true), 0) }
+        assertFalse(owner.choose(rig.lease.copy(owner = 2), rig.choose(true), 1))
         owner.stop(1); assertTrue(owner.retired())
-        assertThrows(IllegalArgumentException::class.java) { LocalAudioOwner(ConnectionSessionEvent.Offered(rig.lease, rig.credential, ConnectionManagement.Display), rig.port, 4096, ConnectionRunLimits(), rig) }
+        assertThrows(IllegalArgumentException::class.java) { LocalMediaOwner(ConnectionSessionEvent.Offered(rig.lease, rig.credential, ConnectionManagement.Display), rig.port, 4096, ConnectionRunLimits(), rig) }
         assertThrows(IllegalArgumentException::class.java) { MediaOffer(rig.lease.copy(key = rig.lease.key.copy(resource = ConnectionManagement.Resource.SPEAKERS)), rig.profile, true) }
-        assertThrows(IllegalArgumentException::class.java) { AudioPermissionRequest(rig.display) }
+        assertThrows(IllegalArgumentException::class.java) { MediaPermissionRequest(rig.display) }
     }
     @Test fun t997LocalRunPreservesFocusedPromptIdentityAndRejectsNewRepliesAfterStop() {
         val rig = MicrophoneOwnerRig()

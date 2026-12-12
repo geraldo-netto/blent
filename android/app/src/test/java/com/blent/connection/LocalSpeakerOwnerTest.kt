@@ -127,7 +127,7 @@ class LocalSpeakerOwnerTest {
         val port = object : ConnectionEndpoints by rig.endpoints {
             override fun nativeRetired(lease: ConnectionResourceLease) { attempts++; error("T984 native proof publication failed") }
         }
-        val pending = LocalSpeakerOwner(ConnectionSessionEvent.Offered(rig.lease, rig.credential, rig.profile), port, 4096, ConnectionRunLimits(), rig)
+        val pending = LocalMediaOwner(ConnectionSessionEvent.Offered(rig.lease, rig.credential, rig.profile), port, 4096, ConnectionRunLimits(), rig)
         pending.open(0) { error("No consent") }; pending.stop(0)
         assertTrue(pending.quarantined()); assertFalse(pending.retired()); assertEquals(1, attempts)
         pending.advance(1); pending.stop(1); assertEquals(1, attempts)
@@ -142,14 +142,14 @@ class LocalSpeakerOwnerTest {
             assertThrows(IllegalArgumentException::class.java) { MediaRoute(rig.lease, rig.credential, port, rig.profile) }
         assertThrows(IllegalArgumentException::class.java) { MediaOffer(rig.display, rig.profile) }
         assertThrows(IllegalArgumentException::class.java) { MediaOffer(rig.lease.copy(owner = 0), rig.profile) }
-        assertThrows(IllegalArgumentException::class.java) { LocalSpeakerOwner(ConnectionSessionEvent.Offered(rig.display, rig.credential, rig.profile), rig.endpoints, 4096, ConnectionRunLimits(), rig) }
-        assertThrows(IllegalArgumentException::class.java) { LocalSpeakerOwner(ConnectionSessionEvent.Offered(rig.lease, rig.credential, ConnectionManagement.Display), rig.endpoints, 4096, ConnectionRunLimits(), rig) }
-        val owner = LocalSpeakerOwner(ConnectionSessionEvent.Offered(rig.lease, rig.credential, rig.profile), rig.endpoints, 4096, ConnectionRunLimits(), rig)
+        assertThrows(IllegalArgumentException::class.java) { LocalMediaOwner(ConnectionSessionEvent.Offered(rig.display, rig.credential, rig.profile), rig.endpoints, 4096, ConnectionRunLimits(), rig) }
+        assertThrows(IllegalArgumentException::class.java) { LocalMediaOwner(ConnectionSessionEvent.Offered(rig.lease, rig.credential, ConnectionManagement.Display), rig.endpoints, 4096, ConnectionRunLimits(), rig) }
+        val owner = LocalMediaOwner(ConnectionSessionEvent.Offered(rig.lease, rig.credential, rig.profile), rig.endpoints, 4096, ConnectionRunLimits(), rig)
         for (now in listOf(Long.MIN_VALUE, -1, Long.MAX_VALUE)) assertThrows(IllegalArgumentException::class.java) { owner.open(now) { error("No factory") } }
         owner.open(1) { error("No consent") }
         assertThrows(IllegalStateException::class.java) { owner.open(1) { error("Duplicate") } }
         assertThrows(IllegalArgumentException::class.java) { owner.advance(0) }
-        assertThrows(IllegalArgumentException::class.java) { owner.chooseAudio(rig.lease, MediaLocalConsent(true, true, true, false), 0) }
+        assertThrows(IllegalArgumentException::class.java) { owner.choose(rig.lease, MediaLocalConsent(true, true, true, false), 0) }
         owner.stop(1)
     }
     @Test fun t984CapabilityCompositionRejectsSpeakerWithoutAdapterAndKeepsMicrophoneUnavailable() {

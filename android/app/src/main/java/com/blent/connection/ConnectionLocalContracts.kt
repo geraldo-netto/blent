@@ -24,9 +24,9 @@ internal interface LocalCameraProjection {
     fun camera(): MediaRoute?
 }
 internal interface LocalCameraControl : LocalCameraProjection {
-    fun pending(): CameraPermissionRequest?
+    fun pending(): MediaPermissionRequest?
     fun choose(lease: ConnectionResourceLease, choice: MediaLocalConsent, now: Long): Boolean
-    fun permissionResult(prompt: CameraPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean
+    fun permissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean
     fun consumerRetired(lease: ConnectionResourceLease, now: Long): Boolean
 }
 
