@@ -13,12 +13,12 @@ import okio.sink
 internal object CameraWire {
     const val MAX_PACKET = 2 * 1024 * 1024
 
-    fun connect(endpoint: CameraEndpoint, lens: CameraLens, rotation: Int, resources: CameraResources, capabilities: CameraTuningCapabilities, geometry: CameraGeometry): CameraLink {
+    fun connect(endpoint: CameraEndpoint, lens: CameraLens, rotation: Int, resources: CameraResources, capabilities: CameraTuningCapabilities, geometry: CameraGeometry, encoder: String, initialKbps: Int): CameraLink {
         val socket = Socket()
         resources.interrupt { socket.close() }
         open(socket, endpoint.port)
         try {
-            val sink = request(socket, endpoint, lens, rotation, capabilities, geometry)
+            val sink = request(socket, endpoint, lens, rotation, capabilities, geometry, encoder, initialKbps)
             return CameraLink(sink, socket.source().buffer(), endpoint.freshnessMs) { socket.close() }
         } catch (error: IOException) {
             throw CameraTransportException("Camera service connection stalled or disconnected", error)
@@ -34,26 +34,29 @@ internal object CameraWire {
     }
 
     private fun request(socket: Socket, endpoint: CameraEndpoint, lens: CameraLens, rotation: Int,
-                        capabilities: CameraTuningCapabilities, geometry: CameraGeometry): BufferedSink {
+                        capabilities: CameraTuningCapabilities, geometry: CameraGeometry, encoder: String, initialKbps: Int): BufferedSink {
         socket.tcpNoDelay = true
         socket.soTimeout = 3000
         socket.sendBufferSize = 128 * 1024
         val sink = socket.sink().apply { timeout().timeout(3, TimeUnit.SECONDS) }.buffer()
-        greeting(sink, endpoint.token, lens, rotation, capabilities, geometry)
+        greeting(sink, endpoint.token, lens, rotation, capabilities, geometry, encoder, initialKbps)
         val input = socket.getInputStream()
         check(input.read() == 'O'.code && input.read() == 'K'.code) { "Desktop rejected camera connection" }
         return sink
     }
 
-    fun greeting(sink: BufferedSink, token: String, lens: CameraLens, rotation: Int, capabilities: CameraTuningCapabilities, geometry: CameraGeometry) {
+    fun greeting(sink: BufferedSink, token: String, lens: CameraLens, rotation: Int, capabilities: CameraTuningCapabilities, geometry: CameraGeometry, encoder: String, initialKbps: Int) {
         require(token.matches(Regex("[0-9a-f]{64}")))
         require(rotation in 0..3)
         require(geometry.capture.valid() && geometry.output.valid())
         require(geometry.capture.width * geometry.output.height == geometry.capture.height * geometry.output.width)
-        sink.writeUtf8("BLCAM006").writeUtf8(token).writeByte(lens.wire).writeByte(rotation)
+        require(encoder.length in 1..128 && encoder.all { it.code in 33..126 })
+        require(initialKbps in 256..20000)
+        sink.writeUtf8("BLCAM007").writeUtf8(token).writeByte(lens.wire).writeByte(rotation)
         capabilities.write(sink)
         sink.writeShort(geometry.capture.width).writeShort(geometry.capture.height)
         sink.writeShort(geometry.output.width).writeShort(geometry.output.height)
+        sink.writeByte(encoder.length).writeUtf8(encoder).writeShort(initialKbps)
         sink.flush()
     }
 

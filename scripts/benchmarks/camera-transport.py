@@ -24,21 +24,28 @@ SCENARIOS = {
                     'reorder', '10%', '50%', 'rate', '20mbit', 'limit', '256'],
     'pressure': ['delay', '10ms', '3ms', 'rate', '2mbit', 'limit', '64'],
 }
-# Current camera stream contract (T1959, docs/camera-reference.md): 102-byte
-# BLCAM006 greeting, host "OK", per-packet nine-byte control receipt and
+# Current camera stream contract (T1959, docs/camera-reference.md): bounded
+# BLCAM007 greeting, host "OK", per-packet nine-byte control receipt and
 # length prefix, then 26-byte host feedback before the next packet.
-MAGIC = b'BLCAM006'
+MAGIC = b'BLCAM007'
 CAPABILITIES = bytes(15) + bytes([1, 0, 1, 1, 0])
 DEFAULT_BITRATE = (3000, 1000)
 
 
 def greeting(token, geometry):
     width, height = geometry
-    return MAGIC + token.encode() + b'\0\0' + CAPABILITIES + struct.pack('!4H', width, height, width, height)
+    return MAGIC + token.encode() + b'\0\0' + CAPABILITIES + struct.pack('!4H', width, height, width, height) + b'\x07fixture\x0b\xb8'
 
 
 def read_greeting(stream, token):
     header = WIRE.exact(stream, 102)
+    size = WIRE.exact(stream, 1)[0]
+    if not 1 <= size <= 128:
+        raise ValueError('invalid encoder name length')
+    name = WIRE.exact(stream, size)
+    bitrate = int.from_bytes(WIRE.exact(stream, 2), 'big')
+    if not all(33 <= byte <= 126 for byte in name) or not 256 <= bitrate <= 20000:
+        raise ValueError('invalid encoder report')
     capture, output = struct.unpack('!2H', header[94:98]), struct.unpack('!2H', header[98:])
     valid = (header[:8] == MAGIC and header[8:72] == token.encode() and header[72] <= 1
              and header[73] <= 3 and all(capture + output)

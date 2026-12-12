@@ -33,6 +33,7 @@ async fn t1126_pending_original_decoder_rejects_native_replacement_before_spawn(
                 &[0, 0],
                 &protocol::tests::CAPS,
                 &protocol::tests::SMALL,
+                protocol::tests::ENCODER,
             ]
             .concat(),
         )
@@ -87,6 +88,7 @@ async fn t1126_live_decoder_is_observed_until_its_cancelled_future_retires() {
                 &[0, 0],
                 &protocol::tests::CAPS,
                 &protocol::tests::SMALL,
+                protocol::tests::ENCODER,
             ]
             .concat(),
         )
@@ -160,6 +162,7 @@ async fn t1846_closed_session_rejects_late_rear_capabilities_before_decoder_crea
             &[1, 0],
             &protocol::tests::CAPS,
             &protocol::tests::dimensions(profile.width as u16, profile.height as u16),
+            protocol::tests::ENCODER,
         ]
         .concat();
         client.write_all(&header).await.unwrap();
@@ -203,6 +206,7 @@ async fn t1935_post_greeting_decoder_failure_retires_only_peer_state() {
                 &[0, 0],
                 &protocol::tests::CAPS,
                 &protocol::tests::SMALL,
+                protocol::tests::ENCODER,
             ]
             .concat(),
         )

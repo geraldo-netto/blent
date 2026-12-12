@@ -21,6 +21,17 @@ pub(crate) struct Session {
 pub(crate) struct Peer(Arc<Session>);
 
 impl Peer {
+    pub fn log_start(&self, encoder: &str, initial_kbps: u16) {
+        let state = self.0.state.lock().unwrap();
+        let geometry = state.geometry.expect("admitted camera peer");
+        let (width, height) = geometry.capture;
+        let (out_width, out_height) = geometry.output;
+        let session = state.peer_id;
+        let profile = &self.0.profile;
+        let encoding = &state.encoding;
+        tracing::info!("Camera session {session} lens={:?} capture={width}x{height} output={out_width}x{out_height} fps={} encoder={encoder} initial_kbps={initial_kbps} ceiling_kbps={} floor_kbps={} adaptive={} tuning={:?}",
+            profile.lens, profile.fps, encoding.ceiling, encoding.floor, encoding.adaptive, state.mode);
+    }
     pub fn session(&self) -> Arc<Session> {
         self.0.clone()
     }
@@ -32,7 +43,11 @@ impl Drop for Peer {
     }
 }
 
+static NEXT_PEER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+
 struct State {
+    peer_id: u64,
+    reported_revision: Option<u64>,
     closed: bool,
     image: Image,
     mode: ImageMode,
@@ -53,6 +68,8 @@ impl Session {
         Arc::new(Self {
             started: Instant::now(),
             state: Mutex::new(State {
+                peer_id: 0,
+                reported_revision: None,
                 closed: false,
                 image: Image::from_profile(&profile),
                 mode: profile.image_mode,
@@ -113,6 +130,7 @@ impl Session {
         }
         state.capabilities = Some(capabilities);
         state.geometry = Some(geometry);
+        state.peer_id = NEXT_PEER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(Peer(self.clone()))
     }
     pub fn observe_frame(&self, frame: &[u8]) -> Result<(u64, Image)> {
@@ -125,16 +143,22 @@ impl Session {
         Ok((state.revision, state.image))
     }
     pub fn command(&self) -> Result<Command> {
-        let state = self.state.lock().unwrap();
+        let mut state = self.state.lock().unwrap();
         ensure!(!state.closed, "Camera session is stopping or stopped");
-        Ok(Command {
+        let command = Command {
             revision: state.revision,
             sensor: state.effective.sensor,
             detail: state.effective.detail,
             face_priority: state.mode == ImageMode::Auto
                 && state.capabilities.is_some_and(|caps| caps.face_priority),
             encoding: state.encoding,
-        })
+        };
+        if state.reported_revision != Some(command.revision) {
+            tracing::info!("Camera session {} tuning command revision={} mode={:?} sensor={:?} detail={:?} face_priority={} encoding={:?}",
+                state.peer_id, command.revision, state.mode, command.sensor, command.detail, command.face_priority, command.encoding);
+            state.reported_revision = Some(command.revision);
+        }
+        Ok(command)
     }
     pub fn receipt(&self, revision: u64, status: u8) -> Result<()> {
         let mut state = self.state.lock().unwrap();
@@ -151,6 +175,14 @@ impl Session {
             revision != 0 || status == 0,
             "Unaddressed camera control error"
         );
+        if (state.received, state.receipt_status) != (revision, status) {
+            tracing::info!(
+                "Camera session {} tuning receipt revision={} status={}",
+                state.peer_id,
+                revision,
+                status
+            );
+        }
         state.received = revision;
         state.receipt_status = status;
         Ok(())
@@ -195,6 +227,7 @@ fn restart_required(original: &CameraProfile, requested: &CameraProfile) -> bool
 
 impl State {
     fn clear_peer(&mut self) {
+        self.reported_revision = None;
         self.capabilities = None;
         self.geometry = None;
         self.received = 0;

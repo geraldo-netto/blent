@@ -350,3 +350,56 @@ fn t1956_detail_obeys_receipts_and_resets_for_manual_and_replacement() {
     observe(9, &frame);
     assert_eq!(session.command().unwrap().detail, Detail::Device);
 }
+
+#[test]
+fn t2134_camera_summary_and_distinct_receipts_reconstruct_the_session() {
+    let log = tempfile::NamedTempFile::new().unwrap();
+    let writer = log.reopen().unwrap();
+    let subscriber = tracing_subscriber::fmt()
+        .without_time()
+        .with_ansi(false)
+        .with_writer(move || writer.try_clone().unwrap())
+        .finish();
+    tracing::subscriber::with_default(subscriber, || {
+        let mut profile = CameraProfile {
+            fps: 24,
+            bitrate: 3000,
+            min_bitrate: 500,
+            adaptive_bitrate: true,
+            image_mode: ImageMode::Manual,
+            ..Default::default()
+        };
+        let session = Session::new(profile.clone());
+        let peer = session.begin_peer(tuning_caps(), geometry()).unwrap();
+        peer.log_start("c2.fixture.avc", 2400);
+        let first = session.command().unwrap();
+        profile.image_mode = ImageMode::Auto;
+        session.update(&profile).unwrap();
+        for _ in 0..3 {
+            session.receipt(first.revision, 0).unwrap();
+            let next = session.command().unwrap();
+            assert!(next.revision > first.revision);
+        }
+        session
+            .receipt(session.command().unwrap().revision, 2)
+            .unwrap();
+    });
+    let text = std::fs::read_to_string(log.path()).unwrap();
+    for field in [
+        "capture=1280x720",
+        "output=1280x720",
+        "fps=24",
+        "encoder=c2.fixture.avc",
+        "initial_kbps=2400",
+        "ceiling_kbps=3000",
+        "floor_kbps=500",
+        "adaptive=true",
+        "tuning=Manual",
+        "command revision=1 mode=Manual",
+        "command revision=2 mode=Auto",
+        "receipt revision=1 status=0",
+        "receipt revision=2 status=2",
+    ] {
+        assert_eq!(text.matches(field).count(), 1, "{field} in {text}");
+    }
+}

@@ -162,6 +162,7 @@ async fn t539_real_h264_upload_decodes_only_to_selected_endpoint() {
                     &[0, 0],
                     &protocol::tests::CAPS,
                     &protocol::tests::SMALL,
+                    protocol::tests::ENCODER,
                 ]
                 .concat(),
             )
@@ -329,6 +330,7 @@ async fn t539_rejects_encoded_dimensions_above_negotiated_profile() {
                     &[0, 0],
                     &protocol::tests::CAPS,
                     &protocol::tests::SMALL,
+                    protocol::tests::ENCODER,
                 ]
                 .concat(),
             )
@@ -385,6 +387,7 @@ async fn t539_stalled_decoder_cannot_hold_camera_session_forever() {
                     &[0, 0],
                     &protocol::tests::CAPS,
                     &protocol::tests::SMALL,
+                    protocol::tests::ENCODER,
                 ]
                 .concat(),
             )
@@ -499,6 +502,7 @@ async fn t539_producer_failure_retires_session_and_rejects_foreign_clients() {
                     &[1, 0],
                     &protocol::tests::CAPS,
                     &protocol::tests::SMALL,
+                    protocol::tests::ENCODER,
                 ]
                 .concat(),
             )
@@ -560,6 +564,7 @@ async fn t543_host_reports_frames_and_rejects_unselected_lens() {
                 &[1, 0],
                 &protocol::tests::CAPS,
                 &protocol::tests::SMALL,
+                protocol::tests::ENCODER,
             ]
             .concat(),
         )
@@ -652,6 +657,7 @@ async fn transformed_test_frame(
                     &[0, 0],
                     &protocol::tests::CAPS,
                     &protocol::tests::dimensions(profile.width as u16, profile.height as u16),
+                    protocol::tests::ENCODER,
                 ]
                 .concat(),
             )
@@ -961,6 +967,7 @@ async fn t1919_camera_retries_native_accept_exhaustion_before_a_valid_peer() {
                 &[0, 0],
                 &protocol::tests::CAPS,
                 &protocol::tests::SMALL,
+                protocol::tests::ENCODER,
             ]
             .concat(),
         )

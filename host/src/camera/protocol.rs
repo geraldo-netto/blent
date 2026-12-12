@@ -2,15 +2,34 @@
 use anyhow::{ensure, Result};
 use tokio::io::{AsyncRead, AsyncReadExt};
 
-pub const MAGIC: &[u8; 8] = b"BLCAM006";
+pub const MAGIC: &[u8; 8] = b"BLCAM007";
 pub const MAX_PACKET: usize = 2 * 1024 * 1024;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Header {
+    pub encoder: String,
+    pub initial_kbps: u16,
     pub lens: usize,
     pub geometry: blent_config::camera::geometry::Geometry,
     pub rotation: u8,
     pub capabilities: blent_config::camera::tuning::Capabilities,
+}
+
+async fn encoder_report(reader: &mut (impl AsyncRead + Unpin)) -> Result<(String, u16)> {
+    let count = usize::from(reader.read_u8().await?);
+    ensure!((1..=128).contains(&count), "invalid encoder name length");
+    let mut name = vec![0; count];
+    reader.read_exact(&mut name).await?;
+    ensure!(
+        name.iter().all(u8::is_ascii_graphic),
+        "invalid encoder name"
+    );
+    let bitrate = reader.read_u16().await?;
+    ensure!(
+        (256..=20000).contains(&bitrate),
+        "invalid camera encoder bitrate"
+    );
+    Ok((String::from_utf8(name)?, bitrate))
 }
 
 pub async fn header(reader: &mut (impl AsyncRead + Unpin), token: &str) -> Result<Header> {
@@ -28,7 +47,10 @@ pub async fn header(reader: &mut (impl AsyncRead + Unpin), token: &str) -> Resul
     reader.read_exact(&mut capabilities).await?;
     let mut dimensions = [0; 8];
     reader.read_exact(&mut dimensions).await?;
+    let (encoder, initial_kbps) = encoder_report(reader).await?;
     Ok(Header {
+        encoder,
+        initial_kbps,
         geometry: blent_config::camera::geometry::Geometry::decode(dimensions)?,
         lens: bytes[72] as usize,
         rotation: bytes[73],
@@ -79,6 +101,7 @@ pub(crate) mod tests {
 
     pub(crate) const CAPS: [u8; 20] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0];
 
+    pub(crate) const ENCODER: &[u8] = b"\x07fixture\x0b\xb8";
     pub(crate) const SMALL: [u8; 8] = [0, 160, 0, 120, 0, 160, 0, 120];
     pub(crate) fn dimensions(width: u16, height: u16) -> [u8; 8] {
         let [a, b] = width.to_be_bytes();
@@ -92,8 +115,38 @@ pub(crate) mod tests {
             &[0, 0],
             &CAPS,
             &SMALL,
+            ENCODER,
         ]
         .concat()
+    }
+
+    #[tokio::test]
+    async fn t2134_camera_header_rejects_missing_or_oversized_encoder_identity() {
+        let token = "a".repeat(64);
+        for size in [0u8, 129, 255] {
+            let mut message = greeting()[..102].to_vec();
+            message.push(size);
+            message.extend(vec![b'x'; usize::from(size)]);
+            assert!(
+                header(&mut message.as_slice(), &token).await.is_err(),
+                "encoder length {size}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn t2134_encoder_report_requires_a_printable_name_and_bounded_initial_rate() {
+        for size in [1, 128] {
+            for byte in [0, 10, 32, 33, 126, 127, 255] {
+                for rate in [255u16, 256, 20000, 20001] {
+                    let mut data = vec![size];
+                    data.extend(vec![byte; usize::from(size)]);
+                    data.extend(rate.to_be_bytes());
+                    let valid = (33..=126).contains(&byte) && (256..=20000).contains(&rate);
+                    assert_eq!(encoder_report(&mut data.as_slice()).await.is_ok(), valid);
+                }
+            }
+        }
     }
 
     #[tokio::test]
@@ -107,6 +160,8 @@ pub(crate) mod tests {
                 assert_eq!(
                     header(&mut bytes.as_slice(), &token).await.unwrap(),
                     Header {
+                        encoder: "fixture".into(),
+                        initial_kbps: 3000,
                         lens: lens as usize,
                         geometry: blent_config::camera::geometry::Geometry {
                             capture: (160, 120),
@@ -124,7 +179,7 @@ pub(crate) mod tests {
             bytes[index] = 255;
             assert!(header(&mut bytes.as_slice(), &token).await.is_err());
         }
-        for length in 0..102 {
+        for length in 0..greeting().len() {
             assert!(header(&mut &greeting()[..length], &token).await.is_err());
         }
     }

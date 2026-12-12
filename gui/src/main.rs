@@ -1399,9 +1399,38 @@ fn settings_grid(ui: &mut egui::Ui, id: impl std::hash::Hash, render: impl FnOnc
         });
 }
 
+#[cfg(target_os = "linux")]
+fn camera_journal() -> std::io::Result<impl tracing_subscriber::util::SubscriberInitExt> {
+    use tracing_subscriber::{filter::LevelFilter, layer::SubscriberExt};
+    let targets = tracing_subscriber::filter::Targets::new()
+        .with_target("blent_config::storage", LevelFilter::INFO)
+        .with_target("blent::camera_live", LevelFilter::INFO);
+    let journal = tracing_journald::layer()?.with_syslog_identifier("blent".into());
+    Ok(tracing_subscriber::registry().with(targets).with(journal))
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn t2134_gui_journal_selects_camera_sessions_and_setting_writes() {
+    use tracing_subscriber::util::SubscriberInitExt;
+    let Ok(subscriber) = camera_journal() else {
+        assert!(tracing_journald::layer().is_err());
+        return;
+    };
+    let _guard = subscriber.set_default();
+    assert!(tracing::enabled!(target: "blent_config::storage", tracing::Level::INFO));
+    assert!(tracing::enabled!(target: "blent::camera_live", tracing::Level::INFO));
+    assert!(!tracing::enabled!(target: "blent::camera_live", tracing::Level::DEBUG));
+    assert!(!tracing::enabled!(target: "blent_gui::render", tracing::Level::INFO));
+}
+
 fn main() -> eframe::Result {
     #[cfg(target_os = "linux")]
     return platform::activation::run(|instance| {
+        use tracing_subscriber::util::SubscriberInitExt;
+        if let Ok(subscriber) = camera_journal() {
+            let _ = subscriber.try_init();
+        }
         platform::run_gui(|| {
             let scheduling_status = blent_config::scheduling::apply_configured();
             eframe::run_native(

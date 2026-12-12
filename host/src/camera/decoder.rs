@@ -69,7 +69,7 @@ fn command(ffmpeg: &Path, options: &CameraProfile) -> Result<Command> {
 }
 
 fn admit_peer(
-    header: protocol::Header,
+    header: &protocol::Header,
     options: &CameraProfile,
     status: &crate::camera_control::Report,
 ) -> Result<crate::camera_live::Peer> {
@@ -98,7 +98,8 @@ pub async fn connection(
 ) -> Result<()> {
     let header = tokio::time::timeout(Duration::from_secs(5), protocol::header(&mut socket, token))
         .await??;
-    let peer = admit_peer(header, options, &status)?;
+    let peer = admit_peer(&header, options, &status)?;
+    peer.log_start(&header.encoder, header.initial_kbps);
     let mut command = command(ffmpeg, options)?;
     let original = status.reserve_native(crate::camera_control::NativeResource::Decoder)?;
     let mut decoder =

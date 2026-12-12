@@ -24,6 +24,10 @@ internal object CameraCapturePeer {
         val input = DataInputStream(peer.getInputStream())
         val output = peer.getOutputStream().buffered()
         input.readFully(ByteArray(102))
+        val name = ByteArray(input.readUnsignedByte().also { require(it in 1..128) })
+        input.readFully(name)
+        require(name.all { it.toInt() in 33..126 })
+        require(input.readUnsignedShort() in 256..20000)
         output.write("OK".toByteArray())
         output.flush()
         var sequence = 0L

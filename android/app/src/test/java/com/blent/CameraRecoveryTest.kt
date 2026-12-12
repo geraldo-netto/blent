@@ -28,7 +28,7 @@ class CameraRecoveryTest {
                         2 -> {
                             val endpoint = CameraEndpoint("a".repeat(64), reserved.localPort, 640, 360, 30, 1000)
                             CameraWire.connect(endpoint, CameraLens.FRONT, 0, resources,
-                                CameraTuningFixture.capabilities, CameraTuningFixture.geometry)
+                                CameraTuningFixture.capabilities, CameraTuningFixture.geometry, "fixture", 3000)
                         }
                         else -> acceptHealthyReconnect(resources)
                     }
@@ -48,14 +48,14 @@ class CameraRecoveryTest {
                 val reply = worker.submit {
                     server.accept().use { peer ->
                         peer.soTimeout = 3000
-                        val header = ByteArray(102)
+                        val header = ByteArray(112)
                         java.io.DataInputStream(peer.getInputStream()).readFully(header)
                         peer.getOutputStream().write("OK".toByteArray())
                     }
                 }
                 val endpoint = CameraEndpoint("a".repeat(64), server.localPort, 640, 360, 30, 1000)
                 CameraWire.connect(endpoint, CameraLens.FRONT, 0, resources,
-                    CameraTuningFixture.capabilities, CameraTuningFixture.geometry)
+                    CameraTuningFixture.capabilities, CameraTuningFixture.geometry, "fixture", 3000)
                 reply.get(5, java.util.concurrent.TimeUnit.SECONDS)
                 error("second reconnect reached")
             }
