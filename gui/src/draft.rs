@@ -33,7 +33,7 @@ impl Draft {
     }
 
     fn apply(&mut self, store: ConfigStore, restart: bool) {
-        let restart = (restart && self.edited.requires_restart_from(&self.saved))
+        let restart = (restart && self.scope.restart(&self.edited, &self.saved))
             .then(|| Box::new(restart_daemon) as settings::Restart);
         self.pending = Some(settings::PendingSave::start(
             store,
@@ -160,11 +160,13 @@ impl App {
         ui.add_space(8.0);
         let dirty = self.draft.edited != self.draft.saved;
         let valid = self.show_validation_error(ui);
-        self.footer_actions(ui, status, dirty, valid);
-        if dirty
-            && status.daemon_running
-            && self.draft.edited.requires_restart_from(&self.draft.saved)
-        {
+        let restart = status.daemon_running
+            && self
+                .draft
+                .scope
+                .restart(&self.draft.edited, &self.draft.saved);
+        self.footer_actions(ui, restart, dirty, valid);
+        if restart {
             ui.small("Saving restarts display sharing for every tablet.");
         }
         if let Some(warning) = &self.draft.warning {
@@ -183,15 +185,14 @@ impl App {
         ui.add_space(2.0);
     }
 
-    fn footer_actions(&mut self, ui: &mut egui::Ui, status: &Status, dirty: bool, valid: bool) {
+    fn footer_actions(&mut self, ui: &mut egui::Ui, restart: bool, dirty: bool, valid: bool) {
         ui.horizontal_wrapped(|ui| {
-            let label =
-                settings::apply_label(status.daemon_running, &self.draft.edited, &self.draft.saved);
+            let label = settings::apply_label(restart);
             if ui
                 .add_enabled(dirty && valid && !self.busy(), egui::Button::new(label))
                 .clicked()
             {
-                self.apply(status.daemon_running);
+                self.apply(restart);
             }
             if dirty
                 && ui

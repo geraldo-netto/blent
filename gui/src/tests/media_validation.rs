@@ -45,7 +45,9 @@ fn t1553_save_discloses_invalid_media_target_and_remains_disabled() {
             "T1553 resource={resource}: missing actionable error"
         );
         let nodes = output.platform_output.accesskit_update.unwrap().nodes;
-        let label = settings::apply_label(status.daemon_running, &app.draft.edited, &app.draft.saved);
+        let label = settings::apply_label(
+            status.daemon_running && app.draft.edited.requires_restart_from(&app.draft.saved),
+        );
         let save = nodes
             .iter()
             .find(|(_, node)| node.label() == Some(label))

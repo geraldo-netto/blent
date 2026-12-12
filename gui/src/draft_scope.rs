@@ -91,25 +91,37 @@ fn label(change: &Change) -> String {
     format!("{} · {field}", page(&change.path).title())
 }
 
+struct Projection {
+    edited: FileConfig,
+    saved: FileConfig,
+    fields: Result<Vec<Change>, toml::ser::Error>,
+    restart: bool,
+}
+
 #[derive(Default)]
 pub(super) struct Scope {
-    cached: Option<(FileConfig, FileConfig, Vec<Change>)>,
+    cached: Option<Projection>,
 }
 
 impl Scope {
-    fn changed_fields(
-        &mut self,
-        edited: &FileConfig,
-        saved: &FileConfig,
-    ) -> Result<&[Change], toml::ser::Error> {
+    fn projection(&mut self, edited: &FileConfig, saved: &FileConfig) -> &Projection {
         if !self
             .cached
             .as_ref()
-            .is_some_and(|(previous, base, _)| previous == edited && base == saved)
+            .is_some_and(|row| row.edited == *edited && row.saved == *saved)
         {
-            self.cached = Some((edited.clone(), saved.clone(), changes(edited, saved)?));
+            self.cached = Some(Projection {
+                edited: edited.clone(),
+                saved: saved.clone(),
+                fields: changes(edited, saved),
+                restart: edited.requires_restart_from(saved),
+            });
         }
-        Ok(&self.cached.as_ref().expect("populated draft scope").2)
+        self.cached.as_ref().expect("populated draft scope")
+    }
+
+    pub(super) fn restart(&mut self, edited: &FileConfig, saved: &FileConfig) -> bool {
+        edited != saved && self.projection(edited, saved).restart
     }
 
     pub(super) fn clear(&mut self) {
@@ -122,13 +134,13 @@ impl Scope {
         edited: &FileConfig,
         saved: &FileConfig,
     ) -> Option<Tab> {
-        show_projection(ui, self.changed_fields(edited, saved))
+        show_projection(ui, self.projection(edited, saved).fields.as_deref())
     }
 }
 
 fn show_projection(
     ui: &mut egui::Ui,
-    projection: Result<&[Change], toml::ser::Error>,
+    projection: Result<&[Change], &toml::ser::Error>,
 ) -> Option<Tab> {
     let changes = match projection {
         Ok(changes) => changes,
@@ -165,12 +177,28 @@ mod tests {
     use super::*;
 
     #[test]
+    fn t2322_restart_scope_tracks_edits_and_baseline_changes() {
+        let baseline = FileConfig::default();
+        let mut edited = baseline.clone();
+        let mut scope = Scope::default();
+        assert!(!scope.restart(&edited, &baseline));
+        assert!(scope.cached.is_none());
+        edited.camera.options.mirror = !baseline.camera.options.mirror;
+        assert!(!scope.restart(&edited, &baseline));
+        edited.width += 2;
+        assert!(scope.restart(&edited, &baseline));
+        let mut updated = baseline;
+        updated.width = edited.width;
+        assert!(!scope.restart(&edited, &updated));
+    }
+
+    #[test]
     fn t2307_serialization_failure_renders_feedback_without_a_navigation_target() {
         let context = egui::Context::default();
         let output = context.run(Default::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 let error = Value::try_from(None::<bool>).unwrap_err();
-                assert!(show_projection(ui, Err(error)).is_none());
+                assert!(show_projection(ui, Err(&error)).is_none());
             });
         });
         let mut labels = Vec::new();

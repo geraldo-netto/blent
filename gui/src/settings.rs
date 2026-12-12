@@ -7,10 +7,8 @@ pub type PipeApply = Box<dyn FnOnce(u32) -> Result<(), String> + Send>;
 
 pub type Restart = Box<dyn FnOnce() -> Result<(), String> + Send>;
 
-pub fn apply_label(running: bool, edited: &FileConfig, previous: &FileConfig) -> &'static str {
-    if !running {
-        "Save"
-    } else if edited.requires_restart_from(previous) {
+pub fn apply_label(restart: bool) -> &'static str {
+    if restart {
         "Save & restart all displays"
     } else {
         "Save"
@@ -293,7 +291,7 @@ mod tests {
             ..baseline.clone()
         };
         assert_eq!(
-            apply_label(true, &edited, &baseline),
+            apply_label(edited.requires_restart_from(&baseline)),
             "Save & restart all displays"
         );
         let readback = store.clone();
@@ -347,7 +345,7 @@ mod tests {
                 ..baseline.clone()
             };
             assert_eq!(
-                apply_label(true, &edited, &baseline),
+                apply_label(edited.requires_restart_from(&baseline)),
                 "Save & restart all displays",
                 "T429"
             );
@@ -481,7 +479,7 @@ mod tests {
                 ..baseline.clone()
             };
             assert!(!edited.requires_restart_from(&baseline));
-            assert_eq!(apply_label(true, &edited, &baseline), "Save");
+            assert_eq!(apply_label(edited.requires_restart_from(&baseline)), "Save");
             let reader = store.clone();
             let path = dir.path().join("request");
             let request = path.clone();
@@ -509,7 +507,7 @@ mod tests {
         };
         assert!(mixed.requires_restart_from(&baseline));
         assert_eq!(
-            apply_label(true, &mixed, &baseline),
+            apply_label(mixed.requires_restart_from(&baseline)),
             "Save & restart all displays"
         );
     }
