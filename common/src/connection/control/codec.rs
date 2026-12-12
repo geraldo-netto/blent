@@ -48,7 +48,7 @@ impl<'a> Input<'a> {
         Ok(value)
     }
     fn peer(&mut self) -> Result<PeerId> {
-        PeerId::parse(std::str::from_utf8(self.take(64)?)?.to_owned())
+        PeerId::decode_fixed(self.take(64)?)
     }
     fn ticket(&mut self) -> Result<Ticket> {
         Ok(Ticket {

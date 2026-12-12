@@ -105,7 +105,7 @@ fn encode_registration(
 }
 fn decode_registration(request: u64, body: &[u8]) -> Result<Message> {
     ensure!(body.len() >= 97, "truncated local registration");
-    let peer = PeerId::parse(std::str::from_utf8(&body[..64])?.to_owned())?;
+    let peer = PeerId::decode_fixed(&body[..64])?;
     let resource = Resource::try_from(body[64])?;
     let credential = Credential::new(body[65..97].try_into()?);
     let profile = Profile::decode_for(resource, &body[97..])?;
@@ -134,4 +134,29 @@ fn decode_route(body: &[u8]) -> Result<RouteId> {
     super::super::counter::validate(route.owner, "invalid local registration counter")?;
     super::super::counter::validate(route.revision, "invalid local registration counter")?;
     Ok(route)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t2276_registration_peer_decode_preserves_fixed_width_validation() {
+        let message = Message::Register {
+            request: 1,
+            peer: PeerId::parse("ab".repeat(32)).unwrap(),
+            resource: Resource::DisplaySession,
+            credential: Credential::new([0x42; 32]),
+            profile: Profile::Display,
+        };
+        let encoded = message.encode().unwrap();
+        assert!(Message::decode(&encoded).unwrap() == message);
+
+        for invalid in [0xff, b'G'] {
+            let mut corrupted = encoded.clone();
+            corrupted[HEADER_BYTES] = invalid;
+            assert!(Message::decode(&corrupted).is_err());
+        }
+        assert!(Message::decode(&encoded[..HEADER_BYTES + 63]).is_err());
+    }
 }

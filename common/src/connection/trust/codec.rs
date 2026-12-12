@@ -50,7 +50,7 @@ pub fn decode(bytes: &[u8]) -> Result<Snapshot> {
     Ok(snapshot)
 }
 fn parse_peer(bytes: &[u8]) -> Result<PeerId> {
-    PeerId::parse(std::str::from_utf8(bytes)?.to_owned())
+    PeerId::decode_fixed(bytes)
 }
 fn validate(snapshot: &Snapshot) -> Result<()> {
     ensure!(

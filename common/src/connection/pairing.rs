@@ -13,6 +13,11 @@ impl TryFrom<String> for PeerId {
     }
 }
 impl PeerId {
+    pub(super) fn decode_fixed(bytes: &[u8]) -> Result<Self> {
+        ensure!(bytes.len() == 64, "invalid peer fingerprint length");
+        Self::parse(std::str::from_utf8(bytes)?.to_owned())
+    }
+
     pub fn parse(value: String) -> Result<Self> {
         ensure!(
             value.len() == 64
@@ -25,6 +30,25 @@ impl PeerId {
     }
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+}
+
+#[cfg(test)]
+mod codec_tests {
+    use super::PeerId;
+
+    #[test]
+    fn t2276_fixed_peer_decoder_checks_extent_utf8_and_fingerprint() {
+        let valid = b"ab0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd";
+        assert_eq!(valid.len(), 64);
+        assert_eq!(
+            PeerId::decode_fixed(valid).unwrap().as_str(),
+            std::str::from_utf8(valid).unwrap()
+        );
+
+        assert!(PeerId::decode_fixed(&[b'a'; 63]).is_err());
+        assert!(PeerId::decode_fixed(&[0xff; 64]).is_err());
+        assert!(PeerId::decode_fixed(&[b'G'; 64]).is_err());
     }
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
