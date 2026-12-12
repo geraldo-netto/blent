@@ -69,9 +69,10 @@ def quality(reference, decoded, meta):
     if not text_samples:
         raise ValueError('text crop contains no sample in the reference geometry')
     errors = dict(all=0, luma=0, text_crop=0)
+    squared = np.empty(frame_bytes, dtype=np.int32)
     for number in range(frames):
-        difference = np.subtract(source[number], target[number], dtype=np.int16).astype(np.int32)
-        squared = difference * difference
+        np.subtract(source[number], target[number], dtype=np.int32, out=squared)
+        np.square(squared, out=squared)
         errors['all'] += int(squared.sum(dtype=np.int64))
         luma = squared[:width * height].reshape(height, width)
         errors['luma'] += int(luma.sum(dtype=np.int64))
