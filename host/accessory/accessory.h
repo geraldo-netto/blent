@@ -9,6 +9,11 @@ typedef struct { uint8_t bus, ports[7]; int count; } accessory_target;
 typedef struct { uint8_t address; uint16_t vendor, product; } accessory_selection;
 typedef struct { libusb_context *context; libusb_device_handle *handle; int interface, claimed;
                  unsigned char input, output; uint16_t output_packet; } accessory_usb;
+typedef struct {
+    unsigned minimum, maximum;
+    const char *syntax_error, *leading_zero_error, *range_error;
+} accessory_decimal_rule;
+unsigned accessory_decimal(const char *text, char **end, accessory_decimal_rule rule);
 accessory_target accessory_parse_target(const char *bus, const char *ports);
 accessory_selection accessory_parse_selection(const char *address,const char *vendor,const char *product);
 int accessory_lock(accessory_target target);

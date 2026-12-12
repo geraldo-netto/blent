@@ -1,7 +1,6 @@
 #define _POSIX_C_SOURCE 200809L
 #include "accessory.h"
 #include <libusb.h>
-#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -12,12 +11,11 @@
 #define INVENTORY_HEADER 16
 #define INVENTORY_RECORD 16
 
-static int inventory_limit(const char *text) {
-    accessory_require(text && *text>='1' && *text<='9',"invalid discovery capacity");
-    char *end=NULL; errno=0;
-    unsigned long value=strtoul(text,&end,10);
-    accessory_require(!errno && !*end && value>=1 && value<=INVENTORY_MAX,"discovery capacity outside 1..512");
-    return (int)value;
+static int inventory_limit(const char *text)
+{
+    const accessory_decimal_rule rule = {1, INVENTORY_MAX, "invalid discovery capacity",
+                                         "invalid discovery capacity", "discovery capacity outside 1..512"};
+    return (int)accessory_decimal(text, NULL, rule);
 }
 static void put16(unsigned char *bytes,uint16_t value) {
     bytes[0]=(unsigned char)(value>>8); bytes[1]=(unsigned char)value;

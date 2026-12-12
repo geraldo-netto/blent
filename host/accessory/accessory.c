@@ -33,7 +33,7 @@ static int is_accessory(libusb_device_handle *handle) {
 static void check_reopen(int status)
 {
     /* The old device can still appear while its AOA replacement enumerates.
-     * Retry only inside wait_accessory's existing 100-attempt limit. */
+     * Retry only inside the existing 100-attempt limit. */
     int retryable = status == 0 || status == LIBUSB_ERROR_IO ||
                     status == LIBUSB_ERROR_ACCESS || status == LIBUSB_ERROR_NO_DEVICE;
     if (!retryable)
@@ -61,44 +61,49 @@ static void start_accessory(libusb_device_handle *handle, const accessory_identi
     accessory_require(libusb_control_transfer(handle, 0x40, 53, 0, 0, NULL, 0, 1000) == 0,
                       "AOA mode switch");
 }
-static void wait_accessory(accessory_usb *usb, accessory_target target) {
-    struct timespec pause={.tv_nsec=100000000};
-    int last_error=0;
-    for (int attempt=0;attempt<100;attempt++) {
-        int open_error=0;
-        nanosleep(&pause,NULL); usb->handle=find_device(usb,target,&open_error);
-        check_reopen(open_error);
-        if (open_error) last_error=open_error;
-        if (!usb->handle) continue;
-        if (is_accessory(usb->handle)) return;
-        libusb_close(usb->handle); usb->handle=NULL;
-    }
-    if (last_error) fprintf(stderr,"Last USB open error %d during re-enumeration.\n",last_error);
-    accessory_require(0,"accessory did not enumerate at the selected physical port");
+typedef int (*device_match)(libusb_device_handle *, libusb_device *);
+
+static int accessory_mode(libusb_device_handle *handle, libusb_device *original)
+{
+    (void)original;
+    return is_accessory(handle);
 }
 
-static void wait_fresh_device(accessory_usb *usb, accessory_target target,
-                              libusb_device *original)
+static int fresh_device(libusb_device_handle *handle, libusb_device *original)
 {
-    struct timespec pause = {.tv_nsec = 100000000};
+    return libusb_get_device(handle) != original;
+}
+
+/* Leave an admitted handle in usb; retain the last transient error for diagnostics. */
+static int wait_device(accessory_usb *usb, accessory_target target,
+                       device_match matches, libusb_device *original)
+{
+    const struct timespec pause = {.tv_nsec = 100000000};
+    int last_error = 0;
     for (int attempt = 0; attempt < 100; attempt++)
     {
         int open_error = 0;
         nanosleep(&pause, NULL);
         usb->handle = find_device(usb, target, &open_error);
         check_reopen(open_error);
+        if (open_error)
+            last_error = open_error;
         if (!usb->handle)
-        {
             continue;
-        }
-        if (libusb_get_device(usb->handle) != original)
-        {
-            return;
-        }
+        if (matches(usb->handle, original))
+            break;
         libusb_close(usb->handle);
         usb->handle = NULL;
     }
-    accessory_require(0, "reset did not produce a fresh USB device at the selected port");
+    return last_error;
+}
+
+static void wait_accessory(accessory_usb *usb, accessory_target target)
+{
+    int error = wait_device(usb, target, accessory_mode, NULL);
+    if (!usb->handle && error)
+        fprintf(stderr, "Last USB open error %d during re-enumeration.\n", error);
+    accessory_require(usb->handle != NULL, "accessory did not enumerate at the selected physical port");
 }
 
 static void claim_accessory(accessory_usb *usb);
@@ -121,7 +126,8 @@ static void reset_accessory(accessory_usb *usb, accessory_target target)
     usb->input = 0;
     usb->output = 0;
     usb->output_packet = 0;
-    wait_fresh_device(usb, target, original);
+    wait_device(usb, target, fresh_device, original);
+    accessory_require(usb->handle != NULL, "reset did not produce a fresh USB device at the selected port");
     libusb_unref_device(original);
 }
 

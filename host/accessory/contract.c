@@ -36,12 +36,34 @@ uint64_t accessory_clock(void) {
     accessory_require(clock_gettime(CLOCK_MONOTONIC, &time)==0, "monotonic clock");
     return (uint64_t)time.tv_sec*1000000000 + (uint64_t)time.tv_nsec;
 }
-static uint8_t number(const char *text, char **end) {
-    accessory_require(*text>='0' && *text<='9', "numeric bus/port required");
-    errno=0; unsigned long value=strtoul(text,end,10);
-    accessory_require(!errno && value>0 && value<=255, "bus/port outside 1..255");
-    return (uint8_t)value;
+static int invalid_leading_zero(const char *text, accessory_decimal_rule rule)
+{
+    return rule.leading_zero_error && text[0] == '0' && (rule.minimum || text[1]);
 }
+
+unsigned accessory_decimal(const char *text, char **end, accessory_decimal_rule rule)
+{
+    accessory_require(text && *text >= '0' && *text <= '9', rule.syntax_error);
+    if (invalid_leading_zero(text, rule))
+        accessory_require(0, rule.leading_zero_error);
+    char *suffix;
+    errno = 0;
+    unsigned long value = strtoul(text, &suffix, 10);
+    accessory_require(!errno && value >= rule.minimum && value <= rule.maximum, rule.range_error);
+    if (end)
+        *end = suffix;
+    else
+        accessory_require(!*suffix, rule.range_error);
+    return (unsigned)value;
+}
+
+static uint8_t number(const char *text, char **end)
+{
+    const accessory_decimal_rule rule = {1, 255, "numeric bus/port required", NULL,
+                                         "bus/port outside 1..255"};
+    return (uint8_t)accessory_decimal(text, end, rule);
+}
+
 accessory_target accessory_parse_target(const char *bus, const char *ports) {
     accessory_target result={0}; char *end;
     result.bus=number(bus,&end); accessory_require(!*end,"invalid bus suffix");
@@ -53,13 +75,13 @@ accessory_target accessory_parse_target(const char *bus, const char *ports) {
     } while (1);
     return result;
 }
-static uint16_t selected_number(const char *text,unsigned long maximum) {
-    accessory_require(text && *text>='0' && *text<='9',"numeric selection required");
-    accessory_require(*text!='0' || !text[1],"noncanonical selection number");
-    errno=0; char *end; unsigned long value=strtoul(text,&end,10);
-    accessory_require(!errno && !*end && value<=maximum,"selection outside range");
-    return (uint16_t)value;
+static uint16_t selected_number(const char *text, unsigned maximum)
+{
+    const accessory_decimal_rule rule = {0, maximum, "numeric selection required",
+                                         "noncanonical selection number", "selection outside range"};
+    return (uint16_t)accessory_decimal(text, NULL, rule);
 }
+
 accessory_selection accessory_parse_selection(const char *address,const char *vendor,const char *product) {
     accessory_selection result={0};
     result.address=(uint8_t)selected_number(address,127);
