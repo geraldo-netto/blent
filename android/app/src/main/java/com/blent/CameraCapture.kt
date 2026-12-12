@@ -113,9 +113,12 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
             resources.checkActive()
             scaler?.draw()
             val index = codec.dequeueOutputBuffer(info, if (scaler == null) 10_000 else 0)
-            when {
-                index >= 0 -> { sendBuffer(codec, sink, info, index, clock, freshness, rate); progress = android.os.SystemClock.elapsedRealtime() }
-                index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> sendConfiguration(codec.outputFormat, sink)
+            if (index >= 0) {
+                sendBuffer(codec, sink, info, index, clock, freshness, rate)
+                progress = android.os.SystemClock.elapsedRealtime()
+            } else {
+                freshness.checkDeadline(nowUs())
+                if (index == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) sendConfiguration(codec.outputFormat, sink)
             }
             sink.takeCommand()?.let { command ->
                 resources.checkActive()
@@ -129,6 +132,8 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
     private fun sendBuffer(codec: MediaCodec, sink: CameraLink, info: MediaCodec.BufferInfo, index: Int, clock: CameraFrameClock, freshness: CameraFreshness, rate: CameraRate) {
         val lease = CameraBufferLease { codec.releaseOutputBuffer(index, false) }
         try {
+            // Even expired output must first enter the sole release scope.
+            freshness.checkDeadline(nowUs())
             if (info.size > 0) {
                 val buffer = requireNotNull(codec.getOutputBuffer(index))
                 sendFrame(codec, sink, buffer, info, clock, freshness, rate, lease::close)

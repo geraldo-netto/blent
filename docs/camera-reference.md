@@ -111,7 +111,9 @@ or the Cameras tab slider; range 50–2000 ms). This experimental budget control
 extra encoder-queue age, not initial camera/codec latency. A stale encoded frame
 is dropped before transmission. All dependent frames are discarded until a
 fresh keyframe arrives; one sync request is sent per gap. Codec configuration
-is preserved, and a two-second wait without a fresh keyframe stops the session.
+is preserved. A fresh keyframe must arrive strictly before two seconds elapse
+from the sync request. The sender checks expiry even on empty encoder polls
+and releases any late output without sending it. Expiry stops the session.
 Lower budgets favor freshness but can cause more freezing on slow routes.
 The sender retains only the current MediaCodec buffer and 8 KiB packet staging;
 there is no additional frame-copy queue. The remaining freshness budget applies

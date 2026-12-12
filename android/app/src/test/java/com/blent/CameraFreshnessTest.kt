@@ -4,6 +4,20 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class CameraFreshnessTest {
+    @Test fun t2414FreshKeyframeMustArriveStrictlyBeforeRecoveryDeadline() {
+        for (elapsed in listOf(1_999_999L, 2_000_000L, 2_000_001L)) {
+            val policy = CameraFreshness(150_000)
+            assertEquals(CameraFreshness.Decision.REQUEST_SYNC, policy.choose(150_000, false, 40L))
+            if (elapsed < 2_000_000L) {
+                assertEquals(CameraFreshness.Decision.SEND, policy.choose(0, true, 40L + elapsed))
+                assertEquals(CameraFreshness.Decision.SEND, policy.choose(0, false, 3_000_000L))
+            } else {
+                assertThrows(IllegalStateException::class.java) { policy.choose(0, true, 40L + elapsed) }
+                assertThrows(IllegalStateException::class.java) { policy.choose(0, true, 41L + elapsed) }
+            }
+        }
+    }
+
     @Test fun t616_dropChainRequiresFreshKeyframeAndBoundsSyncWait() {
         val policy = CameraFreshness(150_000)
         assertEquals(CameraFreshness.Decision.REQUEST_SYNC, policy.choose(0, false, 0))

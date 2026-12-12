@@ -57,6 +57,8 @@ class CameraEncoderShadow : ShadowMediaCodec() {
         if (frames.isNotEmpty() && step in 1..frames.size) {
             val (pts, now, flags) = frames[step++ - 1]
             nowUs = now
+            // Negative dequeue results represent polls without a buffer loan.
+            if (flags == MediaCodec.INFO_TRY_AGAIN_LATER) return flags
             info.set(1, 3, pts, flags)
             return 0
         }
@@ -349,6 +351,32 @@ class CameraCaptureTest {
             Triple(1_400_000L, 1_410_000L, MediaCodec.BUFFER_FLAG_KEY_FRAME))
         assertEquals("Camera encoder stopped", exercise().first?.message)
         assertEquals("T618 sustained pressure left bitrate unchanged", listOf(3_000_000, 2_250_000), CameraEncoderShadow.bitrates)
+    }
+
+    @Test fun t2414EmptyPollAtDeadlineStopsBeforeAnotherBufferIsBorrowed() {
+        expiryAt(MediaCodec.INFO_TRY_AGAIN_LATER, 2)
+    }
+
+    @Test fun t2414LateKeyframeIsReleasedOnceWithoutTransmission() {
+        expiryAt(MediaCodec.BUFFER_FLAG_KEY_FRAME, 3)
+    }
+
+    private fun expiryAt(outcome: Int, expectedReleases: Int) {
+        capture = CameraCapture(RuntimeEnvironment.getApplication()) { CameraEncoderShadow.nowUs }
+        addCamera("rear-id", CameraCharacteristics.LENS_FACING_BACK)
+        CameraEncoderShadow.frames = listOf(
+            Triple(0L, 0L, MediaCodec.BUFFER_FLAG_KEY_FRAME),
+            Triple(33_000L, 250_000L, 0),
+            Triple(0L, 2_249_999L, MediaCodec.INFO_TRY_AGAIN_LATER),
+            Triple(2_250_000L, 2_250_000L, outcome))
+        val (failure, packets) = exercise()
+        assertEquals("Camera encoder did not produce a fresh keyframe", failure?.message)
+        assertEquals(2, packets.size)
+        assertEquals(1, CameraEncoderShadow.syncRequests)
+        assertEquals(5, CameraEncoderShadow.step)
+        assertEquals(expectedReleases, CameraEncoderShadow.releases)
+        assertEquals(1, deviceCloses)
+        assertEquals(1, sessionCloses)
     }
 
     @Test fun t616_staleGapDiscardsDependentFramesUntilFreshKeyframe() {
