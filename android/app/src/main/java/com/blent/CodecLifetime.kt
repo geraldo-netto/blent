@@ -2,6 +2,7 @@ package com.blent
 
 import android.media.MediaCodec
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.first
 
 /** Retirement closes admission immediately. Native destruction waits for every
  * operation that borrowed the codec; a stuck driver keeps its own storage alive. */
@@ -16,6 +17,22 @@ internal class CodecLifetime(override val codec: MediaCodec) : DecoderCodecAcces
         val startupStatus get() = startupDeadline.status
         val retirementStatus get() = retirementDeadline.status
         fun retirementPending(): Boolean = retiringOwners.isNotEmpty()
+
+        // A stopped startup can hand a codec to retirement before finishing.
+        // Only this locked snapshot can prove idle. Status changes just wake us.
+        @Synchronized private fun pendingCleanup() = when {
+            starting -> startupStatus
+            retirementPending() -> retirementStatus
+            else -> null
+        }
+
+        suspend fun awaitIdle() {
+            while (true) {
+                val status = pendingCleanup() ?: return
+                status.first { it == null }
+            }
+        }
+
         @Synchronized fun beginStartup(): Boolean {
             if (starting || retirementPending()) return false
             starting = true

@@ -1,6 +1,10 @@
 package com.blent
 
 import android.media.MediaCodec
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,6 +36,12 @@ class CodecRetirementFailureTest {
             assertTrue("T807 failed native release reopened decoder admission", CodecLifetime.retirementPending())
             assertFalse(owner.finished)
             assertFalse(CodecLifetime.beginStartup())
+            runBlocking {
+                val worker = DisplayWorkerRun(VideoReceiver()) {}
+                val retirement = launch(start = CoroutineStart.UNDISPATCHED) { worker.retire() }
+                assertFalse("T2471 failed release cannot authorize surface reuse", retirement.isCompleted)
+                retirement.cancelAndJoin()
+            }
             owner.retire(); owner.awaitRetirement(2000)
             assertEquals("T807 uncertain native release retried", 1, RetirementCodecShadow.releases)
         } finally {

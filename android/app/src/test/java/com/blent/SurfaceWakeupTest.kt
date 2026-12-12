@@ -1,6 +1,7 @@
 package com.blent
 
 import android.graphics.SurfaceTexture
+import android.media.MediaCodec
 import android.view.Surface
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -112,6 +113,39 @@ class SurfaceWakeupTest {
             fixture.scheduler.runCurrent()
             assertTrue("T799 Stop left a Surface waiter parked", current.isCompleted)
             assertTrue(fixture.scheduler.delays.isEmpty())
+        }
+    }
+
+    @Test
+    @Config(shadows = [RetirementCodecShadow::class])
+    fun t2471SurfaceWaitsAcrossStartupHandoffAndWakesOnOriginalRelease() {
+        RetirementCodecShadow.failRelease = false
+        val owner = CodecLifetime(MediaCodec.createDecoderByType("video/avc"))
+        val scheduler = Scheduler()
+        val scope = CoroutineScope(SupervisorJob() + scheduler)
+        val worker = DisplayWorkerRun(VideoReceiver()) {}
+        assertTrue(CodecLifetime.beginStartup())
+        try {
+            val retirement = scope.launch { worker.retire() }
+            scheduler.runCurrent()
+            assertFalse("startup still owns the surface", retirement.isCompleted)
+            owner.use {
+                owner.retire()
+                CodecLifetime.finishStartup()
+                scheduler.runCurrent()
+                assertFalse("startup handed the codec to pending retirement", retirement.isCompleted)
+            }
+            owner.awaitRetirement(2000)
+            assertTrue(owner.finished)
+            scheduler.runCurrent()
+            assertTrue("T2471 surface retirement must wake on release without polling", retirement.isCompleted)
+            assertTrue(scheduler.delays.isEmpty())
+        } finally {
+            scope.cancel()
+            owner.retire()
+            CodecLifetime.finishStartup()
+            owner.awaitRetirement(2000)
+            scheduler.runCurrent()
         }
     }
 }

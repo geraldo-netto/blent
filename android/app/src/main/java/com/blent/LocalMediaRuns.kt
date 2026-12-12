@@ -72,6 +72,6 @@ internal class DisplayWorkerRun(private val receiver: VideoReceiver, private val
     override fun cancel() { stopped.complete(Unit); receiver.stop() }
     override suspend fun retire() {
         cancel()
-        while (CodecLifetime.retirementPending() || CodecLifetime.startupStatus.value != null) delay(10)
+        CodecLifetime.awaitIdle()
     }
 }
