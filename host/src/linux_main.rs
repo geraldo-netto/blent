@@ -97,6 +97,7 @@ use blent_config::commands::AsyncCommandExt;
 use blent_config::linux::daemon::PidFile;
 #[cfg(test)]
 use monitor::test_support::{deliver_extra_token, tick_assigned_apps};
+#[cfg(test)]
 use monitor::RelaunchBackoff;
 #[cfg(test)]
 use session::start_servers;
@@ -254,51 +255,6 @@ fn add_fake_tablets(devices: &mut Vec<String>) {
 fn announce_transport(serial: &str) {
     if transport_of(serial) == Transport::Network {
         warn!("Using network ADB. USB is preferred when both transports identify the same tablet.");
-    }
-}
-
-struct TabletConnection<'a> {
-    routes: monitor::RouteOwner,
-    serial: &'a str,
-    video_port: u16,
-    input_port: u16,
-    auto_launch: bool,
-    token: Option<&'a str>,
-    adb: &'a str,
-}
-
-impl TabletConnection<'_> {
-    async fn prepare(&self, retry: &mut RelaunchBackoff, now: std::time::Instant) -> bool {
-        if is_fake_serial(self.serial) {
-            return true;
-        }
-        if !retry.allow(now) {
-            return false;
-        }
-        match self
-            .routes
-            .prepare(self.serial, (self.video_port, self.input_port), self.adb)
-            .await
-        {
-            Ok(()) => {
-                *retry = RelaunchBackoff::default();
-                info!(
-                    "ADB forwarding ready for {} ({}, {})",
-                    self.serial, self.video_port, self.input_port
-                );
-                if self.auto_launch {
-                    launch_app_using(self.serial, self.token, self.adb).await;
-                }
-                true
-            }
-            Err(error) => {
-                warn!(
-                    "ADB forwarding failed for {}: {error}; retry scheduled",
-                    self.serial
-                );
-                false
-            }
-        }
     }
 }
 

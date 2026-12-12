@@ -334,10 +334,10 @@ impl Monitor {
             token_dir: self.config.token_dir.clone(),
             instance: pending.instance,
             adb: self.config.adb.clone(),
-            auto_launch: self.config.auto_launch && !is_fake_serial(&serial),
             ticket: self
                 .launches
-                .observe(&serial, self.identities.get(&serial).map(String::as_str)),
+                .observe(&serial, self.identities.get(&serial).map(String::as_str))
+                .filter(|_| self.config.auto_launch),
             retry: self.forwarding.remove(&serial).unwrap_or_default(),
         };
         self.pending.insert(serial.clone(), pending);
