@@ -9,6 +9,7 @@
 # blent-build container for portable binaries.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/release-lock.sh
 VERSION="$(sed -n 's/^VERSION = //p' Makefile)"
 REPO="geraldo-netto/blent"
 # The date that goes on the website and in CITATION.cff. Today unless the

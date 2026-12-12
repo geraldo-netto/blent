@@ -247,7 +247,7 @@ exit 0
             path.write_text(body)
             if executable:
                 path.chmod(0o755)
-        for name in ['packaging/build-packages.sh',
+        for name in ['packaging/build-packages.sh', 'scripts/release-lock.sh',
                      'packaging/arch/PKGBUILD', 'packaging/arch/blent.install']:
             write(name, (REPO / name).read_text(), name.endswith('.sh'))
         subprocess.run(['bash', REPO / 'scripts/copy-distribution-docs.sh', root], check=True)

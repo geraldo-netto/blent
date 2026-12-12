@@ -9,6 +9,7 @@
 # The host also needs Python 3 and binutils for the bundle ABI check.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/release-lock.sh
 . packaging/linux-payload.conf
 CONTAINER="${BLENT_BUILD_CONTAINER:-blent-build}"
 VERSION="$(sed -n 's/^VERSION = //p' Makefile)"

@@ -120,7 +120,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2352 | open | medium | small | scripts/build-release.sh:20 and packaging/build-packages.sh:12–29 share success stamps and remove common output paths. scripts/publish-release.sh:92–117 stages only after those shared builds. Overlapping release invocations can consume another build's marker or mix outputs. Isolate or serialize build through staging. Verify interleaved successful and failed local builds with stub tools and no publication. |
 
 ## Engineering verification
 

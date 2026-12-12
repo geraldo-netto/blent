@@ -92,7 +92,12 @@ publish:
 release-metadata:
 	./scripts/update-release-metadata.sh $(VERSION) $(or $(DATE),$(shell date +%F))
 
+.PHONY: dist-selected dist-local dist-local-build
+
 dist:
+	$(recursive_prefix)bash scripts/release-lock.sh $(recursive_make) dist-selected
+
+dist-selected:
 	@# Portable binaries (built against Debian 12 glibc) when the build
 	@# container exists; otherwise a local build, which only runs on
 	@# distributions at least as new as this machine.
@@ -104,7 +109,10 @@ dist:
 		$(recursive_make) dist-local; \
 	fi
 
-dist-local: build
+dist-local:
+	$(recursive_prefix)bash scripts/release-lock.sh $(recursive_make) dist-local-build
+
+dist-local-build: build
 	rm -rf dist/blent-$(VERSION)
 	rm -f dist/blent-$(VERSION)-linux-x86_64.tar.gz
 	./scripts/stage-linux-bundle.sh "$$CARGO_TARGET_DIR/release" $(call quote,$(if $(filter /%,$(firstword $(evdi_output))),$(evdi_output),host/evdi/$(evdi_output))) $(call quote,$(LIBEVDI)) dist/blent-$(VERSION)

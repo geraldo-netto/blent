@@ -25,6 +25,8 @@ print('T220: cargo executed with usable jobserver', *os.sys.argv[1:])
 
 class MakeTest(unittest.TestCase):
     def native_make_fixtures(self, root):
+        (root/'scripts').mkdir(exist_ok=True)
+        shutil.copy(REPO/'scripts/release-lock.sh', root/'scripts')
         copy_helper(root)
         copy_accessory(root)
         builder = Path('packaging/appimage/rust_build.py')
@@ -55,8 +57,8 @@ class MakeTest(unittest.TestCase):
             distrobox.write_text('#!/bin/sh\nprintf " %s \\n" "$BLENT_TEST_CONTAINER_LIST"\n')
             distrobox.chmod(0o755)
             # Replace only the local fixture target; production dist dispatch stays intact.
-            prefix = makefile[:makefile.index('dist-local: build')]
-            (root / 'Makefile').write_text(prefix + 'dist-local: build\n\t@:\n')
+            prefix = makefile[:makefile.index('dist-local-build: build')]
+            (root / 'Makefile').write_text(prefix + 'dist-local-build: build\n\t@:\n')
             cargo = root / 'cargo'
             cargo.write_text(CARGO)
             cargo.chmod(0o755)
@@ -131,7 +133,7 @@ class MakeTest(unittest.TestCase):
             root = Path(tmp)
             self.native_make_fixtures(root)
             (root / 'Makefile').write_text((REPO / 'Makefile').read_text())
-            (root / 'scripts').mkdir()
+            (root / 'scripts').mkdir(exist_ok=True)
             for name in ['scripts/install.sh', 'scripts/user-registration.sh']:
                 shutil.copy(REPO / name, root / name)
             source = root / 'target/release'

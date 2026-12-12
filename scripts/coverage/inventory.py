@@ -22,7 +22,7 @@ def essential_script(path):
     if path.parts[0] == 'packaging':
         return language(path) in {'python', 'shell'}
     return str(path) in {
-        'scripts/build-release.sh', 'scripts/copy-distribution-docs.sh',
+        'scripts/build-release.sh', 'scripts/release-lock.sh', 'scripts/copy-distribution-docs.sh',
         'scripts/user-registration.sh', 'scripts/install.sh', 'scripts/setup-system.sh', 'scripts/config-file.sh', 'scripts/gpu-boot-order.sh', 'scripts/setup-evdi.sh', 'scripts/stage-linux-bundle.sh',
         'scripts/verify-release-apk.py', 'scripts/write-desktop-entry.sh', 'scripts/write-systemd-service.sh',
         'scripts/ci/build-artifacts.sh', 'scripts/ci/build-arch-package.sh',

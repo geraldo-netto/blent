@@ -4,6 +4,7 @@
 # with AppImage tooling, Debian source repositories.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+source scripts/release-lock.sh
 VERSION="$(sed -n 's/^VERSION = //p' Makefile)"
 D="dist/blent-$VERSION"
 [ -x "$D/bin/blent" ] || { echo "run scripts/build-release.sh first"; exit 1; }

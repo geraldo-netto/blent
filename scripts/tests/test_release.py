@@ -35,7 +35,7 @@ class ReleaseTest(unittest.TestCase):
         for name in ['scripts/build-release.sh', 'packaging/build-packages.sh']:
             self.write(name, '#!/bin/sh\ntouch "$BLENT_TEST_ROOT/build-called"\nexit 42\n', True)
         self.write('scripts/publish-release.sh', (REPO / 'scripts/publish-release.sh').read_text(), True)
-        for name in ['scripts/verify-release-apk.py', 'docs/release-certificate.pem']:
+        for name in ['scripts/verify-release-apk.py', 'docs/release-certificate.pem', 'scripts/release-lock.sh']:
             self.write(name, (REPO / name).read_text())
         self.git('init', '-q')
         self.git('config', 'user.email', 'test@example.invalid')
@@ -46,6 +46,35 @@ class ReleaseTest(unittest.TestCase):
         subprocess.run(['git', 'init', '--bare', '-q', str(self.base / 'origin')], check=True)
         self.git('remote', 'add', 'origin', str(self.base / 'origin'))
         self.git('push', '-q', 'origin', 'HEAD:main', 'refs/tags/v1.2.3')
+
+    def test_t2352_nested_builds_keep_the_lock_until_staging_finishes(self):
+        helper = str(self.root / 'scripts/release-lock.sh')
+        check = 'flock -nx . true && exit 42; bash "$1" true'
+        outcome = subprocess.run(['bash', helper, 'bash', '-c', check, 'child', helper],
+                                 cwd=self.root, env=self.env, capture_output=True)
+        self.assertEqual(outcome.returncode, 0, outcome.stderr)
+        subprocess.run(['flock', '-nx', '.', 'true'], cwd=self.root, check=True)
+
+    def test_t2352_another_release_cannot_touch_shared_build_outputs(self):
+        import fcntl
+        (self.root / 'target-deb12').mkdir()
+        stamp = self.root / 'target-deb12/.build-ok'
+        stamp.write_text('original')
+        script = self.root / 'scripts/build-release.sh'
+        script.write_text((REPO / 'scripts/build-release.sh').read_text())
+        self.write('packaging/linux-payload.conf', (REPO / 'packaging/linux-payload.conf').read_text())
+        self.write('../bin/distrobox', '#!/bin/sh\nexit 42\n', True)
+        directory = os.open(self.root, os.O_RDONLY)
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX)
+            outcome = subprocess.run(['bash', script], cwd=self.root, env=self.env, capture_output=True)
+            self.assertNotEqual(outcome.returncode, 0)
+            self.assertTrue(stamp.exists(), 'active build marker was removed')
+        finally:
+            os.close(directory)
+        outcome = subprocess.run(['bash', script], cwd=self.root, env=self.env, capture_output=True)
+        self.assertEqual(outcome.returncode, 42)
+        self.assertFalse(stamp.exists())
 
     def write(self, name, contents, executable=False):
         path = self.root / name
