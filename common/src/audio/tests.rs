@@ -853,3 +853,14 @@ fn t2317_interpolation_deadline_precedes_consumption_and_never_wraps() {
         );
     }
 }
+
+#[test]
+fn t2318_worker_formats_queue_rejections_outside_native_callbacks() {
+    let queue = &mut PcmQueue::new(AudioProfile::new(Direction::Microphone)).unwrap();
+    let error = queue
+        .push_captured(block(Direction::Microphone, 1), 0, 201)
+        .unwrap_err();
+    assert_eq!(error.to_string(), "expired or future audio capture");
+    let drift = queue.adjust_drift(49000, 48000).unwrap_err();
+    assert_eq!(drift.to_string(), "audio clock drift exceeds 1000 ppm");
+}

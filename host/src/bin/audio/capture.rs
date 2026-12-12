@@ -269,6 +269,26 @@ mod tests {
     }
 
     #[test]
+    fn t2318_expired_capture_retry_and_contention_do_not_allocate() {
+        crate::isolated(|| {
+            let queue = Arc::new(Mutex::new(
+                PcmQueue::new(AudioProfile::new(Direction::Speakers)).unwrap(),
+            ));
+            let mut capture = Capture::new(queue.clone(), Instant::now());
+            let held = queue.lock().unwrap();
+            let counts = crate::allocations(|| {
+                capture.chunk(&[1; BYTES], 0, BYTES as u32, 4);
+                drop(held);
+                capture.epoch -= Duration::from_secs(1);
+                capture.retry_pending(Instant::now);
+            });
+            assert!(capture.discontinuity);
+            assert!(capture.pending.is_none());
+            assert_eq!(counts, 0);
+        });
+    }
+
+    #[test]
     fn t1872_expired_pending_capture_cannot_reenter_the_queue() {
         let queue = Arc::new(Mutex::new(
             PcmQueue::new(AudioProfile::new(Direction::Speakers)).unwrap(),

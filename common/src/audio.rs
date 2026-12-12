@@ -10,7 +10,7 @@ pub use clock::{ClockSample, CLOCK_BYTES};
 mod settings;
 pub use settings::{AudioController, AudioOptions, AudioSettings, AudioState, AudioStatus};
 mod wire;
-pub use buffer::{PcmQueue, RenderResult};
+pub use buffer::{PcmQueue, QueueError, RenderResult};
 pub use wire::{
     AudioGrant, FrameReader, FrameWriter, PcmBlock, PcmView, PipeStaging, Request,
     FRAME_HEADER_BYTES, HELLO_BYTES, REQUEST_MAGIC,

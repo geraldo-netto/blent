@@ -155,6 +155,42 @@ mod tests {
     }
 
     #[test]
+    fn t2318_stale_microphone_and_drift_reset_do_not_allocate() {
+        crate::isolated(|| {
+            use blent_config::audio::ClockSample;
+            let mut queue = PcmQueue::new(AudioProfile::new(Direction::Microphone)).unwrap();
+            let (mut producer, mut playback) = channel(&queue);
+            let epoch = Instant::now() - std::time::Duration::from_secs(1);
+            producer.push(block(1), 0).unwrap();
+            let stale = crate::allocations(|| playback.transfer(&mut queue, epoch));
+            assert!(playback.gap);
+            let counter = |frames, nanos| {
+                Some(ClockSample {
+                    epoch: 1,
+                    frames,
+                    nanos,
+                })
+            };
+            let mut first = block(2);
+            first.clock = counter(0, 1);
+            queue.push(first, 0).unwrap();
+            queue.native_clock(counter(0, 1), 0);
+            let mut second = block(3);
+            second.clock = counter(97000, 2_000_000_001);
+            queue.push(second, 2000).unwrap();
+            let drift = crate::allocations(|| {
+                queue.native_clock(counter(96000, 2_000_000_001), 2000);
+            });
+            assert_eq!(queue.queued_frames(), 0);
+            let mut out = [1; 480];
+            let result = queue.render(2000, &mut out).unwrap();
+            assert!(result.silence && result.discontinuity);
+            assert_eq!(out, [0; 480]);
+            assert_eq!((stale, drift), (0, 0));
+        });
+    }
+
+    #[test]
     fn t1587_stale_capture_and_exhausted_publication_cannot_replace_new_audio() {
         let mut queue = PcmQueue::new(AudioProfile::new(Direction::Microphone)).unwrap();
         let (mut producer, mut playback) = channel(&queue);

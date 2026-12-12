@@ -10,6 +10,19 @@ fn block_limit(target: usize) -> usize {
 
 const SCALE: u64 = 1_000_000;
 
+/// Rejections on the native audio thread carry only static data. Ordinary
+/// workers may format or contextualize them after leaving the callback.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct QueueError(&'static str);
+
+impl std::fmt::Display for QueueError {
+    fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        out.write_str(self.0)
+    }
+}
+
+impl std::error::Error for QueueError {}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RenderResult {
     pub silence: bool,
@@ -92,8 +105,10 @@ impl PcmQueue {
         }))
     }
 
-    fn advance_clock(&mut self, now_ms: u64) -> Result<()> {
-        ensure!(now_ms >= self.last_time, "audio clock moved backwards");
+    fn advance_clock(&mut self, now_ms: u64) -> Result<(), QueueError> {
+        if now_ms < self.last_time {
+            return Err(QueueError("audio clock moved backwards"));
+        }
         self.last_time = now_ms;
         let max_age_ms = self.max_age_ms();
         while self
@@ -124,26 +139,29 @@ impl PcmQueue {
         }
     }
 
-    pub fn push(&mut self, block: PcmBlock, now_ms: u64) -> Result<()> {
+    pub fn push(&mut self, block: PcmBlock, now_ms: u64) -> Result<(), QueueError> {
         self.push_captured(block, now_ms, now_ms)
     }
 
     /// Preserve capture age when a native callback retries a delayed handoff.
-    pub fn push_captured(&mut self, block: PcmBlock, captured_ms: u64, now_ms: u64) -> Result<()> {
-        ensure!(
-            now_ms
-                .checked_sub(captured_ms)
-                .is_some_and(|age| age <= self.max_age_ms()),
-            "expired or future audio capture"
-        );
-        ensure!(
-            block.channels == self.channels,
-            "audio queue channel mismatch"
-        );
-        ensure!(
-            self.blocks.back().is_none_or(|(at, _)| *at <= captured_ms),
-            "audio capture out of order"
-        );
+    pub fn push_captured(
+        &mut self,
+        block: PcmBlock,
+        captured_ms: u64,
+        now_ms: u64,
+    ) -> Result<(), QueueError> {
+        if now_ms
+            .checked_sub(captured_ms)
+            .is_none_or(|age| age > self.max_age_ms())
+        {
+            return Err(QueueError("expired or future audio capture"));
+        }
+        if block.channels != self.channels {
+            return Err(QueueError("audio queue channel mismatch"));
+        }
+        if self.blocks.back().is_some_and(|(at, _)| *at > captured_ms) {
+            return Err(QueueError("audio capture out of order"));
+        }
         self.advance_clock(now_ms)?;
         if block.discontinuity {
             self.clear();
@@ -182,15 +200,18 @@ impl PcmQueue {
     /// Ratio of native source/destination frame-counter deltas over the same
     /// observation window. Never subtract clocks belonging to different devices.
     /// Excess drift flushes audio; callers report/re-prime instead of hiding it.
-    pub fn adjust_drift(&mut self, source_frames: u64, destination_frames: u64) -> Result<i32> {
-        ensure!(
-            source_frames > 0 && destination_frames > 0,
-            "empty audio drift window"
-        );
+    pub fn adjust_drift(
+        &mut self,
+        source_frames: u64,
+        destination_frames: u64,
+    ) -> Result<i32, QueueError> {
+        if source_frames == 0 || destination_frames == 0 {
+            return Err(QueueError("empty audio drift window"));
+        }
         let difference = (source_frames as i128 - destination_frames as i128) * SCALE as i128;
         if difference.abs() > MAX_DRIFT_PPM as i128 * destination_frames as i128 {
             self.clear();
-            anyhow::bail!("audio clock drift exceeds 1000 ppm");
+            return Err(QueueError("audio clock drift exceeds 1000 ppm"));
         }
         self.ppm = (difference / destination_frames as i128) as i32;
         Ok(self.ppm)
@@ -198,12 +219,11 @@ impl PcmQueue {
 
     /// Exactly one output block, including stereo channel-aligned interpolation.
     /// No allocations, waits or IO. Partial underflow emits a whole silent block.
-    pub fn render(&mut self, now_ms: u64, output: &mut [i16]) -> Result<RenderResult> {
+    pub fn render(&mut self, now_ms: u64, output: &mut [i16]) -> Result<RenderResult, QueueError> {
         output.fill(0);
-        ensure!(
-            output.len() == BLOCK_FRAMES * self.channels,
-            "invalid audio output buffer"
-        );
+        if output.len() != BLOCK_FRAMES * self.channels {
+            return Err(QueueError("invalid audio output buffer"));
+        }
         self.advance_clock(now_ms)?;
         self.trim_surplus();
         if !self.primed {

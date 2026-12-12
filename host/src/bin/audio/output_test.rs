@@ -2,8 +2,7 @@
 use super::*;
 use blent_config::audio::{AudioProfile, ClockSample, CLOCK_BYTES};
 
-#[path = "../../../tests/support/count_alloc.rs"]
-mod counts;
+use crate::counts;
 
 const LENGTH: usize = 1 + CLOCK_BYTES + BYTES;
 
@@ -62,16 +61,5 @@ fn measure_packets() {
 
 #[test]
 fn t1865_speaker_writer_uses_no_heap_and_clears_silence() {
-    const CHILD: &str = "BLENT_T1865_TEST_CHILD";
-    if std::env::var_os(CHILD).is_some() {
-        measure_packets();
-        return;
-    }
-    let test_name = std::thread::current();
-    let status = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", test_name.name().unwrap(), "--nocapture"])
-        .env(CHILD, "1")
-        .status()
-        .unwrap();
-    assert!(status.success());
+    crate::isolated(measure_packets);
 }
