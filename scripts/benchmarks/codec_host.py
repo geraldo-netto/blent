@@ -65,6 +65,9 @@ def quality(reference, decoded, meta):
         raise ValueError(f'decoded byte count {decoded.stat().st_size} != {expected}')
     source = np.memmap(reference, dtype=np.uint8, mode='r', shape=(frames, frame_bytes))
     target = np.memmap(decoded, dtype=np.uint8, mode='r', shape=(frames, frame_bytes))
+    text_samples = max(0, min(height, HEIGHT_CROP) - 58) * max(0, min(width, 630) - 20)
+    if not text_samples:
+        raise ValueError('text crop contains no sample in the reference geometry')
     errors = dict(all=0, luma=0, text_crop=0)
     for number in range(frames):
         difference = np.subtract(source[number], target[number], dtype=np.int16).astype(np.int32)
@@ -73,7 +76,7 @@ def quality(reference, decoded, meta):
         luma = squared[:width * height].reshape(height, width)
         errors['luma'] += int(luma.sum(dtype=np.int64))
         errors['text_crop'] += int(luma[58:HEIGHT_CROP, 20:630].sum(dtype=np.int64))
-    samples = dict(all=expected, luma=frames * width * height, text_crop=frames * (HEIGHT_CROP - 58) * 610)
+    samples = dict(all=expected, luma=frames * width * height, text_crop=frames * text_samples)
     mse = {key: value / samples[key] for key, value in errors.items()}
     return dict(mse=mse, psnr_db={key: None if value == 0 else 10 * math.log10(255 ** 2 / value) for key, value in mse.items()},
                 decoded_frames=frames, zero_mse_means_lossless=True)

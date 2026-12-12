@@ -50,3 +50,17 @@ class CodecDeliveryTests(unittest.TestCase):
         lossless = dict(psnr_db=dict.fromkeys(names), mse=dict.fromkeys(names, 0))
         self.assertTrue(MATCH.acceptable(lossless, valid, 0))
         self.assertFalse(MATCH.acceptable(valid, lossless, 0))
+
+    def test_t2329_clipped_text_samples_count_only_visible_pixels(self):
+        for width, height in [(22, 60), (640, 760), (4, 4)]:
+            with self.subTest(width=width), tempfile.TemporaryDirectory() as directory:
+                pixels = width * height * 3 // 2
+                raw, decoded = [Path(directory) / n for n in ('raw', 'decoded')]
+                raw.write_bytes(bytes(pixels))
+                decoded.write_bytes(bytes([7]) * pixels)
+                meta = dict(width=width, height=height, frames=1)
+                if width == 4:
+                    with self.assertRaisesRegex(ValueError, 'crop'):
+                        HOST.quality(raw, decoded, meta)
+                else:
+                    self.assertEqual(HOST.quality(raw, decoded, meta)['mse']['text_crop'], 49)
