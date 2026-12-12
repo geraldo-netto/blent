@@ -31,7 +31,12 @@ use futures_util::{SinkExt, StreamExt};
 #[cfg(all(test, target_os = "linux"))]
 use linux::*;
 #[cfg(all(test, target_os = "linux"))]
-use mapping::*;
+use mapping::kwin::{
+    enabled_named_output, fallback_output, map_kwin_device, primary_non_evdi_output,
+    primary_physical_output,
+};
+#[cfg(all(test, target_os = "linux"))]
+use mapping::map_devices_using;
 pub use settings::negotiated_geometry;
 use settings::*;
 #[cfg(all(test, target_os = "linux"))]

@@ -41,32 +41,27 @@ fn t625_readback_requires_bounded_node_and_finite_nine_value_matrix() {
 
 #[test]
 fn t625_topology_missing_device_and_reused_identity_invalidate_readback() {
-    let ident = DeviceIdentity::for_instance(0).unwrap();
-    let list = "Blent Touch id=10 [slave pointer]";
+    let touch = ("10", "Blent Touch");
     let mut cache = Mappings::default();
-    cache.prepare("initial topology", list, &ident);
+    cache.prepare("initial topology", [touch].into_iter());
     let insert = |cache: &mut Mappings| {
         cache
             .devices
-            .insert("10".into(), ("Blent Touch".into(), PROPERTIES.into()));
+            .insert(touch.0.into(), (touch.1.into(), PROPERTIES.into()));
     };
     insert(&mut cache);
-    cache.prepare("initial topology", list, &ident);
+    cache.prepare("initial topology", [touch].into_iter());
     assert_eq!(cache.devices.len(), 1);
-    for (topology, devices) in [
-        ("new geometry, EDID or primary", list),
-        ("new geometry, EDID or primary", ""),
+    for (topology, device) in [
+        ("new geometry, EDID or primary", Some(touch)),
+        ("new geometry, EDID or primary", None),
         (
             "new geometry, EDID or primary",
-            "Blent Touch 2 id=10 [slave pointer]",
-        ),
-        (
-            "new geometry, EDID or primary",
-            "Blent Pointer id=10 [slave pointer]",
+            Some(("10", "Blent Pointer")),
         ),
     ] {
         insert(&mut cache);
-        cache.prepare(topology, devices, &ident);
+        cache.prepare(topology, device.into_iter());
         assert!(cache.devices.is_empty());
     }
 }

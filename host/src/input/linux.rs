@@ -887,11 +887,6 @@ impl<W: Write + AsRawFd> UInputDevice<W> {
     }
 }
 
-pub(super) const KWIN_INPUT_IFACE: &str = "org.kde.KWin.InputDevice";
-
-/// Prefer the enabled primary physical output; otherwise use the first enabled
-/// physical output in the inventory. Pen-only mode drives this host screen,
-/// never another tablet's EVDI connector.
 /// Counts of pen actions received, logged periodically. Hover in particular is
 /// easy to lose somewhere between the tablet's view hierarchy and here, and
 /// without a count there is no way to tell "not sent" from "sent but ignored".

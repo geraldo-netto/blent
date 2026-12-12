@@ -1,5 +1,8 @@
 //! T497: mapping admission and retries use private command adapters only.
+use super::kwin::{map_kwin_device, map_kwin_pass, target_output};
+use super::x11::x11_query;
 use super::*;
+use std::collections::HashSet;
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::time::Duration;
@@ -481,6 +484,63 @@ async fn t2195_unsupported_desktop_reports_manual_mapping_without_native_command
     assert_eq!(
         crate::test_logging::text()
             .matches("manual mapping")
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
+async fn t2198_kwin_last_attempt_refreshes_negative_ownership() {
+    const TEST: &str =
+        "input::mapping::coverage_tests::t2198_kwin_last_attempt_refreshes_negative_ownership";
+    if std::env::var_os("BLENT_T497_MAPPING").is_none() {
+        isolated(TEST);
+        return;
+    }
+    let root = std::path::PathBuf::from(std::env::var_os("HOME").unwrap());
+    physical(&root);
+    let script = r#"#!/bin/sh
+printf '%s\n' "$*" >> "$HOME/bus-calls"
+case "$*" in
+ *available*) echo 'b true';;
+ *devicesSysNames*) echo x >> "$HOME/pass"; echo 'as 1 "event7"';;
+ *set-property*) exit 0;;
+ *outputName*) echo 's "fixture-physical"';;
+ *name*)
+   if [ "$(/usr/bin/wc -l < "$HOME/pass")" -eq 20 ]; then
+     echo 's "Blent Touch"'
+   else
+     echo 's "Other input"'
+   fi;;
+ *) exit 42;;
+esac
+"#;
+    std::fs::write(root.join("busctl"), script).unwrap();
+    map_devices_to_output(
+        blent_config::desktop::Desktop::KdeWayland,
+        &crate::native_commands::AcknowledgedCommands,
+        true,
+        &DeviceIdentity::for_instance(0).unwrap(),
+        None,
+        1,
+    )
+    .await;
+    assert_eq!(
+        std::fs::read_to_string(root.join("pass"))
+            .unwrap()
+            .lines()
+            .count(),
+        20
+    );
+    let trace = std::fs::read_to_string(root.join("bus-calls")).unwrap();
+    assert_eq!(
+        trace.lines().filter(|line| line.ends_with(" name")).count(),
+        6
+    );
+    assert_eq!(
+        trace
+            .lines()
+            .filter(|line| line.ends_with(" outputName"))
             .count(),
         1
     );

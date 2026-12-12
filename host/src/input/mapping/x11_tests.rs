@@ -1,4 +1,9 @@
 //! T577: Xorg provider names are not DRM connector identities.
+use super::x11::{x11_active_outputs, x11_target_output, Target};
+use super::xinput::{
+    map_x11_devices, map_x11_list, report_missing_x11_target, x11_list_entry,
+    x11_unsupported_inventory,
+};
 use super::*;
 use crate::vdisplay::EvdiConnector;
 
@@ -458,7 +463,7 @@ if sys.argv[1] == 'map-to-output':
     let devices="Blent Touch id=20 [slave pointer (2)]\nBlent Pointer id=22 [slave pointer (2)]\nBlent Pen id=21 [slave keyboard (3)]";
     let mut cache = x11_cache::Mappings::default();
     let ident = DeviceIdentity::for_instance(0).unwrap();
-    let output = x11_cache::Target {
+    let output = Target {
         name: "screen".into(),
         topology: "same".into(),
     };

@@ -1,12 +1,7 @@
 //! Retry-local readback: avoid repeating RandR probes inside xinput's mapper.
-use super::{x11_list_entry, x11_query, DeviceIdentity};
+use super::x11::x11_query;
 use crate::native_commands::CommandPort;
 use std::collections::HashMap;
-
-pub(super) struct Target {
-    pub name: String,
-    pub topology: String,
-}
 
 #[derive(Default)]
 pub(super) struct Mappings {
@@ -16,16 +11,16 @@ pub(super) struct Mappings {
 }
 
 impl Mappings {
-    pub fn prepare(&mut self, topology: &str, devices: &str, ident: &DeviceIdentity) {
+    pub fn prepare<'a>(
+        &mut self,
+        topology: &str,
+        devices: impl Iterator<Item = (&'a str, &'a str)>,
+    ) {
         if self.topology != topology {
             self.devices.clear();
             self.topology = topology.into();
         }
-        let present: HashMap<_, _> = devices
-            .lines()
-            .filter_map(|line| x11_list_entry(line, ident))
-            .map(|(id, name, _)| (id, name))
-            .collect();
+        let present: HashMap<_, _> = devices.collect();
         self.devices
             .retain(|id, (name, _)| present.get(id.as_str()) == Some(&name.as_str()));
     }

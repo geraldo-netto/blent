@@ -1,6 +1,8 @@
 //! Match DRM ownership to RandR EDID, never Xorg's provider-dependent names.
+use crate::native_commands::CommandPort;
 use crate::vdisplay::{valid_edid, EvdiConnector};
 use blent_config::edid::MAX_EDID_BYTES;
+use tracing::warn;
 
 pub(super) struct Output<'a> {
     pub name: &'a str,
@@ -36,7 +38,7 @@ pub(super) fn x11_active_outputs(text: &str) -> Vec<Output<'_>> {
     for (index, line) in lines.iter().enumerate() {
         let fields: Vec<_> = line.split_whitespace().collect();
         if fields.get(1) != Some(&"connected")
-            || !fields.iter().any(|field| super::x11_has_geometry(field))
+            || !fields.iter().any(|field| x11_has_geometry(field))
         {
             continue;
         }
@@ -100,4 +102,87 @@ fn physical_output<'a>(active: &[Output<'a>], connectors: &[EvdiConnector]) -> O
         })
         .max_by_key(|output| output.primary)
         .map(|output| output.name)
+}
+
+pub(super) struct Target {
+    pub name: String,
+    pub topology: String,
+}
+
+/// Cached resources suffice while only input devices are arriving. Missing or
+/// stale EDID ownership triggers an explicit refresh at most once per second.
+pub(super) async fn x11_mapping_output(
+    commands: &dyn CommandPort,
+    pen_only: bool,
+    card: Option<u32>,
+    xrandr: &str,
+    connectors: &[crate::vdisplay::EvdiConnector],
+    refresh: bool,
+) -> Result<Option<Target>, ()> {
+    let cached = x11_read_target(commands, pen_only, card, xrandr, connectors, true).await?;
+    if cached.is_some() || !refresh {
+        return Ok(cached);
+    }
+    x11_read_target(commands, pen_only, card, xrandr, connectors, false).await
+}
+
+async fn x11_read_target(
+    commands: &dyn CommandPort,
+    pen_only: bool,
+    card: Option<u32>,
+    xrandr: &str,
+    connectors: &[crate::vdisplay::EvdiConnector],
+    current: bool,
+) -> Result<Option<Target>, ()> {
+    let args: &[&str] = if current {
+        &["--current", "--prop"]
+    } else {
+        &["--prop"]
+    };
+    let report = x11_query(
+        commands,
+        xrandr,
+        args,
+        "xrandr",
+        "xrandr could not query this X11 session",
+    )
+    .await
+    .ok_or(())?;
+    let text = String::from_utf8_lossy(&report.stdout);
+    Ok(
+        x11_target_output(pen_only, &x11_active_outputs(&text), connectors, card).map(|name| {
+            Target {
+                name: name.into(),
+                topology: text.to_string(),
+            }
+        }),
+    )
+}
+
+pub(super) async fn x11_query(
+    commands: &dyn CommandPort,
+    program: &str,
+    args: &[&str],
+    tool: &str,
+    failure: &str,
+) -> Option<std::process::Output> {
+    let Ok(output) = commands.output(program, args).await else {
+        warn!("X11 input mapping needs {}", tool);
+        return None;
+    };
+    if !output.status.success() {
+        warn!("{}", failure);
+        return None;
+    }
+    Some(output)
+}
+
+fn x11_has_geometry(field: &str) -> bool {
+    field.split_once('x').is_some_and(|(w, h)| {
+        w.parse::<u32>().is_ok()
+            && h.split(['+', '-'])
+                .next()
+                .is_some_and(|h| h.parse::<u32>().is_ok())
+            && (h.contains('+') || h.contains('-'))
+    })
 }
