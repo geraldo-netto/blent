@@ -4,6 +4,7 @@ import codec_artifacts
 import codec_host as HOST
 import argparse
 import json
+import math
 from pathlib import Path
 
 
@@ -56,6 +57,8 @@ def main():
     parser.add_argument('--tolerance', type=float, default=0.5)
     parser.add_argument('--vaapi-device', default='/dev/dri/renderD128')
     args = parser.parse_args()
+    if not math.isfinite(args.tolerance) or args.tolerance < 0:
+        parser.error('--tolerance must be finite and nonnegative')
     args.output.mkdir()
     meta = json.loads((args.corpus / 'metadata.json').read_text())
     result = dict(tolerance_db=args.tolerance, baseline='h264_vaapi q18',

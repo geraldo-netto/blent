@@ -15,6 +15,19 @@ SPEC.loader.exec_module(MATCH)
 
 
 class CodecCacheTests(unittest.TestCase):
+    def test_t2299_invalid_tolerance_rejected_before_output(self):
+        import subprocess
+        import sys
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'output'
+            for value in ('nan', 'inf', '-inf', '-0.1'):
+                with self.subTest(value=value):
+                    result = subprocess.run([sys.executable, MATCH.__file__, '--corpus', directory,
+                        '--sweep', directory, '--output', str(output), '--tolerance=' + value],
+                        capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertFalse(output.exists())
+
     def cached(self, directory, diagnostics='', **changes):
         root = Path(directory)
         folder = root / 'sweep/static-h264_vaapi-q18'
