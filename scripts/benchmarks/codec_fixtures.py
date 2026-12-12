@@ -22,7 +22,7 @@ def annex_frames(path):
 
 
 def ivf_frames(path):
-    data = path.read_bytes()
+    data = memoryview(path.read_bytes())
     if data[:4] != b'DKIF' or struct.unpack_from('<H', data, 6)[0] != 32:
         raise ValueError('invalid IVF header')
     offset, frames = 32, []
@@ -83,4 +83,5 @@ def write_fixture(path, mime, meta, config, frames):
         for packet in [config, *frames]:
             if len(packet) > 8 * 1024 * 1024:
                 raise ValueError('codec sample exceeds fixture bound')
-            output.write(struct.pack('>I', len(packet)) + packet)
+            output.write(struct.pack('>I', len(packet)))
+            output.write(packet)

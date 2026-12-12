@@ -31,12 +31,13 @@ def probe_packet_document(path, include_flags=False, timeout=None):
 
 
 def packet_payloads(data, rows):
+    view = memoryview(data)
     packets = []
     for row in rows:
         position, size = int(row['pos']), int(row['size'])
         if position < 0 or size <= 0 or position + size > len(data):
             raise ValueError('invalid packet byte range')
-        packets.append(data[position:position + size])
+        packets.append(view[position:position + size])
     return packets
 
 
