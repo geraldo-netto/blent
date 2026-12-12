@@ -307,3 +307,22 @@ fn t1922_failed_live_inventory_retains_assignment_without_claiming_reachability(
     assert_eq!(status.tablets[0].name(), "Known Model");
     assert!(status.inventory_error.is_none());
 }
+
+#[test]
+fn t2135_only_fields_after_state_supply_the_model() {
+    let identity = Identity::Adb("model:serial_name".into());
+    let session = runtime::TabletSession {
+        identity: identity.clone(),
+        instance: 0,
+        video_port: 8890,
+        input_port: 8891,
+    };
+    let listing = "model:serial_name offline model:Offline\nmodel:serial_name device model:Live_Name\n";
+    let discovered = inventory(listing).unwrap();
+    let mut status = Status::default();
+    query_tablets(&mut status, vec![session], true, || Ok(listing.into()));
+    assert_eq!(discovered[0].identity(), &identity);
+    assert_eq!(status.tablets[0].identity(), &identity);
+    assert_eq!(discovered[0].name(), "Live Name");
+    assert_eq!(status.tablets[0].name(), "Live Name");
+}

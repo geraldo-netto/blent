@@ -3225,7 +3225,7 @@ esac"#
         );
         std::fs::write(&sessions, snapshot).unwrap();
         let mut status = Status::default();
-        apply_tablet_status(&mut status, devices, Some(&sessions));
+        status_poll::apply_tablet_status(&mut status, devices, Some(&sessions));
         // Reap before assertions so a failing regression leaves no test process.
         daemon.kill().unwrap();
         daemon.wait().unwrap();
@@ -3240,7 +3240,7 @@ esac"#
             "WiFi Tablet, Second Tablet"
         );
         let mut stale = Status::default();
-        apply_tablet_status(&mut stale, devices, Some(&sessions));
+        status_poll::apply_tablet_status(&mut stale, devices, Some(&sessions));
         assert!(
             stale.tablets.is_empty(),
             "dead daemon ledger cannot claim active tablets"
@@ -3251,7 +3251,7 @@ esac"#
     fn t135_missing_sessions_do_not_claim_a_charging_phone() {
         let sandbox = Sandbox::new();
         let mut status = Status::default();
-        apply_tablet_status(
+        status_poll::apply_tablet_status(
             &mut status,
             "List of devices attached\nPHONE device model:Phone\n",
             Some(&sandbox.0.join("missing.json")),

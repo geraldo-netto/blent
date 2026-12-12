@@ -29,7 +29,7 @@ fn t1268_assignments_have_individual_rows_even_with_commas_in_names() {
             input_port: 8891 + 2 * instance as u16,
         })
         .collect();
-    apply_tablet_sessions(
+    status_poll::apply_tablet_sessions(
         &mut app.status.lock().unwrap(),
         Some("TABLET0 device model:First,_Tablet\nTABLET1 device model:Second\n"),
         sessions,

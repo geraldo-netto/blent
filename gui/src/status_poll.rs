@@ -28,6 +28,8 @@ trait Source {
 mod linux;
 #[cfg(target_os = "linux")]
 use linux::Platform;
+#[cfg(all(test, target_os = "linux"))]
+pub(crate) use linux::{apply_tablet_sessions, apply_tablet_status};
 #[cfg(windows)]
 mod windows;
 #[cfg(windows)]
