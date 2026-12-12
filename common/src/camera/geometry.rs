@@ -1,4 +1,5 @@
 //! Capture and encoded dimensions reported by the admitted tablet camera.
+use super::bounds;
 use anyhow::{ensure, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -26,15 +27,15 @@ impl Geometry {
 
 pub(super) fn validate_dimensions(width: u32, height: u32) -> Result<()> {
     ensure!(
-        (160..=1920).contains(&width),
+        bounds::WIDTH.contains(&width),
         "camera width must be 160–1920"
     );
     ensure!(
-        (120..=1080).contains(&height),
+        bounds::HEIGHT.contains(&height),
         "camera height must be 120–1080"
     );
     ensure!(
-        width.is_multiple_of(2) && height.is_multiple_of(2),
+        bounds::even_dimension(width) && bounds::even_dimension(height),
         "camera dimensions must be even"
     );
     Ok(())

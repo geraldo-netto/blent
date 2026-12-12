@@ -86,27 +86,35 @@ pub struct Camera {
 }
 impl Camera {
     pub fn validate(&self) -> Result<()> {
+        use crate::camera::bounds;
         self.validate_image()?;
         ensure!(
-            (256..=20000).contains(&self.bitrate) && (256..=20000).contains(&self.min_bitrate),
+            bounds::BITRATE_KBPS.contains(&u32::from(self.bitrate))
+                && bounds::BITRATE_KBPS.contains(&u32::from(self.min_bitrate)),
             "invalid camera bitrate"
         );
         ensure!(
-            (50..=2000).contains(&self.freshness_ms) && self.lens <= 1,
+            bounds::FRESHNESS_MS.contains(&u32::from(self.freshness_ms)) && self.lens <= 1,
             "invalid camera freshness/lens"
         );
         Ok(())
     }
     fn validate_image(&self) -> Result<()> {
+        use crate::camera::bounds;
+        let width = u32::from(self.width);
+        let height = u32::from(self.height);
         ensure!(
-            (160..=1920).contains(&self.width) && self.width.is_multiple_of(2),
+            bounds::WIDTH.contains(&width) && bounds::even_dimension(width),
             "invalid camera width"
         );
         ensure!(
-            (120..=1080).contains(&self.height) && self.height.is_multiple_of(2),
+            bounds::HEIGHT.contains(&height) && bounds::even_dimension(height),
             "invalid camera height"
         );
-        ensure!((5..=30).contains(&self.fps), "invalid camera fps");
+        ensure!(
+            bounds::FPS.contains(&u32::from(self.fps)),
+            "invalid camera fps"
+        );
         Ok(())
     }
 }
@@ -122,11 +130,8 @@ impl Audio {
             (1..=2).contains(&self.processing),
             "invalid audio processing"
         );
-        ensure!(
-            (20..=200).contains(&self.buffer_ms) && self.buffer_ms.is_multiple_of(10),
-            "invalid audio buffer"
-        );
-        Ok(())
+        crate::audio::validate_buffer(self.buffer_ms)
+            .map_err(|_| anyhow::anyhow!("invalid audio buffer"))
     }
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -5,6 +5,7 @@ use clap::{Args, ValueEnum};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 pub mod adjustments;
+pub(crate) mod bounds;
 pub mod brightness;
 pub mod transform;
 pub mod tuning;
@@ -170,9 +171,9 @@ impl CameraProfile {
             "camera rotation must be 0, 90, 180 or 270 degrees"
         );
         geometry::validate_dimensions(self.width, self.height)?;
-        ensure!((5..=30).contains(&self.fps), "camera FPS must be 5–30");
+        ensure!(bounds::FPS.contains(&self.fps), "camera FPS must be 5–30");
         ensure!(
-            (256..=20000).contains(&self.bitrate),
+            bounds::BITRATE_KBPS.contains(&self.bitrate),
             "camera bitrate must be 256–20000 kbit/s"
         );
         Ok(())
@@ -180,11 +181,11 @@ impl CameraProfile {
 
     fn validate_freshness(&self) -> Result<()> {
         ensure!(
-            (256..=20000).contains(&self.min_bitrate),
+            bounds::BITRATE_KBPS.contains(&self.min_bitrate),
             "camera minimum bitrate must be 256–20000 kbit/s"
         );
         ensure!(
-            (50..=2000).contains(&self.freshness_ms),
+            bounds::FRESHNESS_MS.contains(&self.freshness_ms),
             "camera freshness must be 50–2000 ms"
         );
         Ok(())

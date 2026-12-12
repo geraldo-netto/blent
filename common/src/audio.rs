@@ -67,16 +67,20 @@ impl AudioProfile {
     }
 
     pub fn validate(self) -> Result<()> {
-        ensure!(
-            (20..=200).contains(&self.buffer_ms),
-            "audio buffer must be 20–200 ms"
-        );
-        ensure!(
-            self.buffer_ms.is_multiple_of(10),
-            "audio buffer must use 10 ms steps"
-        );
-        Ok(())
+        validate_buffer(self.buffer_ms)
     }
+}
+
+pub(crate) fn validate_buffer(buffer_ms: u16) -> Result<()> {
+    ensure!(
+        (20..=200).contains(&buffer_ms),
+        "audio buffer must be 20–200 ms"
+    );
+    ensure!(
+        buffer_ms.is_multiple_of(10),
+        "audio buffer must use 10 ms steps"
+    );
+    Ok(())
 }
 
 /// Advertise only native, validated capabilities for the current endpoint/route.

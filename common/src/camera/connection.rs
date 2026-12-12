@@ -16,12 +16,12 @@ impl CameraProfile {
     pub fn invitation_profile(&self) -> Result<Camera> {
         self.validate()?;
         Ok(Camera {
-            width: self.width as u16,
-            height: self.height as u16,
-            fps: self.fps as u8,
-            bitrate: self.bitrate as u16,
-            min_bitrate: self.min_bitrate as u16,
-            freshness_ms: self.freshness_ms as u16,
+            width: self.width.try_into()?,
+            height: self.height.try_into()?,
+            fps: self.fps.try_into()?,
+            bitrate: self.bitrate.try_into()?,
+            min_bitrate: self.min_bitrate.try_into()?,
+            freshness_ms: self.freshness_ms.try_into()?,
             lens: match self.lens {
                 Lens::Front => 0,
                 Lens::Rear => 1,

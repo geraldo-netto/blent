@@ -21,7 +21,10 @@ impl AutoBrightness {
             profile.shadow_strength <= 100,
             "shadow strength must be 0–100"
         );
-        ensure!((5..=30).contains(&profile.fps), "camera FPS must be 5–30");
+        ensure!(
+            super::bounds::FPS.contains(&profile.fps),
+            "camera FPS must be 5–30"
+        );
         Ok(Self {
             width: profile.width as usize,
             height: profile.height as usize,
