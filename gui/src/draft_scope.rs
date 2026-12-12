@@ -122,19 +122,26 @@ impl Scope {
         edited: &FileConfig,
         saved: &FileConfig,
     ) -> Option<Tab> {
-        let changes = match self.changed_fields(edited, saved) {
-            Ok(changes) => changes,
-            Err(error) => {
-                ui.label(format!("Unable to list pending fields: {error}"));
-                return None;
-            }
-        };
-        if changes.is_empty() {
+        show_projection(ui, self.changed_fields(edited, saved))
+    }
+}
+
+fn show_projection(
+    ui: &mut egui::Ui,
+    projection: Result<&[Change], toml::ser::Error>,
+) -> Option<Tab> {
+    let changes = match projection {
+        Ok(changes) => changes,
+        Err(error) => {
+            ui.label(format!("Unable to list pending fields: {error}"));
             return None;
         }
-        ui.label(format!("{} unsaved fields · all settings", changes.len()));
-        details(ui, changes)
+    };
+    if changes.is_empty() {
+        return None;
     }
+    ui.label(format!("{} unsaved fields · all settings", changes.len()));
+    details(ui, changes)
 }
 
 fn details(ui: &mut egui::Ui, changes: &[Change]) -> Option<Tab> {
@@ -156,6 +163,24 @@ fn details(ui: &mut egui::Ui, changes: &[Change]) -> Option<Tab> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn t2307_serialization_failure_renders_feedback_without_a_navigation_target() {
+        let context = egui::Context::default();
+        let output = context.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                let error = Value::try_from(None::<bool>).unwrap_err();
+                assert!(show_projection(ui, Err(error)).is_none());
+            });
+        });
+        let mut labels = Vec::new();
+        for shape in output.shapes {
+            crate::test_shapes::collect_text_rects(&shape.shape, &mut labels);
+        }
+        assert!(labels
+            .iter()
+            .any(|(text, _)| text.contains("Unable to list pending fields")));
+    }
 
     #[test]
     fn t1782_summary_covers_nested_edits_and_removed_optional_values_without_exposing_values() {
