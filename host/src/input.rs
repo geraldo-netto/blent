@@ -23,7 +23,7 @@ mod mapping;
 mod settings;
 mod wire;
 
-use crate::media::EncoderSettings;
+use crate::{listener_retry, media::EncoderSettings};
 use anyhow::{Context, Result};
 use backend::{InputBackend, InputSink, PenSample};
 pub use config::InputConfig;
@@ -216,8 +216,6 @@ impl InputServer {
             );
         }
         let controllers = Arc::new(Controllers::new(self.backend.sink()));
-        let mut tasks = tokio::task::JoinSet::new();
-        let slots = Arc::new(tokio::sync::Semaphore::new(16));
 
         // The native adapter owns display identity and mapping. Follow attachment
         // and mode until this server ends, releasing held input on transitions.
@@ -230,52 +228,45 @@ impl InputServer {
 
         let config = self.config.clone();
 
-        let mut acceptance = crate::listener_retry::Accept::default();
-        loop {
-            let accept = tokio::select! {
-                res = acceptance.next(&listener) => res,
-                _ = tasks.join_next(), if !tasks.is_empty() => continue,
-                completion = native.join_next() => {
-                    completion.context("Native input worker missing")??;
-                    anyhow::bail!("Native input worker completed unexpectedly");
+        listener_retry::serve(
+            listener,
+            16,
+            |error| error!("Input accept failed: {}", error),
+            |_| {},
+            |socket, peer| {
+                let mut incoming = PendingInput::new(socket);
+                incoming.fixed_mode = self.fixed_mode;
+                incoming.activity = self.activity.clone();
+                incoming.attachment = self
+                    .attachment
+                    .as_ref()
+                    .map(|attachment| attachment.lease());
+                info!("Input client: {}", peer);
+                let cfg = config.clone();
+                let settings = self.settings_tx.clone();
+                let mode_tx = self.mode_tx.clone();
+                let latency = self.latency.clone();
+                let devices = controllers.clone();
+                let relaunch = self.relaunch.clone();
+                async move {
+                    if let Err(e) = handle_connection(
+                        incoming, cfg, settings, mode_tx, latency, devices, relaunch,
+                    )
+                    .await
+                    {
+                        warn!("Input handler {}: {}", peer, e);
+                    }
                 }
-            };
-
-            let (socket, peer) = match accept {
-                Ok(s) => s,
-                Err(e) => {
-                    error!("Input accept failed: {}", e);
-                    continue;
-                }
-            };
-
-            let Ok(permit) = slots.clone().try_acquire_owned() else {
-                continue;
-            };
-            let mut incoming = PendingInput::new(socket);
-            incoming.fixed_mode = self.fixed_mode;
-            incoming.activity = self.activity.clone();
-            incoming.attachment = self
-                .attachment
-                .as_ref()
-                .map(|attachment| attachment.lease());
-            info!("Input client: {}", peer);
-            let cfg = config.clone();
-            let settings = self.settings_tx.clone();
-            let mode_tx = self.mode_tx.clone();
-            let latency = self.latency.clone();
-            let devices = controllers.clone();
-            let relaunch = self.relaunch.clone();
-            tasks.spawn(async move {
-                let _permit = permit;
-                if let Err(e) =
-                    handle_connection(incoming, cfg, settings, mode_tx, latency, devices, relaunch)
-                        .await
-                {
-                    warn!("Input handler {}: {}", peer, e);
-                }
-            });
-        }
+            },
+            async move {
+                native
+                    .join_next()
+                    .await
+                    .context("Native input worker missing")??;
+                anyhow::bail!("Native input worker completed unexpectedly");
+            },
+        )
+        .await
     }
 }
 

@@ -12,6 +12,7 @@ mod write_tests;
 #[cfg(all(test, target_os = "linux"))]
 mod resources;
 
+use crate::listener_retry;
 use crate::media::CodecConfig;
 use crate::media::VideoPacket;
 use crate::media_storage::MediaBytes as Bytes;
@@ -97,48 +98,33 @@ impl StreamServer {
         video_tx: crate::video_queue::VideoSender,
         listener: TcpListener,
     ) -> Result<()> {
-        // Dropping this server future also cancels every accepted connection.
-        let mut clients = tokio::task::JoinSet::new();
-        let slots = Arc::new(tokio::sync::Semaphore::new(MAX_CLIENTS));
-
-        let mut acceptance = crate::listener_retry::Accept::default();
-        loop {
-            let accept = tokio::select! {
-                res = acceptance.next(&listener) => res,
-                _ = clients.join_next(), if !clients.is_empty() => continue,
-            };
-
-            let (socket, peer) = match accept {
-                Ok(s) => s,
-                Err(e) => {
-                    error!("Accept failed: {}", e);
-                    continue;
+        listener_retry::serve(
+            listener,
+            MAX_CLIENTS,
+            |error| error!("Accept failed: {}", error),
+            |peer| warn!("Video client limit reached — dropping {}", peer),
+            |socket, peer| {
+                info!("Client connected: {}", peer);
+                let tx = video_tx.clone();
+                let idr_wanted = self.idr_wanted.clone();
+                let cc = self.codec_config.clone();
+                let token = self.config.token.clone();
+                let lease = self
+                    .attachment
+                    .as_ref()
+                    .map(crate::attachment::Attachment::lease);
+                async move {
+                    if let Err(e) =
+                        Self::handle_attached_client(socket, tx, cc, token, idr_wanted, lease).await
+                    {
+                        warn!("Client {} disconnected: {}", peer, e);
+                    }
+                    info!("Client {} session ended", peer);
                 }
-            };
-
-            let Ok(permit) = slots.clone().try_acquire_owned() else {
-                warn!("Video client limit reached — dropping {}", peer);
-                continue;
-            };
-            info!("Client connected: {}", peer);
-            let tx = video_tx.clone();
-            let idr_wanted = self.idr_wanted.clone();
-            let cc = self.codec_config.clone();
-            let token = self.config.token.clone();
-            let lease = self
-                .attachment
-                .as_ref()
-                .map(crate::attachment::Attachment::lease);
-            clients.spawn(async move {
-                let _permit = permit;
-                if let Err(e) =
-                    Self::handle_attached_client(socket, tx, cc, token, idr_wanted, lease).await
-                {
-                    warn!("Client {} disconnected: {}", peer, e);
-                }
-                info!("Client {} session ended", peer);
-            });
-        }
+            },
+            std::future::pending(),
+        )
+        .await
     }
 
     async fn handle_attached_client(

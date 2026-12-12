@@ -1,29 +1,68 @@
 //! A failed accept funds one retry deadline; successful/idle accepts need no timer.
 //! The server owns this scalar state. Each call borrows its listener; cancellation
 //! preserves the deadline and admits no socket (Tokio accept is cancellation safe).
-use std::{io, net::SocketAddr, time::Duration};
+use std::{future::Future, io, net::SocketAddr, sync::Arc, time::Duration};
 const RETRY_DELAY: Duration = Duration::from_millis(100);
 
 use tokio::{
     net::{TcpListener, TcpStream},
+    sync::Semaphore,
+    task::JoinSet,
     time::Instant,
 };
 
 #[derive(Default)]
-pub(crate) struct Accept {
+struct Accept {
     retry: Option<Instant>,
 }
 impl Accept {
-    pub(crate) async fn next(
-        &mut self,
-        listener: &TcpListener,
-    ) -> io::Result<(TcpStream, SocketAddr)> {
+    async fn next(&mut self, listener: &TcpListener) -> io::Result<(TcpStream, SocketAddr)> {
         if let Some(deadline) = self.retry {
             tokio::time::sleep_until(deadline).await;
         }
         let result = listener.accept().await;
         self.retry = result.as_ref().err().map(|_| Instant::now() + RETRY_DELAY);
         result
+    }
+}
+
+/// Own the listener and every admitted client task until stop or cancellation.
+/// The stop future races each accept and reap. Socket admission holds one
+/// permit through the entire client handler and drops excess sockets at once.
+pub(crate) async fn serve<T, F: Future<Output = ()> + Send + 'static>(
+    listener: TcpListener,
+    limit: usize,
+    accept_error: impl Fn(io::Error),
+    at_limit: impl Fn(SocketAddr),
+    mut client: impl FnMut(TcpStream, SocketAddr) -> F,
+    stop: impl Future<Output = T>,
+) -> T {
+    let mut tasks = JoinSet::new();
+    let slots = Arc::new(Semaphore::new(limit));
+    let mut acceptance = Accept::default();
+    tokio::pin!(stop);
+    loop {
+        let accepted = tokio::select! {
+            result = acceptance.next(&listener) => result,
+            _ = tasks.join_next(), if !tasks.is_empty() => continue,
+            result = &mut stop => return result,
+        };
+        let (socket, peer) = match accepted {
+            Ok(accepted) => accepted,
+            Err(error) => {
+                accept_error(error);
+                continue;
+            }
+        };
+        let Ok(permit) = slots.clone().try_acquire_owned() else {
+            at_limit(peer);
+            continue;
+        };
+        let handler = client(socket, peer);
+        tasks.spawn(async move {
+            let _permit = permit;
+            handler.await;
+        });
     }
 }
 

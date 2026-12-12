@@ -120,6 +120,7 @@ struct FakeBackend {
     sink: Arc<Recorder>,
     started: Arc<tokio::sync::Notify>,
     stopped: Arc<tokio::sync::Notify>,
+    finish: Arc<tokio::sync::Notify>,
 }
 struct OnDrop(Arc<tokio::sync::Notify>);
 impl Drop for OnDrop {
@@ -138,19 +139,17 @@ impl InputBackend for FakeBackend {
         _config: InputConfig,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
         let (started, stopped) = (self.started.clone(), self.stopped.clone());
+        let finish = self.finish.clone();
         Box::pin(async move {
             let _cleanup = OnDrop(stopped);
             started.notify_one();
-            std::future::pending::<()>().await;
+            finish.notified().await;
         })
     }
 }
 
-#[tokio::test]
-async fn t370_server_cancels_injected_backend_when_owner_ends() {
-    let started = Arc::new(tokio::sync::Notify::new());
-    let stopped = Arc::new(tokio::sync::Notify::new());
-    let server = InputServer::with_backend(
+fn injected_server(backend: FakeBackend) -> InputServer {
+    InputServer::with_backend(
         InputConfig {
             port: 0,
             ..InputConfig::default()
@@ -160,12 +159,20 @@ async fn t370_server_cancels_injected_backend_when_owner_ends() {
         crate::latency::LatencyTracker::new(),
         Arc::new(tokio::sync::Notify::new()),
         watch::channel(false).1,
-        Arc::new(FakeBackend {
-            sink: Arc::new(Recorder::default()),
-            started: started.clone(),
-            stopped: stopped.clone(),
-        }),
-    );
+        Arc::new(backend),
+    )
+}
+
+#[tokio::test]
+async fn t370_server_cancels_injected_backend_when_owner_ends() {
+    let started = Arc::new(tokio::sync::Notify::new());
+    let stopped = Arc::new(tokio::sync::Notify::new());
+    let server = injected_server(FakeBackend {
+        sink: Arc::new(Recorder::default()),
+        started: started.clone(),
+        stopped: stopped.clone(),
+        finish: Default::default(),
+    });
     let listener = server.bind().await.unwrap();
     assert!(server.native_completion().is_none());
     let task = tokio::spawn(async move { server.run_with_listener(listener).await });
@@ -177,6 +184,45 @@ async fn t370_server_cancels_injected_backend_when_owner_ends() {
     tokio::time::timeout(std::time::Duration::from_secs(1), stopped.notified())
         .await
         .unwrap();
+}
+
+#[tokio::test]
+async fn t2191_input_worker_exit_retires_admitted_client() {
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    let finish = Arc::new(tokio::sync::Notify::new());
+    let server = injected_server(FakeBackend {
+        sink: Arc::new(Recorder::default()),
+        started: Default::default(),
+        stopped: Default::default(),
+        finish: finish.clone(),
+    });
+    let listener = server.bind().await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { server.run_with_listener(listener).await });
+    let (mut client, _) = timeout(
+        Duration::from_secs(2),
+        tokio_tungstenite::connect_async(format!("ws://{addr}")),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    finish.notify_one();
+    let error = timeout(Duration::from_secs(2), task)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap_err();
+    assert_eq!(
+        error.to_string(),
+        "Native input worker completed unexpectedly"
+    );
+    timeout(Duration::from_secs(2), async {
+        while let Some(Ok(_)) = client.next().await {}
+    })
+    .await
+    .expect("T2191 native worker exit retained the admitted input connection");
 }
 
 fn t281_attachment() -> crate::attachment::Attachment {
