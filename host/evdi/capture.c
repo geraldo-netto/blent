@@ -133,17 +133,41 @@ static void reject_mode(capture_context_t *capture) {
     (*capture->running) = 0;
 }
 
-static int validate_frame_format(capture_context_t *capture, struct evdi_mode mode) {
-    /* Validated byte order is passed to conversion/cursor composition; only
-       canonical fallback normalizes RGBA. Packed 10-bit layouts are unsupported. */
-    if (mode.bits_per_pixel != 32 ||
-            (mode.pixel_format != 0x34325258 && mode.pixel_format != 0x34325241 &&
-             mode.pixel_format != 0x34324258 && mode.pixel_format != 0x34324241)) {
+typedef struct
+{
+    uint32_t fourcc;
+    pixel_order_t order;
+    int alpha;
+} drm_pixel_format_t;
+
+/* Both consumers borrow immutable process-lifetime metadata. Only cursor
+ * composition consumes alpha. The framebuffer converter ignores byte four. */
+static const drm_pixel_format_t *describe_drm_format(uint32_t fourcc)
+{
+    static const drm_pixel_format_t formats[] = {
+        {0x34325258, PIXEL_BGRA, 0}, /* XR24 */
+        {0x34325241, PIXEL_BGRA, 1}, /* AR24 */
+        {0x34324258, PIXEL_RGBA, 0}, /* XB24 */
+        {0x34324241, PIXEL_RGBA, 1}, /* AB24 */
+    };
+    for (size_t i = 0; i < sizeof(formats) / sizeof(formats[0]); ++i)
+    {
+        if (formats[i].fourcc == fourcc)
+            return &formats[i];
+    }
+    return NULL;
+}
+
+static const drm_pixel_format_t *validate_frame_format(capture_context_t *capture, struct evdi_mode mode)
+{
+    const drm_pixel_format_t *format = describe_drm_format(mode.pixel_format);
+    if (mode.bits_per_pixel != 32 || !format)
+    {
         fprintf(stderr, "[evdi-helper] Unsupported framebuffer format; need XRGB/ARGB/XBGR/ABGR8888\n");
         reject_mode(capture);
-        return 0;
+        return NULL;
     }
-    return 1;
+    return format;
 }
 
 static int validate_mode_dimensions(capture_context_t *capture, struct evdi_mode mode) {
@@ -181,8 +205,9 @@ static int retire_mode_buffers(capture_context_t *capture) {
     return 1;
 }
 
-static int configure_mode_geometry(capture_context_t *capture, struct evdi_mode mode) {
-    int new_swap_rb = mode.pixel_format == 0x34324258 || mode.pixel_format == 0x34324241;
+static int configure_mode_geometry(capture_context_t *capture, struct evdi_mode mode, pixel_order_t order)
+{
+    int new_swap_rb = order == PIXEL_RGBA;
     int new_w = mode.width;
     int new_h = mode.height;
     int new_bpp = mode.bits_per_pixel / 8;
@@ -266,17 +291,19 @@ static int mode_buffers_allocated(capture_context_t *capture) {
     return capture->framebuffer && frame_exchange_allocated(capture->frames);
 }
 
-static void on_mode_changed(struct evdi_mode mode, void *user_data) {
+static void on_mode_changed(struct evdi_mode mode, void *user_data)
+{
     capture_context_t *capture = user_data;
     if (capture->capture_failed) return;
     fprintf(stderr, "[evdi-helper] Mode: %dx%d@%dHz %dbpp fmt=0x%x\n",
             mode.width, mode.height, mode.refresh_rate,
             mode.bits_per_pixel, mode.pixel_format);
-    if (!validate_frame_format(capture, mode) || !validate_mode_dimensions(capture, mode)) return;
+    const drm_pixel_format_t *format = validate_frame_format(capture, mode);
+    if (!format || !validate_mode_dimensions(capture, mode)) return;
     printf("MODE_CHANGED %d %d %d\n", mode.width, mode.height, mode.refresh_rate);
     fflush(stdout);
 
-    if (!configure_mode_geometry(capture, mode)) return;
+    if (!configure_mode_geometry(capture, mode, format->order)) return;
 
     allocate_framebuffer(capture);
     allocate_stream_buffers(capture);
@@ -403,14 +430,13 @@ static void on_crtc_state(int state, void *user_data) {
     fprintf(stderr, "[evdi-helper] CRTC state: %d\n", state);
 }
 
-static int cursor_event_image(struct evdi_cursor_set event, cursor_image_t *image) {
-    switch (event.pixel_format) {
-    case 0x34325241: image->alpha = 1; break; /* AR24 */
-    case 0x34325258: break; /* XR24 */
-    case 0x34324241: image->alpha = 1; image->swap_rb = 1; break; /* AB24 */
-    case 0x34324258: image->swap_rb = 1; break; /* XB24 */
-    default: return 0;
-    }
+static int cursor_event_image(struct evdi_cursor_set event, cursor_image_t *image)
+{
+    const drm_pixel_format_t *format = describe_drm_format(event.pixel_format);
+    if (!format)
+        return 0;
+    image->alpha = format->alpha;
+    image->swap_rb = format->order == PIXEL_RGBA;
     image->pixels = (const unsigned char *)event.buffer;
     image->length = event.buffer_length;
     image->width = event.width; image->height = event.height; image->stride = event.stride;
