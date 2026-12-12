@@ -3,7 +3,7 @@ package com.blent
 /** Bounded stereo interpolation; native counters and queue age use separate clocks. */
 internal class AudioPlaybackQueue(targetMs: Int, private val clock: () -> Long) {
     private val budget = AudioBufferBudget(targetMs)
-    private val blocks = java.util.ArrayDeque<PlaybackChunk>(budget.capacity)
+    private val blocks = ArrayDeque<PlaybackChunk>(budget.capacity)
     private val drift = AudioClockDrift()
     private var primed = false
     private var discontinuity = false
@@ -38,7 +38,7 @@ internal class AudioPlaybackQueue(targetMs: Int, private val clock: () -> Long) 
         val end = phase + 480 * step
         val needed = (phase + 479 * step + 999_999) / 1_000_000 + 1
         if (blocks.size * 480 - offset < maxOf(needed, end / 1_000_000)) { clear(); return null }
-        val at = blocks.first.at
+        val at = blocks.first().at
         val result = PlaybackChunk(outputSamples(step), at, discontinuity)
         // The sole renderer flushes before writing this chunk. Its next epoch
         // restarts drift measurement without dropping the remaining fresh PCM.
@@ -51,27 +51,25 @@ internal class AudioPlaybackQueue(targetMs: Int, private val clock: () -> Long) 
     // Identity consumes the entire first block before poll returns. No remaining
     // queue entry may borrow this mutable array; fractional/offset paths copy.
     private fun outputSamples(step: Long): ShortArray =
-        if (ppm == 0 && phase == 0L && offset == 0) blocks.first.samples else interpolate(step)
+        if (ppm == 0 && phase == 0L && offset == 0) blocks.first().samples else interpolate(step)
 
     private fun interpolate(step: Long): ShortArray {
         val samples = ShortArray(960)
-        // Snapshot at most 21 references; the arrays remain queue-owned during this call.
-        val source = blocks.toTypedArray()
         for (frame in 0 until 480) {
             val position = phase + frame * step
             val index = position / 1_000_000
             val fraction = position % 1_000_000
             for (channel in 0..1) {
-                val first = sample(source, index.toInt(), channel)
-                val next = sample(source, index.toInt() + if (fraction != 0L) 1 else 0, channel)
+                val first = sample(index.toInt(), channel)
+                val next = sample(index.toInt() + if (fraction != 0L) 1 else 0, channel)
                 samples[frame * 2 + channel] = (first + (next - first) * fraction / 1_000_000).toShort()
             }
         }
         return samples
     }
-    private fun sample(source: Array<PlaybackChunk>, frame: Int, channel: Int): Long {
+    private fun sample(frame: Int, channel: Int): Long {
         val at = offset + frame
-        return source[at / 480].samples[(at % 480) * 2 + channel].toLong()
+        return blocks[at / 480].samples[(at % 480) * 2 + channel].toLong()
     }
     private fun consume(frames: Int) {
         offset += frames
@@ -95,7 +93,7 @@ internal class AudioPlaybackQueue(targetMs: Int, private val clock: () -> Long) 
         val now = clock()
         require(now >= lastTime) { "Audio clock moved backwards." }
         lastTime = now
-        while (blocks.peekFirst()?.let { now - it.at > budget.maxAgeMs } == true) {
+        while (blocks.firstOrNull()?.let { now - it.at > budget.maxAgeMs } == true) {
             dropOldest(); primed = false
         }
         return now
