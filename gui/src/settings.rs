@@ -61,6 +61,13 @@ pub struct PendingSave {
 // abnormal process termination still relies on atomic old/new file replacement.
 
 impl PendingSave {
+    #[cfg(test)]
+    pub(super) fn completed_for_test(saved: Saved) -> Self {
+        Self {
+            worker: std::thread::spawn(move || Ok(saved)),
+        }
+    }
+
     pub fn start(
         store: impl SettingsEdits + 'static,
         submitted: FileConfig,

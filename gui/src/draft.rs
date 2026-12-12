@@ -32,6 +32,10 @@ impl Draft {
         }
     }
 
+    pub(super) fn has_save_warning(&self) -> bool {
+        self.warning.is_some()
+    }
+
     fn apply(&mut self, store: ConfigStore, restart: bool) {
         let restart = (restart && self.scope.restart(&self.edited, &self.saved))
             .then(|| Box::new(restart_daemon) as settings::Restart);
@@ -139,7 +143,7 @@ impl App {
     }
 
     pub(super) fn footer_visible(&self) -> bool {
-        self.draft.warning.is_some()
+        self.draft.has_save_warning()
             || self.draft.edited != self.draft.saved
             || self.busy()
             || self.tab.section() == Tab::Settings

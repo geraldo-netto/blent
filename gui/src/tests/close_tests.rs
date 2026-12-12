@@ -224,6 +224,64 @@ fn t1783_save_on_close_waits_and_does_not_restart_displays() {
 }
 
 #[test]
+fn t2382_unconfirmed_durability_blocks_close_until_dismissed() {
+    check_save_warning(
+        Some("sync fixture".into()),
+        None,
+        "Disk durability is unconfirmed",
+    );
+}
+
+#[test]
+fn t2382_pipe_failure_blocks_close_until_dismissed() {
+    check_save_warning(
+        None,
+        Some(Err("pipe fixture".into())),
+        "pipe request failed",
+    );
+}
+
+fn check_save_warning(
+    durability_warning: Option<String>,
+    pipe: Option<Result<(), String>>,
+    expected: &str,
+) {
+    let (_root, mut app) = settings_test_app(Tab::Overview);
+    let context = egui::Context::default();
+    app.close_intent = window_lifecycle::CloseIntent::Saving;
+    app.draft.pending = Some(settings::PendingSave::completed_for_test(settings::Saved {
+        submitted: app.draft.edited.clone(),
+        config: app.draft.edited.clone(),
+        durability_warning,
+        pipe,
+        restart: None,
+    }));
+    wait_for_work(&mut app);
+    assert_eq!(app.draft.saved, app.draft.edited);
+    let output = context.run(Default::default(), |ctx| app.show_window(ctx));
+    assert!(!output.viewport_output[&egui::ViewportId::ROOT]
+        .commands
+        .contains(&egui::ViewportCommand::Close));
+    app.message.clear();
+    let output = close_frame(&mut app, &context);
+    assert!(output.viewport_output[&egui::ViewportId::ROOT]
+        .commands
+        .contains(&egui::ViewportCommand::CancelClose));
+    let labels = window_test_frame(&mut app, &context, vec![]);
+    assert!(labels.iter().any(|(text, _)| text.contains(expected)));
+    click_settings_text(
+        &mut app,
+        &context,
+        "Dismiss save warning",
+        window_test_frame,
+    );
+    let output = close_frame(&mut app, &context);
+    assert!(!output.viewport_output[&egui::ViewportId::ROOT]
+        .commands
+        .contains(&egui::ViewportCommand::CancelClose));
+}
+
+#[test]
 fn t1783_failed_save_keeps_dialog_and_draft_for_retry() {
     let (root, mut app) = settings_test_app(Tab::Settings);
     let path = root.path().join("invalid.toml");
