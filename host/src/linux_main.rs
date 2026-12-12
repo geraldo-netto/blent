@@ -3,6 +3,7 @@ use blent::adb_inventory;
 use blent::adb_inventory::package_presence;
 use blent::usb::Adb;
 use blent::annex_scan;
+use blent::bounded_line;
 #[cfg(all(test, not(feature = "inproc-encoder")))]
 use blent::ffmpeg_args;
 use blent::transport::{attachment_identity, current_transport, select_device_transports};

@@ -5,7 +5,7 @@ use std::sync::{
     Arc,
 };
 use std::time::Duration;
-use tokio::io::AsyncWriteExt;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt};
 
 fn bounded<R: AsyncRead + Unpin>(lines: &Lines<R>) {
     assert!(lines.bytes.len() <= MAX_RECORD_BYTES);

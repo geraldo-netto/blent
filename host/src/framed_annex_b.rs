@@ -7,7 +7,7 @@ use crate::{
     media_storage::MediaBytes,
 };
 use anyhow::{ensure, Context, Result};
-use tokio::io::{AsyncBufRead, AsyncBufReadExt, AsyncReadExt};
+use tokio::io::{AsyncBufRead, AsyncReadExt};
 
 const MAX_LINE: usize = 512;
 const MAX_HEADERS: usize = 32;
@@ -136,23 +136,11 @@ impl FramedAnnexB {
 
 async fn read_line(input: &mut (impl AsyncBufRead + Unpin), line: &mut Vec<u8>) -> Result<()> {
     line.clear();
-    loop {
-        let available = input.fill_buf().await?;
-        if available.is_empty() {
-            ensure!(line.is_empty(), "Truncated encoded packet header");
-            return Ok(());
-        }
-        let newline = available.iter().position(|&byte| byte == b'\n');
-        let length = newline.map_or(available.len(), |index| index + 1);
-        ensure!(
-            length <= MAX_LINE - line.len(),
-            "Encoded packet header exceeds limit"
-        );
-        line.extend_from_slice(&available[..length]);
-        input.consume(length);
-        if newline.is_some() {
-            return Ok(());
-        }
+    use crate::bounded_line::{read, LineEnd};
+    match read(input, line, MAX_LINE).await? {
+        LineEnd::Complete | LineEnd::Eof => Ok(()),
+        LineEnd::Partial => anyhow::bail!("Truncated encoded packet header"),
+        LineEnd::Limit => anyhow::bail!("Encoded packet header exceeds limit"),
     }
 }
 
