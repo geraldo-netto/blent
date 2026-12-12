@@ -356,3 +356,31 @@ fn t992_audio_explicit_usb_factory_never_looks_up_adb_or_selects_fallback() {
         String::from_utf8_lossy(&result.stderr)
     );
 }
+
+#[cfg(feature = "accessory-transport")]
+#[tokio::test]
+async fn t2149_direct_usb_connection_keeps_the_original_observation() {
+    const CHILD: &str = "BLENT_T2149_PRIVATE_AUDIO_RUNTIME";
+    if std::env::var_os(CHILD).is_none() {
+        let root = tempfile::tempdir().unwrap();
+        let result = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "audio::connection_tests::t2149_direct_usb_connection_keeps_the_original_observation"])
+            .env(CHILD, "1")
+            .env("XDG_RUNTIME_DIR", root.path().join("runtime"))
+            .env("XDG_STATE_HOME", root.path().join("state"))
+            .env("PATH", root.path())
+            .output().unwrap();
+        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stdout));
+        return;
+    }
+    let report = Report::new(watch::channel(Default::default()).0);
+    let mut options = AudioOptions::new(Direction::Speakers);
+    options.usb_peer = Some("ab".repeat(32));
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let bridge = connection(&options, &listener, &"ab".repeat(32), &report).await.unwrap();
+    assert!(!report.native_retired());
+    bridge.close().await.unwrap();
+    drop(bridge);
+    report.wait_native().await;
+    assert!(report.native_retired());
+}

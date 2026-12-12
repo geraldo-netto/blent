@@ -1,6 +1,7 @@
 //! Retained temporary mappings. External tools must leave admitted endpoints
 //! unchanged through cleanup; unrelated ADB operations remain independent.
 use anyhow::{ensure, Result};
+use blent_config::retirement::observations::Reservation;
 use blent_config::retirement::{Admission, Completion, Observe, Pool};
 use std::{
     io,
@@ -107,7 +108,7 @@ impl Lease {
         adb: PathBuf,
         serial: Option<&str>,
         listener: &tokio::net::TcpListener,
-        observe: &(dyn Fn(Completion) -> Result<()> + Send + Sync),
+        original: Reservation,
     ) -> Result<Self> {
         let local = listener.local_addr()?.port();
         ensure!(local != 0, "ADB media port must be nonzero");
@@ -117,7 +118,7 @@ impl Lease {
         };
         ensure!(!serial.trim().is_empty(), "missing tablet serial");
         let admission = reserve()?;
-        observe(admission.completion())?;
+        original.bind(admission.completion());
         let local_listener = TcpListener::from(socket2::SockRef::from(listener).try_clone()?);
         let endpoint = TcpListener::bind("127.0.0.1:0")?;
         let remote = format!("tcp:{}", endpoint.local_addr()?.port());

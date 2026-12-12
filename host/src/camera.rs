@@ -124,19 +124,13 @@ async fn connection(
 ) -> Result<Box<dyn Connection<CameraProfile>>> {
     match profile.target()? {
         target @ (None | Some(Identity::Adb(_))) => {
-            let reservation = std::sync::Mutex::new(Some(
-                _status.reserve_native(control::NativeResource::Connection)?,
-            ));
-            let observe = |proof| {
-                reservation.lock().unwrap().take().unwrap().bind(proof);
-                Ok(())
-            };
+            let original = _status.reserve_native(control::NativeResource::Connection)?;
             Ok(Box::new(
                 bridge::Bridge::create(
                     executable("adb")?,
                     target.as_ref().and_then(Identity::adb_serial),
                     listener,
-                    &observe,
+                    original,
                 )
                 .await?,
             ))

@@ -15,17 +15,12 @@ mod cleanup_retry;
 #[path = "adb_mapping/polling.rs"]
 mod polling;
 
-use blent_config::retirement::Completion;
-use std::{
-    os::unix::fs::PermissionsExt,
-    path::Path,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use blent_config::retirement::observations::{Observations, Reservation};
+use std::{os::unix::fs::PermissionsExt, path::Path, sync::Mutex, time::Duration};
 
 struct Fixture {
     root: tempfile::TempDir,
-    proof: Arc<Mutex<Option<Completion>>>,
+    observations: Mutex<Observations<1>>,
     server: std::process::Child,
 }
 impl Drop for Fixture {
@@ -38,19 +33,11 @@ impl Fixture {
     fn path(&self) -> &Path {
         self.root.path()
     }
-    fn observer(&self) -> impl Fn(Completion) -> anyhow::Result<()> + Send + Sync + 'static {
-        let proof = self.proof.clone();
-        move |completion| {
-            *proof.lock().unwrap() = Some(completion);
-            Ok(())
-        }
+    fn reserve(&self) -> Reservation {
+        self.observations.lock().unwrap().reserve().unwrap()
     }
     fn retired(&self) -> bool {
-        self.proof
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(Completion::is_complete)
+        self.observations.lock().unwrap().complete()
     }
 }
 
@@ -68,7 +55,7 @@ fn fixture() -> Fixture {
         .unwrap();
     Fixture {
         root,
-        proof: Arc::new(Mutex::new(None)),
+        observations: Mutex::default(),
         server,
     }
 }
@@ -111,7 +98,9 @@ async fn t1672_inventory_query_preserves_unknown_and_confirmed_outcomes() {
     for state in ["unauthorized", "offline"] {
         let listing = format!("List of devices attached\nfixture\t{state}\n");
         std::fs::write(root.path().join("inventory"), listing).unwrap();
-        let snapshot = adb_inventory::snapshot(adb.to_str().unwrap()).await.unwrap();
+        let snapshot = adb_inventory::snapshot(adb.to_str().unwrap())
+            .await
+            .unwrap();
         assert_eq!(snapshot.unauthorized, state == "unauthorized");
         assert!(snapshot.ready.is_empty());
     }
@@ -131,7 +120,7 @@ async fn t1090_drop_retires_the_original_mapping() {
         root.path().join("adb"),
         Some("original"),
         &listener().await,
-        &root.observer(),
+        root.reserve(),
     )
     .await
     .unwrap();
@@ -149,7 +138,7 @@ async fn t1090_failed_creation_cleans_its_partial_native_effect() {
         root.path().join("adb"),
         Some("original"),
         &listener().await,
-        &root.observer()
+        root.reserve()
     )
     .await
     .is_err());
@@ -163,12 +152,12 @@ async fn t1090_cancelled_creation_retains_its_late_creator_and_mapping() {
     let hold = root.path().join("hold_create");
     std::fs::write(&hold, "").unwrap();
     let adb = root.path().join("adb");
-    let observer = root.observer();
+    let original = root.reserve();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let destination = listener.local_addr().unwrap();
     let task = tokio::spawn(async move {
         let _original_listener = listener;
-        bridge::Bridge::create(adb, Some("original"), &_original_listener, &observer).await
+        bridge::Bridge::create(adb, Some("original"), &_original_listener, original).await
     });
     until(|| root.path().join("created").exists()).await;
     task.abort();
@@ -193,7 +182,7 @@ async fn t1090_cleanup_error_keeps_the_original_obligation_after_drop() {
         root.path().join("adb"),
         Some("original"),
         &listener().await,
-        &root.observer(),
+        root.reserve(),
     )
     .await
     .unwrap();
@@ -215,7 +204,7 @@ async fn t1090_unknown_remove_is_not_reissued_before_its_delegated_effect() {
         root.path().join("adb"),
         Some("original"),
         &listener().await,
-        &root.observer(),
+        root.reserve(),
     )
     .await
     .unwrap();
@@ -252,7 +241,7 @@ async fn t1090_empty_snapshot_cannot_retire_a_delegated_late_creation() {
         root.path().join("adb"),
         Some("original"),
         &listener().await,
-        &root.observer()
+        root.reserve()
     )
     .await
     .is_err());
@@ -272,7 +261,7 @@ async fn t1090_invitation_failure_and_cancelled_close_keep_command_fences() {
             root.path().join("adb"),
             Some("original"),
             &listener().await,
-            &root.observer(),
+            root.reserve(),
         )
         .await
         .unwrap();
@@ -296,7 +285,7 @@ async fn cancelled_invitation() {
         root.path().join("adb"),
         Some("original"),
         &listener().await,
-        &root.observer(),
+        root.reserve(),
     )
     .await
     .unwrap();
@@ -337,7 +326,7 @@ fn t1090_runtime_teardown_preserves_the_independent_cleanup_sponsor() {
             root.path().join("adb"),
             Some("original"),
             &local,
-            &root.observer(),
+            root.reserve(),
         ))
         .unwrap();
     drop(runtime);
@@ -389,7 +378,7 @@ async fn capacity_case() {
         adb.clone(),
         Some("original"),
         &listener().await,
-        &root.observer(),
+        root.reserve(),
     )
     .await
     .unwrap();
@@ -402,7 +391,7 @@ async fn capacity_case() {
         adb.clone(),
         Some("original"),
         &listener().await,
-        &|_| Ok(())
+        Observations::<1>::default().reserve().unwrap()
     )
     .await
     .is_err());
@@ -413,7 +402,7 @@ async fn capacity_case() {
     std::fs::remove_file(denied).unwrap();
     until(|| root.retired()).await;
     let successor =
-        bridge::Bridge::create(adb, Some("original"), &listener().await, &root.observer())
+        bridge::Bridge::create(adb, Some("original"), &listener().await, root.reserve())
             .await
             .unwrap();
     successor.close().await.unwrap();
@@ -436,25 +425,31 @@ async fn t1090_invalid_input_and_rejected_observation_have_no_mapping_effects() 
             root.path().join("adb"),
             Some(serial),
             &listener().await,
-            &root.observer()
+            root.reserve()
         )
         .await
         .is_err());
     }
-    assert!(bridge::Bridge::create(
-        root.path().join("adb"),
-        Some("original"),
-        &listener().await,
-        &|_| anyhow::bail!("T1090 observation rejected")
-    )
-    .await
-    .is_err());
+    let reserved = root.reserve();
+    let rejected: anyhow::Result<_> = async {
+        let next = root.observations.lock().unwrap().reserve()?;
+        bridge::Bridge::create(
+            root.path().join("adb"),
+            Some("original"),
+            &listener().await,
+            next,
+        )
+        .await
+    }
+    .await;
+    assert!(rejected.is_err());
+    drop(reserved);
     assert!(!root.path().join("calls.jsonl").exists());
     assert!(bridge::Bridge::create(
         root.path().join("absent"),
         Some("original"),
         &listener().await,
-        &root.observer()
+        root.reserve()
     )
     .await
     .is_err());
@@ -469,7 +464,7 @@ async fn t1090_unstarted_removal_can_retry_without_inventing_a_pending_effect() 
         adb.clone(),
         Some("original"),
         &listener().await,
-        &root.observer(),
+        root.reserve(),
     )
     .await
     .unwrap();
@@ -491,7 +486,7 @@ async fn t1090_unstarted_creation_settles_without_deleting_any_route() {
         root.path().join("adb"),
         Some("original"),
         &listener().await,
-        &root.observer()
+        root.reserve()
     )
     .await
     .is_err());
@@ -508,7 +503,7 @@ async fn t1090_native_deadline_does_not_abandon_a_partial_mapping() {
         root.path().join("adb"),
         Some("original"),
         &listener().await,
-        &root.observer(),
+        root.reserve(),
     )
     .await;
     assert!(error.is_err());
@@ -525,7 +520,7 @@ async fn t1090_owned_invitation_checks_the_full_native_acknowledgement_oracle() 
         adb.clone(),
         Some("original"),
         &listener().await,
-        &root.observer(),
+        root.reserve(),
     )
     .await
     .unwrap();
@@ -565,7 +560,7 @@ async fn retired_cycle() {
         root.path().join("adb"),
         Some("original"),
         &listener().await,
-        &root.observer(),
+        root.reserve(),
     )
     .await
     .unwrap();
@@ -581,7 +576,7 @@ async fn t1090_malformed_cleanup_snapshot_retains_ownership_until_recovery() {
         root.path().join("adb"),
         Some("original"),
         &listener().await,
-        &root.observer(),
+        root.reserve(),
     )
     .await
     .unwrap();
@@ -603,7 +598,7 @@ async fn t1090_bounded_invitation_queue_rejects_excess_and_cuts_off_queued_work(
         root.path().join("adb"),
         Some("original"),
         &listener().await,
-        &root.observer(),
+        root.reserve(),
     )
     .await
     .unwrap();
@@ -651,7 +646,7 @@ async fn t1090_missing_and_foreign_routes_never_authorize_removal() {
             root.path().join("adb"),
             Some("original"),
             &listener().await,
-            &root.observer(),
+            root.reserve(),
         )
         .await
         .unwrap();
@@ -678,7 +673,7 @@ async fn t1090_repeated_close_and_invitation_cutoff_are_idempotent() {
         root.path().join("adb"),
         Some("original"),
         &listener().await,
-        &root.observer(),
+        root.reserve(),
     )
     .await
     .unwrap();

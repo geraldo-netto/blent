@@ -80,18 +80,22 @@ async fn connection(
                 executable("adb")?,
                 target.as_ref().and_then(Identity::adb_serial),
                 listener,
-                &|proof| _report.retain(proof),
+                _report.reserve_native()?,
             )
             .await?,
         )),
         #[cfg(feature = "accessory-transport")]
         Some(Identity::UsbPeer(_)) => {
             use std::os::fd::AsFd;
-            let retained = std::net::TcpListener::from(listener.as_fd().try_clone_to_owned()?);
             Ok(Box::new(usb::native(
                 options,
                 _token,
-                retained,
+                || {
+                    listener
+                        .as_fd()
+                        .try_clone_to_owned()
+                        .map(std::net::TcpListener::from)
+                },
                 crate::broker::linux::client::Launch::from_environment()?,
                 _report,
             )?))
@@ -184,8 +188,9 @@ impl Session<'_> {
         let mut profile = self.options.profile;
         profile.processing = mode;
         let grant = AudioGrant::issue(profile, capabilities)?;
+        let original = report.reserve_native()?;
         let mut child = spawn(self.helper, self.options.profile, self.token)?;
-        report.retain(child.completion())?;
+        original.bind(child.completion());
         let stream = self.transfer(
             &mut socket,
             &mut child,

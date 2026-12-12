@@ -240,9 +240,10 @@ async fn t1085_scoped_preview_release_and_native_proof_ownership_are_independent
     assert!(reports.camera.preview().is_some());
     let pool = Pool::new(1).unwrap();
     let admitted = pool.reserve().unwrap();
-    audio.retain(admitted.completion()).unwrap();
+    audio.reserve_native().unwrap().bind(admitted.completion());
     reports.progress(Phase::Retiring);
     assert!(reports.camera.preview().is_none());
+    assert!(audio.reserve_native().is_err());
     camera.publish_preview(Some(frame));
     assert!(
         old.upgrade().is_none(),

@@ -1,40 +1,10 @@
-//! Observes independent portable completion proofs. The observer owns no device,
-//! native implementation, cancellation authority or resource lifetime itself.
-use anyhow::{ensure, Result};
-use blent_config::retirement::Completion;
-
-#[derive(Default)]
-pub(super) struct Tracker {
-    // One original connection owner and one isolated native helper per direction.
-    completions: [Option<Completion>; 2],
-}
-impl Tracker {
-    pub(super) fn retain(&mut self, completion: Completion) -> Result<()> {
-        let slot = self
-            .completions
-            .iter_mut()
-            .find(|slot| slot.as_ref().is_none_or(Completion::is_complete));
-        ensure!(
-            slot.is_some(),
-            "audio retirement observation capacity retained"
-        );
-        *slot.unwrap() = Some(completion);
-        Ok(())
-    }
-    pub(super) fn complete(&self) -> bool {
-        self.completions
-            .iter()
-            .all(|proof| proof.as_ref().is_none_or(Completion::is_complete))
-    }
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
     use crate::{
         audio_control::{Controller, Report},
         control_workers::WorkerPool,
     };
+    use blent_config::retirement::{observations::Observations, Completion};
     use blent_config::{
         audio::{AudioController, AudioOptions, AudioState, Direction},
         retirement::Pool,
@@ -74,7 +44,7 @@ mod tests {
             let proof = proof.clone();
             let started = started.clone();
             async move {
-                report.retain(proof)?;
+                report.reserve_native()?.bind(proof);
                 started.fetch_add(1, Ordering::SeqCst);
                 match mode {
                     0 => Err(anyhow::anyhow!("actual native cleanup pending")),
@@ -134,17 +104,17 @@ mod tests {
     #[test]
     fn t995_audio_observation_capacity_and_replacement_require_real_completion() {
         let pool = Pool::new(3).unwrap();
-        let mut tracker = Tracker::default();
+        let mut tracker = Observations::<2>::default();
         assert!(tracker.complete());
         let first = pool.reserve().unwrap();
         let second = pool.reserve().unwrap();
         let third = pool.reserve().unwrap();
-        tracker.retain(first.completion()).unwrap();
-        tracker.retain(second.completion()).unwrap();
+        tracker.reserve().unwrap().bind(first.completion());
+        tracker.reserve().unwrap().bind(second.completion());
         assert!(!tracker.complete());
-        assert!(tracker.retain(third.completion()).is_err());
+        assert!(tracker.reserve().is_err());
         drop(first);
-        tracker.retain(third.completion()).unwrap();
+        tracker.reserve().unwrap().bind(third.completion());
         assert!(!tracker.complete());
         drop(second);
         drop(third);
@@ -189,7 +159,7 @@ mod panic_tests {
         let owned = original.clone();
         let worker = crate::control_workers::WorkerPool::new(1).unwrap();
         let controller = Controller::with_pool(worker, move |_, _, report: Report| {
-            report.retain(proof.clone()).unwrap();
+            report.reserve_native().unwrap().bind(proof.clone());
             OwnedPanic {
                 owner: owned.clone(),
             }

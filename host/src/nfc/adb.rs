@@ -11,10 +11,10 @@ impl Bridge {
         adb: PathBuf,
         serial: Option<&str>,
         listener: &tokio::net::TcpListener,
-        observe: &(dyn Fn(blent_config::retirement::Completion) -> Result<()> + Send + Sync),
+        original: blent_config::retirement::observations::Reservation,
     ) -> Result<Self> {
         Ok(Self(
-            crate::adb_mapping::Lease::create(adb, serial, listener, observe).await?,
+            crate::adb_mapping::Lease::create(adb, serial, listener, original).await?,
         ))
     }
     async fn broadcast(&self, token: &str, profile: &NfcProfile) -> Result<()> {

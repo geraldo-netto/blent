@@ -507,3 +507,42 @@ fn t992_audio_direction_capabilities_and_loss_errors_are_explicit() {
         "original fault"
     );
 }
+
+#[tokio::test]
+async fn t2149_full_observation_table_rejects_before_helper_creation() {
+    let report = Report::new(watch::channel(Default::default()).0);
+    let pool = blent_config::retirement::Pool::new(2).unwrap();
+    let owners = [pool.reserve().unwrap(), pool.reserve().unwrap()];
+    for owner in &owners {
+        report.reserve_native().unwrap().bind(owner.completion());
+    }
+
+    let fixture = Fixture::new("").await;
+    let rig = authenticated();
+    let bridge = fixture.bridge(&rig);
+    let token = "ab".repeat(32);
+    let session = fixture.session(&bridge, &token);
+    let socket = TcpStream::connect(fixture.listener.local_addr().unwrap())
+        .await
+        .unwrap();
+    let capabilities = blent_config::audio::AudioCapabilities {
+        speakers: true,
+        raw: true,
+        background: true,
+        ..Default::default()
+    };
+    let accepted = (socket, capabilities, Processing::Raw, String::new());
+    let (_stop, mut stopped) = watch::channel(false);
+    let started = std::sync::atomic::AtomicBool::new(false);
+    let result = session
+        .stream(accepted, &report, &mut stopped, &|_, _, _| {
+            started.store(true, std::sync::atomic::Ordering::SeqCst);
+            anyhow::bail!("unexpected native start")
+        })
+        .await;
+    assert!(result.is_err());
+    assert!(!started.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!report.native_retired());
+    drop(owners);
+    assert!(report.native_retired());
+}

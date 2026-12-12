@@ -2,6 +2,7 @@
 use crate::start_request::Request;
 use anyhow::Result;
 use blent_config::audio::{AudioController, AudioOptions, AudioState, AudioStatus};
+use blent_config::retirement::observations::{Observations, Reservation};
 use std::{
     future::Future,
     sync::{Arc, Mutex},
@@ -11,9 +12,11 @@ use tokio::sync::watch;
 #[derive(Clone)]
 pub struct Report {
     status: watch::Sender<AudioStatus>,
-    retirement: Arc<Mutex<retirement::Tracker>>,
+    // Each direction funds one connection and one native helper.
+    retirement: Arc<Mutex<Observations<2>>>,
     permit: Option<crate::report_scope::Permit>,
 }
+#[cfg(test)]
 mod retirement;
 impl Report {
     pub fn new(status: watch::Sender<AudioStatus>) -> Self {
@@ -36,13 +39,20 @@ impl Report {
             None => action(),
         }
     }
-    /// Record proof immediately after native creation, before publishing it or
-    /// returning from the owning backend. Observation does not own the resource.
-    pub fn retain(&self, completion: blent_config::retirement::Completion) -> Result<()> {
-        self.retirement
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .retain(completion)
+    /// Reserve before starting native work. A retired attempt may not admit more effects.
+    pub fn reserve_native(&self) -> Result<Reservation> {
+        let mut result = Err(anyhow::anyhow!(
+            "Original audio attempt is no longer current"
+        ));
+        self.publish(|| {
+            result = self
+                .retirement
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .reserve()
+                .map_err(Into::into);
+        });
+        result
     }
     pub fn status(&self) -> AudioStatus {
         self.status.borrow().clone()
@@ -386,8 +396,9 @@ mod tests {
             let native = native.clone();
             let sent = sent.clone();
             async move {
+                let reserved = report.reserve_native()?;
                 let owner = native.reserve()?;
-                report.retain(owner.completion())?;
+                reserved.bind(owner.completion());
                 report.update(AudioState::Streaming, "streaming");
                 sent.send((owner, stop.clone())).unwrap();
                 crate::camera_control::cancelled(&mut stop).await;

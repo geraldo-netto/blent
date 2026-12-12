@@ -4,6 +4,7 @@ use blent_config::audio::{
     connection::{Connection, Invitation, InvitationResult},
     AudioProfile,
 };
+use blent_config::retirement::observations::Reservation;
 use std::path::PathBuf;
 
 pub(super) struct Bridge(crate::adb_mapping::Lease);
@@ -12,10 +13,10 @@ impl Bridge {
         adb: PathBuf,
         serial: Option<&str>,
         listener: &tokio::net::TcpListener,
-        observe: &(dyn Fn(blent_config::retirement::Completion) -> Result<()> + Send + Sync),
+        original: Reservation,
     ) -> Result<Self> {
         Ok(Self(
-            crate::adb_mapping::Lease::create(adb, serial, listener, observe).await?,
+            crate::adb_mapping::Lease::create(adb, serial, listener, original).await?,
         ))
     }
     async fn broadcast(&self, token: &str, profile: &AudioProfile) -> Result<()> {

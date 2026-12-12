@@ -152,11 +152,12 @@ async fn original_and_replacement(
     let Identity::Adb(serial) = bound else {
         panic!("T1086 changed transport")
     };
+    let mut observations = blent_config::retirement::observations::Observations::<2>::default();
     assert!(crate::camera::bridge::Bridge::create(
         fixture.adb.clone(),
         Some(serial),
         &listener,
-        &|_| Ok(())
+        observations.reserve().unwrap()
     )
     .await
     .is_err());
@@ -169,7 +170,7 @@ async fn original_and_replacement(
         fixture.adb.clone(),
         Some(serial),
         &listener,
-        &|_| Ok(()),
+        observations.reserve().unwrap(),
     )
     .await
     .unwrap();

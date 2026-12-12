@@ -71,17 +71,13 @@ async fn connection(
 ) -> Result<Box<dyn Connection<NfcProfile>>> {
     match profile.target()? {
         target @ (None | Some(Identity::Adb(_))) => {
-            let original = std::sync::Mutex::new(Some(report.reserve_native()?));
-            let observe = |proof| {
-                original.lock().unwrap().take().unwrap().bind(proof);
-                Ok(())
-            };
+            let original = report.reserve_native()?;
             Ok(Box::new(
                 adb::Bridge::create(
                     adb()?,
                     target.as_ref().and_then(Identity::adb_serial),
                     listener,
-                    &observe,
+                    original,
                 )
                 .await?,
             ))

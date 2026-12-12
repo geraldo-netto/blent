@@ -6,6 +6,7 @@ use blent_config::camera::{
     connection::{validate_credential, Invitation, InvitationResult},
     CameraProfile,
 };
+use blent_config::retirement::observations::Reservation;
 use std::path::PathBuf;
 
 pub struct Bridge {
@@ -17,10 +18,10 @@ impl Bridge {
         adb: PathBuf,
         serial: Option<&str>,
         listener: &tokio::net::TcpListener,
-        observe: &(dyn Fn(blent_config::retirement::Completion) -> Result<()> + Send + Sync),
+        original: Reservation,
     ) -> Result<Self> {
         Ok(Self {
-            lease: adb_mapping::Lease::create(adb, serial, listener, observe).await?,
+            lease: adb_mapping::Lease::create(adb, serial, listener, original).await?,
         })
     }
 

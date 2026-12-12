@@ -58,7 +58,7 @@ impl NativeAudio {
         let listener = tokio::net::TcpListener::from_std(native.try_clone().unwrap()).unwrap();
         let token = "ab".repeat(32);
         let report = Report::new(watch::channel(Default::default()).0);
-        let bridge = usb::native(&options, &token, native, launch.clone(), &report).unwrap();
+        let bridge = usb::native(&options, &token, || Ok(native), launch.clone(), &report).unwrap();
         let root = tempfile::tempdir().unwrap();
         let helper = root.path().join("audio-helper");
         std::fs::write(root.path().join("clock"), "").unwrap();

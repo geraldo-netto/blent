@@ -246,9 +246,15 @@ async fn t539_bridge_invitation_and_mapping_ownership() {
         "adb",
         &include_str!("../../tests/fixtures/adb_mapping.py").replace("original-tablet", "tablet"),
     );
-    let bridge = bridge::Bridge::create(adb.clone(), None, &listener, &|_| Ok(()))
-        .await
-        .unwrap();
+    let mut observations = blent_config::retirement::observations::Observations::<1>::default();
+    let bridge = bridge::Bridge::create(
+        adb.clone(),
+        None,
+        &listener,
+        observations.reserve().unwrap(),
+    )
+    .await
+    .unwrap();
     assert_eq!(bridge.target().serial, "tablet");
     bridge.invite(&"b".repeat(64), &options()).await.unwrap();
     bridge.close().await.unwrap();
@@ -257,9 +263,14 @@ async fn t539_bridge_invitation_and_mapping_ownership() {
         "List of devices attached\nselected\tdevice\n",
     )
     .unwrap();
-    let explicit = bridge::Bridge::create(adb, Some("selected"), &listener, &|_| Ok(()))
-        .await
-        .unwrap();
+    let explicit = bridge::Bridge::create(
+        adb,
+        Some("selected"),
+        &listener,
+        observations.reserve().unwrap(),
+    )
+    .await
+    .unwrap();
     assert_eq!(explicit.target().serial, "selected");
     explicit.close().await.unwrap();
     let bad = script(
@@ -267,9 +278,11 @@ async fn t539_bridge_invitation_and_mapping_ownership() {
         "bad",
         "import sys\nprint('failed',file=sys.stderr)\nsys.exit(1)",
     );
-    assert!(bridge::Bridge::create(bad, None, &listener, &|_| Ok(()))
-        .await
-        .is_err());
+    assert!(
+        bridge::Bridge::create(bad, None, &listener, observations.reserve().unwrap())
+            .await
+            .is_err()
+    );
 }
 
 #[test]

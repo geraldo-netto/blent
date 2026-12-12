@@ -328,7 +328,7 @@ async fn private_tls_audio(direction: Direction) {
     let local = tokio::net::TcpListener::from_std(listener.try_clone().unwrap()).unwrap();
     let token = "ab".repeat(32);
     let report = Report::new(watch::channel(Default::default()).0);
-    let bridge = usb::native(&options, &token, listener, launch, &report).unwrap();
+    let bridge = usb::native(&options, &token, || Ok(listener), launch, &report).unwrap();
     let (server_stop, server_done) = oneshot::channel();
     let running = tokio::spawn(async move {
         let mut fixture = auth.fixture;

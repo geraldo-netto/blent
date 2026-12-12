@@ -14,7 +14,7 @@ async fn bridge(root: &Fixture) -> bridge::Bridge {
         root.path().join("adb"),
         Some("original"),
         &listener().await,
-        &root.observer(),
+        root.reserve(),
     )
     .await
     .unwrap()

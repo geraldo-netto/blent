@@ -11,7 +11,7 @@ pub(crate) type Bridge = crate::media_connection::Bridge<AudioProfile>;
 pub(crate) fn native(
     options: &AudioOptions,
     token: &str,
-    listener: TcpListener,
+    create_listener: impl FnOnce() -> std::io::Result<TcpListener>,
     launch: Launch,
     report: &crate::audio_control::Report,
 ) -> Result<Bridge> {
@@ -19,9 +19,11 @@ pub(crate) fn native(
     let (resource, profile) = options.profile.invitation_profile()?;
     let request =
         crate::media_request::request(options.target()?, resource, Profile::Audio(profile), token)?;
+    let original = report.reserve_native()?;
+    let listener = create_listener()?;
     let bridge =
         crate::media_connection::linux::native(&options.profile, token, request, listener, launch)?;
-    report.retain(bridge.completion())?;
+    original.bind(bridge.completion());
     Ok(bridge)
 }
 
@@ -59,11 +61,10 @@ mod tests {
         for direction in [Direction::Microphone, Direction::Speakers] {
             for invalid in 0..6 {
                 let (options, token) = invalid_request(direction, invalid);
-                let listener = TcpListener::bind("127.0.0.1:0").unwrap();
                 assert!(native(
                     &options,
                     &token,
-                    listener,
+                    || panic!("invalid request duplicated the listener"),
                     launch.clone(),
                     &crate::audio_control::Report::new(
                         tokio::sync::watch::channel(Default::default()).0
@@ -77,5 +78,42 @@ mod tests {
             0,
             "T992 invalid input started native work"
         );
+    }
+    #[tokio::test]
+    async fn t2149_usb_connection_retains_its_slot_until_the_original_bridge_retires() {
+        let root = tempfile::tempdir().unwrap();
+        let launch = Launch {
+            executable: "/bin/false".into(),
+            runtime: root.path().join("runtime"),
+            state: root.path().join("state"),
+            helper: root.path().join("helper"),
+        };
+        let report =
+            crate::audio_control::Report::new(tokio::sync::watch::channel(Default::default()).0);
+        let mut options = AudioOptions::new(Direction::Speakers);
+        options.usb_peer = Some("ab".repeat(32));
+        let token = "12".repeat(32);
+        let bridge = native(
+            &options,
+            &token,
+            || TcpListener::bind("127.0.0.1:0"),
+            launch.clone(),
+            &report,
+        )
+        .unwrap();
+        let helper = report.reserve_native().unwrap();
+        assert!(native(
+            &options,
+            &token,
+            || panic!("unfunded listener creation"),
+            launch,
+            &report
+        )
+        .is_err());
+        drop(helper);
+        assert!(!report.native_retired());
+        drop(bridge);
+        report.wait_native().await;
+        assert!(report.native_retired());
     }
 }
