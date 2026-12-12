@@ -54,13 +54,30 @@ def config_for(frame, codec):
     return b''.join(chunks[kind] for kind in required)
 
 
+def fixture_header(mime, meta, count):
+    if mime not in MIMES.values():
+        raise ValueError('unsupported fixture MIME')
+    limits = [('width', 16, 8192), ('height', 16, 8192), ('fps', 1, 90), ('frames', 1, 600)]
+    for key, low, high in limits:
+        if type(meta[key]) is not int or not low <= meta[key] <= high:
+            raise ValueError(f'fixture {key} outside replay bounds')
+    name = mime.encode('ascii')
+    return (b'USDB0002' + struct.pack('>4IH', meta['width'], meta['height'], meta['fps'], count, len(name)) + name)
+
+
 def write_fixture(path, mime, meta, config, frames):
     if len(frames) != meta['frames']:
         raise ValueError('encoded frame count differs from quality corpus')
-    name = mime.encode('ascii')
+    header = fixture_header(mime, meta, len(frames))
+    if not config and mime in ('video/avc', 'video/hevc'):
+        raise ValueError('missing decoder configuration')
+    if any(not frame for frame in frames):
+        raise ValueError('empty replay frame')
+    total = len(header) + 4 * (1 + len(frames)) + len(config) + sum(map(len, frames))
+    if total > 64 * 1024 * 1024:
+        raise ValueError('fixture exceeds replay byte limit')
     with ARTIFACTS.fixture_output(path, exclusive=True) as output:
-        output.write(b'USDB0002' + struct.pack('>4I', meta['width'], meta['height'], meta['fps'], len(frames)))
-        output.write(struct.pack('>H', len(name)) + name)
+        output.write(header)
         for packet in [config, *frames]:
             if len(packet) > 8 * 1024 * 1024:
                 raise ValueError('codec sample exceeds fixture bound')

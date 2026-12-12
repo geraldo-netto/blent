@@ -25,3 +25,17 @@ class CodecDeliveryTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 FIXTURES.write_fixture(path, 'video/avc', meta, b'cfg', [b'x', b'y'])
             self.assertEqual(path.read_bytes(), saved)
+
+    def test_t2326_writer_agrees_with_replay_bounds(self):
+        meta = dict(width=16, height=8192, fps=90, frames=1)
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'fixture'
+            for key, value in [('width', 15), ('height', 8193), ('fps', 91), ('frames', 601)]:
+                with self.subTest(key=key), self.assertRaises(ValueError):
+                    FIXTURES.write_fixture(path, 'video/avc', dict(meta, **{key: value}), b'cfg', [b'f'] * (601 if key == 'frames' else 1))
+            for mime, config, frames in [('bogus', b'cfg', [b'f']), ('video/hevc', b'', [b'f']),
+                                         ('video/av01', b'', [b'']), ('video/avc', b'cfg', [bytes(8388608)]*8)]:
+                with self.subTest(mime=mime), self.assertRaises(ValueError):
+                    FIXTURES.write_fixture(path, mime, dict(meta, frames=len(frames)), config, frames)
+            FIXTURES.write_fixture(path, 'video/x-vnd.on2.vp9', meta, b'', [b'f'])
+            self.assertTrue(path.is_file())
