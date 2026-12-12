@@ -37,6 +37,19 @@ def before_ready(helper, directory, env):
             retire(client)
 
 
+def failed_publication(helper, env):
+    # T2487: keep stdin open. The failed announcement must stop the helper.
+    command = [helper, '40', 'blent_ready_failure', 'speakers']
+    with open('/dev/full', 'wb') as sink, subprocess.Popen(
+            command, env=env, stdin=subprocess.PIPE, stdout=sink, stderr=subprocess.PIPE) as child:
+        try:
+            status = child.wait(timeout=5)
+            log = child.stderr.read()
+            assert status != 0 and b'READY' in log, (status, log)
+        finally:
+            retire(child)
+
+
 def after_ready(helper, directory, env):
     server = subprocess.Popen(['pipewire'], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
@@ -44,6 +57,7 @@ def after_ready(helper, directory, env):
         while not (directory / 'pipewire-0').exists():
             assert server.poll() is None and time.monotonic() < deadline, 'private PipeWire unavailable'
             time.sleep(.02)
+        failed_publication(helper, env)
         client = audio(helper, env, 'blent_post_ready_failure')
         try:
             assert select.select([client.stdout], [], [], 5)[0], 'server-loss readiness timeout'

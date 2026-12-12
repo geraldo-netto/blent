@@ -191,23 +191,31 @@ fn create_stream<'core>(
     )?)
 }
 
+fn announce(output: &mut impl Write, ready: &AtomicBool) -> std::io::Result<()> {
+    output.write_all(b"READY\n")?;
+    output.flush()?;
+    ready.store(true, Ordering::Release);
+    Ok(())
+}
+
 fn stream_listener(
     stream: &pw::stream::Stream,
     failure: LoopFailure,
     io: DeviceIo,
     ready: Arc<AtomicBool>,
 ) -> Result<pw::stream::StreamListener<DeviceIo>> {
-    let mut announced = false;
+    let mut attempted = false;
     Ok(stream
         .add_local_listener_with_user_data(io)
         .state_changed(move |_, _, _, state| {
             if let pw::stream::StreamState::Error(message) = &state {
                 failure.report(anyhow::anyhow!("PipeWire stream: {message}"));
             }
-            if state == pw::stream::StreamState::Paused && !announced {
-                announced = true;
-                let _ = std::io::stdout().write_all(b"READY\n");
-                ready.store(true, Ordering::Release);
+            if state == pw::stream::StreamState::Paused && !attempted {
+                attempted = true;
+                if let Err(error) = announce(&mut std::io::stdout().lock(), &ready) {
+                    failure.report(anyhow::anyhow!("Audio READY publication failed: {error}"));
+                }
             }
         })
         .io_changed(|_, io, id, pointer, size| match io {
@@ -304,6 +312,60 @@ fn produce(data: &mut spa::buffer::Data, render: &mut Render) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    struct Publication<'a> {
+        ready: &'a AtomicBool,
+        fail_at: usize,
+        bytes: Vec<u8>,
+        flushed: bool,
+    }
+
+    impl Write for Publication<'_> {
+        fn write(&mut self, data: &[u8]) -> std::io::Result<usize> {
+            assert!(!self.ready.load(Ordering::Acquire));
+            if self.bytes.len() == self.fail_at {
+                return Err(std::io::ErrorKind::BrokenPipe.into());
+            }
+            self.bytes.push(data[0]);
+            Ok(1)
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            assert!(!self.ready.load(Ordering::Acquire));
+            assert_eq!(self.bytes, b"READY\n");
+            if self.bytes.len() == self.fail_at {
+                return Err(std::io::ErrorKind::Other.into());
+            }
+            self.flushed = true;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn t2487_only_a_complete_flushed_announcement_admits_pcm() {
+        for fail_at in 0..=7 {
+            let ready = AtomicBool::new(false);
+            let mut output = Publication {
+                ready: &ready,
+                fail_at,
+                bytes: Vec::new(),
+                flushed: false,
+            };
+            let result = announce(&mut output, &ready);
+            assert_eq!(output.bytes, &b"READY\n"[..fail_at.min(6)]);
+            assert_eq!(output.flushed, fail_at == 7);
+            assert_eq!(
+                ready.load(Ordering::Acquire),
+                fail_at == 7,
+                "T2487: {fail_at}"
+            );
+            match fail_at {
+                0..=5 => assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::BrokenPipe),
+                6 => assert_eq!(result.unwrap_err().kind(), std::io::ErrorKind::Other),
+                _ => result.unwrap(),
+            }
+        }
+    }
+
     #[test]
     fn t719_native_callback_without_a_buffer_returns_without_capturing() {
         pw::init();
