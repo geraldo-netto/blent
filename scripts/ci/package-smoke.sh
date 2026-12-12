@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Run only in a clean disposable container: no display server or host devices.
 set -euo pipefail
+# shellcheck source-path=SCRIPTDIR
+source "$(dirname -- "${BASH_SOURCE[0]}")/smoke-lib.sh"
 [[ -f /.dockerenv ]]
 trap 'echo "Package smoke failed at line $LINENO" >&2' ERR
 case "$1" in
@@ -26,20 +28,12 @@ blent stop
 command -v ffmpeg
 command -v adb
 HELPER=/usr/lib/blent/evdi_helper
-for binary in /usr/bin/blent /usr/bin/blent-gui "$HELPER"; do
-    dependencies=$(ldd "$binary")
-    printf '%s\n' "$dependencies"
-    if grep -q 'not found' <<< "$dependencies"; then exit 1; fi
-done
+smoke_linked_libraries /usr/bin/blent /usr/bin/blent-gui "$HELPER"
 # The system's libevdi must not satisfy this check accidentally.
-loaded_evdi=$(ldd "$HELPER" | awk '/libevdi.so.1 =>/ { print $3 }')
-[[ $(readlink -f "$loaded_evdi") == $(readlink -f "$(dirname "$HELPER")/libevdi.so.1") ]]
-if "$HELPER" > /tmp/helper-usage 2>&1; then helper_status=0; else helper_status=$?; fi
-[[ $helper_status == 1 ]]
-grep -q 'Usage:' /tmp/helper-usage
-for file in LICENSE THIRD_PARTY_LICENSES.md licenses/libevdi-LGPL-2.1.txt README.md; do
-    test -s "/usr/share/doc/blent/$file"
-done
+smoke_evdi_library "$HELPER" "$(readlink -f "$(dirname "$HELPER")/libevdi.so.1")"
+smoke_helper_usage "$HELPER" /tmp/helper-usage
+smoke_documentation /usr/share/doc/blent \
+    LICENSE THIRD_PARTY_LICENSES.md licenses/libevdi-LGPL-2.1.txt README.md
 
 /source/scripts/ci/direct-control-smoke.sh
 

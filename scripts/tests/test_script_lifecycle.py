@@ -53,6 +53,20 @@ class ScriptLifecycleTests(unittest.TestCase):
                 f'make|{source}|build|{library}',
             ])
 
+    def test_t2251_smoke_entry_sources_library_by_basename(self):
+        ci = REPO/'scripts/ci'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root/'smoke-lib.sh').write_bytes((ci/'smoke-lib.sh').read_bytes())
+            for entry in ['appimage-lifetime-smoke.sh', 'appimage-smoke.sh',
+                          'direct-control-smoke.sh', 'gui-smoke.sh', 'package-smoke.sh']:
+                with self.subTest(entry=entry):
+                    header = (ci/entry).read_text().splitlines()
+                    source = next(line for line in header if line.startswith('source '))
+                    (root/entry).write_text(f'set -eu\n{source}\ndeclare -F smoke_windows\n')
+                    result = subprocess.run(['bash', entry], cwd=root, capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_t497_gui_cleanup_reaps_owned_children_and_tolerates_empty_state(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

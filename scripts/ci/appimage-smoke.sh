@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # T308: clean-container runtime closure before installing any GUI test packages.
 set -euo pipefail
+# shellcheck source-path=SCRIPTDIR
+source "$(dirname -- "${BASH_SOURCE[0]}")/smoke-lib.sh"
 [[ -f /.dockerenv ]]
 ROOT=$(mktemp -d '/tmp/blent image.XXXXXXXX')
 trap 'rm -rf "$ROOT"' EXIT
@@ -10,13 +12,8 @@ cd "$ROOT"
 ./Blent.AppImage --appimage-extract >/dev/null
 APP="$ROOT/squashfs-root"
 export PATH="$APP/usr/bin:$PATH"
-for binary in blent blent-gui evdi_helper bash; do
-    loaded=$(ldd "$APP/usr/bin/$binary")
-    printf '%s\n' "$loaded"
-    if grep -q 'not found' <<< "$loaded"; then exit 1; fi
-done
-loaded_evdi=$(ldd "$APP/usr/bin/evdi_helper" | awk '/libevdi.so.1 =>/ { sub(/^.*=> /, ""); sub(/ \(0x.*$/, ""); print }')
-[[ $(readlink -f "$loaded_evdi") == "$APP/usr/bin/libevdi.so.1.15.0" ]]
+smoke_linked_libraries "$APP/usr/bin/"{blent,blent-gui,evdi_helper,bash}
+smoke_evdi_library "$APP/usr/bin/evdi_helper" "$APP/usr/bin/libevdi.so.1.15.0"
 "$APP/AppRun" --daemon --version
 "$APP/AppRun" status
 ./Blent.AppImage --appimage-extract-and-run status
@@ -24,11 +21,9 @@ ffmpeg -hide_banner -version
 ffprobe -hide_banner -version
 adb version
 ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=64x64:rate=1 -frames:v 2 -c:v libx264 -f null -
-for file in LICENSE THIRD_PARTY_LICENSES.md licenses/libevdi-LGPL-2.1.txt bundled/manifest.json; do
-    test -s "$APP/usr/share/doc/blent/$file"
-done
-if "$APP/usr/bin/evdi_helper" > "$ROOT/helper" 2>&1; then exit 1; else [[ $? == 1 ]]; fi
-grep -q 'Usage:' "$ROOT/helper"
+smoke_documentation "$APP/usr/share/doc/blent" \
+    LICENSE THIRD_PARTY_LICENSES.md licenses/libevdi-LGPL-2.1.txt bundled/manifest.json
+smoke_helper_usage "$APP/usr/bin/evdi_helper" "$ROOT/helper"
 # Registration uses a stable outer image even in extraction mode.
 export HOME="$ROOT/home" XDG_CONFIG_HOME="$ROOT/config" XDG_DATA_HOME="$ROOT/data"
 ./Blent.AppImage --appimage-extract-and-run --install-user
