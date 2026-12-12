@@ -183,7 +183,7 @@ class ArtifactTests(unittest.TestCase):
             args, _, _, row, selected = fixture(root)
             Path(selected['selection']['path']).with_name('encoded.mkv').write_bytes(b'x' * row['encoded_bytes'])
             selection = root / 'selection.json'
-            selection.write_text(json.dumps(dict(selections=[selected])))
+            selection.write_text(json.dumps(dict(completed=True, selections=[selected])))
             argv = ['codec-fixtures', '--corpus', str(args.corpus), '--output', str(args.output), '--selection', str(selection)]
             with patch.object(sys, 'argv', argv), patch.object(FIXTURES, 'elementary') as export, \
                  patch.object(FIXTURES, 'annex_frames', return_value=[b'frame']), \

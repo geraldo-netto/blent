@@ -2,7 +2,7 @@
 """T400: paced raw-input admission to stock FFmpeg framecrc packet delivery."""
 import codec_host as HOST
 import argparse
-from codec_artifacts import document
+from codec_artifacts import completed_selections, document
 import json
 from pathlib import Path
 import profile_process as owned
@@ -34,7 +34,7 @@ def main():
     meta = json.loads((args.corpus / 'metadata.json').read_text())
     selection, selection_hash = document(args.selection)
     scenes = {scene['scene']: scene for scene in meta['scenes']}
-    selected = planned(selection['selections'], args.trials, args.encoder, scenes)
+    selected = planned(completed_selections(selection), args.trials, args.encoder, scenes)
     args.output.mkdir()
     (args.output / 'metadata.json').write_text(json.dumps(dict(corpus=meta, selection_sha256=selection_hash, ffmpeg=owned.output(['ffmpeg', '-version']).decode(),
         boundary='scheduled in-memory NV12 write start to stdout framecrc packet line; includes pipe/muxer/checksum costs',

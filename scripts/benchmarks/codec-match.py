@@ -78,13 +78,20 @@ def main():
     result = dict(tolerance_db=args.tolerance, baseline='h264_vaapi q18',
                   method='Binary refinement; highest tested passing quantizer. Assumes approximate monotonicity, '
                          'not a proof of globally optimal quantizer or perceptual equivalence.', selections=[])
+    result['completed'] = False
     for scene in meta['scenes']:
         reference, _ = measure(args, meta, scene, 'h264_vaapi', 18)
         for encoder in HOST.ENCODERS:
             selected = select(args, meta, scene, encoder, reference)
             result['selections'].append(selected)
-            (args.output / 'selection.json').write_text(json.dumps(result, indent=2) + '\n')
+            with codec_artifacts.fixture_output(args.output / 'selection.progress.json', exclusive=False) as progress:
+                progress.write(json.dumps(result).encode())
             print('SELECTED', scene['scene'], encoder, selected['selected_quantizer'], flush=True)
+
+    result['completed'] = True
+    with codec_artifacts.fixture_output(args.output / 'selection.json', exclusive=True) as output:
+        output.write((json.dumps(result, indent=2) + '\n').encode())
+    (args.output / 'selection.progress.json').unlink(missing_ok=True)
 
 
 if __name__ == '__main__':

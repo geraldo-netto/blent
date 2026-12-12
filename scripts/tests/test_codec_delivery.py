@@ -159,7 +159,7 @@ class CodecDeliveryTests(unittest.TestCase):
             root = Path(directory)
             (root/'metadata.json').write_text(json.dumps(dict(scenes=[dict(scene='text')])))
             for count, selections in cases:
-                (root/'selection').write_text(json.dumps(dict(selections=selections)))
+                (root/'selection').write_text(json.dumps(dict(completed=True, selections=selections)))
                 argv = ['bench', '--trials', count, '--corpus', str(root), '--output', str(root/'output'),
                         '--selection', str(root/'selection')]
                 with patch.object(sys, 'argv', argv), self.subTest(count=count), self.assertRaises(ValueError):
@@ -187,3 +187,18 @@ class CodecDeliveryTests(unittest.TestCase):
             with patch.object(ARTIFACTS, 'raw', wraps=ARTIFACTS.raw) as raw, patch.object(codec_latency, 'replay', return_value=result):
                 codec_latency.trial(args, meta, selected, 0)
                 self.assertEqual(raw.call_count, 2)
+
+    def test_t2366_interrupted_sweep_never_publishes_completed_selection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root/'metadata.json').write_text(json.dumps(dict(scenes=[dict(scene='text')])))
+            out = root/'out'
+            result = dict(selected_quantizer=8)
+            argv = ['match', '--corpus', str(root), '--output', str(out), '--sweep', str(root)]
+            with patch.object(sys, 'argv', argv), patch.object(MATCH, 'measure', return_value=({}, 'path')), patch.object(MATCH, 'select', side_effect=[result, ValueError('interrupted')]), self.assertRaises(ValueError):
+                MATCH.main()
+            self.assertFalse((out/'selection.json').exists())
+            progress = json.loads((out/'selection.progress.json').read_text())
+            self.assertFalse(progress['completed'])
+            with self.assertRaises(ValueError):
+                ARTIFACTS.completed_selections(progress)

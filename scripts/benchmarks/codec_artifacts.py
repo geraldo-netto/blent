@@ -15,6 +15,12 @@ def document(path):
     return json.loads(data), hashlib.sha256(data).hexdigest()
 
 
+def completed_selections(document):
+    if document.get('completed') is not True:
+        raise ValueError('expected completed codec selection')
+    return document['selections']
+
+
 def digest(path):
     with Path(path).open('rb') as source:
         return hashlib.file_digest(source, 'sha256').hexdigest()

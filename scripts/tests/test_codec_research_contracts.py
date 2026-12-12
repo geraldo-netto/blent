@@ -61,7 +61,7 @@ class CodecResearchTests(unittest.TestCase):
             selected = dict(scene='text', encoder='libx264', selected_quantizer=18,
                             selection=dict(path=str(result), result=row))
             selection = root/'selection.json'
-            selection.write_text(json.dumps(dict(selections=[selected])))
+            selection.write_text(json.dumps(dict(completed=True, selections=[selected])))
             command(load('codec-fixtures'), ['--corpus', source, '--selection', selection, '--output', root/'export'])
             exported = json.loads((root/'export/metadata.json').read_text())['fixtures'][0]
             self.assertEqual((exported['codec'], exported['frames']), ('h264', 2))
