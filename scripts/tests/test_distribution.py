@@ -9,7 +9,25 @@ import unittest
 
 import test_notices
 import release_signing_fixture
-from test_evdi_build import copy_helper
+from test_evdi_build import MODULES, copy_helper
+
+
+STUB = '/* distribution fixture */\n'
+
+
+def make_loader_fixture(root):
+    # T380: this fixture checks packaging and library lookup. evdi_modules links the real sources.
+    copy_helper(root)
+    directory = root / 'host/evdi'
+    for source in directory.glob('*.c'):
+        source.write_text(STUB)
+    (directory / 'evdi_helper.c').write_text(
+        'extern int blent_distribution_probe(void); int main(void) { return blent_distribution_probe(); }\n')
+
+
+def unstubbed_modules(root):
+    return [name for name in sorted(MODULES - {'evdi_helper.c'})
+            if (root / 'host/evdi' / name).read_text() != STUB]
 
 
 def tree_contents(root):
@@ -74,16 +92,9 @@ class DistributionTest(unittest.TestCase):
                 # T1301: independent USB build fixture honors the real output contract.
                 write('host/accessory/Makefile', '$(OUTPUT): helper.c\n\t$(CC) helper.c -o "$(OUTPUT)"\n')
                 write('host/accessory/helper.c', 'int main(void)\n{\n    return 0;\n}\n')
-                copy_helper(root)
                 write('library.c', 'int blent_distribution_probe(void) { return 0; }\n')
-                write('host/evdi/evdi_helper.c', 'extern int blent_distribution_probe(void); int main(void) { return blent_distribution_probe(); }\n')
-                # T380: stub the other C units too; this fixture checks loader
-                # paths and packaging. evdi_modules tests the real module link.
-                # T832: retain cursor_overlay too; Makefile links it into the helper.
-                for module in ['conversion', 'frame_exchange', 'fifo_writer', 'capture',
-                               'capture_activity', 'capture_control', 'cursor_overlay',
-                               'raw_ring', 'writer', 'idle_control']:
-                    write(f'host/evdi/{module}.c', '/* distribution fixture */\n')
+                make_loader_fixture(root)
+                self.assertEqual(unstubbed_modules(root), [], 'production C modules leaked into the loader fixture')
                 # T642: model an installed compiler library that precedes LIBRARY_PATH.
                 competing = root / 'compiler libraries'
                 competing.mkdir()
