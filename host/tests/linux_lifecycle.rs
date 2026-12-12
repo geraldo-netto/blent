@@ -152,7 +152,11 @@ fn lifecycle(cli_stop: bool) {
     std::fs::remove_file(&pid_path).unwrap();
     let untracked = fixture.command().output().unwrap();
     assert!(!untracked.status.success());
-    assert!(String::from_utf8_lossy(&untracked.stderr).contains("untracked"));
+    let diagnostic = String::from_utf8_lossy(&untracked.stderr);
+    assert!(
+        diagnostic.contains("blent daemon already running; startup lock is owned"),
+        "T497: losing the PID file did not preserve the original startup lock: {diagnostic}"
+    );
     assert!(child.0.try_wait().unwrap().is_none());
     std::fs::write(pid_path, pid).unwrap();
     if cli_stop {

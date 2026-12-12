@@ -579,7 +579,7 @@ fn t288_pen_mode_dependency_holds_in_both_toggle_orders() {
     let pen = "Pen tablet (stylus, pressure, tilt)";
     let mode = "Graphics tablet instead of a second screen";
     click_settings_text(&mut app, &ctx, pen, input_test_frame);
-    assert!(!app.draft.edited.input_pen);
+    assert!(!app.draft.edited.input_devices.pen);
     click_settings_text(&mut app, &ctx, mode, input_test_frame);
     assert!(!app.draft.edited.pen_only, "T288: mode needs a pen");
     click_settings_text(&mut app, &ctx, pen, input_test_frame);
@@ -587,12 +587,12 @@ fn t288_pen_mode_dependency_holds_in_both_toggle_orders() {
     assert!(app.draft.edited.pen_only);
     click_settings_text(&mut app, &ctx, pen, input_test_frame);
     assert!(
-        app.draft.edited.input_pen,
+        app.draft.edited.input_devices.pen,
         "T288: leave mode before disabling its pen"
     );
     click_settings_text(&mut app, &ctx, mode, input_test_frame);
     click_settings_text(&mut app, &ctx, pen, input_test_frame);
-    assert!(!app.draft.edited.input_pen);
+    assert!(!app.draft.edited.input_devices.pen);
 }
 
 #[test]
@@ -650,15 +650,15 @@ fn t288_old_invalid_file_stays_visible_until_user_repairs_it() {
     wait_for_work(&mut app);
     assert_eq!(app.message, "Settings saved");
     assert!(!app.store.load().pen_only);
-    assert!(!app.store.load().input_pen);
+    assert!(!app.store.load().input_devices.pen);
 }
 
 #[test]
 fn t344_idle_input_settings_preserve_dormant_pointer_preference() {
     for pointer in [false, true] {
         let (_settings_directory, mut app) = settings_test_app(Tab::Display);
-        app.draft.edited.input_pen = false;
-        app.draft.edited.input_pointer = pointer;
+        app.draft.edited.input_devices.pen = false;
+        app.draft.edited.input_devices.pointer = pointer;
         app.draft.saved = app.draft.edited.clone();
         input_test_frame(&mut app, &egui::Context::default(), Vec::new());
         assert_eq!(
@@ -681,28 +681,28 @@ fn t344_pen_toggle_save_reload_and_discard_preserve_pointer() {
         "Pen tablet (stylus, pressure, tilt)",
         input_test_frame,
     );
-    assert!(!app.draft.edited.input_pen);
+    assert!(!app.draft.edited.input_devices.pen);
     assert!(
-        app.draft.edited.input_pointer,
+        app.draft.edited.input_devices.pointer,
         "T344: disabling pen must retain preference"
     );
     app.apply(false);
     wait_for_work(&mut app);
     assert_eq!(app.message, "Settings saved");
-    assert!(!app.store.load().input_pen);
-    assert!(app.store.load().input_pointer);
+    assert!(!app.store.load().input_devices.pen);
+    assert!(app.store.load().input_devices.pointer);
     click_settings_text(
         &mut app,
         &ctx,
         "Pen tablet (stylus, pressure, tilt)",
         input_test_frame,
     );
-    assert!(app.draft.edited.input_pen);
-    assert!(app.draft.edited.input_pointer);
+    assert!(app.draft.edited.input_devices.pen);
+    assert!(app.draft.edited.input_devices.pointer);
     click_settings_text(&mut app, &ctx, "Discard", window_test_frame);
     assert_eq!(app.draft.edited, app.draft.saved);
-    assert!(!app.draft.edited.input_pen);
-    assert!(app.draft.edited.input_pointer);
+    assert!(!app.draft.edited.input_devices.pen);
+    assert!(app.draft.edited.input_devices.pointer);
 }
 
 #[cfg(target_os = "linux")]
@@ -2175,8 +2175,11 @@ fn t015_unwritable_uinput_is_visible_even_when_evdi_is_ready() {
     assert!(!needs_system_setup(
         &status,
         &FileConfig {
-            input_touch: false,
-            input_pen: false,
+            input_devices: blent_config::InputDevices {
+                touch: false,
+                pen: false,
+                ..Default::default()
+            },
             ..Default::default()
         }
     ));

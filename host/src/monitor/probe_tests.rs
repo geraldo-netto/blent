@@ -82,7 +82,7 @@ async fn t413_unknown_package_probe_preserves_assignment_and_geometry() {
         capture: Default::default(),
         ports: (0, 0),
         token: None,
-        devices: (false, false, false),
+        devices: blent_config::InputDevices::NONE,
     }
     .prepare(watch::channel(false).0)
     .unwrap();

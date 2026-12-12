@@ -36,9 +36,11 @@ async fn reaped() {
 }
 fn config() -> InputConfig {
     InputConfig {
-        touch: true,
-        pen: false,
-        pointer: false,
+        devices: blent_config::InputDevices {
+            touch: true,
+            pen: false,
+            pointer: false,
+        },
         ..Default::default()
     }
 }

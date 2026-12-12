@@ -91,9 +91,7 @@ async fn t1633_input_exhaustion_backs_off_and_cancellation_retires_owner() {
     let (_tablet, tablet) = tokio::sync::watch::channel(false);
     let server = crate::input::InputServer::new(
         crate::input::InputConfig {
-            touch: false,
-            pen: false,
-            pointer: false,
+            devices: blent_config::InputDevices::NONE,
             ..Default::default()
         },
         None,

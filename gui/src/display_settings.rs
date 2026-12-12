@@ -72,11 +72,17 @@ impl App {
             ui.end_row();
             return;
         }
+        let next_pen_only = !self.draft.edited.pen_only;
+        let mode_available = !self
+            .draft
+            .edited
+            .input_devices
+            .missing_required_pen(next_pen_only);
         ui.label("Mode");
         ui.vertical(|ui| {
             ui.set_min_width(250.0);
             ui.add_enabled(
-                self.draft.edited.input_pen || self.draft.edited.pen_only,
+                mode_available,
                 egui::Checkbox::new(
                     &mut self.draft.edited.pen_only,
                     "Graphics tablet instead of a second screen",
@@ -123,22 +129,22 @@ impl App {
         ui.label("Input devices");
         ui.vertical(|ui| {
             ui.checkbox(
-                &mut self.draft.edited.input_touch,
+                &mut self.draft.edited.input_devices.touch,
                 "Touchscreen (taps on the tablet)",
             );
             ui.add_enabled(
-                !self.draft.edited.pen_only || !self.draft.edited.input_pen,
+                !self.draft.edited.pen_only || !self.draft.edited.input_devices.pen,
                 egui::Checkbox::new(
-                    &mut self.draft.edited.input_pen,
+                    &mut self.draft.edited.input_devices.pen,
                     "Pen tablet (stylus, pressure, tilt)",
                 ),
             );
             // Preserve the dormant preference. The daemon creates a pointer
             // only when both pen and pointer are enabled.
             ui.add_enabled(
-                self.draft.edited.input_pen,
+                self.draft.edited.input_devices.pen,
                 egui::Checkbox::new(
-                    &mut self.draft.edited.input_pointer,
+                    &mut self.draft.edited.input_devices.pointer,
                     "Pointer that stays where the pen lifted",
                 ),
             );

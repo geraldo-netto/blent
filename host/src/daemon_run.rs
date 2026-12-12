@@ -116,7 +116,7 @@ impl Sessions {
             capture,
             ports,
             token: Some(token),
-            devices: (cfg.input_touch, cfg.input_pen, cfg.input_pointer),
+            devices: cfg.input_devices,
         };
         let extra = session::ExtraSessionTemplate {
             max_tablets: cfg.max_tablets,
@@ -126,9 +126,7 @@ impl Sessions {
             },
             video_port: ports.0,
             input_port: ports.1,
-            input_touch: spec.devices.0,
-            input_pen: spec.devices.1,
-            input_pointer: spec.devices.2,
+            input_devices: spec.devices,
             token: spec.token.clone(),
             mode_tx: mode.clone(),
             shutdown_rx: stop,
@@ -200,7 +198,7 @@ fn log_start(cfg: &config::FileConfig) {
     info!("  Input port: {}", cfg.input_port);
     info!(
         "  Input devices: touch={} pen={} pointer={}",
-        cfg.input_touch, cfg.input_pen, cfg.input_pointer
+        cfg.input_devices.touch, cfg.input_devices.pen, cfg.input_devices.pointer
     );
     if cfg.pen_only {
         info!("Starting in pen-only mode; no virtual display or encoding until requested");

@@ -247,7 +247,7 @@ fn prepared(capture: NativeCapture) -> blent::session::Prepared {
         instance: 0,
         ports: (0, 0),
         token: None,
-        devices: (false, false, false),
+        devices: blent_config::InputDevices::NONE,
     }
     .prepare(
         watch::channel(false).0,

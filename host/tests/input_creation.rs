@@ -97,9 +97,11 @@ async fn cancellation() {
     let (_tablet, tablet) = watch::channel(true);
     let (_mode, mode) = watch::channel(false);
     let config = InputConfig {
-        touch: true,
-        pen: false,
-        pointer: false,
+        devices: blent_config::InputDevices {
+            touch: true,
+            pen: false,
+            pointer: false,
+        },
         ..Default::default()
     };
     let backend = LinuxBackend::new(card.clone()).unwrap();
@@ -169,9 +171,11 @@ async fn abandoned(started: std::sync::mpsc::Sender<blent_config::retirement::Co
         tablet,
         mode,
         InputConfig {
-            touch: true,
-            pen: false,
-            pointer: false,
+            devices: blent_config::InputDevices {
+                touch: true,
+                pen: false,
+                pointer: false,
+            },
             ..Default::default()
         },
     ));
@@ -249,9 +253,11 @@ async fn failed_creation() {
         attached,
         mode,
         InputConfig {
-            touch: true,
-            pen: false,
-            pointer: false,
+            devices: blent_config::InputDevices {
+                touch: true,
+                pen: false,
+                pointer: false,
+            },
             ..Default::default()
         },
     ));
@@ -296,7 +302,10 @@ fn session_spec() -> blent::session::Spec {
         instance: 0,
         ports: (0, 0),
         token: None,
-        devices: (true, false, false),
+        devices: blent_config::InputDevices {
+            touch: true,
+            ..blent_config::InputDevices::NONE
+        },
         settings: blent::media::EncoderSettings {
             encoder: "libx264".into(),
             fps: 30,
@@ -410,9 +419,7 @@ async fn identity_boundary(instance: u32, valid: bool) {
     let proof = backend.native_completion().unwrap();
     let config = InputConfig {
         instance,
-        touch: false,
-        pen: false,
-        pointer: false,
+        devices: blent_config::InputDevices::NONE,
         ..Default::default()
     };
     let follow = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {

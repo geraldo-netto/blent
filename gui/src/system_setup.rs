@@ -14,7 +14,7 @@ pub(super) fn display_capacity(
 pub(super) fn needs_system_setup(status: &Status, config: &FileConfig) -> bool {
     capabilities().system_setup
         && (display_capacity(status, config).needs_setup()
-            || ((config.input_touch || config.input_pen) && !status.uinput_ok))
+            || (config.input_devices.any_device() && !status.uinput_ok))
 }
 
 impl App {

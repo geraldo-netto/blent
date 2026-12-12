@@ -279,7 +279,7 @@ async fn t390_initial_discovery_connects_fast_tablet_before_slow_probe() {
         capture: capture.clone(),
         ports: (18000, 18001),
         token: None,
-        devices: (false, false, false),
+        devices: blent_config::InputDevices::NONE,
     }
     .prepare(mode.clone())
     .unwrap()
@@ -291,9 +291,7 @@ async fn t390_initial_discovery_connects_fast_tablet_before_slow_probe() {
         video_port: 18000,
         input_port: 18001,
         token: None,
-        input_touch: false,
-        input_pen: false,
-        input_pointer: false,
+        input_devices: blent_config::InputDevices::NONE,
         mode_tx: mode,
         shutdown_rx: stop_rx,
         activity: None,
@@ -353,7 +351,7 @@ pub(crate) fn monitor_inputs(
         capture: capture.clone(),
         ports,
         token: None,
-        devices: (false, false, false),
+        devices: blent_config::InputDevices::NONE,
     }
     .prepare(mode.clone())
     .unwrap()
@@ -364,9 +362,7 @@ pub(crate) fn monitor_inputs(
         video_port: ports.0,
         input_port: ports.1,
         token: None,
-        input_touch: false,
-        input_pen: false,
-        input_pointer: false,
+        input_devices: blent_config::InputDevices::NONE,
         mode_tx: mode,
         shutdown_rx,
         activity: None,

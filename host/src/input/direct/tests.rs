@@ -171,7 +171,8 @@ async fn t673_wire_dispatch_accepts_negotiated_touch_and_rejects_pen_and_failed_
     let sink = backend.sink();
     let (mode, _) = watch::channel(true);
     let settings_tx = None;
-    let settings = super::super::SessionSettings::new(&settings_tx, &mode, false);
+    let settings =
+        super::super::SessionSettings::new(&settings_tx, &mode, blent_config::InputDevices::NONE);
     let latency = crate::latency::LatencyTracker::new();
     let dispatch = |text: &str| {
         super::super::dispatch_event(
@@ -356,9 +357,7 @@ async fn t673_authenticated_owner_replacement_and_disconnect_retire_buttons() {
         InputConfig {
             port: 0,
             token: Some("secret".into()),
-            touch: false,
-            pen: false,
-            pointer: false,
+            devices: blent_config::InputDevices::NONE,
             ..Default::default()
         },
         None,

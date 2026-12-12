@@ -20,7 +20,7 @@ struct SettingsRejection {
 pub(super) struct SessionSettings<'a> {
     settings: &'a Option<watch::Sender<EncoderSettings>>,
     mode: &'a watch::Sender<bool>,
-    pen_enabled: bool,
+    devices: blent_config::InputDevices,
     fixed_mode: Option<bool>,
     auto_resolution: fn() -> bool,
     rejection: std::sync::Mutex<Option<SettingsRejection>>,
@@ -30,12 +30,12 @@ impl<'a> SessionSettings<'a> {
     pub(super) fn new(
         settings: &'a Option<watch::Sender<EncoderSettings>>,
         mode: &'a watch::Sender<bool>,
-        pen_enabled: bool,
+        devices: blent_config::InputDevices,
     ) -> Self {
         Self {
             settings,
             mode,
-            pen_enabled,
+            devices,
             fixed_mode: None,
             // Preserve live persistent-policy reads on resolution messages.
             auto_resolution: || {
@@ -123,7 +123,7 @@ impl SettingsSink for SessionSettings<'_> {
             });
             return;
         }
-        apply_tablet_mode(self.mode, pen_only, self.pen_enabled);
+        apply_tablet_mode(self.mode, pen_only, self.devices);
     }
 }
 
@@ -275,7 +275,11 @@ fn replace_if_changed(current: &mut EncoderSettings, mut new: EncoderSettings) -
     true
 }
 
-pub(super) fn apply_tablet_mode(mode_tx: &watch::Sender<bool>, pen_only: bool, pen_enabled: bool) {
+pub(super) fn apply_tablet_mode(
+    mode_tx: &watch::Sender<bool>,
+    pen_only: bool,
+    devices: blent_config::InputDevices,
+) {
     // Only publish a real change. A watch send always wakes every
     // follower, so re-sending the current mode would tear the virtual
     // display down and back up for nothing.
@@ -285,7 +289,7 @@ pub(super) fn apply_tablet_mode(mode_tx: &watch::Sender<bool>, pen_only: bool, p
     // Pen-only mode with no pen device would tear the display down
     // and then drop every stroke: a blank tablet. The app's switch
     // follows the mode the daemon reports, so it simply stays off.
-    if pen_only && !pen_enabled {
+    if devices.missing_required_pen(pen_only) {
         warn!("Tablet asked for pen-only mode, but input_pen is off in config.toml — ignored");
         return;
     }
@@ -308,11 +312,18 @@ mod coverage_tests {
     fn t497_mode_adapter_preserves_dependencies_and_avoids_duplicate_wakeups() {
         let (mode, mut receiver) = watch::channel(false);
         let no_settings = None;
-        let disabled = SessionSettings::new(&no_settings, &mode, false);
+        let disabled = SessionSettings::new(&no_settings, &mode, blent_config::InputDevices::NONE);
         disabled.mode(true);
         assert!(!*receiver.borrow());
         assert!(!receiver.has_changed().unwrap());
-        let enabled = SessionSettings::new(&no_settings, &mode, true);
+        let enabled = SessionSettings::new(
+            &no_settings,
+            &mode,
+            blent_config::InputDevices {
+                pen: true,
+                ..blent_config::InputDevices::NONE
+            },
+        );
         enabled.mode(true);
         assert!(*receiver.borrow_and_update());
         enabled.mode(true);
@@ -343,7 +354,14 @@ mod coverage_tests {
         let (tx, mut updates) = watch::channel(initial);
         let settings = Some(tx);
         let (mode, _rx) = watch::channel(false);
-        let mut adapter = SessionSettings::new(&settings, &mode, true);
+        let mut adapter = SessionSettings::new(
+            &settings,
+            &mode,
+            blent_config::InputDevices {
+                pen: true,
+                ..blent_config::InputDevices::NONE
+            },
+        );
         adapter.auto_resolution = || true;
         for pixels in [(0, 0), (u32::MAX, u32::MAX), (1, 480)] {
             adapter.resolution(pixels, (0, u32::MAX));
@@ -373,7 +391,7 @@ mod persistence_contract_tests {
         if std::env::var_os("BLENT_T824_SETTINGS_CHILD").is_some() {
             let none = None;
             let (mode, _) = watch::channel(false);
-            let adapter = SessionSettings::new(&none, &mode, false);
+            let adapter = SessionSettings::new(&none, &mode, blent_config::InputDevices::NONE);
             let store = blent_config::storage::ConfigStore::default();
             for enabled in [false, true, false] {
                 store

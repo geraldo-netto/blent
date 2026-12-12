@@ -36,7 +36,7 @@ pub(super) fn prepare(
         instance,
         ports,
         token: Some(blent_config::credentials::random_token()?),
-        devices: (false, false, false),
+        devices: blent_config::InputDevices::NONE,
     }
     .prepare(
         watch::channel(true).0,
@@ -56,7 +56,7 @@ fn input_backend(
     if let Some(direct) = &config.direct_input {
         return Ok(Arc::new(crate::input::direct::native(
             direct.clone(),
-            config.input_touch,
+            config.input_devices.touch,
             config.input_mouse,
             store.clone(),
         )?));

@@ -257,7 +257,7 @@ async fn t281_retired_socket_cannot_claim_or_dispatch_into_current_controller() 
     let recorder = Arc::new(Recorder::default());
     let controllers = Arc::new(Controllers::new(recorder.clone()));
     let (claim_mode, _) = watch::channel(false);
-    let claim_settings = SessionSettings::new(&None, &claim_mode, false);
+    let claim_settings = SessionSettings::new(&None, &claim_mode, blent_config::InputDevices::NONE);
     let controller = claim_controller(&controllers, Some(&current), &claim_settings).unwrap();
     assert!(claim_controller(&controllers, Some(&old), &claim_settings).is_none());
     assert_eq!(*controllers.generation.borrow(), controller.id);
@@ -363,7 +363,7 @@ fn t1176_claim(controllers: &Arc<Controllers>) -> Option<ControllerLease> {
     claim_controller(
         controllers,
         None,
-        &SessionSettings::new(&None, &mode, false),
+        &SessionSettings::new(&None, &mode, blent_config::InputDevices::NONE),
     )
 }
 

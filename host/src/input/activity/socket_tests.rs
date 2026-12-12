@@ -60,7 +60,7 @@ impl Fixture {
             instance: 0,
             ports: (0, 0),
             token: Some("ab".repeat(32)),
-            devices: (false, false, false),
+            devices: blent_config::InputDevices::NONE,
         }
         .prepare(
             mode,

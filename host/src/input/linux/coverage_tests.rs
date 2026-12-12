@@ -77,15 +77,20 @@ fn construction_contract() {
     let names = DeviceIdentity::for_instance(127).unwrap();
     for flags in 0..8 {
         let cfg = InputConfig {
-            touch: flags & 1 != 0,
-            pen: flags & 2 != 0,
-            pointer: flags & 4 != 0,
+            devices: blent_config::InputDevices {
+                touch: flags & 1 != 0,
+                pen: flags & 2 != 0,
+                pointer: flags & 4 != 0,
+            },
             ..Default::default()
         };
         let devices = InjectDevices::create(&cfg, &names);
-        assert_eq!(devices.touch.is_some(), cfg.touch);
-        assert_eq!(devices.pen.is_some(), cfg.pen);
-        assert_eq!(devices.pointer.is_some(), cfg.pen && cfg.pointer);
+        assert_eq!(devices.touch.is_some(), cfg.devices.touch);
+        assert_eq!(devices.pen.is_some(), cfg.devices.pen);
+        assert_eq!(
+            devices.pointer.is_some(),
+            cfg.devices.pen && cfg.devices.pointer
+        );
     }
     let long_name = "x".repeat(160);
     drop(UInputDevice::create(&POINTER, &long_name, u16::MAX).unwrap());

@@ -1451,9 +1451,7 @@ async fn t031_server_bind_failure_prevents_successful_startup() {
         let input = input::InputServer::new(
             input::InputConfig {
                 port: if occupied_input { port } else { 0 },
-                touch: false,
-                pen: false,
-                pointer: false,
+                devices: blent_config::InputDevices::NONE,
                 ..Default::default()
             },
             Some(settings_tx),
@@ -1498,7 +1496,7 @@ async fn t068_extra_session_waits_for_capture_cleanup() {
         capture: Default::default(),
         ports: (0, 0),
         token: None,
-        devices: (false, false, false),
+        devices: blent_config::InputDevices::NONE,
     }
     .prepare(watch::channel(false).0)
     .unwrap();

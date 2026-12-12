@@ -535,7 +535,7 @@ impl super::InputSink for ControllerTouch {
 async fn controller_down(controllers: &super::Controllers, lease: u64, slot: u8) -> bool {
     let (mode, _) = tokio::sync::watch::channel(false);
     let settings = None;
-    let settings = super::SessionSettings::new(&settings, &mode, false);
+    let settings = super::SessionSettings::new(&settings, &mode, blent_config::InputDevices::NONE);
     super::dispatch_controller_text(
         &format!(r#"{{"type":"touch","x":10,"y":20,"pressure":30,"action":0,"slot":{slot}}}"#),
         controllers,

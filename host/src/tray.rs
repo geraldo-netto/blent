@@ -47,7 +47,7 @@ struct BlentTray {
     pen_only: bool,
     /// Whether the daemon creates a pen device at all; pen-only mode is
     /// pointless without one.
-    pen_device: bool,
+    input_devices: blent_config::InputDevices,
     tablet_present: bool,
     /// Newer release, when the daily check found one.
     update: Option<String>,
@@ -140,7 +140,7 @@ impl Tray for BlentTray {
                 // out would take away the one chance to set it in advance.
                 activate: Box::new(|t: &mut Self| {
                     let want = !t.pen_only;
-                    if want && !t.pen_device {
+                    if t.input_devices.missing_required_pen(want) {
                         warn!("Pen-only mode needs the pen device (input_pen in config.toml) — ignored");
                         return;
                     }
@@ -234,12 +234,12 @@ pub async fn run(
     mut tablet_rx: watch::Receiver<bool>,
     shutdown_tx: watch::Sender<bool>,
     mut update_rx: watch::Receiver<crate::update::Available>,
-    pen_device: bool,
+    input_devices: blent_config::InputDevices,
 ) {
     let mut mode_rx = mode_tx.subscribe();
 
     let tray = BlentTray {
-        pen_device,
+        input_devices,
         pen_only: *mode_rx.borrow_and_update(),
         tablet_present: *tablet_rx.borrow_and_update(),
         update: update_rx.borrow_and_update().clone(),

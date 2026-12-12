@@ -78,7 +78,7 @@ fn prepared(capture: Box<dyn CaptureBackend>, ports: (u16, u16)) -> crate::sessi
         instance: 0,
         ports,
         token: None,
-        devices: (false, false, false),
+        devices: blent_config::InputDevices::NONE,
     }
     .prepare(
         watch::channel(false).0,

@@ -43,7 +43,7 @@ async fn t1402_session_retirement_retains_original_input_worker() {
         instance: 0,
         ports: (0, 0),
         token: Some("t1402".into()),
-        devices: (false, false, false),
+        devices: blent_config::InputDevices::NONE,
     }
     .prepare(
         watch::channel(false).0,

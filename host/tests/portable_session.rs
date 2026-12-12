@@ -119,7 +119,7 @@ fn prepare(ports: (u16, u16), state: Arc<State>) -> (Prepared, mpsc::Sender<Vide
         instance: 0,
         ports,
         token: Some("a".repeat(64)),
-        devices: (false, false, false),
+        devices: blent_config::InputDevices::NONE,
     };
     (
         spec.prepare(

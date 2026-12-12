@@ -26,7 +26,7 @@ fn fixture(assigned: &[String], auto_launch: bool, token: Option<&str>, adb: &st
             capture: Default::default(),
             ports: (0, 0),
             token: token.map(str::to_owned),
-            devices: (false, false, false),
+            devices: blent_config::InputDevices::NONE,
         }
         .prepare(state.config.extra.mode_tx.clone())
         .unwrap();

@@ -78,7 +78,7 @@ fn exercise(read: &dyn Snapshots, transactions: &dyn Transactions, edits: &dyn S
             &cancelled,
             Box::new(|config| {
                 config.pen_only = true;
-                config.input_pen = false;
+                config.input_devices.pen = false;
                 Ok(())
             })
         )

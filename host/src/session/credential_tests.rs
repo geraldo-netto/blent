@@ -47,7 +47,7 @@ impl Fixture {
             capture: capture::CaptureConfig::default(),
             ports: (0, 0),
             token: Some("a".repeat(64)),
-            devices: (false, false, false),
+            devices: blent_config::InputDevices::NONE,
         };
         let prepared = blent::session::Spec {
             settings: spec.settings(),

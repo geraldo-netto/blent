@@ -337,9 +337,23 @@ async fn adapter_failures(root: &Path) {
     .await
     .is_none());
     let (mode, mut updates) = tokio::sync::watch::channel(false);
-    super::super::settings::apply_tablet_mode(&mode, true, true);
+    super::super::settings::apply_tablet_mode(
+        &mode,
+        true,
+        blent_config::InputDevices {
+            pen: true,
+            ..blent_config::InputDevices::NONE
+        },
+    );
     assert!(*updates.borrow_and_update());
-    super::super::settings::apply_tablet_mode(&mode, false, true);
+    super::super::settings::apply_tablet_mode(
+        &mode,
+        false,
+        blent_config::InputDevices {
+            pen: true,
+            ..blent_config::InputDevices::NONE
+        },
+    );
     assert!(!*updates.borrow_and_update());
     let logs = crate::test_logging::text();
     for message in [

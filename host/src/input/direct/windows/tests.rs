@@ -31,9 +31,7 @@ async fn t673_native_authenticated_session_delivers_and_retires_in_owned_window(
         InputConfig {
             port: 0,
             token: Some("native-test".into()),
-            touch: false,
-            pen: false,
-            pointer: false,
+            devices: blent_config::InputDevices::NONE,
             ..Default::default()
         },
         None,

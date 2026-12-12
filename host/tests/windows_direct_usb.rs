@@ -99,8 +99,11 @@ async fn t673_native_usb_session_delivers_replaces_reconnects_and_cleans_owned_i
         video_port,
         input_port,
         max_tablets: 1,
-        input_pen: false,
-        input_pointer: false,
+        input_devices: blent_config::InputDevices {
+            pen: false,
+            pointer: false,
+            ..Default::default()
+        },
         check_updates: false,
         direct_input: Some(Config {
             monitor: display.id.clone(),

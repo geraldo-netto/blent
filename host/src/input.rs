@@ -214,7 +214,7 @@ impl InputServer {
         // scoped to each payload: instance product IDs and KWin names stay
         // stable, while X11 creation names distinguish delayed old registrations.
         // Each mapper uses the exact identity chosen for its current payload.
-        if !self.config.any_device() {
+        if !self.config.devices.any_device() {
             info!(
                 "Virtual input devices are all off (input_touch / input_pen / \
                  input_pointer in config.toml) — the tablet is display-only"
@@ -385,7 +385,7 @@ async fn serve_controller(
         activity,
     } = channels;
     let settings =
-        SessionSettings::new(&settings_tx, &mode_tx, config.pen).with_fixed_mode(fixed_mode);
+        SessionSettings::new(&settings_tx, &mode_tx, config.devices).with_fixed_mode(fixed_mode);
     let mode = mode_tx.subscribe();
     let mut ownership = controllers.generation.subscribe();
     let Some(lease) = claim_controller(&controllers, attachment, &settings) else {
@@ -408,7 +408,7 @@ async fn serve_controller(
         controller: lease.id,
         settings: &settings,
         latency: &latency,
-        pen_enabled: config.pen,
+        pen_enabled: config.devices.pen,
         attachment,
     };
     stream
@@ -1201,16 +1201,20 @@ esac
                 handle_event(
                     serde_json::from_value(wire).unwrap(),
                     &devices,
-                    &SessionSettings::new(&None, &mode, true),
+                    &SessionSettings::new(
+                        &None,
+                        &mode,
+                        blent_config::InputDevices {
+                            pen: true,
+                            ..blent_config::InputDevices::NONE
+                        },
+                    ),
                     &tracker,
                     true,
                 );
                 assert_t287_tilt(file.path(), degrees);
             }
-            assert!(
-                PEN_TILT.resolution > 0,
-                "T287: avoid fallback assumptions"
-            );
+            const { assert!(PEN_TILT.resolution > 0, "T287: avoid fallback assumptions") };
         }
     }
 
@@ -1248,7 +1252,14 @@ esac
                 handle_event(
                     serde_json::from_value(step["wire"].clone()).unwrap(),
                     &devices,
-                    &SessionSettings::new(&None, &mode, true),
+                    &SessionSettings::new(
+                        &None,
+                        &mode,
+                        blent_config::InputDevices {
+                            pen: true,
+                            ..blent_config::InputDevices::NONE
+                        },
+                    ),
                     &tracker,
                     true,
                 );
@@ -1544,7 +1555,14 @@ esac
                 handle_event(
                     event,
                     &devices,
-                    &SessionSettings::new(&None, &mode, pen),
+                    &SessionSettings::new(
+                        &None,
+                        &mode,
+                        blent_config::InputDevices {
+                            pen,
+                            ..blent_config::InputDevices::NONE
+                        },
+                    ),
                     &tracker,
                     pen,
                 );
@@ -1582,7 +1600,7 @@ esac
                     pressure,
                 },
                 &devices,
-                &SessionSettings::new(&None, &mode, false),
+                &SessionSettings::new(&None, &mode, blent_config::InputDevices::NONE),
                 &tracker,
                 false,
             )
@@ -1650,9 +1668,7 @@ esac
         let server = InputServer::new(
             InputConfig {
                 port: 0,
-                touch: false,
-                pen: false,
-                pointer: false,
+                devices: blent_config::InputDevices::NONE,
                 ..InputConfig::default()
             },
             None,
@@ -1858,9 +1874,7 @@ esac
         let server = InputServer::new(
             InputConfig {
                 port: 0,
-                touch: false,
-                pen: false,
-                pointer: false,
+                devices: blent_config::InputDevices::NONE,
                 ..InputConfig::default()
             },
             None,
@@ -2327,8 +2341,11 @@ fi
             handle_connection(
                 incoming,
                 InputConfig {
-                    touch: false,
-                    pen: false,
+                    devices: blent_config::InputDevices {
+                        touch: false,
+                        pen: false,
+                        pointer: true,
+                    },
                     ..InputConfig::default()
                 },
                 Some(tx),
@@ -2504,7 +2521,7 @@ fi
         let (tx, rx) = watch::channel(initial);
         let source = Some(tx);
         let (mode, _) = watch::channel(false);
-        let session = SessionSettings::new(&source, &mode, false);
+        let session = SessionSettings::new(&source, &mode, blent_config::InputDevices::NONE);
         let controllers = Arc::new(Controllers::new(Arc::new(std::sync::Mutex::new(
             InjectDevices::empty(),
         ))));
@@ -2521,7 +2538,7 @@ fi
         let (sender, observer) = watch::channel(initial);
         let source = Some(sender);
         let (mode, _) = watch::channel(false);
-        let session = SessionSettings::new(&source, &mode, false);
+        let session = SessionSettings::new(&source, &mode, blent_config::InputDevices::NONE);
         let devices = Arc::new(std::sync::Mutex::new(InjectDevices::empty()));
         let controllers = Arc::new(Controllers::new(devices));
         controllers.generation.send_replace(u64::MAX);
@@ -2588,7 +2605,7 @@ fi
         let (tx, mut observer) = watch::channel(initial.clone());
         let source = Some(tx.clone());
         let (mode, _) = watch::channel(false);
-        let session = SessionSettings::new(&source, &mode, false);
+        let session = SessionSettings::new(&source, &mode, blent_config::InputDevices::NONE);
         let mut caps: crate::media::DecoderCapabilities =
             serde_json::from_str(include_str!("../../testdata/decoder-capabilities-v2.json"))
                 .unwrap();
@@ -2627,7 +2644,7 @@ fi
         let (tx, _) = watch::channel(initial.clone());
         let source = Some(tx.clone());
         let (mode, _) = watch::channel(false);
-        let session = SessionSettings::new(&source, &mode, false);
+        let session = SessionSettings::new(&source, &mode, blent_config::InputDevices::NONE);
         let mut caps: crate::media::DecoderCapabilities =
             serde_json::from_str(include_str!("../../testdata/decoder-capabilities-v2.json"))
                 .unwrap();
@@ -2799,7 +2816,14 @@ fi
                 encoder: Some("unknown".into()),
             },
             &Arc::new(std::sync::Mutex::new(InjectDevices::empty())),
-            &SessionSettings::new(&Some(tx), &mode_tx, true),
+            &SessionSettings::new(
+                &Some(tx),
+                &mode_tx,
+                blent_config::InputDevices {
+                    pen: true,
+                    ..blent_config::InputDevices::NONE
+                },
+            ),
             &crate::latency::LatencyTracker::new(),
             true,
         );

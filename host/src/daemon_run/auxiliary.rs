@@ -39,7 +39,7 @@ impl Auxiliary {
             tablet,
             shutdown,
             update_rx,
-            monitor.extra.input_pen,
+            monitor.extra.input_devices,
         ));
         let (report, monitor_failure) = watch::channel(None);
         let monitor = spawn(monitor::run(monitor, report));

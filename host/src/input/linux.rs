@@ -604,7 +604,7 @@ impl DeviceOwner {
             }
         };
         // Arm before uinput creation: Muffin hides the pointer in device-added.
-        cursor::prepare(self.desktop, cfg.touch, &creation.touch).await;
+        cursor::prepare(self.desktop, cfg.devices.touch, &creation.touch).await;
         let (c, i) = (cfg.clone(), creation);
         // Device creation sleeps to let udev settle, so it
         // runs off the async runtime.
@@ -1152,13 +1152,13 @@ impl InjectDevices<File> {
     /// exists to park the cursor when the pen lifts, so it is tied to the
     /// pen here and nowhere else has to know that rule.
     pub(super) fn create(cfg: &InputConfig, ident: &DeviceIdentity) -> Self {
-        let touch = create_device(cfg.touch, "touch", || {
+        let touch = create_device(cfg.devices.touch, "touch", || {
             UInputDevice::create(&TOUCH, &ident.touch, ident.product_touch)
         });
-        let pen = create_device(cfg.pen, "pen", || {
+        let pen = create_device(cfg.devices.pen, "pen", || {
             UInputDevice::create(&PEN, &ident.pen, ident.product_pen)
         });
-        let pointer = create_device(cfg.pen && cfg.pointer, "pointer", || {
+        let pointer = create_device(cfg.devices.pointer_enabled(), "pointer", || {
             UInputDevice::create(&POINTER, &ident.pointer, ident.product_pointer)
         });
         if pen.is_some() && pointer.is_none() {

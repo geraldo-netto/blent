@@ -210,7 +210,7 @@ async fn t1346_offline_cleanup_retains_slot_and_revokes_the_old_lease() {
         capture: Default::default(),
         ports: (0, 0),
         token: Some("a".repeat(64)),
-        devices: (false, false, false),
+        devices: blent_config::InputDevices::NONE,
     }
     .prepare(state.config.extra.mode_tx.clone())
     .unwrap()

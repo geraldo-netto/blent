@@ -244,9 +244,12 @@ fn t673_preferences_validate_monitor_identity_modes_and_device_masks() {
                 assert_eq!(config.validate(touch, mouse).is_ok(), identity && enabled);
                 let file = crate::FileConfig {
                     direct_input: Some(config),
-                    input_touch: touch,
+                    input_devices: crate::InputDevices {
+                        touch,
+                        pen: false,
+                        ..Default::default()
+                    },
                     input_mouse: mouse,
-                    input_pen: false,
                     ..Default::default()
                 };
                 assert_eq!(file.validate_input_mode().is_ok(), identity && enabled);

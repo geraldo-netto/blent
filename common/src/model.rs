@@ -110,6 +110,55 @@ pub fn validated_pipe_capacity(value: u32) -> u32 {
     }
 }
 
+/// Requested virtual input devices. The pointer preference is retained while
+/// the pen is off so it can take effect again when the pen is enabled.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(default, deny_unknown_fields)]
+pub struct InputDevices {
+    /// Register the virtual touchscreen ("Blent Touch") while a tablet is
+    /// attached. Opt out on desktops that hide the mouse around touch devices
+    /// if you only use the pen.
+    #[serde(rename = "input_touch")]
+    pub touch: bool,
+    /// Register "Blent Pen" for pressure, tilt and eraser. Pen-only mode needs it.
+    #[serde(rename = "input_pen")]
+    pub pen: bool,
+    /// Register "Blent Pointer" to keep the cursor where the pen last touched
+    /// when it lifts.
+    #[serde(rename = "input_pointer")]
+    pub pointer: bool,
+}
+
+impl InputDevices {
+    pub const NONE: Self = Self {
+        touch: false,
+        pen: false,
+        pointer: false,
+    };
+
+    pub fn any_device(self) -> bool {
+        self.touch || self.pen
+    }
+
+    pub fn pointer_enabled(self) -> bool {
+        self.pen && self.pointer
+    }
+
+    pub fn missing_required_pen(self, pen_only: bool) -> bool {
+        pen_only && !self.pen
+    }
+}
+
+impl Default for InputDevices {
+    fn default() -> Self {
+        Self {
+            touch: true,
+            pen: true,
+            pointer: true,
+        }
+    }
+}
+
 /// Persistent settings, shared by the CLI daemon, the GUI and the tablet app
 /// (which pushes changes over the input WebSocket).
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -197,18 +246,8 @@ pub struct FileConfig {
     pub input_port: u16,
     /// Launch the Blent app on the tablet automatically when it's plugged in
     pub auto_launch_app: bool,
-    /// Create the virtual touchscreen ("Blent Touch") while a tablet is
-    /// attached, so taps on it become touch input here. Opt out if merely
-    /// having a touchscreen upsets your desktop (Cinnamon/GNOME on X11 hide
-    /// the mouse cursor around touch devices) and you only use the pen.
-    pub input_touch: bool,
-    /// Create the virtual pen tablet ("Blent Pen") for stylus input with
-    /// pressure, tilt and eraser. Pen-only mode needs it.
-    pub input_pen: bool,
-    /// Create the absolute pointer ("Blent Pointer") that parks the mouse
-    /// cursor where the pen last was, so it does not vanish when the pen
-    /// lifts. Only exists together with `input_pen`.
-    pub input_pointer: bool,
+    #[serde(flatten)]
+    pub input_devices: InputDevices,
     /// Explicit monitor/mode for non-stylus input; None keeps the preview disabled.
     pub direct_input: Option<crate::direct_input::Config>,
     /// Finger-driven mouse, independent of the legacy pen-derived pointer.
@@ -250,9 +289,7 @@ impl Default for FileConfig {
             video_port: 8890,
             input_port: 8891,
             auto_launch_app: true,
-            input_touch: true,
-            input_pen: true,
-            input_pointer: true,
+            input_devices: Default::default(),
             direct_input: None,
             input_mouse: true,
         }
@@ -329,10 +366,10 @@ impl FileConfig {
 
     pub fn validate_input_mode(&self) -> Result<()> {
         if let Some(config) = &self.direct_input {
-            config.validate(self.input_touch, self.input_mouse)?;
+            config.validate(self.input_devices.touch, self.input_mouse)?;
         }
         anyhow::ensure!(
-            !self.pen_only || self.input_pen,
+            !self.input_devices.missing_required_pen(self.pen_only),
             "Graphics-tablet mode requires Pen. Enable Pen or use second-screen mode."
         );
         Ok(())
@@ -516,6 +553,47 @@ mod tests {
         );
     }
     use super::*;
+
+    #[test]
+    fn t2196_device_preferences_keep_the_file_contract_and_effective_behavior() {
+        for mask in 0..8 {
+            let touch = mask & 1 != 0;
+            let pen = mask & 2 != 0;
+            let pointer = mask & 4 != 0;
+            let text =
+                format!("input_touch = {touch}\ninput_pen = {pen}\ninput_pointer = {pointer}");
+            let config: FileConfig = toml::from_str(&text).unwrap();
+            let devices = config.input_devices;
+            assert_eq!(devices.any_device(), touch || pen);
+            assert_eq!(devices.pointer_enabled(), pen && pointer);
+            assert_eq!(devices.missing_required_pen(true), !pen);
+            assert!(!devices.missing_required_pen(false));
+            let serialized = toml::Value::try_from(config).unwrap();
+            assert_eq!(serialized["input_touch"].as_bool(), Some(touch));
+            assert_eq!(serialized["input_pen"].as_bool(), Some(pen));
+            assert_eq!(serialized["input_pointer"].as_bool(), Some(pointer));
+        }
+    }
+
+    #[test]
+    fn t2196_partial_device_settings_default_and_unknown_or_bad_values_fail() {
+        let config: FileConfig = toml::from_str("input_pen = false").unwrap();
+        assert_eq!(
+            config.input_devices,
+            InputDevices {
+                pen: false,
+                ..Default::default()
+            }
+        );
+        for invalid in [
+            "input_trackpad = true",
+            "input_devices = {}",
+            "input_touch = 1",
+            "extra = false",
+        ] {
+            assert!(toml::from_str::<FileConfig>(invalid).is_err(), "{invalid}");
+        }
+    }
 
     #[test]
     fn t543_camera_preferences_round_trip_without_starting_or_restarting_display() {
@@ -741,7 +819,10 @@ mod tests {
         let baseline = FileConfig::default();
         let edited = FileConfig {
             fps: 90,
-            input_touch: false,
+            input_devices: crate::InputDevices {
+                touch: false,
+                ..Default::default()
+            },
             ..baseline.clone()
         };
         let latest = FileConfig {
@@ -758,7 +839,7 @@ mod tests {
         assert_eq!(merged.width, 1920);
         assert_eq!(merged.encoder, "hevc_nvenc");
         assert_eq!(merged.fps, 90);
-        assert!(!merged.input_touch);
+        assert!(!merged.input_devices.touch);
         assert_eq!(
             baseline.merge_edits(&baseline, latest.clone()).unwrap(),
             latest

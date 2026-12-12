@@ -64,9 +64,7 @@ async fn control(instance: u32) -> Control {
         InputConfig {
             instance,
             port: 0,
-            touch: false,
-            pen: false,
-            pointer: false,
+            devices: blent_config::InputDevices::NONE,
             token: Some("a".repeat(64)),
             ..Default::default()
         },

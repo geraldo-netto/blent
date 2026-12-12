@@ -52,7 +52,7 @@ pub(super) async fn create(state: Arc<State>) -> (Runtime, watch::Sender<bool>) 
         instance: 0,
         ports: (0, 0),
         token: None,
-        devices: (false, false, false),
+        devices: blent_config::InputDevices::NONE,
         settings: settings(),
     };
     let (shutdown, stopped) = watch::channel(false);

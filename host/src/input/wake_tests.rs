@@ -10,9 +10,7 @@ async fn t405_idle_input_listener_has_no_periodic_wakeups() {
     let server = InputServer::new(
         InputConfig {
             port: 0,
-            touch: false,
-            pen: false,
-            pointer: false,
+            devices: blent_config::InputDevices::NONE,
             ..Default::default()
         },
         None,

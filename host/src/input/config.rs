@@ -21,9 +21,7 @@ pub struct InputConfig {
     /// device that is off is never registered with the kernel: the desktop
     /// does not see it, and input of that kind from the tablet is dropped
     /// (logged at debug level). The pointer needs the pen.
-    pub touch: bool,
-    pub pen: bool,
-    pub pointer: bool,
+    pub devices: blent_config::InputDevices,
 }
 
 impl InputConfig {
@@ -78,13 +76,9 @@ impl InputConfig {
             decoder_scope,
             decoder_selection,
             pen_only,
-            touch: self.touch,
-            pen: self.pen,
+            touch: self.devices.touch,
+            pen: self.devices.pen,
         }
-    }
-
-    pub fn any_device(&self) -> bool {
-        self.touch || self.pen
     }
 }
 
@@ -113,9 +107,7 @@ impl Default for InputConfig {
             codec: "h264".into(),
             virtual_width: 2960,
             virtual_height: 1848,
-            touch: true,
-            pen: true,
-            pointer: true,
+            devices: Default::default(),
         }
     }
 }

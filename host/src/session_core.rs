@@ -26,7 +26,7 @@ pub struct Spec {
     pub instance: u32,
     pub ports: (u16, u16),
     pub token: Option<String>,
-    pub devices: (bool, bool, bool),
+    pub devices: blent_config::InputDevices,
 }
 
 impl Spec {
@@ -40,9 +40,7 @@ impl Spec {
                 .into(),
             virtual_width: self.settings.width,
             virtual_height: self.settings.height,
-            touch: self.devices.0,
-            pen: self.devices.1,
-            pointer: self.devices.2,
+            devices: self.devices,
         }
     }
 

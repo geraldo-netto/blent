@@ -79,7 +79,7 @@ fn spec(instance: u32) -> Spec {
         instance,
         ports: (0, 0),
         token: None,
-        devices: (false, false, false),
+        devices: blent_config::InputDevices::NONE,
         settings: EncoderSettings {
             encoder: "libx264".into(),
             fps: 30,

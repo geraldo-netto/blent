@@ -70,7 +70,7 @@ impl Fixture {
             },
             ports,
             token: None,
-            devices: (false, false, false),
+            devices: blent_config::InputDevices::NONE,
         }
         .prepare(state.config.extra.mode_tx.clone())
         .unwrap()
@@ -194,7 +194,7 @@ async fn t908_primary_handoff_rejects_unrelated_listener_capabilities() {
         capture: Default::default(),
         ports: (0, 0),
         token: None,
-        devices: (false, false, false),
+        devices: blent_config::InputDevices::NONE,
     }
     .prepare(fixture.state.config.extra.mode_tx.clone())
     .unwrap();

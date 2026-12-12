@@ -207,7 +207,7 @@ async fn watched_state() {
             tablet_rx.clone(),
             shutdown.clone(),
             update_rx.clone(),
-            true,
+            blent_config::InputDevices::default(),
         ),
     )
     .await
@@ -222,7 +222,13 @@ async fn watched_state() {
         .build()
         .await
         .unwrap();
-    let task = tokio::spawn(run(mode.clone(), tablet_rx, shutdown, update_rx, true));
+    let task = tokio::spawn(run(
+        mode.clone(),
+        tablet_rx,
+        shutdown,
+        update_rx,
+        blent_config::InputDevices::default(),
+    ));
     let destination = tokio::time::timeout(Duration::from_secs(3), registrations.recv())
         .await
         .unwrap()
@@ -272,7 +278,7 @@ fn tray() -> (BlentTray, watch::Receiver<bool>, watch::Receiver<bool>) {
     (
         BlentTray {
             pen_only: false,
-            pen_device: true,
+            input_devices: blent_config::InputDevices::default(),
             tablet_present: false,
             update: None,
             mode_tx,
@@ -326,10 +332,10 @@ fn t497_menu_uses_authoritative_mode_and_prevents_penless_transition() {
     let plain_count = tray.menu().len();
     tray.update = Some("v2".into());
     assert_eq!(tray.menu().len(), plain_count + 1);
-    tray.pen_device = false;
+    tray.input_devices.pen = false;
     toggle(&mut tray);
     assert!(!*mode.borrow());
-    tray.pen_device = true;
+    tray.input_devices.pen = true;
     toggle(&mut tray);
     assert!(*mode.borrow());
     assert!(
@@ -384,7 +390,13 @@ async fn exited_owner(
     let (tablets, tablet_rx) = watch::channel(false);
     let (shutdown, _) = watch::channel(false);
     let (updates, update_rx) = watch::channel(None);
-    let task = tokio::spawn(run(mode, tablet_rx, shutdown, update_rx, false));
+    let task = tokio::spawn(run(
+        mode,
+        tablet_rx,
+        shutdown,
+        update_rx,
+        blent_config::InputDevices::NONE,
+    ));
     let destination = tokio::time::timeout(Duration::from_secs(3), registrations.recv())
         .await
         .unwrap()

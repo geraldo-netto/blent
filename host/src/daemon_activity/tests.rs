@@ -234,7 +234,7 @@ fn t1027_primary_and_adb_usb_extra_builders_forward_the_original_channel() {
         capture: template.cap_template.clone(),
         ports: (20000, 20001),
         token: None,
-        devices: (false, false, false),
+        devices: blent_config::InputDevices::NONE,
     }
     .prepare(template.mode_tx.clone())
     .unwrap()
@@ -309,9 +309,7 @@ async fn daemon_config() -> crate::Cli {
     let file = blent_config::FileConfig {
         encoder: "libx264".into(),
         encoding_gpu: "software".into(),
-        input_touch: false,
-        input_pen: false,
-        input_pointer: false,
+        input_devices: blent_config::InputDevices::NONE,
         check_updates: false,
         auto_launch_app: false,
         video_port: 29410,

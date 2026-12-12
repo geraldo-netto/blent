@@ -113,8 +113,11 @@ fn t497_module_diagnostics_use_supplied_files_without_loading_drivers() {
 fn t497_disabled_input_and_missing_capacity_are_diagnostics_not_system_changes() {
     let directory = tempfile::tempdir().unwrap();
     let cfg = FileConfig {
-        input_touch: false,
-        input_pen: false,
+        input_devices: blent_config::InputDevices {
+            touch: false,
+            pen: false,
+            ..Default::default()
+        },
         ..Default::default()
     };
     let mut report = Report::new();
@@ -310,9 +313,11 @@ async fn t497_live_adapters_read_only_private_command_fixtures() {
 fn t497_input_report_distinguishes_disabled_and_dependent_devices() {
     for flags in 0..16 {
         let cfg = FileConfig {
-            input_touch: flags & 1 != 0,
-            input_pen: flags & 2 != 0,
-            input_pointer: flags & 4 != 0,
+            input_devices: blent_config::InputDevices {
+                touch: flags & 1 != 0,
+                pen: flags & 2 != 0,
+                pointer: flags & 4 != 0,
+            },
             pen_only: flags & 8 != 0,
             ..Default::default()
         };
@@ -322,9 +327,12 @@ fn t497_input_report_distinguishes_disabled_and_dependent_devices() {
         let text = report.messages.borrow().join("\n");
         assert_eq!(
             text.contains("display-only"),
-            !cfg.input_touch && !cfg.input_pen
+            !cfg.input_devices.touch && !cfg.input_devices.pen
         );
-        assert_eq!(report.warnings, u32::from(cfg.pen_only && !cfg.input_pen));
+        assert_eq!(
+            report.warnings,
+            u32::from(cfg.pen_only && !cfg.input_devices.pen)
+        );
         assert_eq!(report.failures, 0);
     }
 }

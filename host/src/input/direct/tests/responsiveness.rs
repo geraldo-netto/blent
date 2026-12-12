@@ -223,7 +223,7 @@ async fn t1402_controller_replacement_revokes_blocked_dispatch_promptly() {
     let controllers = Arc::new(Controllers::new(backend.sink()));
     let first = controllers.claim();
     let (mode, _) = watch::channel(false);
-    let settings = SessionSettings::new(&None, &mode, false);
+    let settings = SessionSettings::new(&None, &mode, blent_config::InputDevices::NONE);
     let latency = crate::latency::LatencyTracker::new();
     let pending = dispatch_controller_text(
         r#"{"type":"direct_input","command":{"type":"negotiate","version":1}}"#,

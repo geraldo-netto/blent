@@ -16,7 +16,7 @@ pub(crate) struct Spec {
     pub capture: capture::CaptureConfig,
     pub ports: (u16, u16),
     pub token: Option<String>,
-    pub devices: (bool, bool, bool),
+    pub devices: blent_config::InputDevices,
 }
 
 impl Spec {
@@ -152,9 +152,7 @@ pub(crate) struct ExtraSessionTemplate {
     pub(crate) token: Option<String>,
     /// Which virtual input devices each extra tablet gets; same switches as
     /// the first one.
-    pub(crate) input_touch: bool,
-    pub(crate) input_pen: bool,
-    pub(crate) input_pointer: bool,
+    pub(crate) input_devices: blent_config::InputDevices,
     pub(crate) mode_tx: watch::Sender<bool>,
     pub(crate) shutdown_rx: watch::Receiver<bool>,
     pub(crate) activity: Option<watch::Receiver<blent_config::host_activity::Publication>>,
@@ -203,7 +201,7 @@ pub(crate) fn prepare_extra_session(
         capture: slot_capture_config(t.cap_template.clone(), instance),
         ports,
         token: t.token.clone(),
-        devices: (t.input_touch, t.input_pen, t.input_pointer),
+        devices: t.input_devices,
     }
     .prepare(t.mode_tx.clone())?
     .with_activity(t.activity.clone())
@@ -283,7 +281,7 @@ mod tests {
             },
             ports,
             token: None,
-            devices: (false, false, false),
+            devices: blent_config::InputDevices::NONE,
         }
     }
 

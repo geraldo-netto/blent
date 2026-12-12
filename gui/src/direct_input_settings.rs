@@ -31,7 +31,7 @@ pub fn show(ui: &mut egui::Ui, config: &mut FileConfig, monitors: &[Monitor]) {
         ui.selectable_value(&mut direct.mode, Mode::Touch, "Touch");
         ui.selectable_value(&mut direct.mode, Mode::DirectMouse, "Mouse");
     });
-    ui.checkbox(&mut config.input_touch, "Allow touch");
+    ui.checkbox(&mut config.input_devices.touch, "Allow touch");
     ui.checkbox(&mut config.input_mouse, "Allow finger mouse");
     ui.label("Save and restart to apply. Physical tablet acceptance pending; stylus unavailable.");
 }
@@ -107,8 +107,11 @@ mod tests {
         }];
         let ctx = egui::Context::default();
         let mut config = FileConfig {
-            input_pen: false,
-            input_pointer: false,
+            input_devices: blent_config::InputDevices {
+                pen: false,
+                pointer: false,
+                ..Default::default()
+            },
             ..Default::default()
         };
         click(&ctx, &mut config, &monitors, "Touch/mouse input preview");
@@ -132,10 +135,10 @@ mod tests {
         click(&ctx, &mut config, &monitors, "Touch/mouse input preview");
         assert!(config.direct_input.is_none());
         assert!(
-            !config.input_touch
+            !config.input_devices.touch
                 && !config.input_mouse
-                && !config.input_pen
-                && !config.input_pointer
+                && !config.input_devices.pen
+                && !config.input_devices.pointer
         );
     }
     #[test]
@@ -160,8 +163,11 @@ mod tests {
                     monitor: monitor.id.clone(),
                     mode,
                 }),
-                input_pen: false,
-                input_pointer: false,
+                input_devices: blent_config::InputDevices {
+                    pen: false,
+                    pointer: false,
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             let _ = ctx.run(Default::default(), |ctx| {

@@ -127,7 +127,7 @@ fn check_modules_at(r: &mut Report, cfg: &FileConfig, root: &Path) {
     let uinput = root.join("dev/uinput");
     // With every input device switched off the daemon never opens uinput,
     // so a problem here is worth knowing about but blocks nothing.
-    let uinput_level = if cfg.input_touch || cfg.input_pen {
+    let uinput_level = if cfg.input_devices.any_device() {
         Level::Fail
     } else {
         Level::Warn
@@ -732,7 +732,7 @@ fn report_output_mode(r: &mut Report, cfg: &FileConfig, name: &str, w: i64, h: i
 /// Reported because it is a global desktop setting, not something the daemon
 /// should quietly decide on the user's behalf.
 async fn check_osk(r: &mut Report, cfg: &FileConfig) {
-    if !cfg.input_touch && !cfg.input_pen {
+    if !cfg.input_devices.any_device() {
         r.line(
             Level::Ok,
             "input mapping",
@@ -1199,13 +1199,13 @@ fn report_configured_display(
 
 fn report_configured_input(r: &mut Report, cfg: &FileConfig) {
     let mut on: Vec<&str> = Vec::new();
-    if cfg.input_touch {
+    if cfg.input_devices.touch {
         on.push("touch");
     }
-    if cfg.input_pen {
+    if cfg.input_devices.pen {
         on.push("pen");
     }
-    if cfg.input_pen && cfg.input_pointer {
+    if cfg.input_devices.pointer_enabled() {
         on.push("pointer");
     }
     if on.is_empty() {
@@ -1226,7 +1226,7 @@ fn report_configured_input(r: &mut Report, cfg: &FileConfig) {
 }
 
 fn report_input_dependencies(r: &mut Report, cfg: &FileConfig) {
-    if cfg.pen_only && !cfg.input_pen {
+    if cfg.input_devices.missing_required_pen(cfg.pen_only) {
         r.line(
             Level::Warn,
             "input devices",
@@ -1234,7 +1234,7 @@ fn report_input_dependencies(r: &mut Report, cfg: &FileConfig) {
         );
         r.hint("enable the pen in the settings panel, or set input_pen = true in config.toml");
     }
-    if cfg.input_pointer && !cfg.input_pen {
+    if cfg.input_devices.pointer && !cfg.input_devices.pointer_enabled() {
         r.hint("input_pointer only takes effect together with input_pen");
     }
 }
@@ -1355,8 +1355,11 @@ mod tests {
         if let Ok(input) = std::env::var("BLENT_T234_INPUT") {
             let enabled = input == "true";
             let cfg = super::FileConfig {
-                input_touch: enabled,
-                input_pen: enabled,
+                input_devices: blent_config::InputDevices {
+                    touch: enabled,
+                    pen: enabled,
+                    ..Default::default()
+                },
                 ..Default::default()
             };
             let mut report = super::Report::new();

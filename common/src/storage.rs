@@ -351,7 +351,7 @@ mod tests {
         let store = ConfigStore::new(path.clone());
         let saved = store
             .update(|cfg| {
-                cfg.input_pen = false;
+                cfg.input_devices.pen = false;
                 Ok(())
             })
             .unwrap();
@@ -368,7 +368,7 @@ mod tests {
         for pen_only in [false, true] {
             let valid = store
                 .update(|cfg| {
-                    cfg.input_pen = true;
+                    cfg.input_devices.pen = true;
                     cfg.pen_only = pen_only;
                     Ok(())
                 })

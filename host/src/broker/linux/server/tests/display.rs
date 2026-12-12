@@ -318,7 +318,10 @@ async fn t908_real_tls_exported_session_carries_config_frame_ack_and_touch_then_
         instance: 0,
         ports: (0, 0),
         token: None,
-        devices: (true, false, false),
+        devices: blent_config::InputDevices {
+            touch: true,
+            ..blent_config::InputDevices::NONE
+        },
     }
     .prepare(
         mode,

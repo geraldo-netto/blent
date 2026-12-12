@@ -33,9 +33,11 @@ async fn cancellation() {
         tablet,
         mode,
         InputConfig {
-            touch: true,
-            pen: false,
-            pointer: false,
+            devices: blent_config::InputDevices {
+                touch: true,
+                pen: false,
+                pointer: false,
+            },
             ..Default::default()
         },
     ));
@@ -99,9 +101,11 @@ async fn abandon_for_exit(started: std::sync::mpsc::Sender<blent_config::retirem
         tablet,
         mode,
         InputConfig {
-            touch: true,
-            pen: false,
-            pointer: false,
+            devices: blent_config::InputDevices {
+                touch: true,
+                pen: false,
+                pointer: false,
+            },
             ..Default::default()
         },
     ));
