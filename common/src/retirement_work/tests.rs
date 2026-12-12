@@ -186,6 +186,10 @@ fn t1260_work_and_reporting_panics_remain_separately_owned() {
     };
     // This pure boundary owns two string payloads; no native resources escape.
     let outcome = run_work(&shared, || panic!("T1260 reporting"));
-    assert!(outcome.work.is_err());
-    assert!(outcome.report.is_err());
+    let panic = outcome.err().unwrap();
+    assert_eq!(panic._work.downcast_ref::<&str>(), Some(&"T1260 work"));
+    assert_eq!(
+        panic._report.unwrap_err().downcast_ref::<&str>(),
+        Some(&"T1260 reporting")
+    );
 }

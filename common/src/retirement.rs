@@ -192,9 +192,23 @@ impl Drop for Admission {
         self.complete.0.store(true, Ordering::Release);
     }
 }
-struct Failures {
-    _adapter: Box<dyn std::any::Any + Send>,
-    _report: std::thread::Result<()>,
+pub(crate) struct ContainedPanic {
+    pub(crate) _work: Box<dyn std::any::Any + Send>,
+    pub(crate) _report: std::thread::Result<()>,
+}
+
+/// The caller retains the captured payloads with the quarantined admission.
+/// Reporting runs separately so its panic cannot unwind through the first one.
+pub(crate) fn contain<T>(
+    work: impl FnOnce() -> T,
+    report: impl FnOnce(),
+) -> Result<T, ContainedPanic> {
+    use std::panic::{catch_unwind, AssertUnwindSafe};
+
+    catch_unwind(AssertUnwindSafe(work)).map_err(|payload| ContainedPanic {
+        _work: payload,
+        _report: catch_unwind(AssertUnwindSafe(report)),
+    })
 }
 struct Record {
     resource: Option<Box<dyn Observe>>,
@@ -202,38 +216,32 @@ struct Record {
     poisoned: bool,
     // At most one adapter/report pair per admitted, permanently quarantined owner.
     // Payload destructors are arbitrary code; never drop them on the reaper.
-    failures: Option<Failures>,
+    failures: Option<ContainedPanic>,
 }
 impl Record {
     fn poll(&mut self) -> bool {
         if self.poisoned {
             return false;
         }
-        let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if !self.resource.as_mut().unwrap().poll_complete() {
-                self.poisoned = self.resource.as_ref().unwrap().quarantined();
-                return false;
-            }
-            drop(self.resource.take());
-            true
-        }));
+        let outcome = contain(
+            || {
+                if !self.resource.as_mut().unwrap().poll_complete() {
+                    self.poisoned = self.resource.as_ref().unwrap().quarantined();
+                    return false;
+                }
+                drop(self.resource.take());
+                true
+            },
+            || tracing::error!("Retirement adapter panicked; capacity remains quarantined"),
+        );
         match outcome {
             Ok(complete) => complete,
-            Err(payload) => {
-                self.quarantine(payload);
+            Err(panic) => {
+                self.poisoned = true;
+                self.failures = Some(panic);
                 false
             }
         }
-    }
-    fn quarantine(&mut self, payload: Box<dyn std::any::Any + Send>) {
-        self.poisoned = true;
-        let report = std::panic::catch_unwind(|| {
-            tracing::error!("Retirement adapter panicked; capacity remains quarantined");
-        });
-        self.failures = Some(Failures {
-            _adapter: payload,
-            _report: report,
-        });
     }
 }
 fn pollable(pending: &[Record]) -> bool {

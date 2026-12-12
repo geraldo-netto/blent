@@ -1,20 +1,16 @@
 //! Isolated cleanup work owned by an already-admitted retirement record.
 //! Never create this outside a retained resource budget: one monitor is allowed
 //! per record, and its admission must remain held until poll_complete returns true.
-use crate::retirement::Observe;
+use crate::retirement::{contain, ContainedPanic, Observe};
 use std::{
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
 mod native;
 
-struct Outcome {
-    work: std::thread::Result<()>,
-    report: std::thread::Result<()>,
-}
 struct Shared {
     work: Mutex<Option<Box<dyn FnOnce() + Send>>>,
-    outcome: Mutex<Option<Outcome>>,
+    outcome: Mutex<Option<Result<(), ContainedPanic>>>,
 }
 enum Worker {
     Idle,
@@ -77,17 +73,14 @@ impl Cleanup {
     }
 }
 
-fn run_work(shared: &Shared, report: fn()) -> Outcome {
-    let work = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let work = shared.work.lock().unwrap().take().unwrap();
-        work();
-    }));
-    let report = if work.is_err() {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(report))
-    } else {
-        Ok(())
-    };
-    Outcome { work, report }
+fn run_work(shared: &Shared, report: fn()) -> Result<(), ContainedPanic> {
+    contain(
+        || {
+            let work = shared.work.lock().unwrap().take().unwrap();
+            work();
+        },
+        report,
+    )
 }
 
 impl Observe for Cleanup {
@@ -99,7 +92,7 @@ impl Observe for Cleanup {
                 .lock()
                 .unwrap()
                 .as_ref()
-                .is_some_and(|outcome| outcome.work.is_err() || outcome.report.is_err())
+                .is_some_and(Result::is_err)
     }
 
     fn poll_complete(&mut self) -> bool {
@@ -108,9 +101,7 @@ impl Observe for Cleanup {
             return false;
         }
         let outcome = self.shared.outcome.lock().unwrap();
-        outcome
-            .as_ref()
-            .is_some_and(|outcome| outcome.work.is_ok() && outcome.report.is_ok())
+        outcome.as_ref().is_some_and(Result::is_ok)
     }
 }
 
