@@ -19,11 +19,12 @@ internal object ConnectionManagement {
         fun bytes(): ByteArray = owned.copyOf()
     }
     sealed interface Profile
+    sealed interface MediaProfile : Profile { val background: Boolean }
     data object Display : Profile
     data class Camera(val width: Int, val height: Int, val fps: Int, val bitrate: Int,
         val minBitrate: Int, val freshnessMs: Int, val lens: Int,
-        val background: Boolean, val adaptive: Boolean) : Profile
-    data class Audio(val processing: Int, val bufferMs: Int, val background: Boolean) : Profile
+        override val background: Boolean, val adaptive: Boolean) : MediaProfile
+    data class Audio(val processing: Int, val bufferMs: Int, override val background: Boolean) : MediaProfile
     sealed interface Message
     data class Nfc(val waitSeconds: Int) : Profile
     data class Capabilities(val mask: Int) : Message

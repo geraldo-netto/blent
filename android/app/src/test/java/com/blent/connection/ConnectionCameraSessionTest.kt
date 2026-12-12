@@ -6,7 +6,7 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ConnectionCameraSessionTest {
-    private fun route(owner: Long = 1) = LocalCameraRoute(cameraLease(owner),
+    private fun route(owner: Long = 1) = MediaRoute(cameraLease(owner),
         ConnectionManagement.Credential(ByteArray(32) { it.toByte() }), 23456, cameraProfile())
 
     @Test fun t948DuplicateDtoKeepsExactTargetButConflictsAndClosedReplaysNeverRevive() = runBlocking {
@@ -24,7 +24,7 @@ class ConnectionCameraSessionTest {
             assertFalse(session.closed(cameraLease(2)))
             assertTrue(session.closed(route.lease)); assertTrue(commands.isEmpty())
             claim.retired(ResourceRetirement.RETIRED)
-            assertEquals(listOf(ConnectionWorkerCommand.CameraConsumerRetired(route.lease)), commands)
+            assertEquals(listOf(ConnectionWorkerCommand.MediaConsumerRetired(route.lease)), commands)
             assertNull(session.admitted(route))
             val next = checkNotNull(session.admitted(route(2)))
             assertNotSame(target, next)

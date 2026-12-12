@@ -26,7 +26,7 @@ class ConnectionJoinedSpeakerTest {
             rig.until { rig.link.payload(ConnectionWire.SPEAKER).size == 76 }
             assertTrue(rig.stop(checkNotNull(rig.policy.state.value.offer)))
             rig.until { rig.native.exitRequested }; rig.native.release.complete(Unit)
-            rig.until { rig.link.controls.contains(ConnectionWorkerCommand.AudioConsumerRetired(route.lease)) }
+            rig.until { rig.link.controls.contains(ConnectionWorkerCommand.MediaConsumerRetired(route.lease)) }
             shared.retirePeer(route.lease)
             rig.until { rig.link.messages().contains(ConnectionManagement.ResultMessage(route.lease.key, ConnectionManagement.Outcome.REVOKED)) }
             shared.replaceChannel(route.lease)
@@ -70,10 +70,10 @@ class ConnectionJoinedSpeakerTest {
             assertTrue(rig.stop(checkNotNull(rig.policy.state.value.offer)))
             rig.until { rig.connection.speakersTarget.value == null && rig.native.exitRequested }
             assertFalse(rig.binding.sharing); assertTrue(rig.connection.state.value.authenticated)
-            assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.AudioConsumerRetired })
+            assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.MediaConsumerRetired })
             assertEquals(0, rig.native.unbound.get()); assertFalse(rig.native.cleanup.isCompleted)
             rig.native.release.complete(Unit)
-            rig.until { rig.link.controls.contains(ConnectionWorkerCommand.AudioConsumerRetired(route.lease)) }
+            rig.until { rig.link.controls.contains(ConnectionWorkerCommand.MediaConsumerRetired(route.lease)) }
             assertEquals(1, rig.native.closes.get()); assertEquals(1, rig.native.unbound.get())
             assertFalse(rig.currentAccess()?.authority?.current() == true)
         } finally { rig.close() }
@@ -101,7 +101,7 @@ class ConnectionJoinedSpeakerTest {
             assertSame(display, rig.connection.state.value.display)
             rig.until { !rig.binding.sharing && rig.connection.speakersTarget.value == null }
             assertTrue(rig.connection.state.value.authenticated); assertNull(rig.connection.state.value.microphone)
-            rig.until { rig.link.controls.contains(ConnectionWorkerCommand.AudioConsumerRetired(route.lease)) }
+            rig.until { rig.link.controls.contains(ConnectionWorkerCommand.MediaConsumerRetired(route.lease)) }
             assertFalse(rig.start(offer))
         } finally { rig.close() }
     }
@@ -112,7 +112,7 @@ class ConnectionJoinedSpeakerTest {
             rig.connection.disconnect(); rig.until { !rig.connection.state.value.active }
             assertFalse(rig.start(offer)); assertEquals(0, rig.native.opened.get())
             assertTrue(rig.native.tasks.isEmpty()); rig.until { rig.connection.state.value.cleanup == null }
-            assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.AudioConsumerRetired })
+            assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.MediaConsumerRetired })
         } finally { rig.close() }
     }
     @Test fun t978NativeOpenFailureClosesSpeakerWithoutLosingOriginalConnection() = runBlocking {
@@ -123,7 +123,7 @@ class ConnectionJoinedSpeakerTest {
             rig.until { rig.link.messages().any { it is ConnectionManagement.Prepared } }
             val lease = checkNotNull(rig.connection.state.value.speakersOffer).lease
             rig.link.commit(lease)
-            rig.until { rig.link.controls.contains(ConnectionWorkerCommand.AudioConsumerRetired(lease)) }
+            rig.until { rig.link.controls.contains(ConnectionWorkerCommand.MediaConsumerRetired(lease)) }
             assertFalse(rig.binding.sharing); assertNull(rig.connection.speakersTarget.value)
             assertEquals(0, rig.native.opened.get()); assertTrue(rig.connection.state.value.authenticated)
             assertFalse(rig.start(offer))
@@ -139,11 +139,11 @@ class ConnectionJoinedSpeakerTest {
             rig.until { rig.native.exitRequested }; rig.native.release.complete(Unit)
             withTimeout(2000) { rig.native.cleanup.await() }
             delay(50)
-            assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.AudioConsumerRetired })
+            assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.MediaConsumerRetired })
             assertEquals(0, rig.native.unbound.get()); assertTrue(rig.connection.state.value.authenticated)
             assertFalse(rig.start(offer))
             rig.native.die()
-            rig.until { rig.link.controls.contains(ConnectionWorkerCommand.AudioConsumerRetired(route.lease)) }
+            rig.until { rig.link.controls.contains(ConnectionWorkerCommand.MediaConsumerRetired(route.lease)) }
             assertEquals(1, rig.native.unbound.get())
         } finally { rig.close() }
     }
@@ -161,14 +161,14 @@ class ConnectionJoinedSpeakerTest {
             assertSame(display, rig.connection.state.value.display); assertTrue(rig.connection.state.value.authenticated)
             rig.native.release.complete(Unit); delay(50)
             assertFalse(rig.native.cleanup.isCompleted)
-            assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.AudioConsumerRetired })
+            assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.MediaConsumerRetired })
             assertEquals(0, rig.native.unbound.get())
             // Independent display control still advances while the speaker native write is held.
             rig.link.send(ConnectionManagement.Revoke(display.route.lease.key, ConnectionManagement.Reason.REQUESTED))
             rig.until { rig.connection.state.value.display == null }
             assertTrue(rig.connection.state.value.authenticated)
             rig.native.writeRelease.complete(Unit)
-            rig.until { rig.link.controls.contains(ConnectionWorkerCommand.AudioConsumerRetired(route.lease)) }
+            rig.until { rig.link.controls.contains(ConnectionWorkerCommand.MediaConsumerRetired(route.lease)) }
             assertNull(rig.connection.state.value.display)
         } finally { rig.close() }
     }

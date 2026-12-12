@@ -112,8 +112,9 @@ internal class ConnectionRuntimeOwner(
         val accepted = when (command) {
             is ConnectionWorkerCommand.Decide -> !stopped && setup.decide(command.ticket, command.approved, command.remember)
             is ConnectionWorkerCommand.Revoke -> setup.revoke(command.peer)
-            is ConnectionWorkerCommand.Camera -> dispatch { cameraCommand(command) }
-            is ConnectionWorkerCommand.Audio -> dispatch { audioCommand(command) }
+            is ConnectionWorkerCommand.ConsentMedia -> dispatch {
+                if (command.lease.key.resource == ConnectionManagement.Resource.CAMERA) cameraCommand(command) else audioCommand(command)
+            }
             is ConnectionWorkerCommand.NfcConsumerRetired -> dispatch { nfcRetired(command.lease) }
         }
         live()
@@ -129,54 +130,54 @@ internal class ConnectionRuntimeOwner(
         val route = dispatch { (runner as? LocalNfcProjection)?.nfc() } ?: return null
         return route.takeIf { it.lease.connection == approval?.ticket && raw()?.current(it.lease) == true }
     }
-    private fun cameraCommand(value: ConnectionWorkerCommand.Camera): Boolean {
+    private fun cameraCommand(value: ConnectionWorkerCommand.ConsentMedia): Boolean {
         if (approval?.ticket != value.lease.connection) return false
         val control = runner as? LocalCameraControl ?: return false
         return when (value) {
-            is ConnectionWorkerCommand.CameraChoice -> live() && control.choose(value.lease, value.choice, previous)
-            is ConnectionWorkerCommand.CameraPermission -> live() && permission(control, value)
+            is ConnectionWorkerCommand.MediaChoice -> live() && control.choose(value.lease, value.choice, previous)
+            is ConnectionWorkerCommand.MediaPermission -> live() && permission(control, value)
             // Cleanup belongs to the retained original owner after logical stop.
-            is ConnectionWorkerCommand.CameraConsumerRetired -> control.consumerRetired(value.lease, previous)
+            is ConnectionWorkerCommand.MediaConsumerRetired -> control.consumerRetired(value.lease, previous)
         }
     }
-    private fun audioCommand(value: ConnectionWorkerCommand.Audio): Boolean {
+    private fun audioCommand(value: ConnectionWorkerCommand.ConsentMedia): Boolean {
         if (approval?.ticket != value.lease.connection) return false
         val control = runner as? LocalAudioControl ?: return false
         return when (value) {
-            is ConnectionWorkerCommand.AudioChoice -> live() && control.chooseAudio(value.lease, value.choice, previous)
-            is ConnectionWorkerCommand.AudioPermission -> live() && audioPermission(value)
-            is ConnectionWorkerCommand.AudioConsumerRetired -> control.audioConsumerRetired(value.lease, previous)
+            is ConnectionWorkerCommand.MediaChoice -> live() && control.chooseAudio(value.lease, value.choice, previous)
+            is ConnectionWorkerCommand.MediaPermission -> live() && audioPermission(value)
+            is ConnectionWorkerCommand.MediaConsumerRetired -> control.audioConsumerRetired(value.lease, previous)
         }
     }
-    private fun audioPermission(value: ConnectionWorkerCommand.AudioPermission): Boolean {
+    private fun audioPermission(value: ConnectionWorkerCommand.MediaPermission): Boolean {
         val control = runner as? LocalAudioPermissionControl ?: return false
         val prompt = control.pendingAudio() ?: return false
         if (prompt.lease != value.lease) return false
         return control.audioPermissionResult(prompt, value.granted, value.choice, previous)
     }
-    override fun audioOffered(resource: ConnectionManagement.Resource): LocalAudioOffer? {
+    override fun audioOffered(resource: ConnectionManagement.Resource): MediaOffer? {
         time()
         if (!live()) return null
         return dispatch { (runner as? LocalAudioProjection)?.audioOffered(resource) }?.takeIf { it.lease.key.resource == resource && it.lease.connection == approval?.ticket }
     }
-    override fun audio(resource: ConnectionManagement.Resource): LocalAudioRoute? {
+    override fun audio(resource: ConnectionManagement.Resource): MediaRoute? {
         time()
         if (!live()) return null
         val selected = dispatch { (runner as? LocalAudioProjection)?.audio(resource) } ?: return null
         if (selected.lease.key.resource != resource || selected.lease.connection != approval?.ticket) return null
         return selected.takeIf { raw()?.current(it.lease) == true }
     }
-    private fun permission(control: LocalCameraControl, value: ConnectionWorkerCommand.CameraPermission): Boolean {
+    private fun permission(control: LocalCameraControl, value: ConnectionWorkerCommand.MediaPermission): Boolean {
         val prompt = control.pending() ?: return false
         if (prompt.lease != value.lease) return false
         return control.permissionResult(prompt, value.granted, value.choice, previous)
     }
-    override fun offered(): LocalCameraOffer? {
+    override fun offered(): MediaOffer? {
         time()
         if (!live()) return null
         return dispatch { (runner as? LocalCameraProjection)?.offered() }?.takeIf { it.lease.connection == approval?.ticket }
     }
-    override fun camera(): LocalCameraRoute? {
+    override fun camera(): MediaRoute? {
         time()
         if (!live()) return null
         val selected = dispatch { (runner as? LocalCameraProjection)?.camera() } ?: return null

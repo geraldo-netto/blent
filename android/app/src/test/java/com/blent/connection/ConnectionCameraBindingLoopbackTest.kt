@@ -1,5 +1,7 @@
 package com.blent.connection
 
+import com.blent.MediaLocalConsent
+
 import com.blent.MediaConsumerClaim
 import com.blent.ResourceRetirement
 import java.net.Socket
@@ -33,10 +35,10 @@ class ConnectionCameraBindingLoopbackTest {
             rig.send(rig.protocol.invitation(ConnectionManagement.Resource.CAMERA))
             until { binding.state.value.cameraOffer != null }
             val offer = checkNotNull(binding.state.value.cameraOffer)
-            assertTrue(binding.cameraChoice(offer, CameraConsentChoice(true, false)))
+            assertTrue(binding.cameraChoice(offer, MediaLocalConsent(true, false)))
             until { binding.state.value.cameraOffer?.offer?.permissionRequired == true }
             val pending = checkNotNull(binding.state.value.cameraOffer)
-            assertTrue(binding.cameraPermission(pending, true, CameraConsentChoice(true, true)))
+            assertTrue(binding.cameraPermission(pending, true, MediaLocalConsent(true, true)))
             until { rig.messages().contains(ConnectionManagement.Prepared(offer.lease.key)) }
             rig.commit(offer.lease)
             until { binding.cameraTarget.value != null }
@@ -52,12 +54,12 @@ class ConnectionCameraBindingLoopbackTest {
             until { binding.cameraTarget.value == null }
             assertFalse(first.current()); assertFalse(second.current())
             assertTrue(binding.state.value.authenticated)
-            assertFalse(rig.controls.any { it is ConnectionWorkerCommand.CameraConsumerRetired })
+            assertFalse(rig.controls.any { it is ConnectionWorkerCommand.MediaConsumerRetired })
             first.retired(ResourceRetirement.NOT_STARTED)
-            assertFalse(rig.controls.any { it is ConnectionWorkerCommand.CameraConsumerRetired })
+            assertFalse(rig.controls.any { it is ConnectionWorkerCommand.MediaConsumerRetired })
             second.retired(ResourceRetirement.RETIRED)
-            until { rig.controls.any { it is ConnectionWorkerCommand.CameraConsumerRetired } }
-            assertFalse(binding.cameraPermission(pending, true, CameraConsentChoice(true, true)))
+            until { rig.controls.any { it is ConnectionWorkerCommand.MediaConsumerRetired } }
+            assertFalse(binding.cameraPermission(pending, true, MediaLocalConsent(true, true)))
         } finally {
             socket?.close(); first?.retired(ResourceRetirement.RETIRED); second?.retired(ResourceRetirement.RETIRED)
             binding.disconnect()

@@ -25,7 +25,7 @@ class CameraConsentOwnerTest {
             val controls = checkNotNull(CameraOwner.access)
             fixture.connect(); fixture.prompt()
             fixture.workers.last().report(ConnectionWorkerEvent.State(ConnectionWorkerPhase.AUTHENTICATED))
-            fixture.workers.last().report(ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile(), false)))
+            fixture.workers.last().report(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), false)))
             shadowOf(Looper.getMainLooper()).idle()
             val original = controls.state.value.offer!!
             assertFalse(controls.state.value.foreground)
@@ -34,10 +34,10 @@ class CameraConsentOwnerTest {
             val prompts = mutableListOf<LocalPermissionPrompt>()
             val attachment = CameraOwner.attach { prompts.add(it); true }
             assertTrue(controls.start(original))
-            assertEquals(ConnectionWorkerCommand.CameraChoice(cameraLease(), CameraConsentChoice(true, false, true, false)),
+            assertEquals(ConnectionWorkerCommand.MediaChoice(cameraLease(), MediaLocalConsent(true, false, true, false)),
                 fixture.workers.last().commands.last())
             assertNull(binding.selected)
-            fixture.workers.last().report(ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile(), true)))
+            fixture.workers.last().report(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), true)))
             shadowOf(Looper.getMainLooper()).idle()
             val permission = controls.state.value.offer!!
             assertSame(original.owner, permission.owner)
@@ -46,8 +46,8 @@ class CameraConsentOwnerTest {
             // SDK reports grant, but the fresh Android permission still denies it.
             assertTrue(CameraOwner.permissionResult(prompts.single(), true))
             assertFalse(controls.state.value.enabled)
-            assertEquals(ConnectionWorkerCommand.CameraPermission(cameraLease(), true,
-                CameraConsentChoice(true, false, true, false)), fixture.workers.last().commands.last())
+            assertEquals(ConnectionWorkerCommand.MediaPermission(cameraLease(), true,
+                MediaLocalConsent(true, false, true, false)), fixture.workers.last().commands.last())
             assertNull(binding.selected)
             assertTrue(CameraOwner.detach(attachment))
             fixture.binding.disconnect()
@@ -70,7 +70,7 @@ class CameraConsentOwnerTest {
             val previous = CameraOwner.access!!
             fixture.connect(); fixture.prompt()
             fixture.workers.last().report(ConnectionWorkerEvent.State(ConnectionWorkerPhase.AUTHENTICATED))
-            fixture.workers.last().report(ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile(), false)))
+            fixture.workers.last().report(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), false)))
             CameraOwner.reset()
             shadowOf(Looper.getMainLooper()).idle()
             assertNull(previous.state.value.offer)

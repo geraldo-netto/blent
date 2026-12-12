@@ -52,9 +52,9 @@ internal class JoinedAudioUiFixture {
     }
 
     fun terminal(lease: ConnectionResourceLease) =
-        original.link.controls.contains(ConnectionWorkerCommand.AudioConsumerRetired(lease))
+        original.link.controls.contains(ConnectionWorkerCommand.MediaConsumerRetired(lease))
 
-    suspend fun retire(audio: ConnectionJoinedAudioFixture, route: LocalAudioRoute) {
+    suspend fun retire(audio: ConnectionJoinedAudioFixture, route: MediaRoute) {
         original.until { audio.native.exitRequested }
         assertFalse(terminal(route.lease))
         audio.native.release.complete(Unit)

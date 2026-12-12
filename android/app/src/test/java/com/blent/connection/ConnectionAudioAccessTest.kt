@@ -38,13 +38,13 @@ class ConnectionAudioAccessTest {
             try {
                 assertNull(rig.access.project()); assertNull(rig.access.capture())
                 val worker = rig.connect(); val route = audioRoute(resource)
-                worker.report(ConnectionWorkerEvent.AudioOffered(LocalAudioOffer(route.lease, route.profile)))
+                worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(route.lease, route.profile)))
                 val original = checkNotNull(rig.access.project())
                 assertSame(original, rig.access.project()); assertFalse(original.admitted)
                 assertEquals(if (resource == resources.first()) 1 else 2, original.direction)
                 assertFalse(original.permissionRequired); assertFalse(original.authority.permissionResult(true, context))
                 assertTrue(original.authority.update(context)); assertNull(rig.access.capture())
-                worker.report(ConnectionWorkerEvent.AudioRoute(route))
+                worker.report(ConnectionWorkerEvent.MediaRouteReady(route))
                 val admitted = checkNotNull(rig.access.project()); assertSame(original.owner, admitted.owner)
                 assertTrue(admitted.admitted); assertFalse(original.authority.current())
                 assertFalse(original.authority.update(context)); assertTrue(admitted.authority.update(context))
@@ -59,18 +59,18 @@ class ConnectionAudioAccessTest {
             val observer = rig.scope.launch { rig.access.captures.collect { observed.add(it) } }
             try {
                 val worker = rig.connect(); val route = audioRoute(resource)
-                worker.report(ConnectionWorkerEvent.AudioRoute(route))
+                worker.report(ConnectionWorkerEvent.MediaRouteReady(route))
                 val capture = checkNotNull(rig.access.capture())
                 val sibling = if (resource == resources.first()) resources.last() else resources.first()
-                worker.report(ConnectionWorkerEvent.AudioRoute(audioRoute(sibling)))
-                worker.report(ConnectionWorkerEvent.Camera(cameraRoute()))
+                worker.report(ConnectionWorkerEvent.MediaRouteReady(audioRoute(sibling)))
+                worker.report(ConnectionWorkerEvent.MediaRouteReady(cameraRoute()))
                 assertSame(capture.target, rig.access.capture()!!.target)
                 assertSame(capture.owner, rig.access.capture()!!.owner)
                 val replacement = route.copy(lease = audioLease(resource, 2), port = route.port + 1)
-                worker.report(ConnectionWorkerEvent.AudioRoute(replacement))
+                worker.report(ConnectionWorkerEvent.MediaRouteReady(replacement))
                 assertNull(rig.access.capture()); assertNull(observed.last())
-                worker.report(ConnectionWorkerEvent.AudioClosed(route.lease))
-                worker.report(ConnectionWorkerEvent.AudioClosed(replacement.lease))
+                worker.report(ConnectionWorkerEvent.MediaClosed(route.lease))
+                worker.report(ConnectionWorkerEvent.MediaClosed(replacement.lease))
                 assertNull(rig.access.project()); assertNull(rig.access.capture())
             } finally { observer.cancel() }
         }
@@ -78,15 +78,15 @@ class ConnectionAudioAccessTest {
     @Test fun t985ReplacementPeerNeverInheritsLocalConsentEvenWithIdenticalLeaseValues() {
         for (resource in resources) Rig(resource).use { rig ->
             val worker = rig.connect(); val route = audioRoute(resource)
-            worker.report(ConnectionWorkerEvent.AudioOffered(LocalAudioOffer(route.lease, route.profile)))
+            worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(route.lease, route.profile)))
             val original = checkNotNull(rig.access.project())
             rig.binding.disconnect(); assertFalse(original.authority.current()); assertNull(rig.access.project())
             worker.release.complete(Unit)
             val replacement = rig.connect()
-            replacement.report(ConnectionWorkerEvent.AudioOffered(LocalAudioOffer(route.lease, route.profile.copy(background = true))))
+            replacement.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(route.lease, (route.profile as ConnectionManagement.Audio).copy(background = true))))
             val next = checkNotNull(rig.access.project()); assertNotSame(original.owner, next.owner)
             assertTrue(next.backgroundRequested); assertFalse(original.authority.update(context))
-            replacement.report(ConnectionWorkerEvent.AudioOffered(LocalAudioOffer(audioLease(resource, 2), route.profile)))
+            replacement.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(audioLease(resource, 2), route.profile)))
             assertNotSame(next.owner, rig.access.project()!!.owner)
         }
     }
@@ -98,7 +98,7 @@ class ConnectionAudioAccessTest {
     }
     private fun checkInvalid(rig: Rig) {
         val worker = rig.connect(); val route = audioRoute(rig.resource)
-        worker.report(ConnectionWorkerEvent.AudioOffered(LocalAudioOffer(route.lease, route.profile)))
+        worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(route.lease, route.profile)))
         val view = rig.binding.state.value
         val foreign = ConnectionChoice(view.peer!!.ticket.copy(epoch = 2), view.peer.tablet)
         for (bad in listOf(view.copy(active = false), view.copy(authenticated = false), view.copy(peer = null), view.copy(peer = foreign))) {
@@ -108,37 +108,37 @@ class ConnectionAudioAccessTest {
         for (bits in 0..15) {
             val value = MediaLocalConsent(bits and 1 != 0, bits and 2 != 0, bits and 4 != 0, bits and 8 != 0)
             assertTrue(offer.authority.update(value))
-            assertEquals(ConnectionWorkerCommand.AudioChoice(route.lease, value), worker.commands.last())
+            assertEquals(ConnectionWorkerCommand.MediaChoice(route.lease, value), worker.commands.last())
         }
     }
     @Test fun t997OriginalPermissionPublicationRoutesSdkResultOnlyToItsCurrentWorker() {
         Rig(ConnectionManagement.Resource.MICROPHONE).use { rig ->
             val route = audioRoute(rig.resource)
-            val initial = LocalAudioOffer(route.lease, route.profile)
+            val initial = MediaOffer(route.lease, route.profile)
             val choice = ConnectionAudioOfferChoice(initial)
             assertFalse(rig.binding.audioPermission(choice, true, context))
             val worker = rig.connect()
-            worker.report(ConnectionWorkerEvent.AudioOffered(initial))
+            worker.report(ConnectionWorkerEvent.MediaOffered(initial))
             val before = checkNotNull(rig.access.project())
             assertFalse(before.authority.permissionResult(true, context))
-            worker.report(ConnectionWorkerEvent.AudioOffered(initial.copy(permissionRequired = true)))
+            worker.report(ConnectionWorkerEvent.MediaOffered(initial.copy(permissionRequired = true)))
             val offered = checkNotNull(rig.access.project())
             assertSame(before.owner, offered.owner); assertTrue(offered.permissionRequired)
             assertFalse(before.authority.permissionResult(true, context))
             for (granted in listOf(false, true)) {
                 assertTrue(offered.authority.permissionResult(granted, context))
-                assertEquals(ConnectionWorkerCommand.AudioPermission(route.lease, granted, context), worker.commands.last())
+                assertEquals(ConnectionWorkerCommand.MediaPermission(route.lease, granted, context), worker.commands.last())
             }
             val current = checkNotNull(rig.binding.state.value.microphoneOffer)
             assertFalse(rig.binding.audioPermission(ConnectionAudioOfferChoice(current.offer), true, context))
-            worker.report(ConnectionWorkerEvent.AudioRoute(route))
+            worker.report(ConnectionWorkerEvent.MediaRouteReady(route))
             assertFalse(rig.binding.audioPermission(current, true, context))
             assertFalse(offered.authority.permissionResult(true, context))
             val admitted = checkNotNull(rig.access.project())
             assertFalse(admitted.permissionRequired); assertFalse(admitted.authority.permissionResult(true, context))
             rig.binding.disconnect(); worker.release.complete(Unit)
             val next = rig.connect()
-            next.report(ConnectionWorkerEvent.AudioOffered(initial.copy(permissionRequired = true)))
+            next.report(ConnectionWorkerEvent.MediaOffered(initial.copy(permissionRequired = true)))
             assertFalse(offered.authority.permissionResult(true, context))
             assertTrue(checkNotNull(rig.access.project()).authority.permissionResult(false, context))
         }
@@ -151,15 +151,15 @@ class ConnectionAudioAccessTest {
             prompts.attach { sdk.add(it); true }
             var allowed = false
             val policy = MediaConsentPolicy<AudioAccessOffer>({ allowed }, prompts)
-            worker.report(ConnectionWorkerEvent.AudioOffered(LocalAudioOffer(route.lease, route.profile)))
+            worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(route.lease, route.profile)))
             val original = checkNotNull(rig.access.project()); policy.foreground(true); policy.observe(original)
             assertTrue(policy.start(original)); assertTrue(sdk.isEmpty())
-            worker.report(ConnectionWorkerEvent.AudioOffered(LocalAudioOffer(route.lease, route.profile, true)))
+            worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(route.lease, route.profile, true)))
             val requested = checkNotNull(rig.access.project()); policy.observe(requested)
             assertEquals(1, sdk.size); assertTrue(policy.state.value.enabled)
             allowed = true
             assertTrue(prompts.result(sdk.single(), true))
-            assertEquals(ConnectionWorkerCommand.AudioPermission(route.lease, true, context), worker.commands.last())
+            assertEquals(ConnectionWorkerCommand.MediaPermission(route.lease, true, context), worker.commands.last())
             assertFalse(prompts.result(sdk.single(), true)); assertTrue(policy.state.value.enabled)
             policy.stop(requested); policy.clear(); prompts.clear()
         }

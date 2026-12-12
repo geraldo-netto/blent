@@ -1,5 +1,7 @@
 package com.blent.connection
 
+import com.blent.MediaLocalConsent
+
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -86,7 +88,7 @@ class LocalCameraResourceTest {
     @Test fun t935LocalCameraMetadataAndBlockClockBoundariesRejectWithoutOpening() {
         val rig = CameraGroupRig(); val profile = rig.offer.profile as ConnectionManagement.Camera
         for (port in listOf(Int.MIN_VALUE, -1, 0, 65536, Int.MAX_VALUE)) {
-            assertThrows(IllegalArgumentException::class.java) { LocalCameraRoute(rig.lease, rig.offer.credential, port, profile) }
+            assertThrows(IllegalArgumentException::class.java) { MediaRoute(rig.lease, rig.offer.credential, port, profile) }
         }
         for (block in listOf(Int.MIN_VALUE, -1, 0, ConnectionWire.MAX_PAYLOAD + 1, Int.MAX_VALUE)) {
             assertThrows(IllegalArgumentException::class.java) { LocalResourceGroup(rig.offer, rig.display.endpoint, block, ConnectionRunLimits()) }
@@ -97,10 +99,10 @@ class LocalCameraResourceTest {
         rig.open(); rig.group.advance(2)
         assertThrows(IllegalArgumentException::class.java) { rig.group.advance(1) }
         assertThrows(IllegalArgumentException::class.java) { rig.group.stop(1) }
-        assertThrows(IllegalArgumentException::class.java) { LocalCameraRoute(rig.display.lease, rig.offer.credential, 1, profile) }
-        assertThrows(IllegalArgumentException::class.java) { LocalCameraRoute(rig.lease, rig.offer.credential, 1, profile.copy(fps = 0)) }
+        assertThrows(IllegalArgumentException::class.java) { MediaRoute(rig.display.lease, rig.offer.credential, 1, profile) }
+        assertThrows(IllegalArgumentException::class.java) { MediaRoute(rig.lease, rig.offer.credential, 1, profile.copy(fps = 0)) }
         assertThrows(IllegalArgumentException::class.java) { LocalResourceGroup(rig.offer.copy(profile = ConnectionManagement.Display), rig.display.endpoint, 1, ConnectionRunLimits()) }
-        for (port in listOf(1, 65535)) assertEquals(port, LocalCameraRoute(rig.lease, rig.offer.credential, port, profile).port)
+        for (port in listOf(1, 65535)) assertEquals(port, MediaRoute(rig.lease, rig.offer.credential, port, profile).port)
     }
 
     @Test fun t935SeededMalformedLeaseMetadataRemainsBounded() {
@@ -109,9 +111,9 @@ class LocalCameraResourceTest {
         for (value in listOf(Long.MIN_VALUE, -1, 0) + List(64) { random.nextLong() or Long.MIN_VALUE }) {
             val leases = listOf(rig.lease.copy(owner = value), rig.lease.copy(connection = rig.lease.connection.copy(epoch = value)),
                 rig.lease.copy(key = rig.lease.key.copy(request = value)), rig.lease.copy(key = rig.lease.key.copy(generation = value)))
-            for (lease in leases) assertThrows(IllegalArgumentException::class.java) { LocalCameraRoute(lease, rig.offer.credential, 12345, profile) }
+            for (lease in leases) assertThrows(IllegalArgumentException::class.java) { MediaRoute(lease, rig.offer.credential, 12345, profile) }
         }
-        LocalCameraRoute(rig.lease.copy(owner = Long.MAX_VALUE), rig.offer.credential, 12345, profile)
+        MediaRoute(rig.lease.copy(owner = Long.MAX_VALUE), rig.offer.credential, 12345, profile)
     }
 
     @Test fun t935AdvanceBeforeOpeningCannotPublishPreparedForEmptyChannels() {
@@ -131,7 +133,7 @@ private class CameraGroupRig {
     val offer = ConnectionSessionEvent.Offered(lease, display.credential,
         ConnectionManagement.Camera(640, 480, 30, 3000, 1000, 150, 0, false, true))
     var owned = true
-    var choice = CameraConsentChoice(true, true)
+    var choice = MediaLocalConsent(true, true)
     var broken = false
     val authority = object : CameraConsentAuthority {
         override fun owns(lease: ConnectionResourceLease) = owned && lease == this@CameraGroupRig.lease

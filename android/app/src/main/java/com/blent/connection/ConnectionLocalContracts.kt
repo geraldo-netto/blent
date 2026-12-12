@@ -1,5 +1,7 @@
 package com.blent.connection
 
+import com.blent.MediaLocalConsent
+
 /** Focused portable ownership boundary. Closing is logical; retirement requires
  * every retained native participant's actual completion, including consumers. */
 internal interface LocalResourceOwnership {
@@ -13,32 +15,18 @@ internal interface LocalResourceOwnership {
 }
 internal interface LocalDisplayProjection { fun route(): LocalDisplayRoute? }
 
-/** Permission metadata contains no endpoint or credential. Interpretation grants
- * neither OS permission nor original connection/worker lifetime authority. */
-internal data class LocalCameraOffer(
-    override val lease: ConnectionResourceLease,
-    override val profile: ConnectionManagement.Camera,
-    val permissionRequired: Boolean,
-) : LocalMediaOffer<ConnectionManagement.Camera> {
-    init {
-        ConnectionLocalLease.validate(lease, ConnectionManagement.Resource.CAMERA)
-        ConnectionManagement.encode(ConnectionManagement.Offer(lease.key,
-            ConnectionManagement.Credential(ByteArray(32)), profile))
-    }
-}
-
 /** Serialized exact-lease control. Publication records possible consumer exposure
  * BEFORE returning credentials. consumerRetired requires actual capture-worker
  * completion/no-start proof supplied by its retained native boundary adapter;
  * rejection, a timeout, socket EOF or sending cancellation is insufficient. */
 internal interface LocalCameraProjection {
-    fun offered(): LocalCameraOffer?
-    fun camera(): LocalCameraRoute?
+    fun offered(): MediaOffer?
+    fun camera(): MediaRoute?
 }
 internal interface LocalCameraControl : LocalCameraProjection {
     fun pending(): CameraPermissionRequest?
-    fun choose(lease: ConnectionResourceLease, choice: CameraConsentChoice, now: Long): Boolean
-    fun permissionResult(prompt: CameraPermissionRequest, granted: Boolean, choice: CameraConsentChoice, now: Long): Boolean
+    fun choose(lease: ConnectionResourceLease, choice: MediaLocalConsent, now: Long): Boolean
+    fun permissionResult(prompt: CameraPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean
     fun consumerRetired(lease: ConnectionResourceLease, now: Long): Boolean
 }
 

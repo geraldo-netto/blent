@@ -28,7 +28,7 @@ class UsbMediaMainStatusTest {
                 fixture.connect(); fixture.prompt()
                 val worker = fixture.workers.single()
                 worker.report(ConnectionWorkerEvent.State(ConnectionWorkerPhase.AUTHENTICATED))
-                worker.report(ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile(), false)))
+                worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), false)))
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
                 compose.onNodeWithText("USB media connected").assertIsDisplayed()
                 compose.onNodeWithText("Waiting for your computer…").assertDoesNotExist()

@@ -29,8 +29,8 @@ class ConnectionAudioBindingTest {
         }
         fun admit(worker: Worker, resource: ConnectionManagement.Resource) {
             val route = audioRoute(resource)
-            worker.report(ConnectionWorkerEvent.AudioOffered(LocalAudioOffer(route.lease, route.profile)))
-            worker.report(ConnectionWorkerEvent.AudioRoute(route))
+            worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(route.lease, route.profile)))
+            worker.report(ConnectionWorkerEvent.MediaRouteReady(route))
         }
         override fun close() { workers.forEach { it.released.complete(Unit) }; binding.disconnect(); scope.cancel() }
     }
@@ -41,37 +41,37 @@ class ConnectionAudioBindingTest {
             val mic = checkNotNull(rig.binding.microphoneTarget.value); val speaker = checkNotNull(rig.binding.speakersTarget.value)
             val micClaim = checkNotNull(mic.authority.retain()); val speakerClaim = checkNotNull(speaker.authority.retain())
             first.report(ConnectionWorkerEvent.Display(displayRoute())); val display = rig.binding.state.value.display
-            first.report(ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile(), false)))
-            first.report(ConnectionWorkerEvent.Camera(cameraRoute())); val camera = rig.binding.cameraTarget.value
-            first.report(ConnectionWorkerEvent.AudioClosed(audioLease(resources.first())))
+            first.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), false)))
+            first.report(ConnectionWorkerEvent.MediaRouteReady(cameraRoute())); val camera = rig.binding.cameraTarget.value
+            first.report(ConnectionWorkerEvent.MediaClosed(audioLease(resources.first())))
             assertNull(rig.binding.microphoneTarget.value); assertSame(speaker, rig.binding.speakersTarget.value)
             assertSame(display, rig.binding.state.value.display); assertSame(camera, rig.binding.cameraTarget.value)
             assertFalse(micClaim.current()); assertTrue(speakerClaim.current()); assertTrue(first.commands.isEmpty())
             micClaim.retired(ResourceRetirement.RETIRED); until { first.commands.size == 1 }
-            assertEquals(ConnectionWorkerCommand.AudioConsumerRetired(audioLease(resources.first())), first.commands.single())
+            assertEquals(ConnectionWorkerCommand.MediaConsumerRetired(audioLease(resources.first())), first.commands.single())
             rig.binding.connect(spec); assertFalse(speakerClaim.current()); assertNull(rig.binding.speakersTarget.value)
             assertEquals(1, rig.workers.size)
-            first.report(ConnectionWorkerEvent.AudioClosed(audioLease(resources.last())))
+            first.report(ConnectionWorkerEvent.MediaClosed(audioLease(resources.last())))
             speakerClaim.retired(ResourceRetirement.NOT_STARTED); until { first.commands.size == 2 }
             first.released.complete(Unit); until { rig.workers.size == 2 }
             val next = rig.workers.last(); rig.authenticate(next); resources.forEach { rig.admit(next, it) }
             val nextSpeaker = checkNotNull(rig.binding.speakersTarget.value)
             assertNotSame(speaker, nextSpeaker)
-            first.report(ConnectionWorkerEvent.AudioClosed(audioLease(resources.last())))
-            first.report(ConnectionWorkerEvent.AudioRoute(audioRoute())); speakerClaim.retired(ResourceRetirement.RETIRED)
+            first.report(ConnectionWorkerEvent.MediaClosed(audioLease(resources.last())))
+            first.report(ConnectionWorkerEvent.MediaRouteReady(audioRoute())); speakerClaim.retired(ResourceRetirement.RETIRED)
             assertSame(nextSpeaker, rig.binding.speakersTarget.value); assertTrue(next.commands.isEmpty())
         }
     }
     @Test fun t989OnlyExactAuthenticatedAudioPublicationCanSubmitLocalChoice() {
         Rig().use { rig ->
-            val forged = ConnectionAudioOfferChoice(LocalAudioOffer(audioLease(), audioRoute().profile))
+            val forged = ConnectionAudioOfferChoice(MediaOffer(audioLease(), audioRoute().profile))
             val context = MediaLocalConsent(true, true, true, false)
             assertFalse(rig.binding.audioChoice(forged, context))
-            val worker = rig.connect(); worker.report(ConnectionWorkerEvent.AudioOffered(forged.offer))
+            val worker = rig.connect(); worker.report(ConnectionWorkerEvent.MediaOffered(forged.offer))
             val offer = checkNotNull(rig.binding.state.value.speakersOffer)
             assertFalse(rig.binding.audioChoice(forged, context)); assertTrue(rig.binding.audioChoice(offer, context))
-            assertEquals(ConnectionWorkerCommand.AudioChoice(audioLease(), context), worker.commands.single())
-            worker.report(ConnectionWorkerEvent.AudioRoute(audioRoute()))
+            assertEquals(ConnectionWorkerCommand.MediaChoice(audioLease(), context), worker.commands.single())
+            worker.report(ConnectionWorkerEvent.MediaRouteReady(audioRoute()))
             assertFalse(rig.binding.audioChoice(offer, context))
             val admitted = checkNotNull(rig.binding.state.value.speakers)
             assertTrue(rig.binding.audioChoice(admitted, context))
@@ -83,14 +83,14 @@ class ConnectionAudioBindingTest {
             rig.binding.connect(spec); val worker = rig.workers.single(); resources.forEach { rig.admit(worker, it) }
             assertNull(rig.binding.microphoneTarget.value); assertNull(rig.binding.speakersTarget.value)
             rig.authenticate(worker)
-            worker.report(ConnectionWorkerEvent.AudioRoute(audioRoute().copy(lease = audioLease().copy(connection = audioLease().connection.copy(epoch = 2)))))
+            worker.report(ConnectionWorkerEvent.MediaRouteReady(audioRoute().copy(lease = audioLease().copy(connection = audioLease().connection.copy(epoch = 2)))))
             assertNull(rig.binding.speakersTarget.value)
             resources.forEach { rig.admit(worker, it) }
             val mic = checkNotNull(rig.binding.microphoneTarget.value); val speaker = checkNotNull(rig.binding.speakersTarget.value)
             worker.report(ConnectionWorkerEvent.State(ConnectionWorkerPhase.CLOSING))
             assertNull(rig.binding.microphoneTarget.value); assertNull(rig.binding.speakersTarget.value)
             assertNull(mic.authority.retain()); assertNull(speaker.authority.retain())
-            worker.report(ConnectionWorkerEvent.AudioRoute(audioRoute())); assertNull(rig.binding.speakersTarget.value)
+            worker.report(ConnectionWorkerEvent.MediaRouteReady(audioRoute())); assertNull(rig.binding.speakersTarget.value)
         }
     }
 }

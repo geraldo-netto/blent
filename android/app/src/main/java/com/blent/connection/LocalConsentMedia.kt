@@ -1,0 +1,34 @@
+package com.blent.connection
+
+import com.blent.connection.ConnectionManagement.Resource
+
+internal object ConsentMediaLease {
+    val resources = listOf(Resource.CAMERA, Resource.MICROPHONE, Resource.SPEAKERS)
+    fun validate(lease: ConnectionResourceLease) {
+        require(lease.key.resource in resources)
+        ConnectionLocalLease.validate(lease, lease.key.resource)
+    }
+    fun prompting(lease: ConnectionResourceLease) {
+        validate(lease)
+        require(lease.key.resource != Resource.SPEAKERS)
+    }
+    fun profile(lease: ConnectionResourceLease, value: ConnectionManagement.MediaProfile) {
+        validate(lease)
+        ConnectionManagement.encode(ConnectionManagement.Offer(lease.key, ConnectionManagement.Credential(ByteArray(32)), value))
+    }
+}
+internal data class MediaOffer(
+    override val lease: ConnectionResourceLease, override val profile: ConnectionManagement.MediaProfile,
+    val permissionRequired: Boolean = false,
+) : LocalMediaOffer<ConnectionManagement.MediaProfile> {
+    init {
+        ConsentMediaLease.profile(lease, profile)
+        if (permissionRequired) ConsentMediaLease.prompting(lease)
+    }
+}
+internal data class MediaRoute(
+    override val lease: ConnectionResourceLease, override val credential: ConnectionManagement.Credential,
+    override val port: Int, override val profile: ConnectionManagement.MediaProfile,
+) : LocalMediaRoute<ConnectionManagement.MediaProfile> {
+    init { require(port in 1..65535); ConsentMediaLease.profile(lease, profile) }
+}

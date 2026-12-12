@@ -100,10 +100,10 @@ class ConnectionJoinedAudioUiTest {
             assertFalse("T1245 replacement offer was already admitted", nextOffer.admitted)
             assertEquals(2L, rig.speakers.selectedOffer()?.lease?.key?.generation)
             compose.waitUntil(4000) { compose.onAllNodesWithText("Start speakers").fetchSemanticsNodes().isNotEmpty() }
-            val originalControls = rig.original.link.controls.filterIsInstance<ConnectionWorkerCommand.AudioChoice>()
+            val originalControls = rig.original.link.controls.filterIsInstance<ConnectionWorkerCommand.MediaChoice>()
             compose.runOnIdle { oldStart(); oldStop() }
             assertEquals("T1245 old rendered actions changed replacement consent", originalControls,
-                rig.original.link.controls.filterIsInstance<ConnectionWorkerCommand.AudioChoice>())
+                rig.original.link.controls.filterIsInstance<ConnectionWorkerCommand.MediaChoice>())
             assertTrue(fresh.tasks.isEmpty())
             compose.waitUntil(4000) { compose.onAllNodesWithText("Start speakers").fetchSemanticsNodes().isNotEmpty() }
             compose.onNodeWithText("Start speakers").performScrollTo().assertIsEnabled()

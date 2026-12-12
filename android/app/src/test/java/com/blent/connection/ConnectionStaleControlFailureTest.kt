@@ -43,9 +43,9 @@ class ConnectionStaleControlFailureTest(
             binding.connect(ConnectionWorkerSpec("T1241 original metadata owner"))
             val worker = workers.last()
             authenticate(worker)
-            worker.report(ConnectionWorkerEvent.Camera(cameraRoute()))
-            worker.report(ConnectionWorkerEvent.AudioRoute(audioRoute(ConnectionManagement.Resource.MICROPHONE)))
-            worker.report(ConnectionWorkerEvent.AudioRoute(audioRoute(ConnectionManagement.Resource.SPEAKERS)))
+            worker.report(ConnectionWorkerEvent.MediaRouteReady(cameraRoute()))
+            worker.report(ConnectionWorkerEvent.MediaRouteReady(audioRoute(ConnectionManagement.Resource.MICROPHONE)))
+            worker.report(ConnectionWorkerEvent.MediaRouteReady(audioRoute(ConnectionManagement.Resource.SPEAKERS)))
         }
 
         fun authenticate(worker: Worker) {
@@ -58,7 +58,7 @@ class ConnectionStaleControlFailureTest(
             return when (resource) {
                 ConnectionManagement.Resource.CAMERA -> {
                     val choice = checkNotNull(view.camera);
-                    { binding.cameraChoice(choice, CameraConsentChoice(true, true, false)) }
+                    { binding.cameraChoice(choice, MediaLocalConsent(true, true, false)) }
                 }
                 ConnectionManagement.Resource.MICROPHONE -> {
                     val choice = checkNotNull(view.microphone);

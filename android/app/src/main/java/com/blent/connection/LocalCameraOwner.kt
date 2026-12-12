@@ -1,5 +1,7 @@
 package com.blent.connection
 
+import com.blent.MediaLocalConsent
+
 /** Camera consent adapter around the shared exact media/native owner. */
 internal class LocalCameraOwner(
     override val offer: ConnectionSessionEvent.Offered,
@@ -9,9 +11,9 @@ internal class LocalCameraOwner(
     authority: ConnectionResourceAuthority,
 ) : LocalResourceOwnership, LocalCameraControl, CameraConsentAuthority, ConnectionDeadlineSource {
     private var previous = 0L
-    private var choice = CameraConsentChoice(false, false)
+    private var choice = MediaLocalConsent(false, false)
     private val consent = ConnectionCameraConsent(offer, this)
-    private var publication = LocalCameraOffer(offer.lease, offer.profile as ConnectionManagement.Camera, false)
+    private var publication = MediaOffer(offer.lease, offer.profile as ConnectionManagement.Camera, false)
     private val native = LocalMediaResource(offer, endpoints, block, limits, authority,
         CameraLocalPermit(consent) { choice }, { consent.stop() })
     private fun time(now: Long) {
@@ -26,20 +28,20 @@ internal class LocalCameraOwner(
         if (native.active()) apply(consent.update(choice), now)
         native.advance(now)
     }
-    override fun offered(): LocalCameraOffer? {
+    override fun offered(): MediaOffer? {
         if (!owns(offer.lease) || endpoints.current(offer.lease)) return null
         val needed = consent.pending() != null
         if (publication.permissionRequired != needed) publication = publication.copy(permissionRequired = needed)
         return publication
     }
     override fun pending(): CameraPermissionRequest? = if (owns(offer.lease)) consent.pending() else null
-    override fun camera(): LocalCameraRoute? = native.project(previous) { it.cameraRoute() }
-    override fun choose(lease: ConnectionResourceLease, choice: CameraConsentChoice, now: Long): Boolean {
+    override fun camera(): MediaRoute? = native.project(previous) { it.cameraRoute() }
+    override fun choose(lease: ConnectionResourceLease, choice: MediaLocalConsent, now: Long): Boolean {
         time(now)
         if (!owns(lease)) return false
         this.choice = choice; apply(consent.update(choice), now); native.release(); return true
     }
-    override fun permissionResult(prompt: CameraPermissionRequest, granted: Boolean, choice: CameraConsentChoice, now: Long): Boolean {
+    override fun permissionResult(prompt: CameraPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean {
         time(now)
         if (!owns(prompt.lease) || consent.pending() !== prompt) return false
         this.choice = choice; apply(consent.permissionResult(prompt, granted, choice), now); native.release(); return true

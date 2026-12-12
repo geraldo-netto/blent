@@ -79,8 +79,8 @@ internal class ConnectionPresentation(private val cutOffDisplay: () -> Unit = {}
         when (event) {
             is ConnectionWorkerEvent.Display -> display(event.route)
             is ConnectionWorkerEvent.DisplayClosed -> displayClosed(event.lease)
-            is ConnectionWorkerEvent.Audio -> audio(event)
-            else -> camera(event)
+            is ConnectionWorkerEvent.ConsentMedia -> if (event.lease.key.resource == ConnectionManagement.Resource.CAMERA) camera(event) else audio(event)
+            else -> Unit
         }
     }
     private fun camera(event: ConnectionWorkerEvent.Media) {
@@ -88,9 +88,9 @@ internal class ConnectionPresentation(private val cutOffDisplay: () -> Unit = {}
         if (!state.authenticated) return
         val ticket = state.peer?.ticket
         when (event) {
-            is ConnectionWorkerEvent.CameraOffered -> camera.offered(ticket, event.offer)
-            is ConnectionWorkerEvent.Camera -> camera.admitted(ticket, event.route)
-            is ConnectionWorkerEvent.CameraClosed -> camera.closed(ticket, event.lease)
+            is ConnectionWorkerEvent.MediaOffered -> camera.offered(ticket, event.offer)
+            is ConnectionWorkerEvent.MediaRouteReady -> camera.admitted(ticket, event.route)
+            is ConnectionWorkerEvent.MediaClosed -> camera.closed(ticket, event.lease)
             else -> return
         }
         publish(state.copy(cameraOffer = camera.offer, camera = camera.route))
@@ -118,15 +118,15 @@ internal class ConnectionPresentation(private val cutOffDisplay: () -> Unit = {}
     }
     private val audioPresentations = arrayOf<ConnectionAudioPresentation?>(null, null, microphone, speakers)
     private fun audioPresentation(resource: ConnectionManagement.Resource): ConnectionAudioPresentation? = audioPresentations[resource.ordinal]
-    private fun audio(event: ConnectionWorkerEvent.Audio) {
+    private fun audio(event: ConnectionWorkerEvent.ConsentMedia) {
         val state = mutable.value
         if (!state.authenticated) return
         val projection = audioPresentation(event.lease.key.resource) ?: return
         val ticket = state.peer?.ticket
         when (event) {
-            is ConnectionWorkerEvent.AudioOffered -> projection.offered(ticket, event.offer)
-            is ConnectionWorkerEvent.AudioRoute -> projection.admitted(ticket, event.route)
-            is ConnectionWorkerEvent.AudioClosed -> projection.closed(ticket, event.lease)
+            is ConnectionWorkerEvent.MediaOffered -> projection.offered(ticket, event.offer)
+            is ConnectionWorkerEvent.MediaRouteReady -> projection.admitted(ticket, event.route)
+            is ConnectionWorkerEvent.MediaClosed -> projection.closed(ticket, event.lease)
         }
         publish(state)
     }
@@ -226,24 +226,24 @@ internal class ConnectionPresentation(private val cutOffDisplay: () -> Unit = {}
         clearMedia()
         publish(mutable.value.copy(cleanup = null, display = null, authenticated = false, cameraOffer = null, camera = null))
     }
-    @Synchronized fun cameraChoice(token: Any, choice: ConnectionCameraChoice, context: CameraConsentChoice): ConnectionWorkerCommand? {
+    @Synchronized fun cameraChoice(token: Any, choice: ConnectionCameraChoice, context: MediaLocalConsent): ConnectionWorkerCommand? {
         if (!cameraCurrent(token, choice)) return null
-        return ConnectionWorkerCommand.CameraChoice(choice.lease, context)
+        return ConnectionWorkerCommand.MediaChoice(choice.lease, context)
     }
-    @Synchronized fun cameraPermission(token: Any, choice: ConnectionCameraOfferChoice, granted: Boolean, context: CameraConsentChoice): ConnectionWorkerCommand? {
+    @Synchronized fun cameraPermission(token: Any, choice: ConnectionCameraOfferChoice, granted: Boolean, context: MediaLocalConsent): ConnectionWorkerCommand? {
         if (!cameraCurrent(token, choice) || !choice.offer.permissionRequired) return null
-        return ConnectionWorkerCommand.CameraPermission(choice.lease, granted, context)
+        return ConnectionWorkerCommand.MediaPermission(choice.lease, granted, context)
     }
     private fun cameraCurrent(token: Any, choice: ConnectionCameraChoice): Boolean =
         generation === token && accepting && mutable.value.authenticated && camera.current(choice)
 
     @Synchronized fun audioChoice(token: Any, choice: ConnectionAudioChoice, context: MediaLocalConsent): ConnectionWorkerCommand? {
         if (!audioCurrent(token, choice)) return null
-        return ConnectionWorkerCommand.AudioChoice(choice.lease, context)
+        return ConnectionWorkerCommand.MediaChoice(choice.lease, context)
     }
     @Synchronized fun audioPermission(token: Any, choice: ConnectionAudioOfferChoice, granted: Boolean, context: MediaLocalConsent): ConnectionWorkerCommand? {
         if (!audioCurrent(token, choice) || !choice.offer.permissionRequired) return null
-        return ConnectionWorkerCommand.AudioPermission(choice.lease, granted, context)
+        return ConnectionWorkerCommand.MediaPermission(choice.lease, granted, context)
     }
     private fun audioCurrent(token: Any, choice: ConnectionAudioChoice): Boolean =
         generation === token && accepting && mutable.value.authenticated && audioPresentation(choice.lease.key.resource)?.current(choice) == true

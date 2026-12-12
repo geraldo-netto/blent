@@ -133,7 +133,7 @@ class LocalMicrophoneOwnerTest {
         assertFalse(owner.chooseAudio(rig.lease.copy(owner = 2), rig.choose(true), 1))
         owner.stop(1); assertTrue(owner.retired())
         assertThrows(IllegalArgumentException::class.java) { LocalAudioOwner(ConnectionSessionEvent.Offered(rig.lease, rig.credential, ConnectionManagement.Display), rig.port, 4096, ConnectionRunLimits(), rig) }
-        assertThrows(IllegalArgumentException::class.java) { LocalAudioOffer(rig.lease.copy(key = rig.lease.key.copy(resource = ConnectionManagement.Resource.SPEAKERS)), rig.profile, true) }
+        assertThrows(IllegalArgumentException::class.java) { MediaOffer(rig.lease.copy(key = rig.lease.key.copy(resource = ConnectionManagement.Resource.SPEAKERS)), rig.profile, true) }
         assertThrows(IllegalArgumentException::class.java) { AudioPermissionRequest(rig.display) }
     }
     @Test fun t997LocalRunPreservesFocusedPromptIdentityAndRejectsNewRepliesAfterStop() {

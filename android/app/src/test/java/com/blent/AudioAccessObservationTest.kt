@@ -41,7 +41,7 @@ class AudioAccessObservationTest {
     }
     @Test fun t1066CommandObservationKeepsASnapshotWhileNativeCallbackAppends() {
         val worker = Worker {}
-        val first = ConnectionWorkerCommand.AudioConsumerRetired(audioRoute().lease)
+        val first = ConnectionWorkerCommand.MediaConsumerRetired(audioRoute().lease)
         worker.command(first)
         val observation = worker.commands.iterator()
         worker.command(first)
@@ -53,35 +53,35 @@ class AudioAccessObservationTest {
         Rig().use { rig ->
             rig.binding.start(); rig.observation.policy.foreground(true)
             val worker = rig.connect(); val route = audioRoute()
-            worker.report(ConnectionWorkerEvent.AudioOffered(LocalAudioOffer(route.lease, route.profile)))
+            worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(route.lease, route.profile)))
             val offer = checkNotNull(rig.observation.policy.state.value.offer)
             assertEquals(0, rig.opened); assertFalse(rig.binding.sharing)
             assertTrue(rig.observation.policy.start(offer))
-            worker.report(ConnectionWorkerEvent.AudioRoute(route))
+            worker.report(ConnectionWorkerEvent.MediaRouteReady(route))
             assertEquals(1, rig.opened); assertTrue(rig.binding.sharing)
             assertSame(offer.owner, rig.observation.policy.state.value.offer!!.owner)
-            worker.report(ConnectionWorkerEvent.AudioClosed(route.lease))
+            worker.report(ConnectionWorkerEvent.MediaClosed(route.lease))
             assertNull(rig.observation.policy.state.value.offer); assertFalse(rig.binding.sharing)
             assertEquals(1, rig.cancelled)
-            assertFalse(worker.commands.any { it is ConnectionWorkerCommand.AudioConsumerRetired })
+            assertFalse(worker.commands.any { it is ConnectionWorkerCommand.MediaConsumerRetired })
             rig.nativeRelease.complete(Unit)
-            withTimeout(2000) { while (worker.commands.none { it is ConnectionWorkerCommand.AudioConsumerRetired }) delay(1) }
-            assertEquals(ConnectionWorkerCommand.AudioConsumerRetired(route.lease), worker.commands.last())
+            withTimeout(2000) { while (worker.commands.none { it is ConnectionWorkerCommand.MediaConsumerRetired }) delay(1) }
+            assertEquals(ConnectionWorkerCommand.MediaConsumerRetired(route.lease), worker.commands.last())
         }
     }
     @Test fun t985SourceLossAndObserverRetirementNeverGrantReplacementOrConsumeOriginalCleanup() = runBlocking {
         Rig().use { rig ->
             rig.binding.start(); rig.observation.policy.foreground(true)
             val worker = rig.connect(); val route = audioRoute()
-            worker.report(ConnectionWorkerEvent.AudioOffered(LocalAudioOffer(route.lease, route.profile)))
+            worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(route.lease, route.profile)))
             val offer = checkNotNull(rig.observation.policy.state.value.offer)
-            assertTrue(rig.observation.policy.start(offer)); worker.report(ConnectionWorkerEvent.AudioRoute(route))
+            assertTrue(rig.observation.policy.start(offer)); worker.report(ConnectionWorkerEvent.MediaRouteReady(route))
             rig.connection.disconnect()
             assertNull(rig.observation.policy.state.value.offer); assertFalse(rig.binding.sharing)
             assertFalse(rig.observation.policy.start(offer)); assertEquals(1, rig.opened)
-            assertFalse(worker.commands.any { it is ConnectionWorkerCommand.AudioConsumerRetired })
-            worker.report(ConnectionWorkerEvent.AudioClosed(route.lease)); rig.nativeRelease.complete(Unit)
-            withTimeout(2000) { while (worker.commands.none { it is ConnectionWorkerCommand.AudioConsumerRetired }) delay(1) }
+            assertFalse(worker.commands.any { it is ConnectionWorkerCommand.MediaConsumerRetired })
+            worker.report(ConnectionWorkerEvent.MediaClosed(route.lease)); rig.nativeRelease.complete(Unit)
+            withTimeout(2000) { while (worker.commands.none { it is ConnectionWorkerCommand.MediaConsumerRetired }) delay(1) }
             rig.observation.retire(); rig.observation.retire()
             assertFalse(rig.observation.policy.state.value.enabled)
         }

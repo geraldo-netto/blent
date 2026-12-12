@@ -1,5 +1,7 @@
 package com.blent.connection
 
+import com.blent.MediaLocalConsent
+
 import android.content.Intent
 import android.os.*
 import kotlinx.coroutines.*
@@ -245,7 +247,7 @@ class ConnectionWorkerServiceTest {
             val binder = bind(service); start(binder, events); owned.entered.await()
             ConnectionWorkerIpc.command(binder, ConnectionWorkerIpc.STOP, 7)
             until { owned.retired.get() == 1 }
-            val proof = ConnectionWorkerCommand.CameraConsumerRetired(cameraLease())
+            val proof = ConnectionWorkerCommand.MediaConsumerRetired(cameraLease())
             ConnectionWorkerIpc.command(binder, ConnectionWorkerIpc.CONTROL, 7, ConnectionWorkerCodec.command(proof))
             until { owned.commands.contains(proof) }
             assertEquals("T941 retained cleanup must not kill its original process", 0, service.exits.get())
@@ -264,7 +266,7 @@ class ConnectionWorkerServiceTest {
                 val binder = bind(service); start(binder, events); owned.entered.await()
                 ConnectionWorkerIpc.command(binder, ConnectionWorkerIpc.STOP, 7)
                 until { owned.retired.get() == 1 }
-                val proof = ConnectionWorkerCommand.AudioConsumerRetired(audioLease(resource))
+                val proof = ConnectionWorkerCommand.MediaConsumerRetired(audioLease(resource))
                 assertThrows(IllegalStateException::class.java) {
                     ConnectionWorkerIpc.command(binder, ConnectionWorkerIpc.CONTROL, 8, ConnectionWorkerCodec.command(proof))
                 }
@@ -287,7 +289,7 @@ class ConnectionWorkerServiceTest {
             val binder = bind(service); start(binder, events); owned.entered.await()
             ConnectionWorkerIpc.command(binder, ConnectionWorkerIpc.STOP, 7)
             until { owned.cancelled.get() == 1 }
-            val proof = ConnectionWorkerCommand.CameraConsumerRetired(cameraLease())
+            val proof = ConnectionWorkerCommand.MediaConsumerRetired(cameraLease())
             assertThrows(IllegalStateException::class.java) {
                 ConnectionWorkerIpc.command(binder, ConnectionWorkerIpc.CONTROL, 8, ConnectionWorkerCodec.command(proof))
             }
@@ -296,7 +298,7 @@ class ConnectionWorkerServiceTest {
             until { owned.commands.contains(proof) }
             runCatching {
                 ConnectionWorkerIpc.command(binder, ConnectionWorkerIpc.CONTROL, 7,
-                    ConnectionWorkerCodec.command(ConnectionWorkerCommand.CameraChoice(cameraLease(), CameraConsentChoice(true, true))))
+                    ConnectionWorkerCodec.command(ConnectionWorkerCommand.MediaChoice(cameraLease(), MediaLocalConsent(true, true))))
             }
             assertTrue(service.exits.get() > 0)
             assertEquals(listOf(proof), owned.commands.toList())

@@ -47,18 +47,16 @@ internal object ConnectionWorkerCodec {
                 out.writeByte(1); ConnectionAuthorityCodec.ticket(out, value.ticket); out.writeBoolean(value.approved); out.writeBoolean(value.remember)
             }
             is ConnectionWorkerCommand.Revoke -> { out.writeByte(2); ConnectionAuthorityCodec.peer(out, value.peer) }
-            is ConnectionWorkerCommand.Camera -> ConnectionCameraCodec.command(out, value)
             is ConnectionWorkerCommand.NfcConsumerRetired -> { out.writeByte(9); ConnectionNfcCodec.lease(out, value.lease) }
-            is ConnectionWorkerCommand.Audio -> ConnectionAudioCodec.command(out, value)
+            is ConnectionWorkerCommand.ConsentMedia -> ConsentMediaCodec.command(out, value)
         }
     }
     fun command(bytes: ByteArray): ConnectionWorkerCommand = decode(bytes) { input ->
         when (val code = input.readUnsignedByte()) {
             1 -> ConnectionWorkerCommand.Decide(ConnectionAuthorityCodec.ticket(input), ConnectionControlFields.bool(input), ConnectionControlFields.bool(input))
             2 -> ConnectionWorkerCommand.Revoke(ConnectionAuthorityCodec.peer(input))
-            3, 4, 5 -> ConnectionCameraCodec.command(input, code)
             9 -> ConnectionWorkerCommand.NfcConsumerRetired(ConnectionNfcCodec.lease(input))
-            else -> ConnectionAudioCodec.command(input, code)
+            else -> ConsentMediaCodec.command(input, code)
         }
     }
     fun event(value: ConnectionWorkerEvent): ByteArray = encode { out ->

@@ -43,11 +43,11 @@ internal class ConnectionJoinedAudioFixture(
     suspend fun start(offer: AudioAccessOffer) = withContext(dispatcher) { policy.start(offer) }
     suspend fun stop(offer: AudioAccessOffer) = withContext(dispatcher) { policy.stop(offer) }
     suspend fun currentAccess() = withContext(dispatcher) { access.project() }
-    suspend fun admit(offer: AudioAccessOffer): LocalAudioRoute {
+    suspend fun admit(offer: AudioAccessOffer): MediaRoute {
         assertTrue(start(offer))
         return admitPrepared()
     }
-    suspend fun admitPrepared(): LocalAudioRoute {
+    suspend fun admitPrepared(): MediaRoute {
         val lease = checkNotNull(selectedOffer()).lease
         until { link.messages().contains(ConnectionManagement.Prepared(lease.key)) }
         link.commit(lease)

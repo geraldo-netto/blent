@@ -1,5 +1,7 @@
 package com.blent.connection
 
+import com.blent.MediaLocalConsent
+
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.*
@@ -35,7 +37,7 @@ internal class AdmissionWorker : ConnectionWorker {
     @Volatile var commandError: Exception? = null
     @Volatile var executeError: Exception? = null
     var terminalAllowed = false
-    override fun command(value: ConnectionWorkerCommand): Boolean { commandError?.let { throw it }; calls.incrementAndGet(); return !stopped || (terminalAllowed && (value is ConnectionWorkerCommand.CameraConsumerRetired || value is ConnectionWorkerCommand.AudioConsumerRetired)) }
+    override fun command(value: ConnectionWorkerCommand): Boolean { commandError?.let { throw it }; calls.incrementAndGet(); return !stopped || (terminalAllowed && (value is ConnectionWorkerCommand.MediaConsumerRetired || value is ConnectionWorkerCommand.MediaConsumerRetired)) }
     override suspend fun execute() {
         executing.complete(Unit)
         if (stubborn) withContext(NonCancellable) { end.await() } else end.await()
@@ -221,13 +223,13 @@ class ConnectionAdmissionRunTest {
             { _, report -> callback = report; owned }, events::add, clock = { 0 })
         val execution = async { outcome { run.execute() } }
         try {
-            owned.executing.await(); checkNotNull(callback)(ConnectionWorkerEvent.Camera(cameraRoute()))
+            owned.executing.await(); checkNotNull(callback)(ConnectionWorkerEvent.MediaRouteReady(cameraRoute()))
             run.cancel()
-            assertFalse(run.command(ConnectionWorkerCommand.CameraConsumerRetired(cameraLease(2))))
-            assertFalse(run.command(ConnectionWorkerCommand.CameraChoice(cameraLease(), CameraConsentChoice(true, true))))
+            assertFalse(run.command(ConnectionWorkerCommand.MediaConsumerRetired(cameraLease(2))))
+            assertFalse(run.command(ConnectionWorkerCommand.MediaChoice(cameraLease(), MediaLocalConsent(true, true))))
             assertTrue("T941 exact original capture cleanup remains reachable",
-                run.command(ConnectionWorkerCommand.CameraConsumerRetired(cameraLease())))
-            assertEquals(ConnectionWorkerEvent.CameraClosed(cameraLease()), events.last())
+                run.command(ConnectionWorkerCommand.MediaConsumerRetired(cameraLease())))
+            assertEquals(ConnectionWorkerEvent.MediaClosed(cameraLease()), events.last())
         } finally { owned.nativeEnd.complete(Unit); admission.gone = true; run.cancel(); execution.await(); run.retire() }
     }
 
@@ -243,22 +245,22 @@ class ConnectionAdmissionRunTest {
         try {
             for (resource in resources) {
                 val route = audioRoute(resource)
-                checkNotNull(callback)(ConnectionWorkerEvent.AudioOffered(LocalAudioOffer(route.lease, route.profile)))
-                checkNotNull(callback)(ConnectionWorkerEvent.AudioRoute(route))
-                assertFalse(run.command(ConnectionWorkerCommand.AudioConsumerRetired(route.lease)))
+                checkNotNull(callback)(ConnectionWorkerEvent.MediaOffered(MediaOffer(route.lease, route.profile)))
+                checkNotNull(callback)(ConnectionWorkerEvent.MediaRouteReady(route))
+                assertFalse(run.command(ConnectionWorkerCommand.MediaConsumerRetired(route.lease)))
             }
             rig.admission.allowed = false
-            assertFalse(run.command(ConnectionWorkerCommand.AudioChoice(audioLease(), com.blent.MediaLocalConsent(true, true, true, false))))
+            assertFalse(run.command(ConnectionWorkerCommand.MediaChoice(audioLease(), com.blent.MediaLocalConsent(true, true, true, false))))
             run.cancel()
-            assertEquals(2, events.filterIsInstance<ConnectionWorkerEvent.AudioClosed>().size)
+            assertEquals(2, events.filterIsInstance<ConnectionWorkerEvent.MediaClosed>().size)
             for (resource in resources) {
-                assertFalse(run.command(ConnectionWorkerCommand.AudioConsumerRetired(audioLease(resource, 2))))
-                assertTrue(run.command(ConnectionWorkerCommand.AudioConsumerRetired(audioLease(resource))))
-                assertFalse(run.command(ConnectionWorkerCommand.AudioConsumerRetired(audioLease(resource))))
+                assertFalse(run.command(ConnectionWorkerCommand.MediaConsumerRetired(audioLease(resource, 2))))
+                assertTrue(run.command(ConnectionWorkerCommand.MediaConsumerRetired(audioLease(resource))))
+                assertFalse(run.command(ConnectionWorkerCommand.MediaConsumerRetired(audioLease(resource))))
             }
             assertFalse(execution.isCompleted)
             hold.complete(Unit); assertNull(execution.await()); run.retire()
-            assertFalse(run.command(ConnectionWorkerCommand.AudioConsumerRetired(audioLease())))
+            assertFalse(run.command(ConnectionWorkerCommand.MediaConsumerRetired(audioLease())))
         } finally { hold.complete(Unit); run.cancel(); execution.await(); run.retire() }
     }
     @Test fun t989RejectedAudioProofIsRetainedForRetryButNeverTransferrableToForeignLease() = runBlocking {
@@ -269,14 +271,14 @@ class ConnectionAdmissionRunTest {
         val run = ConnectionAdmissionRun(rig.spec, { rig.admission }, { _, report -> callback = report; worker }, {}, clock = { 0 })
         rig.grant(); val execution = async { outcome { run.execute() } }; rig.worker.executing.await()
         try {
-            val route = audioRoute(); checkNotNull(callback)(ConnectionWorkerEvent.AudioRoute(route))
-            checkNotNull(callback)(ConnectionWorkerEvent.AudioClosed(route.lease.copy(owner = 2)))
-            assertFalse(run.command(ConnectionWorkerCommand.AudioConsumerRetired(route.lease)))
-            checkNotNull(callback)(ConnectionWorkerEvent.AudioClosed(route.lease))
+            val route = audioRoute(); checkNotNull(callback)(ConnectionWorkerEvent.MediaRouteReady(route))
+            checkNotNull(callback)(ConnectionWorkerEvent.MediaClosed(route.lease.copy(owner = 2)))
+            assertFalse(run.command(ConnectionWorkerCommand.MediaConsumerRetired(route.lease)))
+            checkNotNull(callback)(ConnectionWorkerEvent.MediaClosed(route.lease))
             rig.worker.commandError = java.io.IOException("T989 original completion queue failed")
-            assertFalse(run.command(ConnectionWorkerCommand.AudioConsumerRetired(route.lease)))
+            assertFalse(run.command(ConnectionWorkerCommand.MediaConsumerRetired(route.lease)))
             rig.worker.commandError = null
-            assertTrue(run.command(ConnectionWorkerCommand.AudioConsumerRetired(route.lease)))
+            assertTrue(run.command(ConnectionWorkerCommand.MediaConsumerRetired(route.lease)))
             hold.complete(Unit); execution.await(); run.retire()
         } finally { hold.complete(Unit); run.cancel(); execution.await(); run.retire() }
     }

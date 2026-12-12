@@ -20,10 +20,10 @@ internal class LocalAudioOwner(
     private val consent = ConnectionMediaConsent(offer.lease, publication.profile.background,
         offer.lease.key.resource == ConnectionManagement.Resource.MICROPHONE, this, ::AudioPermissionRequest)
     private val native = LocalMediaResource(offer, endpoints, block, limits, authority, this, { consent.stop() })
-    private fun validate(value: ConnectionSessionEvent.Offered): LocalAudioOffer {
+    private fun validate(value: ConnectionSessionEvent.Offered): MediaOffer {
         val profile = value.profile as? ConnectionManagement.Audio ?: throw IllegalArgumentException("Audio profile required")
         ConnectionManagement.encode(ConnectionManagement.Offer(value.lease.key, value.credential, profile))
-        return LocalAudioOffer(value.lease, profile)
+        return MediaOffer(value.lease, profile)
     }
     private fun time(now: Long) {
         require(now >= previous && now <= Long.MAX_VALUE - maxOf(limits.ioTimeoutMs, limits.retirementTimeoutMs))
@@ -43,13 +43,13 @@ internal class LocalAudioOwner(
         if (!owns(offer.lease)) apply(consent.connectionLost(), now)
         else if (selected) apply(consent.update(choice), now)
     }
-    override fun audioOffered(resource: ConnectionManagement.Resource): LocalAudioOffer? {
+    override fun audioOffered(resource: ConnectionManagement.Resource): MediaOffer? {
         if (resource != offer.lease.key.resource || !owns(offer.lease) || endpoints.current(offer.lease)) return null
         val needed = consent.pending() != null
         if (publication.permissionRequired != needed) publication = publication.copy(permissionRequired = needed)
         return publication
     }
-    override fun audio(resource: ConnectionManagement.Resource): LocalAudioRoute? =
+    override fun audio(resource: ConnectionManagement.Resource): MediaRoute? =
         if (resource == offer.lease.key.resource) native.project(previous) { it.audioRoute() } else null
     override fun chooseAudio(lease: ConnectionResourceLease, choice: MediaLocalConsent, now: Long): Boolean {
         time(now)

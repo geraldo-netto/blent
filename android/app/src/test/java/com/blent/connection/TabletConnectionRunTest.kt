@@ -1,5 +1,7 @@
 package com.blent.connection
 
+import com.blent.MediaLocalConsent
+
 import java.io.IOException
 import org.junit.Assert.*
 import org.junit.Test
@@ -61,7 +63,7 @@ class TabletConnectionRunTest {
         val offer = camera.offered()!!
         assertEquals(cameraProfile(), offer.profile)
         assertNull(camera.camera())
-        assertTrue(camera.choose(offer.lease, CameraConsentChoice(true, false), 0))
+        assertTrue(camera.choose(offer.lease, MediaLocalConsent(true, false), 0))
         assertTrue(camera.offered()!!.permissionRequired)
         assertNotNull(camera.pending())
         assertNull(camera.camera())

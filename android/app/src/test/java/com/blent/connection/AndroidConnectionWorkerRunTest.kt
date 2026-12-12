@@ -1,5 +1,7 @@
 package com.blent.connection
 
+import com.blent.MediaLocalConsent
+
 import com.blent.WorkerGenerations
 import android.os.RemoteException
 import kotlinx.coroutines.*
@@ -379,14 +381,14 @@ class AndroidConnectionWorkerRunTest {
         try {
             until { endpoint.callback != null }; worker.cancel(); withTimeout(1500) { execution.await() }
             until { endpoint.codes.contains(ConnectionWorkerIpc.STOP) }
-            assertFalse(worker.command(ConnectionWorkerCommand.CameraChoice(cameraLease(), CameraConsentChoice(true, true))))
-            val proof = ConnectionWorkerCommand.CameraConsumerRetired(cameraLease())
+            assertFalse(worker.command(ConnectionWorkerCommand.MediaChoice(cameraLease(), MediaLocalConsent(true, true))))
+            val proof = ConnectionWorkerCommand.MediaConsumerRetired(cameraLease())
             assertTrue("T941 exact retained proof must survive logical client stop", worker.command(proof))
             until { endpoint.controls.contains(proof) }
             endpoint.emit(ConnectionWorkerEvent.Ended(null))
             until { endpoint.codes.contains(ConnectionWorkerIpc.EXIT) }
         } finally { endpoint.die(); worker.retire() }
-        assertFalse(worker.command(ConnectionWorkerCommand.CameraConsumerRetired(cameraLease())))
+        assertFalse(worker.command(ConnectionWorkerCommand.MediaConsumerRetired(cameraLease())))
     }
 
     @Test fun t1226OriginalClientRetainsBothTerminalAudioProofsDuringStop() = runBlocking {
@@ -394,20 +396,20 @@ class AndroidConnectionWorkerRunTest {
             val endpoint = ConnectionWorkerEndpoint().apply { start = {}; killOnExit = false }
             val worker = AndroidConnectionWorkerRun(ConnectionWorkerContext(endpoint), spec,
                 graceMillis = 1000, retireMillis = 1000)
-            val proof = ConnectionWorkerCommand.AudioConsumerRetired(audioLease(resource))
+            val proof = ConnectionWorkerCommand.MediaConsumerRetired(audioLease(resource))
             assertFalse(worker.command(proof))
             val execution = async(Dispatchers.Default) { runCatching { worker.execute() } }
             try {
                 until { endpoint.callback != null }; worker.cancel(); withTimeout(1500) { execution.await() }
                 until { endpoint.codes.contains(ConnectionWorkerIpc.STOP) }
-                assertFalse(worker.command(ConnectionWorkerCommand.AudioChoice(audioLease(resource), com.blent.MediaLocalConsent(true, true, true, true))))
+                assertFalse(worker.command(ConnectionWorkerCommand.MediaChoice(audioLease(resource), com.blent.MediaLocalConsent(true, true, true, true))))
                 assertTrue("T1226 exact retained proof must survive logical client stop", worker.command(proof))
                 until { endpoint.controls.contains(proof) }
                 endpoint.emit(ConnectionWorkerEvent.Ended(null))
                 until { endpoint.codes.contains(ConnectionWorkerIpc.EXIT) }
                 assertFalse(worker.command(proof))
             } finally { endpoint.die(); worker.retire() }
-            assertFalse(worker.command(ConnectionWorkerCommand.AudioConsumerRetired(audioLease(resource))))
+            assertFalse(worker.command(ConnectionWorkerCommand.MediaConsumerRetired(audioLease(resource))))
         }
     }
 
@@ -419,7 +421,7 @@ class AndroidConnectionWorkerRunTest {
         val context = ConnectionWorkerContext(endpoint)
         val worker = run(context, retire = 30)
         val execution = async(Dispatchers.Default) { runCatching { worker.execute() } }
-        val proof = ConnectionWorkerCommand.CameraConsumerRetired(cameraLease())
+        val proof = ConnectionWorkerCommand.MediaConsumerRetired(cameraLease())
         try {
             until { endpoint.callback != null }
             assertTrue(worker.command(proof)); withContext(Dispatchers.IO) { await(entered) }
@@ -441,7 +443,7 @@ class AndroidConnectionWorkerRunTest {
             val context = ConnectionWorkerContext(endpoint)
             val worker = run(context, retire = 30)
             val execution = async(Dispatchers.Default) { runCatching { worker.execute() } }
-            val proof = ConnectionWorkerCommand.AudioConsumerRetired(audioLease(resource))
+            val proof = ConnectionWorkerCommand.MediaConsumerRetired(audioLease(resource))
             try {
                 until { endpoint.callback != null }
                 assertTrue(worker.command(proof)); withContext(Dispatchers.IO) { await(entered) }
@@ -457,7 +459,7 @@ class AndroidConnectionWorkerRunTest {
     }
 
     @Test fun t941CleanupRelayRejectsBeforeStartAfterEndedAndOnNativeFailure() = runBlocking {
-        val proof = ConnectionWorkerCommand.CameraConsumerRetired(cameraLease())
+        val proof = ConnectionWorkerCommand.MediaConsumerRetired(cameraLease())
         val endpoint = ConnectionWorkerEndpoint().apply { start = {}; control = { throw RemoteException("proof delivery failed") } }
         val worker = run(ConnectionWorkerContext(endpoint))
         assertFalse(worker.command(proof))
@@ -472,7 +474,7 @@ class AndroidConnectionWorkerRunTest {
 
     @Test fun t1226AudioCleanupRejectsBeforeStartAfterEndedAndOnNativeFailure() = runBlocking {
         for (resource in listOf(ConnectionManagement.Resource.MICROPHONE, ConnectionManagement.Resource.SPEAKERS)) {
-            val proof = ConnectionWorkerCommand.AudioConsumerRetired(audioLease(resource))
+            val proof = ConnectionWorkerCommand.MediaConsumerRetired(audioLease(resource))
             val endpoint = ConnectionWorkerEndpoint().apply { start = {}; control = { throw RemoteException("proof delivery failed") } }
             val worker = run(ConnectionWorkerContext(endpoint))
             assertFalse(worker.command(proof))

@@ -39,9 +39,9 @@ internal class AndroidConnectionWorker(
     private val completed = CompletableDeferred<Unit>()
     private var displayed: LocalDisplayRoute? = null
     private var nfcRoute: LocalNfcRoute? = null
-    private val camera = ConnectionCameraPublication(report)
-    private val microphone = ConnectionAudioPublication(report)
-    private val speakers = ConnectionAudioPublication(report)
+    private val camera = ConsentMediaPublication(report)
+    private val microphone = ConsentMediaPublication(report)
+    private val speakers = ConsentMediaPublication(report)
     @Volatile private var runtime: ConnectionRuntime? = null
     @Volatile private var uncertain = false
     @Volatile private var retirementError: Exception? = null

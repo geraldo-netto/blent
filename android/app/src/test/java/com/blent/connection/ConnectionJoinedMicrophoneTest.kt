@@ -18,7 +18,7 @@ class ConnectionJoinedMicrophoneTest {
         .put("BLAUD002".toByteArray()).put("ab".repeat(32).toByteArray()).putLong(1)
         .put(1).put(1).putInt(48000).putShort(480).put(endpoint.processing.toByte())
         .put(if (endpoint.background) 1.toByte() else 0.toByte()).putShort(endpoint.bufferMs.toShort()).array()
-    private suspend fun permitted(rig: ConnectionJoinedAudioFixture): LocalAudioRoute {
+    private suspend fun permitted(rig: ConnectionJoinedAudioFixture): MediaRoute {
         consent(rig)
         return rig.admitPrepared()
     }
@@ -49,10 +49,10 @@ class ConnectionJoinedMicrophoneTest {
             assertEquals(1, rig.native.started.get())
             assertTrue(rig.stop(checkNotNull(rig.policy.state.value.offer)))
             rig.until { rig.connection.microphoneTarget.value == null && rig.native.exitRequested }
-            assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.AudioConsumerRetired })
+            assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.MediaConsumerRetired })
             assertEquals(0, rig.native.unbound.get()); assertFalse(rig.native.cleanup.isCompleted)
             rig.native.release.complete(Unit)
-            rig.until { rig.link.controls.contains(ConnectionWorkerCommand.AudioConsumerRetired(route.lease)) }
+            rig.until { rig.link.controls.contains(ConnectionWorkerCommand.MediaConsumerRetired(route.lease)) }
             assertEquals(1, rig.native.closes.get()); assertEquals(1, rig.native.unbound.get())
             assertTrue(rig.connection.state.value.authenticated); assertFalse(rig.binding.sharing)
         } finally { rig.close() }
@@ -94,7 +94,7 @@ class ConnectionJoinedMicrophoneTest {
                 val lease = if (openFailure) failedCapture(rig) else permitted(rig).lease.also {
                     rig.until { rig.link.payload(ConnectionWire.MICROPHONE).size == 76 }; rig.native.die()
                 }
-                rig.until { rig.link.controls.contains(ConnectionWorkerCommand.AudioConsumerRetired(lease)) }
+                rig.until { rig.link.controls.contains(ConnectionWorkerCommand.MediaConsumerRetired(lease)) }
                 assertFalse(rig.binding.sharing); assertNull(rig.connection.microphoneTarget.value)
                 assertSame(display, rig.connection.state.value.display); assertTrue(rig.connection.state.value.authenticated)
                 assertNull(rig.connection.state.value.speakers)
@@ -119,12 +119,12 @@ class ConnectionJoinedMicrophoneTest {
             withTimeout(4000) { rig.native.captured.await() }
             assertTrue(rig.stop(checkNotNull(rig.policy.state.value.offer))); rig.until { rig.native.exitRequested }
             rig.native.release.complete(Unit); delay(50)
-            assertFalse(rig.native.cleanup.isCompleted); assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.AudioConsumerRetired })
+            assertFalse(rig.native.cleanup.isCompleted); assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.MediaConsumerRetired })
             assertEquals(0, rig.native.unbound.get()); assertSame(display, rig.connection.state.value.display)
             rig.link.send(ConnectionManagement.Revoke(display.route.lease.key, ConnectionManagement.Reason.REQUESTED))
             rig.until { rig.connection.state.value.display == null }; assertTrue(rig.connection.state.value.authenticated)
             rig.native.readRelease.complete(Unit)
-            rig.until { rig.link.controls.contains(ConnectionWorkerCommand.AudioConsumerRetired(route.lease)) }
+            rig.until { rig.link.controls.contains(ConnectionWorkerCommand.MediaConsumerRetired(route.lease)) }
             assertEquals(1, rig.native.closes.get())
         } finally { rig.close() }
     }
@@ -143,9 +143,9 @@ class ConnectionJoinedMicrophoneTest {
             withContext(rig.dispatcher) { rig.permitted = false; rig.policy.permissionChanged() }
             rig.until { rig.connection.microphoneTarget.value == null && rig.native.exitRequested }
             rig.native.release.complete(Unit); withTimeout(2000) { rig.native.cleanup.await() }; delay(50)
-            assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.AudioConsumerRetired })
+            assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.MediaConsumerRetired })
             assertSame(display, rig.connection.state.value.display); assertEquals(0, rig.native.unbound.get())
-            rig.native.die(); rig.until { rig.link.controls.contains(ConnectionWorkerCommand.AudioConsumerRetired(route.lease)) }
+            rig.native.die(); rig.until { rig.link.controls.contains(ConnectionWorkerCommand.MediaConsumerRetired(route.lease)) }
             assertTrue(rig.connection.state.value.authenticated)
         } finally { rig.close() }
     }
@@ -158,7 +158,7 @@ class ConnectionJoinedMicrophoneTest {
             assertFalse(rig.approve(true)); assertFalse(rig.start(offer))
             rig.until { rig.connection.state.value.cleanup == null }
             assertEquals(0, rig.native.opened.get()); assertTrue(rig.native.tasks.isEmpty())
-            assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.AudioConsumerRetired })
+            assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.MediaConsumerRetired })
         } finally { rig.close() }
     }
 
@@ -178,7 +178,7 @@ class ConnectionJoinedMicrophoneTest {
             rig.until { rig.native.exitRequested && rig.connection.microphoneTarget.value == null }
             assertSame(display, rig.connection.state.value.display)
             rig.native.release.complete(Unit)
-            rig.until { rig.link.controls.contains(ConnectionWorkerCommand.AudioConsumerRetired(route.lease)) }
+            rig.until { rig.link.controls.contains(ConnectionWorkerCommand.MediaConsumerRetired(route.lease)) }
         } finally { rig.close() }
         val pending = fixture()
         try {

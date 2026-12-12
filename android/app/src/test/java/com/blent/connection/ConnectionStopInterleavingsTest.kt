@@ -9,9 +9,9 @@ import org.junit.Test
 
 /** T1239: exhaustive six-event domain; native proof is supplied explicitly. */
 class ConnectionStopInterleavingsTest {
-    private val commands = listOf(ConnectionCameraConsumerCommands,
-        ConnectionAudioConsumerCommands(ConnectionManagement.Resource.MICROPHONE),
-        ConnectionAudioConsumerCommands(ConnectionManagement.Resource.SPEAKERS))
+    private val commands = listOf(ConsentConsumerCommands(ConnectionManagement.Resource.CAMERA),
+        ConsentConsumerCommands(ConnectionManagement.Resource.MICROPHONE),
+        ConsentConsumerCommands(ConnectionManagement.Resource.SPEAKERS))
     private val leases = listOf(cameraLease(), audioLease(ConnectionManagement.Resource.MICROPHONE),
         audioLease(ConnectionManagement.Resource.SPEAKERS))
 

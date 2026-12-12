@@ -19,12 +19,12 @@ private class DuplexFixture {
     suspend fun connect(): ConnectionDisplayChoice {
         microphone.connect(); speakers.attach(); return original.display()
     }
-    suspend fun admitMicrophone(): LocalAudioRoute {
+    suspend fun admitMicrophone(): MediaRoute {
         val offer = microphone.offer(); assertTrue(microphone.start(offer))
         original.until { microphone.sdk.size == 1 }; assertTrue(microphone.approve(true))
         return microphone.admitPrepared()
     }
-    suspend fun admitSpeakers(): LocalAudioRoute = speakers.admit(speakers.offer(request = 3))
+    suspend fun admitSpeakers(): MediaRoute = speakers.admit(speakers.offer(request = 3))
     suspend fun playSpeakers() {
         original.until { link.payload(ConnectionWire.SPEAKER).size == 76 }
         assertTrue(link.feedback(duplexGrant(speakers.native.tasks.single().endpoint), ConnectionWire.SPEAKER))
@@ -93,10 +93,10 @@ class ConnectionJoinedDuplexTest {
                 assertTrue(stop.stop(checkNotNull(stop.policy.state.value.offer))); rig.original.until { stop.native.exitRequested }
                 assertNull(stop.selectedRoute()); assertSame(retained, sibling.selectedRoute())
                 assertTrue(sibling.binding.sharing); assertSame(display, rig.connection.state.value.display)
-                assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.AudioConsumerRetired })
+                assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.MediaConsumerRetired })
                 stop.native.release.complete(Unit)
                 val lease = if (stopMicrophone) microphone.lease else speakers.lease
-                rig.original.until { rig.link.controls.contains(ConnectionWorkerCommand.AudioConsumerRetired(lease)) }
+                rig.original.until { rig.link.controls.contains(ConnectionWorkerCommand.MediaConsumerRetired(lease)) }
                 assertSame(retained, sibling.selectedRoute()); assertTrue(rig.connection.state.value.authenticated)
                 assertFalse(sibling.native.exitRequested)
             } finally { rig.close() }
@@ -139,10 +139,10 @@ class ConnectionJoinedDuplexTest {
                 } else {
                     withTimeout(4000) { rig.microphone.native.failed.await() }
                     assertFalse(rig.microphone.native.cleanup.isCompleted)
-                    assertFalse(rig.link.controls.contains(ConnectionWorkerCommand.AudioConsumerRetired(lease)))
+                    assertFalse(rig.link.controls.contains(ConnectionWorkerCommand.MediaConsumerRetired(lease)))
                     rig.microphone.native.release.complete(Unit)
                 }
-                rig.original.until { rig.link.controls.contains(ConnectionWorkerCommand.AudioConsumerRetired(lease)) }
+                rig.original.until { rig.link.controls.contains(ConnectionWorkerCommand.MediaConsumerRetired(lease)) }
                 assertSame(retained, rig.speakers.selectedRoute()); assertTrue(rig.speakers.binding.sharing)
                 assertSame(display, rig.connection.state.value.display); assertTrue(rig.connection.state.value.authenticated)
                 assertFalse(rig.speakers.native.exitRequested); assertTrue(rig.speakers.native.written.get() > 0)
@@ -165,13 +165,13 @@ class ConnectionJoinedDuplexTest {
             for (sequence in 0L..3L) { assertTrue(rig.link.feedback(duplexSpeakerPcm(sequence), ConnectionWire.SPEAKER)); delay(10) }
             withTimeout(4000) { rig.speakers.native.audible.await() }; delay(50)
             assertFalse(rig.microphone.native.cleanup.isCompleted)
-            assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.AudioConsumerRetired })
+            assertFalse(rig.link.controls.any { it is ConnectionWorkerCommand.MediaConsumerRetired })
             assertSame(retained, rig.speakers.selectedRoute()); assertTrue(rig.speakers.binding.sharing)
             rig.link.send(ConnectionManagement.Revoke(display.route.lease.key, ConnectionManagement.Reason.REQUESTED))
             rig.original.until { rig.connection.state.value.display == null }; assertTrue(rig.connection.state.value.authenticated)
             assertSame(retained, rig.speakers.selectedRoute())
             rig.microphone.native.readRelease.complete(Unit)
-            rig.original.until { rig.link.controls.contains(ConnectionWorkerCommand.AudioConsumerRetired(microphone.lease)) }
+            rig.original.until { rig.link.controls.contains(ConnectionWorkerCommand.MediaConsumerRetired(microphone.lease)) }
             assertFalse(rig.speakers.native.exitRequested); assertTrue(rig.speakers.native.written.get() > 0)
         } finally { rig.close() }
     }
@@ -184,7 +184,7 @@ class ConnectionJoinedDuplexTest {
             val retained = checkNotNull(rig.speakers.selectedRoute())
             assertTrue(rig.microphone.stop(oldConsent)); rig.original.until { rig.microphone.native.exitRequested }
             rig.microphone.native.release.complete(Unit)
-            rig.original.until { rig.link.controls.contains(ConnectionWorkerCommand.AudioConsumerRetired(old.lease)) }
+            rig.original.until { rig.link.controls.contains(ConnectionWorkerCommand.MediaConsumerRetired(old.lease)) }
             rig.original.retirePeer(old.lease)
             rig.original.until { rig.link.messages().contains(ConnectionManagement.ResultMessage(old.lease.key, ConnectionManagement.Outcome.REVOKED)) }
             rig.original.replaceChannel(old.lease)

@@ -1,5 +1,7 @@
 package com.blent.connection
 
+import com.blent.MediaLocalConsent
+
 import java.io.DataInputStream
 import java.net.ServerSocket
 import java.net.Socket
@@ -17,7 +19,7 @@ private class CameraLoopbackRig : CameraConsentAuthority {
     private val origin = System.nanoTime()
     var owned = true
     var opened = 0
-    val choice = CameraConsentChoice(true, true)
+    val choice = MediaLocalConsent(true, true)
     val consent = ConnectionCameraConsent(offer, this)
     val group = LocalResourceGroup(offer, protocol.tablet, 4096, ConnectionRunLimits(), CameraLocalPermit(consent) { choice })
     init {

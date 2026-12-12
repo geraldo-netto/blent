@@ -46,20 +46,20 @@ class MediaWindowWakeTest {
                 fixture.connect(); fixture.prompt()
                 val worker = fixture.workers.last()
                 worker.report(ConnectionWorkerEvent.State(ConnectionWorkerPhase.AUTHENTICATED))
-                worker.report(ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile(), false)))
+                worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), false)))
                 val controls = checkNotNull(CameraOwner.access)
                 rig.until { controls.state.value.offer != null }
                 assertFalse("T1235 an offer is not active sharing", awake(activity))
                 assertTrue(controls.start(checkNotNull(controls.state.value.offer)))
-                worker.report(ConnectionWorkerEvent.Camera(cameraRoute()))
+                worker.report(ConnectionWorkerEvent.MediaRouteReady(cameraRoute()))
                 rig.until { activity.cameras.selected == CameraLens.REAR && native.tasks.isNotEmpty() }
                 rig.drain()
                 assertTrue("T1235 foreground camera-only capture must keep its Window awake", awake(activity))
                 assertTrue(controls.stop(checkNotNull(controls.state.value.offer)))
-                worker.report(ConnectionWorkerEvent.CameraClosed(cameraLease()))
+                worker.report(ConnectionWorkerEvent.MediaClosed(cameraLease()))
                 rig.until { activity.cameras.selected == null }
                 assertFalse("T1235 camera Stop must release its screen demand", awake(activity))
-                assertFalse(worker.commands.any { it is ConnectionWorkerCommand.CameraConsumerRetired })
+                assertFalse(worker.commands.any { it is ConnectionWorkerCommand.MediaConsumerRetired })
                 controller.stop(); rig.drain()
                 assertFalse(awake(activity))
             } finally {

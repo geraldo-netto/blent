@@ -143,10 +143,10 @@ class MediaControlsReconnectTest {
             render(rig)
             names.indices.forEach { click("Start", it) }
             compose.runOnIdle {
-                worker.report(ConnectionWorkerEvent.Camera(cameraRoute()))
-                worker.report(ConnectionWorkerEvent.AudioRoute(audioRoute(ConnectionManagement.Resource.SPEAKERS)))
+                worker.report(ConnectionWorkerEvent.MediaRouteReady(cameraRoute()))
+                worker.report(ConnectionWorkerEvent.MediaRouteReady(audioRoute(ConnectionManagement.Resource.SPEAKERS)))
                 val route = audioRoute(ConnectionManagement.Resource.MICROPHONE)
-                worker.report(ConnectionWorkerEvent.AudioOffered(LocalAudioOffer(route.lease, route.profile, true)))
+                worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(route.lease, route.profile, true)))
             }
             compose.waitUntil { rig.requested.size == 1 }
             compose.runOnIdle {

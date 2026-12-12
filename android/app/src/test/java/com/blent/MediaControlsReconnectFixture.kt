@@ -71,31 +71,31 @@ internal class MediaControlsReconnectFixture : AutoCloseable {
     fun offer(worker: Transport) {
         worker.report(ConnectionWorkerEvent.Peer(cameraLease().connection, ConnectionPeer.parse("cd".repeat(32)), true))
         worker.report(ConnectionWorkerEvent.State(ConnectionWorkerPhase.AUTHENTICATED))
-        worker.report(ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile(), false)))
+        worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), false)))
         audioOffer(worker, ConnectionManagement.Resource.MICROPHONE)
         audioOffer(worker, ConnectionManagement.Resource.SPEAKERS)
     }
 
     private fun audioOffer(worker: Transport, resource: ConnectionManagement.Resource) {
         val route = audioRoute(resource)
-        worker.report(ConnectionWorkerEvent.AudioOffered(LocalAudioOffer(route.lease, route.profile, false)))
+        worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(route.lease, route.profile, false)))
     }
 
     fun admit(worker: Transport) {
-        worker.report(ConnectionWorkerEvent.Camera(cameraRoute()))
-        worker.report(ConnectionWorkerEvent.AudioRoute(audioRoute(ConnectionManagement.Resource.MICROPHONE)))
-        worker.report(ConnectionWorkerEvent.AudioRoute(audioRoute(ConnectionManagement.Resource.SPEAKERS)))
+        worker.report(ConnectionWorkerEvent.MediaRouteReady(cameraRoute()))
+        worker.report(ConnectionWorkerEvent.MediaRouteReady(audioRoute(ConnectionManagement.Resource.MICROPHONE)))
+        worker.report(ConnectionWorkerEvent.MediaRouteReady(audioRoute(ConnectionManagement.Resource.SPEAKERS)))
     }
 
     fun closed(worker: Transport, index: Int) {
-        val events = listOf(ConnectionWorkerEvent.CameraClosed(cameraLease()),
-            ConnectionWorkerEvent.AudioClosed(audioLease(ConnectionManagement.Resource.MICROPHONE)),
-            ConnectionWorkerEvent.AudioClosed(audioLease(ConnectionManagement.Resource.SPEAKERS)))
+        val events = listOf(ConnectionWorkerEvent.MediaClosed(cameraLease()),
+            ConnectionWorkerEvent.MediaClosed(audioLease(ConnectionManagement.Resource.MICROPHONE)),
+            ConnectionWorkerEvent.MediaClosed(audioLease(ConnectionManagement.Resource.SPEAKERS)))
         worker.report(events[index])
     }
 
     fun terminalCommands(worker: Transport) = worker.commands.filter {
-        it is ConnectionWorkerCommand.CameraConsumerRetired || it is ConnectionWorkerCommand.AudioConsumerRetired
+        it is ConnectionWorkerCommand.MediaConsumerRetired || it is ConnectionWorkerCommand.MediaConsumerRetired
     }
 
     override fun close() {

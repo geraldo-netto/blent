@@ -15,8 +15,8 @@ internal interface MediaAccessOffer {
 internal data class MediaLocalConsent(
     val foreground: Boolean,
     val permission: Boolean,
-    val enabled: Boolean,
-    val backgroundAllowed: Boolean,
+    val enabled: Boolean = true,
+    val backgroundAllowed: Boolean = false,
 )
 
 /** Authority for one exact publication. Boundary adapters retain original worker

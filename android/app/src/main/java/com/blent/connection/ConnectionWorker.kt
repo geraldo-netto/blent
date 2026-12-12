@@ -28,41 +28,28 @@ internal data class ConnectionWorkerSpec(
 internal sealed interface ConnectionWorkerCommand {
     data class Decide(val ticket: ConnectionTicket, val approved: Boolean, val remember: Boolean) : ConnectionWorkerCommand
     data class Revoke(val peer: ConnectionPeer) : ConnectionWorkerCommand
-    sealed interface Camera : ConnectionWorkerCommand { val lease: ConnectionResourceLease }
-    /** Local context must be sampled again by the native adapter before capture. */
-    data class CameraChoice(override val lease: ConnectionResourceLease, val choice: CameraConsentChoice) : Camera {
-        init { ConnectionLocalLease.validate(lease, ConnectionManagement.Resource.CAMERA) }
-    }
-    /** The original worker resolves this to its retained opaque pending prompt. */
-    data class CameraPermission(override val lease: ConnectionResourceLease, val granted: Boolean, val choice: CameraConsentChoice) : Camera {
-        init { ConnectionLocalLease.validate(lease, ConnectionManagement.Resource.CAMERA) }
-    }
-    /** Native capture completion/no-start proof, never stop, timeout or socket EOF. */
-    data class CameraConsumerRetired(override val lease: ConnectionResourceLease) : Camera {
-        init { ConnectionLocalLease.validate(lease, ConnectionManagement.Resource.CAMERA) }
-    }
     /** Actual retirement of the exact app-process reader and sender. */
     data class NfcConsumerRetired(val lease: ConnectionResourceLease) : ConnectionWorkerCommand {
         init { ConnectionLocalLease.validate(lease, ConnectionManagement.Resource.NFC) }
     }
-    sealed interface Audio : ConnectionWorkerCommand { val lease: ConnectionResourceLease }
-    data class AudioChoice(override val lease: ConnectionResourceLease, val choice: MediaLocalConsent) : Audio {
-        init { ConnectionAudioLease.validate(lease) }
+    sealed interface ConsentMedia : ConnectionWorkerCommand { val lease: ConnectionResourceLease }
+    data class MediaChoice(override val lease: ConnectionResourceLease, val choice: MediaLocalConsent) : ConsentMedia {
+        init { ConsentMediaLease.validate(lease) }
     }
-    /** The retained original worker resolves only its pending microphone prompt. */
-    data class AudioPermission(override val lease: ConnectionResourceLease, val granted: Boolean, val choice: MediaLocalConsent) : Audio {
-        init { ConnectionLocalLease.validate(lease, ConnectionManagement.Resource.MICROPHONE) }
+    /** The retained original worker resolves only its pending camera or microphone prompt. */
+    data class MediaPermission(override val lease: ConnectionResourceLease, val granted: Boolean, val choice: MediaLocalConsent) : ConsentMedia {
+        init { ConsentMediaLease.prompting(lease) }
     }
-    /** Actual audio consumer retirement/no-start proof to its original worker. */
-    data class AudioConsumerRetired(override val lease: ConnectionResourceLease) : Audio {
-        init { ConnectionAudioLease.validate(lease) }
+    /** Actual media consumer retirement/no-start proof to its original worker. */
+    data class MediaConsumerRetired(override val lease: ConnectionResourceLease) : ConsentMedia {
+        init { ConsentMediaLease.validate(lease) }
     }
 
 }
 /** Terminal classification grants no authority: original owners still validate
  * exact leases and native completion. Ordinary consent cannot cross Stop. */
 internal fun ConnectionWorkerCommand.isConsumerRetirement(): Boolean =
-    this is ConnectionWorkerCommand.CameraConsumerRetired || this is ConnectionWorkerCommand.AudioConsumerRetired ||
+    this is ConnectionWorkerCommand.MediaConsumerRetired ||
         this is ConnectionWorkerCommand.NfcConsumerRetired
 
 internal enum class ConnectionWorkerPhase { OPENING, WAITING_APPROVAL, AUTHENTICATED, CLOSING }
@@ -79,18 +66,12 @@ internal sealed interface ConnectionWorkerEvent {
     data class DisplayClosed(val lease: ConnectionResourceLease) : Media {
         init { ConnectionDisplayLease.validate(lease) }
     }
-    /** Offer contains no credential or endpoint; permission remains separate. */
-    data class CameraOffered(val offer: LocalCameraOffer) : Media
-    data class Camera(val route: LocalCameraRoute) : Media
-    data class CameraClosed(val lease: ConnectionResourceLease) : Media {
-        init { ConnectionLocalLease.validate(lease, ConnectionManagement.Resource.CAMERA) }
-    }
     /** Flat private control metadata only; PCM uses the independent channel. */
-    sealed interface Audio : Media { val lease: ConnectionResourceLease }
-    data class AudioOffered(val offer: LocalAudioOffer) : Audio { override val lease: ConnectionResourceLease get() = offer.lease }
-    data class AudioRoute(val route: LocalAudioRoute) : Audio { override val lease: ConnectionResourceLease get() = route.lease }
-    data class AudioClosed(override val lease: ConnectionResourceLease) : Audio {
-        init { ConnectionAudioLease.validate(lease) }
+    sealed interface ConsentMedia : Media { val lease: ConnectionResourceLease }
+    data class MediaOffered(val offer: MediaOffer) : ConsentMedia { override val lease: ConnectionResourceLease get() = offer.lease }
+    data class MediaRouteReady(val route: MediaRoute) : ConsentMedia { override val lease: ConnectionResourceLease get() = route.lease }
+    data class MediaClosed(override val lease: ConnectionResourceLease) : ConsentMedia {
+        init { ConsentMediaLease.validate(lease) }
     }
     data class NfcRoute(val route: LocalNfcRoute) : Media
     data class NfcClosed(val lease: ConnectionResourceLease) : Media {

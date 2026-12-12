@@ -1,5 +1,7 @@
 package com.blent.connection
 
+import com.blent.MediaLocalConsent
+
 /** Local opening and protocol admission are independent consent boundaries.
  * Implementations are prompt and include original runtime lifetime ownership. */
 internal interface LocalResourcePermit {
@@ -18,7 +20,7 @@ internal object DisplayLocalPermit : LocalResourcePermit {
  * A captured permission callback boolean cannot bypass the portable policy. */
 internal class CameraLocalPermit(
     private val consent: ConnectionCameraConsent,
-    private val choice: () -> CameraConsentChoice,
+    private val choice: () -> MediaLocalConsent,
 ) : LocalResourcePermit {
     override fun opening(lease: ConnectionResourceLease) = consent.preparationAllowed(lease, choice())
     override fun admission(lease: ConnectionResourceLease) = consent.captureAllowed(lease, choice())

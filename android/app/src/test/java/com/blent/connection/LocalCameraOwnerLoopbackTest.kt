@@ -1,5 +1,7 @@
 package com.blent.connection
 
+import com.blent.MediaLocalConsent
+
 import java.io.DataInputStream
 import java.net.Socket
 import org.junit.Assert.*
@@ -35,10 +37,10 @@ class LocalCameraOwnerLoopbackTest {
             rig.protocol.send(rig.protocol.invitation(ConnectionManagement.Resource.CAMERA)); rig.step()
             val offered = checkNotNull(rig.local.offered()); lease = offered.lease
             assertEquals(0, rig.opened)
-            rig.local.choose(offered.lease, CameraConsentChoice(true, false), rig.protocol.now); rig.step()
+            rig.local.choose(offered.lease, MediaLocalConsent(true, false), rig.protocol.now); rig.step()
             assertTrue(rig.protocol.messages.any { it == ConnectionManagement.ResultMessage(offered.lease.key, ConnectionManagement.Outcome.PERMISSION_REQUIRED) })
             assertEquals(0, rig.opened)
-            rig.local.permissionResult(checkNotNull(rig.local.pending()), true, CameraConsentChoice(true, true), rig.protocol.now)
+            rig.local.permissionResult(checkNotNull(rig.local.pending()), true, MediaLocalConsent(true, true), rig.protocol.now)
             rig.await { rig.protocol.messages.any { it == ConnectionManagement.Prepared(offered.lease.key) } }
             assertEquals(1, rig.opened)
             rig.protocol.send(ConnectionManagement.Commit(offered.lease.key)); rig.protocol.host.activate(ConnectionWire.CAMERA, 1)

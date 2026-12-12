@@ -43,7 +43,7 @@ class ConnectionMediaProjectionTest {
                 it.report(ConnectionWorkerEvent.State(ConnectionWorkerPhase.AUTHENTICATED))
             }
         }
-        fun select(route: LocalAudioRoute = audioRoute()) {
+        fun select(route: MediaRoute = audioRoute()) {
             choice = ConnectionAudioRouteChoice(route)
             targets.value = AudioConsumerTarget(ConnectionAudioTarget.endpoint(route), NoNativeAuthority)
         }

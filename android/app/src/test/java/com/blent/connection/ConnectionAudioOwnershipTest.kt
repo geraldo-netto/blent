@@ -22,7 +22,7 @@ class ConnectionAudioOwnershipTest {
                 first.retired(ResourceRetirement.RETIRED); first.retired(ResourceRetirement.RETIRED)
                 assertTrue(sent.isEmpty()); second.retired(ResourceRetirement.NOT_STARTED)
                 if (!closeFirst) { assertTrue(sent.isEmpty()); assertTrue(session.closed(route.lease)) }
-                assertEquals(listOf(ConnectionWorkerCommand.AudioConsumerRetired(route.lease)), sent)
+                assertEquals(listOf(ConnectionWorkerCommand.MediaConsumerRetired(route.lease)), sent)
                 assertFalse(first.current()); assertNull(target.authority.retain())
                 assertFalse(session.closed(route.lease)); assertNull(session.admitted(route))
             } finally { session.retire() }
@@ -36,10 +36,10 @@ class ConnectionAudioOwnershipTest {
             try {
                 val claim = checkNotNull(target.authority.retain())
                 assertTrue(target.authority.stop()); assertFalse(claim.current()); assertNull(target.authority.retain())
-                assertEquals(listOf(ConnectionWorkerCommand.AudioChoice(route.lease, MediaLocalConsent(false, false, false, false))), sent)
+                assertEquals(listOf(ConnectionWorkerCommand.MediaChoice(route.lease, MediaLocalConsent(false, false, false, false))), sent)
                 session.clear(); claim.retired(ResourceRetirement.RETIRED)
                 assertEquals(1, sent.size)
-                assertTrue(session.closed(route.lease)); assertEquals(ConnectionWorkerCommand.AudioConsumerRetired(route.lease), sent.last())
+                assertTrue(session.closed(route.lease)); assertEquals(ConnectionWorkerCommand.MediaConsumerRetired(route.lease), sent.last())
                 session.stop(); assertNull(session.admitted(route.copy(lease = audioLease(resource, 2))))
             } finally { session.retire() }
         }
@@ -51,7 +51,7 @@ class ConnectionAudioOwnershipTest {
             try {
                 assertSame(target, session.admitted(route.copy(credential = ConnectionManagement.Credential(route.credential.bytes()))))
                 assertNull(session.admitted(route.copy(port = route.port + 1)))
-                assertNull(session.admitted(route.copy(profile = route.profile.copy(bufferMs = 50))))
+                assertNull(session.admitted(route.copy(profile = (route.profile as ConnectionManagement.Audio).copy(bufferMs = 50))))
                 assertNull(session.admitted(route.copy(credential = ConnectionManagement.Credential(ByteArray(32) { 99 }))))
                 val other = if (resource == resources.first()) resources.last() else resources.first()
                 assertNull(session.admitted(audioRoute(other)))
@@ -79,7 +79,7 @@ class ConnectionAudioOwnershipTest {
             val independent = checkNotNull(speakers.admitted(speaker)); assertNotNull(independent.authority.retain())
             microphone.closed(mic.lease); claim.retired(ResourceRetirement.RETIRED)
             withTimeout(2000) { accepted.await() }
-            assertEquals(List(3) { ConnectionWorkerCommand.AudioConsumerRetired(mic.lease) }, sent)
+            assertEquals(List(3) { ConnectionWorkerCommand.MediaConsumerRetired(mic.lease) }, sent)
             assertNotNull(independent.authority.retain())
             withTimeout(2000) { while (microphone.admitted(mic) != null) delay(1) }
         } finally { microphone.retire(); speakers.retire() }
@@ -96,7 +96,7 @@ class ConnectionAudioOwnershipTest {
     }
     @Test fun t989CommandAdaptersValidateExactDirectionAndBoundsBeforeAnyRelay() = runBlocking {
         for (resource in resources) {
-            val commands = ConnectionAudioConsumerCommands(resource)
+            val commands = ConsentConsumerCommands(resource)
             val foreign = audioLease(if (resource == resources.first()) resources.last() else resources.first())
             assertThrows(IllegalArgumentException::class.java) { commands.stop(foreign) }
             assertThrows(IllegalArgumentException::class.java) { commands.retired(foreign) }
@@ -105,7 +105,7 @@ class ConnectionAudioOwnershipTest {
             relay.ready(); relay.retire(); assertFalse(relay.stop())
         }
         for (resource in listOf(ConnectionManagement.Resource.DISPLAY, ConnectionManagement.Resource.CAMERA)) {
-            assertThrows(IllegalArgumentException::class.java) { ConnectionAudioConsumerCommands(resource) }
+            assertThrows(IllegalArgumentException::class.java) { ConnectionAudioSession(resource, { true }) }
             assertThrows(IllegalArgumentException::class.java) { ConnectionAudioPresentation(resource) }
         }
     }
@@ -120,15 +120,15 @@ class ConnectionAudioOwnershipTest {
                 session.clear(); assertNull(target.authority.retain()); assertTrue(sent.isEmpty())
                 session.closed(route.lease)
                 claims.forEach { it.retired(ResourceRetirement.RETIRED); it.retired(ResourceRetirement.NOT_STARTED) }
-                assertEquals(listOf(ConnectionWorkerCommand.AudioConsumerRetired(route.lease)), sent)
+                assertEquals(listOf(ConnectionWorkerCommand.MediaConsumerRetired(route.lease)), sent)
             } finally { session.retire() }
         }
     }
     @Test fun t989SharedSessionDefaultDispatcherRetainsOriginalClaimAndDeliversBoundedProof() = runBlocking {
         val sent = java.util.concurrent.CopyOnWriteArrayList<ConnectionWorkerCommand>()
         val complete = CompletableDeferred<Unit>(); val route = audioRoute()
-        val session = ConnectionMediaConsumerSession<LocalAudioRoute, AudioConsumerTarget>(
-            ConnectionAudioConsumerCommands(ConnectionManagement.Resource.SPEAKERS),
+        val session = ConnectionMediaConsumerSession<MediaRoute, AudioConsumerTarget>(
+            ConsentConsumerCommands(ConnectionManagement.Resource.SPEAKERS),
             { sent.add(it); complete.complete(Unit); true },
         ) { metadata, authority -> AudioConsumerTarget(ConnectionAudioTarget.endpoint(metadata), authority) }
         try {
@@ -137,7 +137,7 @@ class ConnectionAudioOwnershipTest {
             assertTrue(session.closed(route.lease)); assertFalse(complete.isCompleted)
             claim.retired(ResourceRetirement.RETIRED)
             withTimeout(2000) { complete.await(); while (session.admitted(route) != null) delay(1) }
-            assertEquals(listOf(ConnectionWorkerCommand.AudioConsumerRetired(route.lease)), sent)
+            assertEquals(listOf(ConnectionWorkerCommand.MediaConsumerRetired(route.lease)), sent)
         } finally { session.retire() }
     }
 

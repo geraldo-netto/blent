@@ -9,9 +9,9 @@ import org.junit.Test
 
 class ConnectionAccessMediaTest {
     @Test fun t1167LateNativeClaimsCannotAddressReplacementAfterOriginalRelayRetires() = runBlocking {
-        val commands = listOf(ConnectionCameraConsumerCommands,
-            ConnectionAudioConsumerCommands(ConnectionManagement.Resource.MICROPHONE),
-            ConnectionAudioConsumerCommands(ConnectionManagement.Resource.SPEAKERS))
+        val commands = listOf(ConsentConsumerCommands(ConnectionManagement.Resource.CAMERA),
+            ConsentConsumerCommands(ConnectionManagement.Resource.MICROPHONE),
+            ConsentConsumerCommands(ConnectionManagement.Resource.SPEAKERS))
         for (kind in commands) verifyOriginalAuthority(kind)
     }
 

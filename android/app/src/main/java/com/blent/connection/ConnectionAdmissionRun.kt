@@ -34,10 +34,8 @@ internal class ConnectionAdmissionRun(
     @Volatile private var uncertain = false
     @Volatile private var retired = false
     private var displayed: ConnectionResourceLease? = null
-    private var cameraShown: ConnectionResourceLease? = null
-    private var capture: ConnectionResourceLease? = null
-    private val audioShown = arrayOfNulls<ConnectionResourceLease>(4)
-    private val audioConsumers = arrayOfNulls<ConnectionResourceLease>(4)
+    private val mediaShown = arrayOfNulls<ConnectionResourceLease>(ConnectionManagement.Resource.entries.size)
+    private val mediaConsumers = arrayOfNulls<ConnectionResourceLease>(ConnectionManagement.Resource.entries.size)
     private val nfc: ConnectionNfcRelay = ConnectionNfcRelay(nfcPort, ::nfcSettled)
 
     private fun signal() { wake.trySend(Unit) }
@@ -48,23 +46,16 @@ internal class ConnectionAdmissionRun(
     }
     private fun failed(failure: Exception) { error.compareAndSet(null, failure); cancel() }
     override fun command(value: ConnectionWorkerCommand): Boolean {
-        if (value is ConnectionWorkerCommand.CameraConsumerRetired) return cameraCleanup(value)
-        if (value is ConnectionWorkerCommand.AudioConsumerRetired) return audioCleanup(value)
+        if (value is ConnectionWorkerCommand.MediaConsumerRetired) return mediaCleanup(value)
         if (!current()) return false
         return try { worker?.command(value) == true }
         catch (failure: Exception) { failed(failure); false }
     }
-    private fun cameraCleanup(value: ConnectionWorkerCommand.CameraConsumerRetired): Boolean = synchronized(gate) {
-        if (retired || capture != value.lease || cameraShown == value.lease) return@synchronized false
-        try {
-            (worker?.command(value) == true).also { if (it) capture = null }
-        } catch (failure: Exception) { failed(failure); false }
-    }
-    private fun audioCleanup(value: ConnectionWorkerCommand.AudioConsumerRetired): Boolean = synchronized(gate) {
+    private fun mediaCleanup(value: ConnectionWorkerCommand.MediaConsumerRetired): Boolean = synchronized(gate) {
         val index = value.lease.key.resource.ordinal
-        if (retired || audioConsumers[index] != value.lease || audioShown[index] == value.lease) return@synchronized false
+        if (retired || mediaConsumers[index] != value.lease || mediaShown[index] == value.lease) return@synchronized false
         try {
-            (worker?.command(value) == true).also { if (it) audioConsumers[index] = null }
+            (worker?.command(value) == true).also { if (it) mediaConsumers[index] = null }
         } catch (failure: Exception) { failed(failure); false }
     }
     private fun deliver(value: ConnectionWorkerEvent) = synchronized(gate) {
@@ -99,31 +90,23 @@ internal class ConnectionAdmissionRun(
     private fun nfcRetired(): Boolean = synchronized(gate) { nfc.retired() }
     private fun media(value: ConnectionWorkerEvent) {
         when (value) {
-            is ConnectionWorkerEvent.Audio -> audioMedia(value)
+            is ConnectionWorkerEvent.ConsentMedia -> consentMedia(value)
             is ConnectionWorkerEvent.Display -> displayed = value.route.lease
             is ConnectionWorkerEvent.DisplayClosed -> if (displayed == value.lease) displayed = null
-            else -> cameraMedia(value)
-        }
-    }
-    private fun cameraMedia(value: ConnectionWorkerEvent) {
-        when (value) {
-            is ConnectionWorkerEvent.CameraOffered -> cameraShown = value.offer.lease
-            is ConnectionWorkerEvent.Camera -> { cameraShown = value.route.lease; capture = value.route.lease }
-            is ConnectionWorkerEvent.CameraClosed -> if (cameraShown == value.lease) cameraShown = null
             else -> Unit
         }
     }
-    private fun audioMedia(value: ConnectionWorkerEvent.Audio) {
+    private fun consentMedia(value: ConnectionWorkerEvent.ConsentMedia) {
         val index = value.lease.key.resource.ordinal
         when (value) {
-            is ConnectionWorkerEvent.AudioOffered -> audioShown[index] = value.lease
-            is ConnectionWorkerEvent.AudioRoute -> { audioShown[index] = value.lease; audioConsumers[index] = value.lease }
-            is ConnectionWorkerEvent.AudioClosed -> if (audioShown[index] == value.lease) audioShown[index] = null
+            is ConnectionWorkerEvent.MediaOffered -> mediaShown[index] = value.lease
+            is ConnectionWorkerEvent.MediaRouteReady -> { mediaShown[index] = value.lease; mediaConsumers[index] = value.lease }
+            is ConnectionWorkerEvent.MediaClosed -> if (mediaShown[index] == value.lease) mediaShown[index] = null
         }
     }
     private fun visible(value: ConnectionWorkerEvent): Boolean = when (value) {
         is ConnectionWorkerEvent.Trust, is ConnectionWorkerEvent.Ended,
-        is ConnectionWorkerEvent.DisplayClosed, is ConnectionWorkerEvent.CameraClosed, is ConnectionWorkerEvent.AudioClosed -> true
+        is ConnectionWorkerEvent.DisplayClosed, is ConnectionWorkerEvent.MediaClosed -> true
         else -> worker != null && current()
     }
     private fun open() {
@@ -181,18 +164,12 @@ internal class ConnectionAdmissionRun(
         try { report(ConnectionWorkerEvent.DisplayClosed(lease)) }
         catch (failure: Exception) { error.compareAndSet(null, failure) }
     }
-    private fun revokeCamera() = synchronized(gate) {
-        val lease = cameraShown ?: return@synchronized
-        cameraShown = null // Consumer proof is retained independently.
-        try { report(ConnectionWorkerEvent.CameraClosed(lease)) }
-        catch (failure: Exception) { error.compareAndSet(null, failure) }
-    }
-    private fun revokeAudio() = synchronized(gate) {
-        for (resource in listOf(ConnectionManagement.Resource.MICROPHONE, ConnectionManagement.Resource.SPEAKERS)) {
+    private fun revokeMedia() = synchronized(gate) {
+        for (resource in ConsentMediaLease.resources) {
             val index = resource.ordinal
-            val lease = audioShown[index] ?: continue
-            audioShown[index] = null // Retain consumers until actual completion.
-            try { report(ConnectionWorkerEvent.AudioClosed(lease)) }
+            val lease = mediaShown[index] ?: continue
+            mediaShown[index] = null // Retain consumers until actual completion.
+            try { report(ConnectionWorkerEvent.MediaClosed(lease)) }
             catch (failure: Exception) { error.compareAndSet(null, failure) }
         }
     }
@@ -200,7 +177,7 @@ internal class ConnectionAdmissionRun(
         stopping.set(true)
         try { admission?.stop() } catch (failure: Exception) { error.compareAndSet(null, failure) }
         try { worker?.cancel() } catch (failure: Exception) { error.compareAndSet(null, failure) }
-        revokeDisplay(); revokeCamera(); revokeAudio(); stopNfc() // Request native stop before relaying synchronous settlement.
+        revokeDisplay(); revokeMedia(); stopNfc() // Request native stop before relaying synchronous settlement.
         execution?.cancel()
         signal()
     }

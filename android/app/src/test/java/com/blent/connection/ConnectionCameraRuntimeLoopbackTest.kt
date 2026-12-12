@@ -1,5 +1,7 @@
 package com.blent.connection
 
+import com.blent.MediaLocalConsent
+
 import java.io.DataInputStream
 import java.net.Socket
 import kotlinx.coroutines.*
@@ -53,17 +55,17 @@ class ConnectionCameraRuntimeLoopbackTest {
         rig.protocol.send(rig.protocol.invitation(ConnectionManagement.Resource.CAMERA))
         val execution = async { rig.worker.execute() }
         try {
-            until { rig.events.any { it is ConnectionWorkerEvent.CameraOffered } }
-            val offer = (rig.events.first() as ConnectionWorkerEvent.CameraOffered).offer; lease = offer.lease
+            until { rig.events.any { it is ConnectionWorkerEvent.MediaOffered } }
+            val offer = (rig.events.first() as ConnectionWorkerEvent.MediaOffered).offer; lease = offer.lease
             assertEquals(0, rig.opened)
-            assertTrue(rig.worker.command(ConnectionWorkerCommand.CameraChoice(offer.lease, CameraConsentChoice(true, false))))
-            until { rig.events.any { it is ConnectionWorkerEvent.CameraOffered && it.offer.permissionRequired } }
+            assertTrue(rig.worker.command(ConnectionWorkerCommand.MediaChoice(offer.lease, MediaLocalConsent(true, false))))
+            until { rig.events.any { it is ConnectionWorkerEvent.MediaOffered && it.offer.permissionRequired } }
             assertEquals(0, rig.opened)
-            assertTrue(rig.worker.command(ConnectionWorkerCommand.CameraPermission(offer.lease, true, CameraConsentChoice(true, true))))
+            assertTrue(rig.worker.command(ConnectionWorkerCommand.MediaPermission(offer.lease, true, MediaLocalConsent(true, true))))
             until { rig.protocol.messages.any { it == ConnectionManagement.Prepared(offer.lease.key) } }
             rig.protocol.send(ConnectionManagement.Commit(offer.lease.key)); rig.protocol.host.activate(ConnectionWire.CAMERA, 1)
-            until { rig.events.any { it is ConnectionWorkerEvent.Camera } }
-            val route = (rig.events.last() as ConnectionWorkerEvent.Camera).route
+            until { rig.events.any { it is ConnectionWorkerEvent.MediaRouteReady } }
+            val route = (rig.events.last() as ConnectionWorkerEvent.MediaRouteReady).route
             assertEquals(1, rig.opened); socket = Socket("127.0.0.1", route.port).apply { soTimeout = 1000 }
             val greeting = com.blent.CameraTuningFixture.greeting("0".repeat(64))
             socket.getOutputStream().write(greeting)
@@ -72,11 +74,11 @@ class ConnectionCameraRuntimeLoopbackTest {
             assertTrue(rig.protocol.host.offer(ConnectionWire.CAMERA, "OK".toByteArray())); delay(32)
             val feedback = ByteArray(2); DataInputStream(socket.getInputStream()).readFully(feedback)
             assertArrayEquals("OK".toByteArray(), feedback)
-            rig.worker.cancel(); until { rig.events.lastOrNull() == ConnectionWorkerEvent.CameraClosed(offer.lease) }
+            rig.worker.cancel(); until { rig.events.lastOrNull() == ConnectionWorkerEvent.MediaClosed(offer.lease) }
             assertFalse(execution.isCompleted); socket.close(); socket = null
             // This fixture never started hardware capture. The completed socket
             // operation supplies explicit no-hardware-start proof, not TCP EOF.
-            assertTrue(rig.worker.command(ConnectionWorkerCommand.CameraConsumerRetired(offer.lease)))
+            assertTrue(rig.worker.command(ConnectionWorkerCommand.MediaConsumerRetired(offer.lease)))
             execution.await()
             try { rig.worker.retire() } catch (error: Exception) {
                 throw AssertionError("T940 local retired=${rig.local.retired()}, quarantine=${rig.local.quarantined()}, native=${rig.native.map { it.retired() to it.quarantined() }}, closed=${rig.closed}, setupGone=${rig.setup.gone}, proof=${rig.proofAccepted}", error)
@@ -85,7 +87,7 @@ class ConnectionCameraRuntimeLoopbackTest {
             assertFalse(rig.local.quarantined())
         } finally {
             socket?.close(); rig.worker.cancel()
-            lease?.let { rig.worker.command(ConnectionWorkerCommand.CameraConsumerRetired(it)) }
+            lease?.let { rig.worker.command(ConnectionWorkerCommand.MediaConsumerRetired(it)) }
             execution.await()
         }
     }

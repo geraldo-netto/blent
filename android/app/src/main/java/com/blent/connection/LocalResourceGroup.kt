@@ -22,8 +22,8 @@ internal class LocalResourceGroup(
     private var released = false
     private var error: Exception? = null
     private var invitation: LocalDisplayRoute? = null
-    private var camera: LocalCameraRoute? = null
-    private var audio: LocalAudioRoute? = null
+    private var camera: MediaRoute? = null
+    private var audio: MediaRoute? = null
     private var nfc: LocalNfcRoute? = null
     private var previous = 0L
     private var started = false
@@ -100,9 +100,9 @@ internal class LocalResourceGroup(
                 port(ConnectionWire.NFC), offer.profile as ConnectionManagement.Nfc)
             ConnectionManagement.Resource.DISPLAY -> invitation = LocalDisplayRoute(offer.lease, offer.credential,
                 port(ConnectionWire.CONTROL), port(ConnectionWire.DISPLAY))
-            ConnectionManagement.Resource.CAMERA -> camera = LocalCameraRoute(offer.lease, offer.credential,
+            ConnectionManagement.Resource.CAMERA -> camera = MediaRoute(offer.lease, offer.credential,
                 port(ConnectionWire.CAMERA), offer.profile as ConnectionManagement.Camera)
-            ConnectionManagement.Resource.MICROPHONE, ConnectionManagement.Resource.SPEAKERS -> audio = LocalAudioRoute(
+            ConnectionManagement.Resource.MICROPHONE, ConnectionManagement.Resource.SPEAKERS -> audio = MediaRoute(
                 offer.lease, offer.credential, port(ConnectionChannels.members(offer.lease.key.resource).single()),
                 offer.profile as ConnectionManagement.Audio)
         }
@@ -115,8 +115,8 @@ internal class LocalResourceGroup(
         false
     }
     override fun route(): LocalDisplayRoute? = if (visible()) invitation else null
-    fun cameraRoute(): LocalCameraRoute? = if (visible()) camera else null
-    fun audioRoute(): LocalAudioRoute? = if (visible()) audio else null
+    fun cameraRoute(): MediaRoute? = if (visible()) camera else null
+    fun audioRoute(): MediaRoute? = if (visible()) audio else null
     fun nfcRoute(): LocalNfcRoute? = if (visible()) nfc else null
     private fun revoke(now: Long) {
         stop(now)

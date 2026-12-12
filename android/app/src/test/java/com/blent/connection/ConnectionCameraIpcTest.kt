@@ -1,5 +1,7 @@
 package com.blent.connection
 
+import com.blent.MediaLocalConsent
+
 import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
@@ -29,24 +31,24 @@ class ConnectionCameraIpcTest {
         }
     }
     @Test fun t939RealPrivateBinderCarriesCameraMetadataAndCommandsOnly() {
-        val choices = CameraConsentChoice(true, false, true, false)
+        val choices = MediaLocalConsent(true, false, true, false)
         val command = Endpoint(false)
-        for (value in listOf(ConnectionWorkerCommand.CameraChoice(cameraLease(), choices),
-            ConnectionWorkerCommand.CameraPermission(cameraLease(), false, choices),
-            ConnectionWorkerCommand.CameraConsumerRetired(cameraLease()))) {
+        for (value in listOf(ConnectionWorkerCommand.MediaChoice(cameraLease(), choices),
+            ConnectionWorkerCommand.MediaPermission(cameraLease(), false, choices),
+            ConnectionWorkerCommand.MediaConsumerRetired(cameraLease()))) {
             ConnectionWorkerIpc.command(command, ConnectionWorkerIpc.CONTROL, 19, ConnectionWorkerCodec.command(value))
             assertEquals(value, command.value); assertEquals(19L, command.generation)
         }
         val event = Endpoint(true)
-        for (value in listOf(ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile(), true)),
-            ConnectionWorkerEvent.Camera(cameraRoute()), ConnectionWorkerEvent.CameraClosed(cameraLease()))) {
+        for (value in listOf(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), true)),
+            ConnectionWorkerEvent.MediaRouteReady(cameraRoute()), ConnectionWorkerEvent.MediaClosed(cameraLease()))) {
             ConnectionWorkerIpc.event(event, 20, value)
             assertWorkerMetadata(value, event.value as ConnectionWorkerEvent); assertEquals(20L, event.generation)
         }
     }
     @Test fun t939BinderRejectsInvalidCameraBooleanBeforeDelivery() {
         val endpoint = Endpoint(false)
-        val bytes = ConnectionWorkerCodec.command(ConnectionWorkerCommand.CameraPermission(cameraLease(), true, CameraConsentChoice(true, true)))
+        val bytes = ConnectionWorkerCodec.command(ConnectionWorkerCommand.MediaPermission(cameraLease(), true, MediaLocalConsent(true, true)))
         bytes[bytes.lastIndex] = 2
         runCatching { ConnectionWorkerIpc.command(endpoint, ConnectionWorkerIpc.CONTROL, 1, bytes) }
         assertTrue(endpoint.rejected); assertNull(endpoint.value)

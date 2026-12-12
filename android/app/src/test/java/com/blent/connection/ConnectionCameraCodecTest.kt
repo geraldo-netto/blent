@@ -1,5 +1,7 @@
 package com.blent.connection
 
+import com.blent.MediaLocalConsent
+
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.DataInputStream
@@ -13,7 +15,7 @@ internal fun cameraLease(owner: Long = 1): ConnectionResourceLease = ConnectionR
     ConnectionManagement.Key(ConnectionManagement.Resource.CAMERA, owner, owner), owner,
 )
 internal fun cameraProfile() = ConnectionManagement.Camera(640, 480, 30, 2000, 500, 500, 1, false, true)
-internal fun cameraRoute(owner: Long = 1) = LocalCameraRoute(cameraLease(owner),
+internal fun cameraRoute(owner: Long = 1) = MediaRoute(cameraLease(owner),
     ConnectionManagement.Credential(ByteArray(32) { it.toByte() }), 19899, cameraProfile())
 
 internal fun assertWorkerMetadata(expected: ConnectionWorkerEvent, actual: ConnectionWorkerEvent) {
@@ -22,18 +24,32 @@ internal fun assertWorkerMetadata(expected: ConnectionWorkerEvent, actual: Conne
 
 class ConnectionCameraCodecTest {
     private fun rejected(action: () -> Unit) { assertThrows(Exception::class.java) { action() } }
-    private fun commands(): List<ConnectionWorkerCommand.Camera> = (0..15).flatMap { flags ->
-        val choice = CameraConsentChoice(flags and 1 != 0, flags and 2 != 0, flags and 4 != 0, flags and 8 != 0)
-        listOf(ConnectionWorkerCommand.CameraChoice(cameraLease(), choice),
-            ConnectionWorkerCommand.CameraPermission(cameraLease(), false, choice),
-            ConnectionWorkerCommand.CameraPermission(cameraLease(), true, choice))
-    } + ConnectionWorkerCommand.CameraConsumerRetired(cameraLease())
+    private fun commands(): List<ConnectionWorkerCommand.ConsentMedia> = (0..15).flatMap { flags ->
+        val choice = MediaLocalConsent(flags and 1 != 0, flags and 2 != 0, flags and 4 != 0, flags and 8 != 0)
+        listOf(ConnectionWorkerCommand.MediaChoice(cameraLease(), choice),
+            ConnectionWorkerCommand.MediaPermission(cameraLease(), false, choice),
+            ConnectionWorkerCommand.MediaPermission(cameraLease(), true, choice))
+    } + ConnectionWorkerCommand.MediaConsumerRetired(cameraLease())
     private fun events(): List<ConnectionWorkerEvent> = listOf(
-        ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile(), false)),
-        ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile(), true)),
-        ConnectionWorkerEvent.Camera(cameraRoute()), ConnectionWorkerEvent.CameraClosed(cameraLease()),
+        ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), false)),
+        ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), true)),
+        ConnectionWorkerEvent.MediaRouteReady(cameraRoute()), ConnectionWorkerEvent.MediaClosed(cameraLease()),
         ConnectionWorkerEvent.Display(displayRoute()), ConnectionWorkerEvent.DisplayClosed(displayRoute().lease),
     )
+    @Test fun t2213CameraAndAudioUseTheSameTagsAndCarryTheirOwnResource() {
+        for (resource in ConsentMediaLease.resources) {
+            val lease = audioLease(resource)
+            val choice = ConnectionWorkerCommand.MediaChoice(lease, MediaLocalConsent(true, true))
+            val encoded = ConnectionWorkerCodec.command(choice)
+            assertArrayEquals(byteArrayOf(1, 6, resource.wire.toByte()), encoded.copyOf(3))
+            val profile = if (resource == ConnectionManagement.Resource.CAMERA) cameraProfile() else audioRoute(resource).profile
+            val offered = ConnectionWorkerEvent.MediaOffered(MediaOffer(lease, profile))
+            val event = ConnectionWorkerCodec.event(offered)
+            assertArrayEquals(byteArrayOf(1, 11, resource.wire.toByte()), event.copyOf(3))
+            assertEquals(offered, ConnectionWorkerCodec.event(event))
+        }
+    }
+
     @Test fun t939CameraMetadataAndConsentRoundTripWithoutMedia() {
         for (command in commands()) {
             val bytes = ConnectionWorkerCodec.command(command)
@@ -65,13 +81,13 @@ class ConnectionCameraCodecTest {
         }
     }
     @Test fun t939StrictBooleanLeasePortAndProfileBoundsReject() {
-        val permission = ConnectionWorkerCodec.command(ConnectionWorkerCommand.CameraPermission(cameraLease(), true, CameraConsentChoice(true, true)))
+        val permission = ConnectionWorkerCodec.command(ConnectionWorkerCommand.MediaPermission(cameraLease(), true, MediaLocalConsent(true, true)))
         for (index in permission.size - 5 until permission.size) for (byte in listOf(2, 127, 255)) {
             rejected { ConnectionWorkerCodec.command(permission.copyOf().also { it[index] = byte.toByte() }) }
         }
         val offered = ConnectionWorkerCodec.event(events()[0])
         rejected { ConnectionWorkerCodec.event(offered.copyOf().also { it[it.lastIndex] = 2 }) }
-        val route = ConnectionWorkerCodec.event(ConnectionWorkerEvent.Camera(cameraRoute()))
+        val route = ConnectionWorkerCodec.event(ConnectionWorkerEvent.MediaRouteReady(cameraRoute()))
         // The profile occupies the final canonical 13 bytes. Flags and lens reject invalid values.
         for (index in listOf(route.lastIndex, route.lastIndex - 1)) {
             rejected { ConnectionWorkerCodec.event(route.copyOf().also { it[index] = 127 }) }
@@ -81,18 +97,18 @@ class ConnectionCameraCodecTest {
         }
         for (value in listOf(Long.MIN_VALUE, -1, 0)) {
             val lease = cameraLease().copy(owner = value)
-            rejected { ConnectionWorkerCommand.CameraChoice(lease, CameraConsentChoice(true, true)) }
-            rejected { ConnectionWorkerCommand.CameraPermission(lease, true, CameraConsentChoice(true, true)) }
-            rejected { ConnectionWorkerCommand.CameraConsumerRetired(lease) }
-            rejected { ConnectionWorkerEvent.CameraClosed(lease) }
+            rejected { ConnectionWorkerCommand.MediaChoice(lease, MediaLocalConsent(true, true)) }
+            rejected { ConnectionWorkerCommand.MediaPermission(lease, true, MediaLocalConsent(true, true)) }
+            rejected { ConnectionWorkerCommand.MediaConsumerRetired(lease) }
+            rejected { ConnectionWorkerEvent.MediaClosed(lease) }
         }
         val display = displayRoute().lease
-        rejected { ConnectionWorkerCommand.CameraChoice(display, CameraConsentChoice(true, true)) }
-        rejected { ConnectionWorkerCommand.CameraPermission(display, true, CameraConsentChoice(true, true)) }
-        rejected { ConnectionWorkerCommand.CameraConsumerRetired(display) }
-        rejected { ConnectionWorkerEvent.CameraClosed(display) }
+        rejected { ConnectionWorkerCommand.MediaChoice(display, MediaLocalConsent(true, true)) }
+        rejected { ConnectionWorkerCommand.MediaPermission(display, true, MediaLocalConsent(true, true)) }
+        rejected { ConnectionWorkerCommand.MediaConsumerRetired(display) }
+        rejected { ConnectionWorkerEvent.MediaClosed(display) }
         for (value in listOf(Int.MIN_VALUE, -1, 0, 159, 161, 1922, Int.MAX_VALUE)) {
-            rejected { LocalCameraOffer(cameraLease(), cameraProfile().copy(width = value), false) }
+            rejected { MediaOffer(cameraLease(), cameraProfile().copy(width = value), false) }
         }
     }
     @Test fun t939BoundaryProfilesUseCanonicalManagementContract() {
@@ -100,7 +116,7 @@ class ConnectionCameraCodecTest {
             ConnectionManagement.Camera(160, 120, 5, 256, 256, 50, 0, false, false),
             ConnectionManagement.Camera(1920, 1080, 30, 20000, 20000, 2000, 1, true, true),
         )) for (port in listOf(1, 65535)) {
-            val event = ConnectionWorkerEvent.Camera(cameraRoute().copy(profile = profile, port = port))
+            val event = ConnectionWorkerEvent.MediaRouteReady(cameraRoute().copy(profile = profile, port = port))
             assertWorkerMetadata(event, ConnectionWorkerCodec.event(ConnectionWorkerCodec.event(event)))
         }
     }
@@ -121,11 +137,11 @@ class ConnectionCameraCodecTest {
     }
     @Test fun t939FocusedCodecsRejectForeignTagsAndLeaseTypes() {
         val input = { DataInputStream(ByteArrayInputStream(byteArrayOf())) }
-        rejected { ConnectionCameraCodec.command(input(), 2) }
+        rejected { ConsentMediaCodec.command(input(), 2) }
         rejected { ConnectionMediaCodec.read(input(), 5) }
         val out = DataOutputStream(ByteArrayOutputStream())
         rejected { ConnectionAuthorityCodec.lease(out, cameraLease()) }
-        rejected { ConnectionCameraCodec.closed(out, displayRoute().lease) }
+        rejected { ConsentMediaCodec.lease(out, displayRoute().lease) }
     }
     @Test fun t939CameraCommandsStayUnsupportedWithoutRuntimeComposition() {
         val rig = RuntimeRig(); rig.start()

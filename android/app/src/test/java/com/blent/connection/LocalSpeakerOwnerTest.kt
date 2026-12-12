@@ -135,13 +135,13 @@ class LocalSpeakerOwnerTest {
     @Test fun t984InvalidProfilesLeasePortsAndMonotonicInputsRejectBeforeNativeWork() {
         val rig = SpeakerRig()
         for (buffer in 0..220) assertEquals(buffer in 20..200 && buffer % 10 == 0,
-            runCatching { LocalAudioOffer(rig.lease, rig.profile.copy(bufferMs = buffer)) }.isSuccess)
+            runCatching { MediaOffer(rig.lease, rig.profile.copy(bufferMs = buffer)) }.isSuccess)
         for (processing in -1..256) assertEquals(processing in 1..2,
-            runCatching { LocalAudioOffer(rig.lease, rig.profile.copy(processing = processing)) }.isSuccess)
+            runCatching { MediaOffer(rig.lease, rig.profile.copy(processing = processing)) }.isSuccess)
         for (port in listOf(Int.MIN_VALUE, -1, 0, 65536, Int.MAX_VALUE))
-            assertThrows(IllegalArgumentException::class.java) { LocalAudioRoute(rig.lease, rig.credential, port, rig.profile) }
-        assertThrows(IllegalArgumentException::class.java) { LocalAudioOffer(rig.display, rig.profile) }
-        assertThrows(IllegalArgumentException::class.java) { LocalAudioOffer(rig.lease.copy(owner = 0), rig.profile) }
+            assertThrows(IllegalArgumentException::class.java) { MediaRoute(rig.lease, rig.credential, port, rig.profile) }
+        assertThrows(IllegalArgumentException::class.java) { MediaOffer(rig.display, rig.profile) }
+        assertThrows(IllegalArgumentException::class.java) { MediaOffer(rig.lease.copy(owner = 0), rig.profile) }
         assertThrows(IllegalArgumentException::class.java) { LocalSpeakerOwner(ConnectionSessionEvent.Offered(rig.display, rig.credential, rig.profile), rig.endpoints, 4096, ConnectionRunLimits(), rig) }
         assertThrows(IllegalArgumentException::class.java) { LocalSpeakerOwner(ConnectionSessionEvent.Offered(rig.lease, rig.credential, ConnectionManagement.Display), rig.endpoints, 4096, ConnectionRunLimits(), rig) }
         val owner = LocalSpeakerOwner(ConnectionSessionEvent.Offered(rig.lease, rig.credential, rig.profile), rig.endpoints, 4096, ConnectionRunLimits(), rig)

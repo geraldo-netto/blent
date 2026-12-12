@@ -9,10 +9,10 @@ internal class ConnectionCameraSession(
     send: (ConnectionWorkerCommand) -> Boolean,
     dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    private val session = ConnectionMediaConsumerSession<LocalCameraRoute, CameraCaptureTarget>(
-        ConnectionCameraConsumerCommands, send, dispatcher,
+    private val session = ConnectionMediaConsumerSession<MediaRoute, CameraCaptureTarget>(
+        ConsentConsumerCommands(ConnectionManagement.Resource.CAMERA), send, dispatcher,
     ) { route, authority -> CameraCaptureTarget(ConnectionCameraTarget.endpoint(route), authority) }
-    fun admitted(route: LocalCameraRoute): CameraCaptureTarget? = session.admitted(route)
+    fun admitted(route: MediaRoute): CameraCaptureTarget? = session.admitted(route)
     fun closed(lease: ConnectionResourceLease): Boolean = session.closed(lease)
     fun clear() = session.clear()
     fun stop() = session.stop()

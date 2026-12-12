@@ -64,11 +64,11 @@ class CameraUsbCaptureOwnerTest {
             fixture.connect(); fixture.prompt()
             val worker = fixture.workers.last()
             worker.report(ConnectionWorkerEvent.State(ConnectionWorkerPhase.AUTHENTICATED))
-            worker.report(ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile(), false)))
+            worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), false)))
             until { controls.state.value.offer != null }
             assertTrue(native.tasks.isEmpty())
             assertTrue(controls.start(controls.state.value.offer!!))
-            worker.report(ConnectionWorkerEvent.Camera(cameraRoute()))
+            worker.report(ConnectionWorkerEvent.MediaRouteReady(cameraRoute()))
             until { native.tasks.isNotEmpty() }
             val task = native.tasks.single() as MediaTask.Camera
             assertEquals(ConnectionCameraTarget.endpoint(cameraRoute()), task.endpoint)
@@ -76,17 +76,17 @@ class CameraUsbCaptureOwnerTest {
             assertEquals(CameraLens.REAR, binding.selected)
             val admitted = controls.state.value.offer!!
             assertTrue(controls.stop(admitted))
-            worker.report(ConnectionWorkerEvent.CameraClosed(cameraLease()))
+            worker.report(ConnectionWorkerEvent.MediaClosed(cameraLease()))
             until { native.commands.contains(WorkerIpc.EXIT) }
             assertNull(binding.selected)
             assertTrue(fixture.binding.state.value.authenticated)
-            assertFalse(worker.commands.any { it is ConnectionWorkerCommand.CameraConsumerRetired })
+            assertFalse(worker.commands.any { it is ConnectionWorkerCommand.MediaConsumerRetired })
             assertEquals(0, native.unlinked)
             native.die()
-            until { worker.commands.any { it is ConnectionWorkerCommand.CameraConsumerRetired } }
+            until { worker.commands.any { it is ConnectionWorkerCommand.MediaConsumerRetired } }
             assertEquals(1, native.unlinked)
-            assertEquals(listOf(ConnectionWorkerCommand.CameraConsumerRetired(cameraLease())),
-                worker.commands.filterIsInstance<ConnectionWorkerCommand.CameraConsumerRetired>())
+            assertEquals(listOf(ConnectionWorkerCommand.MediaConsumerRetired(cameraLease())),
+                worker.commands.filterIsInstance<ConnectionWorkerCommand.MediaConsumerRetired>())
         } finally {
             native.die(); CameraOwner.reset()
             Shadows.shadowOf(Looper.getMainLooper()).idleFor(10, TimeUnit.MILLISECONDS)

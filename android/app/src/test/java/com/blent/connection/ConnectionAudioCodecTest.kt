@@ -7,20 +7,20 @@ import org.junit.Test
 internal fun audioLease(resource: ConnectionManagement.Resource = ConnectionManagement.Resource.SPEAKERS, owner: Long = 1) =
     cameraLease(owner).copy(key = cameraLease(owner).key.copy(resource = resource))
 internal fun audioRoute(resource: ConnectionManagement.Resource = ConnectionManagement.Resource.SPEAKERS) =
-    LocalAudioRoute(audioLease(resource), ConnectionManagement.Credential(ByteArray(32) { it.toByte() }), 19898, ConnectionManagement.Audio(2, 40, false))
+    MediaRoute(audioLease(resource), ConnectionManagement.Credential(ByteArray(32) { it.toByte() }), 19898, ConnectionManagement.Audio(2, 40, false))
 
 class ConnectionAudioCodecTest {
     private val resources = listOf(ConnectionManagement.Resource.MICROPHONE, ConnectionManagement.Resource.SPEAKERS)
     private fun rejected(action: () -> Unit) { assertThrows(Exception::class.java) { action() } }
-    private fun commands(): List<ConnectionWorkerCommand.Audio> = resources.flatMap { resource ->
-        (0..15).map { flags -> ConnectionWorkerCommand.AudioChoice(audioLease(resource),
+    private fun commands(): List<ConnectionWorkerCommand.ConsentMedia> = resources.flatMap { resource ->
+        (0..15).map { flags -> ConnectionWorkerCommand.MediaChoice(audioLease(resource),
             MediaLocalConsent(flags and 1 != 0, flags and 2 != 0, flags and 4 != 0, flags and 8 != 0))
-        } + ConnectionWorkerCommand.AudioConsumerRetired(audioLease(resource))
+        } + ConnectionWorkerCommand.MediaConsumerRetired(audioLease(resource))
     }
-    private fun events(): List<ConnectionWorkerEvent.Audio> = resources.flatMap { resource ->
+    private fun events(): List<ConnectionWorkerEvent.ConsentMedia> = resources.flatMap { resource ->
         val route = audioRoute(resource)
-        listOf(ConnectionWorkerEvent.AudioOffered(LocalAudioOffer(route.lease, route.profile)),
-            ConnectionWorkerEvent.AudioRoute(route), ConnectionWorkerEvent.AudioClosed(route.lease))
+        listOf(ConnectionWorkerEvent.MediaOffered(MediaOffer(route.lease, route.profile)),
+            ConnectionWorkerEvent.MediaRouteReady(route), ConnectionWorkerEvent.MediaClosed(route.lease))
     }
     @Test fun t988BothDirectionsAndAllLocalContextsRoundTripThroughBoundedFlatMetadata() {
         for (command in commands()) {
@@ -32,7 +32,7 @@ class ConnectionAudioCodecTest {
             assertTrue(record.size <= 150); assertWorkerMetadata(event, ConnectionWorkerCodec.event(record))
         }
         assertEquals(6, ConnectionWorkerCodec.command(commands().first())[1].toInt())
-        assertEquals(7, ConnectionWorkerCodec.command(ConnectionWorkerCommand.AudioConsumerRetired(audioLease()))[1].toInt())
+        assertEquals(7, ConnectionWorkerCodec.command(ConnectionWorkerCommand.MediaConsumerRetired(audioLease()))[1].toInt())
         assertEquals(listOf(11, 12, 13), events().take(3).map { ConnectionWorkerCodec.event(it)[1].toInt() })
     }
     @Test fun t988EveryTruncationVersionTrailingBytesAndOversizeReject() {
@@ -55,17 +55,17 @@ class ConnectionAudioCodecTest {
         val command = ConnectionWorkerCodec.command(commands().first())
         val event = ConnectionWorkerCodec.event(events().first())
         for (value in 0..255) {
-            if (value !in 3..4) {
+            if (value !in 2..4) {
                 rejected { ConnectionWorkerCodec.command(command.copyOf().also { it[2] = value.toByte() }) }
                 rejected { ConnectionWorkerCodec.event(event.copyOf().also { it[2] = value.toByte() }) }
             }
             if (value > 1) invalidBooleans(command, event, value)
         }
-        for (resource in listOf(ConnectionManagement.Resource.DISPLAY, ConnectionManagement.Resource.CAMERA)) {
+        for (resource in listOf(ConnectionManagement.Resource.DISPLAY, ConnectionManagement.Resource.NFC)) {
             val lease = audioLease(resource)
-            rejected { ConnectionWorkerCommand.AudioChoice(lease, MediaLocalConsent(true, true, true, false)) }
-            rejected { ConnectionWorkerCommand.AudioConsumerRetired(lease) }
-            rejected { ConnectionWorkerEvent.AudioClosed(lease) }
+            rejected { ConnectionWorkerCommand.MediaChoice(lease, MediaLocalConsent(true, true, true, false)) }
+            rejected { ConnectionWorkerCommand.MediaConsumerRetired(lease) }
+            rejected { ConnectionWorkerEvent.MediaClosed(lease) }
         }
     }
     private fun invalidBooleans(command: ByteArray, event: ByteArray, value: Int) {
@@ -90,15 +90,15 @@ class ConnectionAudioCodecTest {
         val alternatives = listOf(lease.copy(owner = value), lease.copy(connection = lease.connection.copy(epoch = value)),
             lease.copy(key = lease.key.copy(request = value)), lease.copy(key = lease.key.copy(generation = value)))
         for (invalid in alternatives) {
-            rejected { ConnectionWorkerCommand.AudioChoice(invalid, MediaLocalConsent(true, true, true, false)) }
-            rejected { ConnectionWorkerCommand.AudioConsumerRetired(invalid) }
-            rejected { ConnectionWorkerEvent.AudioClosed(invalid) }
+            rejected { ConnectionWorkerCommand.MediaChoice(invalid, MediaLocalConsent(true, true, true, false)) }
+            rejected { ConnectionWorkerCommand.MediaConsumerRetired(invalid) }
+            rejected { ConnectionWorkerEvent.MediaClosed(invalid) }
         }
     }
     private fun validProfiles(resource: ConnectionManagement.Resource) {
         for (processing in 1..2) for (buffer in listOf(20, 200)) for (background in listOf(false, true)) for (port in listOf(1, 65535)) {
             val route = audioRoute(resource).copy(profile = ConnectionManagement.Audio(processing, buffer, background), port = port)
-            val event = ConnectionWorkerEvent.AudioRoute(route)
+            val event = ConnectionWorkerEvent.MediaRouteReady(route)
             assertWorkerMetadata(event, ConnectionWorkerCodec.event(ConnectionWorkerCodec.event(event)))
         }
     }
@@ -124,9 +124,9 @@ class ConnectionAudioCodecTest {
     @Test fun t988SignedLeaseCounterExtremesRoundTripOrRejectBeforeOriginalOwnership() {
         for (resource in resources) {
             val maximum = audioLease(resource, Long.MAX_VALUE).let { it.copy(connection = it.connection.copy(epoch = Long.MAX_VALUE)) }
-            val admitted = ConnectionWorkerCommand.AudioChoice(maximum, MediaLocalConsent(true, true, true, true))
+            val admitted = ConnectionWorkerCommand.MediaChoice(maximum, MediaLocalConsent(true, true, true, true))
             assertEquals(admitted, ConnectionWorkerCodec.command(ConnectionWorkerCodec.command(admitted)))
-            val bytes = ConnectionWorkerCodec.command(ConnectionWorkerCommand.AudioChoice(audioLease(resource), MediaLocalConsent(true, true, true, false)))
+            val bytes = ConnectionWorkerCodec.command(ConnectionWorkerCommand.MediaChoice(audioLease(resource), MediaLocalConsent(true, true, true, false)))
             // Prefix version/tag/resource, then epoch, UTF peer, and three lease counters.
             val owner = bytes.size - 4 - 24
             for (offset in listOf(3, owner, owner + 8, owner + 16)) for (value in listOf(Long.MIN_VALUE, -1, 0)) {
@@ -139,13 +139,13 @@ class ConnectionAudioCodecTest {
 
     @Test fun t988ActorDoesNotClaimAudioSupportBeforeOriginalWorkerComposition() {
         val rig = RuntimeRig(); rig.start()
-        assertFalse(rig.owner.command(ConnectionWorkerCommand.AudioChoice(audioLease(), MediaLocalConsent(true, true, true, false))))
-        assertFalse(rig.owner.command(ConnectionWorkerCommand.AudioConsumerRetired(audioLease())))
+        assertFalse(rig.owner.command(ConnectionWorkerCommand.MediaChoice(audioLease(), MediaLocalConsent(true, true, true, false))))
+        assertFalse(rig.owner.command(ConnectionWorkerCommand.MediaConsumerRetired(audioLease())))
         assertFalse(rig.run.stopped); assertEquals(1, rig.creates)
         val presentation = ConnectionPresentation(); val token = presentation.begin()
         presentation.event(token, ConnectionWorkerEvent.Peer(rig.setup.ticket, rig.setup.ticket.peer, false))
         presentation.event(token, ConnectionWorkerEvent.State(ConnectionWorkerPhase.AUTHENTICATED))
-        presentation.event(token, ConnectionWorkerEvent.AudioRoute(audioRoute()))
+        presentation.event(token, ConnectionWorkerEvent.MediaRouteReady(audioRoute()))
         assertNull(presentation.state.value.camera); assertNull(presentation.state.value.display)
         assertTrue(presentation.state.value.authenticated)
     }

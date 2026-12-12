@@ -1,5 +1,7 @@
 package com.blent.connection
 
+import com.blent.MediaLocalConsent
+
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -14,7 +16,7 @@ private class CameraConsentRig(background: Boolean = false) : CameraConsentAutho
     override fun owns(lease: ConnectionResourceLease) = owned && lease == this.lease
     override fun admitted(lease: ConnectionResourceLease) = active && owns(lease)
     fun choice(permission: Boolean = false, foreground: Boolean = true, enabled: Boolean = true, backgroundAllowed: Boolean = false) =
-        CameraConsentChoice(foreground, permission, enabled, backgroundAllowed)
+        MediaLocalConsent(foreground, permission, enabled, backgroundAllowed)
     fun request(): CameraPermissionRequest = (consent.update(choice()) as CameraConsentAction.Permission).request
 }
 

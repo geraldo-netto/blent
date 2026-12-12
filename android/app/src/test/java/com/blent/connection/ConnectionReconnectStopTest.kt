@@ -41,9 +41,9 @@ class ConnectionReconnectStopTest {
         fun publish(worker: Worker) {
             worker.report(ConnectionWorkerEvent.Peer(cameraLease().connection, ConnectionPeer.parse("cd".repeat(32)), true))
             worker.report(ConnectionWorkerEvent.State(ConnectionWorkerPhase.AUTHENTICATED))
-            worker.report(ConnectionWorkerEvent.Camera(cameraRoute()))
-            worker.report(ConnectionWorkerEvent.AudioRoute(audioRoute(ConnectionManagement.Resource.MICROPHONE)))
-            worker.report(ConnectionWorkerEvent.AudioRoute(audioRoute(ConnectionManagement.Resource.SPEAKERS)))
+            worker.report(ConnectionWorkerEvent.MediaRouteReady(cameraRoute()))
+            worker.report(ConnectionWorkerEvent.MediaRouteReady(audioRoute(ConnectionManagement.Resource.MICROPHONE)))
+            worker.report(ConnectionWorkerEvent.MediaRouteReady(audioRoute(ConnectionManagement.Resource.SPEAKERS)))
         }
 
         fun targets(): List<MediaConsumerTarget<*>> = listOf(
@@ -68,9 +68,9 @@ class ConnectionReconnectStopTest {
         val orders = listOf(listOf(0, 1, 2), listOf(0, 2, 1), listOf(1, 0, 2),
             listOf(1, 2, 0), listOf(2, 0, 1), listOf(2, 1, 0))
 
-        fun closed() = listOf(ConnectionWorkerEvent.CameraClosed(cameraLease()),
-            ConnectionWorkerEvent.AudioClosed(audioLease(ConnectionManagement.Resource.MICROPHONE)),
-            ConnectionWorkerEvent.AudioClosed(audioLease(ConnectionManagement.Resource.SPEAKERS)))
+        fun closed() = listOf(ConnectionWorkerEvent.MediaClosed(cameraLease()),
+            ConnectionWorkerEvent.MediaClosed(audioLease(ConnectionManagement.Resource.MICROPHONE)),
+            ConnectionWorkerEvent.MediaClosed(audioLease(ConnectionManagement.Resource.SPEAKERS)))
 
         suspend fun settled(done: () -> Boolean) {
             withTimeout(2000) { while (!done()) delay(1) }
@@ -149,8 +149,8 @@ class ConnectionReconnectStopTest {
     }
 
     private fun retiredCommand(index: Int): ConnectionWorkerCommand = when (index) {
-        0 -> ConnectionWorkerCommand.CameraConsumerRetired(cameraLease())
-        1 -> ConnectionWorkerCommand.AudioConsumerRetired(audioLease(ConnectionManagement.Resource.MICROPHONE))
-        else -> ConnectionWorkerCommand.AudioConsumerRetired(audioLease(ConnectionManagement.Resource.SPEAKERS))
+        0 -> ConnectionWorkerCommand.MediaConsumerRetired(cameraLease())
+        1 -> ConnectionWorkerCommand.MediaConsumerRetired(audioLease(ConnectionManagement.Resource.MICROPHONE))
+        else -> ConnectionWorkerCommand.MediaConsumerRetired(audioLease(ConnectionManagement.Resource.SPEAKERS))
     }
 }

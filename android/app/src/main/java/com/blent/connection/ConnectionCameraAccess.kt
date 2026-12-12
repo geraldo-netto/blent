@@ -7,7 +7,7 @@ internal class ConnectionCameraAccess(private val binding: ConnectionBinding) {
     private val access = ConnectionMediaAccess<ConnectionCameraChoice, CameraAccessOffer, CameraEndpoint, CameraCaptureTarget>(
         binding, { it.camera ?: it.cameraOffer }, binding.cameraTarget,
         { (it as? ConnectionCameraRouteChoice)?.route?.let(ConnectionCameraTarget::endpoint) },
-        ::offer, { choice, context -> binding.cameraChoice(choice, context.wire()) }, ::permission,
+        ::offer, { choice, context -> binding.cameraChoice(choice, context) }, ::permission,
     )
     val offers = access.offers
     val captures = access.captures
@@ -20,10 +20,9 @@ internal class ConnectionCameraAccess(private val binding: ConnectionBinding) {
             choice is ConnectionCameraRouteChoice, authority)
     }
     private fun profile(choice: ConnectionCameraChoice): ConnectionManagement.Camera = when (choice) {
-        is ConnectionCameraOfferChoice -> choice.offer.profile
-        is ConnectionCameraRouteChoice -> choice.route.profile
+        is ConnectionCameraOfferChoice -> choice.offer.profile as ConnectionManagement.Camera
+        is ConnectionCameraRouteChoice -> choice.route.profile as ConnectionManagement.Camera
     }
     private fun permission(choice: ConnectionCameraChoice, granted: Boolean, context: MediaLocalConsent) =
-        choice is ConnectionCameraOfferChoice && binding.cameraPermission(choice, granted, context.wire())
-    private fun MediaLocalConsent.wire() = CameraConsentChoice(foreground, permission, enabled, backgroundAllowed)
+        choice is ConnectionCameraOfferChoice && binding.cameraPermission(choice, granted, context)
 }

@@ -37,19 +37,19 @@ class ConnectionCameraAccessTest {
         try {
             assertNull(rig.access.capture())
             val worker = rig.connect()
-            worker.report(ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile(), false)))
+            worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), false)))
             assertNull(rig.access.capture())
-            worker.report(ConnectionWorkerEvent.Camera(cameraRoute()))
+            worker.report(ConnectionWorkerEvent.MediaRouteReady(cameraRoute()))
             val original = rig.access.capture()!!
             assertSame(rig.access.project()!!.owner, original.owner)
             assertSame(rig.binding.cameraTarget.value, original.target)
             worker.report(ConnectionWorkerEvent.Trust(cameraLease().connection.peer, true))
             assertSame(original.owner, rig.access.capture()!!.owner)
             assertSame(original.target, rig.access.capture()!!.target)
-            worker.report(ConnectionWorkerEvent.Camera(cameraRoute(2).copy(port = 12346)))
+            worker.report(ConnectionWorkerEvent.MediaRouteReady(cameraRoute(2).copy(port = 12346)))
             assertNull(rig.access.capture())
             assertNull(emitted.last())
-            worker.report(ConnectionWorkerEvent.CameraClosed(cameraLease()))
+            worker.report(ConnectionWorkerEvent.MediaClosed(cameraLease()))
             assertNull(rig.access.capture())
         } finally { observer.cancel() }
     }
@@ -57,19 +57,19 @@ class ConnectionCameraAccessTest {
     @Test fun t944OfferPermissionAdmissionKeepOneOwnerButExactPublicationAuthority() = Rig().use { rig ->
         assertNull(rig.access.project())
         val worker = rig.connect()
-        worker.report(ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile(), false)))
+        worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), false)))
         val first = rig.access.project()!!
         assertEquals(CameraLens.REAR, first.lens)
         assertFalse(first.permissionRequired); assertFalse(first.admitted); assertFalse(first.backgroundRequested)
         assertSame(first, rig.access.project())
         assertTrue(first.authority.update(consent))
         assertFalse(first.authority.permissionResult(true, consent))
-        worker.report(ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile(), true)))
+        worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), true)))
         val permission = rig.access.project()!!
         assertSame(first.owner, permission.owner); assertTrue(permission.permissionRequired)
         assertFalse(first.authority.current()); assertFalse(first.authority.update(consent))
         assertTrue(permission.authority.permissionResult(false, consent))
-        worker.report(ConnectionWorkerEvent.Camera(cameraRoute()))
+        worker.report(ConnectionWorkerEvent.MediaRouteReady(cameraRoute()))
         val admitted = rig.access.project()!!
         assertSame(first.owner, admitted.owner); assertTrue(admitted.admitted)
         assertFalse(permission.authority.permissionResult(true, consent))
@@ -79,44 +79,44 @@ class ConnectionCameraAccessTest {
 
     @Test fun t944IdenticalTicketsInReplacementPeerCannotReviveOriginalAccess() = Rig().use { rig ->
         val firstWorker = rig.connect()
-        firstWorker.report(ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile(), true)))
+        firstWorker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), true)))
         val original = rig.access.project()!!
         rig.binding.disconnect(); assertFalse(original.authority.current())
         assertFalse(original.authority.update(consent)); assertNull(rig.access.project())
         firstWorker.release.complete(Unit)
         val next = rig.connect()
-        next.report(ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile(), true)))
+        next.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), true)))
         val replacement = rig.access.project()!!
         assertNotSame(original.owner, replacement.owner)
         assertFalse(original.authority.permissionResult(true, consent)); assertTrue(replacement.authority.current())
-        next.report(ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(2), cameraProfile(), false)))
+        next.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(2), cameraProfile(), false)))
         assertNotSame(replacement.owner, rig.access.project()!!.owner)
     }
 
     @Test fun t944InvalidVisibilityForeignLeaseAndSourceLossCannotExposeAccess() = Rig().use { rig ->
         val worker = rig.connect()
-        worker.report(ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile(), false)))
+        worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), false)))
         val view = rig.binding.state.value
         for (bad in listOf(view.copy(active = false), view.copy(authenticated = false), view.copy(peer = null),
             view.copy(peer = ConnectionChoice(ConnectionTicket(2, cameraLease().connection.peer), view.peer!!.tablet)))) {
             assertNull(rig.access.project(bad))
         }
         val original = rig.access.project()!!
-        worker.report(ConnectionWorkerEvent.CameraClosed(cameraLease()))
+        worker.report(ConnectionWorkerEvent.MediaClosed(cameraLease()))
         assertNull(rig.access.project()); assertFalse(original.authority.current())
     }
 
     @Test fun t944EveryConsentBooleanMapsWithoutGrantingCaptureOrChangingResource() = Rig().use { rig ->
         val worker = rig.connect()
-        worker.report(ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile().copy(lens = 0, background = true), true)))
+        worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile().copy(lens = 0, background = true), true)))
         val access = rig.access.project()!!
         assertEquals(CameraLens.FRONT, access.lens); assertTrue(access.backgroundRequested)
         for (bits in 0 until 16) {
             val context = MediaLocalConsent(bits and 1 != 0, bits and 2 != 0, bits and 4 != 0, bits and 8 != 0)
             assertTrue(access.authority.update(context)); assertTrue(access.authority.permissionResult(bits and 1 != 0, context))
-            assertEquals(ConnectionWorkerCommand.CameraChoice(cameraLease(), CameraConsentChoice(context.foreground,
+            assertEquals(ConnectionWorkerCommand.MediaChoice(cameraLease(), MediaLocalConsent(context.foreground,
                 context.permission, context.enabled, context.backgroundAllowed)), worker.commands[bits * 2])
-            assertEquals(ConnectionWorkerCommand.CameraPermission(cameraLease(), context.foreground, CameraConsentChoice(context.foreground,
+            assertEquals(ConnectionWorkerCommand.MediaPermission(cameraLease(), context.foreground, MediaLocalConsent(context.foreground,
                 context.permission, context.enabled, context.backgroundAllowed)), worker.commands[bits * 2 + 1])
         }
         assertNull(rig.binding.cameraTarget.value)

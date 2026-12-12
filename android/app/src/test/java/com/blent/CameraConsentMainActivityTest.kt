@@ -28,21 +28,21 @@ class CameraConsentMainActivityTest {
                 fixture.connect(); fixture.prompt()
                 val worker = fixture.workers.last()
                 worker.report(ConnectionWorkerEvent.State(ConnectionWorkerPhase.AUTHENTICATED))
-                worker.report(ConnectionWorkerEvent.CameraOffered(LocalCameraOffer(cameraLease(), cameraProfile(), false)))
+                worker.report(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), false)))
                 Shadows.shadowOf(Looper.getMainLooper()).idle()
                 compose.onNodeWithContentDescription("Open settings").performClick()
                 compose.onNodeWithText("USB camera request: Rear.").performScrollTo().assertExists()
                 compose.onNodeWithText("Start camera").performScrollTo().assertIsEnabled().performClick()
                 compose.runOnIdle {
-                    assertEquals(1, worker.commands.filterIsInstance<ConnectionWorkerCommand.CameraChoice>().size)
-                    assertTrue(worker.commands.filterIsInstance<ConnectionWorkerCommand.CameraChoice>().single().choice.enabled)
+                    assertEquals(1, worker.commands.filterIsInstance<ConnectionWorkerCommand.MediaChoice>().size)
+                    assertTrue(worker.commands.filterIsInstance<ConnectionWorkerCommand.MediaChoice>().single().choice.enabled)
                     assertNull(controller.get().cameras.selected)
                     assertFalse(controller.get().connection.state.value.display != null)
                 }
                 compose.onNodeWithText("Stop camera").performClick()
                 compose.runOnIdle {
-                    assertFalse(worker.commands.filterIsInstance<ConnectionWorkerCommand.CameraChoice>().last().choice.enabled)
-                    worker.report(ConnectionWorkerEvent.CameraClosed(cameraLease()))
+                    assertFalse(worker.commands.filterIsInstance<ConnectionWorkerCommand.MediaChoice>().last().choice.enabled)
+                    worker.report(ConnectionWorkerEvent.MediaClosed(cameraLease()))
                     assertTrue(fixture.binding.state.value.authenticated)
                 }
                 compose.onNodeWithText("Start camera").assertIsNotEnabled()

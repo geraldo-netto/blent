@@ -6,9 +6,9 @@ import org.junit.Test
 
 class ConnectionAudioPermissionCodecTest {
     private val microphone = ConnectionManagement.Resource.MICROPHONE
-    private fun commands(): List<ConnectionWorkerCommand.AudioPermission> = (0..15).flatMap { bits ->
+    private fun commands(): List<ConnectionWorkerCommand.MediaPermission> = (0..15).flatMap { bits ->
         val context = MediaLocalConsent(bits and 1 != 0, bits and 2 != 0, bits and 4 != 0, bits and 8 != 0)
-        listOf(false, true).map { ConnectionWorkerCommand.AudioPermission(audioLease(microphone), it, context) }
+        listOf(false, true).map { ConnectionWorkerCommand.MediaPermission(audioLease(microphone), it, context) }
     }
     private fun rejected(action: () -> Unit) { assertThrows(Exception::class.java) { action() } }
     @Test fun t997EveryPermissionContextAndGrantRoundTripsThroughFlatPrivateIpc() {
@@ -20,7 +20,7 @@ class ConnectionAudioPermissionCodecTest {
             rejected { ConnectionWorkerCodec.command(bytes + 0) }
         }
         for (required in listOf(false, true)) {
-            val event = ConnectionWorkerEvent.AudioOffered(LocalAudioOffer(audioLease(microphone), audioRoute(microphone).profile, required))
+            val event = ConnectionWorkerEvent.MediaOffered(MediaOffer(audioLease(microphone), audioRoute(microphone).profile, required))
             val bytes = ConnectionWorkerCodec.event(event)
             assertTrue(bytes.size <= 110); assertWorkerMetadata(event, ConnectionWorkerCodec.event(bytes))
             for (size in 0 until bytes.size) rejected { ConnectionWorkerCodec.event(bytes.copyOf(size)) }
@@ -28,7 +28,7 @@ class ConnectionAudioPermissionCodecTest {
     }
     @Test fun t997EveryInvalidBooleanOrPlaybackPermissionRecordRejects() {
         val command = ConnectionWorkerCodec.command(commands().first())
-        val offered = ConnectionWorkerCodec.event(ConnectionWorkerEvent.AudioOffered(LocalAudioOffer(audioLease(microphone), audioRoute(microphone).profile, true)))
+        val offered = ConnectionWorkerCodec.event(ConnectionWorkerEvent.MediaOffered(MediaOffer(audioLease(microphone), audioRoute(microphone).profile, true)))
         for (value in 2..255) {
             for (index in command.size - 5 until command.size)
                 rejected { ConnectionWorkerCodec.command(command.copyOf().also { it[index] = value.toByte() }) }
@@ -36,7 +36,7 @@ class ConnectionAudioPermissionCodecTest {
         }
         rejected { ConnectionWorkerCodec.command(command.copyOf().also { it[2] = 4 }) }
         rejected { ConnectionWorkerCodec.event(offered.copyOf().also { it[2] = 4 }) }
-        rejected { ConnectionWorkerCommand.AudioPermission(audioLease(), true, MediaLocalConsent(true, true, true, false)) }
+        rejected { ConnectionWorkerCommand.MediaPermission(audioLease(), true, MediaLocalConsent(true, true, true, false)) }
         rejected { AudioPermissionRequest(audioLease()) }
     }
     @Test fun t997CounterBoundsAndSeededMutationsNeverCreateUncheckedMetadata() {
