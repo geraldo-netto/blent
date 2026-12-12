@@ -326,3 +326,34 @@ fn t2135_only_fields_after_state_supply_the_model() {
     assert_eq!(discovered[0].name(), "Live Name");
     assert_eq!(status.tablets[0].name(), "Live Name");
 }
+
+#[test]
+fn t2388_missing_adb_preserves_assignment_until_confirmed_absent() {
+    let session = runtime::TabletSession {
+        identity: Identity::Adb("TABLET".into()),
+        instance: 0,
+        video_port: 8890,
+        input_port: 8891,
+    };
+    let mut missing = Status::default();
+    query_tablets(&mut missing, vec![session.clone()], false, || {
+        panic!("missing ADB must not be launched")
+    });
+    assert_eq!(missing.tablets.len(), 1);
+    let tablet = &missing.tablets[0];
+    assert_eq!(tablet.identity(), &session.identity);
+    assert!(tablet.display_assigned());
+    assert_eq!(tablet.presence(), Presence::Unknown);
+    assert!(missing.inventory_error.as_deref().unwrap().contains("ADB"));
+
+    let mut empty = Status::default();
+    query_tablets(&mut empty, vec![session], true, || {
+        Ok("List of devices attached\n\n".into())
+    });
+    assert!(empty.tablets.is_empty());
+    assert!(empty.inventory_error.is_none());
+
+    let mut idle = Status::default();
+    query_tablets(&mut idle, vec![], false, || panic!("idle ADB query"));
+    assert!(idle.inventory_error.is_none());
+}

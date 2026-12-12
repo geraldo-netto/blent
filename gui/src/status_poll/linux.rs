@@ -238,14 +238,17 @@ pub(super) fn query_tablets(
     adb_available: bool,
     devices: impl FnOnce() -> std::io::Result<String>,
 ) {
-    let needs_adb = adb_available
-        && sessions
-            .iter()
-            .any(|session| session.identity.adb_serial().is_some());
-    let result = if needs_adb {
+    if !sessions
+        .iter()
+        .any(|session| session.identity.adb_serial().is_some())
+    {
+        apply_tablet_sessions(status, None, sessions);
+        return;
+    }
+    let result = if adb_available {
         devices()
     } else {
-        Ok(String::new())
+        Err(std::io::Error::other("ADB executable unavailable"))
     };
     if let Err(error) = &result {
         status.inventory_error = Some(format!("Cannot refresh assigned tablets: {error}"));

@@ -86,6 +86,13 @@ fn t922_empty_and_adb_only_status_keep_inventory_rules() {
     linux::query_tablets(&mut status, vec![adb.clone()], false, || {
         panic!("unavailable ADB queried")
     });
+    assert_eq!(status.tablets.len(), 1);
+    assert_eq!(status.tablets[0].identity(), &adb.identity);
+    assert_eq!(
+        status.tablets[0].presence(),
+        blent_config::workspace::Presence::Unknown
+    );
+    linux::query_tablets(&mut status, vec![adb.clone()], true, || Ok(String::new()));
     assert!(status.tablets.is_empty());
     linux::query_tablets(&mut status, vec![adb], true, || {
         Ok(
