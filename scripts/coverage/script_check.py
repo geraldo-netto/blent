@@ -2,7 +2,6 @@
 """Collect Python and Bash from the normal isolated tooling regressions (T497)."""
 import argparse
 import configparser
-from dataclasses import asdict
 import json
 import os
 from pathlib import Path
@@ -13,9 +12,8 @@ import sys
 import coverage
 from calls import read_calls
 from inventory import essential_script, owned_functions
-from model import fingerprint, verify_sources
 from readers import python_json
-from report import collect, sources, summary
+from report import collect, coverage_report, publish, run_logged, sources, source_snapshot, validate_inventory
 from shell import merge
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -27,15 +25,12 @@ def script_sources(root):
 
 
 def snapshot(root):
-    return dict(version=1, scope='Python and shell',
-                sources={str(path): fingerprint(root/path) for path in script_sources(root)},
-                functions=[asdict(f) for f in owned_functions(root) if essential_script(Path(f.file))])
+    functions = (f for f in owned_functions(root) if essential_script(Path(f.file)))
+    return source_snapshot(root, script_sources(root), functions, scope='Python and shell')
 
 
 def validate_snapshot(root, manifest):
-    if manifest['version'] != 1 or set(manifest['sources']) != {str(p) for p in script_sources(root)}:
-        raise ValueError('script coverage source inventory changed')
-    verify_sources(root, manifest['sources'])
+    validate_inventory(root, manifest, script_sources(root))
 
 
 def configuration(directory, root):
@@ -113,10 +108,8 @@ def finish(directory, manifest, env):
     merge(ROOT, directory/'shell', manifest, data)
     relevant = dict(manifest, functions=[f for f in manifest['functions'] if f['language'] in {'python', 'shell'}])
     rows = collect(relevant, data, ([], {}), [], read_calls(directory/'calls'))
-    report = dict(scopes=['essential installation, EVDI setup and packaging scripts'], minimum_percent=80,
-                  passes=all(row['passes'] for row in rows), summary=summary(rows), functions=rows)
-    (directory/'report.json').write_text(json.dumps(report, indent=2) + '\n')
-    print(json.dumps(report['summary'], indent=2))
+    report = coverage_report(rows, ['essential installation, EVDI setup and packaging scripts'])
+    publish(directory/'report.json', report)
     return report['passes']
 
 
@@ -126,9 +119,7 @@ def run(directory, report_only):
     manifest = snapshot(ROOT)
     (directory/'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     env = environment(directory, ROOT)
-    with (directory/'tests.log').open('w') as log:
-        for command in commands(ROOT):
-            subprocess.run(command, cwd=ROOT, env=env, check=True, stdout=log, stderr=subprocess.STDOUT)
+    run_logged(commands(ROOT), ROOT, env, directory/'tests.log')
     passed = finish(directory, manifest, env)
     print('PASS' if passed else 'FAIL: script functions remain below threshold or unmeasured')
     return 0 if report_only else int(not passed)

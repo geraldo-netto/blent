@@ -3,13 +3,14 @@
 import argparse
 from collections import Counter
 from dataclasses import asdict
+import subprocess
 import json
 from pathlib import Path
 
 from kotlin_inventory import functions as kotlin_functions
 from kotlin_inline import unmeasured_bodies, require_body_counters
 from kotlin_report import assign_methods, function_key, function_result, read as read_kotlin
-from model import Function, fingerprint, result, verify_sources
+from model import MINIMUM_PERCENT, Function, fingerprint, result, verify_sources
 import readers
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -39,18 +40,25 @@ def snapshot(root):
     functions = [function for function in owned_functions(root) if coverage_source(Path(function.file))]
     kotlin = [root / path for path in paths if path.suffix in {'.kt', '.kts'} and not fixture(path)]
     functions.extend(kotlin_functions(root, kotlin))
+    build_sources = {str(path): fingerprint(root / path) for path in build_source_paths(root)}
+    return source_snapshot(root, paths, functions, build_sources=build_sources)
+
+
+def source_snapshot(root, paths, functions, **fields):
     return dict(version=1, sources={str(path): fingerprint(root / path) for path in paths},
-                build_sources={str(path): fingerprint(root / path) for path in build_source_paths(root)},
-                functions=[asdict(function) for function in functions])
+                functions=[asdict(function) for function in functions], **fields)
+
+
+def validate_inventory(root, manifest, paths):
+    if manifest['version'] != 1:
+        raise ValueError('unsupported coverage manifest')
+    if set(manifest['sources']) != {str(path) for path in paths}:
+        raise ValueError('source inventory changed after coverage began')
+    verify_sources(root, manifest['sources'])
 
 
 def validate_snapshot(root, manifest):
-    if manifest['version'] != 1:
-        raise ValueError('unsupported coverage manifest')
-    current = {str(path) for path in sources(root)}
-    if current != set(manifest['sources']):
-        raise ValueError('source inventory changed after coverage began')
-    verify_sources(root, manifest['sources'])
+    validate_inventory(root, manifest, sources(root))
     if 'build_sources' in manifest:
         validate_build_sources(root, manifest['build_sources'])
 
@@ -123,6 +131,24 @@ def summary(rows):
             for language, total in sorted(counts.items())}
 
 
+def run_logged(commands, root, env, path):
+    with path.open('w') as log:
+        for command in commands:
+            subprocess.run(command, cwd=root, env=env, check=True, stdout=log, stderr=subprocess.STDOUT)
+
+
+def coverage_report(rows, scopes, **fields):
+    return dict(scopes=scopes, minimum_percent=MINIMUM_PERCENT,
+                passes=bool(rows) and all(row['passes'] for row in rows),
+                summary=summary(rows), functions=rows, **fields)
+
+
+def publish(path, report, *, show_summary=True):
+    path.write_text(json.dumps(report, indent=2) + '\n')
+    if show_summary:
+        print(json.dumps(report['summary'], indent=2))
+
+
 def generate(args):
     manifest = json.loads(args.manifest.read_text())
     validate_snapshot(ROOT, manifest)
@@ -138,11 +164,10 @@ def generate(args):
     rows = collect(manifest, data, kotlin, args.scope, observed)
     from platform_scope import apply
     rows, excluded = apply(ROOT, manifest, rows, args.rust_platform)
-    report = dict(rust_platforms=args.rust_platform or ['all'], excluded_platform_functions=excluded,
-                  minimum_percent=80, scopes=args.scope or ['Rust applications, Android app, C EVDI helper and essential installation/packaging scripts; benchmarks excluded'],
-                  passes=all(row['passes'] for row in rows), summary=summary(rows), functions=rows)
-    args.output.write_text(json.dumps(report, indent=2) + '\n')
-    print(json.dumps(report['summary'], indent=2))
+    scopes = args.scope or ['Rust applications, Android app, C EVDI helper and essential installation/packaging scripts; benchmarks excluded']
+    report = coverage_report(rows, scopes, rust_platforms=args.rust_platform or ['all'],
+                             excluded_platform_functions=excluded)
+    publish(args.output, report)
     print('PASS' if report['passes'] else 'FAIL: below-threshold or unmeasured functions remain')
     return 0 if args.report_only else int(not report['passes'])
 

@@ -28,6 +28,26 @@ class CaptureGateTest(unittest.TestCase):
             'scripts/tests/test_accessory_availability.py',
         })
 
+    def test_t2250_capture_rejects_a_header_added_during_collection(self):
+        with tempfile.TemporaryDirectory() as name:
+            base = Path(name)
+            root = base / 'repo'
+            subprocess.run(['git', 'init', '-q', root], check=True)
+            helper = root / 'host/evdi'
+            helper.mkdir(parents=True)
+            (helper / 'capture.c').write_text('int capture(void) { return 1; }\n')
+            execute = subprocess.run
+
+            def add_header(command, **options):
+                if command[0] != 'cargo':
+                    return execute(command, **options)
+                (helper / 'settings.h').write_text('#define RATE 60\n')
+
+            with patch.object(capture_check, 'ROOT', root), patch.object(subprocess, 'run', side_effect=add_header):
+                with self.assertRaisesRegex(ValueError, 'inventory changed'):
+                    capture_check.run(base / 'results')
+            self.assertFalse((base / 'results/report.json').exists())
+
     def test_t497_native_gate_distinguishes_missing_function_coverage(self):
         with tempfile.TemporaryDirectory() as directory:
             base = Path(directory)

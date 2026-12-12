@@ -30,11 +30,12 @@ class RetirementCountersTest(unittest.TestCase):
             # T1220: compile current bytes with their original child-module layout.
             original = ROOT / 'common/src/retirement.rs'
             shutil.copyfile(original, work / 'retirement.rs')
-            shutil.copyfile(ROOT / 'common/src/idle_wait.rs', work / 'idle_wait.rs')
+            for module in ('idle_wait.rs', 'retirement_limits.rs'):
+                shutil.copyfile(original.with_name(module), work / module)
             shutil.copytree(ROOT / 'common/src/retirement', work / 'retirement')
             source.write_text('extern crate self as tracing;\n'
-                              '#[macro_export] macro_rules! error { ($($t:tt)*) => {} }\n'
-                              'mod idle_wait; mod retirement;\n'
+                              '#[macro_export] macro_rules! error { ($($t:tt)*) => {()} }\n'
+                              'mod idle_wait; mod retirement_limits; mod retirement;\n'
                               'fn main() {\n'
                               '    let pool = retirement::Pool::new(1).unwrap();\n'
                               '    assert_eq!(pool.capacity(), 1);\n'

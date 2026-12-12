@@ -1,32 +1,33 @@
 #!/usr/bin/env python3
 """T497: run the normal C regressions and enforce every capture function at 80%."""
 import argparse
-from dataclasses import asdict
 import json
 import os
 from pathlib import Path
 import shlex
 import shutil
-import subprocess
 import sys
 
 from compiler import export_reports
 from inventory import owned_functions
-from model import fingerprint, result, verify_sources
+from model import result
 from readers import gcov_json
-from report import summary
+from report import coverage_report, publish, run_logged, source_snapshot, sources, validate_inventory
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def scope_paths(root, scope):
+    return [path for path in sources(root) if path.as_posix().startswith(scope)]
 
 
 def prepare(directory, scope='host/evdi/'):
     # Never merge previous executions or overwrite another measurement directory.
     directory.mkdir(parents=True)
     functions = [function for function in owned_functions(ROOT) if function.file.startswith(scope)]
-    sources = {function.file: fingerprint(ROOT / function.file) for function in functions}
-    manifest = dict(sources=sources, functions=[asdict(function) for function in functions])
+    manifest = source_snapshot(ROOT, scope_paths(ROOT, scope), functions, scope=scope)
     (directory/'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
-    return functions, sources
+    return functions, manifest
 
 
 def environment(directory):
@@ -56,20 +57,16 @@ def suite(scope):
 
 def run(directory, scope='host/evdi/'):
     directory = directory.resolve()
-    functions, sources = prepare(directory, scope)
-    command = suite(scope)
-    with (directory/'tests.log').open('w') as log:
-        subprocess.run(command, cwd=ROOT, env=environment(directory), check=True, stdout=log, stderr=subprocess.STDOUT)
-    verify_sources(ROOT, sources)
+    functions, manifest = prepare(directory, scope)
+    run_logged([suite(scope)], ROOT, environment(directory), directory/'tests.log')
+    validate_inventory(ROOT, manifest, scope_paths(ROOT, scope))
     data = {}
     for path in export_reports(directory/'native'):
         gcov_json(path, ROOT, data)
     rows = [result(function, data) for function in functions]
-    passed = bool(rows) and all(row['passes'] for row in rows)
-    report = dict(scopes=[scope], minimum_percent=80, passes=passed, summary=summary(rows), functions=rows)
-    (directory/'report.json').write_text(json.dumps(report, indent=2) + '\n')
-    print(json.dumps(report['summary'], indent=2))
-    return int(not passed)
+    report = coverage_report(rows, [scope])
+    publish(directory/'report.json', report)
+    return int(not report['passes'])
 
 
 def main():

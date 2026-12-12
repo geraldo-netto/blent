@@ -1,7 +1,7 @@
 """Use method counters for Kotlin callbacks; creating a lambda never covers its body."""
 import xml.etree.ElementTree as ET
 
-from model import add_line, result, source_path, validate_count
+from model import meets_threshold, add_line, result, source_path, validate_count
 from readers import read_bounded
 from kotlin_inline import inline_origins, missing_classes
 
@@ -137,6 +137,6 @@ def function_result(function, methods, data):
     worst = min(selected, key=lambda method: method['covered'] / max(method['total'], 1))
     covered, total = worst['covered'], worst['total']
     row.update(covered=covered, total=total, percent=100 * covered / total if total else None,
-               passes=bool(total) and covered * 5 >= total * 4, missing=[],
+               passes=meets_threshold(covered, total), missing=[],
                evidence='JaCoCo method line counters; every mapped variant must pass', variants=selected)
     return row

@@ -4,6 +4,13 @@ from pathlib import Path, PureWindowsPath
 import hashlib
 
 
+MINIMUM_PERCENT = 80
+
+
+def meets_threshold(covered, total):
+    return bool(total) and covered * 100 >= total * MINIMUM_PERCENT
+
+
 @dataclass(frozen=True)
 class Function:
     file: str
@@ -84,7 +91,7 @@ def result(function, data):
     return dict(file=function.file, name=function.name, line=function.first,
                 language=function.language, covered=covered, total=total,
                 percent=100 * covered / total if total else None,
-                passes=bool(total) and covered * 5 >= total * 4,
+                passes=meets_threshold(covered, total),
                 missing=[line for line, count in sorted(lines.items()) if count == 0])
 
 

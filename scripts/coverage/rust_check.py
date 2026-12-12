@@ -6,7 +6,7 @@ from pathlib import Path
 
 from inventory import module_path, rust_records
 from rust_platform import guarded
-from report import ROOT, collect, summary, validate_snapshot
+from report import ROOT, collect, coverage_report, publish, validate_snapshot
 from readers import lcov
 
 SCOPES = ['common/src/', 'host/src/', 'gui/src/', 'adapters/h264-hex/src/']
@@ -46,12 +46,7 @@ def reports(root, manifest, data):
         raise ValueError('Linux Rust coverage scope is empty')
     if any(row['total'] for row in foreign):
         raise ValueError('Non-Linux counters were supplied to a Linux collection')
-    return report(rows, 'all Rust application platforms'), report(linux, 'Linux Rust applications'), foreign
-
-
-def report(rows, scope):
-    return dict(scopes=[scope], minimum_percent=80, passes=all(row['passes'] for row in rows),
-                summary=summary(rows), functions=rows)
+    return coverage_report(rows, ['all Rust application platforms']), coverage_report(linux, ['Linux Rust applications']), foreign
 
 
 def run(manifest_path, paths, directory):
@@ -63,9 +58,8 @@ def run(manifest_path, paths, directory):
     full, linux, foreign = reports(ROOT, manifest, data)
     directory.mkdir(parents=True, exist_ok=True)
     linux['unavailable_platform'] = dict(platform='non-Linux', todo='T493/T497/T583', functions=len(foreign))
-    (directory/'all-platforms.json').write_text(json.dumps(full, indent=2) + '\n')
-    (directory/'linux.json').write_text(json.dumps(linux, indent=2) + '\n')
-    print(json.dumps(linux['summary'], indent=2))
+    publish(directory/'all-platforms.json', full, show_summary=False)
+    publish(directory/'linux.json', linux)
     print(f'Non-Linux functions remain visible in all-platforms.json: {len(foreign)}')
     print('Linux PASS' if linux['passes'] else 'Linux FAIL: uncovered or unmeasured functions remain')
     return int(not linux['passes'])
