@@ -26,21 +26,11 @@ fn stripe(address: &str) -> u64 {
 }
 fn at(directory: &Path, address: &str) -> Result<File> {
     ensure!(crate::wifi::valid_address(address), "Invalid Wi-Fi address");
-    let mut options = OpenOptions::new();
-    options.create(true).truncate(false).read(true).write(true);
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
-    }
-    let file = options.open(directory.join(format!("wifi-attempt-{}.lock", stripe(address))))?;
-    ensure!(
-        file.metadata()?.is_file(),
-        "Wi-Fi lease is not a regular file"
-    );
-    file.try_lock()
-        .context("Wi-Fi address stripe active in another process")?;
-    Ok(file)
+    locked_file(
+        &directory.join(format!("wifi-attempt-{}.lock", stripe(address))),
+        "Wi-Fi lease is not a regular file",
+        "Wi-Fi address stripe active in another process",
+    )
 }
 /// Device and port namespaces are independent. Retain stable inodes: unlinking
 /// a lock could let a new caller bypass an existing holder on the old inode.
@@ -70,6 +60,14 @@ pub(super) fn display(identity: &str, ports: (u16, u16)) -> Result<Box<dyn Send>
     Ok(Box::new(files))
 }
 fn display_file(directory: &Path, key: &str) -> Result<File> {
+    locked_file(
+        &directory.join(format!("{key}.lock")),
+        "Display lease is not a regular file",
+        "Display route namespace remains owned",
+    )
+}
+
+fn locked_file(path: &Path, invalid_file: &'static str, contention: &'static str) -> Result<File> {
     let mut options = OpenOptions::new();
     options.create(true).truncate(false).read(true).write(true);
     #[cfg(target_os = "linux")]
@@ -77,13 +75,9 @@ fn display_file(directory: &Path, key: &str) -> Result<File> {
         use std::os::unix::fs::OpenOptionsExt;
         options.mode(0o600).custom_flags(libc::O_NOFOLLOW);
     }
-    let file = options.open(directory.join(format!("{key}.lock")))?;
-    ensure!(
-        file.metadata()?.is_file(),
-        "Display lease is not a regular file"
-    );
-    file.try_lock()
-        .context("Display route namespace remains owned")?;
+    let file = options.open(path)?;
+    ensure!(file.metadata()?.is_file(), "{invalid_file}");
+    file.try_lock().context(contention)?;
     Ok(file)
 }
 #[cfg(test)]
