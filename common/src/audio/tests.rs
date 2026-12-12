@@ -801,3 +801,20 @@ fn t2153_helper_pipe_records_keep_exact_direction_clock_and_pcm_bytes() {
         }
     }
 }
+
+#[test]
+fn t2154_consent_wire_validates_each_octet_after_authentication() {
+    let mut frame = [b'a'; Request::BYTES];
+    frame[..8].copy_from_slice(b"BLAUREQ2");
+    for (offset, allowed) in [(72, 0..=7), (73, 0..=1), (74, 1..=1), (75, 1..=2)] {
+        for value in 0..=u8::MAX {
+            frame[72..].copy_from_slice(&[7, 1, 1, 1]);
+            frame[offset] = value;
+            let result = Request::decode(&frame, Direction::Microphone, |credential| {
+                assert_eq!(credential.as_bytes(), &[b'a'; 64]);
+                Ok(())
+            });
+            assert_eq!(result.is_ok(), allowed.contains(&value), "{offset}={value}");
+        }
+    }
+}

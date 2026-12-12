@@ -1,5 +1,7 @@
 //! Current bounded PCM framing on a session-authenticated connection, not encryption.
-use super::{AudioProfile, Direction, BLOCK_FRAMES, MAX_SAMPLES, SAMPLE_RATE};
+use super::{
+    AudioCapabilities, AudioProfile, Direction, Processing, BLOCK_FRAMES, MAX_SAMPLES, SAMPLE_RATE,
+};
 use crate::credentials::{random_token_using, Entropy};
 use anyhow::{ensure, Result};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -8,6 +10,48 @@ pub const HELLO_BYTES: usize = 92;
 pub const FRAME_HEADER_BYTES: usize = 28;
 pub const REQUEST_MAGIC: &[u8; 8] = b"BLAUREQ2";
 const MAGIC: &[u8; 8] = b"BLAUD002";
+
+/// Fixed consent frame. Decoding borrows the credential only for the authentication
+/// callback. No credential or reference to the frame is retained in the result.
+pub struct Request {
+    pub capabilities: AudioCapabilities,
+    pub processing: Processing,
+    pub echo_cancelled: bool,
+}
+
+impl Request {
+    pub const BYTES: usize = 76;
+
+    pub fn decode(
+        bytes: &[u8; Self::BYTES],
+        direction: Direction,
+        authenticate: impl FnOnce(&str) -> Result<()>,
+    ) -> Result<Self> {
+        ensure!(&bytes[..8] == REQUEST_MAGIC, "Unknown audio request");
+        authenticate(std::str::from_utf8(&bytes[8..72])?)?;
+        let flags = bytes[72];
+        ensure!(
+            flags <= 7 && bytes[73] <= 1 && bytes[74] == direction as u8,
+            "Invalid audio capabilities"
+        );
+        let processing = match bytes[75] {
+            1 => Processing::Speech,
+            2 => Processing::Raw,
+            _ => anyhow::bail!("Invalid audio capabilities"),
+        };
+        Ok(Self {
+            capabilities: AudioCapabilities {
+                microphone: flags != 0 && direction == Direction::Microphone,
+                speakers: flags != 0 && direction == Direction::Speakers,
+                speech: flags & 1 != 0,
+                raw: flags & 2 != 0,
+                background: flags & 4 != 0,
+            },
+            processing,
+            echo_cancelled: bytes[73] != 0,
+        })
+    }
+}
 
 /// Secret-bearing grant. Never log, serialize into configuration or reuse it.
 pub struct AudioGrant {

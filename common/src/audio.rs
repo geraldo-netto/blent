@@ -12,8 +12,8 @@ pub use settings::{AudioController, AudioOptions, AudioSettings, AudioState, Aud
 mod wire;
 pub use buffer::{PcmQueue, RenderResult};
 pub use wire::{
-    AudioGrant, FrameReader, FrameWriter, PcmBlock, PcmView, PipeStaging, FRAME_HEADER_BYTES,
-    HELLO_BYTES, REQUEST_MAGIC,
+    AudioGrant, FrameReader, FrameWriter, PcmBlock, PcmView, PipeStaging, Request,
+    FRAME_HEADER_BYTES, HELLO_BYTES, REQUEST_MAGIC,
 };
 
 pub const SAMPLE_RATE: u32 = 48_000;

@@ -1,5 +1,5 @@
 use anyhow::{ensure, Result};
-use blent_config::audio::{AudioCapabilities, AudioGrant, Direction, Processing};
+use blent_config::audio::{AudioCapabilities, AudioGrant, Direction, Processing, Request};
 use std::time::Duration;
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
@@ -47,49 +47,38 @@ async fn request(
     token: &str,
     direction: Direction,
 ) -> Result<Option<(AudioCapabilities, Processing, String)>> {
-    let mut bytes = [0; 76];
+    let mut bytes = [0; Request::BYTES];
     socket.read_exact(&mut bytes).await?;
-    ensure!(
-        &bytes[..8] == blent_config::audio::REQUEST_MAGIC,
-        "Unknown audio request"
-    );
-    ensure!(
-        blent_config::credentials::token_matches(token, std::str::from_utf8(&bytes[8..72])?),
-        "Audio request authentication failed"
-    );
-    ensure!(
-        bytes[72] <= 7
-            && bytes[73] <= 1
-            && bytes[74] == direction as u8
-            && matches!(bytes[75], 1 | 2),
-        "Invalid audio capabilities"
-    );
-    if bytes[72] == 0 {
+    let request = Request::decode(&bytes, direction, |presented| {
         ensure!(
-            bytes[73] == 0,
+            blent_config::credentials::token_matches(token, presented),
+            "Audio request authentication failed"
+        );
+        Ok(())
+    })?;
+    admission(request, direction)
+}
+
+fn admission(
+    request: Request,
+    direction: Direction,
+) -> Result<Option<(AudioCapabilities, Processing, String)>> {
+    let capabilities = request.capabilities;
+    if !capabilities.microphone && !capabilities.speakers {
+        ensure!(
+            !request.echo_cancelled,
             "Unavailable audio device reported active AEC"
         );
         return Ok(None);
     }
-    let capabilities = AudioCapabilities {
-        microphone: direction == Direction::Microphone,
-        speakers: direction == Direction::Speakers,
-        speech: bytes[72] & 1 != 0,
-        raw: bytes[72] & 2 != 0,
-        background: bytes[72] & 4 != 0,
-    };
     let detail = if direction == Direction::Speakers {
         "Speaker playback prepared; echo control belongs to the microphone session."
-    } else if bytes[73] != 0 {
+    } else if request.echo_cancelled {
         "Speech AEC enabled; acoustic effectiveness is device-dependent."
     } else {
         "AEC unavailable or raw processing selected."
     };
-    let processing = if bytes[75] == 1 {
-        Processing::Speech
-    } else {
-        Processing::Raw
-    };
+    let processing = request.processing;
     Ok(Some((
         capabilities,
         processing,
