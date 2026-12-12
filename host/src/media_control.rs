@@ -75,6 +75,14 @@ pub(crate) async fn supervise<P, F, Fut>(
 {
     loop {
         let request = commands.borrow_and_update().clone();
+        // A watch receiver can still consume an unread start after its owner
+        // exits. Admit only the current command of a live owner. Once admitted,
+        // active() retains cancellation and the original native cleanup fence.
+        match commands.has_changed() {
+            Err(_) => break,
+            Ok(true) => continue,
+            Ok(false) => {}
+        }
         let available = if let Some(request) = request {
             active(request, &mut commands, policy, &run).await
         } else {

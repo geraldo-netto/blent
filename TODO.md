@@ -29,7 +29,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2286 | open | high | small | Cancel queued camera and audio starts when closing the media controller. Verify Stop during prior cleanup prevents the queued worker from starting. See host/src/media_control.rs. |
 | T2289 | open | medium | small | Release a settled terminal media controller while preserving its status and retirement fence. With one control worker, a failed camera must allow audio to start. See gui/src/media_session.rs. |
 
 ## Desktop interface

@@ -163,3 +163,21 @@ fn group(kind: native::Resource, capacity: usize) {
     );
     assert!(report.native_retired());
 }
+
+#[test]
+fn t2286_close_rejects_replacement_while_original_native_cleanup_is_pending() {
+    let workers = crate::control_workers::WorkerPool::new(1).unwrap();
+    let fixture = Fixture::new(0, workers.clone());
+    let replacement = fixture.controller.start(CameraProfile::default()).unwrap();
+    let fence = Box::new(fixture.controller).close();
+    assert!(!fence.is_complete());
+    assert_eq!(workers.active(), 1);
+    drop(fixture.original);
+    until(|| fence.is_complete());
+    assert_eq!(fixture.calls.load(Ordering::SeqCst), 1);
+    assert_eq!(
+        replacement.outcome(),
+        blent_config::media_start::Outcome::Rejected
+    );
+    assert_eq!(workers.active(), 0);
+}

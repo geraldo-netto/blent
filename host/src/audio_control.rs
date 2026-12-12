@@ -460,3 +460,31 @@ mod workspace_close_tests {
         assert_eq!(pool.active(), 0);
     }
 }
+
+#[cfg(test)]
+mod close_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn t2286_closed_owner_cannot_launch_unconsumed_audio() {
+        let (sender, commands) = watch::channel(None);
+        let policy = AudioPolicy {
+            report: Report::new(watch::channel(AudioStatus::default()).0),
+            admitted: Arc::new(Mutex::new(false)),
+        };
+        let options = AudioOptions::new(blent_config::audio::Direction::Microphone);
+        let receipt = start(options, &policy.admitted, &sender).unwrap();
+        drop(sender);
+        let calls = std::cell::Cell::new(0);
+        media_control::supervise(commands, &policy, |_, _, _| {
+            calls.set(calls.get() + 1);
+            std::future::ready(Ok(()))
+        })
+        .await;
+        assert_eq!(calls.get(), 0);
+        assert_eq!(
+            receipt.outcome(),
+            blent_config::media_start::Outcome::Rejected
+        );
+    }
+}
