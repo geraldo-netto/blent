@@ -4,6 +4,15 @@ use std::{path::PathBuf, process::Command};
 
 #[test]
 fn t389_release_notifies_retirement_without_periodic_wakes() {
+    run_fixture("frame_retirement_test.c");
+}
+
+#[test]
+fn t2452_frame_waits_require_monotonic_initialization_and_valid_wakes() {
+    run_fixture("frame_wait_test.c");
+}
+
+fn run_fixture(source: &str) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let dir = tempfile::tempdir().unwrap();
     let binary = dir.path().join("retirement");
@@ -17,7 +26,7 @@ fn t389_release_notifies_retirement_without_periodic_wakes() {
             "-fno-pie",
             "-no-pie",
         ])
-        .arg(root.join("tests/frame_retirement_test.c"))
+        .arg(root.join("tests").join(source))
         .arg("-o")
         .arg(&binary)
         .output()

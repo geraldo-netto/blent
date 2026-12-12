@@ -46,6 +46,9 @@ void frame_exchange_latency_add(frame_exchange_t *frames, long long micros);
 size_t frame_exchange_latency_take(frame_exchange_t *frames, long long *samples, size_t capacity,
                                    size_t *omitted);
 
+/* The helper requires a monotonic condition before startup. Failed setup or
+ * an unexpected wait error terminates the process without releasing borrowed
+ * storage. Only an actual timed wait can report an ordinary timeout. */
 void frame_exchange_init(frame_exchange_t *frames);
 /* FIFO only, before writer startup. Failure leaves legacy conversion enabled. */
 int frame_exchange_enable_demand(frame_exchange_t *frames);

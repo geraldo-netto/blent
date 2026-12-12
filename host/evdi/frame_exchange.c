@@ -9,14 +9,18 @@
 #include <unistd.h>
 #include <sys/eventfd.h>
 
-void frame_exchange_init(frame_exchange_t *frames) {
+void frame_exchange_init(frame_exchange_t *frames)
+{
     frames->demand_fd = -1;
     frames->reader_connected = frames->refresh_needed = 0;
     pthread_condattr_t attributes;
-    pthread_condattr_init(&attributes);
-    pthread_condattr_setclock(&attributes, CLOCK_MONOTONIC);
-    pthread_cond_init(&frames->ready, &attributes);
-    pthread_condattr_destroy(&attributes);
+    if (pthread_condattr_init(&attributes) != 0)
+        _Exit(EXIT_FAILURE);
+    int status = pthread_condattr_setclock(&attributes, CLOCK_MONOTONIC);
+    if (status == 0)
+        status = pthread_cond_init(&frames->ready, &attributes);
+    if (pthread_condattr_destroy(&attributes) != 0 || status != 0)
+        _Exit(EXIT_FAILURE);
 }
 
 int frame_exchange_enable_demand(frame_exchange_t *frames) {
@@ -128,17 +132,23 @@ int frame_exchange_quiescent(frame_exchange_t *frames)
     return quiescent;
 }
 
-int frame_exchange_retire(frame_exchange_t *frames) {
+int frame_exchange_retire(frame_exchange_t *frames)
+{
     struct timespec deadline;
-    clock_gettime(CLOCK_MONOTONIC, &deadline);
+    if (clock_gettime(CLOCK_MONOTONIC, &deadline) != 0)
+        _Exit(EXIT_FAILURE);
     deadline.tv_sec++;
     pthread_mutex_lock(&frames->mutex);
     frames->latest_valid = 0;
     frames->buffers_ready = 0;
     frames->generation++;
-    while (frames->writer_busy) {
+    while (frames->writer_busy)
+    {
         int result = pthread_cond_timedwait(&frames->ready, &frames->mutex, &deadline);
-        if (result != 0) break;
+        if (result == ETIMEDOUT)
+            break;
+        if (result != 0)
+            _Exit(EXIT_FAILURE);
     }
     int released = !frames->writer_busy;
     pthread_mutex_unlock(&frames->mutex);
@@ -169,13 +179,18 @@ void frame_exchange_publish(frame_exchange_t *frames, long long grabbed_us, unsi
 }
 
 static void wait_for_frame(frame_exchange_t *frames, const atomic_int *running,
-                           const struct timespec *deadline) {
-    while (atomic_load(running) && (!frames->buffers_ready || !frames->latest_valid)) {
+                           const struct timespec *deadline)
+{
+    while (atomic_load(running) && (!frames->buffers_ready || !frames->latest_valid))
+    {
         /* Spurious wakes keep the same absolute deadline. With no cached frame
            only publication or shutdown can make progress: wait on the event. */
         int result = deadline ? pthread_cond_timedwait(&frames->ready, &frames->mutex, deadline)
                               : pthread_cond_wait(&frames->ready, &frames->mutex);
-        if (result == ETIMEDOUT) break;
+        if (deadline && result == ETIMEDOUT)
+            break;
+        if (result != 0)
+            _Exit(EXIT_FAILURE);
     }
 }
 
