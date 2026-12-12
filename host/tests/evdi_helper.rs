@@ -289,6 +289,7 @@ impl Harness {
                 | "T274"
                 | "T340"
                 | "T497"
+                | "T2451"
                 | "T554"
                 | "T492"
                 | "T1119-value"
@@ -532,6 +533,13 @@ fn t226_partial_fifo_requires_a_replacement_inode() {
 #[test]
 fn t383_conversion_workers_respect_affinity_and_fallback() {
     Harness::build("T383-affinity").run("T383-affinity");
+}
+
+#[test]
+fn t2451_failed_joins_end_the_helper_before_resource_release() {
+    let harness = Harness::build("T2451");
+    harness.run("T2451-writer");
+    harness.run("T2451-conversion");
 }
 
 #[test]

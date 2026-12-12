@@ -124,8 +124,10 @@ static void shutdown_capture(evdi_handle handle, pthread_t writer)
     /* Wake the writer out of its condition wait so shutdown is immediate
        rather than up to one frame period late. */
     frame_exchange_wake(&g_frames);
-    if (writer)
-        pthread_join(writer, NULL);
+    /* A failed join leaves writer borrows unresolved. Skip cleanup and exit
+     * handlers, leaving the host to observe actual process retirement. */
+    if (writer && pthread_join(writer, NULL) != 0)
+        _Exit(EXIT_FAILURE);
     conv_pool_destroy(&g_conversion);
     fifo_writer_close(&g_fifo);
     if (g_capture.raw_ring)

@@ -1,4 +1,5 @@
 #include "conversion_private.h"
+#include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -323,13 +324,16 @@ void conv_pool_convert(conv_pool_t *pool, const conv_job_t *frame) {
     pthread_mutex_unlock(&pool->mutex);
 }
 
-void conv_pool_stop(conv_pool_t *pool) {
+void conv_pool_stop(conv_pool_t *pool)
+{
     pthread_mutex_lock(&pool->mutex);
     pool->shutdown = 1;
     for (int i = 1; i < pool->count; i++) pthread_cond_signal(&pool->workers[i].ready);
     pthread_mutex_unlock(&pool->mutex);
-    for (int i = 1; i < pool->count; i++) {
-        pthread_join(pool->threads[i], NULL);
+    for (int i = 1; i < pool->count; i++)
+    {
+        if (pthread_join(pool->threads[i], NULL) != 0)
+            _Exit(EXIT_FAILURE);
         pthread_cond_destroy(&pool->workers[i].ready);
     }
 }

@@ -18,6 +18,8 @@ static int mock_fcntl(int, int, ...);
 #define fcntl mock_fcntl
 static DIR *mock_opendir(const char *);
 static int mock_pthread_create(pthread_t *, const pthread_attr_t *, void *(*)(void *), void *);
+static int mock_pthread_join(pthread_t, void **);
+static int mock_pthread_cond_destroy(pthread_cond_t *);
 static long mock_sysconf(int);
 static int mock_sched_getaffinity(pid_t, size_t, cpu_set_t *);
 static int mock_poll(struct pollfd *, nfds_t, int);
@@ -27,6 +29,8 @@ static int mock_posix_memalign(void **, size_t, size_t);
 static int mock_clock_gettime(clockid_t, struct timespec *);
 static int mock_pthread_cond_timedwait(pthread_cond_t *, pthread_mutex_t *, const struct timespec *);
 #define pthread_create mock_pthread_create
+#define pthread_join mock_pthread_join
+#define pthread_cond_destroy mock_pthread_cond_destroy
 #define sysconf mock_sysconf
 #define sched_getaffinity mock_sched_getaffinity
 #define poll mock_poll
@@ -72,6 +76,8 @@ static void *t2315_count_fill(void *destination, int value, size_t count)
 #include "../evdi/evdi_helper.c"
 #undef main
 #undef pthread_create
+#undef pthread_join
+#undef pthread_cond_destroy
 #undef sysconf
 #undef sched_getaffinity
 #undef poll
@@ -85,6 +91,28 @@ static void *t2315_count_fill(void *destination, int value, size_t count)
 #undef eventfd
 #include <assert.h>
 #include <sys/wait.h>
+
+/* T2451: lose the join acknowledgement only after reaping the real fixture
+ * thread. Even the unfixed helper must not race a live worker in this test. */
+static int t2451_fail_join, t2451_joins, t2451_unconfirmed;
+static int mock_pthread_join(pthread_t thread, void **result)
+{
+    assert(!t2451_unconfirmed);
+    int status = pthread_join(thread, result);
+    if (t2451_fail_join && ++t2451_joins == t2451_fail_join)
+    {
+        assert(status == 0);
+        t2451_unconfirmed = 1;
+        return EINVAL;
+    }
+    return status;
+}
+
+static int mock_pthread_cond_destroy(pthread_cond_t *condition)
+{
+    assert(!t2451_unconfirmed && "T2451: synchronization destroyed without a join");
+    return pthread_cond_destroy(condition);
+}
 
 static int mock_eventfd(unsigned int initial, int flags) {
     if (t580_eventfd_failure) { errno = EMFILE; return -1; }
@@ -784,6 +812,55 @@ static void test_t474_capacity(void)
     t474_capacity_case("-1", 0, 0);
     t474_capacity_case("8junk", 0, 0);
     t474_capacity_case("4294967304", 0, 0);
+}
+
+static void t2451_shutdown(int failed_join, int writer_fails)
+{
+    evdi_handle handle = malloc(sizeof(*handle));
+    assert(handle);
+    handle->fd = eventfd(0, EFD_CLOEXEC);
+    assert(handle->fd >= 0);
+    frame_exchange_init(&g_frames);
+    g_running = 0;
+    fail_worker = 3;
+    t497_fail_writer = writer_fails;
+    pthread_t writer = 0;
+    int started = start_capture_writer("unused", 4, &writer);
+    assert(started == !writer_fails);
+    assert(g_conversion.count == 3);
+    t2451_fail_join = failed_join;
+    shutdown_capture(handle, started ? writer : 0);
+    assert(!t2451_unconfirmed);
+    assert(mock_disconnect_calls == 1);
+}
+
+static void t2451_expect(int failed_join, int writer_fails)
+{
+    pid_t child = fork();
+    assert(child >= 0);
+    if (child == 0)
+    {
+        t2451_shutdown(failed_join, writer_fails);
+        exit(EXIT_SUCCESS);
+    }
+    int status;
+    assert(waitpid(child, &status, 0) == child);
+    assert(WIFEXITED(status));
+    assert(WEXITSTATUS(status) == (failed_join ? EXIT_FAILURE : EXIT_SUCCESS));
+}
+
+static void test_t2451_writer(void)
+{
+    t2451_expect(0, 0);
+    t2451_expect(1, 0);
+}
+
+static void test_t2451_conversion(void)
+{
+    t2451_expect(0, 1);
+    t2451_expect(1, 1);
+    t2451_expect(2, 1);
+    t2451_expect(3, 0);
 }
 
 static void test_t047(void) {
@@ -1738,6 +1815,8 @@ int main(int argc, char **argv)
         {"T013", test_t013},
         {"T047", test_t047},
         {"T383-affinity", test_t383_affinity},
+        {"T2451-writer", test_t2451_writer},
+        {"T2451-conversion", test_t2451_conversion},
         {"T048", test_t048},
         {"T049", test_t049},
         {"T050", test_t050},

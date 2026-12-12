@@ -39,6 +39,8 @@ int conv_simd_available(conv_simd_t policy);
 int conv_pool_set_simd(conv_pool_t *pool, conv_simd_t policy);
 void conv_pool_start(conv_pool_t *pool, int count);
 void conv_pool_convert(conv_pool_t *pool, const conv_job_t *frame);
+/* Stop and destroy return only after joining all started workers. A join
+ * error terminates the helper before releasing any still-borrowed storage. */
 void conv_pool_stop(conv_pool_t *pool);
 void conv_pool_destroy(conv_pool_t *pool);
 #endif
