@@ -1,5 +1,5 @@
 //! Annex B parameter-set extraction for complete in-process access units.
-use crate::annex_scan::{annex_b_starts, nal_type, parameter_set_types};
+use crate::annex_scan::{annex_b_offsets, nal_type, parameter_set_types};
 use crate::media::Codec;
 use crate::media_storage::MediaBytes as Bytes;
 
@@ -13,10 +13,10 @@ fn parameter_set_slot(header: u8, codec: Codec) -> Option<usize> {
 /// Collect the complete decoder configuration from an Annex B access unit.
 /// Ignore AUD/SEI and slice NALs; never publish an incomplete parameter set.
 pub(crate) fn extract_parameter_sets(au: &[u8], codec: Codec) -> Option<Bytes> {
-    let starts = annex_b_starts(au);
+    let mut starts = annex_b_offsets(au).peekable();
     let mut sets: [Option<&[u8]>; 3] = [None; 3];
-    for (n, &(start, header)) in starts.iter().enumerate() {
-        let end = starts.get(n + 1).map_or(au.len(), |&(next, _)| next);
+    while let Some((start, header)) = starts.next() {
+        let end = starts.peek().map_or(au.len(), |&(next, _)| next);
         if header + usize::from(codec == Codec::Hevc) >= end {
             continue;
         }
@@ -29,7 +29,11 @@ pub(crate) fn extract_parameter_sets(au: &[u8], codec: Codec) -> Option<Bytes> {
     if count == 0 {
         return None;
     }
-    let mut config = Vec::new();
+    let length: usize = sets[..count]
+        .iter()
+        .map(|set| set.map(<[u8]>::len))
+        .sum::<Option<_>>()?;
+    let mut config = Vec::with_capacity(length);
     for set in &sets[..count] {
         config.extend_from_slice((*set)?);
     }
@@ -62,5 +66,27 @@ mod tests {
             extract_parameter_sets(&frame, Codec::H264).as_deref(),
             Some(config.as_slice())
         );
+    }
+
+    #[test]
+    fn t2340_header_extraction_allocations_do_not_scale_with_slices() {
+        for (codec, headers, slice) in [
+            (Codec::H264, &[103u8, 104][..], 101),
+            (Codec::Hevc, &[64u8, 66, 68][..], 38),
+        ] {
+            let config: Vec<_> = headers.iter().flat_map(|&h| [0, 0, 1, h, 1, 42]).collect();
+            for complete in [true, false] {
+                let mut frame = config[if complete { 0 } else { 6 }..].to_vec();
+                for _ in 0..1024 {
+                    frame.extend_from_slice(&[0, 0, 1, slice, 1, 128]);
+                }
+                let (output, counts) =
+                    crate::allocation_probe::measure(|| extract_parameter_sets(&frame, codec));
+                assert_eq!(output.as_deref(), complete.then_some(config.as_slice()));
+                assert_eq!(counts.reallocations, 0);
+                assert!(counts.allocations <= if complete { 2 } else { 0 });
+                assert!(counts.requested_bytes <= 128);
+            }
+        }
     }
 }
