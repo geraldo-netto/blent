@@ -51,14 +51,8 @@ pub struct Key {
 }
 impl Key {
     pub fn validate(&self) -> Result<()> {
-        ensure!(
-            (1..=super::wire::MAX_COUNTER).contains(&self.request),
-            "invalid request"
-        );
-        ensure!(
-            (1..=super::wire::MAX_COUNTER).contains(&self.generation),
-            "invalid generation"
-        );
+        super::counter::validate(self.request, "invalid request")?;
+        super::counter::validate(self.generation, "invalid generation")?;
         Ok(())
     }
 }

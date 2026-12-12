@@ -1,9 +1,10 @@
 use super::*;
+use anyhow::ensure;
 const PREFIX: &[u8; 5] = b"BLRG\x01";
 
 impl Message {
     pub fn encode(&self) -> Result<Vec<u8>> {
-        counter(self.request())?;
+        super::super::counter::validate(self.request(), "invalid local registration counter")?;
         let (operation, body) = self.body()?;
         let mut packet = vec![0; HEADER_BYTES];
         packet[..5].copy_from_slice(PREFIX);
@@ -46,7 +47,7 @@ impl Message {
             "invalid registration prefix"
         );
         let request = u64::from_be_bytes(packet[8..16].try_into()?);
-        counter(request)?;
+        super::super::counter::validate(request, "invalid local registration counter")?;
         decode_body(packet[5], request, &packet[HEADER_BYTES..])
     }
 }
@@ -117,8 +118,8 @@ fn decode_registration(request: u64, body: &[u8]) -> Result<Message> {
     })
 }
 fn encode_route(route: RouteId) -> Result<[u8; 16]> {
-    counter(route.owner)?;
-    counter(route.revision)?;
+    super::super::counter::validate(route.owner, "invalid local registration counter")?;
+    super::super::counter::validate(route.revision, "invalid local registration counter")?;
     let mut bytes = [0; 16];
     bytes[..8].copy_from_slice(&route.owner.to_be_bytes());
     bytes[8..].copy_from_slice(&route.revision.to_be_bytes());
@@ -130,7 +131,7 @@ fn decode_route(body: &[u8]) -> Result<RouteId> {
         owner: u64::from_be_bytes(body[..8].try_into()?),
         revision: u64::from_be_bytes(body[8..].try_into()?),
     };
-    counter(route.owner)?;
-    counter(route.revision)?;
+    super::super::counter::validate(route.owner, "invalid local registration counter")?;
+    super::super::counter::validate(route.revision, "invalid local registration counter")?;
     Ok(route)
 }

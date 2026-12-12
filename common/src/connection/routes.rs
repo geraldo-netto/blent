@@ -1,6 +1,6 @@
 //! T856: portable peer metadata and exclusive local loopback-route ownership.
 //! A route claim is local authority only, never proof of TLS or media consent.
-use super::{pairing::PeerId, wire::MAX_COUNTER};
+use super::{counter, pairing::PeerId, wire::MAX_COUNTER};
 use anyhow::{ensure, Result};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -104,10 +104,7 @@ impl RouteClaims {
     /// Reserve before publishing endpoints. Failed admission changes nothing.
     /// The OS listener adapter must still bind the exact ports exclusively.
     pub fn reserve(&mut self, owner: u64, ports: &[u32]) -> Result<RouteId> {
-        ensure!(
-            (1..=MAX_COUNTER).contains(&owner),
-            "invalid local route owner"
-        );
+        counter::validate(owner, "invalid local route owner")?;
         ensure!(
             self.revision < MAX_COUNTER && self.owners.len() < self.capacity,
             "local route capacity exhausted"

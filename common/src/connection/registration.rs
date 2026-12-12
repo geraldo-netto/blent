@@ -6,9 +6,8 @@ use super::{
     management::{Credential, Profile, Resource},
     pairing::PeerId,
     routes::RouteId,
-    wire::MAX_COUNTER,
 };
-use anyhow::{ensure, Result};
+use anyhow::Result;
 mod codec;
 
 pub const HEADER_BYTES: usize = 16;
@@ -128,11 +127,4 @@ impl Message {
             _ => 0,
         }
     }
-}
-fn counter(value: u64) -> Result<()> {
-    ensure!(
-        (1..=MAX_COUNTER).contains(&value),
-        "invalid local registration counter"
-    );
-    Ok(())
 }

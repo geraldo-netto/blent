@@ -73,11 +73,8 @@ pub struct Header {
 }
 impl Header {
     pub fn validate(&self) -> Result<()> {
-        ensure!((1..=MAX_COUNTER).contains(&self.session), "invalid session");
-        ensure!(
-            (1..=MAX_COUNTER).contains(&self.generation),
-            "invalid channel generation"
-        );
+        super::counter::validate(self.session, "invalid session")?;
+        super::counter::validate(self.generation, "invalid channel generation")?;
         ensure!(self.sequence <= MAX_COUNTER, "invalid sequence");
         self.validate_body()
     }

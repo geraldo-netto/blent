@@ -1,17 +1,9 @@
 use super::*;
-use crate::connection::wire::MAX_COUNTER;
 use anyhow::{ensure, Result};
 
 const MAX_BODY: usize = 36 + 2 * names::MAX_NAME_BYTES;
-fn counter(value: u64) -> Result<()> {
-    ensure!(
-        (1..=MAX_COUNTER).contains(&value),
-        "invalid broker control counter"
-    );
-    Ok(())
-}
 fn push_counter(out: &mut Vec<u8>, value: u64) -> Result<()> {
-    counter(value)?;
+    super::super::counter::validate(value, "invalid broker control counter")?;
     out.extend_from_slice(&value.to_be_bytes());
     Ok(())
 }
@@ -52,7 +44,7 @@ impl<'a> Input<'a> {
     }
     fn counter(&mut self) -> Result<u64> {
         let value = u64::from_be_bytes(self.take(8)?.try_into()?);
-        counter(value)?;
+        super::super::counter::validate(value, "invalid broker control counter")?;
         Ok(value)
     }
     fn peer(&mut self) -> Result<PeerId> {

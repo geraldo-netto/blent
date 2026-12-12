@@ -93,10 +93,7 @@ pub struct Resources {
 }
 impl Resources {
     pub fn new(connection: Ticket) -> Result<Self> {
-        ensure!(
-            (1..=MAX_COUNTER).contains(&connection.epoch),
-            "invalid connection epoch"
-        );
+        super::counter::validate(connection.epoch, "invalid connection epoch")?;
         Ok(Self {
             connection,
             connected: true,
@@ -124,10 +121,8 @@ impl Resources {
     }
     fn insert(&mut self, key: Key, owner: u64, now: i64, timeout: i64) -> Result<Lease> {
         key.validate()?;
-        ensure!(
-            self.connected && (1..=MAX_COUNTER).contains(&owner),
-            "invalid registration"
-        );
+        ensure!(self.connected, "invalid registration");
+        super::counter::validate(owner, "invalid registration")?;
         ensure!(now >= 0, "invalid resource deadline");
         let timeout = AdmissionTimeout::new(timeout)?.milliseconds();
         let deadline = now

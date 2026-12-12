@@ -1,5 +1,6 @@
 //! T846: portable connection contracts. Native handles, authentication and
 //! media ownership belong to adapters; parsing a frame grants no authority.
+mod counter;
 pub mod flow;
 pub mod hello;
 pub mod mux;
