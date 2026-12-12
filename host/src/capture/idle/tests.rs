@@ -61,7 +61,8 @@ pub(super) fn lease(directory: &Path) -> Lease {
 }
 
 pub(super) async fn native_until(completed: impl FnMut() -> bool) {
-    observe_native(Duration::from_secs(3), completed).await;
+    let budget = blent_config::retirement_limits::daemon_drain_budget().unwrap();
+    observe_native(budget, completed).await;
 }
 
 async fn observe_native(budget: Duration, mut completed: impl FnMut() -> bool) {

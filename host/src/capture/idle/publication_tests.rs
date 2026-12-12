@@ -56,14 +56,18 @@ impl LivenessCapability for Grant {
         })
     }
 }
-async fn stage(entered: &mpsc::Receiver<u8>, expected: u8) {
-    let mut observed = None;
-    super::tests::native_until(|| {
-        observed = entered.try_recv().ok();
-        observed.is_some()
+async fn stage(entered: mpsc::Receiver<u8>, expected: u8) -> mpsc::Receiver<u8> {
+    // A native wait keeps the paused policy clock fixed while the runtime drives IO.
+    tokio::task::spawn_blocking(move || {
+        let budget = blent_config::retirement_limits::daemon_drain_budget().unwrap();
+        let phase = entered
+            .recv_timeout(budget)
+            .expect("native publication stage");
+        assert_eq!(phase, expected);
+        entered
     })
-    .await;
-    assert_eq!(observed, Some(expected));
+    .await
+    .unwrap()
 }
 
 async fn publication_wait_case(expire: bool) {
@@ -82,7 +86,7 @@ async fn publication_wait_case(expire: bool) {
     trial.qualify().await;
     *trial.handle()._lease.publication_observer.lock().unwrap() = Some(hook);
     tokio::time::advance(Duration::from_millis(250)).await;
-    stage(&entered, 1).await;
+    let entered = stage(entered, 1).await;
     let directory =
         directory::Directory::open(trial.handle()._lease.path.parent().unwrap()).unwrap();
     let held = directory.lock().unwrap();
@@ -94,7 +98,7 @@ async fn publication_wait_case(expire: bool) {
     }
     release.0.send(()).unwrap();
     drop(held);
-    stage(&entered, 2).await;
+    stage(entered, 2).await;
     let stale_publication = trial.handle()._lease.path.exists();
     release.0.send(()).unwrap();
     trial.cleared().await;
@@ -115,4 +119,18 @@ async fn t1115_liveness_loss_during_original_publication_wait_cannot_publish_sta
 async fn t1115_expired_receipt_proof_during_publication_wait_cannot_renew_native_lease() {
     if crate::capture::ownership_tests::isolated("capture::idle::publication_tests::t1115_expired_receipt_proof_during_publication_wait_cannot_renew_native_lease") { return; }
     publication_wait_case(true).await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn t2272_delayed_native_stage_requires_the_actual_notification() {
+    let (notify, entered) = mpsc::channel();
+    let producer = std::thread::spawn(move || {
+        // Model a native worker descheduled past the former observation deadline.
+        std::thread::sleep(Duration::from_millis(3100));
+        notify.send(1).unwrap();
+    });
+    let before = tokio::time::Instant::now();
+    stage(entered, 1).await;
+    producer.join().unwrap();
+    assert_eq!(before, tokio::time::Instant::now());
 }
