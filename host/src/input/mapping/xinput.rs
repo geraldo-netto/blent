@@ -102,20 +102,15 @@ async fn x11_inputs_settled(
     else {
         return true;
     };
-    if map_x11_list(
-        commands,
-        &String::from_utf8_lossy(&devices.stdout),
-        ident,
-        xinput,
-        output,
-        expected,
-        cache,
-    )
-    .await
-    {
+    let inventory = String::from_utf8_lossy(&devices.stdout);
+    let Some(mapped_kinds) = map_x11_list(commands, &inventory, ident, xinput, output, cache).await
+    else {
+        return false;
+    };
+    if mapped_kinds >= expected {
         return true;
     }
-    if x11_unsupported_inventory(&String::from_utf8_lossy(&devices.stdout), ident, expected) {
+    if x11_unsupported_inventory(&inventory, ident, expected) {
         warn!("X11 exposes an owned input device without pointer capability; mapping skipped for that device");
         return true;
     }
@@ -173,15 +168,15 @@ pub(super) fn x11_unsupported_inventory(
     unsupported && owned.len() >= expected
 }
 
+/// Count distinct mapped kinds only when every supported device mapped successfully.
 pub(super) async fn map_x11_list(
     commands: &dyn CommandPort,
     text: &str,
     ident: &DeviceIdentity,
     xinput: &str,
     output: &Target,
-    expected: usize,
     cache: &mut x11_cache::Mappings,
-) -> bool {
+) -> Option<usize> {
     let entries = || text.lines().filter_map(|line| x11_list_entry(line, ident));
     cache.prepare(&output.topology, entries().map(|(id, name, _)| (id, name)));
     let mut mapped = std::collections::HashSet::new();
@@ -194,5 +189,5 @@ pub(super) async fn map_x11_list(
             failed = true;
         }
     }
-    !failed && mapped.len() >= expected
+    (!failed).then_some(mapped.len())
 }

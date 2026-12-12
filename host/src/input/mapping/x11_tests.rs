@@ -423,6 +423,51 @@ else:
     assert!(!mapped.contains("map-to-output Blent Touch 2 "));
 }
 
+#[tokio::test]
+async fn t2485_mixed_inventory_retries_failed_pointer_before_settling() {
+    let root = tempfile::tempdir().unwrap();
+    let owned = connector(1, "DVI-I-1", 1280);
+    std::fs::write(
+        root.path().join("outputs"),
+        output("tablet", false, &owned.edid),
+    )
+    .unwrap();
+    let randr = tool(root.path(), "xrandr", "print((root/'outputs').read_text())");
+    let input = tool(
+        root.path(),
+        "xinput",
+        r#"
+if sys.argv[1] == 'list':
+ with (root/'lists').open('a') as f: f.write('listed\n')
+ print('Blent Pen id=21 [slave keyboard (3)]')
+ print('Blent Pointer id=22 [slave pointer (2)]')
+elif sys.argv[1] == 'map-to-output':
+ with (root/'mapped').open('a') as f: f.write(sys.argv[2]+'\n')
+ if (root/'lists').read_text() == 'listed\n': sys.exit(1)
+"#,
+    );
+    map_x11_devices(
+        &crate::native_commands::AcknowledgedCommands.x11(&input),
+        false,
+        &DeviceIdentity::for_instance(0).unwrap(),
+        Some(1),
+        2,
+        &input,
+        &randr,
+        Some(&[owned]),
+    )
+    .await;
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("mapped")).unwrap(),
+        "Blent Pointer\nBlent Pointer\n",
+        "T2485 retry only the supported pointer"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("lists")).unwrap(),
+        "listed\nlisted\n"
+    );
+}
+
 #[test]
 fn t1464_keyboard_and_unknown_classes_cannot_admit_pointer_mapping() {
     let ident = DeviceIdentity::for_instance(0).unwrap();
@@ -471,7 +516,10 @@ if sys.argv[1] == 'map-to-output':
         commands: &commands,
         program: &program,
     };
-    assert!(!map_x11_list(&scripted, devices, &ident, &program, &output, 3, &mut cache).await);
+    assert_eq!(
+        map_x11_list(&scripted, devices, &ident, &program, &output, &mut cache).await,
+        Some(2)
+    );
     let invoked = std::fs::read_to_string(root.path().join("mapped")).unwrap();
     assert_eq!(
         invoked, "Blent Touch\nBlent Pointer\n",
