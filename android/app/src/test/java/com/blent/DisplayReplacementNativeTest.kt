@@ -13,7 +13,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.android.controller.ServiceController
 import org.robolectric.annotation.Config
-import org.robolectric.util.ReflectionHelpers
 import java.lang.reflect.Proxy
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
@@ -66,7 +65,7 @@ private class DisplayNativeContext : ContextWrapper(RuntimeEnvironment.getApplic
         endpoints.forEach { it.die() }
         while (unbinds.get() != binds.get()) delay(1)
         services.forEach { it.controller.destroy() }
-        services.forEach { ReflectionHelpers.getField<CoroutineScope>(it.controller.get(), "scope").coroutineContext[Job]!!.join() }
+        services.forEach { it.controller.get().awaitServiceRetirement() }
     }
 }
 

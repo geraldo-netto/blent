@@ -2,32 +2,25 @@ package com.blent.connection
 
 import android.app.Service
 import android.content.Intent
-import android.os.Binder
 import android.os.IBinder
 import android.os.Parcel
 import android.os.Process
+import com.blent.WorkerServiceLifetime
+import com.blent.WorkerServiceMode
 import kotlinx.coroutines.*
 import kotlinx.coroutines.channels.Channel
-import java.util.concurrent.atomic.AtomicBoolean
 
 /** Private process adapter; Binder handles bounded metadata, never native work.
  * Every instance exits its process on destruction; one START is admitted in
  * that lifetime. The production factory leaves native setup on retained workers. */
 open class ConnectionWorkerService : Service() {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val admitted = AtomicBoolean()
-    private val stopped = AtomicBoolean()
-    private val cancelSent = AtomicBoolean()
-    private val finished = AtomicBoolean()
     private val commands = Channel<ConnectionWorkerCommand>(32)
     private val events = Channel<ConnectionWorkerEvent>(32)
-    private var generation = 0L
     private var maintenance = false
-    @Volatile private var worker: ConnectionWorker? = null
-    @Volatile private var callback: IBinder? = null
-    private var execution: Job? = null
     private var controls: Job? = null
-    private val clientDeath = IBinder.DeathRecipient { terminate() }
+    private val lifetime = WorkerServiceLifetime(
+        WorkerServiceMode.CONNECTION, ::terminate, ::ended, ::startControls, ::closeControls,
+    )
 
     internal open fun createWorker(spec: ConnectionWorkerSpec, report: (ConnectionWorkerEvent) -> Unit): ConnectionWorker =
         AndroidConnectionFactory({ applicationContext }).create(spec, report)
@@ -35,132 +28,101 @@ open class ConnectionWorkerService : Service() {
         AndroidSavedTrustFactory({ applicationContext }).create(request, report)
     internal open fun terminate() { Process.killProcess(Process.myPid()) }
 
-    private val binder = object : Binder() {
-        override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
-            try {
-                ConnectionWorkerIpc.validate(data, ConnectionWorkerIpc.REQUEST, flags)
-                return command(code, ConnectionWorkerIpc.generation(data), data)
-            } catch (error: Exception) {
-                android.util.Log.e("BlentConnectionWorker",
-                    "Rejected IPC code=$code flags=$flags (${error.javaClass.simpleName.take(80)})")
-                terminate(); return false
-            }
-        }
+    private val binder = lifetime.binder({ data, flags ->
+        ConnectionWorkerIpc.validate(data, ConnectionWorkerIpc.REQUEST, flags)
+        ConnectionWorkerIpc.generation(data)
+    }, ::command, ::rejected)
+
+    private fun rejected(code: Int, flags: Int, error: Exception) {
+        android.util.Log.e("BlentConnectionWorker",
+            "Rejected IPC code=$code flags=$flags (${error.javaClass.simpleName.take(80)})")
     }
-    @Synchronized private fun command(code: Int, revision: Long, data: Parcel): Boolean {
-        if (revision != generation) return false
+
+    private fun command(code: Int, revision: Long, data: Parcel): Boolean {
+        if (revision != lifetime.generation) return false
         when (code) {
-            ConnectionWorkerIpc.START -> return start(data)
-            ConnectionWorkerIpc.START_TRUST -> return startTrust(data)
+            ConnectionWorkerIpc.START -> return start(data, false)
+            ConnectionWorkerIpc.START_TRUST -> return start(data, true)
             ConnectionWorkerIpc.CONTROL -> control(data)
-            ConnectionWorkerIpc.STOP -> { ConnectionWorkerIpc.end(data); stop() }
+            ConnectionWorkerIpc.STOP -> { ConnectionWorkerIpc.end(data); lifetime.stop() }
             ConnectionWorkerIpc.EXIT -> { ConnectionWorkerIpc.end(data); terminate() }
             else -> return false
         }
         return true
     }
-    private fun start(data: Parcel): Boolean {
-        val spec = ConnectionWorkerCodec.spec(ConnectionWorkerIpc.bytes(data))
+
+    private fun start(data: Parcel, trust: Boolean): Boolean {
+        val create = factory(ConnectionWorkerIpc.bytes(data), trust)
         val remote = requireNotNull(data.readStrongBinder())
         ConnectionWorkerIpc.end(data)
-        if (maintenance && admitted.get()) return false
-        check(!stopped.get() && admitted.compareAndSet(false, true))
-        callback = remote
-        execution = scope.launch { execute(remote) { createWorker(spec, ::publish) } }
+        if (!admit(trust)) return false
+        maintenance = trust
+        lifetime.start(remote, { deliver(remote) }, create)
         return true
     }
-    private fun startTrust(data: Parcel): Boolean {
-        val request = SavedTrustCodec.request(ConnectionWorkerIpc.bytes(data))
-        val remote = requireNotNull(data.readStrongBinder())
-        ConnectionWorkerIpc.end(data)
-        if (stopped.get() || !admitted.compareAndSet(false, true)) return false
-        maintenance = true
-        callback = remote
-        execution = scope.launch { execute(remote) { createTrustWorker(request, ::publish) } }
+
+    private fun factory(bytes: ByteArray, trust: Boolean): () -> ConnectionWorker {
+        if (trust) {
+            val request = SavedTrustCodec.request(bytes)
+            return { createTrustWorker(request, ::publish) }
+        }
+        val spec = ConnectionWorkerCodec.spec(bytes)
+        return { createWorker(spec, ::publish) }
+    }
+
+    private fun admit(trust: Boolean): Boolean {
+        if (trust) return lifetime.admit()
+        if (maintenance && lifetime.admitted) return false
+        check(lifetime.admit())
         return true
     }
+
     private fun control(data: Parcel) {
         val value = ConnectionWorkerCodec.command(ConnectionWorkerIpc.bytes(data))
         ConnectionWorkerIpc.end(data)
-        check(admitted.get() && !finished.get())
-        check(!stopped.get() || value.isConsumerRetirement())
+        check(lifetime.admitted && !lifetime.finished)
+        check(!lifetime.stopped || value.isConsumerRetirement())
         check(commands.trySend(value).isSuccess)
     }
-    private suspend fun execute(remote: IBinder, create: () -> ConnectionWorker) {
-        var failure: Exception? = null
-        try {
-            link(remote)
-            scope.launch { deliver(remote) }
-            val owned = create()
-            worker = owned
-            if (!stopped.get()) {
-                controls = scope.launch { controls(owned) }
-                owned.execute()
-            }
-        } catch (error: Exception) { if (error !is CancellationException) failure = error }
-        finally {
-            withContext(NonCancellable) {
-                try { finish(failure) }
-                finally { finished.set(true); commands.close(); controls?.cancel() }
-            }
-        }
+
+    private fun startControls(owned: ConnectionWorker) {
+        controls = lifetime.launch { controls(owned) }
     }
-    private fun link(remote: IBinder) {
-        try { remote.linkToDeath(clientDeath, 0) }
-        catch (error: Exception) { terminate(); throw error }
+
+    private fun closeControls() {
+        commands.close()
+        controls?.cancel()
     }
+
     private suspend fun controls(owned: ConnectionWorker) {
         try {
             for (value in commands) {
-                if (stopped.get() && !value.isConsumerRetirement()) continue
+                if (lifetime.stopped && !value.isConsumerRetirement()) continue
                 check(owned.command(value)) { "Connection control backlog exceeded" }
             }
         } catch (error: Exception) { if (error !is CancellationException) terminate() }
     }
     private suspend fun deliver(remote: IBinder) {
-        try { for (event in events) ConnectionWorkerIpc.event(remote, generation, event) }
-        catch (error: Exception) { if (error !is CancellationException) terminate() }
+        for (event in events) ConnectionWorkerIpc.event(remote, lifetime.generation, event)
     }
+
     private fun publish(event: ConnectionWorkerEvent) {
         try {
             ConnectionWorkerCodec.event(event)
             check(events.trySend(event).isSuccess) { "Connection event backlog exceeded" }
         } catch (_: Exception) { terminate() }
     }
-    private fun cancelNative(owned: ConnectionWorker) {
-        if (cancelSent.compareAndSet(false, true)) owned.cancel()
-    }
-    private suspend fun finish(original: Exception?) {
-        var failure = original
-        worker?.let { owned ->
-            try { cancelNative(owned) } catch (error: Exception) { if (failure == null) failure = error }
-            try { owned.retire() } catch (error: Exception) { if (failure == null) failure = error }
-        }
-        finished.set(true)
+    private fun ended(failure: Exception?) {
         publish(ConnectionWorkerEvent.Ended(failure?.message?.replace('\u0000', '?')?.take(512)))
     }
-    private fun stop() {
-        if (!stopped.compareAndSet(false, true)) return
-        execution?.cancel()
-        scope.launch {
-            try { worker?.let(::cancelNative) }
-            catch (_: Exception) { terminate() }
-        }
-    }
-    @Synchronized override fun onBind(intent: Intent): IBinder {
-        val revision = intent.getLongExtra("connection_generation", 0)
-        require(revision > 0)
-        check(generation == 0L || generation == revision) { "Connection process already owned" }
-        generation = revision
-        return binder
-    }
+
+    override fun onBind(intent: Intent): IBinder =
+        lifetime.bind(intent.getLongExtra("connection_generation", 0), binder)
+
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int) = START_NOT_STICKY
     override fun onUnbind(intent: Intent): Boolean { terminate(); return false }
     override fun onDestroy() {
-        try { callback?.unlinkToDeath(clientDeath, 0) }
-        finally {
-            scope.cancel(); commands.close(); events.close()
-            try { terminate() } finally { super.onDestroy() }
-        }
+        try { lifetime.destroy { commands.close(); events.close() } }
+        finally { super.onDestroy() }
     }
 }

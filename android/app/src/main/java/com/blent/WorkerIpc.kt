@@ -1,6 +1,7 @@
 package com.blent
 
-import android.os.*
+import android.os.IBinder
+import android.os.Parcel
 import android.view.Surface
 
 internal object WorkerIpc {
@@ -10,31 +11,22 @@ internal object WorkerIpc {
     const val STOP = 2
     const val EXIT = 3
     const val MAX_PARCEL = 600 * 1024
+    private val envelope = WorkerParcelEnvelope(MAX_PARCEL)
 
-    fun validate(data: Parcel, descriptor: String) {
-        check(Binder.getCallingUid() == Process.myUid()) { "Foreign worker caller" }
-        require(data.dataSize() in 1..MAX_PARCEL) { "Worker parcel capacity exceeded" }
-        data.enforceInterface(descriptor)
-    }
+    fun validate(data: Parcel, descriptor: String) = envelope.validate(data, descriptor)
+
     fun command(remote: IBinder, code: Int, generation: Long, task: String? = null, callback: IBinder? = null, surface: Surface? = null) {
-        val data = Parcel.obtain()
-        try {
-            data.writeInterfaceToken(REQUEST); data.writeLong(generation)
+        envelope.send(remote, code, REQUEST, generation, "Worker command rejected") { data ->
             if (code == START) {
-                data.writeString(task); data.writeStrongBinder(callback)
+                data.writeString(task)
+                data.writeStrongBinder(callback)
                 data.writeInt(if (surface == null) 0 else 1)
                 surface?.writeToParcel(data, 0)
             }
-            require(data.dataSize() <= MAX_PARCEL)
-            check(remote.transact(code, data, null, IBinder.FLAG_ONEWAY)) { "Worker command rejected" }
-        } finally { data.recycle() }
+        }
     }
+
     fun event(remote: IBinder, generation: Long, text: String) {
-        val data = Parcel.obtain()
-        try {
-            data.writeInterfaceToken(EVENT); data.writeLong(generation); data.writeString(text)
-            require(data.dataSize() <= MAX_PARCEL)
-            check(remote.transact(1, data, null, IBinder.FLAG_ONEWAY)) { "Worker event rejected" }
-        } finally { data.recycle() }
+        envelope.send(remote, 1, EVENT, generation, "Worker event rejected") { it.writeString(text) }
     }
 }

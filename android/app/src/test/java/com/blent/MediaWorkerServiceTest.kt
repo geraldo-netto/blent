@@ -11,7 +11,10 @@ import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 class WorkerProbeService : MediaWorkerService() {
@@ -21,6 +24,14 @@ class WorkerProbeService : MediaWorkerService() {
     override fun accepts(task: MediaTask) = permitted
     override fun createRun(task: MediaTask, surface: Surface?, report: (WorkerEvent) -> Unit) = factory(task, surface, report)
     override fun terminate() { terminations.incrementAndGet() }
+
+    // Hosted destruction simulates process death. Join the service-owned scope
+    // after destruction so the fixture also observes its actual coroutine exit.
+    suspend fun awaitServiceRetirement() {
+        val lifetime = ReflectionHelpers.getField<WorkerServiceLifetime<LifecycleRun>>(this, "lifetime")
+        val scope = ReflectionHelpers.getField<CoroutineScope>(lifetime, "scope")
+        scope.coroutineContext.job.join()
+    }
 }
 
 @RunWith(RobolectricTestRunner::class)
@@ -31,12 +42,14 @@ class MediaWorkerServiceTest {
         var reject = false
         var unlinkFails = false
         var death: IBinder.DeathRecipient? = null
+        var received: () -> Unit = {}
         override fun linkToDeath(recipient: IBinder.DeathRecipient, flags: Int) { death = recipient }
         override fun unlinkToDeath(recipient: IBinder.DeathRecipient, flags: Int): Boolean { if (unlinkFails) error("unlink failed"); death = null; return true }
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             WorkerIpc.validate(data, WorkerIpc.EVENT)
             assertEquals(7L, data.readLong())
             values.add(WorkerEventJson.decode(requireNotNull(data.readString())))
+            received()
             return !reject
         }
     }
@@ -149,6 +162,36 @@ class MediaWorkerServiceTest {
         try { controller.destroy() } catch (_: Exception) {}
         assertTrue("T809 failed unlink bypasses process cleanup", service.terminations.get() > before)
     }
+    @Test fun t2206_destroyCutsOffDeliveryAfterAnOriginalCallbackReturns() = runBlocking {
+        val controller = Robolectric.buildService(WorkerProbeService::class.java).create()
+        val service = controller.get()
+        val entered = CompletableDeferred<Unit>()
+        val release = CountDownLatch(1)
+        val events = Events().apply {
+            received = { entered.complete(Unit); check(release.await(5, TimeUnit.SECONDS)) }
+        }
+        service.factory = { _, _, report -> object : LifecycleRun {
+            override suspend fun execute() {
+                report(WorkerEvent.Status("first"))
+                report(WorkerEvent.Status("queued"))
+                awaitCancellation()
+            }
+            override fun cancel() {}
+            override suspend fun retire() {}
+        } }
+        try {
+            val binder = service.onBind(Intent().putExtra("worker_generation", 7L))
+            WorkerIpc.command(binder, WorkerIpc.START, 7, MediaTaskJson.encode(request()), events)
+            withTimeout(5000) { entered.await() }
+        } finally {
+            try { controller.destroy() } finally { release.countDown() }
+            service.awaitServiceRetirement()
+        }
+        assertEquals(listOf(WorkerEvent.Status("first")), events.values)
+        assertNull(events.death)
+        assertTrue(service.terminations.get() > 0)
+    }
+
     @Test fun t809_nativeFactoryAndServiceTypeAdmissionRemainSeparate() = runBlocking {
         val controller = Robolectric.buildService(MetadataWorkerService::class.java).create()
         try {
