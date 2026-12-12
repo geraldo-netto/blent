@@ -41,6 +41,9 @@ class EvdiTransitionTest(unittest.TestCase):
                 for name in PROGRAMS:
                     (directory / name).touch()
                 helper(directory, system)
+            native_helper = root / 'source/host/evdi/evdi_helper'
+            native_helper.parent.mkdir(parents=True)
+            (source / 'evdi_helper').rename(native_helper)
             installed = self.install(bundle.parent, dest)
             self.assertEqual(installed.returncode, 0, installed.stderr)
             old_inode = (dest / 'libevdi.so.1').stat().st_ino

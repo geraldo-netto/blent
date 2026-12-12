@@ -3,7 +3,14 @@
 VERSION = 1.2.3
 
 CARGO = cargo
+ifeq ($(origin CARGO_TARGET_DIR),command line)
+override export CARGO_TARGET_DIR := $(value CARGO_TARGET_DIR)
+else
 export CARGO_TARGET_DIR := $(if $(value BLENT_RELEASE_TARGET),$(value BLENT_RELEASE_TARGET),$(value CURDIR)/target)
+endif
+ifneq ($(origin EVDI_OUTPUT),undefined)
+override export EVDI_OUTPUT := $(value EVDI_OUTPUT)
+endif
 payload_field = $(shell sed -n 's/^$(1)=//p' packaging/linux-payload.conf)
 evdi_output = $(if $(value EVDI_OUTPUT),$(value EVDI_OUTPUT),$(call payload_field,BLENT_DISPLAY_HELPER))
 # T220: forward the parallel jobserver on real builds; keep -n/-q/-t inert.
@@ -35,9 +42,10 @@ build: build-helper build-usb-helper
 	$(recursive_prefix)python3 packaging/appimage/rust_build.py $(call quote,$(CARGO))
 	@printf '✓ Binaries: %s/blent and blent-gui\n' "$$CARGO_TARGET_DIR/release"
 
+# Pass the same target to the installer, including a Make command-line override.
 install: export BLENT_INSTALL_BIN_DIR = $(BIN_DIR)
 install: build
-	bash scripts/install.sh --user-install "$$BLENT_INSTALL_BIN_DIR"
+	BLENT_RELEASE_TARGET="$$CARGO_TARGET_DIR" bash scripts/install.sh --user-install "$$BLENT_INSTALL_BIN_DIR"
 
 # One-time system setup (needs sudo): pre-create an EVDI device at boot so
 # the daemon never needs root, and load the required modules.
@@ -47,7 +55,7 @@ setup-system:
 run: build
 	sudo sh scripts/setup-evdi.sh
 	sudo modprobe -q uinput || true
-	./target/release/blent start
+	"$$CARGO_TARGET_DIR/release/blent" start
 
 android:
 	cd android && ./gradlew assembleDebug --no-daemon
@@ -63,13 +71,13 @@ edid:
 	@echo "✓ EDID generated: edid/s9ultra.bin"
 
 list:
-	./target/release/blent list-displays
+	"$$CARGO_TARGET_DIR/release/blent" list-displays
 
 status:
-	./target/release/blent status
+	"$$CARGO_TARGET_DIR/release/blent" status
 
 stop:
-	./target/release/blent stop
+	"$$CARGO_TARGET_DIR/release/blent" stop
 
 # Release tarball: prebuilt binaries + installer. Upload to GitHub releases
 # together with the release APK (android/app/build/outputs/apk/release/).
@@ -99,7 +107,7 @@ dist:
 dist-local: build
 	rm -rf dist/blent-$(VERSION)
 	rm -f dist/blent-$(VERSION)-linux-x86_64.tar.gz
-	./scripts/stage-linux-bundle.sh target/release host/evdi/$(call payload_field,BLENT_DISPLAY_HELPER) $(call quote,$(LIBEVDI)) dist/blent-$(VERSION)
+	./scripts/stage-linux-bundle.sh "$$CARGO_TARGET_DIR/release" $(call quote,$(if $(filter /%,$(firstword $(evdi_output))),$(evdi_output),host/evdi/$(evdi_output))) $(call quote,$(LIBEVDI)) dist/blent-$(VERSION)
 	./android/gradlew -p android assembleRelease -q
 	python3 scripts/verify-release-apk.py android/app/build/outputs/apk/release/app-release.apk
 	cp android/app/build/outputs/apk/release/app-release.apk dist/blent-$(VERSION)/blent.apk

@@ -140,6 +140,26 @@ class BuildOutputTest(unittest.TestCase):
                     built = json.loads((root / 'cargo.log').read_text().splitlines()[-1])[0]
                     self.assertEqual(Path(built), root / 'target')
 
+    def test_t2353_explicit_target_override_reaches_every_consumer(self):
+        for option in ['BLENT_RELEASE_TARGET', 'CARGO_TARGET_DIR']:
+            with self.subTest(option=option), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                env, version = fixture(root, 'relative', True)
+                write(root, 'host/evdi/evdi_helper', 'obsolete helper')
+                selected = f'{option}=chosen $dollar output'
+                helper = 'EVDI_OUTPUT=chosen $dollar helper'
+                self.run_command(root, env, 'make', 'install', selected, helper)
+                self.verify_installed(root, env, root / 'home/.local/bin')
+                self.assertTrue((root / 'chosen $dollar output/release/blent').is_file())
+                self.assertTrue((root / 'host/evdi/chosen $dollar helper').is_file())
+                for target, argument in [('run', 'start'), ('list', 'list-displays'), ('status', 'status'), ('stop', 'stop')]:
+                    output = self.run_command(root, env, 'make', target, selected, helper)
+                    self.assertIn(f'fresh-blent {argument}', output)
+                self.run_command(root, env, 'make', 'dist-local', selected, helper, 'LIBEVDI=fixture.so')
+                with tarfile.open(root / f'dist/blent-{version}-linux-x86_64.tar.gz') as archive:
+                    for name, marker in [('evdi_helper', b'fresh-helper'), ('blent', b'fresh-blent')]:
+                        self.assertIn(marker, archive.extractfile(f'blent-{version}/bin/{name}').read())
+
     def test_t336_make_build_install_run_and_dist_share_outputs(self):
         for selection in ['absolute', 'relative', 'config']:
             with self.subTest(selection=selection), tempfile.TemporaryDirectory() as temp:

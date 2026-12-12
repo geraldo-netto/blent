@@ -167,8 +167,9 @@ stage_install_binaries() {
     for name in "${programs[@]}" "$BLENT_USB_HELPER"; do
         cp "$src_bin/$name" "$staged/$name" || return
     done
-    if [ ! -f "$helper" ]; then
-        helper="$PROJECT_DIR/host/evdi/$BLENT_DISPLAY_HELPER"
+    if ! is_prebuilt; then
+        helper=${EVDI_OUTPUT:-$BLENT_DISPLAY_HELPER}
+        [[ $helper == /* ]] || helper="$PROJECT_DIR/host/evdi/$helper"
     fi
     cp "$helper" "$staged/$BLENT_DISPLAY_HELPER" || return
     chmod +x "$staged/"* || return
@@ -246,10 +247,12 @@ publish_install_set() {
 }
 
 install_binaries() (
-    local src_bin="$PROJECT_DIR/target/release" committed=no
+    local target=${BLENT_RELEASE_TARGET:-target} src_bin committed=no
     local transaction="$BIN_DIR/.blent-install.in-progress"
     local staged="$transaction/next" previous="$transaction/previous"
     local published=()
+    [[ $target == /* ]] || target="$PROJECT_DIR/$target"
+    src_bin="$target/release"
     if is_prebuilt; then src_bin="$PROJECT_DIR/bin"; fi
     # A stable transaction directory excludes concurrent installers. Keep its
     # backups if rollback cannot settle. Each rename preserves live inodes.

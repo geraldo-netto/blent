@@ -16,7 +16,7 @@ USB = ('blent-usb-broker', 'blent-usb-io')
 
 class UsbPackagingTest(unittest.TestCase):
     def bundle(self, root):
-        binary = root / 'input'
+        binary = root / 'bin'
         binary.mkdir()
         for name in ('blent', 'blent-gui', 'blent-audio', 'evdi_helper', 'libevdi.so.1.15.0', *USB):
             (binary / name).write_text(name)
