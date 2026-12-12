@@ -56,7 +56,33 @@ def function_name(node):
     return current.text.decode() if current is not None else '<anonymous>'
 
 
+JS_FUNCTIONS = {'function_expression', 'function_declaration', 'method_definition',
+                'arrow_function', 'generator_function', 'generator_function_declaration'}
+JS_DECISIONS = {'if_statement', 'for_statement', 'for_in_statement', 'while_statement',
+                'do_statement', 'switch_case', 'ternary_expression', '&&', '||',
+                'throw_statement', 'catch_clause'}
+
+
+def js_decisions(node):
+    return sum((child.type in JS_DECISIONS) + js_decisions(child)
+               for child in node.children if child.type not in JS_FUNCTIONS and not child.is_extra)
+
+
+def javascript_scores(source):
+    import tree_sitter_javascript
+    tree = Parser(Language(tree_sitter_javascript.language())).parse(source.encode())
+    if tree.root_node.has_error:
+        raise ValueError('JavaScript parse error: audit cannot certify this file')
+    for node in walk(tree.root_node):
+        if node.type in JS_FUNCTIONS:
+            name = node.child_by_field_name('name')
+            yield node.start_point.row + 1, name.text.decode() if name else '<lambda>', 1 + js_decisions(node)
+
+
 def syntax_scores(source, language):
+    if language == 'javascript':
+        yield from javascript_scores(source)
+        return
     if language == 'java':
         yield from java_scores(source)
         return

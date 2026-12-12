@@ -24,6 +24,14 @@ def boundary(language, count):
 
 
 class MetricsTest(unittest.TestCase):
+    def test_t2369_javascript_scores_own_branches_and_nested_callbacks(self):
+        for score in [9, 10]:
+            body = 'if (x) f();' * (score - 1)
+            src = f'function outer() {{ return () => {{ {body} }}; }}'
+            self.assertEqual(list(syntax_scores(src, 'javascript')), [(1, 'outer', 1), (1, '<lambda>', score)])
+        with self.assertRaises(ValueError):
+            list(syntax_scores('function invalid(', 'javascript'))
+
     def test_t1856_java_complexity_excludes_nested_callback_branches(self):
         for count in (8, 9, 10):
             self.assertEqual(list(syntax_scores(boundary('java', count), 'java')), [(1, 'sample', count)])

@@ -44,10 +44,10 @@ local verification.
 ## Scope
 
 The inventory covers existing tracked and nonignored untracked Rust, C,
-Python, Shell, Java and Kotlin sources, including tests and this checker.
+Python, Shell, JavaScript, Java and Kotlin sources, including tests and this checker.
 It recognizes `.sh`, `.install`, `PKGBUILD`, `postinst` and the AppImage
 `AppRun` entry point as Shell.
-JavaScript and PowerShell are outside this checker’s supported languages.
+PowerShell is outside this checker’s supported languages.
 Deleted files, dependency/build/cache directories, generated Gradle wrappers
 and the upstream `host/evdi/evdi_lib.h` are excluded. Kotlin build scripts and
 Python heredocs passed directly to `python`/`python3` are included. Embedded Python retains the containing script's line numbers.
@@ -66,6 +66,7 @@ fixtures deliberately when updating a parser or Sonar reference.
 | --- | --- |
 | Rust | Nonempty function bodies, closures, if/loop/while/for, logical operators and nonempty match arms. Nested functions contribute to their containing function too. Follows [Sonar Rust at `9b347aa`](https://github.com/SonarSource/sonar-rust/blob/9b347aa4298afac0460084be13db6671116152ed/analyzer/src/visitors/cyclomatic_complexity.rs). Macro token trees are opaque; macro expansion can hide branches. |
 | Java | Authored concrete methods, explicit constructors, initializer blocks declared static and lambda bodies. Count each branch, loop, switch label, conditional expression and short-circuit operator in its own body. The source parser is tree-sitter-java 0.23.5. |
+| JavaScript | Tree-sitter JavaScript 0.25.0 measures each authored function, method and callback separately, excluding nested function bodies from the enclosing score. The baseline is one. Conditionals, loops, switch cases, logical conjunction/disjunction, throw and catch add one each. [Sonar JS metric](https://docs.sonarsource.com/sonarqube-server/2025.6/user-guide/code-metrics/metrics-definition) |
 | Kotlin | Authored functions, accessors, constructors/init owners and callbacks. Named-function baseline/count stays unchanged: if/loops, each when entry (including else), logical AND/OR; nested named functions contribute to their container. Follows [Sonar Kotlin at `b10cb30`](https://github.com/SonarSource/sonar-kotlin/blob/b10cb30596e0874f5a7ad10180fafaf6c09e8ef3/sonar-kotlin-metrics/src/main/java/org/sonarsource/kotlin/metrics/CyclomaticComplexityVisitor.kt). PSI parsing does not require type resolution. |
 | Python | Function baseline, if (excluding elif), for/while, conditional expressions, each logical operator and comprehension filter. Nested functions are scored separately. Follows [Sonar Python at `0161137`](https://github.com/SonarSource/sonar-python/blob/0161137cf31b6ead71293f5f35d5ced18f55bc0b/python-frontend/src/main/java/org/sonar/python/metrics/ComplexityVisitor.java); this intentionally differs from common generic Python counters. |
 | C | Approximation: one plus if/for/while/do, case/default labels, ternaries and logical operators. Source-tree parsing covers conditional-compilation branches but does not expand macros or use Sonar's proprietary C analyzer. Compiler/preprocessor semantics can differ; a passing count is not native CFamily certification. |
