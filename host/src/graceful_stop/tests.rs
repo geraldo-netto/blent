@@ -50,12 +50,12 @@ async fn signal_outcome(trigger: Trigger, work_failed: bool) {
     let (terminate, terminated) = oneshot::channel();
     let mut interrupt_sender = Some(interrupt);
     let mut terminate_sender = Some(terminate);
-    let mut finishing = Box::pin(with_signals(
-        work.as_mut(),
-        &stop,
-        async { interrupted.await.unwrap() },
-        async { terminated.await.unwrap() },
-    ));
+    let mut finishing = Box::pin(run(work.as_mut(), &stop, async {
+        tokio::select! {
+            result = interrupted => result.unwrap(),
+            _ = terminated => Ok(()),
+        }
+    }));
     assert!(finishing.as_mut().now_or_never().is_none());
     fire(trigger, &mut interrupt_sender, &mut terminate_sender);
     let early = finishing.as_mut().now_or_never();
@@ -116,13 +116,7 @@ async fn t1129_completed_work_does_not_request_an_unrelated_stop() {
             }
             Ok(())
         });
-        let result = with_signals(
-            work.as_mut(),
-            &stop,
-            std::future::pending(),
-            std::future::pending(),
-        )
-        .await;
+        let result = run(work.as_mut(), &stop, std::future::pending()).await;
         check_result(result, false, work_failed);
         assert!(!*stop.borrow());
     }
@@ -140,11 +134,15 @@ async fn t1129_media_cli_entrypoints_validate_without_native_devices() {
         },
         ..Default::default()
     };
-    assert!(crate::camera::run(&camera).await.is_err());
+    assert!(crate::camera::run(&camera, watch::channel(false).1)
+        .await
+        .is_err());
     let mut audio =
         blent_config::audio::AudioOptions::new(blent_config::audio::Direction::Speakers);
     audio.profile.buffer_ms = 0;
-    assert!(crate::audio::run_cli(audio).await.is_err());
+    assert!(crate::audio::run_cli(audio, watch::channel(false).1)
+        .await
+        .is_err());
 }
 fn check_result(result: Result<()>, signal_failed: bool, work_failed: bool) {
     let failed = signal_failed || work_failed;

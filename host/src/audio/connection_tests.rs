@@ -158,11 +158,21 @@ fn t977_audio_adb_defaults_keep_full_pipeline_and_original_cleanup() {
     }
     let root = tempfile::tempdir().unwrap();
     fixture(root.path());
+    for direction in ["microphone", "speakers"] {
+        for mode in 0..4 {
+            pipeline_process(root.path(), direction, mode);
+        }
+    }
+}
+
+fn pipeline_process(root: &Path, direction: &str, mode: u8) {
+    // A real termination signal permanently closes admission for its process.
     let result = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "audio::connection_tests::t977_audio_adb_defaults_keep_full_pipeline_and_original_cleanup", "--nocapture"])
-        .env("BLENT_T977_ADB_CHILD", root.path()).env("PATH", root.path())
-        .env("XDG_RUNTIME_DIR", root.path().join("runtime"))
-        .env("XDG_STATE_HOME", root.path().join("state"))
+        .env("BLENT_T977_ADB_CHILD", root).env("PATH", root)
+        .env("BLENT_T977_DIRECTION", direction).env("BLENT_T977_MODE", mode.to_string())
+        .env("XDG_RUNTIME_DIR", root.join("runtime"))
+        .env("XDG_STATE_HOME", root.join("state"))
         .output().unwrap();
     assert!(
         result.status.success(),
@@ -171,13 +181,16 @@ fn t977_audio_adb_defaults_keep_full_pipeline_and_original_cleanup() {
         String::from_utf8_lossy(&result.stderr)
     );
 }
+
 async fn private_pipeline() {
     let root = PathBuf::from(std::env::var_os("BLENT_T977_ADB_CHILD").unwrap());
-    for direction in [Direction::Microphone, Direction::Speakers] {
-        for mode in 0..4 {
-            pipeline_once(&root, direction, mode).await;
-        }
-    }
+    let direction = match std::env::var("BLENT_T977_DIRECTION").unwrap().as_str() {
+        "microphone" => Direction::Microphone,
+        "speakers" => Direction::Speakers,
+        _ => panic!("invalid fixture direction"),
+    };
+    let mode = std::env::var("BLENT_T977_MODE").unwrap().parse().unwrap();
+    pipeline_once(&root, direction, mode).await;
     let capabilities = transport_capabilities(Direction::Microphone);
     assert!(capabilities.adb);
     assert_eq!(capabilities.usb, cfg!(feature = "accessory-transport"));
@@ -226,7 +239,9 @@ async fn pipeline_once(root: &Path, direction: Direction, mode: u8) {
             if mode < 2 {
                 run(options, stopped, Report::new(state)).await
             } else {
-                run_cli(options).await
+                crate::command_signals::Listener::new()?
+                    .stop_on_signal(|stop| run_cli(options, stop))
+                    .await
             }
         };
         tokio::join!(work, peer)

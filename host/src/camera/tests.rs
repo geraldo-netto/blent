@@ -537,7 +537,7 @@ async fn t539_producer_failure_retires_session_and_rejects_foreign_clients() {
     assert!(result.is_err());
     let mut invalid = profile;
     invalid.front_device = root.path().join("missing");
-    assert!(run(&invalid).await.is_err());
+    assert!(run(&invalid, watch::channel(false).1).await.is_err());
 }
 
 #[tokio::test]

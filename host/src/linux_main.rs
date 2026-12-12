@@ -12,7 +12,6 @@ mod allocation_probe;
 #[cfg(not(feature = "inproc-encoder"))]
 mod annex_b;
 use blent::attachment;
-use blent::camera;
 mod capture;
 mod display_cursor;
 use blent::config;
@@ -20,6 +19,8 @@ mod daemon_activity;
 mod daemon_instance;
 mod daemon_pid;
 mod daemon_shutdown;
+#[cfg(test)]
+use blent::command_signals::wait_for_shutdown;
 mod daemon_supervision;
 use blent::device_tasks;
 mod discovery;
@@ -117,8 +118,8 @@ async fn run_cli(lifetime: &mut daemon_shutdown::Lifetime) -> Result<()> {
         Some(Commands::ListDisplays) => list_displays().await?,
         Some(Commands::Wifi { off }) => setup_wifi(*off).await?,
         Some(Commands::Doctor) => doctor::run().await?,
-        Some(Commands::Cameras(options)) => camera::run(options).await?,
-        Some(Commands::Audio(options)) => blent::audio::run_cli(options.options()).await?,
+        Some(Commands::Cameras(options)) => lifetime.camera(options).await?,
+        Some(Commands::Audio(options)) => lifetime.audio(options.options()).await?,
     }
 
     Ok(())
@@ -1991,15 +1992,6 @@ where
 
     info!("blent daemon stopped");
     result
-}
-
-async fn wait_for_shutdown(mut quit_rx: watch::Receiver<bool>) {
-    // A tray request can precede subscription; the current flag is authoritative.
-    while !*quit_rx.borrow_and_update() {
-        if quit_rx.changed().await.is_err() {
-            break;
-        }
-    }
 }
 
 fn heal_config(file_cfg: &config::FileConfig) {

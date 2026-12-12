@@ -272,15 +272,9 @@ async fn speakers(
 }
 
 /// CLI shares the exact GUI pipeline and retires only its owned direction.
-pub async fn run_cli(options: AudioOptions) -> Result<()> {
-    let (stop, stopped) = watch::channel(false);
+pub async fn run_cli(options: AudioOptions, stopped: watch::Receiver<bool>) -> Result<()> {
     let (report, _) = watch::channel(Default::default());
-    let mut work = std::pin::pin!(run(options, stopped, Report::new(report)));
-    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    crate::control_outcome::with_signals(work.as_mut(), &stop, tokio::signal::ctrl_c(), async {
-        terminate.recv().await;
-    })
-    .await
+    run(options, stopped, Report::new(report)).await
 }
 
 #[cfg(test)]

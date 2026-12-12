@@ -41,16 +41,10 @@ pub const fn transport_capabilities() -> blent_config::camera::connection::Trans
     }
 }
 
-pub async fn run(options: &CameraOptions) -> Result<()> {
-    let (stop, stopped) = watch::channel(false);
+pub async fn run(options: &CameraOptions, stopped: watch::Receiver<bool>) -> Result<()> {
     let (status, _) = watch::channel(State::Starting);
     let status = Report::new(status, watch::channel(None).0);
-    let mut terminate = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate())?;
-    let mut work = std::pin::pin!(run_native(options.clone(), stopped, status));
-    crate::control_outcome::with_signals(work.as_mut(), &stop, tokio::signal::ctrl_c(), async {
-        terminate.recv().await;
-    })
-    .await
+    run_native(options.clone(), stopped, status).await
 }
 
 pub async fn run_controlled(

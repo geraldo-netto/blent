@@ -16,6 +16,10 @@ pub mod capture_contract;
 mod capture_retirement;
 pub mod config_jobs;
 mod control_outcome;
+#[cfg(any(test, target_os = "linux"))]
+mod graceful_stop;
+#[cfg(target_os = "linux")]
+pub mod command_signals;
 pub mod control_workers;
 #[cfg(target_os = "linux")]
 pub mod dpms_probe;
