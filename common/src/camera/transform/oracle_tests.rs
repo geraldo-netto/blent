@@ -139,3 +139,28 @@ fn t1678_invalid_frame_bounds_reject_without_modifying_pixels() {
         assert!(frame.iter().all(|value| *value == 71));
     }
 }
+
+#[test]
+fn t2313_straight_transforms_leave_quarter_turn_storage_untouched() {
+    let profile = CameraProfile {
+        width: 162,
+        height: 122,
+        ..Default::default()
+    };
+    let mut transform = Transform::new(&profile).unwrap();
+    let mut frame: Vec<_> = (0..profile.frame_bytes().unwrap())
+        .map(|i| (i % 251) as u8)
+        .collect();
+    transform.scratch.fill(239);
+    for rotation in [0, 180] {
+        for mirror in [true, false] {
+            let image = Image {
+                rotation,
+                mirror,
+                ..Image::from_profile(&profile)
+            };
+            transform.apply(image, &mut frame).unwrap();
+            assert!(transform.scratch.iter().all(|&b| b == 239));
+        }
+    }
+}
