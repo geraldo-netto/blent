@@ -21,21 +21,6 @@ static void record_call(const char *tool, int argc, char **argv)
     fclose(file);
 }
 
-static void hold_original(void)
-{
-    int fd = open(getenv("BLENT_T1433_CHILD"), O_WRONLY | O_CREAT | O_EXCL, 0600);
-    if (fd < 0)
-    {
-        return;
-    }
-    dprintf(fd, "%ld", (long)getpid());
-    close(fd);
-    while (access(getenv("BLENT_T1439_RELEASE"), F_OK) != 0)
-    {
-        usleep(1000);
-    }
-}
-
 static int old_registration(void)
 {
     const char *ready = getenv("BLENT_T1445_REGISTRATION");
@@ -124,24 +109,6 @@ static int resolve_selector(const char *selector)
     return numeric_id(selector);
 }
 
-static int map_selector(int argc, char **argv)
-{
-    if (argc < 4)
-    {
-        return 64;
-    }
-    hold_original();
-    int id = resolve_selector(argv[2]);
-    if (id == 0)
-    {
-        record_call("selection-rejected", 0, NULL);
-        return 7;
-    }
-    record_target("mapped", id);
-    const char *status = getenv("BLENT_T1439_MAP_STATUS");
-    return status ? atoi(status) : 0;
-}
-
 static int properties_selector(int argc, char **argv)
 {
     if (argc < 3)
@@ -170,10 +137,6 @@ static void list_devices(void)
 
 static int xinput(int argc, char **argv)
 {
-    if (argc > 1 && strcmp(argv[1], "map-to-output") == 0)
-    {
-        return map_selector(argc, argv);
-    }
     if (argc > 1 && strcmp(argv[1], "list-props") == 0)
     {
         return properties_selector(argc, argv);

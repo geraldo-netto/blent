@@ -1,16 +1,14 @@
 //! T1446: every helper resolves the exact creation name in its current server.
-use super::{complete, config, destroyed, fixture, pause, reaped};
+use super::{complete, config, destroyed, fixture, input_wait, reaped};
 use blent::input::{backend::InputBackend, LinuxBackend};
 use tokio::sync::watch;
 
 async fn outcome() -> String {
-    loop {
+    input_wait::until("native mapping outcome", || {
         let calls = fixture::calls();
-        if calls.contains("properties ") || calls.contains("selection-rejected") {
-            return calls;
-        }
-        pause().await;
-    }
+        (calls.contains("properties ") || calls.contains("selection-rejected")).then_some(calls)
+    })
+    .await
 }
 async fn current_registry() {
     drop(fixture::Release::new());
@@ -51,20 +49,15 @@ async fn ambiguous_registry() {
     task.abort();
     assert!(task.await.unwrap_err().is_cancelled());
     drop(backend);
-    reaped().await;
-    if !calls.contains("selection-rejected") {
-        complete(&native).await;
-    }
+    // T1641 rejects an ambiguous name before it sends a native mutation.
+    complete(&native).await;
     assert!(
         calls.contains("selection-rejected"),
         "T1446 bypassed ambiguous-name rejection with a numeric selector"
     );
     assert!(!calls.contains("mapped "));
-    assert_eq!(fixture::counts(), (1, 0));
-    assert!(!native.is_complete());
-    // Generic post-spawn failure remains unknown even though this private
-    // fixture knows it rejected before mutation. Its fake payload stays funded
-    // through isolated process teardown; the exact command child was reaped.
+    assert_eq!(fixture::counts(), (1, 1));
+    assert!(native.is_complete());
 }
 fn run(name: &str, mode: &str, work: impl std::future::Future<Output = ()>) {
     if std::env::var_os("BLENT_T1439_RELEASE").is_none() {
@@ -87,9 +80,9 @@ fn t1446_mutation_and_readback_use_current_creation_after_id_reassignment() {
     );
 }
 #[test]
-fn t1446_ambiguous_creation_name_retains_unknown_native_outcome() {
+fn t1446_ambiguous_creation_name_rejects_before_native_dispatch() {
     run(
-        "reassignment::t1446_ambiguous_creation_name_retains_unknown_native_outcome",
+        "reassignment::t1446_ambiguous_creation_name_rejects_before_native_dispatch",
         "ambiguous",
         ambiguous_registry(),
     );

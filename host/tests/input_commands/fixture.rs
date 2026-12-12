@@ -33,7 +33,8 @@ pub fn run(test: &str, task_limit: &str) {
     let backup = root.join(".local/share/blent/osk-restore");
     std::fs::create_dir_all(backup.parent().unwrap()).unwrap();
     std::fs::write(backup, "1").unwrap();
-    let result = std::process::Command::new(std::env::current_exe().unwrap())
+    let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+    command
         .args(["--exact", test, "--nocapture"])
         .env("LD_PRELOAD", root.join("shim.so"))
         .env("BLENT_TASK_LIMIT", task_limit)
@@ -46,10 +47,11 @@ pub fn run(test: &str, task_limit: &str) {
         .env("HOME", root)
         .env("XDG_CONFIG_HOME", root)
         .env("XDG_RUNTIME_DIR", root)
-        .env("XDG_CURRENT_DESKTOP", "test")
-        .env_remove("DBUS_SESSION_BUS_ADDRESS")
-        .output()
-        .unwrap();
+        .env("XDG_CURRENT_DESKTOP", "KDE")
+        .env("XDG_SESSION_TYPE", "wayland")
+        .env_remove("DISPLAY")
+        .env_remove("DBUS_SESSION_BUS_ADDRESS");
+    let result = super::input_bus::run(root, command);
     assert!(
         result.status.success(),
         "{}{}",

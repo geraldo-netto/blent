@@ -5,33 +5,34 @@ use std::{path::PathBuf, time::Duration};
 use tokio::sync::watch;
 #[path = "input_mapping/fixture.rs"]
 mod fixture;
+#[path = "support/input_bus.rs"]
+mod input_bus;
+#[path = "support/input_wait.rs"]
+mod input_wait;
 
-async fn pause() {
-    tokio::time::sleep(Duration::from_millis(1)).await;
-}
 async fn started() {
-    while std::fs::read_to_string(fixture::child())
-        .unwrap_or_default()
-        .is_empty()
-    {
-        pause().await;
-    }
+    input_wait::until("original mapping worker", || {
+        std::fs::read_to_string(fixture::child())
+            .ok()
+            .filter(|pid| !pid.is_empty())
+    })
+    .await;
 }
 async fn complete(proof: &blent_config::retirement::Completion) {
-    while !proof.is_complete() {
-        pause().await;
-    }
+    input_wait::until("native settlement", || proof.is_complete().then_some(())).await;
 }
 async fn destroyed(count: usize) {
-    while fixture::counts().1 < count {
-        pause().await;
-    }
+    input_wait::until("device destruction", || {
+        (fixture::counts().1 >= count).then_some(())
+    })
+    .await;
 }
 async fn reaped() {
     let pid = std::fs::read_to_string(fixture::child()).unwrap();
-    while PathBuf::from(format!("/proc/{pid}")).exists() {
-        pause().await;
-    }
+    input_wait::until("original mapping worker reaped", || {
+        (!PathBuf::from(format!("/proc/{pid}")).exists()).then_some(())
+    })
+    .await;
 }
 fn config() -> InputConfig {
     InputConfig {
@@ -172,9 +173,7 @@ async fn transition(detach: bool) {
     let held_counts = fixture::counts();
     let held_calls = fixture::calls();
     drop(release);
-    while fixture::calls().matches("xinput map-to-output").count() < 2 {
-        pause().await;
-    }
+    identity::occurrences("native map-to-output", 2).await;
     tablet.send(false).unwrap();
     let expected = if detach { 2 } else { 1 };
     destroyed(expected).await;
@@ -267,7 +266,9 @@ fn process_exit() {
         release: Some(release),
         thread: Some(thread),
     };
-    let proof = original.recv().unwrap();
+    let proof = original
+        .recv_timeout(input_wait::BUDGET)
+        .expect("missing original input completion");
     let early = returned.recv_timeout(Duration::from_millis(1200)).is_ok();
     let held_counts = fixture::counts();
     let native_pending = !proof.is_complete();

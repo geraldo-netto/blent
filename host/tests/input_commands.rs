@@ -5,16 +5,21 @@ use std::{path::PathBuf, time::Duration};
 use tokio::sync::watch;
 #[path = "input_commands/fixture.rs"]
 mod fixture;
+#[path = "support/input_bus.rs"]
+mod input_bus;
+#[path = "support/input_wait.rs"]
+mod input_wait;
 
 async fn wait_for_file(path: &std::path::Path) {
-    while std::fs::read_to_string(path).unwrap_or_default().is_empty() {
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
+    input_wait::until("keyboard worker", || {
+        std::fs::read_to_string(path)
+            .ok()
+            .filter(|pid| !pid.is_empty())
+    })
+    .await;
 }
 async fn complete(proof: &blent_config::retirement::Completion) {
-    while !proof.is_complete() {
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
+    input_wait::until("native settlement", || proof.is_complete().then_some(())).await;
 }
 
 async fn cancellation() {
@@ -49,9 +54,10 @@ async fn cancellation() {
     drop(release);
     restore.await.unwrap();
     complete(&proof).await;
-    while PathBuf::from(format!("/proc/{pid}")).exists() {
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
+    input_wait::until("original keyboard worker reaped", || {
+        (!PathBuf::from(format!("/proc/{pid}")).exists()).then_some(())
+    })
+    .await;
     println!("original_alive={original_alive} input_complete_early={early_completion} restore_complete_early={early_restore} commands_before_release={calls}");
     assert!(
         original_alive,
@@ -140,7 +146,9 @@ fn process_exit() {
         release: Some(release),
         thread: Some(thread),
     };
-    let proof = original.recv().unwrap();
+    let proof = original
+        .recv_timeout(input_wait::BUDGET)
+        .expect("missing original input completion");
     let early = returned.recv_timeout(Duration::from_millis(1200)).is_ok();
     let native_pending = !proof.is_complete();
     worker.settle();

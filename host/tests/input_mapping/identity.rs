@@ -1,24 +1,24 @@
 //! T1445: a prior native creation cannot satisfy replacement registration.
-use super::{complete, config, destroyed, fixture, pause};
+use super::{complete, config, destroyed, fixture, input_wait};
 use blent::input::{backend::InputBackend, LinuxBackend};
 use tokio::sync::watch;
 
-async fn occurrences(needle: &str, count: usize) {
-    while fixture::calls().matches(needle).count() < count {
-        pause().await;
-    }
+pub(super) async fn occurrences(needle: &str, count: usize) {
+    input_wait::until(needle, || {
+        (fixture::calls().matches(needle).count() >= count).then_some(())
+    })
+    .await;
 }
 async fn replacement_mapped() -> bool {
-    loop {
+    input_wait::until("replacement registration", || {
         let calls = fixture::calls();
         if calls.matches("mapped 41\n").count() > 1 {
-            return false;
+            Some(false)
+        } else {
+            calls.contains("properties 42").then_some(true)
         }
-        if calls.contains("properties 42") {
-            return true;
-        }
-        pause().await;
-    }
+    })
+    .await
 }
 async fn delayed_registration() {
     drop(fixture::Release::new());

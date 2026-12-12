@@ -27,6 +27,36 @@ pub fn run_registration(test: &str) {
 pub fn run_reassignment(test: &str, mode: &str) {
     run_with_options(test, "0", false, Some(mode));
 }
+struct XServer(std::process::Child, PathBuf);
+
+impl Drop for XServer {
+    fn drop(&mut self) {
+        let _ = std::fs::write(self.1.join("release"), "release");
+        // The unreaped direct child retains its PID through this signal.
+        unsafe { libc::kill(self.0.id() as i32, libc::SIGTERM) };
+        let _ = self.0.wait();
+    }
+}
+
+fn xserver(root: &Path, status: &str, delayed: bool, mode: Option<&str>) -> (XServer, String) {
+    use std::io::{BufRead, BufReader};
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/input_mapping/xserver.py");
+    let child = std::process::Command::new("python3")
+        .arg(script)
+        .arg(root)
+        .args([status, mode.unwrap_or("ordinary"), &delayed.to_string()])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut server = XServer(child, root.into());
+    let mut display = String::new();
+    BufReader::new(server.0.stdout.take().unwrap())
+        .read_line(&mut display)
+        .unwrap();
+    assert!(display.starts_with("127.0.0.1:"));
+    (server, display.trim().to_owned())
+}
+
 fn run_with_options(test: &str, status: &str, delayed: bool, reassignment: Option<&str>) {
     let directory = tempfile::tempdir().unwrap();
     let root = directory.path();
@@ -38,7 +68,6 @@ fn run_with_options(test: &str, status: &str, delayed: bool, reassignment: Optio
         root,
         &[
             "uinput_mock.c",
-            "input_commands/deny_kill.c",
             "input_mapping/sysfs.c",
         ],
         "shim.so",
@@ -47,16 +76,18 @@ fn run_with_options(test: &str, status: &str, delayed: bool, reassignment: Optio
     std::fs::create_dir(root.join("sysfs")).unwrap();
     std::fs::write(root.join("device"), "").unwrap();
     std::fs::write(root.join("calls"), "").unwrap();
+    let (_server, display) = xserver(root, status, delayed, reassignment);
     let mut command = std::process::Command::new(std::env::current_exe().unwrap());
     command
         .args(["--exact", test, "--nocapture"])
+        .env("DISPLAY", display)
+        .env("XAUTHORITY", root.join("no-auth"))
         .env("LD_PRELOAD", root.join("shim.so"))
         .env("BLENT_T497_UINPUT_FILE", root.join("device"))
         .env("BLENT_T497_UINPUT_LOG", root.join("ioctl"))
         .env("BLENT_T1433_CHILD", root.join("child"))
         .env("BLENT_T1439_CALLS", root.join("calls"))
         .env("BLENT_T1439_RELEASE", root.join("release"))
-        .env("BLENT_T1439_MAP_STATUS", status)
         .env("BLENT_T1439_SYSFS", root.join("sysfs"))
         .env("PATH", root)
         .env("HOME", root)
@@ -71,7 +102,7 @@ fn run_with_options(test: &str, status: &str, delayed: bool, reassignment: Optio
     if let Some(mode) = reassignment {
         command.env("BLENT_T1446_REASSIGN", mode);
     }
-    let result = command.output().unwrap();
+    let result = super::input_bus::run(root, command);
     assert!(
         result.status.success(),
         "{}{}",

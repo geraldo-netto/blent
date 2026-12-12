@@ -1,5 +1,7 @@
 #![cfg(target_os = "linux")]
 //! T1441: direct restoration retains its original command through process exit.
+#[path = "support/input_bus.rs"]
+mod input_bus;
 #[path = "input_commands/fixture.rs"]
 mod fixture;
 use std::{path::PathBuf, sync::mpsc, time::Duration};
@@ -119,7 +121,7 @@ fn successful_restore() {
         blent::osk::Restoration::new().err().unwrap().kind(),
         std::io::ErrorKind::BrokenPipe
     );
-    assert!(fixture::calls() >= 2);
+    assert_eq!(fixture::calls(), 1, "one acknowledged native restoration");
     let backup =
         PathBuf::from(std::env::var_os("HOME").unwrap()).join(".local/share/blent/osk-restore");
     assert!(
