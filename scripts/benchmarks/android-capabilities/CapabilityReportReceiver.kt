@@ -1,6 +1,5 @@
 package com.blent.benchmark
 
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -8,24 +7,14 @@ import com.blent.DecoderCapabilities
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
 
 /** Shell-only metadata benchmark in a separate package; no capture is started. */
-class CapabilityReportReceiver : BroadcastReceiver() {
-    companion object { private val active = AtomicBoolean() }
-    override fun onReceive(context: Context, intent: Intent) {
-        if (!active.compareAndSet(false, true)) return
-        val completion = goAsync()
-        Thread({
-            try {
-                val result = try { runBlocking { measure() } }
-                    catch (error: Exception) { JSONObject().put("error", error.stackTraceToString()) }
-                result.put("run_id", intent.getStringExtra("run_id"))
-                File(context.filesDir, "capabilities.json").writeText(result.toString(2))
-            } finally { active.set(false); completion.finish() }
-        }, "blent-capability-benchmark").start()
-    }
+class CapabilityReportReceiver : BenchmarkReceiverBase() {
+    override val resultFile = "capabilities.json"
+    override val workerName = "blent-capability-benchmark"
+
+    override fun result(context: Context, intent: Intent): JSONObject = try { runBlocking { measure() } }
+        catch (error: Exception) { JSONObject().put("error", error.stackTraceToString()) }
 
     private suspend fun measure(): JSONObject {
         val rows = JSONArray()

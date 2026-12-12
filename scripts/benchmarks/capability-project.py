@@ -2,44 +2,28 @@
 """Build an isolated, shell-only metadata benchmark using cached dependencies."""
 import argparse
 import hashlib
-import importlib.util
-import json
 from pathlib import Path
 import shutil
-import subprocess
+import android_project as builder
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
-def decoder_builder():
-    spec = importlib.util.spec_from_file_location('decoder_project', ROOT / 'scripts/benchmarks/decoder-project.py')
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
-
-
 def prepare(args):
-    directory = decoder_builder().prepare(args)
+    directory = builder.prepare(args.directory, args.package, args.revision)
     shutil.copy2(ROOT / 'android/local.properties', directory / 'local.properties')
-    receiver = ROOT / 'scripts/benchmarks/android-capabilities/CapabilityReportReceiver.kt'
-    shutil.copy2(receiver, directory / 'app/src/main/java/CapabilityReportReceiver.kt')
-    manifest = directory / 'app/src/main/AndroidManifest.xml'
-    declaration = ('<receiver android:name="com.blent.benchmark.CapabilityReportReceiver" '
-                   'android:exported="true" android:permission="android.permission.DUMP" />')
-    manifest.write_text(manifest.read_text().replace('</application>', declaration + '</application>'))
+    builder.add_receiver(directory, 'CapabilityReportReceiver.kt', 'com.blent.benchmark')
     return directory
 
 
 def provenance(directory, args):
-    apk = directory / 'app/build/outputs/apk/debug/app-debug.apk'
     originals = directory / 'originals'
     sources = {p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in originals.glob('*.kt')}
     receiver = directory / 'app/src/main/java/CapabilityReportReceiver.kt'
-    result = dict(revision=args.revision or 'working-tree', package=args.package,
-                  apk_sha256=hashlib.sha256(apk.read_bytes()).hexdigest(), sources=sources,
-                  benchmark_sha256=hashlib.sha256(receiver.read_bytes()).hexdigest(), offline=True)
-    (directory / 'capability-provenance.json').write_text(json.dumps(result, indent=2) + '\n')
-    return apk
+    result = dict(revision=args.revision or 'working-tree', package=args.package, sources=sources,
+                  benchmark_sha256=hashlib.sha256(receiver.read_bytes()).hexdigest(),
+                  receiver_base_sha256=hashlib.sha256(builder.receiver_base_path(directory, 'com.blent.benchmark').read_bytes()).hexdigest(), offline=True)
+    return builder.provenance(directory, 'capability-provenance.json', result)
 
 
 def main():
@@ -49,9 +33,9 @@ def main():
     parser.add_argument('--revision')
     args = parser.parse_args()
     if args.revision:
-        args.revision = subprocess.check_output(['git', 'rev-parse', '--verify', args.revision + '^{commit}'], cwd=ROOT, text=True).strip()
+        args.revision = builder.resolve_revision(args.revision)
     directory = prepare(args)
-    subprocess.run([str(ROOT / 'android/gradlew'), '-p', str(directory), '--offline', '--no-daemon', ':app:assembleDebug'], check=True)
+    builder.assemble(directory, offline=True, no_daemon=True)
     print(provenance(directory, args))
 
 

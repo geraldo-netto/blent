@@ -1,29 +1,19 @@
 package com.blent.benchmark
 
-import android.content.*
+import android.content.Context
+import android.content.Intent
 import android.media.*
 import android.opengl.*
 import android.os.*
 import android.view.Surface
 import org.json.*
-import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
 
 /** Synthetic GL frames only. No camera permission, capture, network or production app access. */
-class CameraProbeReceiver : BroadcastReceiver() {
-    companion object { private val active = AtomicBoolean() }
-    override fun onReceive(context: Context, intent: Intent) {
-        if (!active.compareAndSet(false, true)) return
-        val pending = goAsync()
-        Thread {
-            try {
-                val result = try { measure(intent.getBooleanExtra("reverse", false)) }
-                    catch (error: Throwable) { JSONObject().put("error", error.stackTraceToString()) }
-                result.put("run_id", intent.getStringExtra("run_id"))
-                File(context.filesDir, "camera.json").writeText(result.toString(2))
-            } finally { active.set(false); pending.finish() }
-        }.start()
-    }
+class CameraProbeReceiver : BenchmarkReceiverBase() {
+    override val resultFile = "camera.json"
+
+    override fun result(context: Context, intent: Intent): JSONObject = try { measure(intent.getBooleanExtra("reverse", false)) }
+        catch (error: Throwable) { JSONObject().put("error", error.stackTraceToString()) }
     private fun format(width: Int, height: Int) = MediaFormat.createVideoFormat("video/avc", width, height).apply {
         setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
         setInteger(MediaFormat.KEY_BIT_RATE, 4_000_000)

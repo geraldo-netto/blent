@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Build isolated audio CPU/ART probe from exact sources, using cached dependencies."""
 import argparse
-import importlib.util
+import hashlib
 from pathlib import Path
 import re
 import shutil
-import subprocess
+import android_project as builder
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -49,43 +49,28 @@ def main():
     parser.add_argument('--package', choices=['com.blent.audiobench.baseline', 'com.blent.audiobench.candidate'], required=True)
     parser.add_argument('--revision')
     args = parser.parse_args()
-    if args.revision:
-        args.revision = subprocess.check_output(['git', 'rev-parse', '--verify', args.revision + '^{commit}'], cwd=ROOT, text=True).strip()
-    spec = importlib.util.spec_from_file_location('capability_project', ROOT / 'scripts/benchmarks/capability-project.py')
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    builder = module.decoder_builder()
-    directory = builder.prepare(args)
+    args.revision = builder.resolve_revision(args.revision)
+    directory = builder.prepare(args.directory, args.package, args.revision)
     sdk_config = ROOT / 'android/local.properties'
     if sdk_config.exists():
         shutil.copy2(sdk_config, directory / 'local.properties')
-    for name in ['AudioBufferBudget.kt', 'AudioPlaybackQueue.kt', 'AudioClock.kt', 'AudioPackets.kt', 'AudioOutput.kt', 'AudioRoute.kt', 'AudioSpeaker.kt', 'AudioPreferences.kt', 'AudioEndpoint.kt']:
-        source = builder.source(name, args.revision)
-        if source is None:
-            raise SystemExit('Missing audio source: ' + name)
-        (directory / 'originals' / name).write_text(source)
-        (directory / 'app/src/main/java' / name).write_text(source)
+    builder.add_sources(directory, ['AudioBufferBudget.kt', 'AudioPlaybackQueue.kt', 'AudioClock.kt', 'AudioPackets.kt',
+                                    'AudioOutput.kt', 'AudioRoute.kt', 'AudioSpeaker.kt', 'AudioPreferences.kt',
+                                    'AudioEndpoint.kt'], args.revision)
     direct_packets(directory)
     add_pipeline(directory)
-    receiver = ROOT / 'scripts/benchmarks/android-audio/AudioQueueReceiver.kt'
-    shutil.copy2(receiver, directory / 'app/src/main/java/AudioQueueReceiver.kt')
-    manifest = directory / 'app/src/main/AndroidManifest.xml'
-    declaration = ('<receiver android:name="com.blent.benchmark.AudioQueueReceiver" '
-                   'android:exported="true" android:permission="android.permission.DUMP" />')
-    manifest.write_text(manifest.read_text().replace('</application>', declaration + '</application>'))
+    receiver = builder.add_receiver(directory, 'AudioQueueReceiver.kt', 'com.blent.benchmark')
     build = directory / 'app/build.gradle.kts'
     build.write_text(build.read_text() + '\ndependencies { implementation("com.squareup.okhttp3:okhttp:4.12.0") }\n')
-    subprocess.run([str(ROOT / 'android/gradlew'), '-p', str(directory), '--offline', '--no-daemon', ':app:assembleDebug'], check=True)
+    builder.assemble(directory, offline=True, no_daemon=True)
     # Reuse provenance hashing, naming the actual benchmark source explicitly.
-    import hashlib, json
-    apk = directory / 'app/build/outputs/apk/debug/app-debug.apk'
     result = dict(revision=args.revision or 'working-tree', package=args.package, offline=True,
-        apk_sha256=hashlib.sha256(apk.read_bytes()).hexdigest(),
         benchmark_sha256=hashlib.sha256(receiver.read_bytes()).hexdigest(),
+        receiver_base_sha256=hashlib.sha256(builder.receiver_base_path(directory, 'com.blent.benchmark').read_bytes()).hexdigest(),
         mode_sha256=hashlib.sha256((ROOT / "scripts/benchmarks/android-audio/AudioModeProbe.kt").read_bytes()).hexdigest(),
         pipeline_sha256=hashlib.sha256((ROOT / "scripts/benchmarks/android-audio/AudioPipelineProbe.kt").read_bytes()).hexdigest(),
         sources={p.name: hashlib.sha256(p.read_bytes()).hexdigest() for p in (directory / 'originals').glob('*.kt')})
-    (directory / 'audio-provenance.json').write_text(json.dumps(result, indent=2) + '\n')
+    apk = builder.provenance(directory, 'audio-provenance.json', result)
     print(apk)
 
 

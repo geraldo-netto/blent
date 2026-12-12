@@ -1,37 +1,30 @@
 package com.blent
 
-import android.content.*
+import com.blent.benchmark.BenchmarkReceiverBase
+import android.content.Context
+import android.content.Intent
 import android.graphics.SurfaceTexture
 import android.os.*
 import android.view.Surface
 import kotlinx.coroutines.*
 import org.json.*
 import java.io.File
-import java.util.concurrent.atomic.*
+import java.util.concurrent.atomic.AtomicInteger
 
-class WorkerAcceptanceReceiver : BroadcastReceiver() {
-    companion object { private val active = AtomicBoolean() }
-    override fun onReceive(context: Context, intent: Intent) {
-        if (!active.compareAndSet(false, true)) return
-        val pending = goAsync()
-        Thread {
-            try {
-                val runId = intent.getStringExtra("run_id")
-                val mode = intent.getStringExtra("scenario")
-                val result = try {
-                    runBlocking { exerciseScenario(context.applicationContext, intent, mode, runId) }
-                } catch (error: Throwable) {
-                    JSONObject().put("error", error.stackTraceToString())
-                }
-                result.put("run_id", runId)
-                val filename = when (mode) {
-                    "death-link" -> "death-link.json"
-                    "replacement" -> "replacement.json"
-                    else -> "workers.json"
-                }
-                File(context.filesDir, filename).writeText(result.toString(2))
-            } finally { active.set(false); pending.finish() }
-        }.start()
+class WorkerAcceptanceReceiver : BenchmarkReceiverBase() {
+    override val resultFile = "workers.json"
+
+    override fun outputFile(intent: Intent): String = when (intent.getStringExtra("scenario")) {
+        "death-link" -> "death-link.json"
+        "replacement" -> "replacement.json"
+        else -> resultFile
+    }
+
+    override fun result(context: Context, intent: Intent): JSONObject {
+        val runId = intent.getStringExtra("run_id")
+        val mode = intent.getStringExtra("scenario")
+        return try { runBlocking { exerciseScenario(context.applicationContext, intent, mode, runId) } }
+            catch (error: Throwable) { JSONObject().put("error", error.stackTraceToString()) }
     }
     private suspend fun exerciseScenario(context: Context, intent: Intent, mode: String?, runId: String?): JSONObject =
         when (mode) {

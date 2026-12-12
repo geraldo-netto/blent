@@ -1,6 +1,5 @@
 package com.blent.benchmark
 
-import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -8,30 +7,20 @@ import android.os.Debug
 import com.blent.*
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
-import java.util.concurrent.atomic.AtomicBoolean
 
 /** CPU/ART allocation probe only: never opens a microphone or speaker. */
-class AudioQueueReceiver : BroadcastReceiver() {
-    companion object { private val active = AtomicBoolean() }
-    override fun onReceive(context: Context, intent: Intent) {
-        if (!active.compareAndSet(false, true)) return
-        val completion = goAsync()
-        Thread({
-            try {
-                val result = try { when (intent.getStringExtra("probe")) {
-                    "drift" -> measureDrift()
-                    "pipeline" -> AudioPipelineProbe.measure()
-                    "native-output" -> AudioPipelineProbe.native(context)
-                    "native-output-low" -> AudioPipelineProbe.native(context, true)
-                    "modes" -> AudioModeProbe.measure(intent.getBooleanExtra("reverse", false))
-                    else -> measure()
-                } } catch (error: Exception) { JSONObject().put("error", error.stackTraceToString()) }
-                result.put("run_id", intent.getStringExtra("run_id"))
-                File(context.filesDir, "audio-queue.json").writeText(result.toString(2))
-            } finally { active.set(false); completion.finish() }
-        }, "blent-audio-probe").start()
-    }
+class AudioQueueReceiver : BenchmarkReceiverBase() {
+    override val resultFile = "audio-queue.json"
+    override val workerName = "blent-audio-probe"
+
+    override fun result(context: Context, intent: Intent): JSONObject = try { when (intent.getStringExtra("probe")) {
+        "drift" -> measureDrift()
+        "pipeline" -> AudioPipelineProbe.measure()
+        "native-output" -> AudioPipelineProbe.native(context)
+        "native-output-low" -> AudioPipelineProbe.native(context, true)
+        "modes" -> AudioModeProbe.measure(intent.getBooleanExtra("reverse", false))
+        else -> measure()
+    } } catch (error: Exception) { JSONObject().put("error", error.stackTraceToString()) }
 
     private fun measureDrift(): JSONObject {
         repeat(3) { drift(1000) }

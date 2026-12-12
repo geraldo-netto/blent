@@ -3,12 +3,11 @@
 import argparse
 import hashlib
 import importlib.util
-import json
 from pathlib import Path
 import shutil
 import subprocess
 import tarfile
-from types import SimpleNamespace
+import android_project as project
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -41,14 +40,6 @@ def library_files(bundle):
     return files
 
 
-def decoder_project():
-    path = Path(__file__).with_name('decoder-project.py')
-    spec = importlib.util.spec_from_file_location('project', path)
-    result = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(result)
-    return result
-
-
 def native_build(args, directory):
     compiler = args.ndk / 'toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android27-clang'
     sources = args.native_sources
@@ -71,10 +62,9 @@ def native_build(args, directory):
 
 
 def prepare(args):
-    project = decoder_project()
     directory = args.directory.resolve()
     if not directory.exists():
-        project.prepare(SimpleNamespace(directory=directory, package='com.blent.rectbench', revision=None))
+        project.prepare(directory, 'com.blent.rectbench')
         shutil.copyfile(ROOT / 'android/local.properties', directory / 'local.properties')
     for source in Path(__file__).with_name('android-rect').glob('*.kt'):
         shutil.copyfile(source, directory / 'app/src/main/java' / source.name)
@@ -105,17 +95,16 @@ def main():
     args = parser.parse_args()
     directory = prepare(args)
     native = native_build(args, directory)
-    subprocess.run([str(ROOT / 'android/gradlew'), '-p', str(directory), ':app:testDebugUnitTest', ':app:assembleDebug'], check=True)
-    apk = directory / 'app/build/outputs/apk/debug/app-debug.apk'
+    project.assemble(directory, tasks=(':app:testDebugUnitTest', ':app:assembleDebug'))
     sources = {str(path.relative_to(directory)): hashlib.sha256(path.read_bytes()).hexdigest()
                for path in directory.rglob('*.kt') if 'build' not in path.relative_to(directory).parts}
-    result = dict(package='com.blent.rectbench', apk_sha256=hashlib.sha256(apk.read_bytes()).hexdigest(),
+    result = dict(package='com.blent.rectbench',
                   native=native, sources=sources,
                   revision=subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip(),
                   source_state='working tree; exact copied Kotlin and C hashes required')
     result['native_source_sha256'] = hashlib.sha256((Path(__file__).with_name('android-rect') / 'native/rect_decode.c').read_bytes()).hexdigest()
     result['native_helper_sha256'] = hashlib.sha256((Path(__file__).with_name('android-rect') / 'native/rect_hash.c').read_bytes()).hexdigest()
-    (directory / 'provenance.json').write_text(json.dumps(result, indent=2) + '\n')
+    project.provenance(directory, 'provenance.json', result)
 
 
 if __name__ == '__main__':

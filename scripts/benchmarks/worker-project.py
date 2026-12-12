@@ -2,10 +2,9 @@
 """Offline disposable native acceptance app using production worker IPC/ownership."""
 import argparse
 import hashlib
-import json
 from pathlib import Path
 import shutil
-import subprocess
+import android_project as builder
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -32,16 +31,15 @@ def main():
     assert native.read_text().count(original) == 1
     native.write_text(native.read_text().replace(original, 'WorkerAcceptanceFactory.create(this, task, surface, report)'))
     for path in (ROOT / 'scripts/benchmarks/android-worker-tests').glob('*.kt'):
-        shutil.copy2(path, android / 'app/src/main/java/com/blent' / path.name)
         sources[str(path.relative_to(ROOT))] = hashlib.sha256(path.read_bytes()).hexdigest()
-    manifest = android / 'app/src/main/AndroidManifest.xml'
-    manifest.write_text(manifest.read_text().replace('</application>', '<receiver android:name="com.blent.WorkerAcceptanceReceiver" android:exported="true" android:permission="android.permission.DUMP" /></application>'))
-    subprocess.run([str(ROOT / 'android/gradlew'), '-p', str(android), '--offline', '--no-daemon', ':app:assembleDebug'], check=True)
-    apk = android / 'app/build/outputs/apk/debug/app-debug.apk'
-    result = dict(package="com.blent.workertest", offline=True, sources=sources, apk_sha256=hashlib.sha256(apk.read_bytes()).hexdigest(),
+        if path.name not in {'WorkerAcceptanceReceiver.kt', 'BenchmarkReceiverBase.kt'}:
+            shutil.copy2(path, android / 'app/src/main/java/com/blent' / path.name)
+    builder.add_receiver(android, 'WorkerAcceptanceReceiver.kt', 'com.blent')
+    builder.assemble(android, offline=True, no_daemon=True)
+    result = dict(package="com.blent.workertest", offline=True, sources=sources,
                   factory_substitution='MediaWorkerService.createRun only: production IPC/supervision unchanged; fake native holds/death for a test credential, stock native metadata otherwise')
-    (directory / 'worker-provenance.json').write_text(json.dumps(result, indent=2) + '\n')
-    print(apk)
+    apk = android / 'app/build/outputs/apk/debug/app-debug.apk'
+    print(builder.provenance(directory, 'worker-provenance.json', result, apk))
 
 
 if __name__ == '__main__':
