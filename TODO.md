@@ -37,7 +37,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2294 | open | low | small | Make Audio save guidance agree with the whole-draft restart decision. Verify mixed audio and display edits show accurate scope. See gui/src/audio_settings.rs. |
 | T2300 | open | low | medium | Reuse immutable status and workspace projections between repaints and index tablet identities while preserving order. Verify invalidation from every source and capacity behavior. See gui/src/resource_workspace.rs and common/src/workspace.rs. |
 | T2301 | open | low | small | Skip clean draft comparisons and cache changed TOML paths while edited and saved configurations are unchanged. See gui/src/draft_scope.rs. |
 | T1896 | blocked | medium | small | Requires explicit resumption of Windows work and an authorized native Windows runner. T1271 device and display workspace acceptance. Check T1336 USB manufacturer/model, T1337 ownership, T1338 debugging reservations, T1339 responsive columns, T1598 unavailable inventory with disconnect/forget still accessible and T1551 assigned-display notification with retained Stop action. Verify presentation and keyboard access in small and normal windows. Retain per-function executable-line coverage ≥80%, complexity ≤9 and Windows preview labels. |

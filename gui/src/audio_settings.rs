@@ -118,7 +118,7 @@ impl Panel {
                 connection(ui, options, self.transports());
             },
         );
-        ui.label("Start applies these settings. Save saves preferences; it never starts audio or restarts display sharing.");
+        ui.label("Start applies these audio settings. Save stores pending preferences from all tabs.");
         ui.label(if microphone { "Open Blent on the tablet for microphone permission and background consent. Raw mode may include acoustic echo." }
             else { "Open Blent on the tablet for speaker controls and background consent. Other apps may pause playback through audio focus." });
     }
