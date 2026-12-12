@@ -64,3 +64,29 @@ class CodecDeliveryTests(unittest.TestCase):
                         HOST.quality(raw, decoded, meta)
                 else:
                     self.assertEqual(HOST.quality(raw, decoded, meta)['mse']['text_crop'], 49)
+
+    def test_t2347_profile_checks_source_and_encoded_fixture_provenance(self):
+        profiles = load('codec-profiles')
+        for change in ('before', 'encode', 'inspect', 'elementary'):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as directory:
+                args, meta, scene, _, _ = fixture(Path(directory))
+                args.output.mkdir()
+                pixels = args.corpus / scene['path']
+                def encode(command, folder):
+                    if change == 'encode':
+                        pixels.write_bytes(b'!' * scene['bytes'])
+                    (folder / 'encoded.mkv').write_bytes(b'encoded')
+                    return dict(returncode=0)
+                def inspect(encoded, *_):
+                    if change == 'inspect':
+                        encoded.write_bytes(b'changed')
+                    return {}
+                def elementary(encoded, *_):
+                    if change == 'elementary':
+                        encoded.write_bytes(b'damaged')
+                    return []
+                if change == 'before':
+                    pixels.write_bytes(b'!' * scene['bytes'])
+                with patch.object(HOST, 'encode', side_effect=encode), patch.object(HOST, 'inspect', side_effect=inspect), patch.object(codec_fixtures, 'elementary', side_effect=elementary), self.assertRaises(ValueError):
+                    profiles.trial(args, meta, scene, 'high', 'cabac')
+                self.assertFalse(any(args.output.rglob('result.json')))

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """T400: isolate stock VAAPI H.264 profile/entropy controls and preserve fixtures."""
+import codec_artifacts as ARTIFACTS
 import codec_host as HOST
 import codec_fixtures as FIXTURE
 import argparse
@@ -10,6 +11,7 @@ import shutil
 
 
 def trial(args, meta, scene, profile, coder):
+    source = ARTIFACTS.raw(args.corpus, meta, scene)
     name = f'{scene["scene"]}-{profile}-{coder}'
     folder = args.output / name
     folder.mkdir()
@@ -20,13 +22,18 @@ def trial(args, meta, scene, profile, coder):
     result.update(scene=scene['scene'], profile=profile, coder=coder, quantizer=18, reference_sha256=scene['sha256'])
     if result['returncode'] != 0:
         raise RuntimeError(f'profile encode failed: {folder}')
-    result.update(HOST.inspect(encoded, folder, args.corpus / scene['path'], meta))
+    encoded_hash = ARTIFACTS.digest(encoded)
+    encoded_size = encoded.stat().st_size
+    result.update(HOST.inspect(encoded, folder, source, meta))
+    ARTIFACTS.raw(args.corpus, meta, scene)
+    ARTIFACTS.verify_file(encoded, encoded_hash, encoded_size)
     raw = folder / 'stream.h264'
     result['fixture_command'] = FIXTURE.elementary(encoded, 'h264', raw)
+    ARTIFACTS.verify_file(encoded, encoded_hash, encoded_size)
     frames = FIXTURE.annex_frames(raw)
     fixture = folder / 'stream.bin'
     FIXTURE.write_fixture(fixture, 'video/avc', meta, FIXTURE.config_for(frames[0], 'h264'), frames)
-    result.update(encoded_bytes=encoded.stat().st_size, fixture_sha256=hashlib.sha256(fixture.read_bytes()).hexdigest())
+    result.update(encoded_bytes=encoded_size, sha256=encoded_hash, fixture_sha256=hashlib.sha256(fixture.read_bytes()).hexdigest())
     (folder / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
     print(name, result['encoded_bytes'], result['psnr_db'], flush=True)
 
