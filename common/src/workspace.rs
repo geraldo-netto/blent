@@ -83,8 +83,22 @@ pub struct Catalog {
 }
 
 impl Catalog {
+    pub const MAX_DEVICES: usize = 1024;
+
+    /// Keep devices accepted before the first invalid entry or capacity error.
+    pub fn from_devices(devices: impl IntoIterator<Item = Result<Device>>) -> (Self, Result<()>) {
+        let mut catalog = Self::new(Self::MAX_DEVICES).expect("fixed tablet capacity");
+        let result = devices
+            .into_iter()
+            .try_for_each(|device| catalog.insert(device?));
+        (catalog, result)
+    }
+
     pub fn new(limit: usize) -> Result<Self> {
-        ensure!((1..=1024).contains(&limit), "invalid workspace capacity");
+        ensure!(
+            (1..=Self::MAX_DEVICES).contains(&limit),
+            "invalid workspace capacity"
+        );
         Ok(Self {
             devices: Vec::new(),
             limit,

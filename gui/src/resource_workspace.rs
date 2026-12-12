@@ -27,21 +27,24 @@ impl App {
             Err(error) => {
                 self.message = format!("Tablet list incomplete: {error}");
                 self.feedback_area = crate::FeedbackArea::Display;
-                status.tablets.iter().take(1024).cloned().collect()
+                status
+                    .tablets
+                    .iter()
+                    .take(Catalog::MAX_DEVICES)
+                    .cloned()
+                    .collect()
             }
         }
     }
 
     fn collect_workspace_devices(&mut self, status: &Status) -> Result<Catalog, String> {
-        let mut catalog = Catalog::new(1024).unwrap();
-        for device in status
+        let devices = status
             .tablets
             .iter()
             .cloned()
-            .chain(self.connection.tablets())
-        {
-            catalog.insert(device).map_err(|error| error.to_string())?;
-        }
+            .chain(self.connection.tablets());
+        let (mut catalog, result) = Catalog::from_devices(devices.map(Ok));
+        result.map_err(|error| error.to_string())?;
         if let Some(display) = &status.display {
             add_display_devices(&mut catalog, display)?;
         }

@@ -147,18 +147,18 @@ fn inventory(text: &str) -> Result<Vec<blent_config::workspace::Device>, String>
         tablets::Identity,
         workspace::{Catalog, Device, Presence},
     };
-    let mut catalog = Catalog::new(1024).unwrap();
-    for tablet in listed_tablets(text) {
-        let device = Device::new(
+    let devices = listed_tablets(text).map(|tablet| {
+        Device::new(
             Identity::Adb(tablet.serial.to_owned()),
             tablet.name(),
             Presence::Unknown,
             false,
         )
-        .map_err(|error| error.to_string())?;
-        catalog.insert(device).map_err(|error| error.to_string())?;
-    }
-    Ok(catalog.into_devices())
+    });
+    let (catalog, result) = Catalog::from_devices(devices);
+    result
+        .map(|()| catalog.into_devices())
+        .map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -206,15 +206,13 @@ fn assigned_tablet(
 }
 
 fn merge_inventory(status: &mut Status, inventory: &[blent_config::workspace::Device]) {
-    let mut catalog = blent_config::workspace::Catalog::new(1024).unwrap();
-    for device in status.tablets.drain(..).chain(inventory.iter().cloned()) {
-        if let Err(error) = catalog.insert(device) {
-            status.inventory_error = Some(match status.inventory_error.take() {
-                Some(discovery) => format!("{discovery}; {error}"),
-                None => error.to_string(),
-            });
-            break;
-        }
+    let devices = status.tablets.drain(..).chain(inventory.iter().cloned());
+    let (catalog, result) = blent_config::workspace::Catalog::from_devices(devices.map(Ok));
+    if let Err(error) = result {
+        status.inventory_error = Some(match status.inventory_error.take() {
+            Some(discovery) => format!("{discovery}; {error}"),
+            None => error.to_string(),
+        });
     }
     status.tablets = catalog.into_devices();
 }
