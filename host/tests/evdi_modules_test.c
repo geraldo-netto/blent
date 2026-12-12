@@ -192,14 +192,20 @@ static void t823_exchange_contract(void) {
     for (int n = -2; n < LAT_SAMPLES + 10; n++) frame_exchange_latency_add(&frames, n);
     frame_exchange_latency_add(&frames, 1000000);
     frame_exchange_latency_add(&frames, LLONG_MAX);
-    int samples[LAT_SAMPLES];
-    assert(frame_exchange_latency_take(&frames, NULL, SIZE_MAX) == 0);
-    assert(frame_exchange_latency_take(&frames, samples, 0) == 0);
-    assert(frame_exchange_latency_take(&frames, samples, 7) == 7);
-    for (int n = 0; n < 7; n++) assert(samples[n] == n);
-    assert(frame_exchange_latency_take(&frames, samples, SIZE_MAX) == LAT_SAMPLES - 7);
-    for (int n = 0; n < LAT_SAMPLES - 7; n++) assert(samples[n] == n + 7);
-    assert(frame_exchange_latency_take(&frames, samples, LAT_SAMPLES) == 0);
+    long long samples[LAT_SAMPLES];
+    size_t omitted = 0;
+    assert(frame_exchange_latency_take(&frames, NULL, SIZE_MAX, &omitted) == 0);
+    assert(frame_exchange_latency_take(&frames, samples, 0, &omitted) == 0);
+    assert(frame_exchange_latency_take(&frames, samples, 7, NULL) == 0);
+    assert(frame_exchange_latency_take(&frames, samples, 7, &omitted) == 7);
+    assert(omitted == 12);
+    for (int n = 0; n < 7; n++)
+        assert(samples[n] == n);
+    assert(frame_exchange_latency_take(&frames, samples, SIZE_MAX, &omitted) == LAT_SAMPLES - 7);
+    assert(omitted == 0);
+    for (int n = 0; n < LAT_SAMPLES - 7; n++)
+        assert(samples[n] == n + 7);
+    assert(frame_exchange_latency_take(&frames, samples, LAT_SAMPLES, &omitted) == 0);
     destroy_exchange(&frames);
 }
 

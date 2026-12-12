@@ -47,3 +47,53 @@ static void test_t1692_ranks(void)
     assert(latency_rank(SIZE_MAX, 50) == -1);
     assert(latency_rank(1, UINT_MAX) == -1);
 }
+
+static int t2316_reader;
+static unsigned char *t2316_drain;
+static int t2316_capacity;
+
+static int t2316_writable(struct pollfd *fds, nfds_t count, int timeout)
+{
+    assert(count == 1 && timeout > 0);
+    assert(read(t2316_reader, t2316_drain, t2316_capacity) == t2316_capacity);
+    mock_monotonic_ms += 550;
+    fds->revents = POLLOUT;
+    return 1;
+}
+
+static void test_t2316_long_writes(void)
+{
+    int channel[2];
+    assert(pipe2(channel, O_NONBLOCK) == 0);
+    t2316_reader = channel[0];
+    g_fifo.fd = channel[1];
+    t2316_capacity = fcntl(channel[1], F_GETPIPE_SZ);
+    assert(t2316_capacity > 0 && t2316_capacity <= INT_MAX / 3);
+    int size = 3 * t2316_capacity;
+    unsigned char *pixels = calloc(1, size);
+    t2316_drain = malloc(t2316_capacity);
+    assert(pixels && t2316_drain);
+    frame_exchange_init(&g_frames);
+    writer_state_t state = {.lease = {.data = pixels, .generation = g_frames.generation, .grabbed_us = 1000000}};
+    mock_monotonic_ms = 1000;
+    t1185_poll_observer = t2316_writable;
+    write_writer_frame(&g_writer, &state, size, 1);
+    assert(g_frames.latency_count == 1 && g_frames.latency[0] == 1100000);
+    write_writer_frame(&g_writer, &state, size, 0);
+    assert(g_frames.latency_count == 1);
+    t1185_poll_observer = NULL;
+    close(channel[0]);
+    close(channel[1]);
+    free(t2316_drain);
+    free(pixels);
+    frame_exchange_latency_add(&g_frames, -1);
+    frame_exchange_latency_add(&g_frames, 999999);
+    frame_exchange_latency_add(&g_frames, 1000000);
+    frame_exchange_latency_add(&g_frames, LLONG_MAX);
+    assert(g_frames.latency_count == 4);
+    assert(g_frames.latency[1] == 999999);
+    assert(g_frames.latency[2] == 1000000);
+    assert(g_frames.latency[3] == LLONG_MAX);
+    report_latency(&g_frames);
+    pthread_cond_destroy(&g_frames.ready);
+}

@@ -280,20 +280,33 @@ void frame_exchange_invalidate(frame_exchange_t *frames) {
     frame_exchange_mark_all(frames);
     pthread_mutex_unlock(&frames->mutex);
 }
-void frame_exchange_latency_add(frame_exchange_t *frames, long long micros) {
+
+void frame_exchange_latency_add(frame_exchange_t *frames, long long micros)
+{
+    if (micros < 0)
+        return;
     pthread_mutex_lock(&frames->mutex);
-    if (micros >= 0 && micros < 1000000 && frames->latency_count < LAT_SAMPLES)
-        frames->latency[frames->latency_count++] = (int)micros;
+    if (frames->latency_count < LAT_SAMPLES)
+        frames->latency[frames->latency_count++] = micros;
+    else if (frames->latency_omitted < SIZE_MAX)
+        frames->latency_omitted++;
     pthread_mutex_unlock(&frames->mutex);
 }
-size_t frame_exchange_latency_take(frame_exchange_t *frames, int *samples, size_t capacity) {
-    if (!samples || !capacity) return 0;
+
+size_t frame_exchange_latency_take(frame_exchange_t *frames, long long *samples, size_t capacity,
+                                   size_t *omitted)
+{
+    if (!samples || !capacity || !omitted)
+        return 0;
     pthread_mutex_lock(&frames->mutex);
-    size_t count = (size_t)frames->latency_count;
-    if (count > capacity) count = capacity;
-    memcpy(samples, frames->latency, count * sizeof(int));
-    frames->latency_count -= (int)count;
-    memmove(frames->latency, frames->latency + count, (size_t)frames->latency_count * sizeof(int));
+    size_t count = frames->latency_count;
+    if (count > capacity)
+        count = capacity;
+    memcpy(samples, frames->latency, count * sizeof(*samples));
+    frames->latency_count -= count;
+    memmove(frames->latency, frames->latency + count, frames->latency_count * sizeof(*samples));
+    *omitted = frames->latency_omitted;
+    frames->latency_omitted = 0;
     pthread_mutex_unlock(&frames->mutex);
     return count;
 }

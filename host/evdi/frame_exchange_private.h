@@ -18,7 +18,8 @@ struct frame_exchange {
     atomic_int writer_busy;
     atomic_uint generation;
     long long latest_grab_us, write_grab_us;
-    int latency[LAT_SAMPLES], latency_count;
+    long long latency[LAT_SAMPLES];
+    size_t latency_count, latency_omitted;
 };
 #define FRAME_EXCHANGE_INITIALIZER { .mutex = PTHREAD_MUTEX_INITIALIZER, .demand_fd = -1 }
 

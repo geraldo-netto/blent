@@ -2,9 +2,9 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-static int cmp_int(const void *a, const void *b)
+static int compare_latency(const void *a, const void *b)
 {
-    int x = *(const int *)a, y = *(const int *)b;
+    long long x = *(const long long *)a, y = *(const long long *)b;
     return (x > y) - (x < y);
 }
 
@@ -20,17 +20,18 @@ static int latency_rank(size_t count, unsigned percentile)
 /* Capture-side latency: grab → convert → into the encoder's FIFO. */
 static void report_latency(frame_exchange_t *frames)
 {
-    int snapshot[LAT_SAMPLES];
-    int n = (int)frame_exchange_latency_take(frames, snapshot, LAT_SAMPLES);
+    long long snapshot[LAT_SAMPLES];
+    size_t omitted = 0;
+    int n = (int)frame_exchange_latency_take(frames, snapshot, LAT_SAMPLES, &omitted);
     /* Make the snapshot contract explicit before quantile indexing, including
      * non-LTO builds where the producer's capacity bound is not visible. */
     if (n > 0 && n <= LAT_SAMPLES)
     {
-        qsort(snapshot, (size_t)n, sizeof(int), cmp_int);
+        qsort(snapshot, (size_t)n, sizeof(*snapshot), compare_latency);
         fprintf(stderr,
-                "[evdi-helper] capture→fifo p50 %.1fms p95 %.1fms (first %d samples; cap %d per report)\n",
+                "[evdi-helper] capture→fifo p50 %.1fms p95 %.1fms (first %d samples; cap %d per report) omitted=%zu\n",
                 snapshot[latency_rank((size_t)n, 50)] / 1000.0,
-                snapshot[latency_rank((size_t)n, 95)] / 1000.0, n, LAT_SAMPLES);
+                snapshot[latency_rank((size_t)n, 95)] / 1000.0, n, LAT_SAMPLES, omitted);
     }
 }
 

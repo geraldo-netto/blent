@@ -167,8 +167,10 @@ Capture, encoding, and time already spent assembling an access unit are outside
 that host timer. The helper's separate `capture→fifo` timer begins after
 `evdi_grab_pixels` returns and ends after the frame is written to the FIFO;
 it excludes the compositor wait and the grab itself. Each report retains only
-the first 256 eligible samples (durations from 0 up to, but excluding, 1000 ms)
-since the preceding report. Both percentiles use the first sorted sample whose
+the first 256 successful fresh writes since the preceding report, including
+partial writes that take a second or longer to finish. The helper records
+nonnegative microseconds, excludes keepalive repeats and reports additional
+samples dropped at capacity as `omitted`. Both percentiles use the first sorted sample whose
 cumulative fraction reaches the requested percentage (rank `ceil(n*p/100)`).
 The logged count is sampled observations, not all
 frames; the five-second reporting interval can be delayed. These uncorrelated metrics

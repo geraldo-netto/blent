@@ -677,6 +677,20 @@ fn t750_coalesced_snapshots_preserve_pixels_order_and_retained_leases() {
 }
 
 #[test]
+fn t2316_latency_keeps_long_partial_writes_and_discloses_capacity_loss() {
+    let harness = Harness::build("T2316");
+    harness.run("T2316");
+    let output = Command::new(harness.0.path().join("helper-test"))
+        .arg("T1690")
+        .output()
+        .unwrap();
+    let log = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{log}");
+    assert!(log.contains("omitted=44"), "{log}");
+    assert!(log.contains("omitted=0"), "{log}");
+}
+
+#[test]
 fn t1690_latency_log_discloses_bounded_first_sample_window() {
     let harness = Harness::build("T1690");
     let output = Command::new(harness.0.path().join("helper-test"))

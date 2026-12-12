@@ -1623,6 +1623,7 @@ int main(int argc, char **argv)
         {"T1607", test_t1607_empty_watchdog},
         {"T1688", test_t1688_regular_grabs},
         {"T1690", test_t1690_sample_window},
+        {"T2316", test_t2316_long_writes},
         {"T1692", test_t1692_ranks},
         {"T1689-60", test_t1689_sixty},
         {"T1689-90", test_t1689_ninety},

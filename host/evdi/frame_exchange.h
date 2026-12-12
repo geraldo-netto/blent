@@ -41,8 +41,10 @@ void frame_exchange_update(frame_exchange_t *frames, frame_damage_update_t updat
 void frame_damage_rect(frame_damage_t *damage, int x0, int y0, int x1, int y1, int scale);
 void frame_exchange_invalidate(frame_exchange_t *frames);
 void frame_exchange_latency_add(frame_exchange_t *frames, long long micros);
-/* Drain at most capacity samples; excess samples remain for the next call. */
-size_t frame_exchange_latency_take(frame_exchange_t *frames, int *samples, size_t capacity);
+/* Drain at most capacity nonnegative microsecond samples and the count of
+ * observations dropped since the last successful drain. Undrained samples stay. */
+size_t frame_exchange_latency_take(frame_exchange_t *frames, long long *samples, size_t capacity,
+                                   size_t *omitted);
 
 void frame_exchange_init(frame_exchange_t *frames);
 /* FIFO only, before writer startup. Failure leaves legacy conversion enabled. */
