@@ -15,6 +15,33 @@ When extending a benchmark, import the module that owns the operation.
 For example, `codec_latency` owns paced replay, `codec_artifacts` owns packet
 and fixture framing, and `decoder_device` drives individual decoder trials.
 
+## Cursor cadence on mixed refresh rates
+
+On December 12, 2026, the Linux continuous cursor worker updated its X11 sprite
+about 58 times per second on every virtual output tested. The worker uses one
+60 Hz timer across the desktop. Switching a CRTC to 120 Hz did not increase
+its update rate.
+
+| Configured RandR outputs | Pointer location | Updates/s | Median interval (ms) | 95th percentile interval (ms) | Worker CPU (% of one core) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 59.94 Hz | First output | 57.87 | 16.70 | 19.32 | 1.25 |
+| 120 Hz | First output | 57.89 | 16.57 | 19.38 | 1.00 |
+| 59.94 and 120 Hz | 59.94 Hz output | 57.87 | 16.62 | 19.29 | 1.25 |
+| 59.94 and 120 Hz | 120 Hz output | 57.90 | 16.70 | 19.35 | 1.00 |
+
+Each value is the median of three four-second trials. A private Xorg server
+used the dummy driver (0.4.0-1build1) with 640×480 outputs, an identified
+tablet EDID and a compositor selection owner. The fixture moved the pointer
+every 2.5 ms plus X11 call time and counted changes in mapped sprite position.
+CPU is the worker’s user and system time from procfs divided by elapsed time.
+The 10 ms CPU counter resolution gives 0.25 percentage-point steps per trial.
+All 12 workers exited on owner-pipe closure and released their sprite.
+
+This measures X server geometry. Physical presentation and a change to the
+sampling policy remain open under T2130. The fixture, configured modes, raw
+measurements and binary fingerprint are in
+`/backups/disk2/blent-work/batch7-oOy0Io/evidence/root/t2285/`.
+
 ## Running tablet probes
 
 Build the probe APK on the host. Pass it to the device driver with `--apk`.
