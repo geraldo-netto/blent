@@ -76,13 +76,13 @@ def prepare(args):
     build.write_text(project.BUILD.replace('PACKAGE', 'com.blent.rectbench') + '\ndependencies { testImplementation("junit:junit:4.13.2") }\n')
     main = directory / 'app/src/main/java/MainActivity.kt'
     original = (Path(__file__).with_name('android-decoder') / 'MainActivity.kt').read_text()
-    needle = 'else replay(holder)'
+    needle = 'else replay(surface)'
     assert original.count(needle) == 1
-    mode = '''else if (intent.getBooleanExtra("rect", false)) RectReplay(holder.surface, active).run(
+    mode = '''else if (intent.getBooleanExtra("rect", false)) RectReplay(surface, run.active).run(
                 File(filesDir, "rect.bin"), intent.getIntExtra("seconds", 8),
                 intent.getIntExtra("warmup", 2), intent.getBooleanExtra("verify", false),
                 intent.getBooleanExtra("mapped", false))
-            else replay(holder)'''
+            else replay(surface)'''
     main.write_text(original.replace(needle, mode))
     return directory
 
