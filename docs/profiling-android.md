@@ -22,6 +22,38 @@ packages. Their only permitted launcher is the synthetic USB probe,
 `com.blent.AoaProbeActivity`. An APK that also launches `MainActivity`, or any
 other Activity, is rejected before installation.
 
+## Connection allocation baseline
+
+Run the connection workload from the host with an explicitly selected guest
+serial and the profile APK built above.
+
+```sh
+python3 scripts/benchmarks/android-allocations.py --workload connection \
+  --serial "$serial" --apk android/app/build/outputs/apk/profile/app-profile.apk \
+  --trials 3 --output /tmp/blent-connection-allocations
+```
+
+The driver owns a temporary profile APK install. Each trial starts a fresh
+`:connection_profile` process and exercises the production session, frame runner
+and native stream workers over a private loopback connection. The synthetic peer
+checks one capability record and 256 display offers that are rejected, revoked
+and acknowledged in order. The runner must retire its original I/O workers,
+and the peer thread must exit before the trial records retirement. The driver
+then observes profile-process exit before starting the next trial.
+
+The output includes the APK and source digests, guest fingerprint, per-trial
+process identity, matched wire and lifecycle counts, timings, ART allocation
+and GC, retained memory after a forced collection and process RSS high-water.
+Startup runs from loopback setup to capability receipt. The exchange interval
+runs from capability receipt to the last revocation acknowledgement. Retirement
+runs from transport stop through native I/O and peer exit. ART and memory
+counters include the peer and sampler in the same process. RSS high-water
+covers the process lifetime.
+
+The comparison reports minimum, median and maximum across the matched trials.
+A counter unavailable in any trial has a JSON null comparison. T1910 uses the
+same connected-stage rejection workload for the physical baseline.
+
 SIGKILL, host power loss or an unreachable tablet can prevent cleanup. Reconnect
 and explicitly remove only the named disposable package before retrying:
 

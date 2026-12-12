@@ -30,6 +30,16 @@ open class AllocationProfileActivity : Activity() {
     }
 }
 
+internal fun settledAllocationStats(): JSONObject {
+    // ART allocation counters may be published only at GC boundaries.
+    // Keep forced collections separate from collections during the workload.
+    System.gc()
+    Thread.sleep(150)
+    return allocationRuntimeStats()
+}
+
+internal fun allocationRuntimeStats(): JSONObject = JSONObject().apply { Debug.getRuntimeStats().forEach { (key, value) -> put(key, value) } }
+
 internal object AllocationWorkloads {
     fun run(): JSONObject {
         val rows = JSONArray()
@@ -44,16 +54,6 @@ internal object AllocationWorkloads {
             .put("scope", "Production packet reader and camera packet writer on ART; synthetic payloads; no codec, sensor or display latency measurement")
     }
 
-    private fun settled(): JSONObject {
-        // ART allocation counters may be published only at GC boundaries.
-        // Keep forced collections separate from collections during the workload.
-        System.gc()
-        Thread.sleep(150)
-        return runtime()
-    }
-
-    private fun runtime(): JSONObject = JSONObject().apply { Debug.getRuntimeStats().forEach { (key, value) -> put(key, value) } }
-
     private fun display(name: String, sizes: IntArray, slow: Boolean, reconnect: Boolean): JSONObject {
         val packets = if (reconnect) 1200 else 300
         val stream = PacketStream(sizes)
@@ -62,7 +62,7 @@ internal object AllocationWorkloads {
         var maximum = 0
         var growths = 0
         var last = storage.get(reader)
-        val before = settled()
+        val before = settledAllocationStats()
         val started = System.nanoTime()
         repeat(packets) {
             if (reconnect) reader = VideoPacketReader(stream)
@@ -73,9 +73,9 @@ internal object AllocationWorkloads {
             maximum = maxOf(maximum, current.size)
             if (slow) Thread.sleep(2)
         }
-        val after = runtime()
+        val after = allocationRuntimeStats()
         val elapsed = System.nanoTime() - started
-        val settledAfter = settled()
+        val settledAfter = settledAllocationStats()
         return JSONObject().put("name", name).put("packets", packets).put("before", before)
             .put("after", after).put("settled_after", settledAfter).put("elapsed_ns", elapsed)
             .put("storage_replacements", growths).put("maximum_capacity", maximum)
@@ -85,13 +85,13 @@ internal object AllocationWorkloads {
     private fun camera(): JSONObject {
         val bytes = ByteBuffer.allocateDirect(1024 * 1024)
         val sink = blackholeSink().buffer()
-        val before = settled()
+        val before = settledAllocationStats()
         val started = System.nanoTime()
         repeat(1200) { CameraWire.packet(sink, bytes, 0, if (it % 30 == 0) bytes.capacity() else 64 * 1024) }
         sink.close()
-        val after = runtime()
+        val after = allocationRuntimeStats()
         val elapsed = System.nanoTime() - started
-        val settledAfter = settled()
+        val settledAfter = settledAllocationStats()
         return JSONObject().put("name", "camera-packets").put("packets", 1200)
             .put("before", before).put("after", after).put("settled_after", settledAfter).put("elapsed_ns", elapsed)
             .put("payload_bytes", 40 * 1024 * 1024 + 1160 * 64 * 1024)
