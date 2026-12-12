@@ -1,5 +1,6 @@
 """T400: stock encoder throughput/quality on pinned capture-format NV12 files."""
 import codec_artifacts as ARTIFACTS
+import codec_progress
 import json
 import math
 import mmap
@@ -48,10 +49,10 @@ def warm(path):
 def encode(command, folder):
     usage = resource.getrusage(resource.RUSAGE_CHILDREN)
     started = time.monotonic()
-    result = subprocess.run(command, capture_output=True, text=True, timeout=180)
+    command = codec_progress.progress_command(command)
+    result = codec_progress.run(command, folder / 'encode.log')
     elapsed = time.monotonic() - started
     after = resource.getrusage(resource.RUSAGE_CHILDREN)
-    (folder / 'encode.log').write_text(result.stderr)
     return dict(command=command, returncode=result.returncode, wall_seconds=elapsed,
                 user_seconds=after.ru_utime - usage.ru_utime, system_seconds=after.ru_stime - usage.ru_stime)
 
@@ -92,12 +93,12 @@ def inspect(output, folder, source, meta):
                '-xerror', '-err_detect', 'explode', '-i', str(output),
                '-pix_fmt', 'nv12', '-f', 'rawvideo', '-y', str(decoded)]
     try:
-        result = subprocess.run(command, capture_output=True, text=True, timeout=180)
-        (folder / 'decode.log').write_text(result.stderr)
-        result.check_returncode()
+        command = codec_progress.progress_command(command)
+        log = folder / 'decode.log'
+        codec_progress.run(command, log).check_returncode()
         # T461: some decoder errors still return zero with concealed or truncated
         # output. Error-level diagnostics invalidate the quality measurement.
-        if result.stderr.strip():
+        if log.read_text().strip():
             raise ValueError(f'decoder errors; see {folder / "decode.log"}')
         measured = quality(source, decoded, meta)
         measured['decode_command'] = command

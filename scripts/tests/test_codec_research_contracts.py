@@ -116,7 +116,10 @@ class CodecResearchTests(unittest.TestCase):
             source, meta, scene = corpus(root, 4, 4)
             args = SimpleNamespace(corpus=source, output=root, vaapi_device='/fixture/nonexistent-render')
             process = subprocess.CompletedProcess([], 17, stdout='', stderr='fixture encoder failure')
-            with patch.object(HOST.subprocess, 'run', return_value=process), \
+            def failed(command, log):
+                log.write_text(process.stderr)
+                return process
+            with patch.object(HOST.codec_progress, 'run', side_effect=failed), \
                     patch.object(HOST, 'inspect') as inspect, contextlib.redirect_stdout(io.StringIO()):
                 HOST.trial(args, meta, scene, 'libx264', 18)
             inspect.assert_not_called()

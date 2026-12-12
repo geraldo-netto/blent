@@ -202,3 +202,13 @@ class CodecDeliveryTests(unittest.TestCase):
             self.assertFalse(progress['completed'])
             with self.assertRaises(ValueError):
                 ARTIFACTS.completed_selections(progress)
+
+    def test_t2351_progress_classification_survives_slow_encode(self):
+        import codec_progress
+        state = codec_progress.FrameProgress(0)
+        self.assertEqual(state.observe(b'frame=1', 170), 1)
+        self.assertFalse(state.stalled(200))
+        self.assertIsNone(state.observe(b'frame=1', 300))
+        self.assertTrue(state.stalled(351))
+        self.assertEqual(state.observe(b'frame=2', 352), 2)
+        self.assertFalse(state.stalled(400))
