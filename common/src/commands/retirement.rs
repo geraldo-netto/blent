@@ -1,21 +1,10 @@
 //! Native child observation for the shared, bounded retirement owner.
-use crate::{
-    retirement::{Admission, Observe, Pool},
-    retirement_limits,
-};
-use std::{io, sync::OnceLock};
+use crate::retirement::{Admission, Observe, Pool, PoolCache};
+use std::io;
 pub(super) fn reserve() -> io::Result<Admission> {
-    static POOL: OnceLock<io::Result<Pool>> = OnceLock::new();
-    POOL.get_or_init(|| {
-        Pool::new(retirement_limits::configured(
-            "BLENT_PROCESS_LIMIT",
-            128,
-            4096,
-        )?)
-    })
-    .as_ref()
-    .map_err(|error| io::Error::new(error.kind(), error.to_string()))?
-    .reserve()
+    static POOL: PoolCache = PoolCache::new();
+    POOL.configured("BLENT_PROCESS_LIMIT", 128, 4096, Pool::new)?
+        .reserve()
 }
 pub(super) struct SyncChild {
     pub child: std::process::Child,

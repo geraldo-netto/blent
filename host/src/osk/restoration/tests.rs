@@ -16,20 +16,32 @@ async fn complete(proof: &Completion) {
 
 #[test]
 fn t1441_cached_pool_failure_preserves_error_and_success_keeps_one_slot() {
-    let failed = OnceLock::new();
+    let failed = PoolCache::new();
     failed
-        .set(Err(io::Error::other("original failure")))
-        .unwrap();
+        .get_or_init(|| Err(io::Error::other("original failure")))
+        .unwrap_err();
     for _ in 0..2 {
-        let error = pool(&failed).unwrap_err();
+        let error = failed.get_or_init(|| Pool::new(1)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::Other);
         assert_eq!(error.to_string(), "original failure");
     }
-    let storage = OnceLock::new();
-    let first = pool(&storage).unwrap().reserve().unwrap();
-    assert!(pool(&storage).unwrap().reserve().is_err());
+    let storage = PoolCache::new();
+    let first = storage
+        .get_or_init(|| Pool::new(1))
+        .unwrap()
+        .reserve()
+        .unwrap();
+    assert!(storage
+        .get_or_init(|| Pool::new(1))
+        .unwrap()
+        .reserve()
+        .is_err());
     drop(first);
-    assert!(pool(&storage).unwrap().reserve().is_ok());
+    assert!(storage
+        .get_or_init(|| Pool::new(1))
+        .unwrap()
+        .reserve()
+        .is_ok());
 }
 
 #[tokio::test]

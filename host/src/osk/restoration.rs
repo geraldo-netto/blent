@@ -1,16 +1,9 @@
 //! One direct daemon restoration is admitted before process cutoff.
 use super::{operation::Gate, restore_unlocked, KEYBOARD_OPERATION};
-use blent_config::retirement::{Admission, Completion, Observe, Pool};
-use std::{io, sync::OnceLock, time::Duration};
+use blent_config::retirement::{Admission, Completion, Observe, Pool, PoolCache};
+use std::{io, time::Duration};
 
-static DIRECT: OnceLock<io::Result<Pool>> = OnceLock::new();
-
-fn pool(storage: &OnceLock<io::Result<Pool>>) -> io::Result<&Pool> {
-    storage
-        .get_or_init(|| Pool::new(1))
-        .as_ref()
-        .map_err(|error| io::Error::new(error.kind(), error.to_string()))
-}
+static DIRECT: PoolCache = PoolCache::new();
 
 /// A process-owned reservation for restoring the saved keyboard setting.
 /// Reserve before shutdown; consuming it never admits new process resources.
@@ -21,7 +14,9 @@ pub struct Restoration {
 impl Restoration {
     pub fn new() -> io::Result<Self> {
         Ok(Self {
-            admission: Some(crate::process_retirement::PROCESS.reserve(pool(&DIRECT)?)?),
+            admission: Some(
+                crate::process_retirement::PROCESS.reserve(DIRECT.get_or_init(|| Pool::new(1))?)?,
+            ),
             original: None,
         })
     }

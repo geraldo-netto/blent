@@ -1,24 +1,17 @@
 //! T1439: one native payload remains owned through its original mapping commands.
 use super::{lifetime, InjectDevices, TOUCH_DEVICES};
 use crate::native_commands::ObservedCommands;
-use blent_config::retirement::{Admission, Completion, Observe, Pool};
+use blent_config::retirement::{Admission, Completion, Observe, Pool, PoolCache};
 use blent_config::retirement_work::Cleanup;
 use futures_util::FutureExt;
 use std::{
     io,
-    sync::{atomic::Ordering, Arc, OnceLock},
+    sync::{atomic::Ordering, Arc},
 };
 
 fn pool() -> io::Result<&'static Pool> {
-    static POOL: OnceLock<io::Result<Pool>> = OnceLock::new();
-    initialized_pool(&POOL, lifetime::MAX_BACKENDS)
-}
-
-fn initialized_pool(storage: &OnceLock<io::Result<Pool>>, capacity: usize) -> io::Result<&Pool> {
-    storage
-        .get_or_init(|| Pool::new(capacity))
-        .as_ref()
-        .map_err(|error| io::Error::new(error.kind(), error.to_string()))
+    static POOL: PoolCache = PoolCache::new();
+    POOL.get_or_init(|| Pool::new(lifetime::MAX_BACKENDS))
 }
 
 struct Context {
@@ -198,16 +191,28 @@ mod tests {
 
     #[test]
     fn t1439_payload_pool_rejects_initialization_failure_without_replacing_its_grant() {
-        let failed = OnceLock::new();
+        let failed = PoolCache::new();
         assert_eq!(
-            initialized_pool(&failed, 0).err().unwrap().kind(),
+            failed.get_or_init(|| Pool::new(0)).err().unwrap().kind(),
             io::ErrorKind::InvalidInput
         );
-        assert!(initialized_pool(&failed, 1).is_err());
-        let storage = OnceLock::new();
-        let first = initialized_pool(&storage, 1).unwrap().reserve().unwrap();
-        assert!(initialized_pool(&storage, 2).unwrap().reserve().is_err());
+        assert!(failed.get_or_init(|| Pool::new(1)).is_err());
+        let storage = PoolCache::new();
+        let first = storage
+            .get_or_init(|| Pool::new(1))
+            .unwrap()
+            .reserve()
+            .unwrap();
+        assert!(storage
+            .get_or_init(|| Pool::new(2))
+            .unwrap()
+            .reserve()
+            .is_err());
         drop(first);
-        assert!(initialized_pool(&storage, 1).unwrap().reserve().is_ok());
+        assert!(storage
+            .get_or_init(|| Pool::new(1))
+            .unwrap()
+            .reserve()
+            .is_ok());
     }
 }

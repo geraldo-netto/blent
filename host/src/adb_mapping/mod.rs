@@ -3,14 +3,14 @@
 use crate::usb::{Adb, NativeCommands};
 use anyhow::{ensure, Result};
 use blent_config::retirement::observations::Reservation;
-use blent_config::retirement::{Admission, Completion, Observe, Pool};
+use blent_config::retirement::{Admission, Completion, Observe, Pool, PoolCache};
 use std::{
     io,
     net::TcpListener,
     path::PathBuf,
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex, OnceLock,
+        Arc, Mutex,
     },
     time::Duration,
 };
@@ -92,17 +92,9 @@ pub struct Lease {
 }
 
 fn reserve() -> io::Result<Admission> {
-    static POOL: OnceLock<io::Result<Pool>> = OnceLock::new();
-    POOL.get_or_init(|| {
-        Pool::new(blent_config::retirement_limits::configured(
-            "BLENT_ADB_MAPPING_LIMIT",
-            16,
-            4096,
-        )?)
-    })
-    .as_ref()
-    .map_err(|error| io::Error::new(error.kind(), error.to_string()))?
-    .reserve()
+    static POOL: PoolCache = PoolCache::new();
+    POOL.configured("BLENT_ADB_MAPPING_LIMIT", 16, 4096, Pool::new)?
+        .reserve()
 }
 
 impl Lease {

@@ -452,3 +452,35 @@ async fn t1506_quiet_source_has_no_periodic_follower_polls() {
     println!("T1506 {idle} idle source polls in 500 ms");
     assert_eq!(idle, 0);
 }
+
+#[test]
+fn t2167_configured_owners_keep_their_first_domain_error() {
+    const TEST: &str =
+        "activity_follow::tests::t2167_configured_owners_keep_their_first_domain_error";
+    if std::env::var_os("BLENT_T2167_INVALID_OWNERS").is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", TEST, "--nocapture"])
+            .env("BLENT_T2167_INVALID_OWNERS", "1")
+            .env("BLENT_ACTIVITY_LIMIT", "0")
+            .env("BLENT_CONTROL_WORKERS", "65")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    for _ in 0..2 {
+        assert_eq!(
+            super::pool().unwrap_err().to_string(),
+            "activity admission: Resource limit is out of range"
+        );
+        let error = crate::control_workers::WorkerPool::shared().unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert_eq!(error.to_string(), "Control worker capacity must be 1..64");
+        std::env::set_var("BLENT_ACTIVITY_LIMIT", "1");
+        std::env::set_var("BLENT_CONTROL_WORKERS", "8");
+    }
+}

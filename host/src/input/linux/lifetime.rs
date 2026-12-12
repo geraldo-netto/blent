@@ -1,9 +1,9 @@
 //! T1422: one backend admission retains original constructors and device identity.
-use blent_config::retirement::{Admission, Completion, Observe, Pool};
+use blent_config::retirement::{Admission, Completion, Observe, Pool, PoolCache};
 use std::{
     collections::HashSet,
     io,
-    sync::{Arc, LazyLock, Mutex, OnceLock},
+    sync::{Arc, LazyLock, Mutex},
 };
 
 pub(super) const MAX_BACKENDS: usize = 4096;
@@ -92,16 +92,8 @@ pub(super) fn observe_osk(observations: &OskObservations, proof: Completion) -> 
     Ok(())
 }
 fn pool() -> io::Result<&'static Pool> {
-    static POOL: OnceLock<io::Result<Pool>> = OnceLock::new();
-    POOL.get_or_init(|| {
-        Pool::new(blent_config::retirement_limits::configured(
-            "BLENT_INPUT_LIMIT",
-            64,
-            MAX_BACKENDS,
-        )?)
-    })
-    .as_ref()
-    .map_err(|error| io::Error::new(error.kind(), error.to_string()))
+    static POOL: PoolCache = PoolCache::new();
+    POOL.configured("BLENT_INPUT_LIMIT", 64, MAX_BACKENDS, Pool::new)
 }
 impl Observe for State {
     fn poll_complete(&mut self) -> bool {

@@ -1,9 +1,9 @@
 //! Display route creation and cleanup have one retained, bounded native owner.
 use super::*;
-use blent_config::retirement::{Admission, Completion, Observe, Pool};
+use blent_config::retirement::{Admission, Completion, Observe, Pool, PoolCache};
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Mutex, OnceLock,
+    Arc, Mutex,
 };
 use tokio::sync::{mpsc, oneshot, watch};
 #[cfg(test)]
@@ -162,17 +162,8 @@ impl Drop for Routes {
     }
 }
 fn reserve() -> Result<Admission> {
-    static POOL: OnceLock<std::io::Result<Pool>> = OnceLock::new();
-    let pool = POOL
-        .get_or_init(|| {
-            Pool::new(blent_config::retirement_limits::configured(
-                "BLENT_DISPLAY_ROUTE_LIMIT",
-                16,
-                4096,
-            )?)
-        })
-        .as_ref()
-        .map_err(|error| anyhow::anyhow!("{error}"))?;
+    static POOL: PoolCache = PoolCache::new();
+    let pool = POOL.configured("BLENT_DISPLAY_ROUTE_LIMIT", 16, 4096, Pool::new)?;
     Ok(crate::process_retirement::PROCESS.reserve(pool)?)
 }
 struct Retiring {

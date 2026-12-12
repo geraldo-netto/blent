@@ -8,7 +8,6 @@ use futures_util::{stream::FuturesUnordered, FutureExt, StreamExt};
 use std::{
     future::Future,
     pin::Pin,
-    sync::OnceLock,
     task::{Context, Poll},
     time::Duration,
 };
@@ -17,7 +16,7 @@ use tokio::{
     task::{JoinError, JoinHandle},
 };
 
-use blent_config::retirement::{Admission, Observe, Pool};
+use blent_config::retirement::{Admission, Observe, Pool, PoolCache};
 
 type Completion = Result<Result<()>, JoinError>;
 struct NamedTask {
@@ -58,17 +57,8 @@ pub struct Workers {
 }
 impl Workers {
     pub fn reserve() -> std::io::Result<SessionAdmission> {
-        static POOL: OnceLock<std::io::Result<Pool>> = OnceLock::new();
-        let pool = POOL.get_or_init(|| {
-            Pool::new(blent_config::retirement_limits::configured(
-                "BLENT_SESSION_LIMIT",
-                64,
-                4096,
-            )?)
-        });
-        let pool = pool
-            .as_ref()
-            .map_err(|error| std::io::Error::new(error.kind(), error.to_string()))?;
+        static POOL: PoolCache = PoolCache::new();
+        let pool = POOL.configured("BLENT_SESSION_LIMIT", 64, 4096, Pool::new)?;
         let slot = crate::process_retirement::PROCESS.reserve(pool)?;
         let grace = blent_config::retirement_limits::session_stop_budget()?;
         let reap = blent_config::retirement_limits::reap_budget()?;

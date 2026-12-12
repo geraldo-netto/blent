@@ -3,13 +3,13 @@ use crate::owned_task::Task;
 use anyhow::{ensure, Result};
 use blent_config::{
     host_activity::*,
-    retirement::{Completion, Pool},
+    retirement::{Completion, Pool, PoolCache},
 };
 use futures_util::FutureExt;
 use std::{
     sync::{
         atomic::{AtomicBool, Ordering},
-        Arc, Mutex, OnceLock,
+        Arc, Mutex,
     },
     time::Duration,
 };
@@ -146,16 +146,9 @@ impl Drop for Following {
     }
 }
 fn pool() -> Result<&'static Pool> {
-    static POOL: OnceLock<std::io::Result<Pool>> = OnceLock::new();
-    POOL.get_or_init(|| {
-        Pool::new(blent_config::retirement_limits::configured(
-            "BLENT_ACTIVITY_LIMIT",
-            1,
-            4,
-        )?)
-    })
-    .as_ref()
-    .map_err(|error| anyhow::anyhow!("activity admission: {error}"))
+    static POOL: PoolCache = PoolCache::new();
+    POOL.configured("BLENT_ACTIVITY_LIMIT", 1, 4, Pool::new)
+        .map_err(|error| anyhow::anyhow!("activity admission: {error}"))
 }
 mod recovery;
 use recovery::run;

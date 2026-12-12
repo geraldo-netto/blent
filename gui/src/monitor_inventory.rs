@@ -1,11 +1,11 @@
 //! Published monitor snapshots. Redraw never calls a native inventory provider.
 use blent_config::{
     input_mapping::{Monitor, MonitorInventory, Snapshot},
-    retirement::Pool,
+    retirement::{Pool, PoolCache},
     retirement_work::Thread,
 };
 use std::{
-    sync::{mpsc, Arc, Mutex, OnceLock},
+    sync::{mpsc, Arc, Mutex},
     time::{Duration, Instant},
 };
 
@@ -69,17 +69,8 @@ impl Worker {
         source: impl MonitorInventory + Send + 'static,
         repaint: impl Fn() + Send + 'static,
     ) -> std::io::Result<Self> {
-        static POOL: OnceLock<std::io::Result<Pool>> = OnceLock::new();
-        let pool = POOL
-            .get_or_init(|| {
-                Pool::new(blent_config::retirement_limits::configured(
-                    "BLENT_MONITOR_WORKERS",
-                    1,
-                    64,
-                )?)
-            })
-            .as_ref()
-            .map_err(|e| std::io::Error::new(e.kind(), e.to_string()))?;
+        static POOL: PoolCache = PoolCache::new();
+        let pool = POOL.configured("BLENT_MONITOR_WORKERS", 1, 64, Pool::new)?;
         Self::with_pool(pool, published, source, repaint, Duration::from_secs(2))
     }
     fn with_pool(

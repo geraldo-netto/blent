@@ -5,7 +5,7 @@ use super::{
     timed_out,
 };
 use crate::retirement::Completion;
-use crate::retirement::{Admission, Pool};
+use crate::retirement::{Admission, Pool, PoolCache};
 #[cfg(test)]
 use std::time::Duration;
 use std::{
@@ -13,7 +13,7 @@ use std::{
     process::{Command, ExitStatus, Output, Stdio},
     sync::{
         atomic::{AtomicU8, Ordering},
-        Arc, OnceLock,
+        Arc,
     },
     time::Instant,
 };
@@ -25,17 +25,9 @@ type Sources = [Box<dyn Read + Send>; 2];
 type Collected = io::Result<[Vec<u8>; 2]>;
 
 fn reserve() -> io::Result<Admission> {
-    static POOL: OnceLock<io::Result<Pool>> = OnceLock::new();
-    POOL.get_or_init(|| {
-        Pool::new(crate::retirement_limits::configured(
-            "BLENT_COMMAND_COLLECTORS",
-            128,
-            4096,
-        )?)
-    })
-    .as_ref()
-    .map_err(|error| io::Error::new(error.kind(), error.to_string()))?
-    .reserve()
+    static POOL: PoolCache = PoolCache::new();
+    POOL.configured("BLENT_COMMAND_COLLECTORS", 128, 4096, Pool::new)?
+        .reserve()
 }
 
 pub(super) struct CapturedOutput {

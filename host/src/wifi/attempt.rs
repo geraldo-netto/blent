@@ -3,12 +3,12 @@
 use crate::usb::{Adb, Commands};
 use anyhow::{ensure, Context, Result};
 use blent_config::{
-    retirement::{Completion, Observe, Pool},
+    retirement::{Completion, Observe, Pool, PoolCache},
     retirement_work::Thread,
 };
 use std::{
     collections::HashSet,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::sync::oneshot;
@@ -37,13 +37,9 @@ impl Owners {
         })
     }
     fn shared() -> Result<&'static Self> {
-        static OWNERS: OnceLock<std::io::Result<Owners>> = OnceLock::new();
+        static OWNERS: PoolCache<Owners> = PoolCache::new();
         OWNERS
-            .get_or_init(|| {
-                let n = blent_config::retirement_limits::configured("BLENT_WIFI_ATTEMPTS", 8, 64)?;
-                Self::new(n)
-            })
-            .as_ref()
+            .configured("BLENT_WIFI_ATTEMPTS", 8, 64, Self::new)
             .map_err(|e| anyhow::anyhow!("Wi-Fi attempt owner unavailable: {e}"))
     }
     fn reserve(&self, address: &str) -> Result<(blent_config::retirement::Admission, Address)> {

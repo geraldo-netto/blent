@@ -13,6 +13,8 @@ use std::{
 use std::time::Duration;
 
 pub mod observations;
+mod pool_cache;
+pub use pool_cache::PoolCache;
 
 /// Implementations must poll without blocking. True confirms actual completion,
 /// including any required join/reap. A deadline alone must never return true.

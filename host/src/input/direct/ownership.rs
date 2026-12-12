@@ -1,13 +1,13 @@
 //! Bounded original workers remain sponsored through normal process return.
 use anyhow::{ensure, Result};
-use blent_config::retirement::{Admission, Pool};
-use std::sync::{Mutex, OnceLock};
+use blent_config::retirement::{Admission, Pool, PoolCache};
+use std::sync::Mutex;
 
 struct Owners {
     pool: Pool,
     closed: Mutex<bool>,
 }
-static OWNERS: OnceLock<std::io::Result<Owners>> = OnceLock::new();
+static OWNERS: PoolCache<Owners> = PoolCache::new();
 impl Owners {
     fn new(capacity: usize) -> std::io::Result<Self> {
         Ok(Self {
@@ -17,14 +17,7 @@ impl Owners {
     }
     fn shared() -> Result<&'static Self> {
         OWNERS
-            .get_or_init(|| {
-                Self::new(blent_config::retirement_limits::configured(
-                    "BLENT_INPUT_WORKER_LIMIT",
-                    16,
-                    4096,
-                )?)
-            })
-            .as_ref()
+            .configured("BLENT_INPUT_WORKER_LIMIT", 16, 4096, Self::new)
             .map_err(|error| anyhow::anyhow!("{error}"))
     }
     fn reserve(&self) -> Result<Admission> {

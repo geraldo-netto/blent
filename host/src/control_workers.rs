@@ -1,8 +1,8 @@
 //! Bounded control-thread ownership using the shared retirement budget.
 pub use blent_config::retirement::Completion;
-use blent_config::retirement::{Admission, Pool};
+use blent_config::retirement::{Admission, Pool, PoolCache};
 use blent_config::retirement_work::Thread;
-use std::{io, sync::OnceLock};
+use std::io;
 #[cfg(test)]
 use std::{sync::mpsc, time::Duration};
 #[derive(Clone, Debug)]
@@ -16,7 +16,7 @@ impl WorkerPool {
         self.0.active()
     }
     pub fn shared() -> io::Result<Self> {
-        static POOL: OnceLock<io::Result<WorkerPool>> = OnceLock::new();
+        static POOL: PoolCache<WorkerPool> = PoolCache::new();
         POOL.get_or_init(|| {
             let capacity = match std::env::var("BLENT_CONTROL_WORKERS") {
                 Ok(value) => parse_capacity(&value)?,
@@ -25,9 +25,7 @@ impl WorkerPool {
             };
             Self::new(capacity)
         })
-        .as_ref()
         .cloned()
-        .map_err(|error| io::Error::new(error.kind(), error.to_string()))
     }
 }
 fn validate_capacity(capacity: usize) -> io::Result<()> {

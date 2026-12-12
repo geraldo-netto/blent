@@ -1,26 +1,20 @@
 //! Original OSK operation ownership survives cancellation of its async caller.
 use crate::native_commands::ObservedCommands;
-use blent_config::retirement::{Admission, Completion, Observe, Pool};
-use std::{
-    io,
-    sync::{Arc, OnceLock},
-};
+use blent_config::retirement::{Admission, Completion, Observe, Pool, PoolCache};
+use std::{io, sync::Arc};
 use tokio::sync::{Mutex, OwnedMutexGuard};
 
 #[derive(Default)]
 pub(super) struct Gate {
     serial: Arc<Mutex<()>>,
-    pool: OnceLock<io::Result<Pool>>,
+    pool: PoolCache,
     pub(super) commands: Arc<ObservedCommands>,
 }
 impl Gate {
     pub(super) fn pool(&self) -> io::Result<&Pool> {
         // One serialized operation plus its predecessor's completion publication.
         // Independent of task admission: cleanup must not compete with its sponsor.
-        self.pool
-            .get_or_init(|| Pool::new(2))
-            .as_ref()
-            .map_err(|error| io::Error::new(error.kind(), error.to_string()))
+        self.pool.get_or_init(|| Pool::new(2))
     }
     pub(super) async fn acquire(&self) -> io::Result<Operation> {
         let guard = self.serial.clone().lock_owned().await;

@@ -1,6 +1,6 @@
 //! Global calibration ownership is independent of its parent future's result.
 use blent::native_scope::Scope;
-use blent_config::retirement::Pool;
+use blent_config::retirement::{Pool, PoolCache};
 use std::sync::Arc;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
@@ -84,10 +84,8 @@ async fn begin_with(
 }
 
 fn pool() -> std::io::Result<&'static Pool> {
-    static POOL: std::sync::OnceLock<std::io::Result<Pool>> = std::sync::OnceLock::new();
+    static POOL: PoolCache = PoolCache::new();
     POOL.get_or_init(|| Pool::new(1))
-        .as_ref()
-        .map_err(|error| std::io::Error::new(error.kind(), error.to_string()))
 }
 pub(super) async fn begin(scope: &Scope) -> Option<Calibration> {
     bounded(scope, super::ADMISSION.clone(), pool().ok()?).await
