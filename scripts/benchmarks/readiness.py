@@ -70,7 +70,7 @@ def prepare(folder, variant):
     prepare_crate(folder, MANIFEST)
     files = FILES
     if variant in ('candidate', 'writer-only'):
-        files = [*files, 'host/evdi/monotonic.h']
+        files = [*files, 'host/evdi/monotonic.h', 'host/evdi/control_file.h']
     for name in files:
         if variant in ['baseline', 'writer-only'] and name.endswith('encoder_fifo.rs'):
             continue
@@ -88,6 +88,7 @@ def prepare(folder, variant):
     println!("cargo:rerun-if-changed=fifo_writer.c");
     if std::path::Path::new("monotonic.h").exists() {
         println!("cargo:rerun-if-changed=monotonic.h");
+        println!("cargo:rerun-if-changed=control_file.h");
     }
 }
 ''')

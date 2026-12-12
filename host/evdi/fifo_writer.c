@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "fifo_writer.h"
+#include "control_file.h"
 #include <stdio.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -21,16 +22,10 @@ static int capacity_value(const char *bytes, ssize_t count) {
     }
 }
 
-static int requested_capacity(const char *path) {
-    if (!path) return 1 << 20;
-    int fd = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
-    if (fd < 0) return 1 << 20;
-    struct stat info;
+static int requested_capacity(const char *path)
+{
     char bytes[4];
-    ssize_t count = -1;
-    if (fstat(fd, &info) == 0 && S_ISREG(info.st_mode) && info.st_uid == geteuid())
-        count = read(fd, bytes, sizeof(bytes));
-    close(fd);
+    ssize_t count = read_owned_control(path, bytes, sizeof(bytes), 0, -1);
     return capacity_value(bytes, count) << 20;
 }
 

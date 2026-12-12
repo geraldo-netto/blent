@@ -48,17 +48,17 @@ static void t492_invalid_control(int fifo)
 static void t492_file_restrictions(const char *path)
 {
     char text[160];
-    assert(read_idle_control(NULL, text, sizeof(text), -1) < 0);
-    assert(read_idle_control("/nonexistent/t492", text, sizeof(text), -1) < 0);
+    assert(read_owned_control(NULL, text, sizeof(text), S_IWGRP | S_IWOTH, -1) < 0);
+    assert(read_owned_control("/nonexistent/t492", text, sizeof(text), S_IWGRP | S_IWOTH, -1) < 0);
     assert(chmod(path, 0666) == 0);
-    assert(read_idle_control(path, text, sizeof(text), -1) < 0);
+    assert(read_owned_control(path, text, sizeof(text), S_IWGRP | S_IWOTH, -1) < 0);
     assert(chmod(path, 0600) == 0);
     char link[256];
     snprintf(link, sizeof(link), "%s-link", path);
     assert(symlink(path, link) == 0);
-    assert(read_idle_control(link, text, sizeof(text), -1) < 0);
+    assert(read_owned_control(link, text, sizeof(text), S_IWGRP | S_IWOTH, -1) < 0);
     unlink(link);
-    assert(read_idle_control("/tmp", text, sizeof(text), -1) < 0);
+    assert(read_owned_control("/tmp", text, sizeof(text), S_IWGRP | S_IWOTH, -1) < 0);
 }
 
 static void t492_sparse_deadlines(writer_state_t *state, long long now)

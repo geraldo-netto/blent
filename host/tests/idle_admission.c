@@ -192,10 +192,10 @@ static void test_t1120_reader_boundaries(void)
     idle_control_end(&reader);
     assert(idle_control_begin(&reader, NULL));
     idle_control_end(&reader);
-    assert(advice_current(-1, NULL));
+    assert(control_file_changed(-1, NULL));
     struct stat current = {0};
-    assert(advice_current(-9, &current)); /* Negative means no prior pin. */
-    assert(!advice_current(INT_MAX, &current));
+    assert(control_file_changed(-9, &current)); /* Negative means no prior pin. */
+    assert(!control_file_changed(INT_MAX, &current));
     /* ENOTDIR is an actual open error, independent of effective UID. */
     file = open(path, O_CREAT | O_WRONLY | O_CLOEXEC, 0600);
     assert(file >= 0);

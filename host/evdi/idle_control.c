@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "idle_control.h"
+#include "control_file.h"
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -7,32 +8,6 @@
 #include <stdlib.h>
 #include <sys/stat.h>
 #include <unistd.h>
-
-static int advice_current(int rejected_fd, const struct stat *current)
-{
-    if (rejected_fd < 0)
-        return 1;
-    struct stat original;
-    if (fstat(rejected_fd, &original) != 0)
-        return 0;
-    return original.st_dev != current->st_dev || original.st_ino != current->st_ino;
-}
-
-static ssize_t read_idle_control(const char *path, char *text, size_t capacity, int rejected_fd)
-{
-    if (!path)
-        return -1;
-    int file = open(path, O_RDONLY | O_NONBLOCK | O_NOFOLLOW | O_CLOEXEC);
-    if (file < 0)
-        return -1;
-    struct stat info;
-    ssize_t count = -1;
-    if (fstat(file, &info) == 0 && S_ISREG(info.st_mode) && info.st_uid == geteuid() &&
-        !(info.st_mode & (S_IWGRP | S_IWOTH)) && advice_current(rejected_fd, &info))
-        count = read(file, text, capacity);
-    close(file);
-    return count;
-}
 
 /* Five unsigned fields; return borrowed end cursor for exact-length validation. */
 static const char *idle_fields(const char *text, uintmax_t fields[5])
@@ -75,7 +50,7 @@ static int idle_control_value(char *text, ssize_t count, int source, long long n
 static int read_interval(const char *path, int source, long long now_ms, int rejected_fd)
 {
     char text[160];
-    ssize_t count = read_idle_control(path, text, sizeof(text), rejected_fd);
+    ssize_t count = read_owned_control(path, text, sizeof(text), S_IWGRP | S_IWOTH, rejected_fd);
     return idle_control_value(text, count, source, now_ms);
 }
 
