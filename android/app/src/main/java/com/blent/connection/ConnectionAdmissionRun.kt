@@ -1,10 +1,8 @@
 package com.blent.connection
 
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.*
-import kotlinx.coroutines.channels.Channel
 
 /** Main-process composition: USB permission remains live throughout a single
  * isolated connection worker. Detached/stale metadata grants no TLS authority.
@@ -15,17 +13,14 @@ internal class ConnectionAdmissionRun(
     private val workerFactory: (ConnectionWorkerSpec, (ConnectionWorkerEvent) -> Unit) -> ConnectionWorker,
     private val report: (ConnectionWorkerEvent) -> Unit,
     dispatcher: CoroutineDispatcher = Dispatchers.Default,
-    private val clock: () -> Long,
+    clock: () -> Long,
     nfcPort: ConnectionNfcPort? = null,
 ) : ConnectionWorker {
     private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val gate = Any()
-    private val state = AtomicInteger()
     private val stopping = AtomicBoolean()
     private val error = AtomicReference<Exception?>()
-    private val wake = Channel<Unit>(Channel.CONFLATED)
-    private val waitLimits = spec.waitLimits()
-    private val completed = CompletableDeferred<Unit>()
+    private val reactor = ConnectionReactor(clock, spec.waitLimits(), stopping::get)
     private var cleanup: Deferred<Unit>? = null
     @Volatile private var admission: AccessoryAdmission? = null
     @Volatile private var selected: AccessorySelection? = null
@@ -38,7 +33,7 @@ internal class ConnectionAdmissionRun(
     private val mediaConsumers = arrayOfNulls<ConnectionResourceLease>(ConnectionManagement.Resource.entries.size)
     private val nfc: ConnectionNfcRelay = ConnectionNfcRelay(nfcPort, ::nfcSettled)
 
-    private fun signal() { wake.trySend(Unit) }
+    private fun signal() = reactor.signal()
     private fun current(): Boolean {
         if (stopping.get()) return false
         val selected = selected ?: return false
@@ -141,22 +136,22 @@ internal class ConnectionAdmissionRun(
         val task = execution
         return task?.isCompleted == true
     }
-    override suspend fun execute() {
-        check(state.compareAndSet(0, 1)) { "Admission already executed or retired" }
-        try {
-            open()
-            val owned = admission ?: return
-            while (!step(owned)) waitWake()
-            error.get()?.let { throw it }
-            val task = execution
-            if (task?.isCompleted == true && !stopping.get()) task.await()
-        } finally {
-            withContext(NonCancellable) {
-                this@ConnectionAdmissionRun.cancel()
-                try { settle() } catch (_: Exception) { /* Retained for explicit retire/retry. */ }
-                state.set(2); completed.complete(Unit)
-            }
-        }
+    override suspend fun execute() = reactor.execute(
+        duplicateMessage = "Admission already executed or retired",
+        prepare = { open(); admission },
+        step = ::step,
+        wait = { waitWake() },
+        finish = ::finish,
+        afterStep = ::awaitExecution,
+    )
+    private suspend fun awaitExecution() {
+        error.get()?.let { throw it }
+        val task = execution
+        if (task?.isCompleted == true && !stopping.get()) task.await()
+    }
+    private suspend fun finish() {
+        cancel()
+        try { settle() } catch (_: Exception) { /* Retained for explicit retire/retry. */ }
     }
     private fun revokeDisplay() = synchronized(gate) {
         val lease = displayed ?: return@synchronized
@@ -181,12 +176,7 @@ internal class ConnectionAdmissionRun(
         execution?.cancel()
         signal()
     }
-    private suspend fun waitWake() {
-        val deadline = ConnectionDeadline.observe(admission as? ConnectionDeadlineSource)
-        val fallback = ConnectionWait.fallback(waitLimits, stopping.get())
-        val delay = ConnectionWait.delayMs(clock(), deadline, fallback)
-        awaitConnectionWake(wake, delay)
-    }
+    private suspend fun waitWake() = reactor.waitWake(admission as? ConnectionDeadlineSource)
     private fun nativeCleanup(): Deferred<Unit> {
         val task = synchronized(gate) {
             val previous = cleanup
@@ -207,7 +197,7 @@ internal class ConnectionAdmissionRun(
             "Admission or connection retirement is unconfirmed"
         }
         retired = true
-        scope.cancel(); wake.close()
+        scope.cancel(); reactor.closeWake()
     }
     private suspend fun awaitRetirement(task: Deferred<Unit>) {
         while (true) {
@@ -221,10 +211,7 @@ internal class ConnectionAdmissionRun(
     }
     override suspend fun retire() {
         cancel()
-        if (state.compareAndSet(0, 2)) completed.complete(Unit)
-        check(withTimeoutOrNull(spec.io.retirementTimeoutMs + 6000) { completed.await(); true } == true) {
-            "Admission reactor has not completed"
-        }
+        reactor.awaitRetirement(spec.io.retirementTimeoutMs + 6000, "Admission reactor has not completed")
         settle()
     }
 }

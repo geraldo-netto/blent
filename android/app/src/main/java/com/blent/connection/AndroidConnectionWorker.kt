@@ -2,12 +2,8 @@ package com.blent.connection
 
 import android.os.SystemClock
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
 
-import kotlinx.coroutines.CompletableDeferred
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
 /** Authenticated setup supplies the ticket/window; media consent remains owned
@@ -28,15 +24,12 @@ internal class AndroidConnectionWorker(
     private val clock: () -> Long = SystemClock::elapsedRealtime,
     runner: ConnectionRunFactory? = null,
 ) : ConnectionWorker {
-    private val state = AtomicInteger(0)
     private val stopping = AtomicBoolean()
-    private val wake = Channel<Unit>(Channel.CONFLATED)
-    private val waitLimits = spec.waitLimits()
+    private val reactor = ConnectionReactor(clock, spec.waitLimits(), stopping::get)
     private val runner = runner ?: ConnectionRunFactory { input ->
         tabletConnectionRun(spec, input.ready, ::signal) { input.endpoints }
     }
     private val commands = Channel<ConnectionWorkerCommand>(32)
-    private val completed = CompletableDeferred<Unit>()
     private var displayed: LocalDisplayRoute? = null
     private var nfcRoute: LocalNfcRoute? = null
     private val publications = ConsentMediaLease.resources.associateWith { ConsentMediaPublication(report) }
@@ -44,10 +37,10 @@ internal class AndroidConnectionWorker(
     @Volatile private var uncertain = false
     @Volatile private var retirementError: Exception? = null
 
-    private fun signal() { wake.trySend(Unit) }
+    private fun signal() = reactor.signal()
     private fun current(): Boolean = !stopping.get()
     override fun command(value: ConnectionWorkerCommand): Boolean =
-        (current() || value.isConsumerRetirement()) && state.get() != 2 &&
+        (current() || value.isConsumerRetirement()) && !reactor.retired() &&
             commands.trySend(value).isSuccess.also { if (it) signal() }
     override fun cancel() { stopping.set(true); signal() }
 
@@ -59,16 +52,14 @@ internal class AndroidConnectionWorker(
         uncertain = false
         if (!current()) checkNotNull(runtime).stop()
     }
-    override suspend fun execute() {
-        check(state.compareAndSet(0, 1)) { "Connection worker already executed or retired" }
-        try {
-            create()
-            val owned = runtime ?: return
-            while (!step(owned)) waitWake(owned)
-        } finally {
-            withContext(NonCancellable) { finish() }
-        }
-    }
+    override suspend fun execute() = reactor.execute(
+        duplicateMessage = "Connection worker already executed or retired",
+        prepare = { create(); runtime },
+        step = ::step,
+        wait = ::waitWake,
+        finish = ::finish,
+        close = { commands.close(); reactor.closeWake() },
+    )
     private fun controls(owned: ConnectionRuntime) {
         repeat(32) {
             val command = commands.tryReceive().getOrNull() ?: return
@@ -115,12 +106,8 @@ internal class AndroidConnectionWorker(
         previous?.let { report(ConnectionWorkerEvent.NfcClosed(it.lease)) }
         selected?.let { report(ConnectionWorkerEvent.NfcRoute(it)) }
     }
-    private suspend fun waitWake(owned: ConnectionRuntime) {
-        val deadline = ConnectionDeadline.observe(owned as? ConnectionDeadlineSource)
-        val fallback = ConnectionWait.fallback(waitLimits, stopping.get())
-        val delay = ConnectionWait.delayMs(clock(), deadline, fallback)
-        awaitConnectionWake(wake, delay)
-    }
+    private suspend fun waitWake(owned: ConnectionRuntime) =
+        reactor.waitWake(owned as? ConnectionDeadlineSource)
     private suspend fun cleanup(owned: ConnectionRuntime): Boolean {
         owned.stop()
         val result = withTimeoutOrNull(spec.io.retirementTimeoutMs) {
@@ -140,16 +127,10 @@ internal class AndroidConnectionWorker(
             val owned = runtime
             check(!uncertain && (owned == null || cleanup(owned))) { "Connection native retirement is unconfirmed" }
         } catch (failure: Exception) { retirementError = failure }
-        finally {
-            state.set(2); commands.close(); wake.close(); completed.complete(Unit)
-        }
     }
     override suspend fun retire() {
         cancel()
-        if (state.compareAndSet(0, 2)) completed.complete(Unit)
-        check(withTimeoutOrNull(spec.io.retirementTimeoutMs + spec.timerMs) { completed.await(); true } == true) {
-            "Connection actor has not retired"
-        }
+        reactor.awaitRetirement(spec.io.retirementTimeoutMs + spec.timerMs, "Connection actor has not retired")
         retirementError?.let { throw it }
     }
 }
