@@ -4,6 +4,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class AudioIdentityTest {
+    @Test fun t2418PauseDiscardsQueuedAndStillBorrowedPreLossPcm() {
+        val queue = AudioPlaybackQueue(20) { 0 }
+        val original = queue.focusEpoch
+        repeat(2) { queue.received(original, AudioBlock(ShortArray(960))) }
+        queue.pause()
+        val fresh = ShortArray(960) { 1 }
+        queue.received(original, AudioBlock(ShortArray(960)))
+        queue.received(queue.focusEpoch, AudioBlock(fresh))
+        assertNull(queue.poll())
+        queue.received(queue.focusEpoch, AudioBlock(ShortArray(960)))
+        assertSame(fresh, queue.poll()!!.samples)
+    }
+
     @Test fun t795_alignedIdentityTransfersRemovedArrayWithExactMetadataAndNoRemainingAlias() {
         var now = 100L
         val queue = AudioPlaybackQueue(20) { now }

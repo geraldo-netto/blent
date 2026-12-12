@@ -94,7 +94,9 @@ observed route change ends capture. An observed speaker-route change requires
 explicit Start again; reconnecting never resumes either direction automatically.
 
 Speaker focus denial prevents playback. Temporary focus loss pauses and clears
-queued sound; focus regain can resume only the same active session. Permanent
+queued sound. Even a rapid regain waits for the renderer to flush native output
+and discard pre-loss samples, including an unfinished read or partial write.
+Focus regain can resume only the same active session. Permanent
 focus loss stops it. Android can recreate a failed playback object and
 discard the interrupted block. The replacement keeps the admitted route; if
 it reports a different route, playback stops and requires explicit Start.

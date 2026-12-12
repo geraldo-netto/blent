@@ -23,11 +23,15 @@ internal class AudioPlayback(private val context: Context,
     }
     private suspend fun stream(socket: Socket, wire: AudioWire, source: okio.BufferedSource,
         player: SpeakerDevice, queue: AudioPlaybackQueue, status: (String) -> Unit) = coroutineScope {
+        // An initially paused stream owns no pre-loss audio. Its first read
+        // can already be waiting for data when focus is granted.
+        val initiallyPaused = player.paused
         val reader = launch(dispatcher) {
             try {
                 while (isActive && !socket.isClosed) {
+                    val epoch = queue.focusEpoch
                     val block = wire.receive(source)
-                    if (!player.paused) queue.offer(block)
+                    if (!player.paused) queue.received(epoch, block)
                 }
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()
@@ -37,7 +41,7 @@ internal class AudioPlayback(private val context: Context,
                 throw error
             } finally { socket.close() }
         }
-        val renderer = launch { render(socket, player, queue, status) }
+        val renderer = launch { render(socket, player, queue, initiallyPaused, status) }
         // A local socket-only Stop also wakes a renderer parked on focus.
         reader.invokeOnCompletion { renderer.cancel() }
         try {
@@ -47,22 +51,27 @@ internal class AudioPlayback(private val context: Context,
             reader.join()
         } finally { reader.cancel(); socket.close(); queue.clear() }
     }
-    private suspend fun render(socket: Socket, player: SpeakerDevice, queue: AudioPlaybackQueue, status: (String) -> Unit) {
+    private suspend fun render(socket: Socket, player: SpeakerDevice, queue: AudioPlaybackQueue,
+        initiallyPaused: Boolean, status: (String) -> Unit) {
         val silence = ShortArray(960)
-        var previous: Boolean? = null
+        var mayHaveAudio = !initiallyPaused
         var reportAt = 0L
         while (currentCoroutineContext().isActive && !socket.isClosed) {
-            val paused = player.paused
-            val changed = previous != paused
-            if (previous != null && changed) queue.clear()
-            val now = SystemClock.elapsedRealtime()
-            if (changed || now >= reportAt) {
-                status(if (paused) "Speaker playback paused for another app." else "Speaker sharing · ${player.description()} · ${queue.driftDescription()}")
-                reportAt = now + 1000
+            if (player.paused) {
+                if (mayHaveAudio) queue.pause()
+                status("Speaker playback paused for another app.")
+                player.awaitReady()
+                reportAt = 0L
+            } else {
+                val now = SystemClock.elapsedRealtime()
+                if (now >= reportAt) {
+                    status("Speaker sharing · ${player.description()} · ${queue.driftDescription()}")
+                    reportAt = now + 1000
+                }
+                renderFrame(socket, player, queue, silence)
             }
-            previous = paused
-            if (paused) { queue.clear(); player.awaitReady() }
-            else renderFrame(socket, player, queue, silence)
+            // A second loss can already be pending when the first wait returns.
+            mayHaveAudio = true
         }
     }
     private suspend fun renderFrame(socket: Socket, player: SpeakerDevice, queue: AudioPlaybackQueue, silence: ShortArray) {

@@ -17,7 +17,9 @@ internal interface OutputTrack : AutoCloseable {
 }
 internal interface OutputFocus : AutoCloseable {
     fun paused(): Boolean
-    /** Cancellable wait for focus; permanent loss/closure must fail the wait. */
+    /** A transient loss stays paused until the renderer has discarded queued
+     * samples and flushed native output. Only that renderer acknowledges the
+     * loss here. Permanent loss/closure must fail the cancellable wait. */
     suspend fun awaitReady()
 }
 internal enum class SpeakerWrite { Written, Reset, Paused }

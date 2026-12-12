@@ -9,7 +9,8 @@ import kotlinx.coroutines.flow.*
 
 /** OS focus notifications only update state; native playback stays on its IO owner. */
 internal class AudioFocus(private val manager: AudioManager, attributes: AudioAttributes) : OutputFocus {
-    private val state = MutableStateFlow(0)
+    private enum class State { REQUESTING, READY, PAUSED, REGAINED, LOST, CLOSED }
+    private val state = MutableStateFlow(State.REQUESTING)
     private val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
         .setAudioAttributes(attributes).setWillPauseWhenDucked(true)
         .setOnAudioFocusChangeListener(::changed, Handler(Looper.getMainLooper())).build()
@@ -17,27 +18,37 @@ internal class AudioFocus(private val manager: AudioManager, attributes: AudioAt
         if (manager.requestAudioFocus(request) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
             close(); error("Speaker audio focus denied.")
         }
-        state.compareAndSet(0, 1)
+        state.compareAndSet(State.REQUESTING, State.READY)
     }
     private fun changed(value: Int) {
-        val next = when (value) {
-            AudioManager.AUDIOFOCUS_GAIN -> 1
-            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> 2
-            else -> 3
+        state.update { current ->
+            when (current) {
+                State.LOST, State.CLOSED -> current
+                else -> transition(current, value)
+            }
         }
-        state.update { current -> if (current >= 3) current else next }
     }
+    // A gain never erases a pause before the renderer has discarded queued PCM
+    // and flushed the track. Repeated gains retain the same obligation.
+    private fun transition(current: State, value: Int): State = when (value) {
+        AudioManager.AUDIOFOCUS_GAIN ->
+            if (current == State.PAUSED || current == State.REGAINED) State.REGAINED else State.READY
+        AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> State.PAUSED
+        else -> State.LOST
+    }
+
     override fun paused(): Boolean {
         val current = state.value
-        check(current < 3) { "Speaker audio focus lost. Start again on your computer." }
-        return current != 1
+        check(current != State.LOST && current != State.CLOSED) { "Speaker audio focus lost. Start again on your computer." }
+        return current != State.READY
     }
     override suspend fun awaitReady() {
-        val ready = state.first { it != 0 && it != 2 }
-        check(ready < 3) { "Speaker audio focus lost. Start again on your computer." }
+        val ready = state.first { it != State.REQUESTING && it != State.PAUSED }
+        check(ready != State.LOST && ready != State.CLOSED) { "Speaker audio focus lost. Start again on your computer." }
+        if (ready == State.REGAINED) state.compareAndSet(ready, State.READY)
     }
     override fun close() {
-        if (state.getAndUpdate { 4 } != 4) manager.abandonAudioFocusRequest(request)
+        if (state.getAndUpdate { State.CLOSED } != State.CLOSED) manager.abandonAudioFocusRequest(request)
     }
 }
 

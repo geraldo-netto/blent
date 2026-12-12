@@ -12,6 +12,19 @@ internal class AudioPlaybackQueue(targetMs: Int, private val clock: () -> Long) 
     private var phase = 0L
     private var ppm = 0
     private var measured: Int? = null
+    // One socket reader may be inside receive while the renderer clears the
+    // queue. Its earlier read cannot reintroduce PCM from before focus loss.
+    class FocusEpoch
+    @Volatile var focusEpoch = FocusEpoch()
+        private set
+    @Synchronized fun pause() {
+        focusEpoch = FocusEpoch()
+        clear()
+    }
+    @Synchronized fun received(epoch: FocusEpoch, block: AudioBlock) {
+        if (epoch === focusEpoch) offer(block)
+    }
+
     /** Transfers PCM ownership to the queue; callers must not mutate it. */
     @Synchronized fun offer(block: AudioBlock) {
         require(block.samples.size == 960)

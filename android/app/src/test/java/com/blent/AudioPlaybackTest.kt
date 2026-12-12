@@ -281,6 +281,57 @@ class AudioPlaybackTest {
             assertEquals(0, player.starts); assertEquals(1, player.closes)
         }
     }
+    // The renderer remains inside its first wait while the reader fills the
+    // four-block prebuffer. A second loss arrives before the next render pass.
+    private class ConsecutiveLosses : SpeakerDevice {
+        val firstGain = CompletableDeferred<Unit>()
+        private val secondLoss = CompletableDeferred<Unit>()
+        private var received = 0
+        var waits = 0
+        var sample: Short? = null
+        var socket: Socket? = null
+        override val paused: Boolean get() {
+            if (!firstGain.isCompleted) return true
+            if (waits != 1) return false
+            if (++received == 5) secondLoss.complete(Unit)
+            return secondLoss.isCompleted
+        }
+        override suspend fun awaitReady() {
+            if (++waits == 1) {
+                firstGain.complete(Unit)
+                secondLoss.await()
+            }
+        }
+        override fun start() {}
+        override fun description() = "focus fixture"
+        override suspend fun write(chunk: PlaybackChunk): SpeakerWrite {
+            sample = chunk.samples.first()
+            checkNotNull(socket).close()
+            return SpeakerWrite.Written
+        }
+        override fun close() {}
+    }
+
+    @Test fun t2418SecondLossBeforeRendererResumesDiscardsInterveningPcm() = runBlocking(Dispatchers.IO) {
+        ServerSocket(0).use { server ->
+            val endpoint = endpoint(server.localPort)
+            val player = ConsecutiveLosses()
+            val peer = async { server.accept().use { socket ->
+                socket.soTimeout = 2000
+                socket.getInputStream().readNBytes(76)
+                socket.getOutputStream().write(grant(endpoint))
+                player.firstGain.await()
+                repeat(5) { socket.getOutputStream().write(packet(it.toLong())) }
+                assertEquals(-1, socket.getInputStream().read())
+            } }
+            val playback = AudioPlayback(RuntimeEnvironment.getApplication()) { _, _ -> player }
+            playback.run(endpoint, AudioPreferences(), { player.socket = it }, {})
+            peer.await()
+            assertEquals(2, player.waits)
+            assertEquals("T2418 replayed sound from the first regain", 0.toShort(), player.sample)
+        }
+    }
+
     @Test fun t719_transientFocusReportsPauseAndResumesOnlyCurrentSession() = runBlocking(Dispatchers.IO) {
         ServerSocket(0).use { server ->
             val endpoint = endpoint(server.localPort); val resumed = CompletableDeferred<Unit>()

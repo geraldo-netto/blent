@@ -40,6 +40,59 @@ class AudioSpeakerTest {
         @Implementation protected fun getPerformanceMode() = mode
     }
     private fun attributes() = AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
+
+    private class InterruptibleTrack : OutputTrack {
+        var flushes = 0
+        val offsets = mutableListOf<Int>()
+        var interrupt: (() -> Unit)? = null
+        override fun play() {}
+        override fun flush() { flushes++ }
+        override fun route(): Int? = null
+        override fun description() = "speaker"
+        override fun close() {}
+        override fun write(samples: ShortArray, offset: Int, count: Int): OutputWrite {
+            offsets.add(offset)
+            val pulse = interrupt ?: return OutputWrite(count)
+            interrupt = null
+            pulse()
+            return OutputWrite(20)
+        }
+    }
+
+    @Test fun t2418RapidRegainBetweenWritesRequiresRendererAcknowledgement() = runBlocking {
+        focusInterruption(false)
+    }
+
+    @Test fun t2418RapidRegainDuringPartialWriteDiscardsRemainder() = runBlocking {
+        focusInterruption(true)
+    }
+
+    private suspend fun focusInterruption(partial: Boolean) {
+        val manager = RuntimeEnvironment.getApplication().getSystemService(AudioManager::class.java)
+        val shadow = Shadows.shadowOf(manager)
+        shadow.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_GRANTED)
+        val focus = AudioFocus(manager, attributes())
+        val listener = shadow.lastAudioFocusRequest.listener!!
+        val track = InterruptibleTrack()
+        val pulse = {
+            listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)
+            listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+            listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+        }
+        AudioOutput(AudioBufferBudget(20), { track }, focus) { 0L }.use { player ->
+            player.start()
+            if (partial) track.interrupt = pulse else pulse()
+            val chunk = PlaybackChunk(ShortArray(960), 0L, false)
+            assertEquals(SpeakerWrite.Paused, player.write(chunk))
+            assertTrue(player.paused)
+            assertEquals(if (partial) listOf(0) else emptyList<Int>(), track.offsets)
+            assertEquals(1, track.flushes)
+            player.awaitReady()
+            assertFalse(player.paused)
+            assertEquals(SpeakerWrite.Written, player.write(chunk))
+            assertEquals(1, track.flushes)
+        }
+    }
     @Test fun t801_lowLatencyRequestIsOptionalAndDescriptionUsesGrantedMode() {
         val app = RuntimeEnvironment.getApplication()
         for (requested in listOf(false, true)) {
@@ -101,7 +154,7 @@ class AudioSpeakerTest {
         }
     }
 
-    @Test fun t719_focusDenialTransientDuckPermanentLossAndLateCallbacks() {
+    @Test fun t719_focusDenialTransientDuckPermanentLossAndLateCallbacks() = runBlocking {
         val manager = RuntimeEnvironment.getApplication().getSystemService(AudioManager::class.java)
         val shadow = Shadows.shadowOf(manager)
         shadow.setNextFocusRequestResponse(AudioManager.AUDIOFOCUS_REQUEST_FAILED)
@@ -114,7 +167,10 @@ class AudioSpeakerTest {
         assertFalse(focus.paused())
         for (loss in listOf(AudioManager.AUDIOFOCUS_LOSS_TRANSIENT, AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK)) {
             listener.onAudioFocusChange(loss); assertTrue(focus.paused())
-            listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN); assertFalse(focus.paused())
+            listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
+            assertTrue(focus.paused())
+            focus.awaitReady()
+            assertFalse(focus.paused())
         }
         listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_LOSS)
         listener.onAudioFocusChange(AudioManager.AUDIOFOCUS_GAIN)
