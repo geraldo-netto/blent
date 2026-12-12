@@ -63,15 +63,11 @@ pub(super) fn normalize(packet: &[u8]) -> Result<Cow<'_, [u8]>> {
         packet.len() <= super::protocol::MAX_PACKET,
         "Camera packet exceeds budget"
     );
-    let mut starts = packet
-        .windows(3)
-        .enumerate()
-        .filter_map(|(index, bytes)| (bytes == [0, 0, 1]).then_some(index + 3))
-        .peekable();
+    let mut starts = crate::annex_scan::annex_b_offsets(packet).peekable();
     let mut output = Vec::new();
     let mut copied = 0;
-    while let Some(start) = starts.next() {
-        let end = starts.peek().map_or(packet.len(), |next| next - 3);
+    while let Some((_, start)) = starts.next() {
+        let end = starts.peek().map_or(packet.len(), |&(next, _)| next);
         let nal = &packet[start..end];
         if nal.first().is_some_and(|header| header & 31 == 7) {
             append(&mut output, &packet[copied..start])?;

@@ -53,7 +53,7 @@ fn t1461_packet_rewrite_preserves_other_nals_and_is_idempotent() {
     let suffix = [0, 0, 0, 1, 0x68, 1, 2, 3, 0, 0, 1, 0x65, 4, 5];
     packet.extend_from_slice(&suffix);
     let output = normalize(&packet).unwrap();
-    assert!(output.ends_with(&suffix[1..]));
+    assert!(output.ends_with(&suffix));
     assert_eq!(normalize(&output).unwrap(), output);
     assert!(matches!(normalize(&suffix).unwrap(), Cow::Borrowed(_)));
     let defaults = parse(&normalize(SPS).unwrap())
@@ -90,4 +90,28 @@ fn t1461_malformed_and_oversized_metadata_stays_bounded() {
     let mut output = vec![0; super::super::protocol::MAX_PACKET];
     assert!(append(&mut output, &[1]).is_err());
     assert_eq!(output.len(), super::super::protocol::MAX_PACKET);
+}
+
+#[test]
+fn t2338_sps_budget_and_rewrite_preserve_mixed_prefixes() {
+    for prefix in [&[0, 0, 1][..], &[0, 0, 0, 1][..]] {
+        let before = [0, 0, 1, 0x68, 0x80];
+        let after = [prefix, &[0x65, 0x80, 0, 0, 1, 0x06, 0x80]].concat();
+        // The fixture ends with a trailing zero. Remove it here so each
+        // independently chosen prefix has an unambiguous length.
+        let sps = SPS.strip_suffix(&[0]).unwrap();
+        let packet = [&before[..], sps, &after].concat();
+        let expected = [&before[..], &normalize(SPS).unwrap(), &after].concat();
+        assert_eq!(&*normalize(&packet).unwrap(), expected);
+        for size in [4095, 4096, 4097] {
+            let mut packet = SPS.to_vec();
+            packet.resize(3 + size, 0x7f);
+            packet.extend_from_slice(&after);
+            let result = normalize(&packet);
+            let over = result
+                .as_ref()
+                .is_err_and(|e| e.to_string().contains("exceeds metadata budget"));
+            assert_eq!(over, size > 4096, "prefix={prefix:?} size={size}");
+        }
+    }
 }

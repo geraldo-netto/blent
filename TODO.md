@@ -34,7 +34,6 @@ their supporting artifacts there while the corresponding items still require the
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
 | T2318 | open | medium | small | Stale handoff and excessive drift can allocate anyhow errors on PipeWire callbacks before host/src/bin/audio/handoff.rs:92 and capture.rs:109 discard the payloads. Use an allocation-free rejection result for these expected outcomes. Count allocations through stale input, contention and drift reset, preserving counters and silence behavior. |
-| T2338 | open | medium | small | host/src/camera/source_color.rs:66–79 uses three-byte windows and attributes a leading zero of a following four-byte Annex B delimiter to the previous SPS. A 4,096-byte SPS at that boundary is miscounted and rewriting can alter the following prefix. Use the start and header offsets in host/src/annex_scan.rs. Verify mixed prefixes, exact limits and unchanged non-SPS bytes. |
 | T2339 | open | low | small | After T2338, avoid the intermediate SPS Vec and repeat packet traversal in host/src/camera/source_color.rs:18–85 and camera/decoder.rs:168,190. Append serialized scratch output directly to the bounded destination and carry picture presence from the scan. Verify bytes, retained backing, size limits and allocation counts for changed and unchanged packets. |
 
 ## Desktop interface
