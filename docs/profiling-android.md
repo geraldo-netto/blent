@@ -105,6 +105,38 @@ loopback path owns no accessory, camera or audio device. Raw counters, build
 identities, the exact comparison patch and restoration checks are in
 `/backups/disk2/blent-work/batch7-oOy0Io/evidence/tablet` under `T1527-*`.
 
+
+### Physical display-worker recovery (T1631)
+
+On 2026-12-12, a RugKing Pad 2 Pro on Android 16 (API 36) replayed a fixed
+1280×800 H.264 clip at 30 frames/s through the current display surface,
+private worker, MediaCodec and authenticated control receipt path in a
+temporary profile APK. The production Android main process and desktop
+session remained in place while the tablet display switched to the profile
+Activity.
+
+The steady trial acknowledged 359 of 360 supplied frames. The native
+main-thread counter measured 20 ms of CPU over an 11.67 s live interval.
+In each loss trial, Binder receipts continued during a 2.2 s UI hold.
+The exact original profile display PID was terminated. The app observed
+its Binder death, then finished retiring the original before admitting a
+new worker PID. Each replacement acknowledged 359 of 360 supplied frames.
+Main-thread CPU was 80 and 70 ms over the two approximately 16.72 s live
+intervals. Both replacement workers also retired at teardown.
+
+Twelve physical screenshots matched the changing reference clip in their
+sampled windows. SurfaceFlinger did not supply per-layer presentation
+timestamps. The screenshot matches describe sampled content and the
+render acknowledgements describe the worker/control path.
+
+The original profile APK and tablet foreground were restored. Recovery
+also restored the production display worker and presented two requested
+host colors. Both existing ADB mappings held. The only new persistent
+profile file was the 24-byte AndroidX installer marker. After archiving and
+removing that file, the original inventory, file sizes and file modification
+times matched preflight. Evidence and the exact diagnostic APK and patch
+are in `/backups/disk2/blent-work/batch7-oOy0Io/evidence/tablet/T1631*`.
+
 SIGKILL, host power loss or an unreachable tablet can prevent cleanup. Reconnect
 and explicitly remove only the named disposable package before retrying:
 

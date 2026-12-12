@@ -116,7 +116,8 @@ class DisplayActivityLifecycleTest {
             assertFalse(receipts.single().current())
             repeat(32) { rig.signal(3L + it, 2L + it, true) }
             assertTrue("T1057 unbounded UI hint queue", rig.actions.size <= 1)
-            rig.drain()
+            // The final stop fence must reach the UI while the original worker is held.
+            rig.until { rig.session.powerDemandNow().power.display == DisplayWakeState.ACTIVE }
             old(WorkerEvent.Rendered(8, 2, null))
             assertEquals(1, receipts.size)
             assertEquals("T1057 held original decoder was reused", 1, rig.requests.size)
