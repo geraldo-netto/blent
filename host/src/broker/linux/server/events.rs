@@ -23,11 +23,7 @@ impl Server {
             return Ok(());
         }
         if let Some(job) = self.controller.next_authority()? {
-            self.authority
-                .submit(job)
-                .map_err(|_| anyhow::anyhow!("trust worker unavailable"))?;
-            self.authority_busy = true;
-            return Ok(());
+            return self.submit_authority(job);
         }
         let Some((&id, link)) = self.links.iter().find(|(_, link)| link.verified.is_some()) else {
             return Ok(());
@@ -45,6 +41,10 @@ impl Server {
                 return self.close_requested();
             }
         };
+        self.submit_authority(job)
+    }
+
+    fn submit_authority(&mut self, job: crate::broker::control::AuthorityJob) -> Result<()> {
         self.authority
             .submit(job)
             .map_err(|_| anyhow::anyhow!("trust worker unavailable"))?;

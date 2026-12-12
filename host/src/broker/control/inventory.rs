@@ -68,12 +68,7 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
         for device in devices {
             let id = match targets.get(&device.key) {
                 Some(&id) => id,
-                None => {
-                    ensure!(next <= MAX_COUNTER, "broker identifiers exhausted");
-                    let id = next;
-                    next += 1;
-                    id
-                }
+                None => fresh(&mut next)?,
             };
             replacement.insert(id, device);
         }

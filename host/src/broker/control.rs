@@ -111,6 +111,17 @@ pub struct Controller<K, T> {
     // Physical-location scheduling hints only; never peer authentication.
     automatic: BTreeMap<K, automatic::Retry>,
 }
+fn fresh(next: &mut u64) -> Result<u64> {
+    ensure!(*next <= MAX_COUNTER, "broker identifiers exhausted");
+    let id = *next;
+    *next += 1;
+    Ok(id)
+}
+
+fn known_link<T>(link: Option<T>) -> Result<T> {
+    link.ok_or_else(|| anyhow::anyhow!("unknown link"))
+}
+
 impl<K: Ord + Clone, T: Clone> Controller<K, T> {
     /// saved must originate from the healthy, exclusively owned Trust store.
     /// Keep that store and all subsequent mutations in the authority worker.
@@ -138,12 +149,7 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
             automatic: BTreeMap::new(),
         })
     }
-    fn fresh(&mut self) -> Result<u64> {
-        ensure!(self.next <= MAX_COUNTER, "broker identifiers exhausted");
-        let id = self.next;
-        self.next += 1;
-        Ok(id)
-    }
+
     fn changed(&mut self) -> Result<()> {
         ensure!(self.revision < MAX_COUNTER, "broker revision exhausted");
         self.revision += 1;
@@ -165,7 +171,7 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
             self.clients.len() < self.limits.clients,
             "client capacity reached"
         );
-        let id = self.fresh()?;
+        let id = fresh(&mut self.next)?;
         self.clients.insert(id);
         Ok(id)
     }

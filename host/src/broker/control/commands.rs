@@ -46,7 +46,7 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
             .ok_or_else(|| anyhow::anyhow!("deadline overflow"))?;
         let key = device.key.clone();
         let payload = device.payload.clone();
-        let connection = self.fresh()?;
+        let connection = fresh(&mut self.next)?;
         self.automatic
             .entry(key.clone())
             .or_default()
@@ -80,20 +80,13 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
         now: i64,
     ) -> Result<Action<T>> {
         self.editable()?;
-        let link = self
-            .links
-            .get_mut(&connection)
-            .ok_or_else(|| anyhow::anyhow!("unknown link"))?;
+        let link = known_link(self.links.get_mut(&connection))?;
         ensure!(
             link.ticket.as_ref() == Some(&ticket) && link.state == State::Pending,
             "stale approval"
         );
         if !allow {
-            self.automatic
-                .entry(link.key.clone())
-                .or_default()
-                .suppress();
-            close(link);
+            suppress_and_close(&mut self.automatic, link);
             self.changed()?;
             return Ok(Action::Retire(vec![connection]));
         }
@@ -107,16 +100,9 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
     }
     fn disconnect(&mut self, connection: u64, ticket: Option<Ticket>) -> Result<Action<T>> {
         self.editable()?;
-        let link = self
-            .links
-            .get_mut(&connection)
-            .ok_or_else(|| anyhow::anyhow!("unknown link"))?;
+        let link = known_link(self.links.get_mut(&connection))?;
         ensure!(link.ticket == ticket, "stale disconnect");
-        self.automatic
-            .entry(link.key.clone())
-            .or_default()
-            .suppress();
-        close(link);
+        suppress_and_close(&mut self.automatic, link);
         self.changed()?;
         Ok(Action::Retire(vec![connection]))
     }
@@ -133,11 +119,7 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
                 .as_ref()
                 .is_some_and(|ticket| ticket.peer == peer)
             {
-                self.automatic
-                    .entry(link.key.clone())
-                    .or_default()
-                    .suppress();
-                close(link);
+                suppress_and_close(&mut self.automatic, link);
                 retired.push(id);
             }
         }
@@ -155,10 +137,7 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
             .saved
             .binary_search_by(|saved| saved.as_str().cmp(peer.as_str()))
             .is_ok();
-        let link = self
-            .links
-            .get_mut(&connection)
-            .ok_or_else(|| anyhow::anyhow!("unknown link"))?;
+        let link = known_link(self.links.get_mut(&connection))?;
         ensure!(
             link.state == State::Discovering && now >= 0 && now < link.deadline,
             "stale discovery"
@@ -187,6 +166,14 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
             Action::None
         })
     }
+}
+
+fn suppress_and_close<K: Ord + Clone>(
+    automatic: &mut BTreeMap<K, automatic::Retry>,
+    link: &mut Link<K>,
+) {
+    automatic.entry(link.key.clone()).or_default().suppress();
+    close(link);
 }
 
 pub(super) fn close<K>(link: &mut Link<K>) {

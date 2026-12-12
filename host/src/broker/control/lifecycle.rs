@@ -3,10 +3,7 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
     /// Attach before the first asynchronous native operation. Cancellation can
     /// already have happened; its tombstone still must retain this completion.
     pub fn attach(&mut self, connection: u64, completion: Completion) -> Result<()> {
-        let link = self
-            .links
-            .get_mut(&connection)
-            .ok_or_else(|| anyhow::anyhow!("unknown link"))?;
+        let link = known_link(self.links.get_mut(&connection))?;
         ensure!(
             link.completion.is_none() && !link.finished,
             "native owner already settled"
@@ -17,10 +14,7 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
     /// Adapter proves startup failed before creating ANY native resource.
     pub fn start_failed(&mut self, connection: u64) -> Result<()> {
         self.editable()?;
-        let link = self
-            .links
-            .get_mut(&connection)
-            .ok_or_else(|| anyhow::anyhow!("unknown link"))?;
+        let link = known_link(self.links.get_mut(&connection))?;
         ensure!(
             link.completion.is_none() && !link.finished,
             "native owner already started"
@@ -31,19 +25,13 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
     }
     pub fn failed(&mut self, connection: u64) -> Result<()> {
         self.editable()?;
-        let link = self
-            .links
-            .get_mut(&connection)
-            .ok_or_else(|| anyhow::anyhow!("unknown link"))?;
+        let link = known_link(self.links.get_mut(&connection))?;
         close(link);
         self.changed()
     }
     pub fn quarantine(&mut self, connection: u64) -> Result<()> {
         self.editable()?;
-        let link = self
-            .links
-            .get_mut(&connection)
-            .ok_or_else(|| anyhow::anyhow!("unknown link"))?;
+        let link = known_link(self.links.get_mut(&connection))?;
         ensure!(
             matches!(link.state, State::Closing | State::Quarantined),
             "link still active"
@@ -55,10 +43,7 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
     /// This alone does not release native admission: Completion is also required.
     pub fn native_finished(&mut self, connection: u64) -> Result<()> {
         self.editable()?;
-        let link = self
-            .links
-            .get_mut(&connection)
-            .ok_or_else(|| anyhow::anyhow!("unknown link"))?;
+        let link = known_link(self.links.get_mut(&connection))?;
         ensure!(link.completion.is_some(), "native owner not attached");
         close(link);
         link.finished = true;

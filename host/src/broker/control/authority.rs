@@ -85,10 +85,7 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
     ) -> Result<AuthorityJob> {
         self.editable()?;
         self.admitting()?;
-        let link = self
-            .links
-            .get(&connection)
-            .ok_or_else(|| anyhow::anyhow!("unknown link"))?;
+        let link = known_link(self.links.get(&connection))?;
         ensure!(
             link.state == State::Approved && link.ticket.as_ref() == Some(ticket),
             "stale TLS proof"
@@ -104,7 +101,7 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
             "pairing unavailable"
         );
         let pending = AuthorityOperation {
-            id: self.fresh()?,
+            id: fresh(&mut self.next)?,
             connection: Some(connection),
             peer: ticket.peer.clone(),
             kind: AuthorityKind::Authenticate,
@@ -141,7 +138,7 @@ impl<K: Ord + Clone, T: Clone> Controller<K, T> {
                 .then_some(id)
         });
         let pending = AuthorityOperation {
-            id: self.fresh()?,
+            id: fresh(&mut self.next)?,
             connection,
             peer: peer.clone(),
             kind: AuthorityKind::Revoke,
