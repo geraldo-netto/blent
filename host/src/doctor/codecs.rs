@@ -1,7 +1,9 @@
 //! Read-only codec diagnostics: requested policy, observed child and inventory
 //! are different evidence. None establishes successful tablet decoding.
-use super::{FileConfig, Level, Report};
+use super::report::{Level, Report};
+use crate::config::FileConfig;
 use crate::media::Codec;
+use blent_config::commands::AsyncCommandExt;
 use std::ffi::OsString;
 
 pub(super) fn report_codec(r: &mut Report, cfg: &FileConfig, output: Option<&str>) {
@@ -123,9 +125,9 @@ fn inventory(output: Option<&str>, codec: Codec) -> Option<&str> {
 
 pub(super) async fn report_live_encoder(r: &mut Report, cfg: &FileConfig, instance: u32) {
     let observed = tokio::task::spawn_blocking(move || {
-        let fifo = super::fifo_path_for(instance).ok()?;
-        let inventory = super::processes::same_user_processes().ok()?;
-        let pids = super::encoders_for_fifo(&inventory, &fifo);
+        let fifo = crate::runtime::fifo_path_for(instance).ok()?;
+        let inventory = blent_config::linux::processes::same_user_processes().ok()?;
+        let pids = super::process_inventory::encoders_for_fifo(&inventory, &fifo);
         if pids.len() != 1 {
             return None;
         }
@@ -159,6 +161,40 @@ fn argument<'a>(args: &'a [OsString], key: &str) -> Option<&'a str> {
     let mut matches = args.windows(2).filter(|pair| pair[0] == key);
     let value = matches.next()?[1].to_str()?;
     matches.next().is_none().then_some(value)
+}
+
+pub(super) async fn check_codecs(
+    r: &mut Report,
+    cfg: &FileConfig,
+    adb: &str,
+    serial: &str,
+    instance: u32,
+) {
+    // dumpsys media.player lists active playback, not decoder capabilities.
+    // The installed app queries MediaCodecList behind its shell-only receiver.
+    let codec_output = tokio::process::Command::new(adb)
+        .args([
+            "-s",
+            serial,
+            "shell",
+            "am",
+            "broadcast",
+            "--include-stopped-packages",
+            "-n",
+            &blent_config::android::Component::CodecReportReceiver.adb_name(),
+            "-a",
+            "io.github.geraldo_netto.blent.DECODER_CAPABILITIES",
+            "--ei",
+            "blent_codecs_version",
+            "2",
+        ])
+        .output_bounded()
+        .await
+        .ok()
+        .filter(|output| output.status.success())
+        .map(|output| String::from_utf8_lossy(&output.stdout).into_owned());
+    report_live_encoder(r, cfg, instance).await;
+    report_codec(r, cfg, codec_output.as_deref());
 }
 
 #[cfg(test)]

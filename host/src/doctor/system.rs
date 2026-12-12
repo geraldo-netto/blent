@@ -1,0 +1,223 @@
+use super::report::{output_of, Level, Report};
+use crate::config::{self, FileConfig};
+use blent_config::commands::AsyncCommandExt;
+use blent_config::display_capacity::{Assessment, Observation};
+use blent_config::linux::display_capacity::observe_evdi;
+use blent_config::linux::programs::command_exists;
+use std::path::Path;
+
+pub(super) fn check_modules(r: &mut Report, cfg: &FileConfig) {
+    check_modules_at(r, cfg, Path::new("/"));
+}
+
+pub(super) fn check_modules_at(r: &mut Report, cfg: &FileConfig, root: &Path) {
+    match observe_evdi(root) {
+        Observation::Devices(count) if count > 0 => {
+            r.line(Level::Ok, "evdi module", &format!("{} device(s)", count));
+        }
+        Observation::Devices(_) => {
+            r.line(Level::Fail, "evdi module", "loaded, but no device created");
+            hint_evdi_setup(r, cfg.max_tablets);
+        }
+        Observation::Unavailable => {
+            r.line(
+                Level::Fail,
+                "evdi module",
+                "not loaded or device count unreadable",
+            );
+            r.hint("install a stock EVDI module compatible with the running kernel");
+            hint_evdi_setup(r, cfg.max_tablets);
+        }
+    }
+
+    let uinput = root.join("dev/uinput");
+    // With every input device switched off the daemon never opens uinput,
+    // so a problem here is worth knowing about but blocks nothing.
+    let uinput_level = if cfg.input_devices.any_device() {
+        Level::Fail
+    } else {
+        Level::Warn
+    };
+    if !uinput.exists() {
+        r.line(uinput_level, "uinput device", "/dev/uinput missing");
+        r.hint("sudo modprobe uinput");
+    } else {
+        // Existence is not enough — the daemon runs unprivileged and needs to
+        // open it for writing, which is what actually fails in practice.
+        match std::fs::OpenOptions::new().write(true).open(uinput) {
+            Ok(_) => r.line(Level::Ok, "uinput device", "writable"),
+            Err(e) => {
+                r.line(
+                    uinput_level,
+                    "uinput device",
+                    &format!("not writable: {}", e),
+                );
+                r.hint(&uinput_hint(root));
+            }
+        }
+    }
+}
+
+pub(super) fn uinput_hint(root: &Path) -> String {
+    if ["etc/udev/rules.d", "usr/lib/udev/rules.d"]
+        .iter()
+        .any(|dir| root.join(dir).join("60-blent-uinput.rules").exists())
+    {
+        "rule installed: sudo udevadm control --reload && sudo udevadm trigger --name-match=uinput; log in locally at an active seat to receive the uaccess grant".into()
+    } else {
+        "reinstall the Blent package or rerun the release tarball's scripts/install.sh to install the uinput rule".into()
+    }
+}
+
+pub(super) async fn check_tools(r: &mut Report, cfg: &FileConfig) {
+    // An empty path makes the existing execution probe report a missing helper.
+    let helper = crate::find_helper(None).unwrap_or_default();
+    check_tools_with_helper(r, cfg, &helper).await;
+}
+
+pub(super) async fn check_tools_with_helper(r: &mut Report, cfg: &FileConfig, helper: &Path) {
+    check_helper_execution(r, helper).await;
+    check_required_commands(r);
+    check_encoder_availability(r, cfg).await;
+}
+
+pub(super) async fn check_helper_execution(r: &mut Report, helper: &Path) {
+    // With no arguments the helper prints usage and exits before opening EVDI.
+    match tokio::process::Command::new(helper).output_bounded().await {
+        Ok(out)
+            if out.status.success()
+                || (out.status.code() == Some(1)
+                    && String::from_utf8_lossy(&out.stderr).contains("Usage:")) =>
+        {
+            r.line(Level::Ok, "evdi_helper", &helper.display().to_string())
+        }
+        Ok(out) => {
+            r.line(
+                Level::Fail,
+                "evdi_helper",
+                &format!(
+                    "could not execute normally: {}",
+                    String::from_utf8_lossy(&out.stderr).trim()
+                ),
+            );
+            r.hint("reinstall Blent and the libevdi runtime package for this distribution");
+        }
+        Err(e) => {
+            r.line(
+                Level::Fail,
+                "evdi_helper",
+                &format!("could not execute {}: {e}", helper.display()),
+            );
+            r.hint("reinstall Blent (including evdi_helper) and its libevdi runtime dependency");
+        }
+    }
+}
+
+pub(super) fn check_required_commands(r: &mut Report) {
+    for (tool, fatal) in [("ffmpeg", true), ("adb", true), ("ffprobe", false)] {
+        if command_exists(tool) {
+            r.line(Level::Ok, tool, "found");
+        } else if fatal {
+            r.line(Level::Fail, tool, "not installed");
+            r.hint(&format!("install {} with your package manager", tool));
+        } else {
+            r.line(
+                Level::Warn,
+                tool,
+                "not installed (richer automatic profile inspection unavailable)",
+            );
+        }
+    }
+}
+
+async fn check_encoder_availability(r: &mut Report, cfg: &FileConfig) {
+    if let Some(list) = output_of("ffmpeg", &["-hide_banner", "-encoders"]).await {
+        report_encoder_availability(r, cfg, &list);
+    }
+}
+
+pub(super) fn report_encoder_availability(r: &mut Report, cfg: &FileConfig, list: &str) {
+    if let Err(error) = config::validate_encoder_for_build(&cfg.encoder) {
+        r.line(Level::Fail, "configured encoder", &error.to_string());
+        return;
+    }
+    let has = |name: &str| {
+        list.lines()
+            .any(|l| l.split_whitespace().any(|t| t == name))
+    };
+    if cfg.encoder == "auto" {
+        report_auto_encoder(r, has("libx264"));
+        return;
+    }
+    if has(config::ffmpeg_encoder_name(&cfg.encoder)) {
+        r.line(
+            Level::Ok,
+            "configured encoder",
+            &format!(
+                "{} available in FFmpeg inventory; execution not verified",
+                cfg.encoder
+            ),
+        );
+    } else {
+        r.line(
+            Level::Fail,
+            "configured encoder",
+            &format!("{} NOT available in ffmpeg", cfg.encoder),
+        );
+        let alternatives: Vec<&str> = ["h264_nvenc", "h264_vaapi", "libx264"]
+            .into_iter()
+            .filter(|e| has(e))
+            .collect();
+        r.hint(&format!("available instead: {}", alternatives.join(", ")));
+    }
+}
+
+fn report_auto_encoder(r: &mut Report, fallback: bool) {
+    let level = if fallback { Level::Ok } else { Level::Fail };
+    let detail = if fallback {
+        "auto policy; libx264 fallback listed, candidates require runtime probes"
+    } else {
+        "auto policy requires libx264 fallback, which is not listed in FFmpeg"
+    };
+    r.line(level, "configured encoder", detail);
+}
+
+pub(super) fn check_tablet_capacity(r: &mut Report, cfg: &FileConfig) {
+    check_tablet_capacity_at(r, cfg, Path::new("/"));
+}
+
+/// T2112: the same assessment as the host settings setup prompt.
+pub(super) fn check_tablet_capacity_at(r: &mut Report, cfg: &FileConfig, root: &Path) {
+    report_tablet_capacity(r, Assessment::new(cfg.max_tablets, observe_evdi(root)));
+}
+
+fn hint_evdi_setup(r: &mut Report, wanted: u32) {
+    r.hint(&format!(
+        "use Blent system setup; check options evdi initial_device_count={} in \
+         /etc/modprobe.d/blent-evdi.conf, then reboot; Xorg device creation is deferred; \
+         keep the live module loaded",
+        blent_config::model::clamp_tablet_count(wanted)
+    ));
+}
+
+pub(super) fn report_tablet_capacity(r: &mut Report, assessment: Assessment) {
+    let message = match assessment {
+        Assessment::Ready { requested, devices } => {
+            r.line(
+                Level::Ok,
+                "tablet slots",
+                &format!("{} (EVDI devices: {})", requested, devices),
+            );
+            return;
+        }
+        Assessment::Short { requested, devices } => format!(
+            "{} wanted, but only {} EVDI device(s) exist",
+            requested, devices
+        ),
+        Assessment::Unavailable { requested } => {
+            format!("{} wanted, but EVDI devices cannot be observed", requested)
+        }
+    };
+    r.line(Level::Warn, "tablet slots", &message);
+    hint_evdi_setup(r, assessment.requested());
+}

@@ -1,6 +1,28 @@
 //! T497: diagnostics describe supplied state without changing system settings.
-use super::*;
+use super::autostart::report_autostart;
+use super::configuration::{
+    check_config, check_version, report_configured_display, report_configured_input,
+    report_input_dependencies,
+};
+use super::desktop::{check_kwin_input, report_x11_mapping_tools};
+use super::process_inventory::report_process_query;
+use super::report::{section, Report};
+use super::system::{
+    check_helper_execution, check_modules_at, check_tablet_capacity, check_tablet_capacity_at,
+    report_tablet_capacity,
+};
+use super::tablet::check_colour;
+use super::virtual_display::{
+    check_named_virtual_display, named_outputs, report_connectors, report_desktop_colour_profiles,
+    report_output_mode,
+};
+use crate::config::FileConfig;
+use crate::vdisplay;
+use blent::display_desktop::DisplayAdapter;
 use blent_config::desktop::Desktop;
+use blent_config::display_capacity::{Assessment, Observation};
+use blent_config::linux::display_capacity::observe_evdi;
+use std::path::Path;
 
 #[test]
 fn t497_process_inventory_failure_is_unknown_not_an_empty_success() {
@@ -126,7 +148,10 @@ fn t497_disabled_input_and_missing_capacity_are_diagnostics_not_system_changes()
     assert_eq!(report.failures, 1);
     for (wanted, cards) in [(2, 0), (8, 2), (128, 128), (u32::MAX, 0), (2, u32::MAX)] {
         let mut report = Report::new();
-        report_tablet_capacity(&mut report, Assessment::new(wanted, Observation::Devices(cards)));
+        report_tablet_capacity(
+            &mut report,
+            Assessment::new(wanted, Observation::Devices(cards)),
+        );
         assert_eq!(report.warnings, u32::from(cards < wanted.clamp(1, 4)));
         assert_eq!(report.failures, 0);
     }
@@ -188,7 +213,10 @@ fn t497_colour_profiles_apply_only_to_confirmed_virtual_outputs() {
     )
     .unwrap();
     let mut report = Report::new();
-    report_desktop_colour_profiles(&mut report, &["DVI-I-1".into(), "DVI-I-2".into()], &outputs);
+    report_desktop_colour_profiles(
+        &mut report,
+        &named_outputs(outputs, ["DVI-I-1", "DVI-I-2"].into_iter()),
+    );
     assert_eq!(report.warnings, 1);
     assert_eq!(report.failures, 0);
     let text = report.messages.borrow().join("\n");
@@ -236,6 +264,24 @@ fn diagnostics_child() {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
+    let stdout = std::str::from_utf8(&output.stdout).unwrap();
+    let mut sections = stdout.lines();
+    for title in [
+        "Kernel modules",
+        "Tools",
+        "Processes",
+        "Tablet",
+        "Virtual display",
+        "Autostart",
+        "Desktop",
+        "Colour",
+        "Configuration",
+    ] {
+        assert!(
+            sections.any(|line| line == title),
+            "T2200 missing or reordered {title}"
+        );
+    }
 }
 
 async fn colour_queries(root: &Path) {
@@ -281,6 +327,17 @@ async fn version_queries(root: &Path) {
             .iter()
             .any(|text| text.contains(expected)));
     }
+    let disabled = FileConfig {
+        check_updates: false,
+        ..cfg
+    };
+    let mut report = Report::new();
+    check_version(&mut report, &disabled).await;
+    assert!(report
+        .messages
+        .borrow()
+        .join("\n")
+        .contains("update check disabled"));
 }
 
 #[tokio::test]
@@ -290,6 +347,7 @@ async fn t497_live_adapters_read_only_private_command_fixtures() {
         return;
     }
     let root = std::path::PathBuf::from(std::env::var_os("HOME").unwrap());
+    super::run().await.unwrap();
     colour_queries(&root).await;
     version_queries(&root).await;
     let mut report = Report::new();

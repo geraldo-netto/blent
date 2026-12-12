@@ -1,4 +1,5 @@
-use super::*;
+use super::autostart::{self, check_autostart, report_autostart};
+use super::report::Report;
 use blent_config::linux::autostart::desktop_at;
 use std::os::unix::fs::PermissionsExt;
 

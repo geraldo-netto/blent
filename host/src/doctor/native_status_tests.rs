@@ -1,4 +1,9 @@
-use super::*;
+use super::report::Report;
+use super::tablet::{
+    check_tablet_session, check_tablet_with, diagnostic_sessions, report_app, report_empty_tablets,
+    report_forwarding,
+};
+use crate::config::FileConfig;
 use blent_config::{
     connection::pairing::PeerId,
     tablets::{Identity, TabletSession},
@@ -146,7 +151,7 @@ fn t2199_ambiguous_reverse_listing_never_confirms_forwarding() {
     let mut report = Report::new();
     report_forwarding(
         &mut report,
-        &FileConfig::default(),
+        (crate::APP_VIDEO_PORT, crate::APP_INPUT_PORT),
         "USB",
         "USB tcp:8890 tcp:8890\nUSB tcp:8890 tcp:8890\nextra USB tcp:8891 tcp:8891\n",
     );
@@ -185,7 +190,7 @@ fn t2199_conflicts_and_unknown_package_presence_require_inspection() {
     let mut report = Report::new();
     report_forwarding(
         &mut report,
-        &FileConfig::default(),
+        (crate::APP_VIDEO_PORT, crate::APP_INPUT_PORT),
         "USB",
         "USB tcp:8890 tcp:12345\nUSB tcp:8891 tcp:8891\n",
     );

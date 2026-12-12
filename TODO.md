@@ -136,7 +136,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2200 | open | low | medium | Split `host/src/doctor.rs` (production lines 1 to 1346) into report infrastructure, system and capacity, processes, tablet and ADB, virtual display, desktop mapping and configuration modules, moving the autostart section into doctor/autostart.rs and the codec broadcast query into codecs.rs, with `run` staying in doctor.rs. `check_tablet_session` mixes session port overrides, the reverse-mapping query, the codec broadcast and the installed-application check; `check_named_virtual_display` and `check_desktop_colour_profiles` each fetch and filter KScreen outputs separately, so fetch once and pass them. Preserve section order, the `Report` line and hint format, `encoders_for_fifo` reachability from codecs.rs and test message capture. Follows T2199. (Review 2026-12-12.) |
 
 ## Installation and distribution
 

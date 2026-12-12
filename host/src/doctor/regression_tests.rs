@@ -1,5 +1,10 @@
 //! T513: diagnostics must not manufacture a supported mode from malformed replies.
-use super::*;
+use super::desktop::check_kwin_input;
+use super::report::{output_of, Report};
+use super::system::check_required_commands;
+use super::virtual_display::check_named_virtual_display;
+use crate::config::FileConfig;
+use blent::display_desktop::DisplayAdapter;
 use std::os::unix::fs::PermissionsExt;
 
 #[tokio::test]
