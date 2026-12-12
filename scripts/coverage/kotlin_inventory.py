@@ -1,12 +1,10 @@
 """Use the same pinned Kotlin compiler as the cyclomatic-complexity inventory."""
 import os
-import hashlib
 from pathlib import Path
-import subprocess
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'complexity'))
-from kotlin import ARTIFACTS, artifact, cache_dir
+from kotlin import ARTIFACTS, artifact, cache_dir, run_tool
 from model import Function, fingerprint
 
 
@@ -17,15 +15,8 @@ def functions(root, paths):
     classpath = os.pathsep.join(artifact(cache, key, digest) for key, digest in ARTIFACTS.items())
     source = Path(__file__).with_name('KotlinFunctions.kt')
     owners = Path(__file__).resolve().parents[1] / 'kotlin/AuthoredKotlin.kt'
-    digest = hashlib.sha256(source.read_bytes() + owners.read_bytes()).hexdigest()
-    jar = cache / f'functions-{digest}.jar'
-    if not jar.exists():
-        subprocess.run(['java', '-cp', classpath, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
-                        '-no-stdlib', '-no-reflect', '-cp', classpath, '-d', str(jar), str(source), str(owners)], check=True)
-    output = subprocess.check_output(['java', '-Djava.awt.headless=true', '-cp',
-                                      f'{jar}{os.pathsep}{classpath}', 'KotlinFunctionsKt',
-                                      *map(str, paths)], text=True)
-    return [parse_result(root, line) for line in output.splitlines()]
+    lines = run_tool(cache, classpath, [source, owners], 'functions', 'KotlinFunctionsKt', paths)
+    return [parse_result(root, line) for line in lines]
 
 
 def parse_result(root, line):

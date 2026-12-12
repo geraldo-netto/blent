@@ -3,9 +3,11 @@ import hashlib
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import urllib.request
 
 ROOT = Path(__file__).resolve().parent
+MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
 ARTIFACTS = {
     'org/jetbrains/kotlin/kotlin-compiler-embeddable/1.9.20/kotlin-compiler-embeddable-1.9.20.jar':
         'a25024fe5da8440de01af045c4fcb954a22f078738ec02616085f0cfc57b2702',
@@ -28,14 +30,47 @@ def cache_dir():
 def artifact(cache, coordinate, digest):
     path = cache / coordinate.rsplit('/', 1)[-1]
     if not path.exists():
-        with urllib.request.urlopen('https://repo.maven.apache.org/maven2/' + coordinate, timeout=60) as response:
-            content = response.read()
-        if hashlib.sha256(content).hexdigest() != digest:
-            raise ValueError(f'Kotlin dependency checksum mismatch: {coordinate}')
-        path.write_bytes(content)
+        fetch_artifact(cache, coordinate, digest, path)
     if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
         raise ValueError(f'Kotlin cache checksum mismatch: {path}')
     return str(path)
+
+
+def fetch_artifact(cache, coordinate, digest, path):
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=cache, delete=False) as temporary:
+            temporary_path = Path(temporary.name)
+            with urllib.request.urlopen('https://repo.maven.apache.org/maven2/' + coordinate, timeout=60) as response:
+                transfer(response, temporary)
+        if hashlib.sha256(temporary_path.read_bytes()).hexdigest() != digest:
+            raise ValueError(f'Kotlin dependency checksum mismatch: {coordinate}')
+        temporary_path.replace(path)
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
+
+
+def transfer(source, target):
+    size = 0
+    while block := source.read(65536):
+        size += len(block)
+        if size > MAX_ARTIFACT_BYTES:
+            raise ValueError('Kotlin dependency download exceeds limit')
+        target.write(block)
+
+
+def run_tool(cache, classpath, sources, jar_name, main_class, paths):
+    digest = hashlib.sha256(b''.join(source.read_bytes() for source in sources)).hexdigest()
+    jar = cache / f'{jar_name}-{digest}.jar'
+    if not jar.exists():
+        subprocess.run(['java', '-cp', classpath, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
+                        '-no-stdlib', '-no-reflect', '-cp', classpath, '-d', str(jar),
+                        *map(str, sources)], check=True)
+    output = subprocess.check_output(['java', '-Djava.awt.headless=true', '-cp',
+                                      f'{jar}{os.pathsep}{classpath}', main_class,
+                                      *map(str, paths)], text=True)
+    return output.splitlines()
 
 
 def kotlin_scores(paths):
@@ -45,14 +80,8 @@ def kotlin_scores(paths):
     classpath = os.pathsep.join(artifact(cache, key, digest) for key, digest in ARTIFACTS.items())
     source = ROOT / 'KotlinMetrics.kt'
     owners = ROOT.parent / 'kotlin/AuthoredKotlin.kt'
-    digest = hashlib.sha256(source.read_bytes() + owners.read_bytes()).hexdigest()
-    jar = cache / f'metrics-{digest}.jar'
-    if not jar.exists():
-        subprocess.run(['java', '-cp', classpath, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
-                        '-no-stdlib', '-no-reflect', '-cp', classpath, '-d', str(jar), str(source), str(owners)], check=True)
-    output = subprocess.check_output(['java', '-Djava.awt.headless=true', '-cp',
-                                      f'{jar}{os.pathsep}{classpath}', 'KotlinMetricsKt', *map(str, paths)], text=True)
-    return [parse_result(line) for line in output.splitlines()]
+    lines = run_tool(cache, classpath, [source, owners], 'metrics', 'KotlinMetricsKt', paths)
+    return [parse_result(line) for line in lines]
 
 
 def parse_result(line):
