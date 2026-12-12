@@ -27,14 +27,7 @@ def elementary(source, codec, target):
 
 
 def annex_frames(path):
-    probe = subprocess.check_output(['ffprobe', '-v', 'error', '-show_packets', '-show_entries',
-                                     'packet=pos,size,flags', '-of', 'json', str(path)], text=True)
-    packets = json.loads(probe)['packets']
-    data = path.read_bytes()
-    frames = [data[int(p['pos']):int(p['pos']) + int(p['size'])] for p in packets]
-    if not packets[0]['flags'].startswith('K'):
-        raise ValueError('fixture must begin at a random-access frame')
-    return frames
+    return ARTIFACTS.extract_packets(path, include_flags=True, require_keyframe=True)
 
 
 def ivf_frames(path):

@@ -3,6 +3,7 @@ import hashlib
 import importlib.util
 import json
 from pathlib import Path
+import struct
 import sys
 import tempfile
 from types import SimpleNamespace
@@ -20,6 +21,7 @@ def load(name):
 
 
 HOST, MATCH, LATENCY, FIXTURES = map(load, ['codec-host', 'codec-match', 'codec-latency', 'codec-fixtures'])
+ARTIFACTS = load('codec_artifacts')
 
 
 def fixture(root):
@@ -50,6 +52,50 @@ def fixture(root):
 
 
 class ArtifactTests(unittest.TestCase):
+    def test_t2267_packet_probe_selects_optional_flags(self):
+        result = json.dumps(dict(packets=[dict(pos='0', size='2', flags='K_')]))
+        with patch.object(ARTIFACTS.subprocess, 'check_output', return_value=result) as probe:
+            self.assertEqual(ARTIFACTS.probe_packets('sample.h264', True),
+                             [dict(pos='0', size='2', flags='K_')])
+        self.assertIn('packet=pos,size,flags', probe.call_args.args[0])
+        with patch.object(ARTIFACTS.subprocess, 'check_output', return_value='{"packets":[]}') as probe:
+            self.assertEqual(ARTIFACTS.probe_packets('sample.h264'), [])
+        self.assertIn('packet=pos,size', probe.call_args.args[0])
+
+    def test_t2267_packet_extraction_preserves_flags_and_checks_ranges(self):
+        rows = [dict(pos='1', size='2', flags='K_'), dict(pos='4', size='1', flags='__')]
+        with patch.object(ARTIFACTS, 'probe_packets', return_value=rows) as probe, \
+             tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'stream.h264'
+            path.write_bytes(b'abcdef')
+            self.assertEqual(ARTIFACTS.extract_packets(path, True, True), [b'bc', b'e'])
+            probe.assert_called_once_with(path, True)
+        for invalid in [dict(pos='-1', size='1'), dict(pos='0', size='0'), dict(pos='5', size='2')]:
+            with self.subTest(row=invalid), self.assertRaises(ValueError):
+                ARTIFACTS.packet_payloads(b'abcde', [invalid])
+        with patch.object(ARTIFACTS, 'probe_packets', return_value=[dict(pos='0', size='1', flags='_')]), \
+             tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'stream.h264'
+            path.write_bytes(b'x')
+            with self.assertRaisesRegex(ValueError, 'random-access'):
+                ARTIFACTS.extract_packets(path, True, True)
+
+    def test_t2267_camera_and_usdb_writers_keep_distinct_framing_and_bounds(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            camera = root / 'camera.bin'
+            ARTIFACTS.write_camera(camera, [b'frame', b'next'])
+            self.assertEqual(camera.read_bytes(), b'\x00\x00\x00\x02\x00\x00\x00\x05frame\x00\x00\x00\x04next')
+            usdb = root / 'video.bin'
+            ARTIFACTS.write_usdb1(usdb, 1280, 800, 60, [b'frame'], b'config')
+            self.assertEqual(usdb.read_bytes(), b'USDB0001' + struct.pack('>4I', 1280, 800, 60, 1) +
+                             b'\x00\x00\x00\x06config\x00\x00\x00\x05frame')
+            with self.assertRaises(ValueError):
+                ARTIFACTS.write_camera(root / 'oversized-camera.bin', [b'x' * (2 * 1024 * 1024 + 1)])
+            with self.assertRaises(ValueError):
+                ARTIFACTS.write_usdb1(root / 'oversized-usdb.bin', 1, 1, 1,
+                                       [b'x' * (8 * 1024 * 1024 + 1)], b'config')
+
     def test_t469_same_length_raw_change_is_rejected_before_encoding_or_replay(self):
         for module in [HOST, LATENCY]:
             with self.subTest(module=module.__name__), tempfile.TemporaryDirectory() as directory:

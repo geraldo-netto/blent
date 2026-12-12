@@ -3,11 +3,59 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import struct
+import subprocess
 
 
 def digest(path):
     with Path(path).open('rb') as source:
         return hashlib.file_digest(source, 'sha256').hexdigest()
+
+
+def probe_packets(path, include_flags=False, timeout=None):
+    return json.loads(probe_packet_document(path, include_flags, timeout))['packets']
+
+
+def probe_packet_document(path, include_flags=False, timeout=None):
+    fields = 'packet=pos,size,flags' if include_flags else 'packet=pos,size'
+    command = ['ffprobe', '-v', 'error', '-show_packets', '-show_entries', fields, '-of', 'json', str(path)]
+    return subprocess.check_output(command, timeout=timeout)
+
+
+def packet_payloads(data, rows):
+    packets = []
+    for row in rows:
+        position, size = int(row['pos']), int(row['size'])
+        if position < 0 or size <= 0 or position + size > len(data):
+            raise ValueError('invalid packet byte range')
+        packets.append(data[position:position + size])
+    return packets
+
+
+def extract_packets(path, include_flags=False, require_keyframe=False):
+    rows = probe_packets(path, include_flags)
+    if require_keyframe and (not rows or not rows[0].get('flags', '').startswith('K')):
+        raise ValueError('fixture must begin at a random-access frame')
+    return packet_payloads(Path(path).read_bytes(), rows)
+
+
+def write_camera(path, packets):
+    with Path(path).open('wb') as target:
+        target.write(struct.pack('!I', len(packets)))
+        for packet in packets:
+            if not 0 < len(packet) <= 2 * 1024 * 1024:
+                raise ValueError('camera packet exceeds fixture bound')
+            target.write(struct.pack('!I', len(packet)))
+            target.write(packet)
+
+
+def write_usdb1(path, width, height, fps, packets, config=b''):
+    with Path(path).open('xb') as target:
+        target.write(b'USDB0001' + struct.pack('>4I', width, height, fps, len(packets)))
+        for packet in [config, *packets]:
+            if not 0 < len(packet) <= 8 * 1024 * 1024:
+                raise ValueError('codec sample exceeds fixture bound')
+            target.write(struct.pack('>I', len(packet)) + packet)
 
 
 def verify_file(path, sha256, size):

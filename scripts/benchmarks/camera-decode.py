@@ -14,14 +14,15 @@ import statistics
 import subprocess
 import threading
 import time
+import codec_artifacts as artifacts
 
 
 def source(root, width, height, frames):
     path = root / f'{width}x{height}.h264'
     owned.output(['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', f'testsrc2=size={width}x{height}:rate=30', '-frames:v', str(frames), '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-threads', '1', '-x264-params', 'aud=1:keyint=30', '-f', 'h264', str(path)])
     raw = path.read_bytes()
-    packets = json.loads(owned.output(['ffprobe', '-v', 'error', '-show_packets', '-show_entries', 'packet=pos,size', '-of', 'json', str(path)]))['packets']
-    return [raw[int(p['pos']):int(p['pos']) + int(p['size'])] for p in packets]
+    packets = artifacts.probe_packets(path)
+    return artifacts.packet_payloads(raw, packets)
 
 
 def command(width, height, mode, rotation):

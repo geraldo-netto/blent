@@ -12,6 +12,7 @@ import subprocess
 import numpy as np
 from PIL import Image, ImageFont
 from rect_codecs import RectCodecs
+import codec_artifacts as artifacts
 
 
 def module(name):
@@ -103,13 +104,10 @@ def h264(args, row, policy):
     # replay delivers five updates/s. IDR interval matches one replay second.
     command += ['-g', str(row['rate']), '-y', str(stream)]
     subprocess.run(command, check=True)
-    packets = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-show_packets', '-show_entries',
-                        'packet=pos,size', '-of', 'json', str(stream)], text=True))['packets']
-    assert len(packets) == row['count']
-    data = stream.read_bytes()
-    frames = [data[int(p['pos']):int(p['pos'])+int(p['size'])] for p in packets]
+    frames = artifacts.extract_packets(stream)
+    assert len(frames) == row['count']
     config = module('decoder-fixture').configuration(frames[0])
-    video_fixture(args.output / (stem + '.video'), config, frames)
+    artifacts.write_usdb1(args.output / (stem + '.video'), 1280, 800, 60, frames, config)
     if row['scene'] == 'text' and row['rate'] == 5:
         idle_control(args.output, config, frames)
     subprocess.run(['ffmpeg', '-v', 'error', '-i', str(stream), '-f', 'null', '-'], check=True,
@@ -119,20 +117,13 @@ def h264(args, row, policy):
     row['h264_sha256'] = sha(stream)
 
 
-def video_fixture(path, config, frames):
-    with path.open('wb') as output:
-        output.write(b'USDB0001' + struct.pack('>4I', 1280, 800, 60, len(frames)))
-        for packet in [config, *frames]:
-            output.write(struct.pack('>I', len(packet)) + packet)
-
-
 def idle_control(folder, config, frames):
     selected = frames[::5]
     for frame in selected:
         starts = re.finditer(b'\x00\x00(?:\x00)?\x01', frame)
         assert any(frame[start.end()] & 31 == 5 for start in starts)
     target = folder / 'text-1.video'
-    video_fixture(target, config, selected)
+    artifacts.write_usdb1(target, 1280, 800, 60, selected, config)
     record = dict(source_sha256=sha(folder / 'text-5.video'), selected_picture_indices=list(range(0, len(frames), 5)),
                   all_selected_pictures_are_idr=True, sha256=sha(target), source_cadence=5, control_cadence=1, nominal_fps=60)
     (folder / 'idle-control.json').write_text(json.dumps(record, indent=2) + '\n')

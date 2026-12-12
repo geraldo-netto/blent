@@ -5,8 +5,8 @@ import hashlib
 import json
 from pathlib import Path
 import re
-import struct
 import subprocess
+import codec_artifacts as artifacts
 
 
 def configuration(packet):
@@ -28,16 +28,11 @@ def generate(args):
                '-c:v', 'libx264', '-preset', 'veryfast', '-tune', 'zerolatency', '-crf', '18', '-g', '60', '-bf', '0',
                '-x264-params', 'aud=1:repeat-headers=1', '-pix_fmt', 'yuv420p', '-f', 'h264', str(stream)]
     subprocess.run(command, check=True)
-    packets = json.loads(subprocess.check_output(['ffprobe', '-v', 'error', '-show_packets', '-show_entries',
-                                                  'packet=pos,size', '-of', 'json', str(stream)], text=True))['packets']
+    packets = artifacts.probe_packets(stream)
     data = stream.read_bytes()
-    frames = [data[int(row['pos']):int(row['pos']) + int(row['size'])] for row in packets]
+    frames = artifacts.packet_payloads(data, packets)
     config = configuration(frames[0])
-    with args.output.open('xb') as output:
-        output.write(b'USDB0001' + struct.pack('>4I', 1280, 800, 60, len(frames)))
-        for packet in [config, *frames]:
-            assert 0 < len(packet) <= 8 * 1024 * 1024
-            output.write(struct.pack('>I', len(packet)) + packet)
+    artifacts.write_usdb1(args.output, 1280, 800, 60, frames, config)
     metadata = dict(command=command, ffmpeg=subprocess.check_output(['ffmpeg', '-version'], text=True), scene=args.scene,
                     fixture_sha256=hashlib.sha256(args.output.read_bytes()).hexdigest(), stream_sha256=hashlib.sha256(data).hexdigest(), frames=len(frames))
     args.output.with_suffix('.json').write_text(json.dumps(metadata, indent=2) + '\n')
