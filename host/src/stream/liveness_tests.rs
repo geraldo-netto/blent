@@ -342,8 +342,10 @@ async fn t1038_lagged_legacy_viewer_still_waits_for_fresh_idr() {
 async fn t1038_stalled_liveness_write_retains_whole_record_deadline() {
     let (mut writer, _blocked_peer) = tokio::io::duplex(1);
     let start = tokio::time::Instant::now();
-    assert!(StreamServer::write_packet(&mut writer, 2, &[1])
-        .await
-        .is_err());
+    assert!(
+        StreamServer::write_packet(&mut writer, super::PacketHeader::Typed(2), &[1])
+            .await
+            .is_err()
+    );
     assert_eq!(tokio::time::Instant::now() - start, WRITE_TIMEOUT);
 }

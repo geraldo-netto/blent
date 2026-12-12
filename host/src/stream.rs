@@ -28,6 +28,12 @@ use tracing::{error, info, warn};
 const PACKET_TYPE_CONFIG: u8 = 0;
 const PACKET_TYPE_FRAME: u8 = 1;
 
+enum PacketHeader {
+    Typed(u8),
+    /// The tablet echoes the frame sequence when it renders the picture.
+    Frame(u32),
+}
+
 /// If more than this many frames are queued for a client, skip ahead to the
 /// most recent IDR instead of letting latency accumulate.
 const MAX_BACKLOG: usize = 2;
@@ -236,49 +242,39 @@ impl StreamServer {
 
     async fn write_packet(
         socket: &mut (impl tokio::io::AsyncWrite + Unpin),
-        packet_type: u8,
+        header: PacketHeader,
         payload: &[u8],
     ) -> Result<()> {
         tokio::time::timeout(
             WRITE_TIMEOUT,
-            Self::write_packet_bytes(socket, packet_type, payload),
+            Self::write_packet_bytes(socket, header, payload),
         )
         .await?
     }
 
     async fn write_packet_bytes(
         socket: &mut (impl tokio::io::AsyncWrite + Unpin),
-        packet_type: u8,
+        header: PacketHeader,
         payload: &[u8],
     ) -> Result<()> {
-        let mut header = [0u8; 5];
-        header[..4].copy_from_slice(&((payload.len() + 1) as u32).to_be_bytes());
-        header[4] = packet_type;
-        Self::write_parts(socket, &header, payload).await
-    }
-
-    /// Frame packets carry a 4-byte big-endian sequence number after the type
-    /// byte. The tablet hands it to the decoder as the presentation timestamp
-    /// and echoes it back once the frame is on screen. This measures send-to-ack
-    /// latency on one clock; capture and encoding occur before that interval.
-    async fn write_frame(
-        socket: &mut (impl tokio::io::AsyncWrite + Unpin),
-        seq: u32,
-        payload: &[u8],
-    ) -> Result<()> {
-        tokio::time::timeout(WRITE_TIMEOUT, Self::write_frame_bytes(socket, seq, payload)).await?
-    }
-
-    async fn write_frame_bytes(
-        socket: &mut (impl tokio::io::AsyncWrite + Unpin),
-        seq: u32,
-        payload: &[u8],
-    ) -> Result<()> {
-        let mut header = [0u8; 9];
-        header[..4].copy_from_slice(&((payload.len() + 5) as u32).to_be_bytes());
-        header[4] = PACKET_TYPE_FRAME;
-        header[5..].copy_from_slice(&seq.to_be_bytes());
-        Self::write_parts(socket, &header, payload).await
+        let mut bytes = [0; 9];
+        let length = match header {
+            PacketHeader::Typed(kind) => {
+                bytes[4] = kind;
+                5
+            }
+            PacketHeader::Frame(sequence) => {
+                bytes[4] = PACKET_TYPE_FRAME;
+                bytes[5..].copy_from_slice(&sequence.to_be_bytes());
+                9
+            }
+        };
+        let size = u32::try_from(payload.len())
+            .ok()
+            .and_then(|n| n.checked_add(length as u32 - 4))
+            .context("Stream packet exceeds its wire length")?;
+        bytes[..4].copy_from_slice(&size.to_be_bytes());
+        Self::write_parts(socket, &bytes[..length], payload).await
     }
 
     async fn write_parts(
@@ -332,8 +328,12 @@ impl ClientPlayback {
         if !self.capabilities.supported() {
             return Ok(());
         }
-        StreamServer::write_packet(&mut self.socket, liveness::PACKET_TYPE, &liveness::PAYLOAD)
-            .await?;
+        StreamServer::write_packet(
+            &mut self.socket,
+            PacketHeader::Typed(liveness::PACKET_TYPE),
+            &liveness::PAYLOAD,
+        )
+        .await?;
         self.last_write = tokio::time::Instant::now();
         Ok(())
     }
@@ -398,7 +398,12 @@ impl ClientPlayback {
             "Initial codec configuration exceeds encoded storage or packet limit"
         );
         info!("Sending codec config to client ({} bytes)", config.len());
-        StreamServer::write_packet(&mut self.socket, PACKET_TYPE_CONFIG, &config).await?;
+        StreamServer::write_packet(
+            &mut self.socket,
+            PacketHeader::Typed(PACKET_TYPE_CONFIG),
+            &config,
+        )
+        .await?;
         self.last_write = tokio::time::Instant::now();
         self.last_sent_config = Some(config);
         Ok(())
@@ -456,7 +461,12 @@ impl ClientPlayback {
             self.last_generation = Some(packet.generation.clone());
         }
         if self.last_sent_config.as_ref() != Some(config) {
-            StreamServer::write_packet(&mut self.socket, PACKET_TYPE_CONFIG, config).await?;
+            StreamServer::write_packet(
+                &mut self.socket,
+                PacketHeader::Typed(PACKET_TYPE_CONFIG),
+                config,
+            )
+            .await?;
             self.last_write = tokio::time::Instant::now();
             self.last_sent_config = Some(config.clone());
             self.wait_for_idr = true;
@@ -482,7 +492,12 @@ impl ClientPlayback {
                 }
                 self.wait_for_idr = false;
             }
-            StreamServer::write_frame(&mut self.socket, packet.seq, &packet.data).await?;
+            StreamServer::write_packet(
+                &mut self.socket,
+                PacketHeader::Frame(packet.seq),
+                &packet.data,
+            )
+            .await?;
             self.last_write = tokio::time::Instant::now();
         }
         self.scratch = batch;
@@ -578,9 +593,14 @@ mod tests {
             let (mut writer, _unread) = tokio::io::duplex(1);
             let result = tokio::time::timeout(std::time::Duration::from_millis(1250), async {
                 if frame {
-                    StreamServer::write_frame(&mut writer, 1, b"frame").await
+                    StreamServer::write_packet(&mut writer, PacketHeader::Frame(1), b"frame").await
                 } else {
-                    StreamServer::write_packet(&mut writer, PACKET_TYPE_CONFIG, b"config").await
+                    StreamServer::write_packet(
+                        &mut writer,
+                        PacketHeader::Typed(PACKET_TYPE_CONFIG),
+                        b"config",
+                    )
+                    .await
                 }
             })
             .await;
@@ -1157,7 +1177,7 @@ mod tests {
                 max_write,
                 ..Default::default()
             };
-            StreamServer::write_frame(&mut writer, 0x12345678, &[9, 8, 7])
+            StreamServer::write_packet(&mut writer, PacketHeader::Frame(0x12345678), &[9, 8, 7])
                 .await
                 .unwrap();
             assert_eq!(

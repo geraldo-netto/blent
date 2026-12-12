@@ -188,10 +188,7 @@ fn arguments(
     Ok((job, path, socket))
 }
 fn parent_guard(expected: u32) -> Result<()> {
-    ensure!(
-        unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) } == 0,
-        "Cannot bind encoder worker lifetime"
-    );
+    blent_config::linux::processes::kill_on_parent_exit().context("Cannot bind encoder worker lifetime")?;
     ensure!(
         unsafe { libc::getppid() } as u32 == expected,
         "Encoder parent already retired"

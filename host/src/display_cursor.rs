@@ -43,7 +43,7 @@ fn parse(mut args: impl Iterator<Item = OsString>) -> Result<(Mode, Vec<u8>)> {
         .map(|p| Ok(u8::from_str_radix(std::str::from_utf8(p)?, 16)?))
         .collect::<Result<Vec<_>>>()?;
     anyhow::ensure!(
-        crate::vdisplay::valid_edid(&edid),
+        blent_config::edid::valid_edid(&edid),
         "invalid cursor output identity"
     );
     Ok((mode, edid))
@@ -54,7 +54,7 @@ fn owned_edid(card: u32, connectors: Vec<crate::vdisplay::EvdiConnector>) -> Opt
         .into_iter()
         .filter(|o| o.card == card && o.connected);
     let edid = active.next()?.edid;
-    (active.next().is_none() && crate::vdisplay::valid_edid(&edid)).then_some(edid)
+    (active.next().is_none() && blent_config::edid::valid_edid(&edid)).then_some(edid)
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mode {

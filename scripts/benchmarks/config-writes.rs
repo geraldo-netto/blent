@@ -1,6 +1,6 @@
 //! T784: local TCP writes, production packet writer versus the former writer.
 //! Run: cargo test --offline -p blent --release --lib t784_tcp -- --ignored --nocapture
-use super::StreamServer;
+use crate::stream::{PacketHeader, StreamServer};
 use std::{
     io::{IoSlice, Read, Write},
     net::{TcpListener, TcpStream},
@@ -60,7 +60,7 @@ async fn sample(size: usize, old: bool) -> serde_json::Value {
             socket.write_all(&[0]).await.unwrap();
             socket.write_all(&payload).await.unwrap();
         } else {
-            StreamServer::write_packet_bytes(&mut socket, 0, &payload)
+            StreamServer::write_packet_bytes(&mut socket, PacketHeader::Typed(0), &payload)
                 .await
                 .unwrap();
         }

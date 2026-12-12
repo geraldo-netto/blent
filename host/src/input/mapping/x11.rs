@@ -1,7 +1,7 @@
 //! Match DRM ownership to RandR EDID, never Xorg's provider-dependent names.
 use crate::native_commands::CommandPort;
-use crate::vdisplay::{valid_edid, EvdiConnector};
-use blent_config::edid::MAX_EDID_BYTES;
+use crate::vdisplay::EvdiConnector;
+use blent_config::edid::{valid_edid, MAX_EDID_BYTES};
 use tracing::warn;
 
 pub(super) struct Output<'a> {

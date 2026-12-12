@@ -178,9 +178,7 @@ fn owner_present(wait: Duration) -> std::io::Result<bool> {
 pub(super) fn run(edid: &[u8], mode: Mode) -> Result<()> {
     // Arm before checking the pipe: death during startup either closes the
     // sole writer first or signals this worker, even during a blocked X request.
-    if unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) } != 0 {
-        return Err(std::io::Error::last_os_error().into());
-    }
+    blent_config::linux::processes::kill_on_parent_exit()?;
     if !owner_present(Duration::ZERO)? {
         return Ok(());
     }
