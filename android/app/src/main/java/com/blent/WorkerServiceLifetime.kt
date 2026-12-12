@@ -27,8 +27,9 @@ internal class WorkerServiceLifetime<R : LifecycleRun>(
     private val ended: (WorkerCompletion) -> Unit,
     private val running: (R) -> Unit = {},
     private val settled: () -> Unit = {},
+    dispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val scope = CoroutineScope(SupervisorJob() + dispatcher)
     private val admission = AtomicBoolean()
     private val stopping = AtomicBoolean()
     private val cancelSent = AtomicBoolean()
@@ -72,11 +73,13 @@ internal class WorkerServiceLifetime<R : LifecycleRun>(
 
     fun launch(task: suspend CoroutineScope.() -> Unit): Job = scope.launch(block = task)
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     fun start(remote: IBinder, deliver: suspend () -> Unit, create: () -> R, release: () -> Unit = {}) {
         borrowedRelease = release
         callback = remote
         if (mode.linkBeforeExecution) linkAndDeliver(remote, deliver)
-        execution = launch { execute(remote, deliver, create) }
+        // Admission already owns the borrowed surface, even before the dispatcher runs.
+        execution = scope.launch(start = CoroutineStart.ATOMIC) { execute(remote, deliver, create) }
     }
 
     private fun linkAndDeliver(remote: IBinder, deliver: suspend () -> Unit) {
@@ -99,6 +102,8 @@ internal class WorkerServiceLifetime<R : LifecycleRun>(
         var failure: Exception? = null
         try {
             linkOnExecution(remote, deliver)
+            currentCoroutineContext().ensureActive()
+            if (stopped) return
             val owned = create()
             run = owned
             if (stopped) return
