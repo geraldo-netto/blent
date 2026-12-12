@@ -27,7 +27,7 @@ impl Inbox {
     }
     pub(super) async fn complete(
         &mut self,
-        dispatch: Dispatch,
+        dispatch: Dispatch<'_>,
         ownership: &mut watch::Receiver<u64>,
     ) -> bool {
         let completion = dispatch.finish();

@@ -6,7 +6,8 @@ use tracing::{info, warn};
 /// Commands accepted from an authenticated controller. Persistence and channel
 /// policy stay in the adapter, not in the wire dispatcher.
 pub(super) trait SettingsSink: Sync {
-    fn resolution(&self, pixels: (u32, u32), millimetres: (u32, u32));
+    fn resolution_policy(&self) -> crate::persistence_port::Reply<'_>;
+    fn resolution(&self, pixels: (u32, u32), millimetres: (u32, u32), auto_resolution: bool);
     fn configure(&self, bitrate: Option<u32>, fps: Option<u32>, encoder: Option<String>);
     fn mode(&self, pen_only: bool);
     fn decoders(&self, capabilities: crate::media::DecoderCapabilities);
@@ -23,7 +24,6 @@ pub(super) struct SessionSettings<'a> {
     mode: &'a watch::Sender<bool>,
     devices: blent_config::InputDevices,
     fixed_mode: Option<bool>,
-    auto_resolution: fn() -> bool,
     rejection: std::sync::Mutex<Option<SettingsRejection>>,
 }
 
@@ -38,12 +38,6 @@ impl<'a> SessionSettings<'a> {
             mode,
             devices,
             fixed_mode: None,
-            // Preserve live persistent-policy reads on resolution messages.
-            auto_resolution: || {
-                blent_config::storage::ConfigStore::default()
-                    .load()
-                    .auto_resolution
-            },
             rejection: Default::default(),
         }
     }
@@ -78,9 +72,18 @@ impl SessionSettings<'_> {
 }
 
 impl SettingsSink for SessionSettings<'_> {
-    fn resolution(&self, pixels: (u32, u32), millimetres: (u32, u32)) {
+    fn resolution_policy(&self) -> crate::persistence_port::Reply<'_> {
+        use crate::persistence_port::AsyncSnapshots;
+        Box::pin(async {
+            let store =
+                crate::config_jobs::Store::new(blent_config::storage::ConfigStore::default())?;
+            store.snapshot().await
+        })
+    }
+
+    fn resolution(&self, pixels: (u32, u32), millimetres: (u32, u32), auto_resolution: bool) {
         let rejection =
-            apply_tablet_resolution(self.settings, pixels, millimetres, (self.auto_resolution)());
+            apply_tablet_resolution(self.settings, pixels, millimetres, auto_resolution);
         *self.rejection.lock().unwrap() = rejection.map(|reason| SettingsRejection {
             operation: "resolution",
             reason,
@@ -358,7 +361,7 @@ mod coverage_tests {
         let (tx, mut updates) = watch::channel(initial);
         let settings = Some(tx);
         let (mode, _rx) = watch::channel(false);
-        let mut adapter = SessionSettings::new(
+        let adapter = SessionSettings::new(
             &settings,
             &mode,
             blent_config::InputDevices {
@@ -366,9 +369,8 @@ mod coverage_tests {
                 ..blent_config::InputDevices::NONE
             },
         );
-        adapter.auto_resolution = || true;
         for pixels in [(0, 0), (u32::MAX, u32::MAX), (1, 480)] {
-            adapter.resolution(pixels, (0, u32::MAX));
+            adapter.resolution(pixels, (0, u32::MAX), true);
             let reply: serde_json::Value =
                 serde_json::from_str(&adapter.rejection_reply().unwrap()).unwrap();
             assert_eq!(reply["status"], "settings_rejected");
@@ -376,12 +378,12 @@ mod coverage_tests {
             assert!(reply.get("requested").is_none());
             assert!(!updates.has_changed().unwrap());
         }
-        adapter.resolution((640, 480), (220, 138));
+        adapter.resolution((640, 480), (220, 138), true);
         assert!(adapter.rejection_reply().is_none());
         let current = updates.borrow_and_update().clone();
         assert_eq!((current.width, current.height), (640, 480));
         assert_eq!((current.width_mm, current.height_mm), (220, 138));
-        adapter.resolution((640, 480), (220, 138));
+        adapter.resolution((640, 480), (220, 138), true);
         assert!(!updates.has_changed().unwrap());
     }
 }
@@ -390,8 +392,8 @@ mod coverage_tests {
 mod persistence_contract_tests {
     use super::*;
 
-    #[test]
-    fn t824_native_resolution_preference_reads_current_store() {
+    #[tokio::test]
+    async fn t824_native_resolution_preference_reads_current_store() {
         const NAME: &str = "input::settings::persistence_contract_tests::t824_native_resolution_preference_reads_current_store";
         if std::env::var_os("BLENT_T824_SETTINGS_CHILD").is_some() {
             let none = None;
@@ -406,7 +408,7 @@ mod persistence_contract_tests {
                     })
                     .unwrap();
                 assert_eq!(
-                    (adapter.auto_resolution)(),
+                    adapter.resolution_policy().await.unwrap().auto_resolution,
                     enabled,
                     "T824: preference was cached or read from another location"
                 );

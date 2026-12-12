@@ -25,7 +25,13 @@ impl InputSink for Recorder {
 }
 impl SettingsSink for Recorder {
     fn decoders(&self, _: crate::media::DecoderCapabilities) {}
-    fn resolution(&self, pixels: (u32, u32), millimetres: (u32, u32)) {
+    fn resolution_policy(&self) -> crate::persistence_port::Reply<'_> {
+        Box::pin(async {
+            tokio::task::yield_now().await;
+            Ok(Default::default())
+        })
+    }
+    fn resolution(&self, pixels: (u32, u32), millimetres: (u32, u32), _: bool) {
         self.record(format!("resolution {pixels:?} {millimetres:?}"));
     }
     fn configure(&self, bitrate: Option<u32>, fps: Option<u32>, encoder: Option<String>) {
@@ -84,9 +90,17 @@ async fn t370_dispatch_preserves_order_and_controller_ownership_with_adapters() 
         r#"{"type":"mode","pen_only":true}"#,
     ] {
         assert!(
-            dispatch_controller_text(text, &controllers, first.id, &settings, &feedback, true)
-                .finish()
-                .await
+            dispatch_controller_text(
+                text,
+                &controllers,
+                first.id,
+                &settings,
+                &feedback,
+                true,
+                None
+            )
+            .finish()
+            .await
         );
     }
     let second = controllers.claim();
@@ -98,6 +112,7 @@ async fn t370_dispatch_preserves_order_and_controller_ownership_with_adapters() 
             &settings,
             &feedback,
             true,
+            None,
         )
         .finish()
         .await
@@ -402,6 +417,7 @@ async fn t1176_exhausted_claim_keeps_original_authority_and_cleanup() {
             &Recorder::default(),
             &crate::input::feedback::Feedback::default(),
             true,
+            None,
         )
         .finish()
         .await
@@ -516,3 +532,37 @@ fn t1647_pen_wire_requires_explicit_boolean_button_state() {
 }
 
 mod invalid_log;
+
+#[tokio::test]
+async fn t2334_pending_resolution_is_discarded_after_either_owner_changes() {
+    for replace_controller in [true, false] {
+        let tablet = t281_attachment();
+        tablet.begin(Some("first".into()));
+        let current = tablet.lease();
+        let controllers = Arc::new(Controllers::new(Arc::new(Recorder::default())));
+        let lease = controllers.claim();
+        let settings = Recorder::default();
+        let feedback = crate::input::feedback::Feedback::default();
+        let dispatch = ControllerDispatch {
+            controllers: &controllers,
+            controller: lease.id,
+            settings: &settings,
+            feedback: &feedback,
+            pen_enabled: false,
+            attachment: Some(&current),
+        };
+        let pending = dispatch.text(
+            r#"{"type":"resolution","width":1280,"height":800,"width_mm":240,"height_mm":150}"#,
+        );
+        let pending = pending.finish();
+        tokio::pin!(pending);
+        assert!(futures_util::poll!(&mut pending).is_pending());
+        if replace_controller {
+            let _replacement = controllers.claim();
+        } else {
+            tablet.begin(Some("second".into()));
+        }
+        assert!(!pending.await);
+        assert!(settings.0.lock().unwrap().is_empty());
+    }
+}

@@ -24,7 +24,8 @@ async fn t1501_invalid_frame_and_parser_error_have_bounded_log_output() {
             lease.id,
             &Recorder::default(),
             &crate::input::feedback::Feedback::default(),
-            true
+            true,
+            None
         )
         .finish()
         .await
@@ -48,9 +49,17 @@ async fn t1501_invalid_input_bursts_are_counted_between_warning_windows() {
     let feedback = crate::input::feedback::Feedback::default();
     for _ in 0..32 {
         assert!(
-            dispatch_controller_text("{", &controllers, lease.id, &settings, &feedback, true)
-                .finish()
-                .await
+            dispatch_controller_text(
+                "{",
+                &controllers,
+                lease.id,
+                &settings,
+                &feedback,
+                true,
+                None
+            )
+            .finish()
+            .await
         );
     }
     assert_eq!(
@@ -64,9 +73,17 @@ async fn t1501_invalid_input_bursts_are_counted_between_warning_windows() {
     drop(lease);
     let lease = controllers.claim();
     assert!(
-        dispatch_controller_text("{", &controllers, lease.id, &settings, &feedback, true)
-            .finish()
-            .await
+        dispatch_controller_text(
+            "{",
+            &controllers,
+            lease.id,
+            &settings,
+            &feedback,
+            true,
+            None
+        )
+        .finish()
+        .await
     );
     assert_eq!(
         std::fs::read_to_string(file.path())
@@ -77,9 +94,17 @@ async fn t1501_invalid_input_bursts_are_counted_between_warning_windows() {
     );
     tokio::time::advance(std::time::Duration::from_secs(1)).await;
     assert!(
-        dispatch_controller_text("{", &controllers, lease.id, &settings, &feedback, true)
-            .finish()
-            .await
+        dispatch_controller_text(
+            "{",
+            &controllers,
+            lease.id,
+            &settings,
+            &feedback,
+            true,
+            None
+        )
+        .finish()
+        .await
     );
     let output = std::fs::read_to_string(file.path()).unwrap();
     assert_eq!(output.matches("Invalid input").count(), 2);
@@ -91,7 +116,8 @@ async fn t1501_invalid_input_bursts_are_counted_between_warning_windows() {
             lease.id,
             &settings,
             &feedback,
-            true
+            true,
+            None
         )
         .finish()
         .await

@@ -543,6 +543,7 @@ async fn controller_down(controllers: &super::Controllers, lease: u64, slot: u8)
         &settings,
         &crate::input::feedback::Feedback::default(),
         false,
+        None,
     )
     .finish()
     .await

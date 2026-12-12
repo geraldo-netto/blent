@@ -232,6 +232,7 @@ async fn t1402_controller_replacement_revokes_blocked_dispatch_promptly() {
         &settings,
         &feedback,
         false,
+        None,
     );
     entered(observe).await;
     let second = controllers.claim();

@@ -18,8 +18,8 @@ pub(super) struct ControllerDispatch<'a> {
     pub(super) pen_enabled: bool,
     pub(super) attachment: Option<&'a crate::attachment::Lease>,
 }
-impl ControllerDispatch<'_> {
-    pub(super) fn text(&self, text: &str) -> Dispatch {
+impl<'a> ControllerDispatch<'a> {
+    pub(super) fn text(&self, text: &str) -> Dispatch<'a> {
         apply_if_current(self.attachment, || {
             dispatch_controller_text(
                 text,
@@ -28,25 +28,43 @@ impl ControllerDispatch<'_> {
                 self.settings,
                 self.feedback,
                 self.pen_enabled,
+                self.attachment,
             )
         })
         .unwrap_or(Dispatch::Immediate(false))
     }
 }
 
-pub(super) fn dispatch_controller_text(
+pub(super) fn dispatch_controller_text<'a>(
     text: &str,
-    controllers: &Controllers,
+    controllers: &'a Controllers,
     lease: u64,
-    settings: &dyn SettingsSink,
+    settings: &'a dyn SettingsSink,
     feedback: &Feedback,
     pen_enabled: bool,
-) -> Dispatch {
+    attachment: Option<&'a crate::attachment::Lease>,
+) -> Dispatch<'a> {
     match serde_json::from_str::<InputEvent>(text) {
         Ok(event) => {
             let generation = controllers.generation.borrow();
             if *generation != lease {
                 return Dispatch::Immediate(false);
+            }
+            if let InputEvent::Resolution {
+                width,
+                height,
+                width_mm,
+                height_mm,
+            } = event
+            {
+                return Dispatch::Resolution {
+                    controllers,
+                    lease,
+                    attachment,
+                    settings,
+                    pixels: (width, height),
+                    millimetres: (width_mm, height_mm),
+                };
             }
             return dispatch_event(event, &controllers.devices, settings, feedback, pen_enabled);
         }
@@ -55,14 +73,22 @@ pub(super) fn dispatch_controller_text(
     Dispatch::Immediate(true)
 }
 
-pub(super) enum Dispatch {
+pub(super) enum Dispatch<'a> {
+    Resolution {
+        controllers: &'a Controllers,
+        lease: u64,
+        attachment: Option<&'a crate::attachment::Lease>,
+        settings: &'a dyn SettingsSink,
+        pixels: (u32, u32),
+        millimetres: (u32, u32),
+    },
     Immediate(bool),
     Direct {
         completion: Result<backend::DirectReply>,
         status_requested: bool,
     },
 }
-impl Dispatch {
+impl Dispatch<'_> {
     pub(super) fn status_requested(&self) -> bool {
         matches!(
             self,
@@ -76,6 +102,28 @@ impl Dispatch {
     pub(super) async fn finish(self) -> bool {
         let result = match self {
             Self::Immediate(accepted) => return accepted,
+            Self::Resolution {
+                controllers,
+                lease,
+                attachment,
+                settings,
+                pixels,
+                millimetres,
+            } => {
+                let Ok(policy) = settings.resolution_policy().await else {
+                    warn!("Resolution preference unavailable");
+                    return false;
+                };
+                return apply_if_current(attachment, || {
+                    let generation = controllers.generation.borrow();
+                    if *generation != lease {
+                        return false;
+                    }
+                    settings.resolution(pixels, millimetres, policy.auto_resolution);
+                    true
+                })
+                .unwrap_or(false);
+            }
             Self::Direct {
                 completion: Ok(reply),
                 ..
@@ -99,7 +147,7 @@ pub(super) fn dispatch_event(
     settings: &dyn SettingsSink,
     feedback: &Feedback,
     pen_enabled: bool,
-) -> Dispatch {
+) -> Dispatch<'static> {
     match event {
         InputEvent::Touch {
             x, y, action, slot, ..
@@ -170,14 +218,6 @@ pub(super) fn handle_event(
                 pen_enabled,
             );
         }
-        InputEvent::Resolution {
-            width,
-            height,
-            width_mm,
-            height_mm,
-        } => {
-            settings.resolution((width, height), (width_mm, height_mm));
-        }
         InputEvent::Decoders { capabilities } => settings.decoders(capabilities),
         InputEvent::Rendered {
             seq,
@@ -193,8 +233,8 @@ pub(super) fn handle_event(
         } => {
             settings.configure(bitrate, fps, encoder);
         }
-        // Already consumed by handle_connection; a second one is harmless.
-        InputEvent::Auth { .. } | InputEvent::Direct { .. } => {}
+        // Consumed by authentication or the deferred dispatch paths.
+        InputEvent::Auth { .. } | InputEvent::Direct { .. } | InputEvent::Resolution { .. } => {}
         InputEvent::Mode { pen_only } => settings.mode(pen_only),
     }
 }
