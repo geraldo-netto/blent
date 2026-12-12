@@ -1159,6 +1159,21 @@ fn report_tablet_capacity(r: &mut Report, assessment: Assessment) {
     hint_evdi_setup(r, assessment.requested());
 }
 
+/// T2129: the saved pointer scope and whether this desktop applies it.
+fn cursor_report(scope: blent_config::cursor::Scope, desktop: Desktop) -> String {
+    use blent_config::cursor::Scope;
+    let drawn = match scope {
+        Scope::Continuous => "drawn by Blent on every screen",
+        Scope::Surface => "drawn by Blent on the tablet screen only",
+        Scope::Native => "drawn by the desktop",
+    };
+    if desktop.draws_cursor() {
+        drawn.into()
+    } else {
+        format!("{drawn} (unused here: this desktop keeps its own pointer)")
+    }
+}
+
 fn report_configured_display(r: &mut Report, cfg: &FileConfig, desktop: Desktop) {
     let position = match cfg.position.as_str() {
         "left" => "left of the other screens",
@@ -1173,6 +1188,7 @@ fn report_configured_display(r: &mut Report, cfg: &FileConfig, desktop: Desktop)
         " (not applied on this desktop; arrange the tablet in its display settings)"
     };
     r.line(Level::Ok, "screen position", &format!("{position}{scope}"));
+    r.line(Level::Ok, "pointer", &cursor_report(cfg.cursor_scope, desktop));
     r.line(
         Level::Ok,
         "mode",

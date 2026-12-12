@@ -302,20 +302,20 @@ async fn t2124_cursor_requires_an_active_generation_and_card() {
             .args(["--exact", "capture::encoding::generation_tests::t2124_cursor_requires_an_active_generation_and_card"])
             .env(FIXTURE, "1")
             .env("XDG_SESSION_TYPE", "x11")
-            .env("BLENT_X11_CURSOR", "surface")
             .status()
             .unwrap();
         assert!(status.success());
         return;
     }
+    let surface = blent_config::cursor::Scope::Surface;
     let mut encoder = EncoderProcess::default();
-    assert!(encoder.display_cursor(None).is_none());
+    assert!(encoder.display_cursor(None, surface).is_none());
     let scope = encoder.begin_generation().unwrap();
     encoder.generation.activate(scope);
-    assert!(encoder.display_cursor(None).is_none());
+    assert!(encoder.display_cursor(None, surface).is_none());
     // On an EVDI host, exercise admission and retire each original worker.
     for card in crate::vdisplay::evdi_cards() {
-        if let Some(worker) = encoder.display_cursor(Some(card)) {
+        if let Some(worker) = encoder.display_cursor(Some(card), surface) {
             let completion = worker.completion();
             worker.retire(Duration::ZERO).await;
             assert!(completion.is_complete());

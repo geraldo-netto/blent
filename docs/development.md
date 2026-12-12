@@ -339,6 +339,7 @@ them. See the [settings guide](settings.md) for paths and user controls.
 | `conversion_threads` | 0 (Auto) | Linux conversion capacity per helper: 1–128 participants including the caller; explicit restart required |
 | `adaptive_idle` | false | Experimental Linux CLI capture: measure the current automatic encoder/named decoder before trying 2 idle updates/s; fall back to 5 on missing or worse evidence. Motion retains `fps`; explicit restart required. |
 | `position` / `pen_only` | `right` / false | Placement / graphics-tablet mode |
+| `cursor_scope` | `continuous` | Pointer drawing on composited X11: `continuous` (Blent, every screen), `surface` (Blent, tablet output only) or `native` (display server); other values are rejected; explicit restart required |
 | `ten_bit` | false | HEVC FFmpeg path only; not HDR |
 | `max_tablets` | 1 | Up to four slots; EVDI capacity required |
 | `input_touch` / `input_pen` / `input_pointer` | true / true / true | Pointer creation also requires pen |

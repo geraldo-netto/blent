@@ -34,6 +34,8 @@ pub struct CaptureConfig {
     /// Not an encoder setting: changing it moves a window, it does not
     /// restart a stream.
     pub position: crate::config::Position,
+    /// Who draws the pointer where the host has an overlay; fixed per daemon run.
+    pub cursor_scope: blent_config::cursor::Scope,
     pub ten_bit: bool,
     /// Which tablet this pipeline serves (0 = the first): picks the FIFO
     /// name. Exclusive helper leases keep active pipelines on different cards.
@@ -92,6 +94,7 @@ impl Default for CaptureConfig {
             encoder_workers: 0,
             selected_workers: 0,
             position: crate::config::Position::Right,
+            cursor_scope: Default::default(),
             ten_bit: false,
             instance: 0,
             card: None,

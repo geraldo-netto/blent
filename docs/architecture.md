@@ -1396,8 +1396,9 @@ cannot bypass the configured FPS cap for scheduled reads.
 
 On composited X11 desktops, the active EVDI encoder can present the mouse in a
 click-through ARGB window. The host samples the pointer at up to 60 Hz and
-follows its XFixes image and hotspot. The daemon environment variable
-`BLENT_X11_CURSOR` selects the scope.
+follows its XFixes image and hotspot. The saved `cursor_scope` setting
+(Display tab, **Pointer**) selects the scope. The daemon reads it when display
+sharing starts and passes it to the cursor worker as an argument.
 
 | Value | Cursor drawing |
 | --- | --- |
@@ -1405,8 +1406,11 @@ follows its XFixes image and hotspot. The daemon environment variable
 | `surface` | Blent draws on its uniquely identified tablet output. Other outputs use the native pointer. |
 | `native` | The X server draws the pointer. |
 
-An unset variable selects `continuous`. Any other value logs a warning and
-leaves pointer drawing to the X server.
+A missing setting selects `continuous`. Other values are rejected: an invalid
+`config.toml` falls back to defaults with a warning, and the worker refuses an
+unknown scope. The former `BLENT_X11_CURSOR` environment variable is not read.
+On other desktops the setting is saved but unused, and the desktop application
+hides its control.
 
 In continuous mode the owner keeps the same window and XFixes hide across
 monitor boundaries. Its sprite window owns a per-screen X selection. Other

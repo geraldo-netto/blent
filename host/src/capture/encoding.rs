@@ -29,15 +29,17 @@ pub(super) struct EncoderOutput {
 }
 
 impl EncoderProcess {
-    pub(super) fn display_cursor(&self, card: Option<u32>) -> Option<Child> {
-        if !crate::display_cursor::enabled(
-            std::env::var_os("XDG_SESSION_TYPE").as_deref(),
-            std::env::var_os("BLENT_X11_CURSOR").as_deref(),
-        ) {
+    pub(super) fn display_cursor(
+        &self,
+        card: Option<u32>,
+        scope: blent_config::cursor::Scope,
+    ) -> Option<Child> {
+        let desktop = blent_config::desktop::Desktop::current();
+        if !crate::display_cursor::enabled(desktop, scope) {
             return None;
         }
         let report = self.generation.report()?;
-        let child = crate::display_cursor::start(card, crate::vdisplay::evdi_connectors)?;
+        let child = crate::display_cursor::start(card, scope, crate::vdisplay::evdi_connectors)?;
         report.retain(child.completion());
         Some(child)
     }

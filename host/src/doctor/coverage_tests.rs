@@ -352,6 +352,34 @@ fn t2118_position_report_names_desktop_scope() {
     }
 }
 
+/// T2129: doctor reports the saved pointer scope and where it applies.
+#[test]
+fn t2129_pointer_report_names_scope_and_desktop() {
+    use blent_config::cursor::Scope;
+    for (scope, drawn) in [
+        (Scope::Continuous, "drawn by Blent on every screen"),
+        (Scope::Surface, "drawn by Blent on the tablet screen only"),
+        (Scope::Native, "drawn by the desktop"),
+    ] {
+        for (desktop, applied) in [
+            (Desktop::X11, true),
+            (Desktop::KdeWayland, false),
+            (Desktop::Other, false),
+        ] {
+            let cfg = FileConfig {
+                cursor_scope: scope,
+                ..Default::default()
+            };
+            let mut report = Report::new();
+            report_configured_display(&mut report, &cfg, desktop);
+            let text = report.messages.borrow().join("\n");
+            assert!(text.contains(drawn), "{text}");
+            assert_eq!(!text.contains("keeps its own pointer"), applied, "{text}");
+            assert_eq!(report.warnings + report.failures, 0);
+        }
+    }
+}
+
 #[test]
 fn t497_connector_and_autostart_reports_preserve_unknown_states() {
     section("T497 isolated diagnostics");

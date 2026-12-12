@@ -186,25 +186,23 @@ fn worker_for(bytes: &[u8]) -> std::process::Child {
 }
 
 fn worker_with_mode(bytes: &[u8], mode: &str) -> std::process::Child {
-    worker_command(bytes)
-        .env("BLENT_X11_CURSOR", mode)
+    worker_command(bytes, mode).spawn().unwrap()
+}
+
+/// T2129: the scope is the daemon's saved setting, passed as an argument.
+/// The retired environment variable must not select or disable the worker.
+fn worker_ignoring_environment(bytes: &[u8]) -> std::process::Child {
+    worker_command(bytes, "continuous")
+        .env("BLENT_X11_CURSOR", "native")
         .spawn()
         .unwrap()
 }
 
-/// T2128: no scope is configured, as in a stock installation.
-fn worker_with_unset_scope(bytes: &[u8]) -> std::process::Child {
-    worker_command(bytes)
-        .env_remove("BLENT_X11_CURSOR")
-        .spawn()
-        .unwrap()
-}
-
-fn worker_command(bytes: &[u8]) -> Command {
+fn worker_command(bytes: &[u8], mode: &str) -> Command {
     let hex = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
     let mut command = Command::new(env!("CARGO_BIN_EXE_blent"));
     command
-        .args(["--blent-display-cursor", &hex])
+        .args(["--blent-display-cursor", mode, &hex])
         .stdin(Stdio::piped());
     command
 }
@@ -292,8 +290,8 @@ fn check_failover(observed: &CursorOwnership<'_>, bytes: &[u8]) -> std::process:
     wait_for(|| observed.owner() != 0);
     let original = observed.owner();
     observed.expect(original, &[original]);
-    // T2128: the standby that inherits the desktop has no configured scope.
-    let second = worker_with_unset_scope(bytes);
+    // T2129: the standby that inherits the desktop ignores the old variable.
+    let second = worker_ignoring_environment(bytes);
     wait_for(|| cursor_windows(observed.c, observed.root, observed.marker).len() == 3);
     observed.expect(original, &[original]);
     first.kill().unwrap();

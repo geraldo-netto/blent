@@ -156,6 +156,10 @@ pub struct FileConfig {
     /// "right" (default), "left", "above" or "below". Anything else is
     /// treated as "right" rather than refusing to start over a typo.
     pub position: String,
+    /// Who draws the pointer over the virtual display where the host has an
+    /// overlay (composited X11 sessions): "continuous" (default), "surface"
+    /// or "native". Read when display sharing starts.
+    pub cursor_scope: crate::cursor::Scope,
     /// Encode in 10 bits (HEVC Main10). The captured desktop is 8-bit and
     /// cannot be otherwise, so this adds no colour — it gives the encoder
     /// more precision to work in, which is what removes banding from
@@ -225,6 +229,7 @@ impl Default for FileConfig {
             encoder_workers: 0,
             pen_only: false,
             position: "right".into(),
+            cursor_scope: Default::default(),
             ten_bit: false,
             check_updates: true,
             max_tablets: 1,

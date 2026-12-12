@@ -1800,6 +1800,7 @@ where
             encoder_workers: effective.encoder_workers,
             selected_workers: 0,
             position: config::Position::parse_or_default(&file_cfg.position),
+            cursor_scope: file_cfg.cursor_scope,
             ten_bit: file_cfg.ten_bit,
             instance: 0,
             // The helper atomically leases a free card; card order is not ownership.

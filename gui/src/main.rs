@@ -17,6 +17,7 @@ mod capacity_guidance;
 mod connection_guidance;
 mod connection_settings;
 mod conversion_settings;
+mod cursor_settings;
 #[cfg(any(windows, test))]
 mod direct_input_settings;
 mod draft_scope;
@@ -1284,7 +1285,9 @@ impl App {
     fn show_display_settings(&mut self, ui: &mut egui::Ui, status: &Status) {
         settings_grid(ui, ("settings", Tab::Display), |ui| {
             self.setting_tablets(ui, status);
-            self.setting_position(ui, blent_config::desktop::Desktop::current());
+            let desktop = blent_config::desktop::Desktop::current();
+            self.setting_position(ui, desktop);
+            cursor_settings::show(ui, &mut self.cfg.cursor_scope, desktop);
             self.setting_mode(ui);
             self.setting_input_devices(ui);
         });
@@ -1459,6 +1462,7 @@ mod tests {
     mod close_tests;
     mod connection_guidance;
     mod coverage;
+    mod cursor_scope;
     mod media_validation;
     mod overview;
     mod position_scope;

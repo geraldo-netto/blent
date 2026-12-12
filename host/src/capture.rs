@@ -454,7 +454,9 @@ impl CaptureManager {
             .spawn_session(&self.config, run.encoder_mode, output)
             .await?;
 
-        let _cursor = self.encoder.display_cursor(self.helper.card);
+        let _cursor = self
+            .encoder
+            .display_cursor(self.helper.card, self.config.cursor_scope);
         let mut settings_changed = false;
         let mut fifo_reset = false;
         // Distinct from `settings_changed`: the mode moved under us, so the

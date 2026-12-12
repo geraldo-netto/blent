@@ -114,6 +114,14 @@ The tray controls the running daemon.
   Cinnamon) and other Wayland desktops, Blent leaves placement to the desktop;
   arrange the tablet in the desktop's display settings. See
   [compatibility](compatibility.md).
+- **Pointer** — who draws the mouse pointer, shown on composited X11 sessions
+  only. *Drawn by Blent on every screen* (default) keeps video smooth when the
+  pointer crosses between the tablet and a monitor; the pointer then follows
+  Blent's sampling of up to 60 Hz on every monitor. *Drawn by Blent on the
+  tablet only* keeps the desktop's own pointer on physical monitors, at the
+  cost of a possible stutter at the boundary. *Drawn by the desktop* disables
+  Blent's pointer. Applies after **Save & restart all displays**. Other
+  desktops keep their own pointer and ignore this setting.
 - **Orientation** — in the tablet's ⚙ sheet: rotate automatically with the
   tilt sensor, or pin *camera up* / *camera down*.
 ### Windows touch/mouse preview

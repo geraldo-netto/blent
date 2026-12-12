@@ -34,6 +34,12 @@ impl Desktop {
     pub fn applies_position(self) -> bool {
         self == Self::KdeWayland
     }
+
+    /// T2129: the host draws its own pointer overlay only on X11 sessions;
+    /// elsewhere the compositor keeps its cursor and the setting has no effect.
+    pub fn draws_cursor(self) -> bool {
+        self == Self::X11
+    }
 }
 
 #[cfg(test)]
@@ -55,6 +61,7 @@ mod tests {
             let detected = Desktop::detect(desktops, session);
             assert_eq!(detected, kind, "{desktops} {session}");
             assert_eq!(detected.applies_position(), kind == Desktop::KdeWayland);
+            assert_eq!(detected.draws_cursor(), kind == Desktop::X11);
         }
     }
 }

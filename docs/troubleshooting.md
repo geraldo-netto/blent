@@ -213,22 +213,17 @@ owner then keeps the pointer through monitor boundaries, which avoids the
 slowdown. The pointer on those monitors follows Blent’s sampling rate of up to
 60 Hz. Keep any AMDGPU `SWcursor` setting needed for desktop stability.
 
-If stutter appears only at the boundary, check that the daemon environment does
-not set `BLENT_X11_CURSOR` to `surface` or `native`:
-`systemctl --user show blent.service -p Environment`.
+If stutter appears only at the boundary, open **Display → Pointer** in the
+desktop application and check that it says **Drawn by Blent on every screen**.
+`blent doctor` prints the same choice on its `pointer` line.
 
 To limit Blent’s drawing to the tablet output, for example when a faster monitor
-makes the 60 Hz pointer noticeable, run `systemctl --user edit blent.service`
-and add these lines to the override.
-
-```ini
-[Service]
-Environment=BLENT_X11_CURSOR=surface
-```
-
-Use `native` instead to let the X server draw the pointer everywhere. Restart
-the user service when ready to reconnect the tablet. Remove the line and
-restart to return to the default.
+makes the 60 Hz pointer noticeable, choose **Drawn by Blent on the tablet only**.
+Choose **Drawn by the desktop** to let the X server draw the pointer everywhere.
+Then press **Save & restart all displays**; the tablet reconnects with the new
+choice. The same setting is `cursor_scope = "continuous"`, `"surface"` or
+`"native"` in `config.toml`. The `BLENT_X11_CURSOR` environment variable used
+by earlier builds is no longer read; remove it from any service override.
 
 ## Wi-Fi is stuttery
 
