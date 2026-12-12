@@ -23,7 +23,23 @@ internal class CameraClosure<T : Any>(private val requestClose: (T) -> Unit) {
             check(original === value) { "Camera closure identity mismatch" }
             (!requested).also { requested = true }
         }
-        if (request) requestClose(value)
-        synchronized(lock) { while (!retired) lock.wait() }
+        try {
+            if (request) requestClose(value)
+        } finally {
+            awaitClosure()
+        }
+    }
+
+    // Neither a failed request nor interruption fences the device's surface access.
+    // Keep the worker and its dependent cleanup stack until this original closes.
+    private fun awaitClosure() {
+        var interrupted = false
+        synchronized(lock) {
+            while (!retired) {
+                try { lock.wait() }
+                catch (_: InterruptedException) { interrupted = true }
+            }
+        }
+        if (interrupted) Thread.currentThread().interrupt()
     }
 }
