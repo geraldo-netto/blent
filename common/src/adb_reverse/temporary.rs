@@ -1,4 +1,5 @@
 //! Temporary endpoint retirement policy, independent of ADB processes and OS IO.
+use super::{classify_endpoint, Forwarding};
 use anyhow::{ensure, Result};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -10,10 +11,10 @@ pub enum Route {
 
 pub fn route(text: &str, remote: &str, local: &str) -> Result<Route> {
     let mappings = super::parse(text)?;
-    Ok(match mappings.get(remote) {
-        None => Route::Missing,
-        Some(target) if *target == local => Route::Owned,
-        Some(_) => Route::Foreign,
+    Ok(match classify_endpoint(&mappings, remote, local) {
+        Forwarding::Missing => Route::Missing,
+        Forwarding::Present => Route::Owned,
+        Forwarding::Conflict => Route::Foreign,
     })
 }
 

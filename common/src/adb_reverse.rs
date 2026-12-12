@@ -26,6 +26,14 @@ pub enum Forwarding {
     Conflict,
 }
 
+fn classify_endpoint(mappings: &HashMap<&str, &str>, remote: &str, local: &str) -> Forwarding {
+    match mappings.get(remote) {
+        None => Forwarding::Missing,
+        Some(&target) if target == local => Forwarding::Present,
+        Some(_) => Forwarding::Conflict,
+    }
+}
+
 /// Return one observation for each requested route, in request order.
 pub fn classify(text: &str, expected: &[(u16, u16)]) -> Result<Vec<Forwarding>> {
     let mappings = parse(text)?;
@@ -36,11 +44,11 @@ pub fn classify(text: &str, expected: &[(u16, u16)]) -> Result<Vec<Forwarding>> 
                 remote != 0 && local != 0,
                 "Repair requires fixed nonzero ports"
             );
-            Ok(match mappings.get(format!("tcp:{remote}").as_str()) {
-                None => Forwarding::Missing,
-                Some(target) if **target == format!("tcp:{local}") => Forwarding::Present,
-                Some(_) => Forwarding::Conflict,
-            })
+            Ok(classify_endpoint(
+                &mappings,
+                &format!("tcp:{remote}"),
+                &format!("tcp:{local}"),
+            ))
         })
         .collect()
 }
