@@ -1,11 +1,15 @@
 package com.blent.connection
 
+import java.nio.ByteBuffer
+
 /** One bounded record per feed result, even for a large coalesced input. The
  * caller advances by consumed before feeding its remainder. Malformed/truncated
  * wire poisons this owner; neither message boundaries nor resync are guessed. */
 internal class ManagementDecoder {
     data class Feed(val consumed: Int, val message: ConnectionManagement.Message?)
     private val buffer = ByteArray(ConnectionManagement.MAX_RECORD_BYTES)
+    private val view = ByteBuffer.wrap(buffer)
+    private var parsed: ConnectionManagement.Header? = null
     private var used = 0
     private var target = ConnectionManagement.HEADER_BYTES
     private var ended = false
@@ -26,12 +30,16 @@ internal class ManagementDecoder {
     private fun accept(bytes: ByteArray, offset: Int, length: Int): Feed {
         var consumed = copy(bytes, offset, length)
         if (used == ConnectionManagement.HEADER_BYTES && target == ConnectionManagement.HEADER_BYTES) {
-            val header = ConnectionManagement.header(buffer.copyOf(ConnectionManagement.HEADER_BYTES))
+            view.clear().limit(ConnectionManagement.HEADER_BYTES)
+            val header = ConnectionManagement.header(view)
+            parsed = header
             target += header.length
             consumed += copy(bytes, offset + consumed, length - consumed)
         }
         if (used < target) return Feed(consumed, null)
-        val message = ConnectionManagement.decode(buffer.copyOf(target))
+        view.limit(target)
+        val message = ConnectionManagement.message(checkNotNull(parsed), view)
+        parsed = null
         buffer.fill(0, 0, target)
         used = 0; target = ConnectionManagement.HEADER_BYTES
         return Feed(consumed, message)

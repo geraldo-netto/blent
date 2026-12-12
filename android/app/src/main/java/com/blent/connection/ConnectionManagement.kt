@@ -14,8 +14,15 @@ internal object ConnectionManagement {
     enum class Reason { REQUESTED, CONNECTION_LOST, WORKER_FAILED, TIMED_OUT, PERMISSION_REVOKED }
     data class Key(val resource: Resource, val request: Long, val generation: Long)
     /** Owned credential bytes; default object identity string never formats them. */
-    class Credential(bytes: ByteArray) {
-        private val owned = bytes.also { require(it.size == 32) }.copyOf()
+    class Credential {
+        private val owned: ByteArray
+        constructor(bytes: ByteArray) {
+            require(bytes.size == 32)
+            owned = bytes.copyOf()
+        }
+        constructor(buffer: ByteBuffer) {
+            owned = ByteArray(32).also { buffer.get(it) }
+        }
         fun bytes(): ByteArray = owned.copyOf()
     }
     sealed interface Profile
@@ -77,9 +84,8 @@ internal object ConnectionManagement {
         }
         require(header.length == bodyBytes(header.operation, header.resource))
     }
-    internal fun header(bytes: ByteArray): Header {
-        require(bytes.size == HEADER_BYTES)
-        val buffer = ByteBuffer.wrap(bytes).order(ByteOrder.BIG_ENDIAN)
+    internal fun header(buffer: ByteBuffer): Header {
+        require(buffer.remaining() >= HEADER_BYTES)
         require(buffer.int == 0x424c4d47 && buffer.get().toInt() == 1)
         val operation = buffer.get().toInt() and 255
         val resource = buffer.get().toInt() and 255
@@ -98,27 +104,29 @@ internal object ConnectionManagement {
     }
     fun decode(bytes: ByteArray): Message {
         require(bytes.size in HEADER_BYTES..MAX_RECORD_BYTES)
-        val header = header(bytes.copyOfRange(0, HEADER_BYTES))
-        require(bytes.size == HEADER_BYTES + header.length)
-        val body = bytes.copyOfRange(HEADER_BYTES, bytes.size)
+        val record = ByteBuffer.wrap(bytes)
+        return message(header(record), record)
+    }
+    internal fun message(header: Header, body: ByteBuffer): Message {
+        require(body.remaining() == header.length)
         if (header.operation == 0) {
-            val mask = body[0].toInt() and 255
+            val mask = body.get().toInt() and 255
             require(mask in 0..CAPABILITY_MASK)
             return Capabilities(mask)
         }
         val key = Key(resource(header.resource), header.request, header.generation)
         return decodeBody(header.operation, key, body)
     }
-    private fun decodeBody(operation: Int, key: Key, body: ByteArray): Message = when (operation) {
+    private fun decodeBody(operation: Int, key: Key, body: ByteBuffer): Message = when (operation) {
         1 -> ManagementProfiles.decode(key, body)
         2 -> Prepared(key)
         3 -> Commit(key)
         4 -> {
-            val code = body[0].toInt() and 255; require(code in Outcome.entries.indices)
+            val code = body.get().toInt() and 255; require(code in Outcome.entries.indices)
             ResultMessage(key, Outcome.entries[code])
         }
         5 -> {
-            val code = body[0].toInt() and 255; require(code in Reason.entries.indices)
+            val code = body.get().toInt() and 255; require(code in Reason.entries.indices)
             Revoke(key, Reason.entries[code])
         }
         else -> throw IllegalArgumentException("Unknown management operation")

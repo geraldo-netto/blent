@@ -1,6 +1,7 @@
 package com.blent.connection
 
 import com.blent.MediaLocalConsent
+import java.nio.ByteBuffer
 import java.io.DataInputStream
 import java.io.DataOutputStream
 
@@ -36,7 +37,7 @@ internal object ConsentMediaCodec {
     private fun profile(input: DataInputStream, key: ConnectionManagement.Key): ConnectionManagement.MediaProfile {
         val length = if (key.resource == ConnectionManagement.Resource.CAMERA) 13 else 4
         val body = ByteArray(32 + length); input.readFully(body, 32, length)
-        return ManagementProfiles.decode(key, body).profile as ConnectionManagement.MediaProfile
+        return ManagementProfiles.decode(key, ByteBuffer.wrap(body)).profile as ConnectionManagement.MediaProfile
     }
     fun command(out: DataOutputStream, value: ConnectionWorkerCommand.ConsentMedia) {
         when (value) {

@@ -75,9 +75,8 @@ internal object ManagementProfiles {
             put(value.processing.toByte()); putShort(value.bufferMs.toShort()); put(if (value.background) 1.toByte() else 0.toByte())
         }.array()
     }
-    fun decode(key: Key, body: ByteArray): Offer {
-        val buffer = ByteBuffer.wrap(body).order(ByteOrder.BIG_ENDIAN)
-        val credential = Credential(ByteArray(32).also { buffer.get(it) })
+    fun decode(key: Key, buffer: ByteBuffer): Offer {
+        val credential = Credential(buffer)
         val profile = when (key.resource) {
             Resource.DISPLAY -> Display
             Resource.CAMERA -> readCamera(buffer)
