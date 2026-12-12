@@ -81,6 +81,7 @@ def validate_bounds(args):
 
 
 def main():
+    import probe_install
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--serial', required=True)
     parser.add_argument('--directory', type=Path, required=True)
@@ -88,9 +89,15 @@ def main():
     parser.add_argument('--frames', type=int, default=240)
     parser.add_argument('--workers', type=int, default=30)
     parser.add_argument('--repeats', type=int, default=5)
+    parser.add_argument('--apk', type=Path, required=True)
     args = parser.parse_args()
     if not validate_bounds(args):
         parser.error('bounded frame, worker and repeat counts required')
+    with probe_install.interruptible(), probe_install.probe(args.serial, PACKAGE, args.apk):
+        run(args)
+
+
+def run(args):
     args.output.mkdir()
     foreground = adb(args, 'shell', 'dumpsys', 'activity', 'activities')
     if not any('topResumedActivity=' in line and APP in line for line in foreground.splitlines()):

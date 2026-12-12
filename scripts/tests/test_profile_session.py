@@ -6,7 +6,7 @@ import subprocess
 import unittest
 from unittest.mock import Mock, patch
 
-PATH = Path(__file__).resolve().parents[1] / 'benchmarks/profile-session.py'
+PATH = Path(__file__).resolve().parents[1] / 'benchmarks/probe_install.py'
 SPEC = importlib.util.spec_from_file_location('profile_session', PATH)
 SESSION = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(SESSION)
@@ -14,7 +14,29 @@ PROFILE = 'io.github.geraldo_netto.blent.profile'
 BADGING = f"package: name='{PROFILE}' versionCode='12'\n"
 
 
+def session(adb, package, apk, workload):
+    with SESSION.installed(adb, package, apk):
+        workload()
+
+
 class ProfileSessionTests(unittest.TestCase):
+    def test_t2273_generated_probe_packages_are_owned_only_for_the_workload(self):
+        packages = ['com.blent.audiobench.baseline', 'com.blent.audiobench.candidate',
+                    'com.blent.camerabench', 'com.blent.capabilitybench.baseline',
+                    'com.blent.capabilitybench.candidate', 'com.blent.decoderbench.candidate',
+                    'com.blent.decoderbench.baseline', 'com.blent.isolationprobe', 'com.blent.workertest']
+        for package in packages:
+            with self.subTest(package=package):
+                SESSION.validate_apk(package, f"package: name='{package}' versionCode='1'")
+                adb = Mock(return_value='package:' + package)
+                with self.assertRaises(ValueError):
+                    session(adb, package, 'probe.apk', Mock())
+                self.assertEqual(adb.call_count, 1)
+                adb = Mock(return_value='')
+                with self.assertRaises(KeyboardInterrupt):
+                    session(adb, package, 'probe.apk', Mock(side_effect=KeyboardInterrupt))
+                self.assertEqual(adb.call_args_list[-1].args, ('uninstall', package))
+
     def test_t624_rejects_production_unknown_and_launcher_apks(self):
         for package, report in [
             ('io.github.geraldo_netto.blent', BADGING), ('other.app', BADGING),
@@ -49,7 +71,7 @@ class ProfileSessionTests(unittest.TestCase):
                 adb = Mock(return_value='')
                 workload = Mock(side_effect=failure)
                 try:
-                    SESSION.session(adb, PROFILE, 'test.apk', workload)
+                    session(adb, PROFILE, 'test.apk', workload)
                 except BaseException as error:
                     self.assertIs(error, failure)
                 self.assertEqual(adb.call_args_list[-1].args, ('uninstall', PROFILE))
@@ -61,7 +83,7 @@ class ProfileSessionTests(unittest.TestCase):
         for package in [PROFILE, 'io.github.geraldo_netto.blent']:
             adb, workload = Mock(return_value='package:' + package), Mock()
             with self.assertRaises(ValueError):
-                SESSION.session(adb, package, 'test.apk', workload)
+                session(adb, package, 'test.apk', workload)
             self.assertFalse(any(call.args[0] in ('install', 'uninstall') for call in adb.call_args_list))
             workload.assert_not_called()
 
@@ -69,9 +91,16 @@ class ProfileSessionTests(unittest.TestCase):
         adb = Mock(side_effect=['', subprocess.CalledProcessError(1, 'adb'), 'Success'])
         workload = Mock()
         with self.assertRaises(subprocess.CalledProcessError):
-            SESSION.session(adb, PROFILE, 'test.apk', workload)
+            session(adb, PROFILE, 'test.apk', workload)
         self.assertEqual(adb.call_args_list[-1].args, ('uninstall', PROFILE))
         workload.assert_not_called()
+
+    def test_t2273_racing_existing_install_never_gets_uninstalled(self):
+        conflict = subprocess.CalledProcessError(1, 'adb', output='Failure [INSTALL_FAILED_ALREADY_EXISTS]')
+        adb = Mock(side_effect=['', conflict])
+        with self.assertRaises(subprocess.CalledProcessError):
+            session(adb, PROFILE, 'probe.apk', Mock())
+        self.assertEqual(adb.call_count, 2)
 
     def test_t624_signal_handler_raises_and_restores_handlers(self):
         original = signal.getsignal(signal.SIGTERM)

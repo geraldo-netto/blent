@@ -7,6 +7,22 @@ speedup measurement** comparing upstream with the current fork.
 For tuning, start with [video settings](video-codecs.md), [pipe capacity](pipe-buffer.md)
 and [scheduling](scheduling.md).
 
+## Running tablet probes
+
+Build the probe APK on the host. Pass it to the device driver with `--apk`.
+The decoder matrix accepts `--baseline-apk` and `--candidate-apk` for the
+selected variants. Each driver checks the APK package name, refuses a
+preinstalled copy, and removes its temporary install when the workload finishes
+or receives Ctrl-C or SIGTERM.
+
+For a generated audio, camera, capability or isolation probe with an external
+workload, run the workload through the same installer. For example:
+
+```sh
+python3 scripts/benchmarks/profile-session.py --serial "$serial" \
+  --package com.blent.audiobench.candidate --apk "$apk" -- "$workload"
+```
+
 ## Reading past results
 
 Read each result with its date, source revision, platform, settings and workload.

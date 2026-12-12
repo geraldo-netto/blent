@@ -48,8 +48,8 @@ def main():
     def live_processes():
         return [line for line in command('shell', 'ps', '-A').splitlines() if line.split()[-1].startswith(PACKAGE)]
 
-    command('install', '-r', str(apk))
-    try:
+    import probe_install
+    with probe_install.interruptible(), probe_install.probe(args.serial, PACKAGE, apk, args.adb):
         for trial in range(2):
             run_id = 'production-' + str(trial)
             command('shell', 'am', 'force-stop', PACKAGE)
@@ -75,9 +75,6 @@ def main():
         (args.output / 'owner-death.json').write_text(json.dumps(result, indent=2) + '\n')
         shutil.copy2(provenance, args.output / 'provenance.json')
         print('T809 native worker death, hang, reconnect, handle, metadata and parent-loss tests passed')
-    finally:
-        command('shell', 'am', 'force-stop', PACKAGE)
-        command('uninstall', PACKAGE)
 
 
 if __name__ == '__main__':
