@@ -14,14 +14,15 @@ private class AdmissionDeadlineRig(
     wake: () -> Unit = {},
 ) : AutoCloseable {
     val clock = AtomicLong(initialTime)
+    @Volatile var inspectClock: () -> Unit = {}
     val releases = ArrayList<CountDownLatch>()
     val owner: AccessoryAdmissionOwner
     init {
         backend.entries = listOf(AccessoryDescription("Blent", "Blent", "T1094", "1", null, null))
-        owner = AccessoryAdmissionOwner(backend, AccessoryProfile("Blent", "Blent", "1"), clock = clock::get,
+        owner = AccessoryAdmissionOwner(backend, AccessoryProfile("Blent", "Blent", "1"), clock = { inspectClock(); clock.get() },
             nativeTimeoutMs = 10, permissionTimeoutMs = permissionMs, retirementTimeoutMs = 20, wake = wake)
     }
-    fun budget(expected: ConnectionDeadline) { setupAwait { owner.nextDeadline() == expected } }
+    fun budget(expected: ConnectionDeadline) { setupAwait { backend.settledAt(owner, expected) } }
     fun grant(): AccessorySelection {
         setupAwait { backend.requested != null }
         val selected = checkNotNull(backend.requested)
@@ -39,6 +40,44 @@ private class AdmissionDeadlineRig(
 
 class AccessoryAdmissionDeadlineTest {
     private fun await(value: CountDownLatch) { check(value.await(3, TimeUnit.SECONDS)) }
+
+    @Test fun t2495PermissionBudgetBeforeRequestCannotAuthorizeAClockJump() {
+        val start = CountDownLatch(1)
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val backend = AccessoryAdmissionOwnerTest.Backend().apply {
+            starting = { await(start) }
+            requesting = { entered.countDown(); await(release) }
+        }
+        AdmissionDeadlineRig(backend).use { rig ->
+            rig.releases.add(start)
+            rig.releases.add(release)
+            val permission = ConnectionDeadline.at(100)
+            // The first nativeCall clock read sees the permission deadline before
+            // the worker installs its shorter request deadline. Sample it in place.
+            var early: Boolean? = null
+            rig.inspectClock = {
+                if (backend.requested == null && rig.owner.nextDeadline() == permission) {
+                    early = backend.settledAt(rig.owner, permission)
+                }
+            }
+            start.countDown()
+            await(entered)
+            assertEquals(ConnectionDeadline.at(10), rig.owner.nextDeadline())
+            assertFalse(backend.settledAt(rig.owner, permission))
+
+            // Deliberately jump while the request is held. The real deadline
+            // must still expire the request and discard the queued callback.
+            val ran = java.util.concurrent.atomic.AtomicBoolean()
+            rig.clock.set(80)
+            backend.dispatch { ran.set(true) }
+            release.countDown()
+            setupAwait { rig.owner.retired() }
+            assertEquals("Accessory admission deadline", rig.owner.failure()?.message)
+            assertFalse(ran.get())
+            assertEquals("T2495: pre-request budget mistaken for completion", false, early)
+        }
+    }
 
     @Test fun t1096AsynchronousShorterNativeBudgetNotifiesBeforeBlockingCallback() {
         val notifications = java.util.concurrent.atomic.AtomicInteger()

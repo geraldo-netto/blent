@@ -23,6 +23,10 @@ class AccessoryAdmissionOwnerTest {
         var snapshotting: () -> Unit = {}
         var requesting: () -> Unit = {}
         var closing: () -> Unit = {}
+        // The permission budget also appears before request(). Observe entry
+        // first, then wait for the shorter native deadline to be cleared.
+        fun settledAt(owner: AccessoryAdmissionOwner, expected: ConnectionDeadline): Boolean =
+            requested != null && owner.nextDeadline() == expected
         override fun start(dispatch: (() -> Unit) -> Unit,
             report: (AccessorySelection, List<AccessoryDescription>, Boolean) -> Unit, detached: () -> Unit) {
             this.dispatch = dispatch; this.report = report; detach = detached; starting()
@@ -43,6 +47,9 @@ class AccessoryAdmissionOwnerTest {
     private fun owner(backend: Backend, clock: AtomicLong = AtomicLong()) = AccessoryAdmissionOwner(
         backend, profile, clock = clock::get, nativeTimeoutMs = 10, permissionTimeoutMs = 100, retirementTimeoutMs = 20)
     private fun end(owner: AccessoryAdmissionOwner) { owner.stop(); await { owner.retired() }; owner.stop() }
+    private fun awaitPermissionWait(backend: Backend, owner: AccessoryAdmissionOwner) {
+        await { backend.settledAt(owner, ConnectionDeadline.at(100)) }
+    }
     private fun granted(backend: Backend, owner: AccessoryAdmissionOwner): AccessorySelection {
         await { backend.requested != null }
         val selected = checkNotNull(backend.requested)
@@ -86,7 +93,7 @@ class AccessoryAdmissionOwnerTest {
         for (mode in 0..3) {
             val clock = AtomicLong(); val backend = backend(); val owner = owner(backend, clock)
             try {
-                await { backend.requested != null }; val selected = checkNotNull(backend.requested)
+                awaitPermissionWait(backend, owner); val selected = checkNotNull(backend.requested)
                 if (mode == 3) clock.set(100)
                 val entries = when (mode) { 1 -> listOf(description, description); 2 -> emptyList(); else -> backend.entries }
                 backend.report(selected, entries, mode != 0)
@@ -98,7 +105,7 @@ class AccessoryAdmissionOwnerTest {
         for (nativeFailure in listOf(false, true)) {
             val clock = AtomicLong(); val backend = backend(); val owner = owner(backend, clock)
             try {
-                await { backend.requested != null }
+                awaitPermissionWait(backend, owner)
                 if (nativeFailure) backend.error = IllegalStateException("Permission callback dispatch failed") else clock.set(100)
                 owner.advance(); assertNotNull(owner.failure()); assertNull(owner.takeReady())
             } finally { end(owner) }
@@ -138,9 +145,10 @@ class AccessoryAdmissionOwnerTest {
     @Test fun t889PermissionWaitKeepsOriginalConsentDeadlineAfterCallbacks() {
         val clock = AtomicLong(); val backend = backend(); val owner = owner(backend, clock)
         try {
-            await { backend.requested != null }
+            awaitPermissionWait(backend, owner)
             val finished = CountDownLatch(1)
             clock.set(80); backend.dispatch { finished.countDown() }; latch(finished)
+            awaitPermissionWait(backend, owner)
             clock.set(100); owner.advance()
             assertNotNull(owner.failure()); assertNull(owner.takeReady())
         } finally { end(owner) }
