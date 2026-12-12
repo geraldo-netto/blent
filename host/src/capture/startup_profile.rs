@@ -14,14 +14,14 @@ fn command(encoder: &str, size: (u32, u32), depth: bool) -> Result<Command> {
         instance: u32::MAX,
         ..Default::default()
     };
-    let built = CliEncoder { config: &config }.encoder_command(size.0, size.1, depth)?;
-    let mut args = built
-        .as_std()
-        .get_args()
-        .map(std::ffi::OsStr::to_owned)
-        .collect::<Vec<_>>();
-    let input = args.iter().position(|arg| arg == "-i").unwrap();
-    args[input + 1] = "pipe:0".into();
+    let adapter = CliEncoder { config: &config };
+    let args = adapter.encoder_arguments(
+        std::ffi::OsStr::new("pipe:0"),
+        adapter.output_kind(),
+        depth,
+        size.0,
+        size.1,
+    )?;
     let mut command = Command::new("ffmpeg");
     command
         .args(args)

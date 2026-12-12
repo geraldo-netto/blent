@@ -42,7 +42,12 @@ impl Session {
             workers: 1,
             adaptive_idle: false,
         };
-        let arguments = settings.arguments(OsStr::new("pipe:0"), false, 64, 64)?;
+        let output = if Codec::from_encoder(encoder).framed() {
+            crate::ffmpeg_args::OutputKind::Ivf
+        } else {
+            crate::ffmpeg_args::OutputKind::Tee
+        };
+        let arguments = settings.arguments(OsStr::new("pipe:0"), output, false, false, 64, 64)?;
         eprintln!("T1107 recipe {encoder}: {arguments:?}");
         let mut command = Command::new("ffmpeg");
         command

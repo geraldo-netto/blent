@@ -79,7 +79,13 @@ async fn native_capture_resources() {
         &cli_encoder::CliEncoder {
             config: &manager.config,
         }
-        .encoder_command(640, 480, true)
+        .encoder_command(
+            640,
+            480,
+            expected.as_os_str(),
+            cli_encoder::output_kind(&manager.config.encoder),
+            true,
+        )
         .unwrap(),
         "-i",
         &expected,

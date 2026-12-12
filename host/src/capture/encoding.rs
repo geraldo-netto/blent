@@ -132,8 +132,15 @@ impl EncoderProcess {
         let adapter = super::cli_encoder::CliEncoder { config };
         let (w, h) = mode;
         adapter.log_encoder_dimensions(w, h);
-        let child = spawn(adapter.encoder_command(w, h, async_depth_supported)?)
-            .context("Failed to spawn ffmpeg encoder")?;
+        let fifo = super::fifo_path_for(config.instance)?;
+        let child = spawn(adapter.encoder_command(
+            w,
+            h,
+            fifo.as_os_str(),
+            adapter.output_kind(),
+            async_depth_supported,
+        )?)
+        .context("Failed to spawn ffmpeg encoder")?;
         tracing::info!("Encoder started (PID: {})", child.id().unwrap_or(0));
         self.adopt(child, scope);
         Ok(mode)
@@ -161,11 +168,7 @@ impl EncoderProcess {
             &config.encoder,
             (w, h, config.fps, config.bitrate, config.quality),
             config.decoder.clone(),
-            if config.encoder == "libx264" {
-                config.worker_count()
-            } else {
-                0
-            },
+            config.requested_workers(),
             self.child.as_ref().and_then(|child| child.id()),
         );
         let idle = super::idle::start(

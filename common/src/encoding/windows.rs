@@ -13,6 +13,12 @@ pub const CANDIDATES: [&str; 7] = [
 ];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProbeOutput {
+    CodecMuxer,
+    Tee,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Format {
     Baseline,
     Main,
@@ -131,7 +137,13 @@ impl Request {
     }
     /// Isolated generated-frame probe. Adapters own program lookup, deadline,
     /// bounded reads, process lifetime and output verification.
-    pub fn probe_arguments(&self, width: u32, height: u32, frames: u32) -> Result<Vec<String>> {
+    pub fn probe_arguments(
+        &self,
+        width: u32,
+        height: u32,
+        frames: u32,
+        output: ProbeOutput,
+    ) -> Result<Vec<String>> {
         self.validate()?;
         crate::raw_frame::Layout::new(width, height, 2)?;
         ensure!((2..=120).contains(&frames), "Invalid probe frame count");
@@ -158,13 +170,24 @@ impl Request {
                 .into_iter()
                 .flat_map(|(key, value)| [key, value]),
         );
-        args.extend([
-            "-flush_packets".into(),
-            "1".into(),
-            "-f".into(),
-            self.codec().muxer().into(),
-            "pipe:1".into(),
-        ]);
+        match output {
+            ProbeOutput::CodecMuxer => args.extend([
+                "-flush_packets".into(),
+                "1".into(),
+                "-f".into(),
+                self.codec().muxer().into(),
+                "pipe:1".into(),
+            ]),
+            ProbeOutput::Tee => args.extend([
+                "-flush_packets".into(),
+                "1".into(),
+                "-map".into(),
+                "0:v:0".into(),
+                "-f".into(),
+                "tee".into(),
+                crate::encoding::TEE_OUTPUT.into(),
+            ]),
+        }
         Ok(args)
     }
 }

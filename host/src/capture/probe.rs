@@ -77,7 +77,7 @@ pub(super) async fn run_with(
     ensure!(child.wait().await?.success(), "Encoder probe failed");
     let summary = throughput_probe::summarize(&times, 60)?;
     let mut measured = Measurement {
-        workers_requested: 0,
+        workers_requested: config.requested_workers(),
         workers_effective: None,
         encoder: config.encoder.clone(),
         first_us: summary.first_us,
@@ -85,11 +85,6 @@ pub(super) async fn run_with(
         fps: summary.fps,
         stream: None,
         quality_db: None,
-    };
-    measured.workers_requested = if config.encoder == "libx264" {
-        config.worker_count()
-    } else {
-        0
     };
     if let Some(sample) = sample {
         if config.encoder == "libx264" {
@@ -107,14 +102,14 @@ pub(super) async fn run_with(
 }
 
 fn command(config: &CaptureConfig, depth: bool) -> Result<Command> {
-    let built = CliEncoder { config }.encoder_command(config.width, config.height, depth)?;
-    let mut args = built
-        .as_std()
-        .get_args()
-        .map(std::ffi::OsStr::to_owned)
-        .collect::<Vec<_>>();
-    let input = args.iter().position(|arg| arg == "-i").unwrap();
-    args[input + 1] = "pipe:0".into();
+    let adapter = CliEncoder { config };
+    let args = adapter.encoder_arguments(
+        std::ffi::OsStr::new("pipe:0"),
+        adapter.output_kind(),
+        depth,
+        config.width,
+        config.height,
+    )?;
     // T447: production already bounds raw probing and retains the probe frame.
     // Startup is not measured: steady packet cadence is the ranking evidence.
     let mut command = Command::new("ffmpeg");

@@ -86,20 +86,38 @@ fn t685_bounded_invalid_requests_and_probe_commands() {
         assert!(request(name, Format::Main).options().is_err());
     }
     let good = request("libx264", Format::Baseline);
-    let args = good.probe_arguments(640, 480, 65).unwrap();
+    let args = good
+        .probe_arguments(640, 480, 65, ProbeOutput::CodecMuxer)
+        .unwrap();
     assert!(args
         .windows(2)
         .any(|a| a == ["-i", "testsrc2=size=640x480:rate=60"]));
     assert_eq!(&args[args.len() - 3..], ["-f", "h264", "pipe:1"]);
+    let tee = good
+        .probe_arguments(640, 480, 65, ProbeOutput::Tee)
+        .unwrap();
+    assert_eq!(
+        &tee[tee.len() - 7..],
+        [
+            "-flush_packets",
+            "1",
+            "-map",
+            "0:v:0",
+            "-f",
+            "tee",
+            crate::encoding::TEE_OUTPUT
+        ]
+    );
     for frames in 0..=256 {
         assert_eq!(
-            good.probe_arguments(640, 480, frames).is_ok(),
+            good.probe_arguments(640, 480, frames, ProbeOutput::CodecMuxer)
+                .is_ok(),
             (2..=120).contains(&frames)
         );
     }
     for dimensions in [(0, 480), (640, 0), (641, 480), (640, 481), (u32::MAX, 480)] {
         assert!(good
-            .probe_arguments(dimensions.0, dimensions.1, 65)
+            .probe_arguments(dimensions.0, dimensions.1, 65, ProbeOutput::CodecMuxer)
             .is_err());
     }
 }
@@ -134,7 +152,7 @@ fn t685_native_stock_ffmpeg_accepts_recipe_options() {
     use std::{process::Command, time::Duration};
     for name in CANDIDATES {
         let args = request(name, Format::Main)
-            .probe_arguments(160, 120, 4)
+            .probe_arguments(160, 120, 4, ProbeOutput::CodecMuxer)
             .unwrap();
         let output = Command::new("ffmpeg.exe")
             .args(args)

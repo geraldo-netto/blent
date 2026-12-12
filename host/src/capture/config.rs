@@ -129,6 +129,15 @@ impl CaptureConfig {
         }
     }
 
+    #[cfg(not(feature = "inproc-encoder"))]
+    pub(crate) fn requested_workers(&self) -> u32 {
+        if self.encoder == "libx264" {
+            self.worker_count()
+        } else {
+            0
+        }
+    }
+
     /// Auto admits only the native adapter/codec combination measured in T418.
     pub(super) fn shared_raw(&self) -> bool {
         self.shared_raw_for(&self.encoder)
@@ -196,6 +205,23 @@ mod tests {
             assert!(!config.shared_raw());
             config.raw_transport = RawTransport::SharedMemory;
             assert!(config.shared_raw()); // Unsupported builds reject it before resource creation.
+        }
+    }
+
+    #[cfg(not(feature = "inproc-encoder"))]
+    #[test]
+    fn t2176_cli_worker_requests_apply_only_to_libx264() {
+        for (encoder, expected) in [
+            ("libx264", 3),
+            ("h264_nvenc", 0),
+            ("h264_vaapi_baseline", 0),
+        ] {
+            let config = CaptureConfig {
+                encoder: encoder.into(),
+                encoder_workers: 3,
+                ..Default::default()
+            };
+            assert_eq!(config.requested_workers(), expected);
         }
     }
 }

@@ -5,6 +5,8 @@ use anyhow::{Context, Result};
 
 pub mod windows;
 
+pub const TEE_OUTPUT: &str = "[f=framecrc:flush_packets=1]pipe:1|[f=data:flush_packets=1]pipe:1";
+
 /// Same measured selection order on every platform. Hardware refers to the
 /// matched tablet decoder, not an advertised encoder name.
 pub fn rank(

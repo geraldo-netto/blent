@@ -177,12 +177,12 @@ impl Programs {
         request: &Request,
         attempt: &mut Attempt,
     ) -> Result<(Vec<u64>, Vec<u8>)> {
-        let mut args =
-            request.probe_arguments(key.decoders.width, key.decoders.height, FRAMES as u32)?;
-        args.truncate(args.len() - 3);
-        args.extend(
-            ["-map", "0:v:0", "-f", "tee", crate::ffmpeg_args::TEE_OUTPUT].map(String::from),
-        );
+        let args = request.probe_arguments(
+            key.decoders.width,
+            key.decoders.height,
+            FRAMES as u32,
+            blent_config::encoding::windows::ProbeOutput::Tee,
+        )?;
         let mut command = Command::new(&self.ffmpeg);
         command
             .args(args)

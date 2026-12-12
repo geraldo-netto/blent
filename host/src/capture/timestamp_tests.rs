@@ -17,14 +17,16 @@ async fn encode(
         instance: u32::MAX,
         ..Default::default()
     };
-    let production = CliEncoder { config: &config }
-        .encoder_command(64, 64, false)
+    let adapter = CliEncoder { config: &config };
+    let args = adapter
+        .encoder_arguments(
+            std::ffi::OsStr::new("pipe:0"),
+            adapter.output_kind(),
+            false,
+            64,
+            64,
+        )
         .unwrap();
-    let args = production
-        .as_std()
-        .get_args()
-        .map(std::ffi::OsStr::to_owned)
-        .collect::<Vec<_>>();
     let start = args.iter().position(|arg| arg == "-i").unwrap() + 2;
     let mut output = args[start..args.len() - 3].to_vec();
     // T588: this fixture measures timestamps and exact picture identity. Older

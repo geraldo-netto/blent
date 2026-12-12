@@ -1,8 +1,11 @@
 //! Shared stock-FFmpeg recipe. Paths and child lifecycle belong to adapters.
-use crate::media::Codec;
 use anyhow::Result;
 
-pub const TEE_OUTPUT: &str = "[f=framecrc:flush_packets=1]pipe:1|[f=data:flush_packets=1]pipe:1";
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputKind {
+    Tee,
+    Ivf,
+}
 
 pub struct Settings {
     pub encoder: String,
@@ -22,12 +25,13 @@ impl Settings {
     pub fn arguments(
         &self,
         input: &std::ffi::OsStr,
+        output: OutputKind,
         ten_bit: bool,
+        async_depth_supported: bool,
         w: u32,
         h: u32,
     ) -> Result<Vec<std::ffi::OsString>> {
         let encoder = blent_config::ffmpeg_encoder_name(&self.encoder);
-        let codec = Codec::from_encoder(encoder);
         let fps = self.fps;
         let mut encoder_args: Vec<std::ffi::OsString> = vec!["-hide_banner".into()];
 
@@ -104,32 +108,38 @@ impl Settings {
                 .into(),
         ]);
 
-        let mut quality_args = Vec::new();
-        quality_args.extend(
-            self.profile()?
-                .cli_options(ten_bit)
+        let quality_args = self.profile()?.cli_options(ten_bit);
+        encoder_args.extend(
+            quality_args
                 .into_iter()
-                .flat_map(|(key, value)| [key, value]),
+                .filter(|(key, _)| async_depth_supported || key != "-async_depth")
+                .flat_map(|(key, value)| [key, value])
+                .map(std::ffi::OsString::from),
         );
-        encoder_args.extend(quality_args.into_iter().map(std::ffi::OsString::from));
-        if codec.framed() {
-            encoder_args.extend(
-                ["-flush_packets", "1"]
+        match output {
+            OutputKind::Ivf => {
+                encoder_args.extend(
+                    ["-flush_packets", "1", "-f", "ivf", "pipe:1"]
+                        .into_iter()
+                        .map(std::ffi::OsString::from),
+                );
+            }
+            OutputKind::Tee => {
+                // T448: tee visits the metadata slave first and flushes it before
+                // the data slave writes this SAME pipe. Keep use_fifo disabled.
+                // `data` preserves AVPacket bytes without an implicit bitstream filter.
+                encoder_args.extend(
+                    [
+                        "-map",
+                        "0:v:0",
+                        "-f",
+                        "tee",
+                        blent_config::encoding::TEE_OUTPUT,
+                    ]
                     .into_iter()
                     .map(std::ffi::OsString::from),
-            );
-        }
-        if codec.framed() {
-            encoder_args.extend_from_slice(&["-f".into(), "ivf".into(), "pipe:1".into()]);
-        } else {
-            // T448: tee visits the metadata slave first and flushes it before
-            // the data slave writes this SAME pipe. Keep use_fifo disabled.
-            // `data` preserves AVPacket bytes without an implicit bitstream filter.
-            encoder_args.extend(
-                ["-map", "0:v:0", "-f", "tee", TEE_OUTPUT]
-                    .into_iter()
-                    .map(std::ffi::OsString::from),
-            );
+                );
+            }
         }
         Ok(encoder_args)
     }

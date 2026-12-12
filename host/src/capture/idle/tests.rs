@@ -395,7 +395,15 @@ fn t492_helper_and_encoder_share_explicit_idle_option() {
             enabled
         );
         let encoder = super::super::cli_encoder::CliEncoder { config: &config };
-        let command = encoder.encoder_command(64, 64, false).unwrap();
+        let command = encoder
+            .encoder_command(
+                64,
+                64,
+                std::ffi::OsStr::new("pipe:0"),
+                encoder.output_kind(),
+                false,
+            )
+            .unwrap();
         let args: Vec<_> = command.as_std().get_args().collect();
         let expression = args
             .windows(2)

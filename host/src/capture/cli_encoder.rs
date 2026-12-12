@@ -21,11 +21,12 @@ mod sparse_codec_tests;
 #[path = "frame_timing_tests.rs"]
 mod frame_timing_tests;
 
-use super::{fifo_path_for, CaptureConfig};
+use super::CaptureConfig;
 use crate::framed_annex_b::FramedAnnexB;
 use crate::media::Codec;
 use crate::media::CodecConfig;
 use anyhow::{Context, Result};
+use blent::ffmpeg_args::OutputKind;
 use std::process::Stdio;
 use std::time::Instant;
 use tokio::process::Command;
@@ -35,6 +36,10 @@ pub(super) struct CliEncoder<'a> {
     pub(super) config: &'a CaptureConfig,
 }
 impl CliEncoder<'_> {
+    pub(super) fn output_kind(&self) -> OutputKind {
+        output_kind(&self.config.encoder)
+    }
+
     pub(super) fn log_encoder_dimensions(&self, w: u32, h: u32) {
         let scale = self.config.stream_scale.max(1);
         let expected = blent_config::display::scaled_dimensions(
@@ -60,8 +65,29 @@ impl CliEncoder<'_> {
         &self,
         w: u32,
         h: u32,
+        input: &std::ffi::OsStr,
+        output: OutputKind,
         async_depth_supported: bool,
     ) -> Result<Command> {
+        let encoder_args = self.encoder_arguments(input, output, async_depth_supported, w, h)?;
+        let mut cmd = Command::new("ffmpeg");
+        cmd.args(&encoder_args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .stdin(Stdio::null())
+            .kill_on_drop(true);
+
+        Ok(cmd)
+    }
+
+    pub(super) fn encoder_arguments(
+        &self,
+        input: &std::ffi::OsStr,
+        output: OutputKind,
+        async_depth_supported: bool,
+        w: u32,
+        h: u32,
+    ) -> Result<Vec<std::ffi::OsString>> {
         let encoder = crate::config::ffmpeg_encoder_name(&self.config.encoder);
         let codec = Codec::from_encoder(encoder);
         // 10-bit only makes sense on HEVC here: NVENC's H.264 encoder is
@@ -73,23 +99,6 @@ impl CliEncoder<'_> {
                 encoder
             );
         }
-        let mut encoder_args = self.encoder_arguments(ten_bit, w, h)?;
-        if !async_depth_supported {
-            if let Some(index) = encoder_args.iter().position(|arg| arg == "-async_depth") {
-                encoder_args.drain(index..index + 2);
-            }
-        }
-        let mut cmd = Command::new("ffmpeg");
-        cmd.args(&encoder_args)
-            .stdout(Stdio::piped())
-            .stderr(Stdio::inherit())
-            .stdin(Stdio::null())
-            .kill_on_drop(true);
-
-        Ok(cmd)
-    }
-
-    fn encoder_arguments(&self, ten_bit: bool, w: u32, h: u32) -> Result<Vec<std::ffi::OsString>> {
         blent::ffmpeg_args::Settings {
             encoder: self.config.encoder.clone(),
             vaapi_device: self.config.vaapi_device.clone(),
@@ -99,12 +108,15 @@ impl CliEncoder<'_> {
             workers: self.config.worker_count(),
             adaptive_idle: self.config.adaptive_idle,
         }
-        .arguments(
-            fifo_path_for(self.config.instance)?.as_os_str(),
-            ten_bit,
-            w,
-            h,
-        )
+        .arguments(input, output, ten_bit, async_depth_supported, w, h)
+    }
+}
+
+pub(super) fn output_kind(encoder: &str) -> OutputKind {
+    if Codec::from_encoder(crate::config::ffmpeg_encoder_name(encoder)).framed() {
+        OutputKind::Ivf
+    } else {
+        OutputKind::Tee
     }
 }
 
@@ -505,7 +517,13 @@ mod encoder_policy_tests {
         };
         for supported in [false, true] {
             let command = CliEncoder { config: &config }
-                .encoder_command(640, 480, supported)
+                .encoder_command(
+                    640,
+                    480,
+                    std::ffi::OsStr::new("pipe:0"),
+                    output_kind(&config.encoder),
+                    supported,
+                )
                 .unwrap();
             let args = command
                 .as_std()
@@ -528,7 +546,10 @@ mod encoder_policy_tests {
             assert_eq!(value("-vf"), Some(filter.as_str()));
             assert_eq!(value("-async_depth"), supported.then_some("1"));
             assert_eq!(value("-f"), Some("tee"));
-            assert_eq!(args.last().copied(), Some(crate::ffmpeg_args::TEE_OUTPUT));
+            assert_eq!(
+                args.last().copied(),
+                Some(blent_config::encoding::TEE_OUTPUT)
+            );
         }
     }
 
@@ -568,7 +589,15 @@ mod encoder_policy_tests {
                 ..Default::default()
             };
             let manager = CliEncoder { config: &config };
-            let command = manager.encoder_command(640, 480, false).unwrap();
+            let command = manager
+                .encoder_command(
+                    640,
+                    480,
+                    std::ffi::OsStr::new("pipe:0"),
+                    manager.output_kind(),
+                    false,
+                )
+                .unwrap();
             assert!(
                 command.as_std().get_args().all(|arg| arg != "-async_depth"),
                 "T400: older stock FFmpeg must not receive unsupported optional controls"
@@ -657,7 +686,15 @@ mod encoder_policy_tests {
                     ..Default::default()
                 };
                 let manager = CliEncoder { config: &config };
-                let command = manager.encoder_command(640, 480, true).unwrap();
+                let command = manager
+                    .encoder_command(
+                        640,
+                        480,
+                        std::ffi::OsStr::new("pipe:0"),
+                        manager.output_kind(),
+                        true,
+                    )
+                    .unwrap();
                 let args = command
                     .as_std()
                     .get_args()
@@ -742,7 +779,13 @@ mod framed_tests {
             ..Default::default()
         };
         let built = CliEncoder { config: &config }
-            .encoder_command(64, 64, false)
+            .encoder_command(
+                64,
+                64,
+                std::ffi::OsStr::new("pipe:0"),
+                output_kind(&config.encoder),
+                false,
+            )
             .unwrap();
         let mut args = built
             .as_std()

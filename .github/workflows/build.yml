@@ -62,7 +62,7 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
 
-      - name: Check production capture without test imports (T1044)
+      - name: Check production capture without test imports (T1044, T2176)
         run: cargo check --locked -p blent --features accessory-transport --bin blent
 
       - name: Enforce host and common Clippy warnings (T842)

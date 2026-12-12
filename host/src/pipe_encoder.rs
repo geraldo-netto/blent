@@ -2,7 +2,7 @@
 //! Caller drains output concurrently using the existing framed packet contract.
 //! Hardware discovery and capture/ADB integration remain separate backends.
 use crate::{
-    ffmpeg_args::Settings,
+    ffmpeg_args::{OutputKind, Settings},
     raw_transfer::{FrameWriter, MAX_WRITE_TIMEOUT},
 };
 use anyhow::{ensure, Context, Result};
@@ -37,7 +37,14 @@ impl Encoder {
         timeout: Duration,
     ) -> Result<Self> {
         validate(settings, dimensions, timeout)?;
-        let args = settings.arguments(OsStr::new("pipe:0"), false, dimensions.0, dimensions.1)?;
+        let args = settings.arguments(
+            OsStr::new("pipe:0"),
+            OutputKind::Tee,
+            false,
+            false,
+            dimensions.0,
+            dimensions.1,
+        )?;
         let mut command = Command::new(program);
         command
             .args(args)
