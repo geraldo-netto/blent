@@ -168,3 +168,65 @@ async fn t2362_t1657_only_ready_inventory_allows_queries_at_exact_size_boundary(
         assert!(empty(root.path()));
     }
 }
+const NETWORK: &str = "192.0.2.1:5555";
+
+#[tokio::test]
+async fn t2361_network_creation_requires_a_physical_identity() {
+    let root = fixture();
+    std::fs::write(root.path().join("identity"), "unknown").unwrap();
+    let result = adb_mapping::Lease::create(
+        root.path().join("adb"),
+        Some(NETWORK),
+        &listener().await,
+        root.reserve(),
+    )
+    .await;
+    assert!(result.is_err());
+    until(|| root.retired()).await;
+    assert!(!root.path().join("created").exists());
+}
+
+#[tokio::test]
+async fn t2361_network_replacement_cannot_settle_or_remove_original_routes() {
+    for replacement in ["{}", "foreign", "matching"] {
+        let root = fixture();
+        let path = root.path();
+        let inventory = format!("List of devices attached\n{NETWORK}\tdevice\n");
+        std::fs::write(path.join("inventory"), inventory).unwrap();
+        std::fs::write(path.join("identity"), "first").unwrap();
+        let bridge = adb_mapping::Lease::create(
+            path.join("adb"),
+            Some(NETWORK),
+            &listener().await,
+            root.reserve(),
+        )
+        .await
+        .unwrap();
+        let original = std::fs::read(path.join("routes.json")).unwrap();
+        std::fs::write(path.join("identity"), "second").unwrap();
+        if replacement == "foreign" {
+            let remote = std::fs::read_to_string(path.join("created")).unwrap();
+            std::fs::write(
+                path.join("routes.json"),
+                serde_json::json!({remote: "tcp:123"}).to_string(),
+            )
+            .unwrap();
+        } else if replacement == "{}" {
+            std::fs::write(path.join("routes.json"), "{}").unwrap();
+        }
+        let count = calls(path).len();
+        assert!(bridge.shell("changed".into()).await.is_err());
+        assert!(!path.join("shell_entered").exists());
+        let rejected = bridge.close().await.is_err();
+        let retained = !root.retired();
+        let replacement_calls = calls(path);
+        std::fs::write(path.join("routes.json"), &original).unwrap();
+        std::fs::write(path.join("identity"), "first").unwrap();
+        until(|| root.retired()).await;
+        assert!(rejected && retained);
+        assert!(replacement_calls[count..]
+            .iter()
+            .all(|(_, args)| !args.iter().any(|arg| arg == "reverse")));
+        assert!(empty(path));
+    }
+}

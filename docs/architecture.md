@@ -320,6 +320,9 @@ its original effect, and failed removal retains its outcome. Matching preexistin
 and unrelated mappings remain externally owned. Network aliases require a physical
 tablet identity before admission, and cleanup rechecks that identity. Stable USB
 serial ownership remains available when the device exposes no separate identity.
+Temporary camera and audio mappings bind network addresses to the physical
+tablet identity before creation. Invitations and cleanup revalidate the binding.
+A changed or unavailable identity retains the original worker and both endpoints.
 Retained display cleanup checks a validated ADB inventory before device-specific
 identity and mapping queries. An absent or unready serial retains every obligation
 without those device queries. Failed or unsettled cleanup backs off from 100 ms

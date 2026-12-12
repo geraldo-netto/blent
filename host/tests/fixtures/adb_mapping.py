@@ -112,6 +112,13 @@ def main(args):
         stream.write(json.dumps([time.monotonic(), args]) + '\n')
     if args == ['devices']:
         return inventory()
+    return device_command(args)
+
+
+def device_command(args):
+    if 'getprop' in args:
+        print((ROOT / 'identity').read_text())
+        return 0
     if 'get-serialno' in args:
         print('original-tablet')
         return 0
