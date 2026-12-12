@@ -175,19 +175,27 @@ class ReleaseCheckTest {
 
     // T804: this fixture owns its payload, HTTP dispatcher and original body
     // until the response closes and every dispatcher task actually terminates.
-    private class BodyFixture(private val bytes: ByteArray, private val length: Long) : java.io.Closeable {
+    private class BodyFixture(private val bytes: ByteArray, private val length: Long, private val allocations: JvmAllocations? = null) : java.io.Closeable {
+        var decodeBytes = 0L
+        private var reachedEof = 0L
         var consumed = 0
         var closed = false
         private val source = object : okio.Source {
             override fun read(sink: okio.Buffer, byteCount: Long): Long {
-                if (consumed == bytes.size) return -1
+                if (consumed == bytes.size) {
+                    if (reachedEof == 0L) reachedEof = allocations?.read() ?: 0L
+                    return -1
+                }
                 val count = minOf(byteCount, (bytes.size - consumed).toLong()).toInt()
                 sink.write(bytes, consumed, count)
                 consumed += count
                 return count.toLong()
             }
             override fun timeout() = okio.Timeout.NONE
-            override fun close() { closed = true }
+            override fun close() {
+                if (!closed && reachedEof != 0L) decodeBytes = checkNotNull(allocations).read() - reachedEof
+                closed = true
+            }
         }.buffer()
         private val body = object : okhttp3.ResponseBody() {
             override fun contentType() = null
@@ -222,6 +230,20 @@ class ReleaseCheckTest {
             val expected = fields[2].takeUnless { it == "-" } ?: "none"
             BodyFixture(fields[0].toByteArray(), -1).use {
                 assertEquals("T1265 $line", expected, it.result(current = "1.2.3"))
+            }
+        }
+    }
+
+    @Test fun t2363BoundedBodyDecodesFromAdmittedBytes() {
+        val bytes = (" ".repeat(192 * 1024) + """{"tag_name":"v9.0.0"}""").toByteArray()
+        val counters = JvmAllocations()
+        repeat(3) { iteration ->
+            BodyFixture(bytes, -1, counters).use { fixture ->
+                assertEquals("9.0.0", fixture.result())
+                if (iteration == 2) {
+                    println("T2363 admitted body bytes=${bytes.size} decode allocations=${fixture.decodeBytes}")
+                    assertTrue(fixture.decodeBytes in 1 until bytes.size * 3L)
+                }
             }
         }
     }

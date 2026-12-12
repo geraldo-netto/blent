@@ -6,7 +6,7 @@ import okhttp3.Callback
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.ResponseBody.Companion.asResponseBody
 import android.util.JsonReader
 import android.util.JsonToken
 import java.io.StringReader
@@ -71,9 +71,8 @@ private class HttpReleaseCall(
         val source = body.source()
         if (source.request(maxResponseBytes.toLong() + 1)) return null
         if (length >= 0 && source.buffer.size != length) return null
-        // Only the bounded, detached bytes reach the ordinary BOM/charset
-        // decoder. Its separate in-memory body owns no network resource.
-        return source.buffer.readByteArray().toResponseBody(body.contentType()).string()
+        // Decode only the admitted buffer. The original response owns network cleanup.
+        return source.buffer.asResponseBody(body.contentType(), source.buffer.size).string()
     }
 
 }
