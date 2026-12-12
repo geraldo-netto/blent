@@ -4,16 +4,7 @@ pub(super) struct Reader(PipeReader);
 impl Reader {
     pub fn new(pipe: PipeReader) -> io::Result<Self> {
         #[cfg(unix)]
-        {
-            use std::os::fd::AsRawFd;
-            let flags = unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_GETFL) };
-            if flags < 0
-                || unsafe { libc::fcntl(pipe.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) }
-                    < 0
-            {
-                return Err(io::Error::last_os_error());
-            }
-        }
+        unix::set_nonblocking(&pipe)?;
         Ok(Self(pipe))
     }
 }
@@ -52,3 +43,6 @@ impl Read for Reader {
         self.0.read(bytes)
     }
 }
+
+#[cfg(unix)]
+mod unix;

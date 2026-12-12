@@ -7,6 +7,8 @@ use std::io;
 use std::process::{Command, ExitStatus, Output, Stdio};
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
+mod linux;
 mod output;
 mod output_limits;
 mod output_pipe;
@@ -92,10 +94,7 @@ fn timed_out() -> io::Error {
 
 fn prepare_group(command: &mut Command) {
     #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::process::CommandExt;
-        command.process_group(0);
-    }
+    linux::prepare_group(command);
     #[cfg(not(target_os = "linux"))]
     let _ = command;
     #[cfg(windows)]
@@ -109,17 +108,7 @@ fn prepare_group(command: &mut Command) {
 
 fn terminate_group(pid: u32) {
     #[cfg(target_os = "linux")]
-    {
-        // The direct child is still owned and unreaped: its PID cannot have
-        // been reused. prepare_group made that PID the new group's identity.
-        let result = unsafe { libc::kill(-(pid as libc::pid_t), libc::SIGKILL) };
-        if result < 0 && io::Error::last_os_error().raw_os_error() != Some(libc::ESRCH) {
-            tracing::warn!(
-                pid,
-                "Command group could not be terminated; delegated work may continue"
-            );
-        }
-    }
+    linux::terminate_group(pid);
     #[cfg(not(target_os = "linux"))]
     let _ = pid;
 }
