@@ -98,3 +98,15 @@ class CodecDeliveryTests(unittest.TestCase):
             with self.subTest(packet=malformed), self.assertRaises(ValueError):
                 codec_fixtures.config_for(malformed, 'h264')
         self.assertEqual(codec_fixtures.config_for(pps + sps, 'h264'), sps + pps)
+
+    def test_t2359_rejects_noncanonical_package_before_device_access(self):
+        import decoder_plan
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            args = SimpleNamespace(plan=root/'plan', provenance=root/'provenance', output=root/'output', serial='device')
+            args.plan.write_text(json.dumps([dict(scene='motion', profile='legacy', rate=60,
+                                                 trial=0, seconds=10, warmup=2)]))
+            args.provenance.write_text(json.dumps(dict(package='candidate', apk_sha256='0'*64)))
+            with patch.object(decoder_plan, 'Device', side_effect=AssertionError('unexpected device access')), self.assertRaises(ValueError):
+                decoder_plan.run(args)

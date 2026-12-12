@@ -43,12 +43,12 @@ def verify_apk(serial, provenance):
 def run(args):
     plan = json.loads(args.plan.read_text())
     validate(plan)
-    args.output.mkdir()
     provenance = json.loads(args.provenance.read_text())
     package = provenance['package']
-    variant = package.removeprefix('com.blent.decoderbench.')
-    if variant not in ['baseline', 'candidate']:
+    if package not in ('com.blent.decoderbench.baseline', 'com.blent.decoderbench.candidate'):
         raise ValueError('unexpected replay package')
+    variant = package.rsplit('.', 1)[1]
+    args.output.mkdir()
     metadata = dict(plan=plan, plan_sha256=hashlib.sha256(args.plan.read_bytes()).hexdigest(),
                     provenance=provenance, serial=args.serial,
                     fingerprint=Device(args.serial).fingerprint())
