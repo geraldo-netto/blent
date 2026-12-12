@@ -36,7 +36,7 @@ private class CameraActorLoopback {
         override fun terminationRequired() = false
     }
     var proofAccepted: Boolean? = null
-    private val observedLocal = object : LocalConnectionResources by local, LocalCameraControl by local {
+    private val observedLocal = object : LocalConnectionResources by local, LocalMediaControl by local {
         override fun consumerRetired(lease: ConnectionResourceLease, now: Long): Boolean =
             local.consumerRetired(lease, now).also { proofAccepted = it }
     }

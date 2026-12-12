@@ -35,17 +35,17 @@ class LocalCameraOwnerLoopbackTest {
         var lease: ConnectionResourceLease? = null
         try {
             rig.protocol.send(rig.protocol.invitation(ConnectionManagement.Resource.CAMERA)); rig.step()
-            val offered = checkNotNull(rig.local.offered()); lease = offered.lease
+            val offered = checkNotNull(rig.local.offered(ConnectionManagement.Resource.CAMERA)); lease = offered.lease
             assertEquals(0, rig.opened)
             rig.local.choose(offered.lease, MediaLocalConsent(true, false), rig.protocol.now); rig.step()
             assertTrue(rig.protocol.messages.any { it == ConnectionManagement.ResultMessage(offered.lease.key, ConnectionManagement.Outcome.PERMISSION_REQUIRED) })
             assertEquals(0, rig.opened)
-            rig.local.permissionResult(checkNotNull(rig.local.pending()), true, MediaLocalConsent(true, true), rig.protocol.now)
+            rig.local.permissionResult(checkNotNull(rig.local.pending(ConnectionManagement.Resource.CAMERA)), true, MediaLocalConsent(true, true), rig.protocol.now)
             rig.await { rig.protocol.messages.any { it == ConnectionManagement.Prepared(offered.lease.key) } }
             assertEquals(1, rig.opened)
             rig.protocol.send(ConnectionManagement.Commit(offered.lease.key)); rig.protocol.host.activate(ConnectionWire.CAMERA, 1)
-            rig.await { rig.local.camera() != null }
-            val route = checkNotNull(rig.local.camera())
+            rig.await { rig.local.mediaRoute(ConnectionManagement.Resource.CAMERA) != null }
+            val route = checkNotNull(rig.local.mediaRoute(ConnectionManagement.Resource.CAMERA))
             socket = Socket("127.0.0.1", route.port).apply { soTimeout = 1000 }
             val greeting = com.blent.CameraTuningFixture.greeting("0".repeat(64))
             socket.getOutputStream().write(greeting)
@@ -63,6 +63,6 @@ class LocalCameraOwnerLoopbackTest {
             lease?.let { assertTrue(rig.local.consumerRetired(it, rig.protocol.now)) }
             rig.await { rig.local.retired() }
         }
-        assertFalse(rig.local.quarantined()); assertNull(rig.local.camera())
+        assertFalse(rig.local.quarantined()); assertNull(rig.local.mediaRoute(ConnectionManagement.Resource.CAMERA))
     }
 }

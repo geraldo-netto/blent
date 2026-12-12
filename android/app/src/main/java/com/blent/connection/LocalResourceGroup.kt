@@ -21,9 +21,7 @@ internal class LocalResourceGroup(
     private var closing = false
     private var released = false
     private var error: Exception? = null
-    private var invitation: LocalDisplayRoute? = null
-    private var media: MediaRoute? = null
-    private var nfc: LocalNfcRoute? = null
+    private var publication: LocalPublishedRoute? = null
     private var previous = 0L
     private var started = false
     init {
@@ -94,13 +92,13 @@ internal class LocalResourceGroup(
         return (profile.waitSeconds + NfcWire.LAUNCH_MARGIN_SECONDS) * 1_000L
     }
     private fun publish() {
-        when (offer.lease.key.resource) {
-            ConnectionManagement.Resource.NFC -> nfc = LocalNfcRoute(offer.lease, offer.credential,
+        publication = when (offer.lease.key.resource) {
+            ConnectionManagement.Resource.NFC -> LocalNfcRoute(offer.lease, offer.credential,
                 port(ConnectionWire.NFC), offer.profile as ConnectionManagement.Nfc)
-            ConnectionManagement.Resource.DISPLAY -> invitation = LocalDisplayRoute(offer.lease, offer.credential,
+            ConnectionManagement.Resource.DISPLAY -> LocalDisplayRoute(offer.lease, offer.credential,
                 port(ConnectionWire.CONTROL), port(ConnectionWire.DISPLAY))
             ConnectionManagement.Resource.CAMERA, ConnectionManagement.Resource.MICROPHONE,
-            ConnectionManagement.Resource.SPEAKERS -> media = MediaRoute(offer.lease, offer.credential,
+            ConnectionManagement.Resource.SPEAKERS -> MediaRoute(offer.lease, offer.credential,
                 port(ConnectionChannels.members(offer.lease.key.resource).single()), offer.profile as ConnectionManagement.MediaProfile)
         }
     }
@@ -111,9 +109,9 @@ internal class LocalResourceGroup(
         fail(failure, previous)
         false
     }
-    override fun route(): LocalDisplayRoute? = if (visible()) invitation else null
-    fun mediaRoute(): MediaRoute? = if (visible()) media else null
-    fun nfcRoute(): LocalNfcRoute? = if (visible()) nfc else null
+    override fun route(): LocalDisplayRoute? = if (visible()) publication as? LocalDisplayRoute else null
+    fun mediaRoute(): MediaRoute? = if (visible()) publication as? MediaRoute else null
+    fun nfcRoute(): LocalNfcRoute? = if (visible()) publication as? LocalNfcRoute else null
     private fun revoke(now: Long) {
         stop(now)
         endpoints.cancel(offer.lease, ConnectionManagement.Reason.PERMISSION_REVOKED)
@@ -126,7 +124,7 @@ internal class LocalResourceGroup(
     override fun stop(now: Long) {
         time(now)
         if (closing) return
-        closing = true; invitation = null; media = null; nfc = null
+        closing = true; publication = null
         for (channel in channels) stopChannel(channel, now)
     }
     private fun stopChannel(channel: Channel, now: Long) {

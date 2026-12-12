@@ -5,7 +5,7 @@ import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 
-internal class AudioRuntimeRun : ConnectionRun, LocalAudioControl {
+internal class AudioRuntimeRun : ConnectionRun, LocalMediaControl {
     val endpoints = ResourceEndpoints()
     val offers = mutableMapOf<ConnectionManagement.Resource, MediaOffer>()
     val routes = mutableMapOf<ConnectionManagement.Resource, MediaRoute>()
@@ -20,13 +20,15 @@ internal class AudioRuntimeRun : ConnectionRun, LocalAudioControl {
     override fun failure(): Exception? = null
     override fun retired() = gone
     override fun terminationRequired() = false
-    override fun audioOffered(resource: ConnectionManagement.Resource) = offers[resource]
-    override fun audio(resource: ConnectionManagement.Resource) = routes[resource]
-    override fun chooseAudio(lease: ConnectionResourceLease, choice: MediaLocalConsent, now: Long): Boolean {
+    override fun offered(resource: ConnectionManagement.Resource) = offers[resource]
+    override fun mediaRoute(resource: ConnectionManagement.Resource) = routes[resource]
+    override fun pending(resource: ConnectionManagement.Resource): MediaPermissionRequest? = null
+    override fun permissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long) = false
+    override fun choose(lease: ConnectionResourceLease, choice: MediaLocalConsent, now: Long): Boolean {
         if (offers[lease.key.resource]?.lease != lease && routes[lease.key.resource]?.lease != lease) return false
         choices.add(ConnectionWorkerCommand.MediaChoice(lease, choice)); return true
     }
-    override fun audioConsumerRetired(lease: ConnectionResourceLease, now: Long): Boolean {
+    override fun consumerRetired(lease: ConnectionResourceLease, now: Long): Boolean {
         if (routes[lease.key.resource]?.lease != lease || lease in proofs) return false
         proofs.add(lease)
         if (proofs.size == routes.size) gone = true
@@ -42,29 +44,29 @@ class ConnectionAudioRuntimeTest {
         for (resource in resources) {
             val route = audioRoute(resource)
             run.offers[resource] = MediaOffer(route.lease, route.profile)
-            assertNull(runtime.audioOffered(resource)); assertNull(runtime.audio(resource))
+            assertNull(runtime.offered(resource)); assertNull(runtime.mediaRoute(resource))
         }
         runtime.advance()
         for (resource in resources) {
-            val route = audioRoute(resource); assertEquals(run.offers[resource], runtime.audioOffered(resource))
+            val route = audioRoute(resource); assertEquals(run.offers[resource], runtime.offered(resource))
             assertTrue(runtime.command(ConnectionWorkerCommand.MediaChoice(route.lease, MediaLocalConsent(true, true, true, false))))
             run.offers.remove(resource); run.routes[resource] = route
-            assertNull(runtime.audio(resource)); run.endpoints.active.add(route.lease)
-            assertSame(route, runtime.audio(resource)); assertNull(runtime.audioOffered(resource))
+            assertNull(runtime.mediaRoute(resource)); run.endpoints.active.add(route.lease)
+            assertSame(route, runtime.mediaRoute(resource)); assertNull(runtime.offered(resource))
             val foreign = route.lease.copy(connection = route.lease.connection.copy(epoch = 2))
             assertFalse(runtime.command(ConnectionWorkerCommand.MediaChoice(foreign, MediaLocalConsent(true, true, true, false))))
         }
         assertEquals(2, run.choices.size)
         setup.live = false; runtime.advance()
         for (resource in resources) {
-            assertNull(runtime.audioOffered(resource)); assertNull(runtime.audio(resource))
+            assertNull(runtime.offered(resource)); assertNull(runtime.mediaRoute(resource))
             assertFalse(runtime.command(ConnectionWorkerCommand.MediaChoice(audioLease(resource), MediaLocalConsent(true, true, true, false))))
             assertTrue(runtime.command(ConnectionWorkerCommand.MediaConsumerRetired(audioLease(resource))))
             assertFalse(runtime.command(ConnectionWorkerCommand.MediaConsumerRetired(audioLease(resource))))
         }
         assertTrue(run.stopped)
         val unsupported = RuntimeRig(); unsupported.start()
-        assertNull(unsupported.owner.audioOffered(resources.first())); assertNull(unsupported.owner.audio(resources.first()))
+        assertNull(unsupported.owner.offered(resources.first())); assertNull(unsupported.owner.mediaRoute(resources.first()))
         assertFalse(unsupported.owner.command(ConnectionWorkerCommand.MediaConsumerRetired(audioLease())))
     }
     @Test fun t989ActorPublishesEachDirectionOnceAndRetainsOriginalCompletionAfterCancel() = runBlocking {
@@ -99,7 +101,7 @@ class ConnectionAudioRuntimeTest {
         run.routes[resources.last()] = mic
         run.offers[resources.last()] = MediaOffer(mic.lease, mic.profile)
         val runtime = ConnectionRuntimeOwner(setup, ConnectionRunFactory { run }, { 0 }); runtime.advance()
-        assertNull("T989 requested speaker cannot publish microphone route", runtime.audio(resources.last()))
-        assertNull("T989 requested speaker cannot publish microphone offer", runtime.audioOffered(resources.last()))
+        assertNull("T989 requested speaker cannot publish microphone route", runtime.mediaRoute(resources.last()))
+        assertNull("T989 requested speaker cannot publish microphone offer", runtime.offered(resources.last()))
     }
 }

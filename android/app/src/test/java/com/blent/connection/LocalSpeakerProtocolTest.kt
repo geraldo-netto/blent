@@ -14,12 +14,12 @@ class LocalSpeakerProtocolTest {
             PromptEndpoint(24000).also { natives.add(it) }
         }, audioAuthority = rig.tablet)
         rig.send(rig.invitation(speakers)); local.advance(0)
-        val offer = checkNotNull(local.audioOffered(speakers)); assertTrue(natives.isEmpty())
-        assertTrue(local.chooseAudio(offer.lease, MediaLocalConsent(true, true, true, false), 0))
+        val offer = checkNotNull(local.offered(speakers)); assertTrue(natives.isEmpty())
+        assertTrue(local.choose(offer.lease, MediaLocalConsent(true, true, true, false), 0))
         local.advance(0); rig.pump()
         assertTrue(rig.messages.contains(ConnectionManagement.Prepared(offer.lease.key)))
         rig.send(ConnectionManagement.Commit(offer.lease.key)); rig.host.activate(ConnectionWire.SPEAKER, 1); rig.pump(); local.advance(0)
-        val route = checkNotNull(local.audio(speakers)); assertEquals(offer.profile, route.profile)
+        val route = checkNotNull(local.mediaRoute(speakers)); assertEquals(offer.profile, route.profile)
         val io = natives.single().io
         val bootstrap = "BLAUREQ2".toByteArray() + ByteArray(64) { 'a'.code.toByte() } + byteArrayOf(2, 1, 0, 40)
         produce(io, bootstrap, local, rig)
@@ -28,8 +28,8 @@ class LocalSpeakerProtocolTest {
         assertTrue(rig.host.offer(ConnectionWire.SPEAKER, replyAndPcm)); rig.pump(); local.advance(0)
         assertArrayEquals(replyAndPcm, consume(io, replyAndPcm.size, local, rig))
         rig.tablet.cancel(offer.lease, ConnectionManagement.Reason.REQUESTED); local.advance(0)
-        assertNull(local.audio(speakers)); assertFalse(local.audioConsumerRetired(offer.lease.copy(owner = 2), 0))
-        assertTrue(local.audioConsumerRetired(offer.lease, 0)); natives.single().finish(); local.advance(0)
+        assertNull(local.mediaRoute(speakers)); assertFalse(local.consumerRetired(offer.lease.copy(owner = 2), 0))
+        assertTrue(local.consumerRetired(offer.lease, 0)); natives.single().finish(); local.advance(0)
         rig.peerClose(offer.lease); rig.send(ConnectionManagement.Revoke(offer.lease.key, ConnectionManagement.Reason.REQUESTED)); rig.pump(); local.advance(0)
         assertTrue(rig.messages.contains(ConnectionManagement.ResultMessage(offer.lease.key, ConnectionManagement.Outcome.REVOKED)))
         local.stop(0); assertTrue(local.retired())
@@ -68,15 +68,15 @@ class LocalSpeakerProtocolTest {
         val local = ConnectionLocalResources(endpoints, 4096, factory = { PromptEndpoint(24001).apply { finish() } },
             audioAuthority = object : ConnectionResourceAuthority { override fun owns(lease: ConnectionResourceLease, now: Long) = lease == display.copy(key = display.key.copy(resource = speakers)) })
         val run = ConnectionLocalRun(RuntimeRun(), local)
-        assertNull(run.audioOffered(speakers)); assertNull(run.audio(speakers))
-        assertFalse(run.chooseAudio(lease, MediaLocalConsent(true, true, true, false), 0))
+        assertNull(run.offered(speakers)); assertNull(run.mediaRoute(speakers))
+        assertFalse(run.choose(lease, MediaLocalConsent(true, true, true, false), 0))
         endpoints.events.add(ConnectionSessionEvent.Offered(lease, ConnectionManagement.Credential(ByteArray(32)), ConnectionManagement.Audio(1, 40, false)))
-        run.advance(0); assertNotNull(run.audioOffered(speakers))
-        assertTrue(run.chooseAudio(lease, MediaLocalConsent(true, true, true, false), 0)); run.advance(0)
-        endpoints.state(lease, ConnectionResourceState.ADMITTED); run.advance(0); assertNotNull(run.audio(speakers))
-        run.stop(0); assertNull(run.audioOffered(speakers)); assertNull(run.audio(speakers))
-        assertFalse(run.chooseAudio(lease, MediaLocalConsent(true, true, true, false), 0))
-        assertFalse(run.audioConsumerRetired(lease.copy(owner = 2), 0)); assertTrue(run.audioConsumerRetired(lease, 0))
+        run.advance(0); assertNotNull(run.offered(speakers))
+        assertTrue(run.choose(lease, MediaLocalConsent(true, true, true, false), 0)); run.advance(0)
+        endpoints.state(lease, ConnectionResourceState.ADMITTED); run.advance(0); assertNotNull(run.mediaRoute(speakers))
+        run.stop(0); assertNull(run.offered(speakers)); assertNull(run.mediaRoute(speakers))
+        assertFalse(run.choose(lease, MediaLocalConsent(true, true, true, false), 0))
+        assertFalse(run.consumerRetired(lease.copy(owner = 2), 0)); assertTrue(run.consumerRetired(lease, 0))
         val unsupported = ConnectionLocalRun(RuntimeRun(), object : LocalConnectionResources {
             override fun advance(now: Long) {}
             override fun display(): LocalDisplayRoute? = null
@@ -84,8 +84,8 @@ class LocalSpeakerProtocolTest {
             override fun retired() = true
             override fun quarantined() = false
         })
-        assertNull(unsupported.audioOffered(speakers)); assertNull(unsupported.audio(speakers))
-        assertFalse(unsupported.chooseAudio(lease, MediaLocalConsent(true, true, true, false), 0))
-        assertFalse(unsupported.audioConsumerRetired(lease, 0))
+        assertNull(unsupported.offered(speakers)); assertNull(unsupported.mediaRoute(speakers))
+        assertFalse(unsupported.choose(lease, MediaLocalConsent(true, true, true, false), 0))
+        assertFalse(unsupported.consumerRetired(lease, 0))
     }
 }

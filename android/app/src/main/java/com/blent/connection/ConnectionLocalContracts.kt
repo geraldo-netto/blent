@@ -19,12 +19,12 @@ internal interface LocalDisplayProjection { fun route(): LocalDisplayRoute? }
  * BEFORE returning credentials. consumerRetired requires actual capture-worker
  * completion/no-start proof supplied by its retained native boundary adapter;
  * rejection, a timeout, socket EOF or sending cancellation is insufficient. */
-internal interface LocalCameraProjection {
-    fun offered(): MediaOffer?
-    fun camera(): MediaRoute?
+internal interface LocalMediaProjection {
+    fun offered(resource: ConnectionManagement.Resource): MediaOffer?
+    fun mediaRoute(resource: ConnectionManagement.Resource): MediaRoute?
 }
-internal interface LocalCameraControl : LocalCameraProjection {
-    fun pending(): MediaPermissionRequest?
+internal interface LocalMediaControl : LocalMediaProjection {
+    fun pending(resource: ConnectionManagement.Resource): MediaPermissionRequest?
     fun choose(lease: ConnectionResourceLease, choice: MediaLocalConsent, now: Long): Boolean
     fun permissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean
     fun consumerRetired(lease: ConnectionResourceLease, now: Long): Boolean

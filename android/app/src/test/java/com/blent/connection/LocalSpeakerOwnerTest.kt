@@ -19,7 +19,7 @@ internal class SpeakerRig(val background: Boolean = false) : ConnectionResourceA
     override fun owns(lease: ConnectionResourceLease, now: Long): Boolean =
         current && lease == this.lease && (now < deadline || endpoints.current(lease))
     fun offer() { endpoints.events.add(ConnectionSessionEvent.Offered(lease, credential, profile)); local.advance(0) }
-    fun start() { offer(); assertTrue(local.chooseAudio(lease, MediaLocalConsent(true, true, true, false), 0)); local.advance(0) }
+    fun start() { offer(); assertTrue(local.choose(lease, MediaLocalConsent(true, true, true, false), 0)); local.advance(0) }
     fun admit() { endpoints.state(lease, ConnectionResourceState.ADMITTED); local.advance(1) }
     fun close(now: Long = 2) { endpoints.state(lease, ConnectionResourceState.CLOSING); local.advance(now) }
     fun finish(now: Long) { natives.forEach { it.finish() }; local.advance(now) }
@@ -30,28 +30,28 @@ class LocalSpeakerOwnerTest {
     private val microphone = ConnectionManagement.Resource.MICROPHONE
     @Test fun t984ExplicitSpeakerStartPreparesOnceAndAdmissionPublishesOriginalProfileOnly() {
         val rig = SpeakerRig()
-        assertNull(rig.local.audioOffered(speakers)); assertNull(rig.local.audio(speakers))
-        assertFalse(rig.local.chooseAudio(rig.lease, MediaLocalConsent(true, true, true, false), 0))
-        assertFalse(rig.local.audioConsumerRetired(rig.lease, 0))
-        rig.offer(); val offered = checkNotNull(rig.local.audioOffered(speakers))
-        assertSame(offered, rig.local.audioOffered(speakers)); assertEquals(rig.profile, offered.profile)
-        rig.local.advance(0); assertTrue(rig.natives.isEmpty()); assertNull(rig.local.audio(microphone))
-        assertTrue(rig.local.chooseAudio(rig.lease, MediaLocalConsent(true, true, true, false), 0))
+        assertNull(rig.local.offered(speakers)); assertNull(rig.local.mediaRoute(speakers))
+        assertFalse(rig.local.choose(rig.lease, MediaLocalConsent(true, true, true, false), 0))
+        assertFalse(rig.local.consumerRetired(rig.lease, 0))
+        rig.offer(); val offered = checkNotNull(rig.local.offered(speakers))
+        assertSame(offered, rig.local.offered(speakers)); assertEquals(rig.profile, offered.profile)
+        rig.local.advance(0); assertTrue(rig.natives.isEmpty()); assertNull(rig.local.mediaRoute(microphone))
+        assertTrue(rig.local.choose(rig.lease, MediaLocalConsent(true, true, true, false), 0))
         rig.local.advance(0); rig.local.advance(0); assertEquals(1, rig.natives.size)
-        assertEquals(listOf(rig.lease), rig.endpoints.prepared); assertNull(rig.local.audio(speakers))
-        rig.admit(); val route = checkNotNull(rig.local.audio(speakers))
+        assertEquals(listOf(rig.lease), rig.endpoints.prepared); assertNull(rig.local.mediaRoute(speakers))
+        rig.admit(); val route = checkNotNull(rig.local.mediaRoute(speakers))
         assertEquals(rig.lease, route.lease); assertSame(rig.credential, route.credential)
         assertEquals(23000, route.port); assertEquals(rig.profile, route.profile)
-        assertNull(rig.local.audioOffered(speakers)); assertNull(rig.local.audioOffered(microphone))
-        assertNull(rig.local.display()); assertNull(rig.local.camera())
-        rig.close(); assertNull(rig.local.audio(speakers)); assertNull(rig.local.audioOffered(speakers))
-        assertFalse(rig.local.chooseAudio(rig.lease, MediaLocalConsent(true, true, true, false), 2))
+        assertNull(rig.local.offered(speakers)); assertNull(rig.local.offered(microphone))
+        assertNull(rig.local.display()); assertNull(rig.local.mediaRoute(ConnectionManagement.Resource.CAMERA))
+        rig.close(); assertNull(rig.local.mediaRoute(speakers)); assertNull(rig.local.offered(speakers))
+        assertFalse(rig.local.choose(rig.lease, MediaLocalConsent(true, true, true, false), 2))
     }
     @Test fun t984AllLocalConsentCombinationsRequireExplicitForegroundOrSharedBackgroundChoice() {
         for (background in listOf(false, true)) for (mask in 0..15) {
             val rig = SpeakerRig(background); rig.offer()
             val choice = MediaLocalConsent(mask and 1 != 0, mask and 2 != 0, mask and 4 != 0, mask and 8 != 0)
-            assertTrue(rig.local.chooseAudio(rig.lease, choice, 0)); rig.local.advance(0)
+            assertTrue(rig.local.choose(rig.lease, choice, 0)); rig.local.advance(0)
             val allowed = choice.enabled && choice.permission && (choice.foreground || (background && choice.backgroundAllowed))
             assertEquals(allowed, rig.natives.isNotEmpty())
             assertEquals(if (choice.enabled) 0 else 1, rig.endpoints.rejected.size)
@@ -60,69 +60,69 @@ class LocalSpeakerOwnerTest {
     }
     @Test fun t984ActualEndpointAndPublishedConsumerProofJoinInEitherOrder() {
         for (consumerFirst in listOf(false, true)) {
-            val rig = SpeakerRig(); rig.start(); rig.admit(); assertNotNull(rig.local.audio(speakers))
-            assertFalse(rig.local.audioConsumerRetired(rig.lease, 1)); rig.close(); rig.local.stop(2)
+            val rig = SpeakerRig(); rig.start(); rig.admit(); assertNotNull(rig.local.mediaRoute(speakers))
+            assertFalse(rig.local.consumerRetired(rig.lease, 1)); rig.close(); rig.local.stop(2)
             if (consumerFirst) {
-                assertTrue(rig.local.audioConsumerRetired(rig.lease, 2)); assertFalse(rig.local.retired()); rig.finish(3)
+                assertTrue(rig.local.consumerRetired(rig.lease, 2)); assertFalse(rig.local.retired()); rig.finish(3)
             } else {
                 rig.finish(3); assertFalse(rig.local.retired()); assertTrue(rig.endpoints.retired.isEmpty())
-                assertTrue(rig.local.audioConsumerRetired(rig.lease, 3))
+                assertTrue(rig.local.consumerRetired(rig.lease, 3))
             }
             assertTrue(rig.local.retired()); assertFalse(rig.local.quarantined())
             assertEquals(listOf(rig.lease), rig.endpoints.retired)
-            assertFalse(rig.local.audioConsumerRetired(rig.lease, 3))
+            assertFalse(rig.local.consumerRetired(rig.lease, 3))
             rig.endpoints.state(rig.lease, ConnectionResourceState.RETIRED); rig.local.advance(4)
-            assertFalse(rig.local.audioConsumerRetired(rig.lease, 4))
+            assertFalse(rig.local.consumerRetired(rig.lease, 4))
         }
     }
     @Test fun t984UnpublishedAndDeniedRoutesRetireWithoutInventingExternalConsumerProof() {
         val denied = SpeakerRig(); denied.offer()
-        denied.local.chooseAudio(denied.lease, MediaLocalConsent(true, true, false, false), 0)
+        denied.local.choose(denied.lease, MediaLocalConsent(true, true, false, false), 0)
         assertTrue(denied.natives.isEmpty()); assertEquals(listOf(denied.lease), denied.endpoints.retired)
         val unpublished = SpeakerRig(); unpublished.start(); unpublished.admit(); unpublished.close(); unpublished.finish(3)
         assertEquals(listOf(unpublished.lease), unpublished.endpoints.retired)
-        assertFalse(unpublished.local.audioConsumerRetired(unpublished.lease, 3))
+        assertFalse(unpublished.local.consumerRetired(unpublished.lease, 3))
     }
     @Test fun t984StalledOriginalSpeakerDoesNotStopDisplayAndForeignProofCannotFreeItsSlot() {
         val rig = SpeakerRig()
         rig.endpoints.events.add(ConnectionSessionEvent.Offered(rig.display, rig.credential, ConnectionManagement.Display))
         rig.local.advance(0); rig.endpoints.state(rig.display, ConnectionResourceState.ADMITTED); rig.local.advance(0)
-        rig.start(); rig.admit(); rig.local.audio(speakers); rig.close(); rig.finish(7)
+        rig.start(); rig.admit(); rig.local.mediaRoute(speakers); rig.close(); rig.finish(7)
         assertTrue(rig.local.quarantined()); assertNotNull(rig.local.display()); assertTrue(rig.endpoints.retired.isEmpty())
         val random = java.util.Random(984)
-        repeat(128) { assertFalse(rig.local.audioConsumerRetired(rig.lease.copy(owner = random.nextLong() or Long.MIN_VALUE), 7)) }
-        assertTrue(rig.local.audioConsumerRetired(rig.lease, 7)); assertFalse(rig.local.quarantined())
+        repeat(128) { assertFalse(rig.local.consumerRetired(rig.lease.copy(owner = random.nextLong() or Long.MIN_VALUE), 7)) }
+        assertTrue(rig.local.consumerRetired(rig.lease, 7)); assertFalse(rig.local.quarantined())
         assertEquals(listOf(rig.lease), rig.endpoints.retired); assertNotNull(rig.local.display())
     }
     @Test fun t984OriginalAuthorityExpiryAndRevocationPreventLateEndpointCreation() {
         val rig = SpeakerRig(); rig.offer(); rig.deadline = 1
-        assertFalse(rig.local.chooseAudio(rig.lease, MediaLocalConsent(true, true, true, false), 1))
-        rig.local.advance(1); assertTrue(rig.natives.isEmpty()); assertNull(rig.local.audioOffered(speakers))
+        assertFalse(rig.local.choose(rig.lease, MediaLocalConsent(true, true, true, false), 1))
+        rig.local.advance(1); assertTrue(rig.natives.isEmpty()); assertNull(rig.local.offered(speakers))
         assertEquals(listOf(rig.lease), rig.endpoints.cancelled); assertEquals(listOf(rig.lease), rig.endpoints.retired)
-        val active = SpeakerRig(); active.start(); active.admit(); active.local.audio(speakers)
+        val active = SpeakerRig(); active.start(); active.admit(); active.local.mediaRoute(speakers)
         active.current = false; active.local.advance(2)
-        assertNull(active.local.audio(speakers)); active.finish(3)
+        assertNull(active.local.mediaRoute(speakers)); active.finish(3)
         assertTrue(active.endpoints.retired.isEmpty())
-        assertTrue(active.local.audioConsumerRetired(active.lease, 3))
+        assertTrue(active.local.consumerRetired(active.lease, 3))
     }
     @Test fun t984ForegroundOrPermissionLossStopsOnlyOriginalSpeakerAndBackgroundNeedsBothSides() {
         val foreground = SpeakerRig(); foreground.start(); foreground.admit()
-        foreground.local.chooseAudio(foreground.lease, MediaLocalConsent(false, true, true, true), 1)
+        foreground.local.choose(foreground.lease, MediaLocalConsent(false, true, true, true), 1)
         assertEquals(listOf(foreground.lease), foreground.endpoints.cancelled)
         val background = SpeakerRig(true); background.start(); background.admit()
-        background.local.chooseAudio(background.lease, MediaLocalConsent(false, true, true, true), 1)
-        assertNotNull(background.local.audio(speakers))
-        background.local.chooseAudio(background.lease, MediaLocalConsent(false, false, true, true), 2)
-        assertNull(background.local.audio(speakers)); assertEquals(listOf(background.lease), background.endpoints.cancelled)
+        background.local.choose(background.lease, MediaLocalConsent(false, true, true, true), 1)
+        assertNotNull(background.local.mediaRoute(speakers))
+        background.local.choose(background.lease, MediaLocalConsent(false, false, true, true), 2)
+        assertNull(background.local.mediaRoute(speakers)); assertEquals(listOf(background.lease), background.endpoints.cancelled)
         val stopped = SpeakerRig(); stopped.start(); stopped.admit()
-        stopped.local.chooseAudio(stopped.lease, MediaLocalConsent(true, true, false, false), 1)
+        stopped.local.choose(stopped.lease, MediaLocalConsent(true, true, false, false), 1)
         assertTrue(stopped.endpoints.rejected.isEmpty()); assertEquals(listOf(stopped.lease), stopped.endpoints.cancelled)
     }
     @Test fun t984EndpointFailureAndUncertainRetirementPublicationRetainActualOwnership() {
-        val rig = SpeakerRig(); rig.start(); rig.admit(); rig.local.audio(speakers)
+        val rig = SpeakerRig(); rig.start(); rig.admit(); rig.local.mediaRoute(speakers)
         rig.natives.single().failure = java.io.IOException("T984 endpoint failed"); rig.local.advance(2)
-        assertNull(rig.local.audio(speakers)); rig.finish(3); assertTrue(rig.endpoints.retired.isEmpty())
-        assertTrue(rig.local.audioConsumerRetired(rig.lease, 3)); assertEquals(listOf(rig.lease), rig.endpoints.retired)
+        assertNull(rig.local.mediaRoute(speakers)); rig.finish(3); assertTrue(rig.endpoints.retired.isEmpty())
+        assertTrue(rig.local.consumerRetired(rig.lease, 3)); assertEquals(listOf(rig.lease), rig.endpoints.retired)
         var attempts = 0
         val port = object : ConnectionEndpoints by rig.endpoints {
             override fun nativeRetired(lease: ConnectionResourceLease) { attempts++; error("T984 native proof publication failed") }

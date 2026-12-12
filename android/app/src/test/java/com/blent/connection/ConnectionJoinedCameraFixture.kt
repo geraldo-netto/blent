@@ -57,7 +57,7 @@ internal class ConnectionJoinedCameraFixture(private val capabilities: Int = 3, 
         override fun terminationRequired() = false
     }
     private val joined = ConnectionLocalRun(transport, local)
-    private val serialized = object : ConnectionRun, LocalCameraControl, LocalAudioControl, LocalAudioPermissionControl, LocalNfcControl, ConnectionDeadlineSource {
+    private val serialized = object : ConnectionRun, LocalMediaControl, LocalNfcControl, ConnectionDeadlineSource {
         override fun display() = synchronized(gate) { joined.display() }
         override fun endpoints(): ConnectionEndpoints = object : ConnectionEndpoints by protocol.tablet {
             override fun current(lease: ConnectionResourceLease) = synchronized(gate) { protocol.tablet.current(lease) }
@@ -67,25 +67,17 @@ internal class ConnectionJoinedCameraFixture(private val capabilities: Int = 3, 
         override fun failure() = synchronized(gate) { joined.failure() }
         override fun retired() = synchronized(gate) { joined.retired() }
         override fun terminationRequired() = synchronized(gate) { joined.terminationRequired() }
-        override fun offered() = synchronized(gate) { joined.offered() }
-        override fun camera() = synchronized(gate) { joined.camera() }
-        override fun pending() = synchronized(gate) { joined.pending() }
+        override fun offered(resource: ConnectionManagement.Resource) = synchronized(gate) { joined.offered(resource) }
+        override fun mediaRoute(resource: ConnectionManagement.Resource) = synchronized(gate) { joined.mediaRoute(resource) }
+        override fun pending(resource: ConnectionManagement.Resource) = synchronized(gate) { joined.pending(resource) }
         override fun choose(lease: ConnectionResourceLease, choice: MediaLocalConsent, now: Long) =
             synchronized(gate) { joined.choose(lease, choice, now) }
         override fun permissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long) =
             synchronized(gate) { joined.permissionResult(prompt, granted, choice, now) }
         override fun consumerRetired(lease: ConnectionResourceLease, now: Long) = synchronized(gate) { joined.consumerRetired(lease, now) }
-        override fun audioOffered(resource: ConnectionManagement.Resource) = synchronized(gate) { joined.audioOffered(resource) }
-        override fun audio(resource: ConnectionManagement.Resource) = synchronized(gate) { joined.audio(resource) }
-        override fun chooseAudio(lease: ConnectionResourceLease, choice: com.blent.MediaLocalConsent, now: Long) =
-            synchronized(gate) { joined.chooseAudio(lease, choice, now) }
-        override fun audioConsumerRetired(lease: ConnectionResourceLease, now: Long) = synchronized(gate) { joined.audioConsumerRetired(lease, now) }
         override fun nfc() = synchronized(gate) { joined.nfc() }
         override fun nfcConsumerRetired(lease: ConnectionResourceLease, now: Long) = synchronized(gate) { joined.nfcConsumerRetired(lease, now) }
         override fun nextDeadline() = synchronized(gate) { ConnectionDeadline.UNKNOWN.combine(joined.nextDeadline()) }
-        override fun pendingAudio() = synchronized(gate) { joined.pendingAudio() }
-        override fun audioPermissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: com.blent.MediaLocalConsent, now: Long) =
-            synchronized(gate) { joined.audioPermissionResult(prompt, granted, choice, now) }
     }
     private val admission = object : AccessoryAdmission {
         private val selection = AccessorySelection(7, "ab".repeat(32))

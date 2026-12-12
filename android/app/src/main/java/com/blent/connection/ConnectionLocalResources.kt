@@ -26,7 +26,7 @@ internal class ConnectionLocalResources(
     private val microphoneAuthority: ConnectionResourceAuthority? = null,
     wake: () -> Unit = {},
     private val nfcAuthority: ConnectionResourceAuthority? = null,
-) : LocalConnectionResources, LocalCameraControl, LocalAudioControl, LocalAudioPermissionControl, LocalNfcControl, ConnectionDeadlineSource {
+) : LocalConnectionResources, LocalMediaControl, LocalNfcControl, ConnectionDeadlineSource {
     private val factory = factory ?: { now: Long ->
         LocalEndpointOwner(LocalSocketEndpoint(wake), now, limits, wake)
     }
@@ -96,41 +96,20 @@ internal class ConnectionLocalResources(
         return nfcControl()?.nfcConsumerRetired(lease, now) == true
     }
     private fun mediaOwner(resource: ConnectionManagement.Resource) = slots[resource.ordinal] as? LocalMediaOwner
-    private fun cameraControl() = mediaOwner(ConnectionManagement.Resource.CAMERA)
-    override fun offered(): MediaOffer? = cameraControl()?.offered()
-    override fun pending(): MediaPermissionRequest? = cameraControl()?.pending()
-    override fun camera(): MediaRoute? = cameraControl()?.route()
+    override fun offered(resource: ConnectionManagement.Resource) = mediaOwner(resource)?.offered()
+    override fun pending(resource: ConnectionManagement.Resource) = mediaOwner(resource)?.pending()
+    override fun mediaRoute(resource: ConnectionManagement.Resource) = mediaOwner(resource)?.route()
     override fun choose(lease: ConnectionResourceLease, choice: MediaLocalConsent, now: Long): Boolean {
         time(now)
-        return !stopped && cameraControl()?.choose(lease, choice, now) == true
+        return !stopped && mediaOwner(lease.key.resource)?.choose(lease, choice, now) == true
     }
     override fun permissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean {
         time(now)
-        return !stopped && cameraControl()?.permissionResult(prompt, granted, choice, now) == true
+        return !stopped && mediaOwner(prompt.lease.key.resource)?.permissionResult(prompt, granted, choice, now) == true
     }
     override fun consumerRetired(lease: ConnectionResourceLease, now: Long): Boolean {
         time(now)
-        return cameraControl()?.consumerRetired(lease, now) == true
-    }
-    private fun audioControl(resource: ConnectionManagement.Resource) = when (resource) {
-        ConnectionManagement.Resource.MICROPHONE, ConnectionManagement.Resource.SPEAKERS -> mediaOwner(resource)
-        else -> null
-    }
-    override fun audioOffered(resource: ConnectionManagement.Resource): MediaOffer? = audioControl(resource)?.offered()
-    override fun audio(resource: ConnectionManagement.Resource): MediaRoute? = audioControl(resource)?.route()
-    override fun chooseAudio(lease: ConnectionResourceLease, choice: MediaLocalConsent, now: Long): Boolean {
-        time(now)
-        return !stopped && audioControl(lease.key.resource)?.choose(lease, choice, now) == true
-    }
-    override fun audioConsumerRetired(lease: ConnectionResourceLease, now: Long): Boolean {
-        time(now)
-        return audioControl(lease.key.resource)?.consumerRetired(lease, now) == true
-    }
-    private fun audioPermissionControl() = mediaOwner(ConnectionManagement.Resource.MICROPHONE)
-    override fun pendingAudio(): MediaPermissionRequest? = audioPermissionControl()?.pending()
-    override fun audioPermissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean {
-        time(now)
-        return !stopped && audioPermissionControl()?.permissionResult(prompt, granted, choice, now) == true
+        return mediaOwner(lease.key.resource)?.consumerRetired(lease, now) == true
     }
     override fun stop(now: Long) {
         time(now)
@@ -155,36 +134,23 @@ internal class ConnectionLocalResources(
 internal class ConnectionLocalRun(
     private val transport: ConnectionRun,
     private val local: LocalConnectionResources,
-) : ConnectionRun, LocalCameraControl, LocalAudioControl, LocalAudioPermissionControl, LocalNfcControl, ConnectionDeadlineSource {
+) : ConnectionRun, LocalMediaControl, LocalNfcControl, ConnectionDeadlineSource {
     private var stopping = false
     override fun display(): LocalDisplayRoute? = if (stopping) null else local.display()
     private fun nfcControl(): LocalNfcControl? = local as? LocalNfcControl
     override fun nfc(): LocalNfcRoute? = if (stopping) null else nfcControl()?.nfc()
     override fun nfcConsumerRetired(lease: ConnectionResourceLease, now: Long): Boolean =
         nfcControl()?.nfcConsumerRetired(lease, now) == true
-    private fun cameraControl(): LocalCameraControl? = local as? LocalCameraControl
-    override fun offered(): MediaOffer? = if (stopping) null else cameraControl()?.offered()
-    override fun camera(): MediaRoute? = if (stopping) null else cameraControl()?.camera()
-    override fun pending(): MediaPermissionRequest? = if (stopping) null else cameraControl()?.pending()
+    private val media = local as? LocalMediaControl
+    override fun offered(resource: ConnectionManagement.Resource): MediaOffer? = if (stopping) null else media?.offered(resource)
+    override fun mediaRoute(resource: ConnectionManagement.Resource): MediaRoute? = if (stopping) null else media?.mediaRoute(resource)
+    override fun pending(resource: ConnectionManagement.Resource): MediaPermissionRequest? = if (stopping) null else media?.pending(resource)
     override fun choose(lease: ConnectionResourceLease, choice: MediaLocalConsent, now: Long): Boolean =
-        !stopping && cameraControl()?.choose(lease, choice, now) == true
+        !stopping && media?.choose(lease, choice, now) == true
     override fun permissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean =
-        !stopping && cameraControl()?.permissionResult(prompt, granted, choice, now) == true
+        !stopping && media?.permissionResult(prompt, granted, choice, now) == true
     override fun consumerRetired(lease: ConnectionResourceLease, now: Long): Boolean =
-        cameraControl()?.consumerRetired(lease, now) == true
-    private fun audioControl(): LocalAudioControl? = local as? LocalAudioControl
-    override fun audioOffered(resource: ConnectionManagement.Resource): MediaOffer? =
-        if (stopping) null else audioControl()?.audioOffered(resource)
-    override fun audio(resource: ConnectionManagement.Resource): MediaRoute? =
-        if (stopping) null else audioControl()?.audio(resource)
-    override fun chooseAudio(lease: ConnectionResourceLease, choice: MediaLocalConsent, now: Long): Boolean =
-        !stopping && audioControl()?.chooseAudio(lease, choice, now) == true
-    override fun audioConsumerRetired(lease: ConnectionResourceLease, now: Long): Boolean =
-        audioControl()?.audioConsumerRetired(lease, now) == true
-    private fun audioPermissionControl(): LocalAudioPermissionControl? = local as? LocalAudioPermissionControl
-    override fun pendingAudio(): MediaPermissionRequest? = if (stopping) null else audioPermissionControl()?.pendingAudio()
-    override fun audioPermissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean =
-        !stopping && audioPermissionControl()?.audioPermissionResult(prompt, granted, choice, now) == true
+        media?.consumerRetired(lease, now) == true
     override fun endpoints(): ConnectionEndpoints = transport.endpoints()
     override fun advance(now: Long) {
         transport.advance(now)

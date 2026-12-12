@@ -15,16 +15,16 @@ class LocalCameraOwnerTest {
         mic.endpoints.events.add(ConnectionSessionEvent.Offered(mic.lease, mic.credential, mic.profile))
         local.advance(0)
         val choice = MediaLocalConsent(true, false)
-        assertFalse(local.chooseAudio(camera.lease, choice, 0))
-        assertNull(local.audioOffered(ConnectionManagement.Resource.CAMERA))
+        assertFalse(local.choose(camera.lease.copy(owner = camera.lease.owner + 1), choice, 0))
+        assertNull(local.offered(ConnectionManagement.Resource.DISPLAY))
         assertTrue(local.choose(camera.lease, choice, 0))
-        assertTrue(local.chooseAudio(mic.lease, choice, 0))
-        val first = checkNotNull(local.pending())
-        val second = checkNotNull(local.pendingAudio())
-        assertFalse(local.permissionResult(second, true, mic.choose(true), 0))
-        assertFalse(local.audioPermissionResult(first, true, mic.choose(true), 0))
-        assertSame(first, local.pending())
-        assertSame(second, local.pendingAudio())
+        assertTrue(local.choose(mic.lease, choice, 0))
+        val first = checkNotNull(local.pending(ConnectionManagement.Resource.CAMERA))
+        val second = checkNotNull(local.pending(ConnectionManagement.Resource.MICROPHONE))
+        assertFalse(local.permissionResult(MediaPermissionRequest(second.lease), true, mic.choose(true), 0))
+        assertFalse(local.permissionResult(MediaPermissionRequest(first.lease), true, mic.choose(true), 0))
+        assertSame(first, local.pending(ConnectionManagement.Resource.CAMERA))
+        assertSame(second, local.pending(ConnectionManagement.Resource.MICROPHONE))
         local.stop(0)
         assertTrue(local.retired())
     }
@@ -34,10 +34,10 @@ class LocalCameraOwnerTest {
         var opened = 0
         val local = ConnectionLocalResources(rig.tablet, 4096, factory = { opened++; error("No consent; native work forbidden") }, cameraAuthority = rig.tablet)
         rig.send(rig.invitation(ConnectionManagement.Resource.CAMERA)); local.advance(0)
-        assertNotNull(local.offered()); assertEquals(0, opened)
+        assertNotNull(local.offered(ConnectionManagement.Resource.CAMERA)); assertEquals(0, opened)
         local.stop(0)
         assertTrue("T937 pending cleanup attempted nativeRetired before protocol cancellation", local.retired())
-        assertFalse(local.quarantined()); assertNull(local.offered())
+        assertFalse(local.quarantined()); assertNull(local.offered(ConnectionManagement.Resource.CAMERA))
     }
 }
 
@@ -73,26 +73,26 @@ internal class CameraOwnerRig : ConnectionResourceAuthority {
 class LocalCameraControlTest {
     @Test fun t937PendingOffersRequireExplicitCurrentPermissionAndPrepareOnce() {
         val rig = CameraOwnerRig()
-        assertNull(rig.local.offered()); assertNull(rig.local.pending()); assertNull(rig.local.camera())
+        assertNull(rig.local.offered(ConnectionManagement.Resource.CAMERA)); assertNull(rig.local.pending(ConnectionManagement.Resource.CAMERA)); assertNull(rig.local.mediaRoute(ConnectionManagement.Resource.CAMERA))
         assertFalse(rig.local.choose(rig.lease, MediaLocalConsent(true, true), 0))
         assertFalse(rig.local.consumerRetired(rig.lease, 0))
-        rig.offer(); val initial = checkNotNull(rig.local.offered())
+        rig.offer(); val initial = checkNotNull(rig.local.offered(ConnectionManagement.Resource.CAMERA))
         assertEquals(rig.lease, initial.lease); assertEquals(rig.profile, initial.profile); assertFalse(initial.permissionRequired)
-        assertSame(initial, rig.local.offered()); assertTrue(rig.native.isEmpty())
+        assertSame(initial, rig.local.offered(ConnectionManagement.Resource.CAMERA)); assertTrue(rig.native.isEmpty())
         assertTrue(rig.local.choose(rig.lease, MediaLocalConsent(true, false), 0))
-        val prompt = checkNotNull(rig.local.pending()); assertTrue(checkNotNull(rig.local.offered()).permissionRequired)
+        val prompt = checkNotNull(rig.local.pending(ConnectionManagement.Resource.CAMERA)); assertTrue(checkNotNull(rig.local.offered(ConnectionManagement.Resource.CAMERA)).permissionRequired)
         assertTrue(rig.local.permissionResult(prompt, true, MediaLocalConsent(true, true), 0))
         rig.local.advance(0); assertEquals(1, rig.native.size); assertEquals(listOf(rig.lease), rig.endpoint.prepared)
         assertFalse(rig.local.permissionResult(prompt, false, MediaLocalConsent(true, false), 0))
         assertFalse(rig.local.permissionResult(MediaPermissionRequest(rig.lease), true, MediaLocalConsent(true, true), 0))
-        rig.admit(); assertNull(rig.local.offered()); assertNotNull(rig.local.camera()); assertNull(rig.local.display())
-        rig.close(); assertNull(rig.local.camera()); assertNull(rig.local.pending())
+        rig.admit(); assertNull(rig.local.offered(ConnectionManagement.Resource.CAMERA)); assertNotNull(rig.local.mediaRoute(ConnectionManagement.Resource.CAMERA)); assertNull(rig.local.display())
+        rig.close(); assertNull(rig.local.mediaRoute(ConnectionManagement.Resource.CAMERA)); assertNull(rig.local.pending(ConnectionManagement.Resource.CAMERA))
         assertFalse(rig.local.choose(rig.lease, MediaLocalConsent(true, true), 2))
     }
 
     @Test fun t937ActualConsumerAndEndpointProofJoinInEitherOrder() {
         for (consumerFirst in listOf(false, true)) {
-            val rig = CameraOwnerRig(); rig.start(); rig.admit(); assertNotNull(rig.local.camera())
+            val rig = CameraOwnerRig(); rig.start(); rig.admit(); assertNotNull(rig.local.mediaRoute(ConnectionManagement.Resource.CAMERA))
             assertFalse(rig.local.consumerRetired(rig.lease, 1))
             rig.close(); rig.local.stop(2)
             if (consumerFirst) {
@@ -114,7 +114,7 @@ class LocalCameraControlTest {
         val rig = CameraOwnerRig()
         rig.endpoint.events.add(ConnectionSessionEvent.Offered(rig.displayLease, rig.credential, ConnectionManagement.Display))
         rig.local.advance(0); rig.endpoint.state(rig.displayLease, ConnectionResourceState.ADMITTED); rig.local.advance(0)
-        rig.start(); rig.admit(); rig.local.camera() // Possible exposure retained even if caller drops metadata.
+        rig.start(); rig.admit(); rig.local.mediaRoute(ConnectionManagement.Resource.CAMERA) // Possible exposure retained even if caller drops metadata.
         rig.close(); rig.finish(7)
         assertTrue(rig.local.quarantined()); assertNotNull(rig.local.display())
         assertTrue(rig.endpoint.retired.isEmpty())
@@ -127,9 +127,9 @@ class LocalCameraControlTest {
     @Test fun t937DeniedOrUnpublishedCameraHasNoConsumerClaimAndRetiresWithoutOpening() {
         val rig = CameraOwnerRig(); rig.offer()
         rig.local.choose(rig.lease, MediaLocalConsent(true, false), 0)
-        val prompt = checkNotNull(rig.local.pending())
+        val prompt = checkNotNull(rig.local.pending(ConnectionManagement.Resource.CAMERA))
         assertTrue(rig.local.permissionResult(prompt, false, MediaLocalConsent(true, false), 0))
-        assertTrue(rig.native.isEmpty()); assertNull(rig.local.offered())
+        assertTrue(rig.native.isEmpty()); assertNull(rig.local.offered(ConnectionManagement.Resource.CAMERA))
         assertEquals(listOf(rig.lease), rig.endpoint.rejected); assertEquals(listOf(rig.lease), rig.endpoint.retired)
         rig.local.stop(0); assertTrue(rig.local.retired())
         val unpublished = CameraOwnerRig(); unpublished.start(); unpublished.admit(); unpublished.close(); unpublished.finish(3)
@@ -139,18 +139,18 @@ class LocalCameraControlTest {
 
     @Test fun t937ExpiredPendingGrantAndForeignRepliesCannotOpenNativeEndpoints() {
         val rig = CameraOwnerRig(); rig.offer(); rig.local.choose(rig.lease, MediaLocalConsent(true, false), 0)
-        val prompt = checkNotNull(rig.local.pending()); rig.deadline = 1
+        val prompt = checkNotNull(rig.local.pending(ConnectionManagement.Resource.CAMERA)); rig.deadline = 1
         assertFalse(rig.local.permissionResult(prompt, true, MediaLocalConsent(true, true), 1))
-        assertTrue(rig.native.isEmpty()); assertNull(rig.local.pending()); assertNull(rig.local.offered())
+        assertTrue(rig.native.isEmpty()); assertNull(rig.local.pending(ConnectionManagement.Resource.CAMERA)); assertNull(rig.local.offered(ConnectionManagement.Resource.CAMERA))
         assertFalse(rig.local.choose(rig.lease.copy(owner = 2), MediaLocalConsent(true, true), 1))
         assertFalse(rig.local.permissionResult(MediaPermissionRequest(rig.lease.copy(owner = 2)), true, MediaLocalConsent(true, true), 1))
         rig.local.advance(1); rig.local.stop(1); assertTrue(rig.local.retired())
     }
 
     @Test fun t937EndpointFailureClosesCameraAndLateCleanupIsAcceptedAfterWholeStop() {
-        val rig = CameraOwnerRig(); rig.start(); rig.admit(); rig.local.camera()
+        val rig = CameraOwnerRig(); rig.start(); rig.admit(); rig.local.mediaRoute(ConnectionManagement.Resource.CAMERA)
         rig.native.single().failure = java.io.IOException("endpoint failed"); rig.local.advance(2)
-        assertNull(rig.local.camera()); assertEquals(listOf(rig.lease), rig.endpoint.cancelled)
+        assertNull(rig.local.mediaRoute(ConnectionManagement.Resource.CAMERA)); assertEquals(listOf(rig.lease), rig.endpoint.cancelled)
         rig.local.stop(2); assertFalse(rig.local.retired())
         rig.finish(3); assertFalse(rig.local.retired())
         assertTrue(rig.local.consumerRetired(rig.lease, 3)); assertTrue(rig.local.retired())
@@ -197,7 +197,7 @@ class LocalCameraControlTest {
         rig.tablet.disconnect(); assertFalse(rig.tablet.owns(lease, 0))
     }
     @Test fun t937SeededForeignConsumerProofsCannotReleaseOriginalClaim() {
-        val rig = CameraOwnerRig(); rig.start(); rig.admit(); rig.local.camera(); rig.close()
+        val rig = CameraOwnerRig(); rig.start(); rig.admit(); rig.local.mediaRoute(ConnectionManagement.Resource.CAMERA); rig.close()
         val random = java.util.Random(937)
         repeat(128) {
             val foreign = rig.lease.copy(owner = random.nextLong() or Long.MIN_VALUE)

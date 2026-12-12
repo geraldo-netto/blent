@@ -6,7 +6,7 @@ import kotlinx.coroutines.*
 import org.junit.Assert.*
 import org.junit.Test
 
-internal class CameraRuntimeRun : ConnectionRun, LocalCameraControl {
+internal class CameraRuntimeRun : ConnectionRun, LocalMediaControl {
     val endpoints = ResourceEndpoints()
     var offer: MediaOffer? = MediaOffer(cameraLease(), cameraProfile(), false)
     var route: MediaRoute? = null
@@ -24,9 +24,9 @@ internal class CameraRuntimeRun : ConnectionRun, LocalCameraControl {
     override fun failure(): Exception? = null
     override fun retired() = gone
     override fun terminationRequired() = false
-    override fun offered() = offer
-    override fun camera() = route
-    override fun pending() = prompt
+    override fun offered(resource: ConnectionManagement.Resource) = offer?.takeIf { resource == ConnectionManagement.Resource.CAMERA }
+    override fun mediaRoute(resource: ConnectionManagement.Resource) = route?.takeIf { resource == ConnectionManagement.Resource.CAMERA }
+    override fun pending(resource: ConnectionManagement.Resource) = prompt?.takeIf { resource == ConnectionManagement.Resource.CAMERA }
     override fun choose(lease: ConnectionResourceLease, choice: MediaLocalConsent, now: Long): Boolean {
         if (lease != cameraLease()) return false
         choices.add(choice); return true
@@ -65,7 +65,7 @@ class ConnectionCameraRuntimeTest {
     }
     @Test fun t940RuntimeGuardsPendingAdmissionAndOpaquePermissionReplies() {
         val setup = RuntimeSetup(); val run = CameraRuntimeRun(); val runtime = owner(setup, run)
-        assertEquals(run.offer, runtime.offered()); assertNull(runtime.camera())
+        assertEquals(run.offer, runtime.offered(ConnectionManagement.Resource.CAMERA)); assertNull(runtime.mediaRoute(ConnectionManagement.Resource.CAMERA))
         val choice = MediaLocalConsent(true, false)
         assertTrue(runtime.command(ConnectionWorkerCommand.MediaChoice(cameraLease(), choice)))
         assertEquals(listOf(choice), run.choices)
@@ -75,17 +75,17 @@ class ConnectionCameraRuntimeTest {
         assertTrue(runtime.command(response)); assertEquals(1, run.replies)
         assertFalse(runtime.command(response)); assertEquals(1, run.replies)
         run.offer = null; run.route = cameraRoute()
-        assertNull(runtime.offered()); assertNull(runtime.camera())
-        run.endpoints.active.add(cameraLease()); assertEquals(run.route, runtime.camera())
+        assertNull(runtime.offered(ConnectionManagement.Resource.CAMERA)); assertNull(runtime.mediaRoute(ConnectionManagement.Resource.CAMERA))
+        run.endpoints.active.add(cameraLease()); assertEquals(run.route, runtime.mediaRoute(ConnectionManagement.Resource.CAMERA))
         val foreign = cameraLease().copy(connection = setup.ticket.copy(epoch = 2))
-        run.route = cameraRoute().copy(lease = foreign); assertNull(runtime.camera())
-        run.offer = MediaOffer(foreign, cameraProfile(), false); assertNull(runtime.offered())
+        run.route = cameraRoute().copy(lease = foreign); assertNull(runtime.mediaRoute(ConnectionManagement.Resource.CAMERA))
+        run.offer = MediaOffer(foreign, cameraProfile(), false); assertNull(runtime.offered(ConnectionManagement.Resource.CAMERA))
         assertFalse(runtime.command(ConnectionWorkerCommand.MediaChoice(foreign, choice)))
     }
     @Test fun t940OriginalAuthorityLossStopsNewControlsButRetainsExactCleanup() {
         val setup = RuntimeSetup(); val run = CameraRuntimeRun(); val runtime = owner(setup, run)
-        setup.live = false; assertNull(runtime.offered()); assertTrue(run.stopped)
-        assertNull(runtime.camera())
+        setup.live = false; assertNull(runtime.offered(ConnectionManagement.Resource.CAMERA)); assertTrue(run.stopped)
+        assertNull(runtime.mediaRoute(ConnectionManagement.Resource.CAMERA))
         assertFalse(runtime.command(ConnectionWorkerCommand.MediaChoice(cameraLease(), MediaLocalConsent(true, true))))
         assertFalse(runtime.command(ConnectionWorkerCommand.MediaPermission(cameraLease(), true, MediaLocalConsent(true, true))))
         assertFalse(runtime.command(ConnectionWorkerCommand.MediaConsumerRetired(cameraLease(2))))
@@ -94,7 +94,7 @@ class ConnectionCameraRuntimeTest {
         assertEquals(1, run.proofs)
         val pending = ConnectionRuntimeOwner(RuntimeSetup(), ConnectionRunFactory { error("No admission") }, { 0 })
         assertFalse(pending.command(ConnectionWorkerCommand.MediaChoice(cameraLease(), MediaLocalConsent(true, true))))
-        assertNull(pending.offered()); assertNull(pending.camera())
+        assertNull(pending.offered(ConnectionManagement.Resource.CAMERA)); assertNull(pending.mediaRoute(ConnectionManagement.Resource.CAMERA))
     }
     @Test fun t940BoundedForeignLeaseControlsNeverReachOriginalConsent() {
         val setup = RuntimeSetup(); val run = CameraRuntimeRun(); val runtime = owner(setup, run)
@@ -115,7 +115,7 @@ class ConnectionCameraRuntimeTest {
     }
     @Test fun t940LocalCompositionForwardsFocusedControlsAndRetainsCleanup() {
         val camera = CameraRuntimeRun()
-        val resources = object : LocalConnectionResources, LocalCameraControl by camera {
+        val resources = object : LocalConnectionResources, LocalMediaControl by camera {
             override fun advance(now: Long) { camera.advance(now) }
             override fun display(): LocalDisplayRoute? = null
             override fun stop(now: Long) { camera.stop(now) }
@@ -123,13 +123,13 @@ class ConnectionCameraRuntimeTest {
             override fun quarantined() = false
         }
         val run = ConnectionLocalRun(RuntimeRun(), resources)
-        assertEquals(camera.offer, run.offered()); assertNull(run.camera())
+        assertEquals(camera.offer, run.offered(ConnectionManagement.Resource.CAMERA)); assertNull(run.mediaRoute(ConnectionManagement.Resource.CAMERA))
         val choice = MediaLocalConsent(true, true)
         assertTrue(run.choose(cameraLease(), choice, 0))
         val prompt = MediaPermissionRequest(cameraLease()); camera.prompt = prompt
-        assertSame(prompt, run.pending()); assertTrue(run.permissionResult(prompt, true, choice, 0))
-        camera.route = cameraRoute(); assertEquals(camera.route, run.camera())
-        run.stop(1); assertNull(run.offered()); assertNull(run.pending()); assertNull(run.camera())
+        assertSame(prompt, run.pending(ConnectionManagement.Resource.CAMERA)); assertTrue(run.permissionResult(prompt, true, choice, 0))
+        camera.route = cameraRoute(); assertEquals(camera.route, run.mediaRoute(ConnectionManagement.Resource.CAMERA))
+        run.stop(1); assertNull(run.offered(ConnectionManagement.Resource.CAMERA)); assertNull(run.pending(ConnectionManagement.Resource.CAMERA)); assertNull(run.mediaRoute(ConnectionManagement.Resource.CAMERA))
         assertFalse(run.choose(cameraLease(), choice, 1)); assertFalse(run.permissionResult(prompt, true, choice, 1))
         assertTrue(run.consumerRetired(cameraLease(), 1))
     }
@@ -143,7 +143,7 @@ class ConnectionCameraRuntimeTest {
             override fun retired() = true
             override fun quarantined() = false
         })
-        assertNull(displayOnly.offered()); assertNull(displayOnly.camera()); assertNull(displayOnly.pending())
+        assertNull(displayOnly.offered(ConnectionManagement.Resource.CAMERA)); assertNull(displayOnly.mediaRoute(ConnectionManagement.Resource.CAMERA)); assertNull(displayOnly.pending(ConnectionManagement.Resource.CAMERA))
         assertFalse(displayOnly.choose(cameraLease(), choice, 0))
         assertFalse(displayOnly.permissionResult(prompt, true, choice, 0)); assertFalse(displayOnly.consumerRetired(cameraLease(), 0))
     }

@@ -2,14 +2,15 @@ package com.blent.connection
 
 /** Independent local media metadata/choice and completion command boundaries.
  * Contracts contain no implementation, OS device or worker handle. */
-internal interface LocalMediaOffer<P : ConnectionManagement.Profile> {
-    val lease: ConnectionResourceLease
+internal interface LocalLeaseMetadata { val lease: ConnectionResourceLease }
+
+internal interface LocalPublishedRoute : LocalLeaseMetadata { val credential: ConnectionManagement.Credential }
+
+internal interface LocalMediaOffer<P : ConnectionManagement.Profile> : LocalLeaseMetadata {
     val profile: P
 }
 
-internal interface LocalMediaRoute<P : ConnectionManagement.Profile> {
-    val lease: ConnectionResourceLease
-    val credential: ConnectionManagement.Credential
+internal interface LocalMediaRoute<P : ConnectionManagement.Profile> : LocalPublishedRoute {
     val port: Int
     val profile: P
 }

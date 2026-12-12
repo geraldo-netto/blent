@@ -110,7 +110,7 @@ class ConnectionLocalDeadlineTest {
 
     @Test fun t1095ConsumerBudgetsSurviveNativeGroupRetirementForCameraAndSpeaker() {
         val camera = CameraOwnerRig(); camera.start(); camera.admit()
-        assertNotNull(camera.local.camera()); camera.close(2); camera.finish(3)
+        assertNotNull(camera.local.mediaRoute(ConnectionManagement.Resource.CAMERA)); camera.close(2); camera.finish(3)
         assertEquals(ConnectionDeadline.at(7), camera.local.nextDeadline())
         assertFalse(camera.local.retired())
         camera.local.advance(7)
@@ -118,10 +118,10 @@ class ConnectionLocalDeadlineTest {
         assertTrue(camera.local.consumerRetired(camera.lease, 7))
         assertEquals(ConnectionDeadline.IDLE, camera.local.nextDeadline())
         val speaker = SpeakerRig(); speaker.start(); speaker.admit()
-        assertNotNull(speaker.local.audio(ConnectionManagement.Resource.SPEAKERS)); speaker.close(2); speaker.finish(3)
+        assertNotNull(speaker.local.mediaRoute(ConnectionManagement.Resource.SPEAKERS)); speaker.close(2); speaker.finish(3)
         assertEquals(ConnectionDeadline.at(7), speaker.local.nextDeadline())
         assertFalse(speaker.local.retired())
-        assertTrue(speaker.local.audioConsumerRetired(speaker.lease, 3))
+        assertTrue(speaker.local.consumerRetired(speaker.lease, 3))
         assertEquals(ConnectionDeadline.IDLE, speaker.local.nextDeadline())
     }
 

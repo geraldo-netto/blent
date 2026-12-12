@@ -26,9 +26,9 @@ internal class MicrophoneOwnerRig(val background: Boolean = false) : ConnectionR
     fun choose(permission: Boolean = false, foreground: Boolean = true, enabled: Boolean = true, background: Boolean = false) =
         MediaLocalConsent(foreground, permission, enabled, background)
     fun request(): MediaPermissionRequest {
-        offer(); assertTrue(local.chooseAudio(lease, choose(), 0)); return checkNotNull(local.pendingAudio())
+        offer(); assertTrue(local.choose(lease, choose(), 0)); return checkNotNull(local.pending(ConnectionManagement.Resource.MICROPHONE))
     }
-    fun start() { offer(); local.chooseAudio(lease, choose(true), 0); local.advance(0) }
+    fun start() { offer(); local.choose(lease, choose(true), 0); local.advance(0) }
     fun admit() { endpoints.state(lease, ConnectionResourceState.ADMITTED); local.advance(1) }
     fun finish(now: Long) { natives.forEach { it.finish() }; local.advance(now) }
 }
@@ -37,65 +37,65 @@ class LocalMicrophoneOwnerTest {
     private val microphone = ConnectionManagement.Resource.MICROPHONE
     @Test fun t997PendingOriginalPermissionOpensNoEndpointAndGrantRechecksFreshContext() {
         val rig = MicrophoneOwnerRig()
-        assertNull(rig.local.pendingAudio()); assertNull(rig.local.audioOffered(microphone))
-        assertFalse(rig.local.audioPermissionResult(MediaPermissionRequest(rig.lease), true, rig.choose(true), 0))
+        assertNull(rig.local.pending(ConnectionManagement.Resource.MICROPHONE)); assertNull(rig.local.offered(microphone))
+        assertFalse(rig.local.permissionResult(MediaPermissionRequest(rig.lease), true, rig.choose(true), 0))
         val prompt = rig.request()
         assertEquals(rig.lease, prompt.lease); assertEquals(listOf(rig.lease), rig.permissions)
-        val offer = checkNotNull(rig.local.audioOffered(microphone))
-        assertTrue(offer.permissionRequired); assertSame(offer, rig.local.audioOffered(microphone))
-        repeat(32) { rig.local.advance(0); assertTrue(rig.natives.isEmpty()); assertSame(prompt, rig.local.pendingAudio()) }
-        assertFalse(rig.local.audioPermissionResult(MediaPermissionRequest(rig.lease), true, rig.choose(true), 0))
-        assertTrue(rig.local.audioPermissionResult(prompt, true, rig.choose(true), 0))
-        assertNull(rig.local.pendingAudio()); assertFalse(checkNotNull(rig.local.audioOffered(microphone)).permissionRequired)
-        assertFalse(rig.local.audioPermissionResult(prompt, true, rig.choose(true), 0))
+        val offer = checkNotNull(rig.local.offered(microphone))
+        assertTrue(offer.permissionRequired); assertSame(offer, rig.local.offered(microphone))
+        repeat(32) { rig.local.advance(0); assertTrue(rig.natives.isEmpty()); assertSame(prompt, rig.local.pending(ConnectionManagement.Resource.MICROPHONE)) }
+        assertFalse(rig.local.permissionResult(MediaPermissionRequest(rig.lease), true, rig.choose(true), 0))
+        assertTrue(rig.local.permissionResult(prompt, true, rig.choose(true), 0))
+        assertNull(rig.local.pending(ConnectionManagement.Resource.MICROPHONE)); assertFalse(checkNotNull(rig.local.offered(microphone)).permissionRequired)
+        assertFalse(rig.local.permissionResult(prompt, true, rig.choose(true), 0))
         rig.local.advance(0); assertEquals(1, rig.natives.size); assertEquals(listOf(rig.lease), rig.endpoints.prepared)
-        assertNull(rig.local.audio(microphone)); rig.admit()
-        val route = checkNotNull(rig.local.audio(microphone))
+        assertNull(rig.local.mediaRoute(microphone)); rig.admit()
+        val route = checkNotNull(rig.local.mediaRoute(microphone))
         assertEquals(rig.lease, route.lease); assertSame(rig.credential, route.credential); assertEquals(rig.profile, route.profile)
-        assertNull(rig.local.audioOffered(microphone)); assertNull(rig.local.audio(ConnectionManagement.Resource.SPEAKERS))
+        assertNull(rig.local.offered(microphone)); assertNull(rig.local.mediaRoute(ConnectionManagement.Resource.SPEAKERS))
     }
 
     @Test fun t997DenialUnprovenGrantAndForegroundWithdrawalRetireWithoutCapture() {
         for ((granted, actual) in listOf(false to false, false to true, true to false)) {
             val rig = MicrophoneOwnerRig(); val prompt = rig.request()
-            assertTrue(rig.local.audioPermissionResult(prompt, granted, rig.choose(actual), 0))
+            assertTrue(rig.local.permissionResult(prompt, granted, rig.choose(actual), 0))
             assertTrue(rig.natives.isEmpty()); assertEquals(listOf(rig.lease), rig.endpoints.rejected)
-            assertEquals(listOf(rig.lease), rig.endpoints.retired); assertNull(rig.local.pendingAudio())
+            assertEquals(listOf(rig.lease), rig.endpoints.retired); assertNull(rig.local.pending(ConnectionManagement.Resource.MICROPHONE))
             rig.local.stop(0); assertTrue(rig.local.retired())
         }
         for (choice in listOf(MediaLocalConsent(false, true, true, false), MediaLocalConsent(true, true, false, false))) {
             val rig = MicrophoneOwnerRig(); val prompt = rig.request()
-            assertTrue(rig.local.audioPermissionResult(prompt, true, choice, 0)); assertTrue(rig.natives.isEmpty())
+            assertTrue(rig.local.permissionResult(prompt, true, choice, 0)); assertTrue(rig.natives.isEmpty())
             assertEquals(listOf(rig.lease), rig.endpoints.rejected)
         }
     }
 
     @Test fun t997OriginalExpiryForeignAndReplacementPromptsCannotOpenEndpoint() {
         val rig = MicrophoneOwnerRig(); val prompt = rig.request(); rig.deadline = 1
-        assertFalse(rig.local.audioPermissionResult(prompt, true, rig.choose(true), 1))
-        rig.local.advance(1); assertNull(rig.local.pendingAudio()); assertTrue(rig.natives.isEmpty())
+        assertFalse(rig.local.permissionResult(prompt, true, rig.choose(true), 1))
+        rig.local.advance(1); assertNull(rig.local.pending(ConnectionManagement.Resource.MICROPHONE)); assertTrue(rig.natives.isEmpty())
         assertEquals(listOf(rig.lease), rig.endpoints.cancelled)
         val replacement = MicrophoneOwnerRig(); val fresh = replacement.request()
         val random = java.util.Random(997)
         repeat(128) {
             val foreign = MediaPermissionRequest(replacement.lease.copy(owner = (random.nextLong() and Long.MAX_VALUE).coerceAtLeast(2)))
-            assertFalse(replacement.local.audioPermissionResult(foreign, true, replacement.choose(true), 0))
+            assertFalse(replacement.local.permissionResult(foreign, true, replacement.choose(true), 0))
         }
-        assertFalse(replacement.local.audioPermissionResult(prompt, true, replacement.choose(true), 0))
-        assertSame(fresh, replacement.local.pendingAudio())
-        assertTrue(replacement.local.audioPermissionResult(fresh, true, replacement.choose(true), 0))
+        assertFalse(replacement.local.permissionResult(prompt, true, replacement.choose(true), 0))
+        assertSame(fresh, replacement.local.pending(ConnectionManagement.Resource.MICROPHONE))
+        assertTrue(replacement.local.permissionResult(fresh, true, replacement.choose(true), 0))
     }
 
     @Test fun t997ActualEndpointAndConsumerRetirementRemainIndependentInEitherOrder() {
         for (consumerFirst in listOf(false, true)) {
-            val rig = MicrophoneOwnerRig(); rig.start(); rig.admit(); assertNotNull(rig.local.audio(microphone))
-            assertFalse(rig.local.audioConsumerRetired(rig.lease, 1))
+            val rig = MicrophoneOwnerRig(); rig.start(); rig.admit(); assertNotNull(rig.local.mediaRoute(microphone))
+            assertFalse(rig.local.consumerRetired(rig.lease, 1))
             rig.endpoints.state(rig.lease, ConnectionResourceState.CLOSING); rig.local.advance(2); rig.local.stop(2)
             if (consumerFirst) {
-                assertTrue(rig.local.audioConsumerRetired(rig.lease, 2)); assertFalse(rig.local.retired()); rig.finish(3)
+                assertTrue(rig.local.consumerRetired(rig.lease, 2)); assertFalse(rig.local.retired()); rig.finish(3)
             } else {
                 rig.finish(3); assertFalse(rig.local.retired()); assertTrue(rig.endpoints.retired.isEmpty())
-                assertTrue(rig.local.audioConsumerRetired(rig.lease, 3))
+                assertTrue(rig.local.consumerRetired(rig.lease, 3))
             }
             assertTrue(rig.local.retired()); assertEquals(listOf(rig.lease), rig.endpoints.retired)
         }
@@ -105,11 +105,11 @@ class LocalMicrophoneOwnerTest {
         val rig = MicrophoneOwnerRig()
         rig.endpoints.events.add(ConnectionSessionEvent.Offered(rig.display, rig.credential, ConnectionManagement.Display))
         rig.local.advance(0); rig.endpoints.state(rig.display, ConnectionResourceState.ADMITTED); rig.local.advance(0)
-        rig.start(); rig.admit(); rig.local.audio(microphone)
-        rig.local.chooseAudio(rig.lease, rig.choose(false), 1); rig.finish(7)
-        assertNull(rig.local.audio(microphone)); assertTrue(rig.local.quarantined()); assertNotNull(rig.local.display())
-        assertFalse(rig.local.audioConsumerRetired(rig.lease.copy(owner = 2), 7))
-        assertTrue(rig.local.audioConsumerRetired(rig.lease, 7)); assertFalse(rig.local.quarantined())
+        rig.start(); rig.admit(); rig.local.mediaRoute(microphone)
+        rig.local.choose(rig.lease, rig.choose(false), 1); rig.finish(7)
+        assertNull(rig.local.mediaRoute(microphone)); assertTrue(rig.local.quarantined()); assertNotNull(rig.local.display())
+        assertFalse(rig.local.consumerRetired(rig.lease.copy(owner = 2), 7))
+        assertTrue(rig.local.consumerRetired(rig.lease, 7)); assertFalse(rig.local.quarantined())
         assertNotNull(rig.local.display()); assertEquals(listOf(rig.lease), rig.endpoints.cancelled)
     }
 
@@ -117,7 +117,7 @@ class LocalMicrophoneOwnerTest {
         for (background in listOf(false, true)) for (bits in 0..15) {
             val rig = MicrophoneOwnerRig(background); rig.offer()
             val context = MediaLocalConsent(bits and 1 != 0, bits and 2 != 0, bits and 4 != 0, bits and 8 != 0)
-            assertTrue(rig.local.chooseAudio(rig.lease, context, 0)); rig.local.advance(0)
+            assertTrue(rig.local.choose(rig.lease, context, 0)); rig.local.advance(0)
             assertEquals(context.enabled && context.permission && (context.foreground || (background && context.backgroundAllowed)), rig.natives.isNotEmpty())
             rig.local.stop(0); rig.finish(1); assertTrue(rig.local.retired())
         }
@@ -139,11 +139,11 @@ class LocalMicrophoneOwnerTest {
     @Test fun t997LocalRunPreservesFocusedPromptIdentityAndRejectsNewRepliesAfterStop() {
         val rig = MicrophoneOwnerRig()
         val run = ConnectionLocalRun(RuntimeRun(), rig.local)
-        assertNull(run.pendingAudio())
-        val prompt = rig.request(); assertSame(prompt, run.pendingAudio())
-        assertTrue(run.audioPermissionResult(prompt, true, rig.choose(true), 0))
-        assertNull(run.pendingAudio()); run.stop(0)
-        assertNull(run.pendingAudio()); assertFalse(run.audioPermissionResult(prompt, true, rig.choose(true), 0))
+        assertNull(run.pending(ConnectionManagement.Resource.MICROPHONE))
+        val prompt = rig.request(); assertSame(prompt, run.pending(ConnectionManagement.Resource.MICROPHONE))
+        assertTrue(run.permissionResult(prompt, true, rig.choose(true), 0))
+        assertNull(run.pending(ConnectionManagement.Resource.MICROPHONE)); run.stop(0)
+        assertNull(run.pending(ConnectionManagement.Resource.MICROPHONE)); assertFalse(run.permissionResult(prompt, true, rig.choose(true), 0))
         val unsupported = ConnectionLocalRun(RuntimeRun(), object : LocalConnectionResources {
             override fun advance(now: Long) {}
             override fun display(): LocalDisplayRoute? = null
@@ -151,6 +151,6 @@ class LocalMicrophoneOwnerTest {
             override fun retired() = true
             override fun quarantined() = false
         })
-        assertNull(unsupported.pendingAudio()); assertFalse(unsupported.audioPermissionResult(prompt, true, rig.choose(true), 0))
+        assertNull(unsupported.pending(ConnectionManagement.Resource.MICROPHONE)); assertFalse(unsupported.permissionResult(prompt, true, rig.choose(true), 0))
     }
 }

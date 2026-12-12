@@ -5,11 +5,11 @@ import org.junit.Assert.*
 import org.junit.Test
 
 private class PermissionRuntimeRun(val base: AudioRuntimeRun) : ConnectionRun by base,
-    LocalAudioControl by base, LocalAudioPermissionControl {
+    LocalMediaControl by base {
     var prompt: MediaPermissionRequest? = null
     val replies = mutableListOf<ConnectionWorkerCommand.MediaPermission>()
-    override fun pendingAudio() = prompt
-    override fun audioPermissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean {
+    override fun pending(resource: ConnectionManagement.Resource) = prompt
+    override fun permissionResult(prompt: MediaPermissionRequest, granted: Boolean, choice: MediaLocalConsent, now: Long): Boolean {
         if (this.prompt !== prompt) return false
         this.prompt = null; replies.add(ConnectionWorkerCommand.MediaPermission(prompt.lease, granted, choice)); return true
     }

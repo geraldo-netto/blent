@@ -31,17 +31,17 @@ class TabletConnectionRunTest {
         session.receive(ConnectionFrame(ConnectionWire.Header(ConnectionWire.DATA, ConnectionWire.MANAGEMENT,
             1, 1, 1, bytes.size, 0), bytes, 0, bytes.size), 0)
         run.advance(0)
-        val audio = run as LocalAudioControl
-        val offer = checkNotNull(audio.audioOffered(ConnectionManagement.Resource.MICROPHONE))
-        assertFalse(offer.permissionRequired); assertNull(audio.audio(ConnectionManagement.Resource.MICROPHONE))
-        assertTrue(audio.chooseAudio(offer.lease, com.blent.MediaLocalConsent(true, false, true, false), 0))
-        assertTrue(checkNotNull(audio.audioOffered(ConnectionManagement.Resource.MICROPHONE)).permissionRequired)
-        val permission = run as LocalAudioPermissionControl
-        val prompt = checkNotNull(permission.pendingAudio())
-        assertEquals(offer.lease, prompt.lease); assertNull(audio.audio(ConnectionManagement.Resource.MICROPHONE))
+        val audio = run as LocalMediaControl
+        val offer = checkNotNull(audio.offered(ConnectionManagement.Resource.MICROPHONE))
+        assertFalse(offer.permissionRequired); assertNull(audio.mediaRoute(ConnectionManagement.Resource.MICROPHONE))
+        assertTrue(audio.choose(offer.lease, com.blent.MediaLocalConsent(true, false, true, false), 0))
+        assertTrue(checkNotNull(audio.offered(ConnectionManagement.Resource.MICROPHONE)).permissionRequired)
+        val permission = run as LocalMediaControl
+        val prompt = checkNotNull(permission.pending(ConnectionManagement.Resource.MICROPHONE))
+        assertEquals(offer.lease, prompt.lease); assertNull(audio.mediaRoute(ConnectionManagement.Resource.MICROPHONE))
         run.stop(0); io.requests.forEach { io.complete(it, 0, IOException("fixture cancelled")) }; io.gone = true
-        run.advance(1); assertTrue(run.retired()); assertNull(permission.pendingAudio())
-        assertFalse(permission.audioPermissionResult(prompt, true, com.blent.MediaLocalConsent(true, true, true, false), 1))
+        run.advance(1); assertTrue(run.retired()); assertNull(permission.pending(ConnectionManagement.Resource.MICROPHONE))
+        assertFalse(permission.permissionResult(prompt, true, com.blent.MediaLocalConsent(true, true, true, false), 1))
     }
     @Test fun t932DefaultCompositionRetainsCameraOfferWithoutOpeningEndpointBeforePermission() {
         val setup = RuntimeSetup()
@@ -59,19 +59,19 @@ class TabletConnectionRunTest {
         session.receive(ConnectionFrame(ConnectionWire.Header(ConnectionWire.DATA, ConnectionWire.MANAGEMENT,
             1, 1, 1, bytes.size, 0), bytes, 0, bytes.size), 0)
         run.advance(0)
-        val camera = run as LocalCameraControl
-        val offer = camera.offered()!!
+        val camera = run as LocalMediaControl
+        val offer = camera.offered(ConnectionManagement.Resource.CAMERA)!!
         assertEquals(cameraProfile(), offer.profile)
-        assertNull(camera.camera())
+        assertNull(camera.mediaRoute(ConnectionManagement.Resource.CAMERA))
         assertTrue(camera.choose(offer.lease, MediaLocalConsent(true, false), 0))
-        assertTrue(camera.offered()!!.permissionRequired)
-        assertNotNull(camera.pending())
-        assertNull(camera.camera())
+        assertTrue(camera.offered(ConnectionManagement.Resource.CAMERA)!!.permissionRequired)
+        assertNotNull(camera.pending(ConnectionManagement.Resource.CAMERA))
+        assertNull(camera.mediaRoute(ConnectionManagement.Resource.CAMERA))
         run.stop(0)
         io.requests.forEach { io.complete(it, 0, IOException("fixture operation cancelled")) }
         io.gone = true
         run.advance(1)
-        assertNull(camera.offered())
+        assertNull(camera.offered(ConnectionManagement.Resource.CAMERA))
         assertTrue(run.retired())
     }
     @Test fun t978ProductionCompositionAdvertisesImplementedMediaAndKeepsUnselectedAudioPending() {
@@ -89,14 +89,14 @@ class TabletConnectionRunTest {
         session.receive(ConnectionFrame(ConnectionWire.Header(ConnectionWire.DATA, ConnectionWire.MANAGEMENT,
             1, 1, 1, bytes.size, 0), bytes, 0, bytes.size), 0)
         run.advance(0)
-        val audio = run as LocalAudioControl
-        val offer = checkNotNull(audio.audioOffered(ConnectionManagement.Resource.SPEAKERS))
+        val audio = run as LocalMediaControl
+        val offer = checkNotNull(audio.offered(ConnectionManagement.Resource.SPEAKERS))
         assertEquals(ConnectionManagement.Audio(1, 40, false), offer.profile)
-        assertNull(audio.audio(ConnectionManagement.Resource.SPEAKERS))
-        assertNull(audio.audioOffered(ConnectionManagement.Resource.MICROPHONE))
-        assertFalse(audio.chooseAudio(audioLease(ConnectionManagement.Resource.MICROPHONE), com.blent.MediaLocalConsent(true, true, true, false), 0))
+        assertNull(audio.mediaRoute(ConnectionManagement.Resource.SPEAKERS))
+        assertNull(audio.offered(ConnectionManagement.Resource.MICROPHONE))
+        assertFalse(audio.choose(audioLease(ConnectionManagement.Resource.MICROPHONE), com.blent.MediaLocalConsent(true, true, true, false), 0))
         run.stop(0); io.requests.forEach { io.complete(it, 0, IOException("fixture cancelled")) }; io.gone = true
-        run.advance(1); assertTrue(run.retired()); assertNull(audio.audioOffered(ConnectionManagement.Resource.SPEAKERS))
+        run.advance(1); assertTrue(run.retired()); assertNull(audio.offered(ConnectionManagement.Resource.SPEAKERS))
     }
 
 }

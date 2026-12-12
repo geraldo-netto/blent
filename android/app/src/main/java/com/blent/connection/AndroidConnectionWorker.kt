@@ -39,9 +39,7 @@ internal class AndroidConnectionWorker(
     private val completed = CompletableDeferred<Unit>()
     private var displayed: LocalDisplayRoute? = null
     private var nfcRoute: LocalNfcRoute? = null
-    private val camera = ConsentMediaPublication(report)
-    private val microphone = ConsentMediaPublication(report)
-    private val speakers = ConsentMediaPublication(report)
+    private val publications = ConsentMediaLease.resources.associateWith { ConsentMediaPublication(report) }
     @Volatile private var runtime: ConnectionRuntime? = null
     @Volatile private var uncertain = false
     @Volatile private var retirementError: Exception? = null
@@ -90,8 +88,7 @@ internal class AndroidConnectionWorker(
         owned.advance()
         events(owned)
         display(owned)
-        camera(owned)
-        audio(owned)
+        media(owned)
         nfc(owned)
         owned.failure()?.let { throw it }
         check(!owned.terminationRequired()) { "Connection native ownership requires process exit" }
@@ -104,14 +101,11 @@ internal class AndroidConnectionWorker(
         displayed = selected
         selected?.let { report(ConnectionWorkerEvent.Display(it)) }
     }
-    private fun camera(owned: ConnectionRuntime) {
-        val projection = owned as? LocalCameraProjection
-        camera.update(projection?.offered(), projection?.camera())
-    }
-    private fun audio(owned: ConnectionRuntime) {
-        val projection = owned as? LocalAudioProjection
-        microphone.update(projection?.audioOffered(ConnectionManagement.Resource.MICROPHONE), projection?.audio(ConnectionManagement.Resource.MICROPHONE))
-        speakers.update(projection?.audioOffered(ConnectionManagement.Resource.SPEAKERS), projection?.audio(ConnectionManagement.Resource.SPEAKERS))
+    private fun media(owned: ConnectionRuntime) {
+        val projection = owned as? LocalMediaProjection
+        for ((resource, publication) in publications) {
+            publication.update(projection?.offered(resource), projection?.mediaRoute(resource))
+        }
     }
     private fun nfc(owned: ConnectionRuntime) {
         val selected = (owned as? LocalNfcProjection)?.nfc()
@@ -131,7 +125,7 @@ internal class AndroidConnectionWorker(
         owned.stop()
         val result = withTimeoutOrNull(spec.io.retirementTimeoutMs) {
             while (true) {
-                controls(owned); owned.advance(); events(owned); display(owned); camera(owned); audio(owned); nfc(owned)
+                controls(owned); owned.advance(); events(owned); display(owned); media(owned); nfc(owned)
                 if (owned.terminationRequired()) return@withTimeoutOrNull false
                 if (owned.retired()) return@withTimeoutOrNull true
                 waitWake(owned)
