@@ -82,7 +82,7 @@ async fn t931_native_camera_selection_fails_before_output_device_ownership() {
 async fn t931_adb_adapter_rejects_native_target_without_a_command() {
     let root = tempfile::tempdir().unwrap();
     let marker = root.path().join("command-started");
-    let bridge = bridge::Target {
+    let bridge = crate::adb_mapping::Target {
         adb: tests::script(
             root.path(),
             "adb",

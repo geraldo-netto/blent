@@ -76,7 +76,7 @@ async fn connection(
 ) -> Result<Box<dyn Connection<blent_config::audio::AudioProfile>>> {
     match options.target()? {
         target @ (None | Some(Identity::Adb(_))) => Ok(Box::new(
-            adb::Bridge::create(
+            crate::adb_mapping::Lease::create(
                 executable("adb")?,
                 target.as_ref().and_then(Identity::adb_serial),
                 listener,

@@ -153,7 +153,7 @@ async fn original_and_replacement(
         panic!("T1086 changed transport")
     };
     let mut observations = blent_config::retirement::observations::Observations::<2>::default();
-    assert!(crate::camera::bridge::Bridge::create(
+    assert!(crate::adb_mapping::Lease::create(
         fixture.adb.clone(),
         Some(serial),
         &listener,
@@ -166,7 +166,7 @@ async fn original_and_replacement(
         panic!("T1086 changed transport")
     };
     assert_eq!(serial, "tablet-B");
-    let bridge = crate::camera::bridge::Bridge::create(
+    let bridge = crate::adb_mapping::Lease::create(
         fixture.adb.clone(),
         Some(serial),
         &listener,

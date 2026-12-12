@@ -9,8 +9,8 @@ fn calls(root: &Path) -> Vec<(f64, Vec<String>)> {
         .collect()
 }
 
-async fn bridge(root: &Fixture) -> bridge::Bridge {
-    bridge::Bridge::create(
+async fn bridge(root: &Fixture) -> crate::adb_mapping::Lease {
+    crate::adb_mapping::Lease::create(
         root.path().join("adb"),
         Some("original"),
         &listener().await,

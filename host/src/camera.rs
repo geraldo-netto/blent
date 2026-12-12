@@ -126,7 +126,7 @@ async fn connection(
         target @ (None | Some(Identity::Adb(_))) => {
             let original = _status.reserve_native(control::NativeResource::Connection)?;
             Ok(Box::new(
-                bridge::Bridge::create(
+                crate::adb_mapping::Lease::create(
                     executable("adb")?,
                     target.as_ref().and_then(Identity::adb_serial),
                     listener,

@@ -1,3 +1,4 @@
+use blent_config::connection::media::Invitation;
 use super::*;
 use clap::Parser;
 use std::{os::unix::fs::PermissionsExt, path::Path, time::Duration};
@@ -59,7 +60,7 @@ print('Broadcast completed: result=1')"#,
             root.path()
         ),
     );
-    let bridge = bridge::Target {
+    let bridge = crate::adb_mapping::Target {
         adb,
         serial: "tablet ' ; $()".into(),
         remote: "tcp:34567".into(),
@@ -82,7 +83,7 @@ async fn t1231_adb_invites_capture_size_without_changing_export_size() {
         "import sys,pathlib\npathlib.Path({:?}).write_text(sys.stdin.read())\nprint('Broadcast completed: result=1')",
         root.path().join("invitation")
     ));
-    let bridge = bridge::Target {
+    let bridge = crate::adb_mapping::Target {
         adb,
         serial: "tablet-1231".into(),
         remote: "tcp:34567".into(),
@@ -247,7 +248,7 @@ async fn t539_bridge_invitation_and_mapping_ownership() {
         &include_str!("../../tests/fixtures/adb_mapping.py").replace("original-tablet", "tablet"),
     );
     let mut observations = blent_config::retirement::observations::Observations::<1>::default();
-    let bridge = bridge::Bridge::create(
+    let bridge = crate::adb_mapping::Lease::create(
         adb.clone(),
         None,
         &listener,
@@ -256,14 +257,14 @@ async fn t539_bridge_invitation_and_mapping_ownership() {
     .await
     .unwrap();
     assert_eq!(bridge.target().serial, "tablet");
-    bridge.invite(&"b".repeat(64), &options()).await.unwrap();
+    bridge.invite(&"b".repeat(64), &options().profile).await.unwrap();
     bridge.close().await.unwrap();
     std::fs::write(
         root.path().join("inventory"),
         "List of devices attached\nselected\tdevice\n",
     )
     .unwrap();
-    let explicit = bridge::Bridge::create(
+    let explicit = crate::adb_mapping::Lease::create(
         adb,
         Some("selected"),
         &listener,
@@ -279,7 +280,7 @@ async fn t539_bridge_invitation_and_mapping_ownership() {
         "import sys\nprint('failed',file=sys.stderr)\nsys.exit(1)",
     );
     assert!(
-        bridge::Bridge::create(bad, None, &listener, observations.reserve().unwrap())
+        crate::adb_mapping::Lease::create(bad, None, &listener, observations.reserve().unwrap())
             .await
             .is_err()
     );
@@ -489,7 +490,7 @@ async fn t539_producer_failure_retires_session_and_rejects_foreign_clients() {
     use std::os::fd::AsRawFd;
     assert_eq!(unsafe { libc::flock(gate.as_raw_fd(), libc::LOCK_EX) }, 0);
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let bridge = bridge::Target {
+    let bridge = crate::adb_mapping::Target {
         adb,
         serial: "tablet".into(),
         remote: "tcp:34567".into(),
@@ -798,7 +799,7 @@ async fn t543_real_output_and_preview_rotate_the_same_asymmetric_picture() {
 async fn t609_rejects_shell_input_and_redacts_adb_diagnostics() {
     let root = tempfile::tempdir().unwrap();
     let adb = script(root.path(), "adb", "import sys\ncommand=sys.stdin.read()\nprint(command, file=sys.stderr)\nprint('Broadcast completed: result=0')");
-    let mut bridge = bridge::Target {
+    let mut bridge = crate::adb_mapping::Target {
         adb,
         serial: "tablet".into(),
         remote: "tcp:1234".into(),
@@ -899,7 +900,7 @@ fn reject_after_gate(
 async fn t1205_camera_requires_exact_single_current_broadcast_acknowledgement() {
     let root = tempfile::tempdir().unwrap();
     for (stdout, expected) in crate::adb_command::broadcast_tests::cases() {
-        let bridge = bridge::Target {
+        let bridge = crate::adb_mapping::Target {
             adb: crate::adb_command::broadcast_tests::fixture(root.path(), &stdout, true),
             serial: "private-test".into(),
             remote: "tcp:34567".into(),

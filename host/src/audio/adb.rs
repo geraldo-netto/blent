@@ -1,62 +1,27 @@
-//! Typed audio invitation over the existing owned ADB reverse-map adapter.
-use anyhow::{ensure, Context, Result};
-use blent_config::audio::{
-    connection::{Connection, Invitation, InvitationResult},
-    AudioProfile,
-};
-use blent_config::retirement::observations::Reservation;
-use std::path::PathBuf;
+//! Audio-specific arguments for the shared native ADB invitation.
+use crate::adb_mapping::{invitation::AdbInvitation, Target};
+use anyhow::{ensure, Result};
+use blent_config::{android::Component, audio::AudioProfile};
 
-pub(super) struct Bridge(crate::adb_mapping::Lease);
-impl Bridge {
-    pub(super) async fn create(
-        adb: PathBuf,
-        serial: Option<&str>,
-        listener: &tokio::net::TcpListener,
-        original: Reservation,
-    ) -> Result<Self> {
-        Ok(Self(
-            crate::adb_mapping::Lease::create(adb, serial, listener, original).await?,
-        ))
-    }
-    async fn broadcast(&self, token: &str, profile: &AudioProfile) -> Result<()> {
-        self.0
-            .shell(invitation(self.0.target(), token, profile)?)
-            .await
-            .context("Tablet did not accept audio request. Install updated Blent and open it.")
-    }
-}
+impl AdbInvitation for AudioProfile {
+    const FAILURE: &'static str =
+        "Tablet did not accept audio request. Install updated Blent and open it.";
 
-fn invitation(
-    target: &crate::adb_mapping::Target,
-    token: &str,
-    profile: &AudioProfile,
-) -> Result<String> {
-    profile.validate()?;
-    ensure!(
-        blent_config::connection::media::valid_credential(token),
-        "invalid audio invitation credential"
-    );
-    let port = target.port()?;
-    Ok(format!("am broadcast -n io.github.geraldo_netto.blent/com.blent.AudioReceiver --es token {token} --ei port {port} --ei direction {} --ei processing {} --ei buffer_ms {} --ez background {}\n", profile.direction as u8, profile.processing as u8, profile.buffer_ms, profile.background))
-}
-impl Invitation<AudioProfile> for Bridge {
-    fn invite<'a>(&'a self, token: &'a str, profile: &'a AudioProfile) -> InvitationResult<'a> {
-        Box::pin(self.broadcast(token, profile))
-    }
-}
-impl Connection<AudioProfile> for Bridge {
-    fn monitor(&self) -> InvitationResult<'_> {
-        Box::pin(std::future::pending())
-    }
-    fn close(&self) -> InvitationResult<'_> {
-        Box::pin(self.0.close())
+    fn command(&self, target: &Target, token: &str) -> Result<String> {
+        self.validate()?;
+        ensure!(
+            blent_config::connection::media::valid_credential(token),
+            "invalid audio invitation credential"
+        );
+        let port = target.port()?;
+        Ok(format!("{} --es token {token} --ei port {port} --ei direction {} --ei processing {} --ei buffer_ms {} --ez background {}\n", Component::AudioReceiver.command(), self.direction as u8, self.processing as u8, self.buffer_ms, self.background))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use anyhow::Context;
     use std::time::Duration;
 
     struct Fixture(crate::adb_mapping::Target);
@@ -64,7 +29,7 @@ mod tests {
         async fn invite(&self, token: &str, profile: &AudioProfile) -> Result<()> {
             self.0
                 .test_shell(
-                    invitation(&self.0, token, profile)?,
+                    profile.command(&self.0, token)?,
                     "Tablet did not accept audio request",
                 )
                 .await

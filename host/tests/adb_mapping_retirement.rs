@@ -13,6 +13,7 @@ mod cleanup_retry;
 #[path = "adb_mapping/polling.rs"]
 mod polling;
 
+use blent_config::connection::media::Invitation;
 use blent::{adb_inventory, usb};
 use blent_config::retirement::observations::{Observations, Reservation};
 use std::{os::unix::fs::PermissionsExt, path::Path, sync::Mutex, time::Duration};
@@ -115,7 +116,7 @@ async fn t1672_inventory_query_preserves_unknown_and_confirmed_outcomes() {
 #[tokio::test]
 async fn t1090_drop_retires_the_original_mapping() {
     let root = fixture();
-    let bridge = bridge::Bridge::create(
+    let bridge = crate::adb_mapping::Lease::create(
         root.path().join("adb"),
         Some("original"),
         &listener().await,
@@ -133,7 +134,7 @@ async fn t1090_drop_retires_the_original_mapping() {
 async fn t1090_failed_creation_cleans_its_partial_native_effect() {
     let root = fixture();
     std::fs::write(root.path().join("fail_create"), "").unwrap();
-    assert!(bridge::Bridge::create(
+    assert!(crate::adb_mapping::Lease::create(
         root.path().join("adb"),
         Some("original"),
         &listener().await,
@@ -156,7 +157,7 @@ async fn t1090_cancelled_creation_retains_its_late_creator_and_mapping() {
     let destination = listener.local_addr().unwrap();
     let task = tokio::spawn(async move {
         let _original_listener = listener;
-        bridge::Bridge::create(adb, Some("original"), &_original_listener, original).await
+        crate::adb_mapping::Lease::create(adb, Some("original"), &_original_listener, original).await
     });
     until(|| root.path().join("created").exists()).await;
     task.abort();
@@ -177,7 +178,7 @@ async fn t1090_cancelled_creation_retains_its_late_creator_and_mapping() {
 #[tokio::test]
 async fn t1090_cleanup_error_keeps_the_original_obligation_after_drop() {
     let root = fixture();
-    let bridge = bridge::Bridge::create(
+    let bridge = crate::adb_mapping::Lease::create(
         root.path().join("adb"),
         Some("original"),
         &listener().await,
@@ -199,7 +200,7 @@ async fn t1090_cleanup_error_keeps_the_original_obligation_after_drop() {
 #[tokio::test]
 async fn t1090_unknown_remove_is_not_reissued_before_its_delegated_effect() {
     let root = fixture();
-    let bridge = bridge::Bridge::create(
+    let bridge = crate::adb_mapping::Lease::create(
         root.path().join("adb"),
         Some("original"),
         &listener().await,
@@ -236,7 +237,7 @@ async fn t1090_empty_snapshot_cannot_retire_a_delegated_late_creation() {
     let deferred = root.path().join("defer_create");
     std::fs::write(&deferred, "").unwrap();
     std::fs::write(root.path().join("routes.json"), "{}").unwrap();
-    assert!(bridge::Bridge::create(
+    assert!(crate::adb_mapping::Lease::create(
         root.path().join("adb"),
         Some("original"),
         &listener().await,
@@ -256,7 +257,7 @@ async fn t1090_empty_snapshot_cannot_retire_a_delegated_late_creation() {
 async fn t1090_invitation_failure_and_cancelled_close_keep_command_fences() {
     for flag in ["reject_shell", "fail_shell"] {
         let root = fixture();
-        let bridge = bridge::Bridge::create(
+        let bridge = crate::adb_mapping::Lease::create(
             root.path().join("adb"),
             Some("original"),
             &listener().await,
@@ -280,7 +281,7 @@ async fn t1090_invitation_failure_and_cancelled_close_keep_command_fences() {
 
 async fn cancelled_invitation() {
     let root = fixture();
-    let bridge = bridge::Bridge::create(
+    let bridge = crate::adb_mapping::Lease::create(
         root.path().join("adb"),
         Some("original"),
         &listener().await,
@@ -321,7 +322,7 @@ fn t1090_runtime_teardown_preserves_the_independent_cleanup_sponsor() {
         .unwrap();
     let local = runtime.block_on(listener());
     let bridge = runtime
-        .block_on(bridge::Bridge::create(
+        .block_on(crate::adb_mapping::Lease::create(
             root.path().join("adb"),
             Some("original"),
             &local,
@@ -373,7 +374,7 @@ fn t1090_exhaustion_keeps_admission_until_original_cleanup_and_join() {
 async fn capacity_case() {
     let root = fixture();
     let adb = root.path().join("adb");
-    let bridge = bridge::Bridge::create(
+    let bridge = crate::adb_mapping::Lease::create(
         adb.clone(),
         Some("original"),
         &listener().await,
@@ -386,7 +387,7 @@ async fn capacity_case() {
     assert!(bridge.close().await.is_err());
     drop(bridge);
     let before = std::fs::read(root.path().join("calls.jsonl")).unwrap();
-    assert!(bridge::Bridge::create(
+    assert!(crate::adb_mapping::Lease::create(
         adb.clone(),
         Some("original"),
         &listener().await,
@@ -401,7 +402,7 @@ async fn capacity_case() {
     std::fs::remove_file(denied).unwrap();
     until(|| root.retired()).await;
     let successor =
-        bridge::Bridge::create(adb, Some("original"), &listener().await, root.reserve())
+        crate::adb_mapping::Lease::create(adb, Some("original"), &listener().await, root.reserve())
             .await
             .unwrap();
     successor.close().await.unwrap();
@@ -420,7 +421,7 @@ async fn t1090_invalid_input_and_rejected_observation_have_no_mapping_effects() 
     let root = fixture();
     assert!(blent_config::adb_reverse::temporary::port("tcp:0").is_err());
     for serial in ["", " \n"] {
-        assert!(bridge::Bridge::create(
+        assert!(crate::adb_mapping::Lease::create(
             root.path().join("adb"),
             Some(serial),
             &listener().await,
@@ -432,7 +433,7 @@ async fn t1090_invalid_input_and_rejected_observation_have_no_mapping_effects() 
     let reserved = root.reserve();
     let rejected: anyhow::Result<_> = async {
         let next = root.observations.lock().unwrap().reserve()?;
-        bridge::Bridge::create(
+        crate::adb_mapping::Lease::create(
             root.path().join("adb"),
             Some("original"),
             &listener().await,
@@ -444,7 +445,7 @@ async fn t1090_invalid_input_and_rejected_observation_have_no_mapping_effects() 
     assert!(rejected.is_err());
     drop(reserved);
     assert!(!root.path().join("calls.jsonl").exists());
-    assert!(bridge::Bridge::create(
+    assert!(crate::adb_mapping::Lease::create(
         root.path().join("absent"),
         Some("original"),
         &listener().await,
@@ -459,7 +460,7 @@ async fn t1090_invalid_input_and_rejected_observation_have_no_mapping_effects() 
 async fn t1090_unstarted_removal_can_retry_without_inventing_a_pending_effect() {
     let root = fixture();
     let adb = root.path().join("adb");
-    let bridge = bridge::Bridge::create(
+    let bridge = crate::adb_mapping::Lease::create(
         adb.clone(),
         Some("original"),
         &listener().await,
@@ -481,7 +482,7 @@ async fn t1090_unstarted_removal_can_retry_without_inventing_a_pending_effect() 
 async fn t1090_unstarted_creation_settles_without_deleting_any_route() {
     let root = fixture();
     std::fs::write(root.path().join("hide_after_list"), "").unwrap();
-    assert!(bridge::Bridge::create(
+    assert!(crate::adb_mapping::Lease::create(
         root.path().join("adb"),
         Some("original"),
         &listener().await,
@@ -498,7 +499,7 @@ async fn t1090_unstarted_creation_settles_without_deleting_any_route() {
 async fn t1090_native_deadline_does_not_abandon_a_partial_mapping() {
     let root = fixture();
     std::fs::write(root.path().join("hold_create"), "").unwrap();
-    let error = bridge::Bridge::create(
+    let error = crate::adb_mapping::Lease::create(
         root.path().join("adb"),
         Some("original"),
         &listener().await,
@@ -515,7 +516,7 @@ async fn t1090_native_deadline_does_not_abandon_a_partial_mapping() {
 async fn t1090_owned_invitation_checks_the_full_native_acknowledgement_oracle() {
     let root = fixture();
     let adb = root.path().join("adb");
-    let bridge = bridge::Bridge::create(
+    let bridge = crate::adb_mapping::Lease::create(
         adb.clone(),
         Some("original"),
         &listener().await,
@@ -555,7 +556,7 @@ async fn t1090_retired_cycles_release_native_worker_and_listener_descriptors() {
 
 async fn retired_cycle() {
     let root = fixture();
-    let bridge = bridge::Bridge::create(
+    let bridge = crate::adb_mapping::Lease::create(
         root.path().join("adb"),
         Some("original"),
         &listener().await,
@@ -571,7 +572,7 @@ async fn retired_cycle() {
 #[tokio::test]
 async fn t1090_malformed_cleanup_snapshot_retains_ownership_until_recovery() {
     let root = fixture();
-    let bridge = bridge::Bridge::create(
+    let bridge = crate::adb_mapping::Lease::create(
         root.path().join("adb"),
         Some("original"),
         &listener().await,
@@ -641,7 +642,7 @@ async fn t1090_bounded_invitation_queue_rejects_excess_and_cuts_off_queued_work(
 async fn t1090_missing_and_foreign_routes_never_authorize_removal() {
     for replacement in [None, Some("tcp:54321")] {
         let root = fixture();
-        let bridge = bridge::Bridge::create(
+        let bridge = crate::adb_mapping::Lease::create(
             root.path().join("adb"),
             Some("original"),
             &listener().await,
@@ -668,7 +669,7 @@ async fn t1090_missing_and_foreign_routes_never_authorize_removal() {
 #[tokio::test]
 async fn t1090_repeated_close_and_invitation_cutoff_are_idempotent() {
     let root = fixture();
-    let bridge = bridge::Bridge::create(
+    let bridge = crate::adb_mapping::Lease::create(
         root.path().join("adb"),
         Some("original"),
         &listener().await,

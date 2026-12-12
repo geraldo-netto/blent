@@ -1,6 +1,7 @@
 //! Opt-in native benchmark: real tablet → production decoder, no V4L2 required.
 //! Outputs timing/counts only; never stores camera pictures. Requests scoped capture stop after measurement.
 #![allow(dead_code)]
+use blent_config::connection::media::Invitation;
 use blent::camera::probe;
 mod feedback;
 #[path = "options.rs"]
@@ -47,7 +48,7 @@ pub(super) async fn run() -> Result<()> {
     };
     let token = blent_config::runtime::random_token()?;
     let mut mapping = Observations::<1>::default();
-    let created = probe::Bridge::create(
+    let created = probe::Lease::create(
         "/usr/bin/adb".into(),
         args.camera.serial.as_deref(),
         &route,
@@ -82,7 +83,7 @@ pub(super) async fn run() -> Result<()> {
 
 async fn sample(
     listener: Arc<TcpListener>,
-    bridge: &probe::Bridge,
+    bridge: &probe::Lease,
     token: &str,
     args: &Options,
     mut samples: samples::Samples,

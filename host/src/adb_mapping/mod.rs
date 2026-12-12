@@ -16,6 +16,7 @@ use std::{
 };
 use tokio::sync::{mpsc, oneshot, watch};
 
+pub(crate) mod invitation;
 mod native;
 mod worker;
 
