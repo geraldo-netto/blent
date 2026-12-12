@@ -7,6 +7,7 @@ pub mod mux;
 pub mod pairing;
 mod prefix;
 pub mod queue;
+mod reader;
 pub mod ready;
 pub mod wire;
 

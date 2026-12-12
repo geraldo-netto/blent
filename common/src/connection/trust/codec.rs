@@ -33,14 +33,18 @@ pub fn decode(bytes: &[u8]) -> Result<Snapshot> {
         count <= MAX_PEERS && bytes.len() == HEADER + count * 64,
         "invalid trust peer count"
     );
-    let local = parse_peer(&bytes[8..72])?;
-    let revision = u64::from_be_bytes(bytes[72..80].try_into()?);
-    let peers = bytes[HEADER..]
-        .as_chunks::<64>()
-        .0
-        .iter()
-        .map(|peer| parse_peer(peer))
-        .collect::<Result<Vec<_>>>()?;
+    let mut input = super::super::reader::Reader::new(&bytes[8..]);
+    let local = PeerId::decode_fixed(input.take(64, "truncated trust record")?)?;
+    let revision = u64::from_be_bytes(input.take(8, "truncated trust record")?.try_into()?);
+    let count = u32::from_be_bytes(input.take(4, "truncated trust record")?.try_into()?) as usize;
+    input.take(4, "truncated trust record")?;
+    let mut peers = Vec::with_capacity(count);
+    for _ in 0..count {
+        peers.push(PeerId::decode_fixed(
+            input.take(64, "truncated trust record")?,
+        )?);
+    }
+    input.finish("invalid trust record extent")?;
     let snapshot = Snapshot {
         local,
         revision,
@@ -48,9 +52,6 @@ pub fn decode(bytes: &[u8]) -> Result<Snapshot> {
     };
     validate(&snapshot)?;
     Ok(snapshot)
-}
-fn parse_peer(bytes: &[u8]) -> Result<PeerId> {
-    PeerId::decode_fixed(bytes)
 }
 fn validate(snapshot: &Snapshot) -> Result<()> {
     ensure!(

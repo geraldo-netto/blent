@@ -2,6 +2,31 @@
 use super::*;
 
 #[test]
+fn t2226_streaming_decoder_handles_split_records_and_truncation() {
+    let message = Message::Capabilities(Resource::CAPABILITY_MASK);
+    let mut bytes = [0; MAX_RECORD];
+    let length = message.encode(&mut bytes).unwrap();
+    assert!(Message::decode(&bytes[..length]).unwrap() == message);
+
+    let mut decoder = Decoder::new();
+    for byte in &bytes[..length - 1] {
+        let (consumed, record) = decoder.feed(std::slice::from_ref(byte)).unwrap();
+        assert_eq!(consumed, 1);
+        assert!(record.is_none());
+    }
+    let (consumed, record) = decoder.feed(&bytes[length - 1..length]).unwrap();
+    assert_eq!(consumed, 1);
+    assert!(record.is_some_and(|record| record == message));
+    decoder.end().unwrap();
+
+    let mut truncated = Decoder::new();
+    let (consumed, record) = truncated.feed(&bytes[..length - 1]).unwrap();
+    assert_eq!(consumed, length - 1);
+    assert!(record.is_none());
+    assert!(truncated.end().is_err());
+}
+
+#[test]
 fn t981_every_resource_byte_accepts_only_the_fixed_wire_mapping() {
     let known = [
         (1, Resource::DisplaySession),

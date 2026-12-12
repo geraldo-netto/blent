@@ -19,20 +19,17 @@ fn push_optional(out: &mut Vec<u8>, ticket: &Option<Ticket>) -> Result<()> {
     }
     Ok(())
 }
-struct Input<'a>(&'a [u8]);
+struct Input<'a>(super::super::reader::Reader<'a>);
 impl<'a> Input<'a> {
     fn new(bytes: &'a [u8]) -> Result<Self> {
         ensure!(
             !bytes.is_empty() && bytes.len() <= MAX_BODY,
             "invalid control extent"
         );
-        Ok(Self(bytes))
+        Ok(Self(super::super::reader::Reader::new(bytes)))
     }
     fn take(&mut self, count: usize) -> Result<&'a [u8]> {
-        ensure!(count <= self.0.len(), "truncated control record");
-        let (value, rest) = self.0.split_at(count);
-        self.0 = rest;
-        Ok(value)
+        self.0.take(count, "truncated control record")
     }
     fn byte(&mut self) -> Result<u8> {
         Ok(self.take(1)?[0])
@@ -82,8 +79,7 @@ impl<'a> Input<'a> {
         DeviceNames::new(self.name()?, self.name()?)
     }
     fn finish(self) -> Result<()> {
-        ensure!(self.0.is_empty(), "trailing control bytes");
-        Ok(())
+        self.0.finish("trailing control bytes")
     }
 }
 

@@ -103,10 +103,15 @@ fn encode_registration(
 }
 fn decode_registration(request: u64, body: &[u8]) -> Result<Message> {
     ensure!(body.len() >= 97, "truncated local registration");
-    let peer = PeerId::decode_fixed(&body[..64])?;
-    let resource = Resource::try_from(body[64])?;
-    let credential = Credential::new(body[65..97].try_into()?);
-    let profile = Profile::decode_for(resource, &body[97..])?;
+    let mut input = super::super::reader::Reader::new(body);
+    let peer = PeerId::decode_fixed(input.take(64, "truncated local registration")?)?;
+    let resource = Resource::try_from(input.take(1, "truncated local registration")?[0])?;
+    let credential = Credential::new(input.take(32, "truncated local registration")?.try_into()?);
+    let profile = Profile::decode_for(
+        resource,
+        input.take(input.remaining(), "truncated local registration")?,
+    )?;
+    input.finish("trailing local registration bytes")?;
     Ok(Message::Register {
         request,
         peer,
@@ -125,10 +130,12 @@ fn encode_route(route: RouteId) -> Result<[u8; 16]> {
 }
 fn decode_route(body: &[u8]) -> Result<RouteId> {
     ensure!(body.len() == 16, "invalid local route extent");
+    let mut input = super::super::reader::Reader::new(body);
     let route = RouteId {
-        owner: u64::from_be_bytes(body[..8].try_into()?),
-        revision: u64::from_be_bytes(body[8..].try_into()?),
+        owner: u64::from_be_bytes(input.take(8, "invalid local route extent")?.try_into()?),
+        revision: u64::from_be_bytes(input.take(8, "invalid local route extent")?.try_into()?),
     };
+    input.finish("invalid local route extent")?;
     super::super::counter::validate(route.owner, "invalid local registration counter")?;
     super::super::counter::validate(route.revision, "invalid local registration counter")?;
     Ok(route)
