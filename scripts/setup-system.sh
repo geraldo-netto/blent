@@ -53,28 +53,28 @@ activate_evdi() {
     }
 }
 
-# T2111: the last initial_device_count on an `options evdi` line, else unknown.
+# kmod resolves directory precedence, continuations and same-name overrides.
 evdi_boot_capacity() {
-    [[ -f $1 && -r $1 ]] || { printf 'unknown\n'; return 0; }
-    local match='$1 == "options" && $2 == "evdi" { for (i = 3; i <= NF; i++) if ($i ~ /^initial_device_count=[0-9]+$/) count = substr($i, 22) }'
-    local result='END { print (count == "" ? "unknown" : count) }'
-    awk "$match $result" "$1"
+    local capacity
+    local evdi='$1 == "options" && $2 == "evdi"'
+    local scan='for (i = 3; i <= NF; i++) if ($i ~ /^initial_device_count=/) count = substr($i, 22)'
+    local report='END { print (count ~ /^[0-9]+$/ ? count : "unknown") }'
+    capacity=$(modprobe -c | awk "$evdi { $scan } $report") || capacity=unknown
+    printf '%s\n' "$capacity"
 }
 
 activate_and_report() {
-    local scripts=$1 count=$2 evdi=$3 file=$4 mode=$5 failed=0
+    local scripts=$1 count=$2 evdi=$3 mode=$4 failed=0
     local uinput=ok activation=ready
     activate_uinput || { failed=1; uinput=failed; }
     activate_evdi "$scripts" "$count" "$evdi" || { failed=1; activation=deferred; }
     printf 'blent-setup-result: uinput=%s evdi=%s boot-capacity=%s\n' "$uinput" "$activation" \
-        "$(evdi_boot_capacity "$file")"
+        "$(evdi_boot_capacity)"
     if [[ $mode == strict ]]; then return "$failed"; fi
 }
 
 activate_packaged_system() {
-    local file=$1/modprobe.d/blent-evdi.conf
-    if [[ ! -e $file && ! -L $file ]]; then file=$2/modprobe.d/blent-evdi.conf; fi
-    activate_and_report "$3" '' /sys/devices/evdi "$file" advisory
+    activate_and_report "$1" '' /sys/devices/evdi advisory
 }
 
 setup_system() {
@@ -82,7 +82,7 @@ setup_system() {
     local count=${6:-} mode=${7:-advisory} evdi=${8:-/sys/devices/evdi}
     configure_boot_modules "$config" "$resources" "$scripts" "$drm" "$init" || return
     configure_uinput "$config" "$resources/60-blent-uinput.rules" || return
-    activate_and_report "$scripts" "$count" "$evdi" "$config/modprobe.d/blent-evdi.conf" "$mode"
+    activate_and_report "$scripts" "$count" "$evdi" "$mode"
 }
 
 system_setup_main() {
@@ -90,7 +90,7 @@ system_setup_main() {
     local scripts
     scripts=$(CDPATH= cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd) || return
     if [[ $1 == --activate-packaged ]]; then
-        activate_packaged_system /etc /usr/lib "$scripts"
+        activate_packaged_system "$scripts"
         return
     fi
     setup_system /etc "$1" "$scripts" /sys/class/drm /run/systemd/system

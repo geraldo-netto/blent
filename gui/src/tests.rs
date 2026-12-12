@@ -1897,6 +1897,16 @@ fn t2019_gui_setup_preserves_dangling_config_and_orders_gpu_boot() {
     );
 }
 
+fn mock_capacity_modprobe(sandbox: &Sandbox) {
+    sandbox.script(
+        "bin/modprobe",
+        r#"case "$1" in
+    -c) cat "$BLENT_TEST_ROOT/etc/modprobe.d/blent-evdi.conf" ;;
+    *) echo "$*" >> "$BLENT_TEST_ROOT/modules" ;;
+esac"#,
+    );
+}
+
 fn system_setup_fixture(sandbox: &Sandbox, count: u32) -> Command {
     let mut command = Command::new("bash");
     command
@@ -1906,6 +1916,7 @@ fn system_setup_fixture(sandbox: &Sandbox, count: u32) -> Command {
             "PATH",
             format!("{}:/usr/bin:/bin", sandbox.0.join("bin").display()),
         );
+    command.env("BLENT_TEST_ROOT", &sandbox.0);
     command
 }
 
@@ -2067,15 +2078,9 @@ fn t751_gui_defers_hot_add_but_persists_boot_capacity() {
         std::fs::create_dir_all(sandbox.0.join("sys/devices/evdi")).unwrap();
         std::fs::write(sandbox.0.join("sys/devices/evdi/count"), "1").unwrap();
         sandbox.script("bin/pgrep", &format!("exit {process_status}"));
-        sandbox.script(
-            "bin/modprobe",
-            "echo \"$*\" >> \"$BLENT_TEST_ROOT/modules\"",
-        );
+        mock_capacity_modprobe(&sandbox);
         sandbox.script("bin/udevadm", "exit 0");
-        let output = system_setup_fixture(&sandbox, 3)
-            .env("BLENT_TEST_ROOT", &sandbox.0)
-            .output()
-            .unwrap();
+        let output = system_setup_fixture(&sandbox, 3).output().unwrap();
         assert!(
             !sandbox.0.join("sys/devices/evdi/add").exists(),
             "T751: no hot-add under Xorg or unknown process state"

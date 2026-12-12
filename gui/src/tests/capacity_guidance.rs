@@ -65,7 +65,7 @@ fn t2111_deferred_setup_with_confirmed_boot_configuration_requests_restart() {
     std::fs::create_dir_all(sandbox.0.join("sys/devices/evdi")).unwrap();
     std::fs::write(sandbox.0.join("sys/devices/evdi/count"), "1").unwrap();
     sandbox.script("bin/pgrep", "exit 0");
-    sandbox.script("bin/modprobe", "exit 0");
+    mock_capacity_modprobe(&sandbox);
     sandbox.script("bin/udevadm", "exit 0");
     let outcome = system_setup_result(
         &mut system_setup_fixture(&sandbox, 3),
@@ -105,7 +105,7 @@ fn t2111_preserved_lower_boot_configuration_is_not_reboot_guidance() {
     )
     .unwrap();
     sandbox.script("bin/pgrep", "exit 0");
-    sandbox.script("bin/modprobe", "exit 0");
+    mock_capacity_modprobe(&sandbox);
     sandbox.script("bin/udevadm", "exit 0");
     assert_eq!(
         system_setup_result(

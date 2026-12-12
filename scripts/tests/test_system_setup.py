@@ -21,12 +21,14 @@ class SystemSetupTest(unittest.TestCase):
         for name, status in [('gpu-boot-order.sh', gpu), ('setup-evdi.sh', evdi)]:
             (scripts / name).write_text('#!/bin/sh\nprintf "%s\\n" ' + name + ' >> "$SETUP_LOG"\nexit ' + str(status) + '\n')
         source = '''source "$1"
-modprobe() { printf 'modprobe %s\\n' "$*" >> "$SETUP_LOG"; [[ $SETUP_FAIL != module ]]; }
+modprobe() {
+    if [[ $1 == -c ]]; then command modprobe -C "$SETUP_CONFIG" -c; return; fi
+    printf 'modprobe %s\\n' "$*" >> "$SETUP_LOG"; [[ $SETUP_FAIL != module ]]; }
 udevadm() { printf 'udevadm %s\\n' "$*" >> "$SETUP_LOG"; [[ $SETUP_FAIL != udev ]]; }
 setup_system "$2/etc" "$3/packaging" "$2/scripts" "$2/drm" "$2/init" 2 "$4"
 '''
         result = subprocess.run(['bash', '-eu', '-c', source, 'fixture', str(program), str(root), str(ROOT), mode],
-            env=dict(os.environ, SETUP_LOG=str(root/'calls'), SETUP_FAIL=fail),capture_output=True,text=True)
+            env=dict(os.environ, SETUP_LOG=str(root/'calls'), SETUP_CONFIG=str(root/'etc/modprobe.d'), SETUP_FAIL=fail),capture_output=True,text=True)
         return result
 
     def test_t2256_arch_activation_preserves_overrides_and_uses_vendor_defaults(self):
@@ -44,7 +46,9 @@ setup_system "$2/etc" "$3/packaging" "$2/scripts" "$2/drm" "$2/init" 2 "$4"
                 script = SOURCE + """
 activate_uinput() { echo uinput-activated; }
 activate_evdi() { echo evdi-activated; }
-activate_packaged_system "$1/etc" "$1/usr/lib" "$1/scripts"
+local_dir="$1/etc/modprobe.d"; vendor_dir="$1/usr/lib/modprobe.d"
+modprobe() { command modprobe -C "$local_dir" -C "$vendor_dir" "$@"; }
+activate_packaged_system "$1/scripts"
 """
                 result = subprocess.run(['bash', '-eu', '-c', script, 'test', str(root)],
                                         capture_output=True, text=True)
@@ -60,7 +64,7 @@ activate_packaged_system "$1/etc" "$1/usr/lib" "$1/scripts"
                     self.assertEqual(local.read_text(), f'options evdi initial_device_count={override}\n')
         probe = SOURCE + 'activate_packaged_system() { printf "%s\\n" "$@"; }; system_setup_main --activate-packaged'
         result = subprocess.run(['bash', '-eu', '-c', probe], capture_output=True, text=True, check=True)
-        self.assertEqual(result.stdout.splitlines(), ['/etc', '/usr/lib', str(ROOT/'scripts')])
+        self.assertEqual(result.stdout.splitlines(), [str(ROOT/'scripts')])
         hook = (ROOT / 'packaging/arch/blent.install').read_text()
         self.assertIn('setup-system.sh --activate-packaged', hook)
 
@@ -133,10 +137,22 @@ activate_packaged_system "$1/etc" "$1/usr/lib" "$1/scripts"
                 result = self.exercise(root, fail=fail, evdi=evdi, mode='strict')
                 self.assertEqual(result.stdout.splitlines()[-1], 'blent-setup-result: ' + expected, result.stderr)
 
+    def test_t2355_effective_boot_options_include_continuations_and_other_files(self):
+        from system_setup_fixture import SOURCE
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            base = root / 'blent-evdi.conf'
+            base.write_text('options evdi initial_device_count=1\n')
+            (root / 'override.conf').write_text('options evdi ' + chr(92) + '\n initial_device_count=4\n')
+            command = SOURCE + 'modprobe() { command modprobe -C "$CONFIG" "$@"; }; evdi_boot_capacity'
+            result = subprocess.run(['bash', '-eu', '-c', command, 'fixture', str(base)],
+                                    env=dict(os.environ, CONFIG=directory), capture_output=True, text=True)
+            self.assertEqual((result.returncode, result.stdout), (0, '4\n'), result.stderr)
+
     def test_t2111_unreadable_boot_configuration_is_unknown(self):
         from system_setup_fixture import SOURCE
         with tempfile.TemporaryDirectory() as directory:
-            command = SOURCE + 'evdi_boot_capacity "$1"\n'
+            command = SOURCE + 'modprobe() { echo "options evdi initial_device_count=7"; return 1; }; evdi_boot_capacity\n'
             for path in [Path(directory)/'missing.conf', Path(directory)]:
                 result = subprocess.run(['bash', '-eu', '-c', command, 'fixture', str(path)], capture_output=True, text=True)
                 self.assertEqual((result.returncode, result.stdout), (0, 'unknown\n'), result.stderr)
