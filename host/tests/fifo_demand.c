@@ -27,7 +27,7 @@ static void test_t580_no_reader(void) {
     t497_capture_events = 1;
     t497_rectangles = 1;
     grab_now(&g_capture);
-    assert(g_capture.grab_count == 1);
+    assert(g_capture.stats.grab_count == 1);
     assert(g_conversion.last_jobs == 0 && !g_frames.latest_valid);
     t580_stop_writer(writer);
     assert(unlink(path) == 0 && rmdir(directory) == 0);
@@ -130,7 +130,7 @@ static void test_t580_reconnect(void) {
     on_mode_changed(mode, &g_capture);
     t580_paused_pixels(0x37);
     reader = t580_resume(&fixture);
-    assert(g_frames.size == 180 && g_capture.grab_count == 0);
+    assert(g_frames.size == 180 && g_capture.stats.grab_count == 0);
     close(reader);
     t580_finish(&fixture);
 }

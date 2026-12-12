@@ -29,7 +29,8 @@ def build(directory):
                         f'-DBLENT_BENCH_FULL_DAMAGE={full}', *fixture_headers(sources),
                         '-I', str(sources), str(ROOT / 'scripts/benchmarks/shared-damage.c'),
                         *[str(sources / name) for name in
-                          ['conversion.c', 'frame_exchange.c', 'raw_ring.c', 'cursor_overlay.c', 'capture_cadence.c']],
+                          ['conversion.c', 'frame_exchange.c', 'raw_ring.c', 'cursor_overlay.c',
+                           'capture_cadence.c', 'capture_stats.c']],
                         '-o', str(directory / variant)], check=True)
 
 

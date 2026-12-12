@@ -102,10 +102,10 @@ static void probe_tick(probe_t *probe, int frame)
         g_capture.publication.pending = 1;
     }
     g_capture.cadence.next_request_ns = mock_monotonic_ms * 1000000 + 16666667;
-    long long stats = mock_monotonic_ms, grabs = 0;
+    capture_stats_begin(&g_capture.stats, mock_monotonic_ms);
     assert(poll_capture_events(EVDI_INVALID_HANDLE, &events, fds, 0) == 1);
     assert(service_shared_capture(&g_capture, fds[1].revents));
-    assert(capture_tick(&g_capture, 16666667, &stats, &grabs));
+    assert(capture_tick(&g_capture, 16666667));
     if (probe->ring_peer >= 0)
         t418_drain(probe->ring_peer);
 }

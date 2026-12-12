@@ -52,6 +52,7 @@ static void t779_counted_copy(unsigned char *destination, const unsigned char *s
 }
 #define conv_copy_rgba_to_bgra t779_counted_copy
 #include "../evdi/capture_cadence.c"
+#include "../evdi/capture_stats.c"
 #include "../evdi/capture.c"
 #undef conv_copy_rgba_to_bgra
 #undef add_period

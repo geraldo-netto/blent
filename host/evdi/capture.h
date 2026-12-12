@@ -7,6 +7,7 @@
 #include "cursor_overlay.h"
 #include "capture_control.h"
 #include "capture_cadence.h"
+#include "capture_stats.h"
 
 /* Event-loop-owned diagnostic cadence. Reset on media pause; no resource,
  * callback or pixel borrow survives a synchronous diagnostic operation. */
@@ -43,10 +44,7 @@ typedef struct {
     int scale;
     int fps;
     long long grab_us;
-    long long grab_count;
-    long long grab_sum_us;
-    int grab_n;
-    int empty_n;
+    capture_stats_t stats;
     capture_cadence_t cadence;
     capture_progress_trace_t display_progress_trace;
     int buffer_registered;

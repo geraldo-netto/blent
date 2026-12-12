@@ -29,11 +29,6 @@ static long long capture_now_us(void)
 
 static long long capture_now_ms(void) { return capture_now_us() / 1000; }
 
-static int cmp_int(const void *a, const void *b) {
-    int x = *(const int *)a, y = *(const int *)b;
-    return (x > y) - (x < y);
-}
-
 static void on_dpms(int dpms_mode, void *user_data) {
     capture_context_t *capture = user_data;
     capture_cadence_wake(&capture->cadence);
@@ -397,17 +392,13 @@ static void grab_snapshot(capture_context_t *capture, int full)
     evdi_grab_pixels(capture->handle, rects, &num_rects);
     long long grabbed_us = capture_now_us();
     capture->cadence.last_fallback_grab_ms = grabbed_us / 1000;
-    capture->grab_sum_us += grabbed_us - t0;
     const int saturated = num_rects >= EVDI_DAMAGE_CAPACITY;
     normalize_snapshot(capture, rects, num_rects, full || saturated);
     draw_cursor(capture);
-    capture->grab_n++;
-    if (num_rects <= 0)
-        capture->empty_n++;
+    capture_stats_record(&capture->stats, grabbed_us - t0, num_rects > 0);
     if (num_rects > 0)
     {
         capture_cadence_wake(&capture->cadence);
-        capture->grab_count++;
         capture->grab_us = grabbed_us;
         /* Under the swap lock: the writer thread reassigns the mask pointers
            when it takes a frame, so touching them unlocked would race.
@@ -500,50 +491,10 @@ static void capture_if_due(capture_context_t *capture, long long now_ns, long lo
     if (capture_request_wait_ms(&capture->cadence, now_ns) > 0)
         return;
     capture_cadence_schedule(&capture->cadence, now_ns, period_ns);
-    long long previous = capture->grab_count;
+    long long previous = capture->stats.grab_count;
     grab_now(capture);
-    if (capture->grab_count == previous)
+    if (capture->stats.grab_count == previous)
         capture_cadence_empty(&capture->cadence, now_ns);
-}
-
-/* Empirical inverse-CDF rank: first sorted sample whose cumulative fraction
- * reaches the requested percentage. Input bounds fund the integer arithmetic. */
-static int latency_rank(size_t count, unsigned percentile)
-{
-    if (count == 0 || count > LAT_SAMPLES || percentile == 0 || percentile > 100)
-        return -1;
-    return (int)((count * percentile + 99) / 100) - 1;
-}
-
-static void report_capture_stats(capture_context_t *capture, long long now, long long *last_stats_ms, long long *stats_grab_base)
-{
-    double elapsed = (now - (*last_stats_ms)) / 1000.0;
-    long long grabs = capture->grab_count - (*stats_grab_base);
-    fprintf(stderr, "[evdi-helper] %.1f grabs/s (total %lld), mode:%d dpms:%d\n",
-            elapsed > 0 ? grabs / elapsed : 0, capture->grab_count, capture->have_mode, capture->dpms_on);
-    fprintf(stderr, "[evdi-helper] cycle: grab avg %.1fms (%d reads, %d empty)\n",
-            capture->grab_n ? capture->grab_sum_us / 1000.0 / capture->grab_n : 0.0,
-            capture->grab_n, capture->empty_n);
-    capture->grab_sum_us = 0;
-    capture->grab_n = 0;
-    capture->empty_n = 0;
-
-    /* Capture-side latency: grab → convert → into the encoder's FIFO. */
-    int snapshot[LAT_SAMPLES];
-    int n = (int)frame_exchange_latency_take(capture->frames, snapshot, LAT_SAMPLES);
-    /* Make the snapshot contract explicit before quantile indexing, including
-     * non-LTO builds where the producer's capacity bound is not visible. */
-    if (n > 0 && n <= LAT_SAMPLES)
-    {
-        qsort(snapshot, (size_t)n, sizeof(int), cmp_int);
-        fprintf(stderr,
-                "[evdi-helper] capture→fifo p50 %.1fms p95 %.1fms (first %d samples; cap %d per report)\n",
-                snapshot[latency_rank((size_t)n, 50)] / 1000.0,
-                snapshot[latency_rank((size_t)n, 95)] / 1000.0, n, LAT_SAMPLES);
-    }
-
-    (*stats_grab_base) = capture->grab_count;
-    (*last_stats_ms) = now;
 }
 
 static int capture_wakeup_fd(const capture_context_t *capture) {
@@ -561,12 +512,12 @@ static void resume_capture(capture_context_t *capture)
     capture_cadence_wake(&capture->cadence);
     capture->cadence.next_request_ns = capture_now_ns() + capture_period_ns(capture->fps);
     capture->publication.sent_us = 0;
-    long long previous = capture->grab_count;
+    long long previous = capture->stats.grab_count;
     /* A queued flip must be acknowledged before any new update request (T599).
      * Even an unchanged image must seed the new encoder's first full frame. */
     grab_snapshot(capture, 1);
     capture->cadence.last_fallback_grab_ms = capture_now_ms();
-    if (capture->grab_count == previous)
+    if (capture->stats.grab_count == previous)
         publish_frame(capture);
 }
 
@@ -706,8 +657,7 @@ static int shared_poll_timeout(capture_context_t *capture, int timeout_ms)
     return due < timeout_ms ? due : timeout_ms;
 }
 
-static int capture_tick(capture_context_t *capture, long long request_period_ns,
-                        long long *last_stats_ms, long long *stats_grab_base)
+static int capture_tick(capture_context_t *capture, long long request_period_ns)
 {
     if (!capture_active(capture))
         return publish_shared_capture(capture);
@@ -715,8 +665,7 @@ static int capture_tick(capture_context_t *capture, long long request_period_ns,
         return 1;
     long long now = capture_now_ms();
     capture_if_due(capture, capture_now_ns(), request_period_ns);
-    if (now - *last_stats_ms >= 5000)
-        report_capture_stats(capture, now, last_stats_ms, stats_grab_base);
+    capture_stats_report(&capture->stats, capture->frames, now, capture->have_mode, capture->dpms_on);
     return publish_shared_capture(capture);
 }
 
@@ -780,13 +729,13 @@ int capture_run(capture_context_t *capture, evdi_handle handle)
     fds[1].fd = capture_wakeup_fd(capture);
     fds[1].events = POLLIN;
 
-    long long last_stats_ms = capture_now_ms();
+    long long started_ms = capture_now_ms();
+    capture_stats_begin(&capture->stats, started_ms);
     if (!capture_active(capture))
     {
-        capture->cadence.last_fallback_grab_ms = last_stats_ms;
+        capture->cadence.last_fallback_grab_ms = started_ms;
         capture->display_progress_trace.reported = 0;
     }
-    long long stats_grab_base = 0;
     long long request_period_ns = capture_period_ns(capture->fps);
 
     while ((*capture->running))
@@ -803,7 +752,7 @@ int capture_run(capture_context_t *capture, evdi_handle handle)
         if (!service_shared_capture(capture, fds[1].revents))
             return 1;
 
-        if (!capture_tick(capture, request_period_ns, &last_stats_ms, &stats_grab_base))
+        if (!capture_tick(capture, request_period_ns))
             return 1;
     }
     return capture->capture_failed;

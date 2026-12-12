@@ -7,14 +7,14 @@ static void test_t623(void)
     t752_grabs = 1;
     capture_if_due(&g_capture, 1000000000, 16000000);
     capture_if_due(&g_capture, 1250000000, 16000000);
-    assert(g_capture.grab_n == 2 && g_capture.grab_count == 0);
+    assert(g_capture.stats.grab_n == 2 && g_capture.stats.grab_count == 0);
     t752_rects[0] = (struct evdi_rect){0, 0, 8, 8};
     t752_count = 1;
     capture_if_due(&g_capture, 1499000000, 16000000);
-    assert(g_capture.grab_n == 2);
+    assert(g_capture.stats.grab_n == 2);
     capture_if_due(&g_capture, 1500000000, 16000000);
     capture_if_due(&g_capture, 1500000000, 16000000);
-    assert(g_capture.grab_n == 3 && g_capture.grab_count == 1);
+    assert(g_capture.stats.grab_n == 3 && g_capture.stats.grab_count == 1);
     assert(!g_capture.cadence.idle_until_ns);
     assert(retire_mode_buffers(&g_capture));
     t497_free_capture();
@@ -45,13 +45,13 @@ static void test_t1607_empty_watchdog(void)
 /* T2025: no timers may grab or rearm an outstanding native request. */
 static void test_t2025_quiet_capture(void)
 {
-    long long stats = 1000, base = 0;
+    capture_stats_begin(&g_capture.stats, 1000);
     g_capture.have_mode = 1;
     t623_request_calls = 0;
     mock_grab_calls = 0;
     for (mock_monotonic_ms = 1000; mock_monotonic_ms <= 4100; mock_monotonic_ms++)
     {
-        assert(capture_tick(&g_capture, 16666667, &stats, &base));
+        assert(capture_tick(&g_capture, 16666667));
         if (t623_request_calls)
         {
             assert(mock_grab_calls == 0 && "T2025: GRABPIX before native readiness");

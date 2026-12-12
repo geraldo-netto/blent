@@ -16,8 +16,8 @@ static void t1689_window(int fps)
         mock_monotonic_ms = 1000 + elapsed;
         capture_if_due(&g_capture, mock_monotonic_ms * 1000000, period);
     }
-    fprintf(stderr, "T1689 fps=%d requests=%d window_ms=10000\n", fps, g_capture.grab_n);
-    assert(g_capture.grab_n == fps * 10 && "T1689 request cadence drifted below configured FPS");
+    fprintf(stderr, "T1689 fps=%d requests=%d window_ms=10000\n", fps, g_capture.stats.grab_n);
+    assert(g_capture.stats.grab_n == fps * 10 && "T1689 request cadence drifted below configured FPS");
     assert(t623_request_calls == 0);
     mock_grab_calls = -1;
     t623_request_calls = -1;

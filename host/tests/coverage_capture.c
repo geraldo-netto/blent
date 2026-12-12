@@ -36,14 +36,14 @@ static void test_t497_callbacks(void) {
     g_frames.latency_count = 3;
     g_frames.latency[0] = 3000; g_frames.latency[1] = 1000; g_frames.latency[2] = 2000;
     assert(capture_run(&g_capture, &handle) == 0);
-    assert(g_capture.have_mode && g_frames.latest_valid && g_capture.grab_count > 0);
+    assert(g_capture.have_mode && g_frames.latest_valid && g_capture.stats.grab_count > 0);
     assert(g_frames.latency_count == 0 && t497_event_count == 6);
     t497_rectangles = 128; /* Report overflow without writing past the driver buffer. */
     grab_now(&g_capture);
     assert(g_frames.latest_valid);
-    int previous = g_capture.grab_n;
+    int previous = g_capture.stats.grab_n;
     capture_if_due(&g_capture, 10000000000, 16000000);
-    assert(g_capture.grab_n == previous + 1);
+    assert(g_capture.stats.grab_n == previous + 1);
     writer_state_t state = {.last_write_ms = 6000};
     g_frames.writer_busy = 1;
     assert(!writer_frame_due(&g_writer, &state, 0));

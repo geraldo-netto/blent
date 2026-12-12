@@ -76,7 +76,7 @@ static void test_t1185_progress(void)
     assert(t1185_kernel.completions <= 1);
     assert(!memcmp(held, lease.data, sizeof(held)));
     assert(g_conversion.last_jobs == 0 && !mock_disconnect_calls);
-    assert(g_capture.grab_count == 0 && t623_request_calls == 0);
+    assert(g_capture.stats.grab_count == 0 && t623_request_calls == 0);
     t1185_poll_observer = NULL;
     t1185_grab_observer = NULL;
     mock_monotonic_ms = -1;

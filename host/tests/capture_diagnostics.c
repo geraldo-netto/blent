@@ -99,7 +99,7 @@ static void test_t1186_admission(void)
         service_display_progress(&g_capture, EVDI_INVALID_HANDLE);
         assert(mock_grab_calls - before == elapsed / 100);
     }
-    assert(g_capture.grab_count == 0 && t623_request_calls == 0);
+    assert(g_capture.stats.grab_count == 0 && t623_request_calls == 0);
     assert(g_conversion.last_jobs == 0 && !mock_disconnect_calls);
     mock_monotonic_ms = -1;
     close(peer);
