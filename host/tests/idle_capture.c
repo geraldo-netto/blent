@@ -87,7 +87,7 @@ static void test_t492_idle(void)
     struct stat identity;
     assert(fstat(ends[1], &identity) == 0);
     char text[160];
-    long long now = writer_now_ms();
+    long long now = monotonic_ms();
     int size = snprintf(text, sizeof(text), "%ju %ju 1 %lld 500\n", (uintmax_t)identity.st_dev,
                         (uintmax_t)identity.st_ino, now + 1500);
     assert(close(file) == 0);
@@ -106,7 +106,7 @@ static void test_t492_idle(void)
     t492_invalid_control(ends[1]);
     t492_file_restrictions(path);
     assert(unlink(path) == 0);
-    state.last_write_ms = writer_now_ms() - 250;
+    state.last_write_ms = monotonic_ms() - 250;
     assert(writer_frame_due(&g_writer, &state, 0));
     idle_control_end(&state.idle);
     assert(pthread_cond_destroy(&g_frames.ready) == 0);

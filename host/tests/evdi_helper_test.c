@@ -320,7 +320,7 @@ static atomic_int sample_finished = 0;
 static void *sample_latency(void *arg) {
     (void)arg;
     atomic_store(&sample_started, 1);
-    record_latency(&g_writer, writer_now_us() - 1000);
+    record_latency(&g_writer, monotonic_us() - 1000);
     atomic_store(&sample_finished, 1);
     return NULL;
 }

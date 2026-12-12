@@ -6,13 +6,7 @@
 #include <poll.h>
 #include <errno.h>
 #include <stdint.h>
-#include <time.h>
-
-static long long fifo_now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
-}
+#include "monotonic.h"
 
 /* The supervisor/GUI publishes one atomic, private, single-digit request.
  * Missing/malformed files retain the compatible 1 MiB default. */
@@ -60,7 +54,7 @@ static void report_capacity(fifo_writer_t *fifo, int fd, int requested, int effe
  * and retry after a second. Permission/limit failures retain the working pipe. */
 static void update_capacity(fifo_writer_t *fifo, int fd, int force) {
     if (!force && !fifo->capacity_path) return;
-    long long now = fifo_now_ms();
+    long long now = monotonic_ms();
     if (!force && now - fifo->capacity_checked_ms < 1000) return;
     fifo->capacity_checked_ms = now;
     int requested = requested_capacity(fifo->capacity_path);
@@ -125,12 +119,12 @@ int fifo_writer_open(fifo_writer_t *fifo) {
 enum fifo_wait_result { FIFO_STOP, FIFO_RETRY, FIFO_READY };
 
 static enum fifo_wait_result wait_fifo_writable(fifo_writer_t *fifo, long long deadline) {
-    long long wait_ms = deadline - fifo_now_ms();
+    long long wait_ms = deadline - monotonic_ms();
     if (wait_ms <= 0) return FIFO_STOP;
     struct pollfd wfd = { .fd = fifo->fd, .events = POLLOUT };
     int pr = poll(&wfd, 1, wait_ms < 250 ? (int)wait_ms : 250);
     if (pr < 0 && errno == EINTR) return FIFO_RETRY;
-    if (pr == 0 && fifo_now_ms() < deadline) return FIFO_RETRY;
+    if (pr == 0 && monotonic_ms() < deadline) return FIFO_RETRY;
     if (pr <= 0 || (wfd.revents & (POLLERR | POLLHUP | POLLNVAL))) return FIFO_STOP;
     return FIFO_READY;
 }
@@ -145,7 +139,7 @@ static enum fifo_wait_result retry_fifo_write(fifo_writer_t *fifo, ssize_t writt
 /* A live reader may stall briefly under load. Keep the same frame across
    poll timeouts, but bound a continuous stall and notice mode changes. */
 static size_t write_fifo_bytes(fifo_writer_t *fifo, const unsigned char *ptr, size_t remaining, unsigned generation) {
-    long long deadline = fifo_now_ms() + 1000;
+    long long deadline = monotonic_ms() + 1000;
     while (remaining > 0 && (*fifo->running) && generation == (*fifo->generation)) {
         ssize_t written = write(fifo->fd, ptr, remaining);
         if (written <= 0) {
@@ -154,7 +148,7 @@ static size_t write_fifo_bytes(fifo_writer_t *fifo, const unsigned char *ptr, si
         }
         ptr += written;
         remaining -= (size_t)written;
-        deadline = fifo_now_ms() + 1000;
+        deadline = monotonic_ms() + 1000;
     }
     return remaining;
 }

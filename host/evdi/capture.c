@@ -3,7 +3,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <time.h>
+#include "monotonic.h"
 #include <unistd.h>
 #include <poll.h>
 #include <errno.h>
@@ -14,20 +14,6 @@
 /* libevdi 1.15.0 requests at most 16 kernel damage rectangles. Its public
  * num_rects parameter is output-only. A saturated report invalidates all pixels. */
 enum { EVDI_DAMAGE_CAPACITY = 16 };
-
-static long long capture_now_ns(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (long long)ts.tv_sec * 1000000000 + ts.tv_nsec;
-}
-
-static long long capture_now_us(void)
-{
-    return capture_now_ns() / 1000;
-}
-
-static long long capture_now_ms(void) { return capture_now_us() / 1000; }
 
 static void on_dpms(int dpms_mode, void *user_data) {
     capture_context_t *capture = user_data;
@@ -388,9 +374,9 @@ static void grab_snapshot(capture_context_t *capture, int full)
     struct evdi_rect rects[EVDI_DAMAGE_CAPACITY];
     int num_rects = 0;
     restore_cursor(capture);
-    long long t0 = capture_now_us();
+    long long t0 = monotonic_us();
     evdi_grab_pixels(capture->handle, rects, &num_rects);
-    long long grabbed_us = capture_now_us();
+    long long grabbed_us = monotonic_us();
     capture->cadence.last_fallback_grab_ms = grabbed_us / 1000;
     const int saturated = num_rects >= EVDI_DAMAGE_CAPACITY;
     normalize_snapshot(capture, rects, num_rects, full || saturated);
@@ -438,7 +424,7 @@ static void publish_cursor(capture_context_t *capture)
 {
     capture_cadence_wake(&capture->cadence);
     draw_cursor(capture);
-    capture->grab_us = capture_now_us();
+    capture->grab_us = monotonic_us();
     publish_frame(capture);
 }
 
@@ -479,7 +465,7 @@ static int capture_poll_timeout(capture_context_t *capture)
     /* Quiescent or modeless capture waits only for native notifications. */
     if (!capture_active(capture) || !capture->have_mode)
         return 100;
-    return capture_request_wait_ms(&capture->cadence, capture_now_ns());
+    return capture_request_wait_ms(&capture->cadence, monotonic_ns());
 }
 
 /* The helper registers only buffer 0. Read its accumulated dirty rectangles
@@ -510,13 +496,13 @@ static void resume_capture(capture_context_t *capture)
     mark_all_dirty(capture);
     frame_exchange_set_ready(capture->frames, 1);
     capture_cadence_wake(&capture->cadence);
-    capture->cadence.next_request_ns = capture_now_ns() + capture_period_ns(capture->fps);
+    capture->cadence.next_request_ns = monotonic_ns() + capture_period_ns(capture->fps);
     capture->publication.sent_us = 0;
     long long previous = capture->stats.grab_count;
     /* A queued flip must be acknowledged before any new update request (T599).
      * Even an unchanged image must seed the new encoder's first full frame. */
     grab_snapshot(capture, 1);
-    capture->cadence.last_fallback_grab_ms = capture_now_ms();
+    capture->cadence.last_fallback_grab_ms = monotonic_ms();
     if (capture->stats.grab_count == previous)
         publish_frame(capture);
 }
@@ -527,7 +513,7 @@ static void apply_capture_activity(capture_context_t *capture)
         resume_capture(capture);
     else
     {
-        capture->cadence.last_fallback_grab_ms = capture_now_ms();
+        capture->cadence.last_fallback_grab_ms = monotonic_ms();
         capture->display_progress_trace.reported = 0;
         /* Invalidate exactly once. A timeout preserves all original buffers;
          * later iterations observe completion without manufacturing a lease. */
@@ -616,7 +602,7 @@ static int publish_shared_capture(capture_context_t *capture)
         return 1;
     if (!capture->have_mode || !frame_exchange_is_ready(capture->frames))
         return 1;
-    long long now = capture_now_us();
+    long long now = monotonic_us();
     long long interval = capture_publication_interval_us(&capture->publication, capture->fps);
     if (now - capture->publication.sent_us < interval)
         return 1;
@@ -653,7 +639,7 @@ static int shared_poll_timeout(capture_context_t *capture, int timeout_ms)
         return timeout_ms;
     if (!capture->raw_ring || !capture->have_mode)
         return timeout_ms;
-    int due = capture_publication_wait_ms(&capture->publication, capture->fps, capture_now_us());
+    int due = capture_publication_wait_ms(&capture->publication, capture->fps, monotonic_us());
     return due < timeout_ms ? due : timeout_ms;
 }
 
@@ -663,8 +649,8 @@ static int capture_tick(capture_context_t *capture, long long request_period_ns)
         return publish_shared_capture(capture);
     if (!capture->have_mode)
         return 1;
-    long long now = capture_now_ms();
-    capture_if_due(capture, capture_now_ns(), request_period_ns);
+    long long now = monotonic_ms();
+    capture_if_due(capture, monotonic_ns(), request_period_ns);
     capture_stats_report(&capture->stats, capture->frames, now, capture->have_mode, capture->dpms_on);
     return publish_shared_capture(capture);
 }
@@ -696,19 +682,19 @@ static void service_display_progress(capture_context_t *capture, evdi_handle han
     if (capture_active(capture) || !capture->have_mode || capture->capture_failed ||
         !capture->buffer_registered || !*capture->running)
         return;
-    long long now = capture_now_ms();
+    long long now = monotonic_ms();
     if (now - capture->cadence.last_fallback_grab_ms < 100)
         return;
     capture->cadence.last_fallback_grab_ms = now;
     restore_cursor(capture);
     struct evdi_rect rects[EVDI_DAMAGE_CAPACITY];
     int count = 0;
-    long long started = capture_now_us();
+    long long started = monotonic_us();
     int traced = trace_display_progress(capture, now);
     evdi_grab_pixels(handle, rects, &count);
     if (traced)
         fprintf(stderr, "[evdi-helper] display-progress end sequence=%" PRIu64 " elapsed_us=%lld\n",
-                capture->control->current.sequence, capture_now_us() - started);
+                capture->control->current.sequence, monotonic_us() - started);
 }
 
 int capture_run(capture_context_t *capture, evdi_handle handle)
@@ -729,7 +715,7 @@ int capture_run(capture_context_t *capture, evdi_handle handle)
     fds[1].fd = capture_wakeup_fd(capture);
     fds[1].events = POLLIN;
 
-    long long started_ms = capture_now_ms();
+    long long started_ms = monotonic_ms();
     capture_stats_begin(&capture->stats, started_ms);
     if (!capture_active(capture))
     {

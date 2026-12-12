@@ -12,7 +12,7 @@
 #include <string.h>
 #include <unistd.h>
 
-static long long monotonic_us(void)
+static long long benchmark_now_us(void)
 {
     struct timespec now;
     assert(clock_gettime(CLOCK_MONOTONIC, &now) == 0);
@@ -22,13 +22,13 @@ static long long monotonic_us(void)
 static size_t observed_write(fifo_writer_t *fifo, const unsigned char *data, size_t size,
                              unsigned generation)
 {
-    long long start = monotonic_us();
+    long long start = benchmark_now_us();
     unsigned marker = data[0];
     size_t remaining = fifo_writer_write(fifo, data, size, generation);
     fprintf(stderr,
             "{\"event\":\"write\",\"start_us\":%lld,\"end_us\":%lld,"
             "\"marker\":%u,\"remaining\":%zu}\n",
-            start, monotonic_us(), marker, remaining);
+            start, benchmark_now_us(), marker, remaining);
     return remaining;
 }
 
@@ -56,7 +56,7 @@ static void publish(frame_exchange_t *frames, unsigned marker)
     size_t pixels = (size_t)target.width * target.height;
     memset(target.data, (int)marker, pixels);
     memset(target.data + pixels, 128, pixels / 2);
-    long long now = monotonic_us();
+    long long now = benchmark_now_us();
     fprintf(stderr, "{\"event\":\"publish\",\"start_us\":%lld,\"marker\":%u}\n", now, marker);
     frame_exchange_publish(frames, now, generation);
 }
@@ -102,7 +102,7 @@ int main(int argc, char **argv)
     assert(fcntl(fifo.fd, F_SETFL, O_NONBLOCK) == 0);
     writer_context_t writer = {
         .frames = &frames, .fifo = &fifo, .running = &running, .fps = fps, .idle_control = NULL};
-    long long start = monotonic_us();
+    long long start = benchmark_now_us();
     publish(&frames, 32);
     pthread_t thread;
     assert(pthread_create(&thread, NULL, writer_run, &writer) == 0);

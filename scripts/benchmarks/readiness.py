@@ -70,7 +70,10 @@ def prepare_reader(folder, variant):
 def prepare(folder, variant):
     folder.mkdir(parents=True)
     (folder / 'src').mkdir()
-    for name in FILES:
+    files = FILES
+    if variant in ('candidate', 'writer-only'):
+        files = [*files, 'host/evdi/monotonic.h']
+    for name in files:
         if variant in ['baseline', 'writer-only'] and name.endswith('encoder_fifo.rs'):
             continue
         (folder / Path(name).name).write_bytes(source(variant, name))
@@ -86,6 +89,9 @@ def prepare(folder, variant):
     println!("cargo:rustc-link-lib=static=bridge");
     println!("cargo:rerun-if-changed=bridge.c");
     println!("cargo:rerun-if-changed=fifo_writer.c");
+    if std::path::Path::new("monotonic.h").exists() {
+        println!("cargo:rerun-if-changed=monotonic.h");
+    }
 }
 ''')
 

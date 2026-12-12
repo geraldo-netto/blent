@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
-#include <sys/un.h>
+#include "packet_socket.h"
 #include <sys/stat.h>
 #include <unistd.h>
 #include <fcntl.h>
@@ -72,14 +72,10 @@ static void raw_retire(raw_ring_t *ring) {
     ring->memory = NULL; ring->fd = -1;
 }
 
-int raw_ring_init(raw_ring_t *ring, int socket) {
-    int type = 0; socklen_t size = sizeof(type);
-    if (getsockopt(socket, SOL_SOCKET, SO_TYPE, &type, &size) < 0 || type != SOCK_SEQPACKET) return 0;
-    struct sockaddr_un peer;
-    socklen_t peer_size = sizeof(peer);
-    if (getpeername(socket, (struct sockaddr *)&peer, &peer_size) < 0 || peer.sun_family != AF_UNIX) return 0;
-    int flags = fcntl(socket, F_GETFL);
-    if (flags < 0 || fcntl(socket, F_SETFL, flags | O_NONBLOCK) < 0) return 0;
+int raw_ring_init(raw_ring_t *ring, int socket)
+{
+    if (!admit_packet_socket(socket))
+        return 0;
     ring->socket = socket;
     return 1;
 }

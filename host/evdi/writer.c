@@ -9,27 +9,15 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <time.h>
+#include "monotonic.h"
 #include <unistd.h>
 
 /* Keep idle input for decoder watchdogs and CLI wall-clock IDR scheduling. */
 #define IDLE_KEEPALIVE_MS 200
-static long long writer_now_us(void)
-{
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (long long)ts.tv_sec * 1000000 + ts.tv_nsec / 1000;
-}
-
-static long long writer_now_ms(void)
-{
-    return writer_now_us() / 1000;
-}
-
 static int writer_idle_ms(writer_context_t *writer, const idle_control_reader_t *reader)
 {
     int interval = idle_control_reader_interval(reader, writer->idle_control, writer->fifo->fd,
-                                                writer_now_ms());
+                                                monotonic_ms());
     return interval ? interval : IDLE_KEEPALIVE_MS;
 }
 
@@ -37,7 +25,7 @@ static void record_latency(writer_context_t *writer, long long grab_us)
 {
     if (grab_us <= 0)
         return;
-    long long d = writer_now_us() - grab_us;
+    long long d = monotonic_us() - grab_us;
     frame_exchange_latency_add(writer->frames, d);
 }
 
@@ -88,7 +76,7 @@ static int claim_writer_frame(writer_context_t *writer, writer_state_t *state, i
         due = state->last_write_ms + IDLE_KEEPALIVE_MS;
     /* Fresh publication needs no advice read. Once idle, revalidate advice
      * within the normal keepalive cadence; a poll is not a raw-frame write. */
-    long long recheck = writer_now_ms() + IDLE_KEEPALIVE_MS;
+    long long recheck = monotonic_ms() + IDLE_KEEPALIVE_MS;
     if (due > recheck)
         due = recheck;
     struct timespec keepalive = {.tv_sec = due / 1000, .tv_nsec = (due % 1000) * 1000000L};
@@ -111,7 +99,7 @@ static int writer_frame_due(writer_context_t *writer, writer_state_t *state, int
        pure memory traffic, plus an encode for every one of them, all to
        transmit no new information. The occasional keepalive keeps the
        encoder and the client's read timeout alive. */
-    long long now_ms_write = writer_now_ms();
+    long long now_ms_write = monotonic_ms();
     if (!fresh)
     {
         state->idle_due_ms = state->last_write_ms + writer_idle_ms(writer, &state->idle);
@@ -133,8 +121,7 @@ static void pace_writer(writer_state_t *state)
        Rebasing on now would add the wait and write time to every period,
        so the stream drifts slower than the target — measured as 58fps
        against a 60fps target, with ffmpeg reporting speed=0.97x. */
-    struct timespec now;
-    clock_gettime(CLOCK_MONOTONIC, &now);
+    struct timespec now = monotonic_now();
     long long ahead_ns = (long long)(state->next_allowed.tv_sec - now.tv_sec) * 1000000000LL +
                          (state->next_allowed.tv_nsec - now.tv_nsec);
     if (ahead_ns > 0)
@@ -177,7 +164,7 @@ void *writer_run(void *arg)
      * original advice object pinned until the last native writer access. */
     if (!idle_control_begin(&state.idle, writer->idle_control))
         fprintf(stderr, "[evdi-helper] Idle admission unavailable; using compatible cadence\n");
-    clock_gettime(CLOCK_MONOTONIC, &state.next_allowed);
+    state.next_allowed = monotonic_now();
     while ((*writer->running))
     {
         if (!ensure_writer_fifo(writer))

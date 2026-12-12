@@ -1,29 +1,14 @@
 #define _GNU_SOURCE
 #include "capture_control.h"
 #include <errno.h>
-#include <fcntl.h>
+#include "packet_socket.h"
 #include <inttypes.h>
 #include <stdio.h>
 #include <sys/socket.h>
-#include <sys/un.h>
-
-static int capture_control_socket(int fd)
-{
-    int kind = 0;
-    socklen_t size = sizeof(kind);
-    if (getsockopt(fd, SOL_SOCKET, SO_TYPE, &kind, &size) != 0 || kind != SOCK_SEQPACKET)
-        return 0;
-    struct sockaddr_un peer = {0};
-    size = sizeof(peer);
-    return getpeername(fd, (struct sockaddr *)&peer, &size) == 0 && peer.sun_family == AF_UNIX;
-}
 
 int capture_control_init(capture_control_t *control, int fd)
 {
-    if (fd < 3 || !capture_control_socket(fd))
-        return 0;
-    int flags = fcntl(fd, F_GETFL);
-    if (flags < 0 || fcntl(fd, F_SETFL, flags | O_NONBLOCK) != 0)
+    if (fd < 3 || !admit_packet_socket(fd))
         return 0;
     *control = (capture_control_t){.fd = fd};
     return 1;
