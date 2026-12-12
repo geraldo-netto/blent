@@ -1,8 +1,8 @@
 //! T1016 bounded joined acceptance; original receipts never substitute for peers.
 use super::*;
 use crate::{
-    camera_registration::test_support::{authenticated, profile, Rig},
     media_registration::MediaRegistration,
+    media_request::test_support::{authenticated, profile, Rig},
 };
 use blent_config::connection::{
     management::{Profile, Resource},

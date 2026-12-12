@@ -1,9 +1,8 @@
 //! Linux audio transport and isolated PipeWire adapter.
-use crate::{audio_control::Report, camera_control::cancelled};
+use crate::{audio_control::Report, camera_control::cancelled, media_transport};
 use anyhow::{ensure, Context, Result};
 use blent_config::audio::connection::Connection;
 use blent_config::audio::{AudioGrant, AudioOptions, AudioState, Direction};
-use blent_config::tablets::Identity;
 use std::{
     path::{Path, PathBuf},
     time::Duration,
@@ -26,10 +25,7 @@ pub(crate) mod usb;
 pub const fn transport_capabilities(
     _direction: Direction,
 ) -> blent_config::audio::connection::Transports {
-    blent_config::audio::connection::Transports {
-        adb: true,
-        usb: cfg!(feature = "accessory-transport"),
-    }
+    media_transport::TRANSPORTS
 }
 
 pub async fn run(options: AudioOptions, stop: watch::Receiver<bool>, report: Report) -> Result<()> {
@@ -72,44 +68,31 @@ async fn connection(
     options: &AudioOptions,
     listener: &TcpListener,
     _token: &str,
-    _report: &Report,
+    report: &Report,
 ) -> Result<Box<dyn Connection<blent_config::audio::AudioProfile>>> {
-    match options.target()? {
-        target @ (None | Some(Identity::Adb(_))) => Ok(Box::new(
-            crate::adb_mapping::Lease::create(
-                executable("adb")?,
-                target.as_ref().and_then(Identity::adb_serial),
-                listener,
-                _report.reserve_native()?,
-            )
-            .await?,
-        )),
+    media_transport::connect(
+        options.target()?,
+        listener,
+        report,
+        |report| Ok((executable("adb")?, report.reserve_native()?)),
         #[cfg(feature = "accessory-transport")]
-        Some(Identity::UsbPeer(_)) => {
-            use std::os::fd::AsFd;
+        |report, launch| {
             Ok(Box::new(usb::native(
                 options,
                 _token,
-                || {
-                    listener
-                        .as_fd()
-                        .try_clone_to_owned()
-                        .map(std::net::TcpListener::from)
-                },
-                crate::broker::linux::client::Launch::from_environment()?,
-                _report,
+                || media_transport::clone_listener(listener),
+                launch,
+                report,
             )?))
-        }
+        },
         #[cfg(not(feature = "accessory-transport"))]
-        Some(Identity::UsbPeer(_)) => {
-            anyhow::bail!("direct-USB audio requires accessory-transport support")
-        }
-    }
+        "direct-USB audio requires accessory-transport support",
+    )
+    .await
 }
 
 fn executable(name: &str) -> Result<PathBuf> {
-    blent_config::linux::programs::find_in(name, &std::env::var_os("PATH").unwrap_or_default())
-        .with_context(|| format!("Audio requires {name}"))
+    media_transport::executable(name, "Audio")
 }
 fn helper() -> Result<PathBuf> {
     let current = std::env::current_exe()?;

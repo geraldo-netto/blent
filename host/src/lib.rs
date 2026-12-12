@@ -11,7 +11,6 @@ pub mod audio_control;
 pub mod camera;
 pub mod camera_control;
 mod camera_live;
-pub mod camera_registration;
 pub mod capture_contract;
 mod capture_retirement;
 #[cfg(target_os = "linux")]
@@ -53,6 +52,8 @@ pub(crate) mod media_connection;
 pub mod media_registration;
 pub mod media_request;
 pub mod media_storage;
+#[cfg(target_os = "linux")]
+mod media_transport;
 pub mod pipe_encoder;
 pub mod raw_transfer;
 pub mod registered_display;

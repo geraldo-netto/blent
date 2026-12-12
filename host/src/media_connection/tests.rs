@@ -1,5 +1,5 @@
 use super::*;
-use crate::camera_registration::test_support::{authenticated, profile, view, Rig};
+use crate::media_request::test_support::{authenticated, profile, view, Rig};
 use blent_config::camera::{
     connection::{Connection, Invitation},
     CameraProfile,
@@ -137,7 +137,7 @@ fn t991_camera_native_boundary_rejects_credential_request_mismatch_before_owners
         helper: "/bin/false".into(),
     };
     let selected = profile();
-    let original = crate::camera_registration::request(&selected, &"ab".repeat(32)).unwrap();
+    let original = crate::media_request::camera(&selected, &"ab".repeat(32)).unwrap();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     assert!(
         super::linux::native(&selected, &"cd".repeat(32), original, listener, launch).is_err(),
@@ -245,7 +245,7 @@ async fn t1774_two_camera_discovery_owners_retire_independently() {
     for _ in 0..2 {
         let selected = profile();
         let token = "ab".repeat(32);
-        let request = crate::camera_registration::request(&selected, &token).unwrap();
+        let request = crate::media_request::camera(&selected, &token).unwrap();
         let endpoint = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let bridge =
             super::linux::native(&selected, &token, request, endpoint, launch.clone()).unwrap();

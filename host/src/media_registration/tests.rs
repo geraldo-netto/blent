@@ -1,7 +1,7 @@
 use super::*;
 use crate::{
-    camera_registration::test_support::{authenticated, profile, view},
     display_test_support::peer,
+    media_request::test_support::{authenticated, profile, view},
 };
 use blent_config::connection::{
     control::State as LinkState,

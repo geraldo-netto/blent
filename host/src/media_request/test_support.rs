@@ -1,7 +1,8 @@
-use super::*;
 use crate::display_test_support::{peer, Backend, Calls, Route};
 use crate::{connection_discovery::Discovery, media_registration::MediaRegistration};
 use anyhow::ensure;
+use anyhow::Result;
+use blent_config::camera::CameraProfile;
 use blent_config::connection::registration_client::{Phase, Request};
 use blent_config::connection::{
     control::{Notice, State as LinkState},
@@ -115,7 +116,7 @@ impl Rig {
         }
     }
     pub(crate) fn owner(&self, profile: &CameraProfile, token: &str) -> Result<MediaRegistration> {
-        self.media(super::request(profile, token)?)
+        self.media(super::camera(profile, token)?)
     }
     pub(crate) fn media(&self, request: Request) -> Result<MediaRegistration> {
         MediaRegistration::new(

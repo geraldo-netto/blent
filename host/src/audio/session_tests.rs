@@ -1,6 +1,6 @@
 //! T992: original media authority joined to actual local helper ownership.
 use super::*;
-use crate::camera_registration::test_support::{authenticated, view, Rig};
+use crate::media_request::test_support::{authenticated, view, Rig};
 use blent_config::{
     audio::{AudioProfile, ClockSample, Processing},
     connection::{control::State as LinkState, management::Profile, registration_client::Phase},

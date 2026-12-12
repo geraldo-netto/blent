@@ -1,5 +1,6 @@
 //! Host-owned webcam pipeline; independent of the display daemon/EVDI.
 use crate::camera_control::{self as control, Report};
+use crate::media_transport;
 use blent_config::camera::CameraState as State;
 use blent_config::tablets::Identity;
 pub(crate) mod bridge;
@@ -33,10 +34,7 @@ use tokio::{net::TcpListener, sync::watch};
 
 /// Native implementation availability, not device/permission qualification.
 pub const fn transport_capabilities() -> blent_config::camera::connection::Transports {
-    blent_config::camera::connection::Transports {
-        adb: true,
-        usb: cfg!(feature = "accessory-transport"),
-    }
+    media_transport::TRANSPORTS
 }
 
 pub async fn run(options: &CameraOptions, stopped: watch::Receiver<bool>) -> Result<()> {
@@ -105,61 +103,45 @@ async fn run_attempt(
 }
 
 fn validate_transport(target: Option<Identity>) -> Result<()> {
-    match target {
-        None | Some(Identity::Adb(_)) => Ok(()),
-        #[cfg(feature = "accessory-transport")]
-        Some(Identity::UsbPeer(_)) => Ok(()),
-        #[cfg(not(feature = "accessory-transport"))]
-        Some(Identity::UsbPeer(_)) => {
-            anyhow::bail!("direct-USB camera requires accessory-transport support")
-        }
-    }
+    anyhow::ensure!(
+        transport_capabilities().supports(&target),
+        "direct-USB camera requires accessory-transport support"
+    );
+    Ok(())
 }
 
 async fn connection(
     profile: &CameraProfile,
     listener: &TcpListener,
     _token: &str,
-    _status: &Report,
+    status: &Report,
 ) -> Result<Box<dyn Connection<CameraProfile>>> {
-    match profile.target()? {
-        target @ (None | Some(Identity::Adb(_))) => {
-            let original = _status.reserve_native(control::NativeResource::Connection)?;
-            Ok(Box::new(
-                crate::adb_mapping::Lease::create(
-                    executable("adb")?,
-                    target.as_ref().and_then(Identity::adb_serial),
-                    listener,
-                    original,
-                )
-                .await?,
-            ))
-        }
+    media_transport::connect(
+        profile.target()?,
+        listener,
+        status,
+        |status| {
+            let original = status.reserve_native(control::NativeResource::Connection)?;
+            Ok((executable("adb")?, original))
+        },
         #[cfg(feature = "accessory-transport")]
-        Some(Identity::UsbPeer(_)) => {
-            use std::os::fd::AsFd;
+        |status, launch| {
             Ok(Box::new(usb::native(
                 profile,
                 _token,
-                || {
-                    Ok(std::net::TcpListener::from(
-                        listener.as_fd().try_clone_to_owned()?,
-                    ))
-                },
-                crate::broker::linux::client::Launch::from_environment()?,
-                _status,
+                || media_transport::clone_listener(listener),
+                launch,
+                status,
             )?))
-        }
+        },
         #[cfg(not(feature = "accessory-transport"))]
-        Some(Identity::UsbPeer(_)) => {
-            anyhow::bail!("direct-USB camera requires accessory-transport support")
-        }
-    }
+        "direct-USB camera requires accessory-transport support",
+    )
+    .await
 }
 
 fn executable(name: &str) -> Result<PathBuf> {
-    blent_config::linux::programs::find_in(name, &std::env::var_os("PATH").unwrap_or_default())
-        .with_context(|| format!("camera sharing requires {name}"))
+    media_transport::executable(name, "camera sharing")
 }
 
 async fn serve(

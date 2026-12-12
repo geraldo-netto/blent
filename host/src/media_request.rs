@@ -23,14 +23,40 @@ pub fn request(
     profile: Profile,
     token: &str,
 ) -> Result<Request> {
+    request_with(target, resource, || Ok(profile), token)
+}
+
+#[cfg(any(test, all(target_os = "linux", feature = "accessory-transport")))]
+pub(crate) fn camera(
+    profile: &blent_config::camera::CameraProfile,
+    token: &str,
+) -> Result<Request> {
+    request_with(
+        profile.target()?,
+        Resource::Camera,
+        || profile.invitation_profile().map(Profile::Camera),
+        token,
+    )
+}
+
+fn request_with(
+    target: Option<Identity>,
+    resource: Resource,
+    profile: impl FnOnce() -> Result<Profile>,
+    token: &str,
+) -> Result<Request> {
     let peer = match target {
         Some(Identity::UsbPeer(peer)) => peer,
+        _ if resource == Resource::Camera => {
+            anyhow::bail!("USB camera registration requires an explicit USB peer")
+        }
         _ => anyhow::bail!("media registration requires an explicit USB peer"),
     };
     ensure!(
         resource != Resource::DisplaySession,
         "media registration requires a media resource"
     );
+    let profile = profile()?;
     profile.validate(resource)?;
     Ok(Request {
         peer,
@@ -66,3 +92,9 @@ pub(crate) fn validate_original(request: &Request, token: &str) -> Result<()> {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod camera_tests;
+
+#[cfg(test)]
+pub(crate) mod test_support;

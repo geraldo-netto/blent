@@ -1,7 +1,8 @@
 use super::test_support::*;
-use super::*;
+use super::{Profile, Resource};
 use crate::display_test_support::peer;
 use crate::media_registration::State;
+use blent_config::camera::CameraProfile;
 use blent_config::connection::{
     control::State as LinkState,
     control_client::Phase as ControlPhase,

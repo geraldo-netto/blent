@@ -13,7 +13,7 @@ pub(crate) fn native(
     launch: Launch,
     report: &crate::camera_control::Report,
 ) -> Result<Bridge> {
-    let request = crate::camera_registration::request(profile, token)?;
+    let request = crate::media_request::camera(profile, token)?;
     let original = report.reserve_native(crate::camera_control::NativeResource::Connection)?;
     let listener = create_listener()?;
     let bridge = crate::media_connection::linux::native(profile, token, request, listener, launch)?;

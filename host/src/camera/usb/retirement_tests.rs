@@ -24,7 +24,7 @@ async fn t1126_usb_creation_requires_original_observation_before_native_setup() 
     let reserved = report.reserve_native(NativeResource::Connection).unwrap();
     let called = std::cell::Cell::new(false);
     let result = native(
-        &crate::camera_registration::test_support::profile(),
+        &crate::media_request::test_support::profile(),
         &"ab".repeat(32),
         || {
             called.set(true);
@@ -52,7 +52,7 @@ async fn t1126_usb_original_bridge_drop_not_logical_construction_settles_proof()
     let root = tempfile::tempdir().unwrap();
     let report = new_report();
     let bridge = native(
-        &crate::camera_registration::test_support::profile(),
+        &crate::media_request::test_support::profile(),
         &"ab".repeat(32),
         || TcpListener::bind("127.0.0.1:0"),
         launch(root.path()),
@@ -75,7 +75,7 @@ async fn t1126_failed_listener_creator_releases_unbound_original_observation() {
     let root = tempfile::tempdir().unwrap();
     let report = new_report();
     let failed = native(
-        &crate::camera_registration::test_support::profile(),
+        &crate::media_request::test_support::profile(),
         &"ab".repeat(32),
         || Err(std::io::Error::other("T1126 listener creation failed")),
         launch(root.path()),
@@ -102,7 +102,7 @@ async fn t1126_invalid_original_credential_never_invokes_listener_creator() {
         let report = new_report();
         let called = std::cell::Cell::new(false);
         let result = native(
-            &crate::camera_registration::test_support::profile(),
+            &crate::media_request::test_support::profile(),
             &token,
             || {
                 called.set(true);
