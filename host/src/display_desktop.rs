@@ -6,7 +6,8 @@ use blent_config::{commands::AsyncCommandExt, desktop::Desktop};
 /// An observed display output. The source owns its snapshot-local identifier.
 #[derive(Clone, Debug)]
 pub struct DisplayOutput {
-    pub id: u32,
+    /// An absent or unrepresentable ID permits observation only.
+    pub id: Option<u32>,
     pub name: Option<String>,
     pub enabled: bool,
     pub primary: bool,

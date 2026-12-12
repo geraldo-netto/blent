@@ -385,7 +385,7 @@ esac
             super::enabled_named_output(&outputs, Some("DVI-I-1"))
                 .unwrap()
                 .id,
-            3
+            Some(3)
         );
         assert!(super::enabled_named_output(&outputs, Some("HDMI-1")).is_none());
         let malformed =

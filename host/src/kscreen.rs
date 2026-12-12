@@ -10,7 +10,10 @@ use blent_config::desktop::KSCREEN_DOCTOR;
 
 fn output_from_json(value: &Value) -> DisplayOutput {
     DisplayOutput {
-        id: value.get("id").and_then(Value::as_u64).unwrap_or(0) as u32,
+        id: value
+            .get("id")
+            .and_then(Value::as_u64)
+            .and_then(|id| u32::try_from(id).ok()),
         name: value.get("name").and_then(Value::as_str).map(str::to_owned),
         enabled: value
             .get("enabled")
@@ -169,15 +172,15 @@ struct Geometry {
 }
 
 impl Geometry {
-    fn from_output(out: &DisplayOutput) -> Self {
-        Self {
-            id: out.id,
+    fn from_output(out: &DisplayOutput) -> Option<Self> {
+        Some(Self {
+            id: out.id?,
             enabled: out.enabled,
             x: out.position.0,
             y: out.position.1,
             width: Self::logical_size(out.pixel_size.0, out.scale),
             height: Self::logical_size(out.pixel_size.1, out.scale),
-        }
+        })
     }
 
     fn logical_size(raw: i64, scale: f64) -> i64 {
@@ -238,18 +241,25 @@ struct Scene {
 }
 
 impl Scene {
-    fn from_outputs(outputs: &[DisplayOutput], evdi_names: &[String]) -> Self {
+    fn from_outputs(outputs: &[DisplayOutput], evdi_names: &[String]) -> Option<Self> {
         let mut scene = Self::default();
+        let mut ids = std::collections::HashSet::with_capacity(outputs.len());
         for output in outputs {
             let name = output.label();
-            let geometry = Geometry::from_output(output);
-            if evdi_names.iter().any(|candidate| candidate == name) {
-                scene.tablet = Some(geometry);
+            let geometry = Geometry::from_output(output)?;
+            // Disabled outputs also occupy the compositor's command namespace.
+            if !ids.insert(geometry.id) {
+                return None;
+            }
+            if !name.is_empty() && evdi_names.iter().any(|candidate| candidate == name) {
+                if scene.tablet.replace(geometry).is_some() {
+                    return None;
+                }
             } else if geometry.enabled {
                 scene.add_other(geometry);
             }
         }
-        scene
+        Some(scene)
     }
 
     fn add_other(&mut self, output: Geometry) {
@@ -323,7 +333,7 @@ pub fn placement(
     evdi_names: &[String],
     position: crate::config::Position,
 ) -> Option<Placement> {
-    Scene::from_outputs(outputs, evdi_names).placement(position)
+    Scene::from_outputs(outputs, evdi_names)?.placement(position)
 }
 
 #[cfg(test)]
@@ -370,7 +380,7 @@ mod tests {
         let plan = placement(&outputs, &names, Position::Right).unwrap();
         assert!(plan.already_applied);
         assert_eq!((plan.x, plan.y), (3968, 0));
-        assert_eq!((outputs[2].id, outputs[2].label()), (3, "DVI-I-1"));
+        assert_eq!((outputs[2].id, outputs[2].label()), (Some(3), "DVI-I-1"));
         assert!(outputs[2].enabled);
         assert_eq!(outputs[2].icc_profile, "/fixture/sRGB.icc");
         assert_eq!(outputs[3].label(), "HDMI-1");
@@ -387,9 +397,11 @@ mod tests {
         for output in &outputs {
             assert_eq!(output.name, None);
             assert!(!output.enabled);
-            assert_eq!(output.id, 0);
+            assert_eq!(output.id, None);
         }
-        let geometry = Geometry::from_output(&outputs[2]);
+        let mut observed = outputs[2].clone();
+        observed.id = Some(1);
+        let geometry = Geometry::from_output(&observed).unwrap();
         assert_eq!((geometry.width, geometry.height), (120, 80));
         assert_eq!(outputs[0].scale, 1.0);
     }
@@ -440,6 +452,59 @@ mod tests {
     fn screen(id: u32, name: &str, enabled: bool, x: i64, y: i64) -> Value {
         json!({"id": id, "name": name, "enabled": enabled, "pos": {"x": x, "y": y},
             "size": {"width": 1000, "height": 500}, "scale": 1.0})
+    }
+
+    #[test]
+    fn t2377_placement_requires_exact_output_ids() {
+        let names = ["DVI-I-1".into()];
+        let desktop = screen(1, "eDP-1", true, 0, 0);
+        let tablet = screen(u32::MAX, "DVI-I-1", false, 0, 0);
+        let outputs = inventory(&[desktop.clone(), tablet.clone()]);
+        let plan = placement(&outputs, &names, Position::Left).unwrap();
+        assert_eq!(
+            plan.arguments(),
+            [
+                "output.4294967295.enable",
+                "output.4294967295.position.0,0",
+                "output.1.position.1000,0"
+            ]
+        );
+        for id in [
+            Value::Null,
+            json!(false),
+            json!(-1),
+            json!("2"),
+            json!(2.5),
+            json!(4294967296_u64),
+            json!(4294967297_u64),
+            json!(u64::MAX),
+        ] {
+            for index in 0..2 {
+                let mut screens = [desktop.clone(), tablet.clone()];
+                screens[index]["id"] = id.clone();
+                assert!(placement(&inventory(&screens), &names, Position::Left).is_none());
+            }
+        }
+        let mut missing = tablet;
+        missing.as_object_mut().unwrap().remove("id");
+        assert!(placement(&inventory(&[desktop, missing]), &names, Position::Right).is_none());
+    }
+
+    #[test]
+    fn t2377_ambiguous_snapshot_has_no_placement() {
+        let names = ["DVI-I-1".into(), "DVI-I-2".into()];
+        for other in [
+            screen(2, "eDP-1", true, 0, 0),
+            screen(2, "HDMI-1", false, 0, 0),
+            screen(3, "DVI-I-1", false, 0, 0),
+            screen(3, "DVI-I-2", true, 0, 0),
+        ] {
+            let mut screens = [screen(2, "DVI-I-1", false, 0, 0), other];
+            for _ in 0..2 {
+                assert!(placement(&inventory(&screens), &names, Position::Right).is_none());
+                screens.reverse();
+            }
+        }
     }
 
     #[test]
