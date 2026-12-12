@@ -29,8 +29,8 @@ pub(crate) struct AnnexBPacketizer {
     pending_access_unit: Vec<u8>,
     pending_has_vcl: bool,
     pending_has_idr: bool,
-    config: Bytes,
-    parameter_sets: std::collections::BTreeMap<u8, Vec<u8>>,
+    config: std::sync::OnceLock<Bytes>,
+    parameter_sets: [Vec<u8>; 3],
     sequences: crate::latency::LatencyTracker,
     generation: EncoderGeneration,
     codec: Codec,
@@ -43,8 +43,8 @@ impl AnnexBPacketizer {
             pending_access_unit: Vec::new(),
             pending_has_vcl: false,
             pending_has_idr: false,
-            config: Bytes::new(),
-            parameter_sets: std::collections::BTreeMap::new(),
+            config: Default::default(),
+            parameter_sets: Default::default(),
             sequences,
             generation: EncoderGeneration::new(),
             codec,
@@ -95,18 +95,18 @@ impl AnnexBPacketizer {
         }
     }
 
-    fn config_ready(&self) -> bool {
-        annex_scan::parameter_set_types(self.codec)
-            .iter()
-            .all(|kind| self.parameter_sets.contains_key(kind))
-    }
-
     pub(crate) fn codec_config(&self) -> Option<Bytes> {
-        if self.config_ready() {
-            Some(self.config.clone())
-        } else {
-            None
+        let count = annex_scan::parameter_set_types(self.codec).len();
+        let sets = &self.parameter_sets[..count];
+        if sets.iter().any(Vec::is_empty) {
+            return None;
         }
+        let config = self.config.get_or_init(|| {
+            let config = sets.concat();
+            copied!(config.len());
+            config.into()
+        });
+        Some(config.clone())
     }
 
     fn classify_nal(&self, kind: u8) -> (NalKind, bool) {
@@ -175,11 +175,17 @@ impl AnnexBPacketizer {
         if self.pending_has_vcl {
             self.emit_pending_access_unit(out);
         }
-        let previous = self.parameter_sets.get(&nal_type);
-        if previous.is_some_and(|set| &set[4..] == payload) {
+        let slot = annex_scan::parameter_set_types(self.codec)
+            .iter()
+            .position(|&kind| kind == nal_type)
+            .expect("classified parameter set");
+        let previous = &self.parameter_sets[slot];
+        if previous.get(4..) == Some(payload) {
             return Ok(());
         }
-        let total = self.config.len() - previous.map_or(0, Vec::len) + 4 + payload.len();
+        let total = self.parameter_sets.iter().map(Vec::len).sum::<usize>() - previous.len()
+            + 4
+            + payload.len();
         ensure!(
             total <= MAX_CONFIG_BYTES,
             "Annex B codec configuration exceeds the wire limit"
@@ -188,13 +194,8 @@ impl AnnexBPacketizer {
         set.extend_from_slice(&[0, 0, 0, 1]);
         set.extend_from_slice(payload);
         copied!(set.len());
-        self.parameter_sets.insert(nal_type, set);
-        let mut config = Vec::with_capacity(total);
-        for set in self.parameter_sets.values() {
-            config.extend_from_slice(set);
-        }
-        copied!(config.len());
-        self.config = config.into();
+        self.parameter_sets[slot] = set;
+        self.config.take();
         Ok(())
     }
 
@@ -210,10 +211,10 @@ impl AnnexBPacketizer {
     }
 
     fn prepend_configuration(&mut self) -> Result<()> {
-        if !self.config_ready() {
+        let Some(config) = self.codec_config() else {
             return Ok(());
-        }
-        let length = self.config.len() + self.pending_access_unit.len();
+        };
+        let length = config.len() + self.pending_access_unit.len();
         ensure!(
             length <= MAX_FRAME_BYTES,
             "Annex B keyframe configuration exceeds the wire limit"
@@ -221,8 +222,8 @@ impl AnnexBPacketizer {
         let previous = self.pending_access_unit.len();
         self.pending_access_unit.resize(length, 0);
         self.pending_access_unit
-            .copy_within(..previous, self.config.len());
-        self.pending_access_unit[..self.config.len()].copy_from_slice(&self.config);
+            .copy_within(..previous, config.len());
+        self.pending_access_unit[..config.len()].copy_from_slice(&config);
         copied!(length);
         Ok(())
     }
@@ -399,6 +400,40 @@ mod tests {
         }
     }
     #[test]
+    fn t2341_changed_headers_build_one_ordered_configuration_at_publication() {
+        for (codec, mut sets) in [
+            (Codec::H264, vec![nal(7, &[1]), nal(8, &[2])]),
+            (
+                Codec::Hevc,
+                vec![hevc_nal(32, &[1]), hevc_nal(33, &[2]), hevc_nal(34, &[3])],
+            ),
+        ] {
+            let mut parser = AnnexBPacketizer::new(codec, Default::default());
+            for revision in 0..4 {
+                for set in &mut sets {
+                    *set.last_mut().unwrap() = revision + 1;
+                }
+                let expected = sets.concat();
+                let ((), before) = crate::allocation_probe::measure(|| {
+                    for set in sets.iter().rev() {
+                        assert!(parser.complete_packet(set).unwrap().is_empty());
+                    }
+                });
+                assert_eq!(before.explicit_copy_bytes, expected.len() as u64);
+                assert!(before.allocations <= sets.len() as u64 + 1);
+                let (published, first) =
+                    crate::allocation_probe::measure(|| parser.codec_config().unwrap());
+                assert_eq!(&published[..], &expected);
+                assert_eq!(first.explicit_copy_bytes, expected.len() as u64);
+                let (repeat, next) =
+                    crate::allocation_probe::measure(|| parser.codec_config().unwrap());
+                assert_eq!(published, repeat);
+                assert_eq!(next.allocations + next.explicit_copy_bytes, 0);
+            }
+        }
+    }
+
+    #[test]
     fn t079_parameter_sets_replace_without_growing_or_resending() {
         for (codec, mut sets) in [
             (
@@ -435,7 +470,7 @@ mod tests {
             *sets[0].last_mut().unwrap() = 0x81;
             assert!(packetizer.complete_packet(&sets[0]).unwrap().is_empty());
             assert_eq!(packetizer.codec_config().unwrap().as_ref(), sets.concat());
-            assert_eq!(packetizer.config.len(), initial.len());
+            assert_eq!(packetizer.codec_config().unwrap().len(), initial.len());
         }
     }
     fn nal(nal_type: u8, payload: &[u8]) -> Vec<u8> {
