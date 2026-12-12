@@ -237,7 +237,7 @@ async fn supervise(
         super::health::failed(latency, &key, &name, decoder.as_ref()).await;
         tracing::warn!(encoder = %name, "Verified encoder lost render progress; trying remaining compatible candidates");
         if let Some(cache) = &cache {
-            cache.invalidate();
+            cache.discard().await;
         }
         // Never return to a candidate that failed in this settings/peer epoch.
         pending = remaining;

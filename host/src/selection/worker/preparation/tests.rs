@@ -104,7 +104,7 @@ async fn t480_reused_profile_failure_releases_admission_and_restarts_measurement
 async fn t480_failed_fresh_render_check_discards_cache_and_preserves_fallback() {
     let (snapshot, row) = setup();
     let dir = tempfile::tempdir().unwrap();
-    let cache = store(dir.path().join("cache"));
+    let cache = Arc::new(store(dir.path().join("cache")));
     cache.save(cache::now(), &row).unwrap();
     let (tx, _) = watch::channel(snapshot.clone());
     let latency = LatencyTracker::new();
@@ -176,7 +176,7 @@ async fn t480_empty_current_inventory_and_optional_save_failures_preserve_fallba
 async fn t714_tuned_start_verifies_rendering_without_probe_matrix() {
     let (snapshot, row) = setup();
     let dir = tempfile::tempdir().unwrap();
-    let cache = store(dir.path().join("cache"));
+    let cache = Arc::new(store(dir.path().join("cache")));
     cache.save(cache::now(), &row).unwrap();
     let probes = FakeProbes {
         row: row.clone(),
@@ -209,7 +209,7 @@ async fn t714_normal_retirement_preserves_tuned_profile_for_reconnect() {
     );
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("cache");
-    let cache = super::super::cache::tests::attached_store(path.clone(), attachment.lease());
+    let cache = Arc::new(super::super::cache::tests::attached_store(path.clone(), attachment.lease()));
     cache.save(cache::now(), &row).unwrap();
     attachment.begin_with_transport(
         Some("device:T714-tablet".into()),
@@ -262,7 +262,7 @@ async fn t715_saved_profile_waits_for_native_encoder_start_without_recalibrating
     for delay in [0, 6, 13, 29] {
         let (snapshot, row) = setup();
         let dir = tempfile::tempdir().unwrap();
-        let cache = store(dir.path().join("cache"));
+        let cache = Arc::new(store(dir.path().join("cache")));
         cache.save(cache::now(), &row).unwrap();
         let probes = FakeProbes {
             row: row.clone(),
@@ -371,4 +371,55 @@ async fn t1033_preparation_cancellation_retains_original_global_probe_admission(
         retained,
         "T1033 preparation bypassed original native admission scope"
     );
+}
+
+struct DelayedAdmission {
+    entered: tokio::sync::Notify,
+    release: std::sync::Mutex<std::sync::mpsc::Receiver<()>>,
+    progressed: std::sync::atomic::AtomicBool,
+}
+
+struct DelayedLease(Arc<DelayedAdmission>);
+impl blent::capture_contract::ProfileLease for DelayedLease {
+    fn identity(&self) -> Option<(String, &'static str)> {
+        None
+    }
+    fn active(&self) -> bool {
+        self.0.entered.notify_one();
+        let progressed = self.0.release.lock().unwrap().recv_timeout(Duration::from_secs(2)).is_ok();
+        self.0.progressed.store(progressed, Ordering::Release);
+        false
+    }
+    fn retired(&self) -> blent::capture_contract::Signal<'_> {
+        Box::pin(std::future::pending())
+    }
+}
+
+#[tokio::test]
+async fn t2337_slow_cache_admission_does_not_block_retirement_and_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let (release, held) = std::sync::mpsc::channel();
+    let delayed = Arc::new(DelayedAdmission {
+        entered: Default::default(),
+        release: std::sync::Mutex::new(held),
+        progressed: Default::default(),
+    });
+    let cache = Arc::new(super::super::cache::tests::attached_store(dir.path().join("cache"), DelayedLease(delayed.clone())));
+    let (snapshot, _) = setup();
+    let (tx, _) = watch::channel(snapshot.clone());
+    let attachment = Attachment::new(tx.clone());
+    let original = attachment.lease();
+    let latency = LatencyTracker::new();
+    let work = cached(&tx, &snapshot, &latency, Some(&cache));
+    let controller = async {
+        delayed.entered.notified().await;
+        attachment.begin(Some("other".into()));
+        assert!(!original.apply(|| {}));
+        tx.send_modify(|current| current.encoder = "libx264".into());
+        release.send(()).unwrap();
+    };
+    let (answer, ()) = tokio::join!(work, controller);
+    assert!(answer.is_none());
+    assert_eq!(tx.borrow().encoder, "libx264");
+    assert!(delayed.progressed.load(Ordering::Acquire));
 }

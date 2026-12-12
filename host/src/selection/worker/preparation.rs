@@ -54,7 +54,7 @@ async fn optimize_with(
     feedback: &Feedback,
     cache: Option<Arc<cache::Cache>>,
 ) {
-    let mut reuse = cache.as_deref();
+    let mut reuse = cache.as_ref();
     loop {
         let Some(prepared) = prepare(probes, settings, snapshot, feedback, reuse).await else {
             publish(
@@ -102,7 +102,7 @@ async fn prepare(
     settings: &watch::Sender<EncoderSettings>,
     snapshot: &EncoderSettings,
     feedback: &Feedback,
-    cache: Option<&cache::Cache>,
+    cache: Option<&Arc<cache::Cache>>,
 ) -> Option<Prepared> {
     if !snapshot.decoders.as_ref()?.valid() {
         return None;
@@ -130,10 +130,10 @@ async fn cached(
     settings: &watch::Sender<EncoderSettings>,
     snapshot: &EncoderSettings,
     latency: &LatencyTracker,
-    cache: Option<&cache::Cache>,
+    cache: Option<&Arc<cache::Cache>>,
 ) -> Option<Candidate> {
     let cache = cache?;
-    let candidate = cache.load(cache::now(), snapshot)?;
+    let candidate = cache.lookup(snapshot).await?;
     let key = snapshot.selection_key();
     let choice = candidate.decoder.clone();
     let workers = candidate.measurement.workers_requested;
@@ -148,19 +148,19 @@ async fn cached(
     if let Some((candidate, _)) = result {
         return Some(candidate);
     }
-    cache.invalidate();
+    cache.discard().await;
     None
 }
 
 async fn watch_cached(
-    cache: &cache::Cache,
+    cache: &Arc<cache::Cache>,
     latency: &LatencyTracker,
     key: &Key,
     candidate: &Candidate,
 ) {
     tokio::select! {
         _ = cache.retired() => {},
-        _ = super::super::health::failed(latency, key, &candidate.measurement.encoder, candidate.decoder.as_ref()) => cache.invalidate(),
+        _ = super::super::health::failed(latency, key, &candidate.measurement.encoder, candidate.decoder.as_ref()) => cache.discard().await,
     }
 }
 

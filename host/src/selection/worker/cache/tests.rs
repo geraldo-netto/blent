@@ -397,7 +397,7 @@ async fn t714_tuning_is_automatic_with_default_preferences() {
 
 pub(in crate::selection::worker) fn attached_store(
     path: PathBuf,
-    lease: crate::attachment::Lease,
+    lease: impl blent::capture_contract::ProfileLease + 'static,
 ) -> Cache {
     Cache {
         scope: Default::default(),

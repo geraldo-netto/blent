@@ -41,6 +41,31 @@ struct Record {
 }
 
 impl Cache {
+    pub async fn lookup(
+        self: &std::sync::Arc<Self>,
+        snapshot: &EncoderSettings,
+    ) -> Option<Candidate> {
+        let cache = self.clone();
+        let snapshot = snapshot.clone();
+        self.scope
+            .blocking(move |_| cache.load(now(), &snapshot))
+            .await
+            .ok()
+            .flatten()
+    }
+
+    pub async fn discard(self: &std::sync::Arc<Self>) {
+        let cache = self.clone();
+        if self
+            .scope
+            .blocking(move |_| cache.invalidate())
+            .await
+            .is_err()
+        {
+            tracing::debug!("Failed tuning record could not be retired");
+        }
+    }
+
     pub async fn remember(self: &std::sync::Arc<Self>, candidate: &Candidate) {
         let cache = self.clone();
         let candidate = candidate.clone();
