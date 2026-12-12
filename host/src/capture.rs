@@ -3,6 +3,7 @@
 mod cli_encoder;
 mod config;
 mod device_selection;
+pub(crate) mod discovery;
 pub(crate) use device_selection::{initial_encoder, select_gpu};
 mod activity;
 mod display_pause;
@@ -23,9 +24,9 @@ mod probe_quality;
 mod process;
 
 use crate::media::CodecConfig;
-use crate::media::{EncoderSettings, StreamKey};
 #[cfg(test)]
 use crate::media::VideoPacket;
+use crate::media::{EncoderSettings, StreamKey};
 #[cfg(all(test, not(feature = "inproc-encoder")))]
 use crate::media_storage::MediaBytes as Bytes;
 use crate::runtime::fifo_path_for;

@@ -1,5 +1,6 @@
 //! Linux construction of the shared session and native capture adapter.
 use crate::{capture, input, media};
+use anyhow::Context;
 #[cfg(test)]
 pub(crate) use blent::session::start_servers;
 pub(crate) use blent::session::Runtime;
@@ -137,6 +138,76 @@ impl CaptureBackend for LinuxCapture {
             auxiliary: vec![],
         }
     }
+}
+
+/// Everything needed to bring up a pipeline for a second (third, ...)
+/// tablet on demand. Every slot uses the shared session runtime; only the
+/// primary session participates in daemon configuration persistence.
+#[derive(Clone)]
+pub(crate) struct ExtraSessionTemplate {
+    pub(crate) max_tablets: u32,
+    pub(crate) cap_template: capture::CaptureConfig,
+    pub(crate) video_port: u16,
+    pub(crate) input_port: u16,
+    pub(crate) token: Option<String>,
+    /// Which virtual input devices each extra tablet gets; same switches as
+    /// the first one.
+    pub(crate) input_touch: bool,
+    pub(crate) input_pen: bool,
+    pub(crate) input_pointer: bool,
+    pub(crate) mode_tx: watch::Sender<bool>,
+    pub(crate) shutdown_rx: watch::Receiver<bool>,
+    pub(crate) activity: Option<watch::Receiver<blent_config::host_activity::Publication>>,
+    pub(crate) activity_preferences: blent_config::host_activity::Settings,
+}
+
+/// Each automatic session has its own FIFO and acquires an exclusive helper
+/// lease when capture starts. A template's explicit pin cannot be shared by slots.
+pub(crate) fn slot_capture_config(
+    mut config: capture::CaptureConfig,
+    instance: u32,
+) -> capture::CaptureConfig {
+    config.instance = instance;
+    config.card = None;
+    config
+}
+
+/// Bring up capture, stream and input for tablet number `instance`.
+/// Ports are the base ports plus 2 per instance; the tablet side keeps
+/// using 8890/8891, since `adb reverse` maps them per device.
+pub(crate) async fn spawn_extra_session(
+    t: &ExtraSessionTemplate,
+    instance: u32,
+) -> anyhow::Result<Runtime> {
+    let runtime = prepare_extra_session(t, instance)?
+        .start(t.shutdown_rx.clone())
+        .await?;
+    let (video_port, input_port) = (runtime.video_port, runtime.input_port);
+    tracing::info!(
+        "Tablet slot {} ready: video port {}, input port {}",
+        instance + 1,
+        video_port,
+        input_port,
+    );
+    Ok(runtime)
+}
+
+pub(crate) fn prepare_extra_session(
+    t: &ExtraSessionTemplate,
+    instance: u32,
+) -> anyhow::Result<Prepared> {
+    let ports = *blent_config::slot_ports(t.video_port, t.input_port, t.max_tablets)?
+        .get(instance as usize)
+        .context("tablet slot outside configured range")?;
+    Ok(Spec {
+        capture: slot_capture_config(t.cap_template.clone(), instance),
+        ports,
+        token: t.token.clone(),
+        devices: (t.input_touch, t.input_pen, t.input_pointer),
+    }
+    .prepare(t.mode_tx.clone())?
+    .with_activity(t.activity.clone())
+    .with_activity_preferences(t.activity_preferences))
 }
 
 #[cfg(test)]

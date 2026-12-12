@@ -47,6 +47,43 @@ pub struct CaptureConfig {
 }
 
 impl CaptureConfig {
+    pub(crate) fn for_daemon(
+        effective: &blent_config::FileConfig,
+        helper_path: std::path::PathBuf,
+        edid_path: Option<std::path::PathBuf>,
+    ) -> Self {
+        Self {
+            helper_path,
+            calibration_generation: effective.calibration_generation,
+            adaptive_idle: effective.adaptive_idle,
+            raw_transport: effective.raw_transport,
+            raw_slots: effective.raw_slots,
+            edid_path,
+            encoder: effective.encoder.clone(),
+            gpu_policy: Default::default(),
+            decoder: None,
+            vaapi_device: effective.vaapi_device.clone(),
+            fps: effective.fps,
+            bitrate: effective.bitrate,
+            width: effective.width,
+            height: effective.height,
+            quality: effective.quality,
+            // Replaced as soon as the tablet reports its real panel size.
+            width_mm: crate::edid::DEFAULT_WIDTH_MM,
+            height_mm: crate::edid::DEFAULT_HEIGHT_MM,
+            stream_scale: effective.stream_scale,
+            conversion_threads: effective.conversion_threads,
+            encoder_workers: effective.encoder_workers,
+            selected_workers: 0,
+            position: blent_config::Position::parse_or_default(&effective.position),
+            cursor_scope: effective.cursor_scope,
+            ten_bit: effective.ten_bit,
+            instance: 0,
+            // The helper atomically leases a free card; card order is not ownership.
+            card: None,
+        }
+    }
+
     pub(crate) fn helper_key(&self) -> HelperKey {
         HelperKey {
             width: self.width,
