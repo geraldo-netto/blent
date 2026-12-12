@@ -1,8 +1,11 @@
 allprojects { project ->
     plugins.withId('com.android.application') {
         androidComponents.finalizeDsl { dsl ->
-            dsl.sourceSets.getByName('test').kotlin.directories.add(new File(rootProject.projectDir.parentFile, 'scripts/benchmarks/android-hosted').path)
-            dsl.sourceSets.getByName('test').kotlin.directories.add(new File(rootProject.projectDir.parentFile, 'scripts/benchmarks/android-tunnel').path)
+            def root = rootProject.projectDir.parentFile
+            def sources = dsl.sourceSets.getByName('test').kotlin.directories
+            ['android-hosted', 'android-tunnel', 'android-connection-idle/src'].each { folder ->
+                sources.add(new File(root, "scripts/benchmarks/$folder").path)
+            }
         }
     }
     project.afterEvaluate {
@@ -14,15 +17,20 @@ allprojects { project ->
                     systemProperty 'blent.rustReadOutput', providers.gradleProperty('blentRustReadOutput').get()
                 }
             }
-            [tunnelHandoffBenchmark: 'TunnelHandoffBenchmarkKt', localHandoffBenchmark: 'LocalHandoffBenchmarkKt',
-             tunnelReadBenchmark: 'TunnelReadBenchmarkKt', connectionAllocationBenchmark: 'MuxAllocationBenchmarkKt',
-             largeFrameControl: 'LargeFrameControlKt', producerAllocationBenchmark: 'ProducerAllocationBenchmarkKt'].each { taskName, entryPoint ->
+            def idleEntry = providers.gradleProperty('blentIdleMain').getOrElse('com.blent.connection.ConnectionIdleBenchmarkKt')
+            [tunnelHandoffBenchmark: 'com.blent.connection.TunnelHandoffBenchmarkKt',
+             localHandoffBenchmark: 'com.blent.connection.LocalHandoffBenchmarkKt',
+             tunnelReadBenchmark: 'com.blent.connection.TunnelReadBenchmarkKt',
+             connectionAllocationBenchmark: 'com.blent.connection.MuxAllocationBenchmarkKt',
+             largeFrameControl: 'com.blent.connection.LargeFrameControlKt',
+             producerAllocationBenchmark: 'com.blent.connection.ProducerAllocationBenchmarkKt',
+             connectionIdleBenchmark: idleEntry].each { taskName, entryPoint ->
                 tasks.register(taskName, JavaExec) {
                     dependsOn 'compileDebugUnitTestKotlin', 'compileDebugUnitTestJavaWithJavac',
                         'processDebugUnitTestJavaRes', 'generateDebugUnitTestConfig'
                     classpath = tasks.named('testDebugUnitTest', Test).get().classpath
-                    mainClass = 'com.blent.connection.' + entryPoint
-                    args providers.gradleProperty('blentTunnelOutput').get()
+                    mainClass = entryPoint
+                    args providers.gradleProperty('blentHostedOutput').get()
                     if (taskName == 'largeFrameControl') {
                         jvmArgs '-Xms256m', '-Xmx256m', '-Xbatch', '-XX:ActiveProcessorCount=4'
                     }

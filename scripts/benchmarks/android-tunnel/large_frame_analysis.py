@@ -8,21 +8,22 @@ from statistics import median
 from analyze import p95
 
 
+def validate_pair(selected, pair, sham):
+    blocks = sorted((row for row in selected if row['trial'] == pair), key=lambda row: row['combined'])
+    labels = [row['combined'] for row in blocks]
+    positions = sorted(row['position'] for row in blocks)
+    if (labels, positions) != ([False, True], [0, 1]):
+        raise ValueError('Each ordered pair needs opposite labels and distinct positions')
+    for row in blocks:
+        validate_block(row, pair, sham)
+    return blocks
+
+
 def paired_blocks(rows, fps, sham):
-    pairs = []
     selected = [row for row in rows if row['fps'] == fps]
     if len(selected) != 32:
         raise ValueError('Expected 16 two-block pairs per rate')
-    for pair in range(16):
-        blocks = sorted((r for r in selected if r['trial'] == pair), key=lambda r: r['combined'])
-        labels = [r['combined'] for r in blocks]
-        positions = sorted(r['position'] for r in blocks)
-        if (labels, positions) != ([False, True], [0, 1]):
-            raise ValueError('Each ordered pair needs opposite labels and distinct positions')
-        for row in blocks:
-            validate_block(row, pair, sham)
-        if pair >= 4:
-            pairs.append(blocks)
+    pairs = [validate_pair(selected, pair, sham) for pair in range(16)][4:]
     if sum(a['position'] for a, _ in pairs) != 6:
         raise ValueError('Unbalanced measured order')
     return pairs
@@ -38,20 +39,34 @@ def validate_block(row, pair, sham):
             raise ValueError('Missing VM counters')
 
 
-def summarize(pairs):
-    rows = [row for pair in pairs for row in pair]
-    def latency_ratio(pair):
-        a, b = pair
-        return p95(b) / p95(a)
-    return dict(pairs=len(pairs), p95_ratio=median(map(latency_ratio, pairs)),
-        p95_ratio_b_first=median(latency_ratio(p) for p in pairs if p[1]['position'] == 0),
-        p95_ratio_b_second=median(latency_ratio(p) for p in pairs if p[1]['position'] == 1),
+def latency_ratio(pair):
+    baseline, candidate = pair
+    return p95(candidate) / p95(baseline)
+
+
+def latency_summary(pairs):
+    return dict(p95_ratio=median(map(latency_ratio, pairs)),
+        p95_ratio_b_first=median(latency_ratio(pair) for pair in pairs if pair[1]['position'] == 0),
+        p95_ratio_b_second=median(latency_ratio(pair) for pair in pairs if pair[1]['position'] == 1))
+
+
+def allocation_summary(pairs):
+    return dict(
         cpu_ratio=median(b['driver_and_io_cpu_ns'] / a['driver_and_io_cpu_ns'] for a, b in pairs),
         allocated_bytes_per_frame=[median(pair[i]['driver_and_io_allocated_bytes'] / 60 for pair in pairs)
-                                   for i in (0, 1)],
-        records_per_frame=sorted({r['tls_application_records'] / 60 for r in rows}),
-        native_completions_per_frame=sorted({r['native_completions_including_ack'] / 60 for r in rows}),
-        gc_collections=sum(r['gc_count'] for r in rows), jit_ms=sum(r['jit_ms'] for r in rows))
+                                   for i in (0, 1)])
+
+
+def vm_and_transport_summary(rows):
+    return dict(records_per_frame=sorted({row['tls_application_records'] / 60 for row in rows}),
+        native_completions_per_frame=sorted({row['native_completions_including_ack'] / 60 for row in rows}),
+        gc_collections=sum(row['gc_count'] for row in rows), jit_ms=sum(row['jit_ms'] for row in rows))
+
+
+def summarize(pairs):
+    rows = [row for pair in pairs for row in pair]
+    return dict(pairs=len(pairs), **latency_summary(pairs), **allocation_summary(pairs),
+                **vm_and_transport_summary(rows))
 
 
 def main():

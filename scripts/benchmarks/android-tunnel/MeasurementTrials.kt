@@ -33,28 +33,18 @@ internal fun measurementResult(size: Int, fps: Int, combined: Boolean, elapsed: 
     extra.forEach { (key, value) -> put(key, value) }
 }
 
-internal fun persistMeasurement(output: File, results: List<JsonObject>) {
-    val pending = File(output.parentFile, output.name + ".pending")
-    try {
-        pending.writeText(JsonArray(results).toString())
-        java.nio.file.Files.move(pending.toPath(), output.toPath(), java.nio.file.StandardCopyOption.ATOMIC_MOVE,
-            java.nio.file.StandardCopyOption.REPLACE_EXISTING)
-    } finally { pending.delete() }
+private data class HandoffTrial(val size: Int, val fps: Int, val combined: Boolean)
+
+private fun handoffCases(trial: Int): List<HandoffTrial> = buildList {
+    for (fps in listOf(0, 60)) for (size in listOf(64, 4096, 16384, 65536)) {
+        for (combined in alternatingCases(listOf(false, true), trial)) {
+            add(HandoffTrial(size, fps, combined))
+        }
+    }
 }
 
 internal fun runMeasurements(output: File, sample: (Int, Int, Boolean) -> JsonObject) {
-    val results = mutableListOf<JsonObject>()
-    repeat(4) { trial ->
-        for (fps in listOf(0, 60)) for (size in listOf(64, 4096, 16384, 65536)) {
-            val order = if (trial % 2 == 0) listOf(false, true) else listOf(true, false)
-            for (combined in order) {
-                results.add(buildJsonObject {
-                    put("warmup", trial == 0); put("trial", trial)
-                    sample(size, fps, combined).forEach { (key, value) -> put(key, value) }
-                })
-                persistMeasurement(output, results)
-                println("Completed ${results.size}/64 trials; payload=$size fps=$fps combined=$combined")
-            }
-        }
-    }
+    runMeasurementTrials(output, 4, 1, ::handoffCases, completed = { count, trial ->
+        println("Completed $count/64 trials; payload=${trial.size} fps=${trial.fps} combined=${trial.combined}")
+    }) { trial -> sample(trial.size, trial.fps, trial.combined) }
 }

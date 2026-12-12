@@ -25,7 +25,7 @@ class RustTransportReadTest(unittest.TestCase):
                      '--target-dir', str(target)], environment, directory / 'rust-build.log')
             output = directory / 'observations.json'
             command([str(ROOT / 'android/gradlew'), '-p', str(ROOT / 'android'), '--offline', '--no-daemon',
-                     '-I', str(ROOT / 'scripts/benchmarks/android-tunnel/benchmark.init.gradle'),
+                     '-I', str(ROOT / 'scripts/benchmarks/android-hosted/benchmark.init.gradle'),
                      '-PblentRustReadFixture=' + str(target / 'debug/examples/tunnel_read_fixture'),
                      '-PblentRustReadOutput=' + str(output), ':app:testDebugUnitTest',
                      '--tests', 'com.blent.connection.RustTransportReadTest',

@@ -57,7 +57,7 @@ class RustTransportReadTest {
                 assertEquals(if (ahead) 16L * (size + 40) else 0,
                     result.getValue("extra_copied_bytes").jsonPrimitive.long)
                 assertTrue(result.getValue("incoming_tls_records").jsonPrimitive.long > 0)
-                results.add(result); persistMeasurement(output, results)
+                results.add(result); persistMeasurement(output, JsonArray(results))
                 println("T1770 completed ${results.size}/16 Rust receive observations")
             }
         }

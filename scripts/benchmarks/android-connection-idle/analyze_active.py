@@ -17,8 +17,7 @@ def p95(row):
     return nearest_rank(values, .95)
 
 
-def summarize(path, fps):
-    rows = json.loads(path.read_text())['trials']
+def measured_trials(rows, fps):
     if len(rows) != 12 or sum(row['warmup'] for row in rows) != 2:
         raise ValueError('Incomplete active actor trial domain')
     selected = [row for row in rows if not row['warmup'] and row['fps'] == fps]
@@ -27,6 +26,10 @@ def summarize(path, fps):
     expected = 10000 if fps == 0 else 120
     if any(row['events'] != expected for row in selected):
         raise ValueError('Unexpected event count')
+    return selected
+
+
+def reduce_trials(selected):
     result = {key + '_per_event': statistics.median(row[key] / row['events'] for row in selected)
               for key in ('actor_cpu_ns', 'actor_allocated_bytes', 'driver_cpu_ns', 'driver_allocated_bytes')}
     result['total_allocated_bytes_per_event'] = statistics.median(
@@ -35,6 +38,11 @@ def summarize(path, fps):
         (row['actor_cpu_ns'] + row['driver_cpu_ns']) / row['events'] for row in selected)
     result['p95_latency_ns'] = statistics.median(p95(row) for row in selected)
     return result
+
+
+def summarize(path, fps):
+    rows = json.loads(path.read_text())['trials']
+    return reduce_trials(measured_trials(rows, fps))
 
 
 def main():

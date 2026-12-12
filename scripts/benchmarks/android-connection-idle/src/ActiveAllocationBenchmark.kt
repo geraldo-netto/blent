@@ -1,6 +1,5 @@
 package com.blent.connection
 
-import java.nio.file.Files
 import kotlinx.serialization.json.*
 
 private fun activeCues(owner: ActorOwner, count: Int, fps: Int): LongArray {
@@ -45,23 +44,22 @@ internal fun activeActorSample(fps: Int, warmup: Int, events: Int): JsonObject {
     }
 }
 
+private fun activeReport(trials: List<JsonObject>) = buildJsonObject {
+    put("scope", "Hosted current worker actor; one original cue at a time, no Android native work")
+    put("trials", JsonArray(trials))
+}
+
+private fun activeTrial(fps: Int): JsonObject =
+    activeActorSample(fps, if (fps == 0) 2000 else 32, if (fps == 0) 10000 else 120)
+
 fun main(arguments: Array<String>) {
     require(arguments.size == 1)
-    val output = measurementOutput(arguments.single()).toPath()
-    val trials = mutableListOf<JsonObject>()
-    repeat(6) { trial ->
-        for (fps in if (trial % 2 == 0) listOf(0, 60) else listOf(60, 0)) {
-            println("T1768 starting trial=${trials.size + 1}/12 fps=$fps")
-            val result = activeActorSample(fps, if (fps == 0) 2000 else 32, if (fps == 0) 10000 else 120)
-            trials.add(buildJsonObject {
-                put("trial", trial); put("warmup", trial == 0)
-                result.forEach { (key, value) -> put(key, value) }
-            })
-            Files.write(output, buildJsonObject {
-                put("scope", "Hosted current worker actor; one original cue at a time, no Android native work")
-                put("trials", JsonArray(trials))
-            }.toString().toByteArray(Charsets.UTF_8))
-            println("T1768 completed ${trials.size}/12 trials")
-        }
-    }
+    val output = measurementOutput(arguments.single())
+    val rates = listOf(0, 60)
+    runMeasurementTrials(output, 6, 1, { alternatingCases(rates, it) },
+        wrap = ::activeReport,
+        started = { trial, fps -> println("T1768 starting trial=$trial/12 fps=$fps") },
+        completed = { count, _ -> println("T1768 completed $count/12 trials") },
+        sample = ::activeTrial,
+    )
 }

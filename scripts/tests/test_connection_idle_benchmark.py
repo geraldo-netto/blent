@@ -16,8 +16,8 @@ class ConnectionIdleBenchmarkTest(unittest.TestCase):
             log = output / 'registration.log'
             interop.SecureConnectionInteropTest().command([
                 str(ROOT / 'android/gradlew'), '-p', str(ROOT / 'android'), '--offline', '--no-daemon',
-                '-I', str(ROOT / 'scripts/benchmarks/android-connection-idle/benchmark.init.gradle'),
-                '-PblentIdleOutput=' + str(output / 'results.json'), *arguments,
+                '-I', str(ROOT / 'scripts/benchmarks/android-hosted/benchmark.init.gradle'),
+                '-PblentHostedOutput=' + str(output / 'results.json'), *arguments,
             ], dict(os.environ), log)
             return log.read_text()
 

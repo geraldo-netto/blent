@@ -95,16 +95,8 @@ internal fun producerAllocationSample(size: Int, iterations: Int): JsonObject {
 fun main(arguments: Array<String>) {
     require(arguments.size == 1)
     val output = measurementOutput(arguments[0])
-    val results = mutableListOf<JsonObject>()
-    repeat(7) { trial ->
-        val sizes = listOf(64, 4096, 16384, 65536)
-        for (size in if (trial % 2 == 0) sizes else sizes.reversed()) {
-            results.add(buildJsonObject {
-                put("trial", trial); put("warmup", trial < 2)
-                producerAllocationSample(size, PRODUCER_ALLOCATION_ITERATIONS).forEach { (key, value) -> put(key, value) }
-            })
-            persistMeasurement(output, results)
-            println("Completed ${results.size}/28 producer allocation trials")
-        }
-    }
+    val cases = listOf(64, 4096, 16384, 65536)
+    runMeasurementTrials(output, 7, 2, { alternatingCases(cases, it) },
+        completed = { count, _ -> println("Completed $count/28 producer allocation trials") },
+    ) { size -> producerAllocationSample(size, PRODUCER_ALLOCATION_ITERATIONS) }
 }

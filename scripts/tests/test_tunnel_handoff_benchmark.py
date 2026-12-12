@@ -15,8 +15,8 @@ class TunnelHandoffBenchmarkTest(unittest.TestCase):
             logfile = Path(temporary) / 'tests.log'
             interop.SecureConnectionInteropTest().command([
                 str(ROOT / 'android/gradlew'), '-p', str(ROOT / 'android'), '--offline', '--no-daemon',
-                '-I', str(ROOT / 'scripts/benchmarks/android-tunnel/benchmark.init.gradle'),
-                '-PblentTunnelOutput=' + str(Path(temporary) / 'unused.json'),
+                '-I', str(ROOT / 'scripts/benchmarks/android-hosted/benchmark.init.gradle'),
+                '-PblentHostedOutput=' + str(Path(temporary) / 'unused.json'),
                 ':app:testDebugUnitTest', '--tests', 'com.blent.connection.RecordMeterTest',
                 '--tests', 'com.blent.connection.MeasurementOutputTest',
                 '--tests', 'com.blent.connection.LocalMeasurementTest',

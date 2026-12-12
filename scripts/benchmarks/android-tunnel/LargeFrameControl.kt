@@ -74,7 +74,7 @@ private fun runRate(output: File, rows: MutableList<JsonObject>, fps: Int, serve
             order.forEachIndexed { pair, first ->
                 for (position in 0..1) {
                     rows.add(control.block(first xor position, fps, pair, position))
-                    persistMeasurement(output, rows)
+                    persistMeasurement(output, JsonArray(rows))
                     println("Completed ${rows.size}/64 fixed-connection blocks")
                 }
             }

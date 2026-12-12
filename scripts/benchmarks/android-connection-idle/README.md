@@ -9,8 +9,8 @@ Run from the repository root with the installed Android SDK, cached Gradle
 dependencies and a JDK exposing thread CPU and optional allocation counters:
 
 ```sh
-python3 scripts/benchmarks/android-connection-idle/run.py /tmp/blent-idle
-python3 scripts/benchmarks/android-connection-idle/run.py --allocations /tmp/blent-deadline-allocations
+python3 scripts/benchmarks/android_hosted.py connection-idle /tmp/blent-idle
+python3 scripts/benchmarks/android_hosted.py connection-idle --allocations /tmp/blent-deadline-allocations
 ```
 
 Both runs use Gradle `--offline`. Neither opens a tablet, USB transport, camera,
@@ -67,7 +67,7 @@ comparing results or changing defaults.
 ## Active worker allocation
 
 ```sh
-python3 scripts/benchmarks/android-connection-idle/run.py --active /tmp/blent-active
+python3 scripts/benchmarks/android_hosted.py connection-idle --active /tmp/blent-active
 python3 scripts/benchmarks/android-connection-idle/analyze_active.py /tmp/earlier-active/results.json /tmp/blent-active/results.json
 ```
 

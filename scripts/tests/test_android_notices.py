@@ -32,7 +32,7 @@ class AndroidNoticesTest(unittest.TestCase):
         entries = json.loads((ASSETS / 'runtime-dependencies.json').read_text())['dependencies']
         self.assertFalse(any(entry['coordinate'].startswith('org.jetbrains.kotlinx:kotlinx-serialization-')
                              for entry in entries))
-        benchmark = (ROOT / 'scripts/benchmarks/android-connection-idle/benchmark.init.gradle').read_text()
+        benchmark = (ROOT / 'scripts/benchmarks/android-hosted/benchmark.init.gradle').read_text()
         self.assertIn("dependencies.add('testImplementation', 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.6.2')", benchmark)
 
 

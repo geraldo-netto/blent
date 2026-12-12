@@ -5,7 +5,7 @@ thread CPU counters. This uses private loopback sockets and public test identiti
 it never contacts a tablet or an installed Blent process.
 
 ```sh
-python3 scripts/benchmarks/android-tunnel/run.py /tmp/blent-tunnel-measurement
+python3 scripts/benchmarks/android_hosted.py tunnel /tmp/blent-tunnel-measurement
 python3 scripts/benchmarks/android-tunnel/analyze.py /tmp/blent-tunnel-measurement/results.json
 ```
 
@@ -55,7 +55,7 @@ confidence or a universal optimization threshold.
 For local consumer coordination, select the private plaintext TCP analogue:
 
 ```sh
-python3 scripts/benchmarks/android-tunnel/run.py /tmp/blent-local-measurement --kind local-write
+python3 scripts/benchmarks/android_hosted.py tunnel /tmp/blent-local-measurement --kind local-write
 python3 scripts/benchmarks/android-tunnel/analyze.py /tmp/blent-local-measurement/results.json
 ```
 
@@ -86,8 +86,8 @@ and output-path tests, and checks registration of both executable tasks.
 For receive-side read staging, run both peer write policies:
 
 ```sh
-python3 scripts/benchmarks/android-tunnel/run.py /tmp/blent-read-default --kind tls-read
-python3 scripts/benchmarks/android-tunnel/run.py /tmp/blent-read-gather --kind tls-read --peer-gather-bytes 16384
+python3 scripts/benchmarks/android_hosted.py tunnel /tmp/blent-read-default --kind tls-read
+python3 scripts/benchmarks/android_hosted.py tunnel /tmp/blent-read-gather --kind tls-read --peer-gather-bytes 16384
 ```
 
 Here `combined=false` borrows the production ConnectionFrameReader's exact header
@@ -120,7 +120,7 @@ Android ART/LocalSocket behavior or full-reactor deadlines under native cancella
 For multiplexer scheduling allocation, use the current production mux:
 
 ```sh
-python3 scripts/benchmarks/android-tunnel/run.py /tmp/blent-mux-allocation --kind mux-allocation
+python3 scripts/benchmarks/android_hosted.py tunnel /tmp/blent-mux-allocation --kind mux-allocation
 python3 scripts/benchmarks/android-tunnel/analyze_mux.py /tmp/earlier-mux/results.json /tmp/blent-mux-allocation/results.json
 ```
 
@@ -155,7 +155,7 @@ summaries remain historical; current results require the allocation field.
 For current local-producer allocation, use the synchronous owned-input fixture:
 
 ```sh
-python3 scripts/benchmarks/android-tunnel/run.py /tmp/blent-producer-allocation --kind producer-allocation
+python3 scripts/benchmarks/android_hosted.py tunnel /tmp/blent-producer-allocation --kind producer-allocation
 ```
 
 This domain has 28 trials: eight warmups and twenty measured trials, five per
