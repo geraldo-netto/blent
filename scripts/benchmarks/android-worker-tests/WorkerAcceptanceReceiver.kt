@@ -24,14 +24,23 @@ class WorkerAcceptanceReceiver : BroadcastReceiver() {
                     JSONObject().put("error", error.stackTraceToString())
                 }
                 result.put("run_id", runId)
-                val filename = if (mode == "death-link") "death-link.json" else "workers.json"
+                val filename = when (mode) {
+                    "death-link" -> "death-link.json"
+                    "replacement" -> "replacement.json"
+                    else -> "workers.json"
+                }
                 File(context.filesDir, filename).writeText(result.toString(2))
             } finally { active.set(false); pending.finish() }
         }.start()
     }
     private suspend fun exerciseScenario(context: Context, intent: Intent, mode: String?, runId: String?): JSONObject =
-        if (mode == "death-link") WorkerDeathLinkAcceptance(context, runId).exercise()
-        else exercise(context, intent.getBooleanExtra("owner_death", false))
+        when (mode) {
+            "death-link" -> WorkerDeathLinkAcceptance(context, runId).exercise()
+            "replacement" -> WorkerReplacementAcceptance(context,
+                ReplacementMedium.valueOf(requireNotNull(intent.getStringExtra("medium"))),
+                ReplacementScenario.valueOf(requireNotNull(intent.getStringExtra("case")))).exercise()
+            else -> exercise(context, intent.getBooleanExtra("owner_death", false))
+        }
 
     private fun audio(direction: Int, mode: Int) = MediaTask.Audio(
         AudioEndpoint("a".repeat(64), 12345, direction, 1, mode, false), AudioPreferences(gain = 0, builtIn = false))

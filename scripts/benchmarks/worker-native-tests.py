@@ -113,13 +113,65 @@ def check_death_link_report(result, original_pid):
         raise RuntimeError(f'Invalid native worker times or process identities: {result}')
 
 
+REPLACEMENT_MEDIA = ('DISPLAY', 'CAMERA', 'AUDIO')
+REPLACEMENT_CASES = {
+    'HELD_RETIREMENT': ('original_retirement_held', 'original_retirement_released', 'original_binder_died'),
+    'DELAYED_CONTROL': ('original_control_held', 'original_binder_died', 'original_control_still_held',
+                        'original_control_returned'),
+    'WORKER_LOSS': ('original_worker_loss_requested', 'original_binder_died'),
+}
+
+
+def check_replacement_report(result, medium, case):
+    if (result['medium'], result['scenario']) != (medium, case):
+        raise RuntimeError(f'Replacement observation belongs to another request: {result}')
+    if len({result['controller_pid'], result['original_pid'], result['replacement_pid']}) != 3:
+        raise RuntimeError(f'Replacement reused an original process identity: {result}')
+    expected = ('original_socket_accepted', 'original_connected', 'replacement_requested', *REPLACEMENT_CASES[case],
+                'original_unbound', 'original_retired', 'replacement_bound_requested',
+                'replacement_socket_accepted', 'replacement_connected')
+    events = result['events']
+    if tuple(row['event'] for row in events) != expected:
+        raise RuntimeError(f'Unexpected replacement ordering: {events}')
+    times = {row['event']: row['ns'] for row in events}
+    if list(times.values()) != sorted(set(times.values())):
+        raise RuntimeError(f'Invalid replacement timestamps: {events}')
+    return dict(replacement_to_connected_ns=times['replacement_connected'] - times['replacement_requested'],
+                retirement_ns=times['original_retired'] - times['replacement_requested'],
+                bind_to_connected_ns=times['replacement_connected'] - times['replacement_bound_requested'])
+
+
+def replacement_trial(device, output, medium, case, number):
+    run_id = f'{medium.lower()}-{case.lower()}-{number}'
+    device.capture('shell', 'am', 'force-stop', PACKAGE)
+    device.capture('shell', 'am', 'broadcast', '--async', '-n', RECEIVER, '--es', 'scenario', 'replacement',
+                   '--es', 'medium', medium, '--es', 'case', case, '--es', 'run_id', run_id)
+    result = await_report(device, 'replacement.json', lambda row: row.get('run_id') == run_id)
+    save(output / (run_id + '.json'), result)
+    if 'error' in result:
+        raise RuntimeError(result['error'])
+    return dict(run_id=run_id, medium=medium, scenario=case, **check_replacement_report(result, medium, case))
+
+
+def replacement_trials(device, output, repeats):
+    summary = []
+    for number in range(repeats):
+        for medium in REPLACEMENT_MEDIA:
+            for case in REPLACEMENT_CASES:
+                row = replacement_trial(device, output, medium, case, number)
+                summary.append(row)
+                print(row['run_id'], 'connected and retired', flush=True)
+    save(output / 'summary.json', summary)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--adb', type=Path, required=True)
     parser.add_argument('--serial', required=True)
     parser.add_argument('--project', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--scenario', choices=('t809', 'death-link'), default='t809')
+    parser.add_argument('--scenario', choices=('t809', 'death-link', 'replacement'), default='t809')
+    parser.add_argument('--repeats', type=int, choices=range(1, 6), default=3)
     args = parser.parse_args()
     apk, provenance, digest = verified_build(args.project)
     args.output.mkdir(parents=True, exist_ok=False)
@@ -129,6 +181,8 @@ def main():
             raise ValueError('installed worker APK differs from provenance')
         if args.scenario == 'death-link':
             death_link_trial(device, args.output)
+        elif args.scenario == 'replacement':
+            replacement_trials(device, args.output, args.repeats)
         else:
             production_trials(device, args.output)
             owner_death_trial(device, args.output)

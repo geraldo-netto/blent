@@ -10,6 +10,7 @@ import java.util.concurrent.CountDownLatch
 internal object WorkerAcceptanceFactory {
     fun create(context: Context, task: MediaTask, surface: Surface?, report: (WorkerEvent) -> Unit): LifecycleRun {
         if (task is MediaTask.Metadata) return LocalMediaRuns.create(context, task, surface, report)
+        WorkerReplacementFixture.create(task, surface, report)?.let { return it }
         val mode = when (task) {
             is MediaTask.Audio -> task.endpoint.bufferMs
             is MediaTask.Camera -> 40
