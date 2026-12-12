@@ -90,3 +90,11 @@ class CodecDeliveryTests(unittest.TestCase):
                 with patch.object(HOST, 'encode', side_effect=encode), patch.object(HOST, 'inspect', side_effect=inspect), patch.object(codec_fixtures, 'elementary', side_effect=elementary), self.assertRaises(ValueError):
                     profiles.trial(args, meta, scene, 'high', 'cabac')
                 self.assertFalse(any(args.output.rglob('result.json')))
+
+    def test_t2348_rejects_empty_nal_and_missing_parameter_kind(self):
+        prefix = bytes.fromhex('000001')
+        sps, pps = prefix + b'gsps', prefix + b'hpps'
+        for malformed in [sps + sps, pps + pps, sps + pps + prefix, sps + prefix + pps]:
+            with self.subTest(packet=malformed), self.assertRaises(ValueError):
+                codec_fixtures.config_for(malformed, 'h264')
+        self.assertEqual(codec_fixtures.config_for(pps + sps, 'h264'), sps + pps)

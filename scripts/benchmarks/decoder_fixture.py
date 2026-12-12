@@ -1,20 +1,9 @@
 """Generate a stock-FFmpeg Annex-B fixture for the separate Android decoder replay."""
 import hashlib
 import json
-import re
+from codec_fixtures import config_for
 import subprocess
 import codec_artifacts as artifacts
-
-
-def configuration(packet):
-    starts = list(re.finditer(b'\x00\x00(?:\x00)?\x01', packet))
-    chunks = []
-    for index, start in enumerate(starts):
-        end = starts[index + 1].start() if index + 1 < len(starts) else len(packet)
-        if packet[start.end()] & 31 in [7, 8]:
-            chunks.append(packet[start.start():end])
-    assert len(chunks) == 2, 'expected one SPS and PPS'
-    return b''.join(chunks)
 
 
 def generate(args):
@@ -28,7 +17,7 @@ def generate(args):
     packets = artifacts.probe_packets(stream)
     data = stream.read_bytes()
     frames = artifacts.packet_payloads(data, packets)
-    config = configuration(frames[0])
+    config = config_for(frames[0], 'h264')
     artifacts.write_usdb1(args.output, 1280, 800, 60, frames, config)
     metadata = dict(command=command, ffmpeg=subprocess.check_output(['ffmpeg', '-version'], text=True), scene=args.scene,
                     fixture_sha256=hashlib.sha256(args.output.read_bytes()).hexdigest(), stream_sha256=hashlib.sha256(data).hexdigest(), frames=len(frames))

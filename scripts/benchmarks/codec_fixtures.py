@@ -44,9 +44,11 @@ def config_for(frame, codec):
     required = [7, 8] if codec == 'h264' else [32, 33, 34]
     chunks = {}
     for index, start in enumerate(starts):
+        end = starts[index + 1].start() if index + 1 < len(starts) else len(frame)
+        if start.end() >= end:
+            raise ValueError('empty Annex B NAL')
         nal = frame[start.end()]
         kind = nal & 31 if codec == 'h264' else (nal >> 1) & 63
-        end = starts[index + 1].start() if index + 1 < len(starts) else len(frame)
         if kind in required:
             chunks[kind] = frame[start.start():end]
     if set(chunks) != set(required):

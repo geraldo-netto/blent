@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """T419: matched RGB rectangle and VAAPI H.264 local replay fixtures."""
-import decoder_fixture
+from codec_fixtures import config_for
 import codec_corpus
 import profile_usb_pipeline
 import argparse
@@ -101,7 +101,7 @@ def h264(args, row, policy):
     subprocess.run(command, check=True)
     frames = artifacts.extract_packets(stream)
     assert len(frames) == row['count']
-    config = decoder_fixture.configuration(frames[0])
+    config = config_for(frames[0], 'h264')
     artifacts.write_usdb1(args.output / (stem + '.video'), 1280, 800, 60, frames, config)
     if row['scene'] == 'text' and row['rate'] == 5:
         idle_control(args.output, config, frames)
