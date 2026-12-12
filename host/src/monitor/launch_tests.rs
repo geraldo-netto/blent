@@ -52,10 +52,10 @@ async fn complete(state: &mut Monitor, serial: &str) {
 }
 
 async fn inventory(state: &mut Monitor, serial: &str) {
-    state.inventory_ready(Inventory {
+    state.inventory_ready(Inventory::Devices {
         devices: Some(vec![serial.into()]),
         synthetic: vec![],
-        reconnected: None,
+        reconnect: None,
     });
     assert!(!state.discovery.initial_probes_finished());
     state.reconcile().await;
@@ -85,10 +85,10 @@ async fn t445_new_route_probe_preserves_launch_history_until_identity_is_known()
         1,
         "T445: async identity probe forgot same-device launch"
     );
-    state.inventory_ready(Inventory {
+    state.inventory_ready(Inventory::Devices {
         devices: Some(vec![]),
         synthetic: vec![],
-        reconnected: None,
+        reconnect: None,
     });
     state.reconcile().await;
     inventory(&mut state, "USB").await;
@@ -138,10 +138,10 @@ async fn t445_same_attachment_never_reopens_after_route_repair_or_process_loss()
         2,
         "T445: explicit reopening must remain available"
     );
-    state.inventory_ready(Inventory {
+    state.inventory_ready(Inventory::Devices {
         devices: Some(vec![]),
         synthetic: vec![],
-        reconnected: None,
+        reconnect: None,
     });
     state.reconcile().await;
     state.change_primary(&Some("USB".into()));

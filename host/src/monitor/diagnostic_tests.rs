@@ -26,7 +26,7 @@ async fn t929_missing_adb_reports_only_the_build_supported_requirement() {
         .unwrap()
         .unwrap()
         .unwrap();
-    assert!(result.devices.is_none());
+    assert!(matches!(result, Inventory::Devices { devices: None, .. }));
     state.inventory_ready(result);
     state.stop().await;
     let message = crate::test_logging::text();

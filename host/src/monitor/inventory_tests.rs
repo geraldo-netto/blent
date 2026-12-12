@@ -109,3 +109,120 @@ async fn t2335_busy_inventory_preserves_due_recovery_until_admission() {
     assert_eq!(state.inventory.len(), 1);
     state.stop().await;
 }
+
+fn slow_reconnect(root: &std::path::Path) -> PathBuf {
+    let path = root.join("adb");
+    std::fs::write(
+        &path,
+        r#"#!/bin/sh
+if [ "$1" = devices ]; then
+    echo inventory >> "$0.calls"
+    printf 'List of devices attached\n'
+elif [ "$1" = connect ]; then
+    touch "$0.entered"
+    while [ -e "$0.hold" ]; do sleep 0.02; done
+    echo "connected to $2"
+fi
+"#,
+    )
+    .unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
+    std::fs::write(path.with_extension("hold"), "").unwrap();
+    blent_config::platform::runtime::runtime_dir().unwrap();
+    config::storage::ConfigStore::new(config::config_path().unwrap())
+        .update(|config| {
+            config.wifi_address = "192.0.2.8:5555".into();
+            Ok(())
+        })
+        .unwrap();
+    path
+}
+
+#[tokio::test]
+async fn t2371_inventory_removal_precedes_delayed_reconnect_and_refresh() {
+    if super::tests::isolated(
+        "monitor::inventory_tests::t2371_inventory_removal_precedes_delayed_reconnect_and_refresh",
+    ) {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let adb = slow_reconnect(root.path());
+    let mut state = super::tests::fixture();
+    state.config.adb = adb.to_str().unwrap().into();
+    state
+        .discovery
+        .refresh(vec!["OLD".into()], &state.config.adb);
+    state.discovery.next().await.unwrap();
+    state.queue_inventory(true);
+    let result = tokio::time::timeout(Duration::from_secs(2), state.inventory.join_next()).await;
+    if result.is_err() {
+        std::fs::remove_file(adb.with_extension("hold")).unwrap();
+    }
+    state.inventory_ready(result.unwrap().unwrap().unwrap());
+    assert!(!state.discovery.present("OLD"));
+    wait_for_connect(&adb).await;
+    for _ in 0..8 {
+        state.tick();
+        assert_eq!(state.inventory.len(), 1);
+    }
+    std::fs::remove_file(adb.with_extension("hold")).unwrap();
+    let result = state.inventory.join_next().await.unwrap().unwrap();
+    state.inventory_ready(result);
+    assert!(state.wifi_announced);
+    assert_eq!(
+        std::fs::read_to_string(adb.with_extension("calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        2
+    );
+    state.queue_inventory(false);
+    let result = state.inventory.join_next().await.unwrap().unwrap();
+    state.inventory_ready(result);
+    assert_eq!(
+        std::fs::read_to_string(adb.with_extension("calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        3
+    );
+    state.stop().await;
+}
+
+#[tokio::test]
+async fn t2371_shutdown_during_reconnect_leaves_native_worker_funded() {
+    if super::tests::isolated(
+        "monitor::inventory_tests::t2371_shutdown_during_reconnect_leaves_native_worker_funded",
+    ) {
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let adb = slow_reconnect(root.path());
+    let mut state = super::tests::fixture();
+    state.config.adb = adb.to_str().unwrap().into();
+    state.queue_inventory(true);
+    let list = state.inventory.join_next().await.unwrap().unwrap();
+    state.inventory_ready(list);
+    wait_for_connect(&adb).await;
+    state.stop().await;
+    std::fs::remove_file(adb.with_extension("hold")).unwrap();
+    drop(blent::wifi::ProcessExit);
+    // Two inventories through connect and one final compensation observation.
+    assert_eq!(
+        std::fs::read_to_string(adb.with_extension("calls"))
+            .unwrap()
+            .lines()
+            .count(),
+        3
+    );
+}
+
+async fn wait_for_connect(adb: &std::path::Path) {
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !adb.with_extension("entered").exists() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+}

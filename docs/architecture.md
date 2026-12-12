@@ -790,7 +790,9 @@ owns up to four concurrent identity/package probe sequences; device mutation
 jobs own up to four forwarding/launch/recovery sequences, with one mutation
 owner per transport. The two reverse routes and app launch stay ordered within
 that owner. A separate single job serializes this monitor's global inventory
-and Wi-Fi reconnect commands; it does not serialize independent CLI invocations.
+and Wi-Fi reconnect commands. It publishes each completed inventory before
+starting a due reconnect. A busy job keeps recovery due until the next free
+tick. Independent CLI invocations remain separate.
 Existing eligible devices remain available while their refresh is pending.
 Known physical identities keep the USB preference and stable primary selection.
 

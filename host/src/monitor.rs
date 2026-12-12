@@ -46,10 +46,13 @@ enum Mutation {
     Forwarding,
 }
 
-struct Inventory {
-    devices: Option<Vec<String>>,
-    synthetic: Vec<String>,
-    reconnected: Option<String>,
+enum Inventory {
+    Devices {
+        devices: Option<Vec<String>>,
+        synthetic: Vec<String>,
+        reconnect: Option<WifiReconnect>,
+    },
+    Reconnected(Option<String>),
 }
 
 enum Event {
@@ -211,31 +214,40 @@ impl Monitor {
             let devices = adb_inventory::query(&adb).await;
             let mut synthetic = Vec::new();
             add_fake_tablets(&mut synthetic);
-            let reconnected = if let Some(path) = path.ok().filter(|_| reconnect) {
-                WifiReconnect::new(path, adb).connect().await
-            } else {
-                None
-            };
-            Inventory {
+            Inventory::Devices {
                 devices,
                 synthetic,
-                reconnected,
+                reconnect: path.ok().filter(|_| reconnect).map(|path| WifiReconnect::new(path, adb)),
             }
         });
     }
 
     fn inventory_ready(&mut self, result: Inventory) {
-        if let Some(address) = result.reconnected {
-            if !self.wifi_announced {
+        match result {
+            Inventory::Devices {
+                devices,
+                synthetic,
+                reconnect,
+            } => {
+                self.refresh_devices(devices, synthetic);
+                if let Some(job) = reconnect {
+                    // The completed list just vacated the sole global ADB job.
+                    self.inventory
+                        .spawn(async move { Inventory::Reconnected(job.connect().await) });
+                }
+            }
+            Inventory::Reconnected(Some(address)) if !self.wifi_announced => {
                 info!("Reconnected to the tablet over Wi-Fi ({address})");
                 self.wifi_announced = true;
             }
+            Inventory::Reconnected(_) => {}
         }
-        let Some(devices) = adb_inventory::with_synthetic(
-            result.devices,
-            self.discovery.inventory(),
-            result.synthetic,
-        ) else {
+    }
+
+    fn refresh_devices(&mut self, devices: Option<Vec<String>>, synthetic: Vec<String>) {
+        let Some(devices) =
+            adb_inventory::with_synthetic(devices, self.discovery.inventory(), synthetic)
+        else {
             return;
         };
         self.launches.refresh(&devices);
