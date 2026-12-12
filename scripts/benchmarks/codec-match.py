@@ -1,13 +1,10 @@
 #!/usr/bin/env python3
 """T400: refine quantizers against three objective H.264 quality floors."""
+import codec_artifacts
+import codec_host as HOST
 import argparse
-import importlib.util
 import json
 from pathlib import Path
-
-SPEC = importlib.util.spec_from_file_location('codec_host', Path(__file__).with_name('codec-host.py'))
-HOST = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(HOST)
 
 
 def acceptable(row, reference, tolerance):
@@ -28,8 +25,8 @@ def measure(args, meta, scene, encoder, quantizer):
     row = json.loads(result.read_text())
     if row['returncode'] != 0:
         raise RuntimeError(f'encoder failed: {result}')
-    HOST.ARTIFACTS.identity(row, scene['scene'], encoder, quantizer)
-    HOST.ARTIFACTS.measurement(row, result, args.corpus, meta, scene)
+    codec_artifacts.identity(row, scene['scene'], encoder, quantizer)
+    codec_artifacts.measurement(row, result, args.corpus, meta, scene)
     return row, str(result)
 
 

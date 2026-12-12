@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """T608 real kernel TCP/UDP under netem, only inside a new network namespace."""
+import camera_socket as WIRE
 import argparse
 import concurrent.futures
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -14,10 +14,6 @@ import subprocess
 import time
 from camera_datagram import Receiver, fragments
 
-ROOT = Path(__file__).resolve().parent
-SPEC = importlib.util.spec_from_file_location('wire', ROOT / 'camera-socket.py')
-WIRE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(WIRE)
 SCENARIOS = {
     'clean': ['limit', '256'],
     'loss-jitter': ['delay', '12ms', '6ms', 'distribution', 'normal', 'loss', '0.5%',
@@ -46,6 +42,10 @@ def read_greeting(stream, token):
     bitrate = int.from_bytes(WIRE.exact(stream, 2), 'big')
     if not all(33 <= byte <= 126 for byte in name) or not 256 <= bitrate <= 20000:
         raise ValueError('invalid encoder report')
+    return greeting_geometry(header, token)
+
+
+def greeting_geometry(header, token):
     capture, output = struct.unpack('!2H', header[94:98]), struct.unpack('!2H', header[98:])
     valid = (header[:8] == MAGIC and header[8:72] == token.encode() and header[72] <= 1
              and header[73] <= 3 and all(capture + output)

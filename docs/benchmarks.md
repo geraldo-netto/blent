@@ -7,6 +7,14 @@ speedup measurement** comparing upstream with the current fork.
 For tuning, start with [video settings](video-codecs.md), [pipe capacity](pipe-buffer.md)
 and [scheduling](scheduling.md).
 
+## Python benchmark entry points
+
+Run benchmark commands from `scripts/benchmarks`, for example
+`python3 scripts/benchmarks/codec-latency.py --help` from the repository root.
+When extending a benchmark, import the module that owns the operation.
+For example, `codec_latency` owns paced replay, `codec_artifacts` owns packet
+and fixture framing, and `decoder_device` drives individual decoder trials.
+
 ## Running tablet probes
 
 Build the probe APK on the host. Pass it to the device driver with `--apk`.

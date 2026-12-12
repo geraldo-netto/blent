@@ -1,5 +1,5 @@
 """T461: decoder error concealment must not become a quality measurement."""
-import importlib.util
+import sys
 from pathlib import Path
 import re
 import subprocess
@@ -8,9 +8,8 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location('codec_host', ROOT / 'scripts/benchmarks/codec-host.py')
-HOST = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(HOST)
+sys.path.insert(0, str(ROOT / 'scripts/benchmarks'))
+import codec_host as HOST
 FIXTURE = ROOT / 'testdata/t461-corrupt-hevc.hevc'
 
 

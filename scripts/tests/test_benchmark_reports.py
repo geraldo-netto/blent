@@ -123,7 +123,7 @@ class StatisticsTests(unittest.TestCase):
         self.assertIsNone(load('summarize-decoder').percentile([], .95))
         self.assertIsNone(load('summarize').distribution([]))
         with self.assertRaisesRegex(ValueError, 'missing timing observations'):
-            load('summarize-profile-selection').percentiles([])
+            load('summarize_profile_selection').percentiles([])
 
     def test_t2262_distributions_preserve_summary_shape_and_missing_samples(self):
         values = [8, 2, 2, 6]
@@ -159,7 +159,7 @@ class StatisticsTests(unittest.TestCase):
         stats = load('benchmark_stats')
         self.assertEqual(stats.group_by(rows, keys), {('text', 60): [second, first], ('text', 30): [third]})
         self.assertEqual(stats.group_by([], keys), {})
-        report = load('summarize-profile-selection')
+        report = load('summarize_profile_selection')
         self.assertEqual(report.aggregate([], keys, 'times'), [])
         self.assertEqual(report.aggregate(rows, keys, 'times'), [
             dict(scene='text', rate=30, runs=1, median_run_percentiles=third['times']),
@@ -192,7 +192,7 @@ class ReportTests(unittest.TestCase):
             self.assertEqual(result['usb_phases'][0]['samples'], 3)
 
     def test_t497_profile_report_rejects_duplicates_interruptions_and_receipt_changes(self):
-        module = load('summarize-profile-selection')
+        module = load('summarize_profile_selection')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             write(root/'trial-0/request.json', dict(scene='text', encoder='h264_vaapi', rate=1))

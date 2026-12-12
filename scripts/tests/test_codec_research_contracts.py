@@ -16,6 +16,7 @@ from unittest.mock import patch
 from PIL import Image, ImageFont
 
 BENCH = Path(__file__).resolve().parents[1] / 'benchmarks'
+sys.path.insert(0, str(BENCH))
 
 
 def load(name):
@@ -26,7 +27,7 @@ def load(name):
 
 
 HOST, FIXTURES, MATCH, CORPUS, ADMISSION, LATENCY = map(load, [
-    'codec-host', 'codec-fixtures', 'codec-match', 'codec-corpus', 'frame-admission', 'codec-latency'])
+    'codec_host', 'codec_fixtures', 'codec-match', 'codec_corpus', 'frame-admission', 'codec_latency'])
 
 
 def corpus(root, width=1280, height=800, frames=2):
@@ -51,7 +52,7 @@ class CodecResearchTests(unittest.TestCase):
             root = Path(directory)
             source, meta, scene = corpus(root)
             sweep = root/'sweep'
-            command(HOST, ['--corpus', source, '--output', sweep, '--encoder', 'libx264', '--quality', '18'])
+            command(load('codec-host'), ['--corpus', source, '--output', sweep, '--encoder', 'libx264', '--quality', '18'])
             result = sweep/'text-libx264-q18/result.json'
             row = json.loads(result.read_text())
             self.assertEqual(row['decoded_frames'], 2)
@@ -61,11 +62,11 @@ class CodecResearchTests(unittest.TestCase):
                             selection=dict(path=str(result), result=row))
             selection = root/'selection.json'
             selection.write_text(json.dumps(dict(selections=[selected])))
-            command(FIXTURES, ['--corpus', source, '--selection', selection, '--output', root/'export'])
+            command(load('codec-fixtures'), ['--corpus', source, '--selection', selection, '--output', root/'export'])
             exported = json.loads((root/'export/metadata.json').read_text())['fixtures'][0]
             self.assertEqual((exported['codec'], exported['frames']), ('h264', 2))
             self.assertGreater(exported['config_bytes'], 0)
-            command(LATENCY, ['--corpus', source, '--selection', selection, '--output', root/'latency',
+            command(load('codec-latency'), ['--corpus', source, '--selection', selection, '--output', root/'latency',
                              '--encoder', 'libx264', '--trials', '2'])
             timing = json.loads((root/'latency/text-libx264-1/result.json').read_text())
             self.assertEqual([row['pts'] for row in timing['packets']], [0, 1])
@@ -106,7 +107,7 @@ class CodecResearchTests(unittest.TestCase):
                     self.assertEqual(argv[-2:], ['-y', str(root/'encoded')])
             with self.assertRaises(ValueError): HOST.codec_options('unknown', 18)
             with self.assertRaises(SystemExit):
-                command(HOST, ['--corpus', source, '--output', root/'invalid', '--encoder', 'libx264'])
+                command(load('codec-host'), ['--corpus', source, '--output', root/'invalid', '--encoder', 'libx264'])
             self.assertFalse((root/'invalid').exists())
 
     def test_t497_failed_encoder_retains_diagnostics_without_quality_claim(self):

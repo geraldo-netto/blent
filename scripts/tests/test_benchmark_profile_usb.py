@@ -12,6 +12,8 @@ import zlib
 BENCH = Path(__file__).resolve().parents[1] / 'benchmarks'
 sys.path.insert(0, str(BENCH))
 import profile_usb_wire as WIRE
+import shared_usb
+import summarize_profile_selection
 import profile_usb_pipeline as PIPELINE
 SPEC = importlib.util.spec_from_file_location('profile_usb', BENCH / 'profile-usb.py')
 DRIVER = importlib.util.module_from_spec(SPEC)
@@ -20,13 +22,12 @@ SPEC.loader.exec_module(DRIVER)
 
 class ProfileUsbTests(unittest.TestCase):
     def test_t2263_shared_replay_preserves_a_preexisting_endpoint(self):
-        shared = PIPELINE.module('shared-usb')
         device = Mock()
         device.capture.return_value = 'UsbFfs tcp:49321 tcp:20202'
         with patch('socket.socket') as factory:
             factory.return_value.__enter__.return_value.getsockname.return_value = ('127.0.0.1', 49321)
             with self.assertRaisesRegex(RuntimeError, 'route already exists'):
-                shared.one(device, SimpleNamespace(output=Path('unused')), 0, 'fifo')
+                shared_usb.one(device, SimpleNamespace(output=Path('unused')), 0, 'fifo')
         self.assertEqual([call.args for call in device.capture.call_args_list], [('reverse', '--list')])
 
     def test_t2263_route_cleanup_requires_exact_endpoints(self):
@@ -70,7 +71,7 @@ class ProfileUsbTests(unittest.TestCase):
             self.addCleanup(peer.close)
         device.capture.side_effect = routes
         device.launch.side_effect = launch
-        metadata = {'selection': {'decoder_selection': PIPELINE.module('shared-usb').CHOICE}}
+        metadata = {'selection': {'decoder_selection': shared_usb.CHOICE}}
         with WIRE.replay_session(device, 'test', metadata, BENCH, accept_timeout=5, io_timeout=4) as (_, acks):
             self.assertTrue(acks.thread.is_alive())
         self.assertEqual(observations[-1], '')
@@ -138,18 +139,17 @@ class ProfileUsbTests(unittest.TestCase):
                 DRIVER.trial(SimpleNamespace(serial='test'), {}, {}, {}, 0)
 
     def test_t479_summary_joins_correlated_intervals_without_adding_percentiles(self):
-        summary = PIPELINE.module('summarize-profile-selection')
         frames = [dict(admitted_ns=index * 1_000_000_000) for index in range(4)]
         packets = [dict(sequence=index + 1, ready_ns=frame['admitted_ns'] + 2_000_000)
                    for index, frame in enumerate(frames)]
         acks = {index + 1: dict(acknowledged_ns=frame['admitted_ns'] + 12_000_000)
                 for index, frame in enumerate(frames)}
-        result = summary.usb_phase(dict(frames=frames, packets=packets), acks, 0, 1)
+        result = summarize_profile_selection.usb_phase(dict(frames=frames, packets=packets), acks, 0, 1)
         self.assertEqual(result['raw_write_to_ack_ms']['p95'], 12)
         self.assertEqual(result['packet_ready_to_ack_ms']['p95'], 10)
         acks[4]['acknowledged_ns'] = 0
         with self.assertRaises(ValueError):
-            summary.usb_phase(dict(frames=frames, packets=packets), acks, 0, 1)
+            summarize_profile_selection.usb_phase(dict(frames=frames, packets=packets), acks, 0, 1)
 
 
 if __name__ == '__main__':

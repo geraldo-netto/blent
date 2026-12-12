@@ -1,5 +1,5 @@
 """T399: reject misleading replay provenance before any visual workload."""
-import importlib.util
+import sys
 import json
 from pathlib import Path
 import tempfile
@@ -7,10 +7,8 @@ from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
-PATH = Path(__file__).resolve().parents[1] / 'benchmarks/decoder-plan.py'
-SPEC = importlib.util.spec_from_file_location('decoder_plan', PATH)
-BENCH = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(BENCH)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'benchmarks'))
+import decoder_plan as BENCH
 
 
 class DecoderPlanTests(unittest.TestCase):

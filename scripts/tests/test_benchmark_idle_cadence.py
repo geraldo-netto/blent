@@ -4,8 +4,8 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'benchmarks'))
-import profile_usb_pipeline as pipeline
-REPORT = pipeline.module('summarize-idle-cadence')
+from importlib import import_module
+REPORT = import_module('summarize-idle-cadence')
 
 
 class IdleCadenceTests(unittest.TestCase):

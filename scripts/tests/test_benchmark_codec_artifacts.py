@@ -11,6 +11,7 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1] / 'benchmarks'
+sys.path.insert(0, str(ROOT))
 
 
 def load(name):
@@ -20,8 +21,11 @@ def load(name):
     return module
 
 
-HOST, MATCH, LATENCY, FIXTURES = map(load, ['codec-host', 'codec-match', 'codec-latency', 'codec-fixtures'])
-ARTIFACTS = load('codec_artifacts')
+import codec_artifacts as ARTIFACTS
+import codec_host as HOST
+import codec_latency as LATENCY
+
+MATCH, FIXTURES = map(load, ['codec-match', 'codec-fixtures'])
 
 
 def fixture(root):
@@ -52,6 +56,20 @@ def fixture(root):
 
 
 class ArtifactTests(unittest.TestCase):
+    def test_t2266_rect_fixture_reports_the_complete_encoded_stream(self):
+        rect = load('rect-fixtures')
+        frame = bytes.fromhex('000001670100000168020000016503')
+        stream = frame + b'extra bytes outside the sampled packet'
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            (output / 'motion-60.h264').write_bytes(stream)
+            row = dict(scene='motion', rate=60, count=1)
+            with patch.object(rect.subprocess, 'run'), patch.object(rect.artifacts, 'extract_packets', return_value=[frame]):
+                rect.h264(SimpleNamespace(output=output), row, dict(options=[]))
+            self.assertEqual(row['h264_bytes'], len(stream))
+            self.assertEqual(row['h264_sha256'], hashlib.sha256(stream).hexdigest())
+            self.assertTrue((output / 'motion-60.video').is_file())
+
     def test_t2267_packet_probe_selects_optional_flags(self):
         result = json.dumps(dict(packets=[dict(pos='0', size='2', flags='K_')]))
         with patch.object(ARTIFACTS.subprocess, 'check_output', return_value=result) as probe:

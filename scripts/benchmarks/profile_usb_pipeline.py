@@ -1,5 +1,5 @@
 """Stock production encoder policy over a separately measured USB replay route."""
-import importlib.util
+import codec_latency as LATENCY
 import json
 import mmap
 import os
@@ -11,14 +11,6 @@ from profile_usb_wire import TeePackets
 import profile_process as owned
 
 
-def module(name):
-    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(name + '.py'))
-    result = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(result)
-    return result
-
-
-LATENCY = module('codec-latency')
 ROOT = Path(__file__).resolve().parents[2]
 
 

@@ -1,6 +1,6 @@
 """T518: corpus generation owns and closes the source it hashes."""
-import importlib.util
 from pathlib import Path
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -8,10 +8,8 @@ from unittest.mock import patch
 
 from PIL import Image
 
-SOURCE = Path(__file__).resolve().parents[1]/'benchmarks/codec-corpus.py'
-SPEC = importlib.util.spec_from_file_location('codec_corpus', SOURCE)
-CORPUS = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(CORPUS)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'benchmarks'))
+import codec_corpus as CORPUS
 
 
 class CorpusOwnershipTests(unittest.TestCase):

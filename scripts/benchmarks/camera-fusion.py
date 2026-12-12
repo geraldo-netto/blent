@@ -4,24 +4,19 @@ A fused FFmpeg split shares synchronous output backpressure. The existing decode
 latest-value fanout can retain one bounded sink frame while preview keeps moving.
 No real V4L2 node is opened. This is a pipe-stall replay, not V4L2 acceptance.
 """
-import importlib.util
+import camera_decode
 import json
 import os
 from pathlib import Path
 import select
 import subprocess
-import sys
 import tempfile
 import time
-
-spec = importlib.util.spec_from_file_location('camera_decode', Path(__file__).with_name('camera-decode.py'))
-decode = importlib.util.module_from_spec(spec)
-spec.loader.exec_module(decode)
 
 
 def trial(path, fused):
     read_fd, write_fd = os.pipe()
-    base = decode.command(160, 120, 'software', False)
+    base = camera_decode.command(160, 120, 'software', False)
     base[base.index('pipe:0')] = str(path)
     if fused:
         at = base.index('-vf')
@@ -61,7 +56,7 @@ def trial(path, fused):
 def main():
     with tempfile.TemporaryDirectory(prefix='blent-camera-fusion-') as temporary:
         root=Path(temporary)
-        decode.source(root,160,120,300)
+        camera_decode.source(root,160,120,300)
         rows=[trial(root/'160x120.h264',mode) for mode in [False,True]]
         assert rows[0]['complete_preview_frames']==300, rows
         assert rows[1]['complete_preview_frames']<300, rows

@@ -14,6 +14,7 @@ DIRECTORY = Path(__file__).resolve().parents[1] / 'benchmarks'
 sys.path.insert(0, str(DIRECTORY))
 
 import profile_usb_wire as wire
+import shared_usb
 
 
 def module(name):
@@ -30,7 +31,7 @@ class CompletionTests(unittest.TestCase):
         self.assertEqual(targets, [], 'T485: completion relaunched Blent over the next app')
 
     def test_t485_decoder_matrix_completion_does_not_choose_foreground_app(self):
-        device = module('decoder-device')
+        device = module('decoder_device')
         with tempfile.TemporaryDirectory() as directory:
             args = SimpleNamespace(output=Path(directory) / 'output', serial='fixture', seconds=1,
                                    warmup=0, trials=1, variants=[('candidate', 'legacy')])
@@ -40,7 +41,7 @@ class CompletionTests(unittest.TestCase):
             self.assert_no_relaunch(capture)
 
     def test_t485_explicit_plan_completion_does_not_choose_foreground_app(self):
-        plan = module('decoder-plan')
+        plan = module('decoder_plan')
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / 'plan.json').write_text(json.dumps([dict(scene='motion', fixture='clip.bin',
@@ -69,7 +70,7 @@ class CompletionTests(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as directory:
             args = SimpleNamespace(output=Path(directory), serial='fixture')
-            choice = driver.PIPELINE.module('shared-usb').CHOICE
+            choice = shared_usb.CHOICE
             row = dict(scene='motion', rate=60, encoder='libx264', selection=dict(decoder_selection=choice))
             with patch.object(driver.Device, 'require_foreground'), \
                     patch.object(driver, 'stream', return_value=result), \

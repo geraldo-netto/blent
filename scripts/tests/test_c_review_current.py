@@ -8,9 +8,9 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
-import profile_usb_pipeline as pipeline
+from importlib import import_module
 
-review = pipeline.module("c-review-performance")
+review = import_module("c-review-performance")
 
 
 class CurrentSources(unittest.TestCase):

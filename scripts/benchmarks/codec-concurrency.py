@@ -1,15 +1,11 @@
 #!/usr/bin/env python3
 """T400: paired VAAPI async-depth latency at one, two and four live encoders."""
+import codec_latency as LATENCY
 import argparse
 from concurrent.futures import ThreadPoolExecutor
-import importlib.util
 import json
 from pathlib import Path
 from types import SimpleNamespace
-
-SPEC = importlib.util.spec_from_file_location('codec_latency', Path(__file__).with_name('codec-latency.py'))
-LATENCY = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(LATENCY)
 
 
 def run_group(args, meta, scene, selection, depth, clients, number):

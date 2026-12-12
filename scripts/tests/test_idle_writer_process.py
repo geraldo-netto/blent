@@ -1,7 +1,6 @@
 """T1108: progressing benchmark tools retain original child/pipe ownership."""
 import io
 import json
-import os
 from pathlib import Path
 import signal
 import subprocess
@@ -11,8 +10,10 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'benchmarks'))
-import profile_usb_pipeline as pipeline
-IDLE = pipeline.module('idle-writer')
+from importlib import import_module
+from profile_usb_pipeline import policies
+
+IDLE = import_module('idle-writer')
 import profile_process as owned
 
 
@@ -112,7 +113,7 @@ class IdleWriterProcessTest(unittest.TestCase):
         self.settled()
 
     def test_t1108_policy_build_is_offline_locked_and_has_no_elapsed_kill_cap(self):
-        self.assertIn('libx264', pipeline.policies(60, 20000, 18))
+        self.assertIn('libx264', policies(60, 20000, 18))
         self.settled()
         self.assertIn('--offline', self.originals[0].args)
         self.assertIn('--locked', self.originals[0].args)

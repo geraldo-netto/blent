@@ -12,8 +12,8 @@ import profile_usb_pipeline as P
 from android_device import Device
 from profile_usb_wire import replay_session
 import thread_ramp_common as C
+import shared_usb as USB
 
-USB = P.module('shared-usb')
 META = dict(width=1280, height=800, fps=60, frames=360)
 
 

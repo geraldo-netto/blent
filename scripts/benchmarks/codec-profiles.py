@@ -1,22 +1,12 @@
 #!/usr/bin/env python3
 """T400: isolate stock VAAPI H.264 profile/entropy controls and preserve fixtures."""
+import codec_host as HOST
+import codec_fixtures as FIXTURE
 import argparse
 import hashlib
-import importlib.util
 import json
 from pathlib import Path
 import shutil
-from types import SimpleNamespace
-
-
-def module(name):
-    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(name + '.py'))
-    result = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(result)
-    return result
-
-
-HOST, FIXTURE = module('codec-host'), module('codec-fixtures')
 
 
 def trial(args, meta, scene, profile, coder):

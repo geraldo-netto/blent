@@ -4,9 +4,8 @@ import argparse
 import json
 from pathlib import Path
 import subprocess
-import profile_usb_pipeline as pipeline
+import summarize_profile_selection as SUMMARY
 
-SUMMARY = pipeline.module('summarize-profile-selection')
 
 
 def validate_packets(phase, probed):

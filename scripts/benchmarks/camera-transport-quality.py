@@ -1,17 +1,13 @@
 #!/usr/bin/env python3
 """T608: independently decode surviving reference chains and quantify frame loss."""
+import camera_socket as WIRE
 import argparse
-import importlib.util
 import json
 import math
 from pathlib import Path
 import subprocess
 import numpy as np
 
-ROOT = Path(__file__).resolve().parent
-SPEC = importlib.util.spec_from_file_location('wire', ROOT / 'camera-socket.py')
-WIRE = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(WIRE)
 PIXELS = 1280 * 720
 
 

@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """T419: matched RGB rectangle and VAAPI H.264 local replay fixtures."""
+import decoder_fixture
+import codec_corpus
+import profile_usb_pipeline
 import argparse
 import ctypes as C
 import hashlib
-import importlib.util
 import json
 from pathlib import Path
 import re
@@ -13,13 +15,6 @@ import numpy as np
 from PIL import Image, ImageFont
 from rect_codecs import RectCodecs
 import codec_artifacts as artifacts
-
-
-def module(name):
-    spec = importlib.util.spec_from_file_location(name, Path(__file__).with_name(name + '.py'))
-    result = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(result)
-    return result
 
 
 def hashing(folder):
@@ -32,14 +27,14 @@ def hashing(folder):
     return library.rect_rgb_hash
 
 
-def picture(corpus, base, photo, scene, number):
+def picture(base, photo, scene, number):
     if scene == 'scroll':
         return np.roll(np.asarray(base), -number * 5, axis=0).copy()
     if scene == 'photo':
         frame = base.copy()
         frame.paste(photo, (300 + number % 120, 0))
         return np.asarray(frame)
-    return np.asarray(corpus.paint(scene, base, number))
+    return np.asarray(codec_corpus.paint(scene, base, number))
 
 
 def changed(frame, previous, refresh):
@@ -54,7 +49,7 @@ def changed(frame, previous, refresh):
     return (x0, y0, x1 - x0, y1 - y0), np.ascontiguousarray(frame[y0:y1, x0:x1]).tobytes()
 
 
-def records(args, scene, rate, corpus, base, photo, codecs, hash_rgb):
+def records(args, scene, rate, base, photo, codecs, hash_rgb):
     count = 120 if rate == 60 else 20
     previous = np.zeros((800, 1280, 3), dtype=np.uint8)
     rows = []
@@ -65,7 +60,7 @@ def records(args, scene, rate, corpus, base, photo, codecs, hash_rgb):
             output.write(struct.pack('>6I', 0x54523431, codec, 1280, 800, rate, count))
         with raw.open('wb') as rgb:
             for number in range(count):
-                frame = picture(corpus, base, photo, scene, number)
+                frame = picture(base, photo, scene, number)
                 rgb.write(frame.tobytes())
                 region, payload = changed(frame, previous, number % rate == 0)
                 rows.append(write_update(files, codecs, hash_rgb, region, payload, frame, previous))
@@ -106,14 +101,14 @@ def h264(args, row, policy):
     subprocess.run(command, check=True)
     frames = artifacts.extract_packets(stream)
     assert len(frames) == row['count']
-    config = module('decoder-fixture').configuration(frames[0])
+    config = decoder_fixture.configuration(frames[0])
     artifacts.write_usdb1(args.output / (stem + '.video'), 1280, 800, 60, frames, config)
     if row['scene'] == 'text' and row['rate'] == 5:
         idle_control(args.output, config, frames)
-    subprocess.run(['ffmpeg', '-v', 'error', '-i', str(stream), '-f', 'null', '-'], check=True,
-                   stderr=(args.output / (stem + '-decode.log')).open('w'))
+    with (args.output / (stem + '-decode.log')).open('w') as log:
+        subprocess.run(['ffmpeg', '-v', 'error', '-i', str(stream), '-f', 'null', '-'], check=True, stderr=log)
     row['encoder_command'] = command
-    row['h264_bytes'] = len(data)
+    row['h264_bytes'] = stream.stat().st_size
     row['h264_sha256'] = sha(stream)
 
 
@@ -141,14 +136,13 @@ def main():
     parser.add_argument('--photo', required=True, type=Path)
     args = parser.parse_args()
     args.output.mkdir(exist_ok=True)
-    corpus = module('codec-corpus')
-    base = corpus.desktop(ImageFont.truetype(str(args.font), 18))
+    base = codec_corpus.desktop(ImageFont.truetype(str(args.font), 18))
     photo = Image.open(args.photo).convert('RGB').resize((800, 800), Image.Resampling.LANCZOS)
     codecs, hash_rgb = RectCodecs(), hashing(args.output)
-    policies = module('profile_usb_pipeline').policies(60, 20000, 18)
+    policies = profile_usb_pipeline.policies(60, 20000, 18)
     rows = []
     for scene, rate in [('text', 5), ('pen', 60), ('motion', 60), ('scroll', 60), ('photo', 60)]:
-        row = records(args, scene, rate, corpus, base, photo, codecs, hash_rgb)
+        row = records(args, scene, rate, base, photo, codecs, hash_rgb)
         h264(args, row, policies['h264_vaapi_baseline'])
         rows.append(row)
         print(scene, 'complete', flush=True)

@@ -1,5 +1,4 @@
 """T430: encoder stalls cannot bypass the paced replay deadline."""
-import importlib.util
 import json
 import os
 from pathlib import Path
@@ -10,14 +9,12 @@ import sys
 import tempfile
 import unittest
 
-SCRIPT = Path(__file__).resolve().parents[1] / 'benchmarks/codec-latency.py'
+BENCHMARKS = Path(__file__).resolve().parents[1] / 'benchmarks'
 
 
 def replay_probe(folder, program):
-    sys.path.insert(0, str(SCRIPT.parent))
-    spec = importlib.util.spec_from_file_location('latency', SCRIPT)
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    sys.path.insert(0, str(BENCHMARKS))
+    import codec_latency as module
     module.REPLAY_GRACE_SECONDS = 0.15
     source = folder / 'input.nv12'
     source.write_bytes(bytes(128 * 128 * 3 // 2))

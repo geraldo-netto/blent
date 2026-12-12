@@ -3,69 +3,10 @@
 import argparse
 import hashlib
 import json
-import math
 from pathlib import Path
 import subprocess
-from PIL import Image, ImageDraw, ImageFont
-
-WIDTH, HEIGHT, FPS = 1280, 800, 60
-
-
-def desktop(font):
-    image = Image.new('RGB', (WIDTH, HEIGHT), '#151b25')
-    draw = ImageDraw.Draw(image)
-    draw.rectangle((0, 0, WIDTH, 42), fill='#303949')
-    draw.text((24, 8), 'Blent synthetic desktop / codec research', font=font, fill='white')
-    lines = ['fn render(frame: &Frame) -> Result<()> {', '    let sequence = frame.sequence();',
-             '    queue_pixels(frame.data(), sequence)?;', '    Ok(())', '}',
-             '0123456789  abcdefghijklmnopqrstuvwxyz', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ',
-             '1px edges | [] {} () <> / \\ + - = @ # %']
-    for row in range(28):
-        color = ['#dde6ee', '#54dac8', '#ffda75', '#95b8ff'][row % 4]
-        draw.text((24, 62 + 24 * row), lines[row % len(lines)], font=font, fill=color)
-    draw.rectangle((650, 58, 1256, 770), outline='#707d91', width=1)
-    return image
-
-
-def paint(scene, base, number):
-    image = base.copy()
-    draw = ImageDraw.Draw(image)
-    if scene == 'pen':
-        points = [(670 + point * 2, 400 + int(160 * math.sin(point / 17))) for point in range(number + 2)]
-        draw.line(points, fill='#63e7ee', width=3)
-        x, y = points[-1]
-        draw.ellipse((x-6, y-6, x+6, y+6), fill='white')
-    elif scene == 'motion':
-        for row in range(14):
-            for col in range(12):
-                x = 650 + ((col * 55 + number * 7) % 606)
-                y = 58 + row * 50
-                color = ((col*41+number*3) % 256, (row*31+number) % 256, (col*17+row*13) % 256)
-                draw.rectangle((x, y, min(x+45, 1255), y+40), fill=color)
-    return image
-
-
-def corpus(scene, args, base):
-    target = args.output / (scene + '.nv12')
-    command = ['ffmpeg', '-hide_banner', '-loglevel', 'warning', '-f', 'rawvideo', '-pixel_format', 'rgb24',
-               '-video_size', f'{WIDTH}x{HEIGHT}', '-framerate', str(FPS), '-i', 'pipe:0',
-               '-vf', 'scale=in_range=full:out_range=limited:out_color_matrix=bt709,format=nv12',
-               '-frames:v', str(args.frames), '-f', 'rawvideo', '-y', str(target)]
-    with (args.output / (scene + '-generation.log')).open('w') as log:
-        child = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=log)
-        try:
-            for number in range(args.frames):
-                child.stdin.write(paint(scene, base, number).tobytes())
-            child.stdin.close()
-            if child.wait(timeout=60) != 0:
-                raise RuntimeError(f'corpus conversion failed: {scene}')
-        finally:
-            if child.poll() is None:
-                child.kill()
-                child.wait()
-    with target.open('rb') as source:
-        digest = hashlib.file_digest(source, 'sha256').hexdigest()
-    return dict(scene=scene, path=target.name, sha256=digest, bytes=target.stat().st_size, command=command)
+from PIL import ImageFont
+from codec_corpus import FPS, HEIGHT, WIDTH, corpus, desktop
 
 
 def main():

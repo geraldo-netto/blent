@@ -11,11 +11,12 @@ import struct
 import profile_process as owned
 import time
 from android_device import Device
+import codec_artifacts
+import decoder_device as DEVICE
+import decoder_plan as PLAN
 import profile_usb_pipeline as PIPELINE
 from profile_usb_wire import replay_session
 
-PLAN = PIPELINE.module('decoder-plan')
-DEVICE = PLAN.DEVICE
 PACKAGE = 'com.blent.decoderbench.candidate'
 
 
@@ -90,8 +91,11 @@ def run(args):
     PLAN.verify_apk(args.serial, provenance)
     policies = PIPELINE.policies(meta['fps'], 20000, 18)
     for scene in meta['scenes']:
-        PIPELINE.LATENCY.HOST.ARTIFACTS.raw(args.corpus, meta, scene)
-    sources = [Path(__file__), Path(PIPELINE.__file__), Path(__file__).with_name('profile_usb_wire.py')]
+        codec_artifacts.raw(args.corpus, meta, scene)
+    scripts = Path(__file__).parent
+    sources = [Path(__file__), Path(PIPELINE.__file__), Path(PLAN.__file__), Path(DEVICE.__file__),
+               Path(codec_artifacts.__file__), scripts / 'codec_latency.py', scripts / 'codec_host.py',
+               scripts / 'profile_usb_wire.py']
     source_hashes = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in sources}
     archive_sources(args.output, sources)
     metadata = dict(corpus=meta, plan=rows, provenance=provenance, policies=policies, scripts=source_hashes,

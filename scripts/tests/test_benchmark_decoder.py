@@ -1,5 +1,4 @@
 """T386: benchmark provenance must describe the trials actually requested."""
-import importlib.util
 import base64
 import json
 from pathlib import Path
@@ -10,12 +9,10 @@ import sys
 import xml.etree.ElementTree as ET
 from unittest.mock import patch
 
-PATH = Path(__file__).resolve().parents[1] / 'benchmarks/decoder-device.py'
+PATH = Path(__file__).resolve().parents[1] / 'benchmarks/decoder_device.py'
 sys.path.insert(0, str(PATH.parent))
 import android_project as project
-SPEC = importlib.util.spec_from_file_location('decoder_device', PATH)
-BENCH = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(BENCH)
+import decoder_device as BENCH
 
 
 class DecoderBenchmarkTests(unittest.TestCase):
