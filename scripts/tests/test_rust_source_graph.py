@@ -121,14 +121,15 @@ class RustGraphTest(unittest.TestCase):
             ['cargo', 'build', '--release', '--locked', '--manifest-path', 'gui/Cargo.toml']]
         self.assertEqual([call.args[0] for call in command.call_args_list], expected)
         for call in command.call_args_list:
-            self.assertEqual(call.kwargs, dict(cwd=REPO, check=True))
+            self.assertEqual(call.kwargs, dict(cwd=REPO, check=True, close_fds=False))
         failure = subprocess.CalledProcessError(1, 'cargo')
         with patch.object(rust_build.subprocess, 'run', side_effect=failure) as command:
             with self.assertRaises(subprocess.CalledProcessError):
                 rust_build.build_release(REPO)
             self.assertEqual(command.call_count, 1)
         script = (REPO / 'scripts/build-release.sh').read_text()
-        self.assertIn('python3 packaging/appimage/rust_build.py', script)
+        self.assertIn('make build', script)
+        self.assertIn('python3 packaging/appimage/rust_build.py', (REPO/'Makefile').read_text())
         self.assertNotIn('cargo build ', script)
 
     def test_t1281_invalid_ambiguous_or_unmatched_tree_rows_fail_closed(self):

@@ -9,7 +9,7 @@ url="https://github.com/geraldo-netto/blent"
 license=('MIT' 'LGPL-2.1-or-later')
 depends=('evdi-dkms' 'ffmpeg' 'android-tools' 'bash' 'coreutils' 'libusb' 'libx11' 'libxcursor' 'libxi' 'libxkbcommon-x11')
 optdepends=('pipewire: microphone and speaker sharing')
-makedepends=('pipewire' 'clang' 'cargo' 'gcc' 'pkgconf' 'libdrm')
+makedepends=('python' 'pipewire' 'clang' 'cargo' 'gcc' 'pkgconf' 'libdrm')
 install=blent.install
 _evdi=2713cd41932f2bd8697953a205862a68a966b5ba
 source=("$pkgname-$pkgver.tar.gz::https://github.com/geraldo-netto/blent/archive/refs/tags/v$pkgver.tar.gz"
@@ -19,13 +19,10 @@ sha256sums=('@BLENT_SOURCE_SHA256@' 'f4f293c26ccce1b52a8534228c5748c8c17b5c2f3b1
 
 build() {
   cd "blent-$pkgver"
-  cargo build --release --locked --target-dir target --manifest-path host/Cargo.toml --features native-audio,accessory-transport
-  cargo build --release --locked --target-dir target --manifest-path gui/Cargo.toml
-  make --always-make -C host/accessory OUTPUT=../../target/release/blent-usb-io
   # libevdi built from upstream and shipped next to the helper (rpath $ORIGIN),
   # so the only thing the system must provide is the evdi kernel module.
   make -C "$srcdir/evdi-$_evdi/library"
-  EVDI_LIBRARY_DIR="$srcdir/evdi-$_evdi/library" make --always-make -C host/evdi
+  EVDI_LIBRARY_DIR="$srcdir/evdi-$_evdi/library" make build
 }
 
 package() {

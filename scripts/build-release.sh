@@ -22,9 +22,6 @@ distrobox enter "$CONTAINER" -- bash -lc '
   export PATH="$HOME/.cargo/bin:$PATH"
   cd "$1"
   export CARGO_TARGET_DIR="$PWD/target-deb12"
-  python3 packaging/appimage/rust_build.py
-  make --always-make -C host/accessory OUTPUT=../../target-deb12/release/blent-usb-io
-
   # Keep LGPL libevdi replaceable beside the helper, located via $ORIGIN.
   [ -d target-deb12/evdi-src ] || git clone -q --depth 1 --branch "$2" https://github.com/DisplayLink/evdi target-deb12/evdi-src
   [ "$(git -C target-deb12/evdi-src rev-parse HEAD)" = "$3" ] || {
@@ -40,8 +37,7 @@ distrobox enter "$CONTAINER" -- bash -lc '
     exit 1
   }
   make -s -C target-deb12/evdi-src/library >/dev/null
-  make --always-make -C host/evdi OUTPUT=../../target-deb12/evdi_helper \
-      EVDI_LIBRARY_DIR=../../target-deb12/evdi-src/library
+  BLENT_RELEASE_TARGET="$CARGO_TARGET_DIR" EVDI_LIBRARY_DIR="$CARGO_TARGET_DIR/evdi-src/library" EVDI_OUTPUT="$CARGO_TARGET_DIR/evdi_helper" make build
   touch target-deb12/.build-ok
 ' blent-release "$PWD" "$EVDI_TAG" "$EVDI_COMMIT"
 [ -f target-deb12/.build-ok ] || { echo "!! build inside $CONTAINER failed"; exit 1; }

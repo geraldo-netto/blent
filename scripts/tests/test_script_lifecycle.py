@@ -48,14 +48,10 @@ class ScriptLifecycleTests(unittest.TestCase):
                                     cwd=root, env=environment, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             commands = (root/'commands').read_text().splitlines()
-            self.assertEqual(len(commands), 5)  # T1353: include the native USB helper.
-            self.assertTrue(all(f'|{source}|' in command for command in commands))
-            self.assertIn('--target-dir target --manifest-path host/Cargo.toml', commands[0])
-            self.assertIn('--target-dir target --manifest-path gui/Cargo.toml', commands[1])
-            self.assertEqual(commands[2], f'make|{source}|--always-make -C host/accessory OUTPUT=../../target/release/blent-usb-io|')
-            self.assertEqual(commands[3], f'make|{source}|-C {library}|')
-            # The helper links the freshly built, replaceable library.
-            self.assertEqual(commands[4], f'make|{source}|--always-make -C host/evdi|{library}')
+            self.assertEqual(commands, [
+                f'make|{source}|-C {library}|',
+                f'make|{source}|build|{library}',
+            ])
 
     def test_t497_gui_cleanup_reaps_owned_children_and_tolerates_empty_state(self):
         with tempfile.TemporaryDirectory() as directory:

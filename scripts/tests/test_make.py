@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from test_evdi_build import copy_helper
+from test_evdi_build import copy_accessory, copy_helper
 
 REPO = Path(__file__).resolve().parents[2]
 CARGO = '''#!/usr/bin/env python3
@@ -19,18 +19,17 @@ if auth.startswith('fifo:'):
 else:
     for descriptor in auth.split(','):
         os.fstat(int(descriptor))
-print('T220: cargo executed with usable jobserver')
+print('T220: cargo executed with usable jobserver', *os.sys.argv[1:])
 '''
 
 
 class MakeTest(unittest.TestCase):
     def native_make_fixtures(self, root):
         copy_helper(root)
-        source = REPO/'host/accessory'
-        destination = root/'host/accessory'
-        destination.mkdir(parents=True)
-        for name in ['Makefile', 'stream.c', 'accessory.c', 'contract.c', 'discovery.c', 'availability.c', 'accessory.h']:
-            shutil.copy(source/name, destination/name)
+        copy_accessory(root)
+        builder = Path('packaging/appimage/rust_build.py')
+        (root/builder.parent).mkdir(parents=True, exist_ok=True)
+        shutil.copy(REPO/builder, root/builder)
 
     def make_environment(self, tools=None):
         env = dict(os.environ)
@@ -46,7 +45,7 @@ class MakeTest(unittest.TestCase):
             self.native_make_fixtures(root)
             makefile = (REPO / 'Makefile').read_text()
             for directory in ['scripts', 'packaging', 'bin']:
-                (root / directory).mkdir()
+                (root / directory).mkdir(exist_ok=True)
             for path in ['scripts/build-release.sh', 'packaging/build-packages.sh']:
                 script = root / path
                 script.write_text('#!/bin/sh\nprintf "executed\\n" >> release-marker\n')
@@ -70,6 +69,14 @@ class MakeTest(unittest.TestCase):
                 cwd=root, env=env, capture_output=True, text=True)
             marker = root / 'release-marker'
             return result, marker.read_text() if marker.exists() else ''
+
+    def test_t2248_make_builds_two_locked_release_manifests(self):
+        result = self.run_build()
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertEqual(result.stdout.count('T220: cargo executed with usable jobserver'), 2)
+        self.assertIn('host/Cargo.toml', result.stdout)
+        self.assertIn('gui/Cargo.toml', result.stdout)
+        self.assertEqual(result.stdout.count('--locked'), 2)
 
     def test_t304_dist_uses_the_requested_build_container(self):
         for requested, listed, portable in [

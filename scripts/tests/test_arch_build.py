@@ -2,11 +2,12 @@
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
 
-from test_evdi_build import copy_helper
+from test_evdi_build import copy_accessory, copy_helper
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -34,34 +35,37 @@ class ArchBuildTest(unittest.TestCase):
             # T661: GitHub archives use the renamed repository as their root.
             source = root/('blent-' + version)
             copy_helper(source)
+            copy_accessory(source)
+            shutil.copy(REPO/'Makefile', source)
+            builder = Path('packaging/appimage/rust_build.py')
+            (source/builder.parent).mkdir(parents=True)
+            shutil.copy(REPO/builder, source/builder)
             (root/'evdi-2713cd41932f2bd8697953a205862a68a966b5ba/library').mkdir(parents=True)
             bin = root/'bin'
             bin.mkdir()
             for name in ['cargo', 'make', 'gcc']:
                 executable(bin/name, 'printf "%s|%s|%s\\n" "${0##*/}" "$PWD" "$*" >> "$T497_COMMANDS"\n')
             with (bin/'make').open('a') as make:
-                make.write('case " $* " in *" -C host/evdi "*) exec /usr/bin/make "$@";; esac\n')
+                make.write('case " $* " in *" build "*|*" -C host/evdi "*) exec /usr/bin/make "$@";; esac\n')
             environment = dict(os.environ, PATH=str(bin) + os.pathsep + os.environ['PATH'], T497_COMMANDS=str(root/'commands'))
             result = subprocess.run(['bash', '-c', 'set -e; source "$1"; srcdir="$2"; build', 't497', str(package), str(root)],
                                     cwd=root, env=environment, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
             commands = (root/'commands').read_text().splitlines()
-            self.assertEqual(len(commands), 6)
-            self.assertTrue(all(f'|{source}|' in command for command in commands[:5]))
-            self.assertIn(f'|{source}/host/evdi|', commands[5])
-            self.assertIn('--always-make -C host/evdi', commands[4])
-            self.assertIn('--target-dir target --manifest-path host/Cargo.toml', commands[0])
-            self.assertIn('--target-dir target --manifest-path gui/Cargo.toml', commands[1])
-            self.assertIn('OUTPUT=../../target/release/blent-usb-io', commands[2])
-            self.assertIn('evdi-2713cd41932f2bd8697953a205862a68a966b5ba/library', commands[3])
-            self.assertIn('-L' + str(root/'evdi-2713cd41932f2bd8697953a205862a68a966b5ba/library'), commands[5])
-            self.assertIn('-std=c11 -O3 -Wall -Wextra -Werror', commands[5])
-            self.assertIn('-levdi -lpthread -Wl,-rpath,$ORIGIN', commands[5])
-            self.assertIn('frame_exchange.c fifo_writer.c', commands[5])
-            self.assertIn('raw_ring.c', commands[5], 'T418: shared capture must link in Arch packages')
-            self.assertIn('capture_activity.c', commands[5], 'T1021: link portable activity records')
-            self.assertIn('capture_control.c', commands[5], 'T1021: link native activity adapter')
-            self.assertIn('idle_control.c', commands[5], 'T1119: link shared idle validation')
+            compiler = next(line for line in commands if 'capture_activity.c' in line)
+            usb = next(line for line in commands if 'accessory.c' in line)
+            self.assertIn(f'{source}/target/release/blent-usb-io', usb)
+            self.assertIn('evdi-2713cd41932f2bd8697953a205862a68a966b5ba/library', commands[0])
+            self.assertTrue(any('--locked --manifest-path host/Cargo.toml' in line for line in commands))
+            self.assertTrue(any('--locked --manifest-path gui/Cargo.toml' in line for line in commands))
+            self.assertIn('-L' + str(root/'evdi-2713cd41932f2bd8697953a205862a68a966b5ba/library'), compiler)
+            self.assertIn('-std=c11 -O3 -Wall -Wextra -Werror', compiler)
+            self.assertIn('-levdi -lpthread -Wl,-rpath,$ORIGIN', compiler)
+            self.assertIn('frame_exchange.c fifo_writer.c', compiler)
+            self.assertIn('raw_ring.c', compiler, 'T418: shared capture must link in Arch packages')
+            self.assertIn('capture_activity.c', compiler, 'T1021: link portable activity records')
+            self.assertIn('capture_control.c', compiler, 'T1021: link native activity adapter')
+            self.assertIn('idle_control.c', compiler, 'T1119: link shared idle validation')
 
 
 if __name__ == '__main__':

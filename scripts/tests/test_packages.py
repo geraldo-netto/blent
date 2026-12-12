@@ -7,7 +7,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from test_evdi_build import copy_helper
+from test_evdi_build import copy_accessory, copy_helper
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -184,6 +184,7 @@ exit 0
 
     def portable_fixture(self, root):
         copy_helper(root)
+        copy_accessory(root)
         import release_signing_fixture
         release_signing_fixture.install_tools(root / "bin")
         files = {
@@ -196,8 +197,8 @@ exit 0
         }
         for name in ['cargo', 'make', 'gcc']:
             files['bin/' + name] = '#!/bin/sh\nexit 0\n'
-        files['bin/make'] = '#!/bin/sh\ncase " $* " in *" -C host/evdi "*) exec /usr/bin/make "$@";; esac\n'
-        files['bin/gcc'] = '#!/bin/sh\nprintf "%s\\n" "$*" > "$PWD/../../native-helper-arguments"\n'
+        files['bin/make'] = '#!/bin/sh\ncase " $* " in *" build "*|*" -C host/evdi "*) exec /usr/bin/make "$@";; esac\n'
+        files['bin/gcc'] = '#!/bin/sh\nprintf "%s\\n" "$*" >> "$PWD/../../native-helper-arguments"\n'
         for name in ['release/blent', 'release/blent-gui', 'release/blent-audio', 'release/blent-usb-broker', 'release/blent-usb-io', 'evdi_helper', 'evdi-src/library/libevdi.so.1.15.0']:
             files['target-deb12/' + name] = '#!/bin/sh\nexit 0\n'
         for name, text in files.items():

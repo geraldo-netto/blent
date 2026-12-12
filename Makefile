@@ -3,6 +3,8 @@
 VERSION = 1.2.3
 
 CARGO = cargo
+export CARGO_TARGET_DIR := $(if $(value BLENT_RELEASE_TARGET),$(value BLENT_RELEASE_TARGET),$(value CURDIR)/target)
+EVDI_OUTPUT ?= evdi_helper
 # T220: forward the parallel jobserver on real builds; keep -n/-q/-t inert.
 # https://doc.rust-lang.org/rustc/jobserver.html
 make_mode = $(firstword -$(MAKEFLAGS))
@@ -22,15 +24,15 @@ all: build
 
 # Generic -O3 (no -march=native): release binaries must run on any x86-64 CPU
 build-helper:
-	$(recursive_prefix)$(recursive_make) --always-make -C host/evdi CC=$(call quote,$(CC))
-	@echo "✓ EVDI helper: host/evdi/evdi_helper"
+	$(recursive_prefix)$(recursive_make) --always-make -C host/evdi CC=$(call quote,$(CC)) OUTPUT=$(call quote,$(value EVDI_OUTPUT))
+	@echo "✓ EVDI helper built"
 
 build-usb-helper:
-	$(recursive_prefix)$(recursive_make) --always-make -C host/accessory CC=$(call quote,$(CC)) OUTPUT=../../target/release/blent-usb-io
+	$(recursive_prefix)$(recursive_make) --always-make -C host/accessory CC=$(call quote,$(CC)) OUTPUT="$$(realpath -m -- "$$CARGO_TARGET_DIR/release/blent-usb-io")"
 
 build: build-helper build-usb-helper
-	$(recursive_prefix)$(CARGO) build --release --features blent/native-audio,blent/accessory-transport --target-dir $(call quote,$(CURDIR)/target)
-	@printf '✓ Binaries: %s/blent and blent-gui\n' $(call quote,$(CURDIR)/target/release)
+	$(recursive_prefix)python3 packaging/appimage/rust_build.py $(call quote,$(CARGO))
+	@printf '✓ Binaries: %s/blent and blent-gui\n' "$$CARGO_TARGET_DIR/release"
 
 install: export BLENT_INSTALL_BIN_DIR = $(BIN_DIR)
 install: build

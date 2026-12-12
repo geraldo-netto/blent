@@ -33,3 +33,12 @@ When adding or upgrading a dependency:
   by the rebuilt bundle. Do not claim fewer runtime libraries from lockfile counts
   alone, or performance gains without measurement.
 
+
+For Linux native releases, `make build` builds the host and GUI manifests
+separately using the locked Cargo options in
+`packaging/appimage/rust_build.py`. Notices and source selection use those same
+build units. On 2026-12-12, Cargo 1.100.1 reported the same 328 distinct
+normal/build packages on x86-64 Linux for the former workspace build and the
+union of the two manifest builds. The manifest builds used seven additional
+package/feature combinations, including a GUI dependency on the host without
+native audio. The old workspace build unified features across those roots.

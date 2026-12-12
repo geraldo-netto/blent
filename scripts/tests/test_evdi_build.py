@@ -20,6 +20,11 @@ def copy_helper(root):
                     ignore=shutil.ignore_patterns('evdi_helper', '*.gc*'))
 
 
+def copy_accessory(root):
+    source = REPO / 'host/accessory'
+    shutil.copytree(source, root / 'host/accessory', ignore=shutil.ignore_patterns('blent-usb-io', '*.gc*'))
+
+
 def compiler_spy(root):
     compiler = root / 'compiler'
     compiler.write_text('#!/usr/bin/python3\nimport json, os, sys\n'
