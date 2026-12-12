@@ -24,17 +24,22 @@ val keystoreProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
+val accessoryContractSources = "../../scripts/benchmarks/android-accessory-contract"
+val benchmarkSources = listOf(
+    "../../scripts/benchmarks/android-allocations",
+    "../../scripts/benchmarks/android-accessory",
+    accessoryContractSources,
+)
+
 // Stable across launches; source or build-input changes invalidate cached profiles.
 val sourceDigest = MessageDigest.getInstance("SHA-256")
 val identityInputs = fileTree("src/main").files + fileTree("src/profile").files +
-    fileTree("../../scripts/benchmarks/android-allocations").files + listOf(
+    benchmarkSources.flatMap { fileTree(it).files } + listOf(
     file("build.gradle.kts"), file("proguard-rules.pro"), rootProject.file("build.gradle.kts"),
     rootProject.file("gradle.properties"),
     rootProject.file("settings.gradle.kts"), rootProject.file("gradle/wrapper/gradle-wrapper.properties")
 )
-val accessoryIdentityInputs = fileTree("../../scripts/benchmarks/android-accessory").files +
-    fileTree("../../scripts/benchmarks/android-accessory-contract").files
-(identityInputs + accessoryIdentityInputs).sortedBy { it.path }.forEach { input ->
+identityInputs.sortedBy { it.path }.forEach { input ->
     val data = input.readBytes()
     sourceDigest.update(input.relativeTo(rootProject.projectDir).path.toByteArray())
     sourceDigest.update(0.toByte())
@@ -93,16 +98,12 @@ android {
         }
     }
 
-    sourceSets.getByName("profile").kotlin.directories.add("../../scripts/benchmarks/android-allocations")
-    sourceSets.getByName("profile").kotlin.directories.add("../../scripts/benchmarks/android-accessory")
-    sourceSets.getByName("profile").kotlin.directories.add("../../scripts/benchmarks/android-accessory-contract")
-    sourceSets.getByName("testDebug").kotlin.directories.add("../../scripts/benchmarks/android-accessory-contract")
-    sourceSets.getByName("testRelease").kotlin.directories.add("../../scripts/benchmarks/android-accessory-contract")
+    sourceSets.getByName("profile").kotlin.directories.addAll(benchmarkSources)
+    sourceSets.getByName("testDebug").kotlin.directories.add(accessoryContractSources)
+    sourceSets.getByName("testRelease").kotlin.directories.add(accessoryContractSources)
     sourceSets.getByName("optimized").apply {
         manifest.srcFile("src/profile/AndroidManifest.xml")
-        kotlin.directories.add("../../scripts/benchmarks/android-allocations")
-        kotlin.directories.add("../../scripts/benchmarks/android-accessory")
-        kotlin.directories.add("../../scripts/benchmarks/android-accessory-contract")
+        kotlin.directories.addAll(benchmarkSources)
         res.directories.add("src/profile/res")
     }
     sourceSets.getByName("testProfile").kotlin.directories.add("../../scripts/benchmarks/android-allocation-tests")
