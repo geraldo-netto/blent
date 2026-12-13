@@ -87,6 +87,11 @@ fn prepare(root: &Path, version: &str) -> std::path::PathBuf {
             "scripts/setup-system.sh",
             include_str!("../../scripts/setup-system.sh"),
         ),
+        // T2504: setup-system.sh sources this file; the PKGBUILD installs it (T2283).
+        (
+            "scripts/config-file.sh",
+            include_str!("../../scripts/config-file.sh"),
+        ),
     ] {
         write(&source, name, content);
     }
