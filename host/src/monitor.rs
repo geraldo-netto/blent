@@ -34,6 +34,9 @@ pub(crate) struct Config {
     pub extra: ExtraSessionTemplate,
     pub adb: String,
     pub package_interval: Duration,
+    /// T2499: seconds an offline USB transport waits before a reset; 0 disables.
+    pub offline_reset_seconds: u32,
+    pub usb_reset: fn(&str) -> anyhow::Result<()>,
     #[cfg(feature = "accessory-transport")]
     pub usb: Option<usb_display::Native>,
 }
@@ -58,6 +61,12 @@ enum Inventory {
         reconnect: Option<WifiReconnect>,
     },
     Reconnected(Option<String>),
+    /// T2499: one USB link reset finished in the global ADB job.
+    Reset {
+        serial: String,
+        attempt: u32,
+        result: std::result::Result<(), String>,
+    },
 }
 
 enum Event {
@@ -126,6 +135,7 @@ struct Monitor {
     mutations: device_tasks::DeviceTasks<Mutation>,
     inventory: JoinSet<Inventory>,
     offline: offline::OfflineTransports,
+    recovery: blent_config::adb_offline::Recovery,
     checked_adb: bool,
     last_reconnect: Instant,
     last_forwarding: Instant,
@@ -139,6 +149,7 @@ impl Monitor {
             control: None,
             slots: Slots::new(config.extra.max_tablets).expect("validated display capacity"),
             discovery: discovery::Discovery::new(config.package_interval),
+            recovery: blent_config::adb_offline::Recovery::new(config.offline_reset_seconds),
             config,
             current: None,
             ready: HashSet::new(),
@@ -258,6 +269,8 @@ impl Monitor {
                     // The completed list just vacated the sole global ADB job.
                     self.inventory
                         .spawn(async move { Inventory::Reconnected(job.connect().await) });
+                } else {
+                    self.queue_offline_reset();
                 }
             }
             Inventory::Reconnected(Some(address)) if !self.wifi_announced => {
@@ -265,6 +278,11 @@ impl Monitor {
                 self.wifi_announced = true;
             }
             Inventory::Reconnected(_) => {}
+            Inventory::Reset {
+                serial,
+                attempt,
+                result,
+            } => offline::reset_finished(&serial, attempt, result),
         }
     }
 
@@ -764,6 +782,8 @@ mod tests {
             extra,
             adb: "/missing-test-adb".into(),
             package_interval: Duration::ZERO,
+            offline_reset_seconds: 0,
+            usb_reset: |_| anyhow::bail!("T2499: no USB reset in the monitor fixture"),
             #[cfg(feature = "accessory-transport")]
             usb: None,
         })

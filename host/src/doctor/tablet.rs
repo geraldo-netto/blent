@@ -26,7 +26,7 @@ pub(super) async fn check_tablet_with(
     let devices = &list.ready;
     let sessions = diagnostic_sessions(r, cfg, adb, devices, sessions).await;
     if sessions.is_empty() {
-        report_empty_tablets(r, &list);
+        report_empty_tablets(r, &list, cfg.adb_offline_reset_seconds);
     }
     let mut selected = Vec::new();
     for session in sessions {
@@ -64,7 +64,11 @@ async fn tablet_inventory(
     list
 }
 
-pub(super) fn report_empty_tablets(r: &mut Report, list: &blent::adb_inventory::Inventory) {
+pub(super) fn report_empty_tablets(
+    r: &mut Report,
+    list: &blent::adb_inventory::Inventory,
+    reset_seconds: u32,
+) {
     if !list.offline.is_empty() {
         let serials = list.offline.join(", ");
         r.line(
@@ -72,7 +76,7 @@ pub(super) fn report_empty_tablets(r: &mut Report, list: &blent::adb_inventory::
             "tablet",
             &format!("ADB connection offline: {serials}"),
         );
-        r.hint("the tablet no longer answers ADB over USB; replug the cable or toggle USB debugging on the tablet");
+        r.hint(&offline_hint(reset_seconds));
     }
     if list.unauthorized {
         r.line(Level::Fail, "tablet", "attached but unauthorized");
@@ -80,6 +84,15 @@ pub(super) fn report_empty_tablets(r: &mut Report, list: &blent::adb_inventory::
     } else if list.offline.is_empty() {
         r.line(Level::Warn, "tablet", "no active tablet session");
     }
+}
+
+/// T2499: name the automatic USB reset the service applies, if enabled.
+fn offline_hint(reset_seconds: u32) -> String {
+    const MANUAL: &str = "replug the cable or toggle USB debugging on the tablet";
+    if reset_seconds == 0 {
+        return format!("automatic USB reset is off (adb_offline_reset_seconds = 0); {MANUAL}");
+    }
+    format!("the service resets the USB link after {reset_seconds} s offline and retries; if it stays offline, {MANUAL}")
 }
 
 async fn report_tablet_session(

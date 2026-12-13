@@ -36,6 +36,8 @@ mod session_supervision;
 
 // Shared wire/session state is built for every host target.
 pub mod adb_inventory;
+#[cfg(target_os = "linux")]
+pub mod usb_reset;
 pub mod attachment;
 pub mod config;
 pub mod connection_discovery;

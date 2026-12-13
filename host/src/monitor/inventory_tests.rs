@@ -253,3 +253,58 @@ async fn t2498_offline_transports_follow_confirmed_inventories_only() {
     }
     state.stop().await;
 }
+
+static RESETS: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
+fn record_reset(serial: &str) -> anyhow::Result<()> {
+    RESETS.lock().unwrap().push(serial.into());
+    assert_ne!(serial, "PANIC", "T2499: simulated adapter panic");
+    anyhow::ensure!(serial != "FAIL", "T2499: simulated reset failure");
+    Ok(())
+}
+
+fn offline_listing(offline: &[&str]) -> Inventory {
+    Inventory::Devices {
+        devices: Some(vec![]),
+        offline: Some(offline.iter().map(|serial| (*serial).to_owned()).collect()),
+        synthetic: vec![],
+        reconnect: None,
+    }
+}
+
+#[tokio::test]
+async fn t2499_offline_usb_transports_are_reset_one_job_at_a_time() {
+    let offline = ["OFF", "FAIL", "PANIC", "192.0.2.1:5555"];
+    let mut state = super::tests::fixture();
+    state.config.usb_reset = record_reset;
+    state.recovery = blent_config::adb_offline::Recovery::new(1);
+    state.inventory_ready(offline_listing(&offline));
+    assert!(
+        state.inventory.is_empty(),
+        "the first reset waits for its delay"
+    );
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    state.inventory.spawn(std::future::pending());
+    state.queue_offline_reset();
+    assert_eq!(
+        state.inventory.len(),
+        1,
+        "a busy global ADB job defers resets"
+    );
+    state.inventory.abort_all();
+    while state.inventory.join_next().await.is_some() {}
+    for _ in 0..3 {
+        state.inventory_ready(offline_listing(&offline));
+        let result = tokio::time::timeout(Duration::from_secs(5), state.inventory.join_next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        assert!(matches!(result, Inventory::Reset { .. }));
+        state.inventory_ready(result);
+    }
+    state.inventory_ready(offline_listing(&offline));
+    assert!(state.inventory.is_empty(), "retries back off");
+    assert_eq!(*RESETS.lock().unwrap(), ["FAIL", "OFF", "PANIC"]);
+    state.stop().await;
+}

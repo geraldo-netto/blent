@@ -109,6 +109,8 @@ mod tests {
             relaunch: Default::default(),
             adb: "/missing-t2497-adb".into(),
             package_interval: Duration::from_secs(60),
+            offline_reset_seconds: 0,
+            usb_reset: |_| anyhow::bail!("T2497: no USB reset in the tray fixture"),
             #[cfg(feature = "accessory-transport")]
             usb: None,
         };

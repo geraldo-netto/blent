@@ -13,6 +13,8 @@ fn fixture(assigned: &[String], auto_launch: bool, token: Option<&str>, adb: &st
         extra,
         adb: adb.into(),
         package_interval: Duration::ZERO,
+        offline_reset_seconds: 0,
+        usb_reset: |_| anyhow::bail!("T2499: no USB reset in the monitor fixture"),
         #[cfg(feature = "accessory-transport")]
         usb: None,
     });

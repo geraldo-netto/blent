@@ -146,6 +146,8 @@ impl Sessions {
             extra,
             adb: "adb".into(),
             package_interval: settings.package_interval,
+            offline_reset_seconds: cfg.adb_offline_reset_seconds,
+            usb_reset: blent::usb_reset::reset,
             #[cfg(feature = "accessory-transport")]
             usb: None,
         };

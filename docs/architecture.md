@@ -789,6 +789,11 @@ no usable device remains; offline/unauthorized entries are not usable transports
 The monitor logs once when a transport becomes `offline` and once when it is no
 longer listed that way, and `blent doctor` reports each offline transport as a
 failure (T2498). Failed or malformed listings keep the previous offline set.
+A USB transport that stays offline for `adb_offline_reset_seconds` gets one USB
+link reset at a time (T2499). The shared policy in `common/src/adb_offline.rs`
+decides when; the Linux adapter `host/src/usb_reset.rs` resolves the unique
+sysfs device reporting that serial and issues `USBDEVFS_RESET`. The reset runs
+as the sole global ADB job, so it never overlaps listing or Wi-Fi commands.
 Discovery
 owns up to four concurrent identity/package probe sequences; device mutation
 jobs own up to four forwarding/launch/recovery sequences, with one mutation

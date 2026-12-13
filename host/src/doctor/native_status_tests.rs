@@ -92,9 +92,9 @@ async fn t922_adb_inventory_failures_and_empty_reports_remain_visible() {
         unauthorized: true,
         ..Default::default()
     };
-    report_empty_tablets(&mut report, &unauthorized);
+    report_empty_tablets(&mut report, &unauthorized, 30);
     assert_eq!(report.failures, 1);
-    report_empty_tablets(&mut report, &Default::default());
+    report_empty_tablets(&mut report, &Default::default(), 30);
     assert_eq!(report.warnings, 1);
     // T2498: offline and unauthorized transports are reported independently.
     let both = blent::adb_inventory::Inventory {
@@ -102,8 +102,13 @@ async fn t922_adb_inventory_failures_and_empty_reports_remain_visible() {
         offline: vec!["A".into(), "B".into()],
         ..Default::default()
     };
-    report_empty_tablets(&mut report, &both);
+    report_empty_tablets(&mut report, &both, 30);
     assert_eq!((report.failures, report.warnings), (3, 1));
+    report_empty_tablets(&mut report, &both, 0);
+    let messages = report.messages.borrow().join("\n");
+    // T2499: the hint names the configured automatic reset, or that it is off.
+    assert!(messages.contains("resets the USB link after 30 s offline"));
+    assert!(messages.contains("automatic USB reset is off (adb_offline_reset_seconds = 0)"));
     assert!(report
         .messages
         .borrow()

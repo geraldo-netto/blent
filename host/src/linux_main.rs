@@ -219,6 +219,8 @@ async fn adb_monitor_using(
             extra,
             adb: adb.to_owned(),
             package_interval: std::time::Duration::ZERO,
+            offline_reset_seconds: 0,
+            usb_reset: blent::usb_reset::reset,
             #[cfg(feature = "accessory-transport")]
             usb: None,
         },

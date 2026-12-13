@@ -346,6 +346,14 @@ Stopping cancels retry admission; it does not discard unsettled native ownership
 - **Updates** — the app, the GUI and the tray tell you when a newer release
   exists; nothing installs itself. `check_updates = false` disables host checks;
   the tablet app has its own update-check switch.
+- **Unresponsive USB tablet** — `adb_offline_reset_seconds` (default 30, 0
+  disables, at most 3600) is how long a USB tablet may stay listed as ADB
+  `offline` before the Linux service resets its USB link, as if the cable were
+  replugged. While the tablet stays offline, retries double up to 15 minutes, or
+  the configured delay if that is longer. The reset also interrupts other
+  programs that use ADB on that tablet. Network transports are never reset.
+  Edit `config.toml` and restart the service; the desktop application has no
+  control for it yet (T2502). The Windows service does not reset tablets.
 
 
 For dedicated workflows, see [camera](cameras.md), [audio](audio.md),

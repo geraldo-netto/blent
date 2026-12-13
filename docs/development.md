@@ -354,6 +354,7 @@ them. See the [settings guide](settings.md) for paths and user controls.
 | `video_port` / `input_port` | 8890 / 8891 | Incremented by two per additional slot |
 | `check_updates` / `auto_launch_app` | true / true | Update checks and app auto-launch are optional; authentication is always required |
 | `wifi_address` | empty | Set by `blent wifi`; reread for reconnect attempts |
+| `adb_offline_reset_seconds` | 30 | 0 disables; values above 3600 are clamped. Linux resets the USB link of a tablet that stays ADB `offline`, retrying with doubling delays up to 15 minutes; restart required |
 
 On Linux, **Video → Conversion capacity** offers Auto or a manual 1–128 value.
 Use **Save & restart all displays** after changing it. Auto uses startup CPU affinity minus

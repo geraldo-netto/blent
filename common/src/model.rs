@@ -231,6 +231,11 @@ pub struct FileConfig {
     /// installed by the daemon; updating stays with you or your package
     /// manager. One HTTPS request a day to api.github.com.
     pub check_updates: bool,
+    /// Seconds a USB tablet may stay listed as ADB `offline` before Blent
+    /// resets its USB link, as if the cable were replugged. Retries back off
+    /// to at most 15 minutes while it stays offline. The reset also interrupts
+    /// other programs using ADB on that tablet. 0 disables it; at most 3600.
+    pub adb_offline_reset_seconds: u32,
     /// How many tablets may be attached at once, each as its own virtual
     /// screen. Linux setup requests one EVDI device by default. GUI setup requests
     /// the selected count and preserves existing boot options.
@@ -283,6 +288,7 @@ impl Default for FileConfig {
             cursor_scope: Default::default(),
             ten_bit: false,
             check_updates: true,
+            adb_offline_reset_seconds: crate::adb_offline::DEFAULT_DELAY_SECONDS,
             max_tablets: 1,
             wifi_address: String::new(),
             auto_resolution: true,
@@ -453,6 +459,9 @@ impl FileConfig {
             .encoder_workers
             .min(crate::encoder_workers::MAX_WORKERS);
         self.max_tablets = clamp_tablet_count(self.max_tablets);
+        self.adb_offline_reset_seconds = self
+            .adb_offline_reset_seconds
+            .min(crate::adb_offline::MAX_DELAY_SECONDS);
         self.width = self.width.clamp(MIN_DISPLAY_WIDTH, MAX_DIMENSION);
         self.height = self.height.clamp(MIN_DISPLAY_HEIGHT, MAX_DIMENSION);
 
@@ -469,6 +478,27 @@ impl FileConfig {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn t2499_offline_reset_delay_defaults_and_clamps() {
+        assert_eq!(
+            super::FileConfig::default().adb_offline_reset_seconds,
+            crate::adb_offline::DEFAULT_DELAY_SECONDS
+        );
+        let max = crate::adb_offline::MAX_DELAY_SECONDS;
+        for (configured, sanitized) in [(0, 0), (1, 1), (max, max), (max + 1, max), (u32::MAX, max)]
+        {
+            let mut config = super::FileConfig {
+                adb_offline_reset_seconds: configured,
+                ..Default::default()
+            };
+            config.sanitize_requested();
+            assert_eq!(config.adb_offline_reset_seconds, sanitized, "{configured}");
+        }
+        let parsed: super::FileConfig = toml::from_str("adb_offline_reset_seconds = 0\n").unwrap();
+        assert_eq!(parsed.adb_offline_reset_seconds, 0);
+        assert!(toml::from_str::<super::FileConfig>("adb_offline_reset_seconds = -1\n").is_err());
+    }
+
     #[test]
     fn t1533_raw_slot_validation_rejects_out_of_range_capacity() {
         for slots in (0..=64).chain([u32::MAX]) {
