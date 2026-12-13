@@ -88,10 +88,27 @@ async fn t922_adb_inventory_failures_and_empty_reports_remain_visible() {
         assert_eq!(report.warnings, 1);
     }
     let mut report = Report::new();
-    report_empty_tablets(&mut report, true);
+    let unauthorized = blent::adb_inventory::Inventory {
+        unauthorized: true,
+        ..Default::default()
+    };
+    report_empty_tablets(&mut report, &unauthorized);
     assert_eq!(report.failures, 1);
-    report_empty_tablets(&mut report, false);
+    report_empty_tablets(&mut report, &Default::default());
     assert_eq!(report.warnings, 1);
+    // T2498: offline and unauthorized transports are reported independently.
+    let both = blent::adb_inventory::Inventory {
+        unauthorized: true,
+        offline: vec!["A".into(), "B".into()],
+        ..Default::default()
+    };
+    report_empty_tablets(&mut report, &both);
+    assert_eq!((report.failures, report.warnings), (3, 1));
+    assert!(report
+        .messages
+        .borrow()
+        .iter()
+        .any(|message| message == "tablet: ADB connection offline: A, B"));
     assert_eq!(
         blent::adb_inventory::parse(
             "List of devices attached\n\nBAD\toffline\n192.0.2.1:5555\tdevice\nUSB\tdevice\n"
@@ -181,8 +198,12 @@ async fn t2199_serial_containing_unauthorized_is_not_an_authorization_failure() 
         Some(vec![]),
     )
     .await;
-    assert_eq!(report.failures, 0);
-    assert_eq!(report.warnings, 1);
+    // T2498: an offline transport is a failure, but never an authorization one.
+    assert_eq!(report.failures, 1);
+    assert_eq!(report.warnings, 0);
+    let messages = report.messages.borrow().join("\n");
+    assert!(messages.contains("ADB connection offline: unauthorized-tablet"));
+    assert!(!messages.contains("Allow USB debugging"));
 }
 
 #[test]

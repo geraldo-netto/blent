@@ -10,6 +10,8 @@ pub async fn query(adb: &str) -> Option<Vec<String>> {
 pub struct Inventory {
     pub ready: Vec<String>,
     pub unauthorized: bool,
+    /// T2498: transports ADB lists but cannot reach.
+    pub offline: Vec<String>,
 }
 
 pub async fn snapshot(adb: &str) -> Option<Inventory> {
@@ -72,6 +74,11 @@ pub fn parse(text: &str) -> Option<Vec<String>> {
 fn inventory(text: &str) -> Option<Inventory> {
     let records = entries(text)?;
     let unauthorized = records.iter().any(|(_, state)| *state == "unauthorized");
+    let offline = records
+        .iter()
+        .filter(|(_, state)| *state == "offline")
+        .map(|(serial, _)| (*serial).to_owned())
+        .collect();
     let mut ready: Vec<_> = records
         .into_iter()
         .filter(|(_, state)| *state == "device")
@@ -81,6 +88,7 @@ fn inventory(text: &str) -> Option<Inventory> {
     Some(Inventory {
         ready,
         unauthorized,
+        offline,
     })
 }
 

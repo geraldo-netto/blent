@@ -43,6 +43,7 @@ async fn t497_reconnected_inventory_and_failed_extra_admission_preserve_state() 
             &mut state,
             Event::Inventory(Some(Ok(Inventory::Devices {
                 devices: Some(vec![]),
+                offline: None,
                 synthetic: vec![],
                 reconnect: None,
             }))),

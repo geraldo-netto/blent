@@ -14,6 +14,7 @@ if [ "$1" = devices ]; then
         malformed) echo 'not an inventory'; exit 0;;
         bad-status) printf 'List of devices attached\nOLD\tdevice\n'; exit 1;;
         empty) printf 'List of devices attached\n'; exit 0;;
+        offline) printf 'List of devices attached\nOLD\toffline\n'; exit 0;;
     esac
 fi
 if [ "$4" = getprop ]; then echo old-identity; fi
@@ -225,4 +226,30 @@ async fn wait_for_connect(adb: &std::path::Path) {
     })
     .await
     .unwrap();
+}
+
+#[tokio::test]
+async fn t2498_offline_transports_follow_confirmed_inventories_only() {
+    let root = tempfile::tempdir().unwrap();
+    let adb = fake_inventory(root.path());
+    let mut state = super::tests::fixture();
+    state.config.adb = adb.to_str().unwrap().into();
+    state.checked_adb = true;
+    for (mode, expected) in [
+        ("offline", vec!["OLD".to_owned()]),
+        ("failure", vec!["OLD".to_owned()]),
+        ("malformed", vec!["OLD".to_owned()]),
+        ("empty", vec![]),
+    ] {
+        std::fs::write(adb.with_extension("mode"), mode).unwrap();
+        state.queue_inventory(false);
+        let result = tokio::time::timeout(Duration::from_secs(7), state.inventory.join_next())
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap();
+        state.inventory_ready(result);
+        assert_eq!(state.offline.serials(), expected, "T2498: {mode}");
+    }
+    state.stop().await;
 }

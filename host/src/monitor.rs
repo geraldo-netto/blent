@@ -10,6 +10,7 @@ mod credentials;
 mod failure;
 mod forwarding;
 mod launch_policy;
+mod offline;
 mod preparation;
 mod relaunches;
 pub(crate) use relaunches::Relaunches;
@@ -51,6 +52,8 @@ enum Mutation {
 enum Inventory {
     Devices {
         devices: Option<Vec<String>>,
+        /// T2498: offline transports from the same confirmed listing.
+        offline: Option<Vec<String>>,
         synthetic: Vec<String>,
         reconnect: Option<WifiReconnect>,
     },
@@ -86,6 +89,21 @@ enum Event {
     ),
 }
 
+async fn report_missing_adb(adb: &str) {
+    if tokio::process::Command::new(adb)
+        .arg("version")
+        .output_bounded()
+        .await
+        .is_ok()
+    {
+        return;
+    }
+    #[cfg(feature = "accessory-transport")]
+    warn!("ADB unavailable; automatic ADB connections cannot be discovered. Direct USB does not require ADB.");
+    #[cfg(not(feature = "accessory-transport"))]
+    error!("adb is not installed; install android-tools (or adb) and restart");
+}
+
 struct Monitor {
     control: Option<control::Control>,
     config: Config,
@@ -107,6 +125,7 @@ struct Monitor {
     discovery: discovery::Discovery,
     mutations: device_tasks::DeviceTasks<Mutation>,
     inventory: JoinSet<Inventory>,
+    offline: offline::OfflineTransports,
     checked_adb: bool,
     last_reconnect: Instant,
     last_forwarding: Instant,
@@ -137,6 +156,7 @@ impl Monitor {
             routes: HashMap::new(),
             mutations: device_tasks::DeviceTasks::new(4),
             inventory: JoinSet::new(),
+            offline: Default::default(),
             checked_adb: false,
             last_reconnect: now,
             last_forwarding: now,
@@ -203,25 +223,23 @@ impl Monitor {
         let path = config::config_path();
         // One global ADB job: list/connect/disconnect never overlap each other.
         self.inventory.spawn(async move {
-            if check_version
-                && tokio::process::Command::new(&adb)
-                    .arg("version")
-                    .output_bounded()
-                    .await
-                    .is_err()
-            {
-                #[cfg(feature = "accessory-transport")]
-                warn!("ADB unavailable; automatic ADB connections cannot be discovered. Direct USB does not require ADB.");
-                #[cfg(not(feature = "accessory-transport"))]
-                error!("adb is not installed; install android-tools (or adb) and restart");
+            if check_version {
+                report_missing_adb(&adb).await;
             }
-            let devices = adb_inventory::query(&adb).await;
+            let (devices, offline) = adb_inventory::snapshot(&adb)
+                .await
+                .map(|listing| (listing.ready, listing.offline))
+                .unzip();
             let mut synthetic = Vec::new();
             add_fake_tablets(&mut synthetic);
             Inventory::Devices {
                 devices,
+                offline,
                 synthetic,
-                reconnect: path.ok().filter(|_| reconnect).map(|path| WifiReconnect::new(path, adb)),
+                reconnect: path
+                    .ok()
+                    .filter(|_| reconnect)
+                    .map(|path| WifiReconnect::new(path, adb)),
             }
         });
     }
@@ -230,9 +248,11 @@ impl Monitor {
         match result {
             Inventory::Devices {
                 devices,
+                offline,
                 synthetic,
                 reconnect,
             } => {
+                self.observe_offline(offline);
                 self.refresh_devices(devices, synthetic);
                 if let Some(job) = reconnect {
                     // The completed list just vacated the sole global ADB job.

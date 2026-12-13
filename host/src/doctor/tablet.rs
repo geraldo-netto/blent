@@ -23,14 +23,14 @@ pub(super) async fn check_tablet_with(
     let Some(list) = tablet_inventory(r, adb, &sessions).await else {
         return Vec::new();
     };
-    let devices = list.ready;
-    let sessions = diagnostic_sessions(r, cfg, adb, &devices, sessions).await;
+    let devices = &list.ready;
+    let sessions = diagnostic_sessions(r, cfg, adb, devices, sessions).await;
     if sessions.is_empty() {
-        report_empty_tablets(r, list.unauthorized);
+        report_empty_tablets(r, &list);
     }
     let mut selected = Vec::new();
     for session in sessions {
-        if let Some(serial) = report_tablet_session(r, cfg, adb, &devices, &session).await {
+        if let Some(serial) = report_tablet_session(r, cfg, adb, devices, &session).await {
             selected.push(serial);
         }
     }
@@ -64,11 +64,20 @@ async fn tablet_inventory(
     list
 }
 
-pub(super) fn report_empty_tablets(r: &mut Report, unauthorized: bool) {
-    if unauthorized {
+pub(super) fn report_empty_tablets(r: &mut Report, list: &blent::adb_inventory::Inventory) {
+    if !list.offline.is_empty() {
+        let serials = list.offline.join(", ");
+        r.line(
+            Level::Fail,
+            "tablet",
+            &format!("ADB connection offline: {serials}"),
+        );
+        r.hint("the tablet no longer answers ADB over USB; replug the cable or toggle USB debugging on the tablet");
+    }
+    if list.unauthorized {
         r.line(Level::Fail, "tablet", "attached but unauthorized");
         r.hint("accept the 'Allow USB debugging' prompt on the tablet");
-    } else {
+    } else if list.offline.is_empty() {
         r.line(Level::Warn, "tablet", "no active tablet session");
     }
 }

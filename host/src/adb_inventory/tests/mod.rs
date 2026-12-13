@@ -134,3 +134,18 @@ fn t443_inventory_parser_distinguishes_empty_unknown_and_nonready() {
         assert_eq!(parse(malformed), None, "T443: {malformed}");
     }
 }
+
+#[test]
+fn t2498_inventory_lists_offline_transports_separately() {
+    let listing = inventory(
+        "List of devices attached\nOFF\toffline\nUSB\tdevice\nNO\tunauthorized\nnet:5555\toffline\n",
+    )
+    .unwrap();
+    assert_eq!(listing.ready, ["USB"]);
+    assert_eq!(listing.offline, ["OFF", "net:5555"]);
+    assert!(listing.unauthorized);
+    let ready = inventory("List of devices attached\nUSB\tdevice\n").unwrap();
+    assert!(ready.offline.is_empty() && !ready.unauthorized);
+    // A malformed listing never reports a stale offline transport.
+    assert!(inventory("List of devices attached\nOFF\toffline\nOFF\tdevice\n").is_none());
+}

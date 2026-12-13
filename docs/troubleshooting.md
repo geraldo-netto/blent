@@ -165,6 +165,14 @@ On Android, use **Settings → Saved computers → Reset saved computers**, then
 confirm. This preserves the tablet identity. See [saved computers](saved-computers.md)
 for cancellation and cleanup behavior. The host repair adapter is Linux-only.
 
+## The tablet stays disconnected and `adb devices` shows `offline`
+
+The tablet can stop answering ADB over USB while the cable stays attached. The
+display stops, `adb devices` lists the tablet as `offline`, and `blent doctor`
+reports `ADB connection offline: <serial>`. Blent logs the change once in the
+service journal. Replug the cable or turn USB debugging off and on again on the
+tablet to restore the connection.
+
 ## Black screen on the tablet
 
 1. Check `blent status` and the connection route shown in the GUI.

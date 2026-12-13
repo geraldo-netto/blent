@@ -54,6 +54,7 @@ async fn complete(state: &mut Monitor, serial: &str) {
 async fn inventory(state: &mut Monitor, serial: &str) {
     state.inventory_ready(Inventory::Devices {
         devices: Some(vec![serial.into()]),
+        offline: None,
         synthetic: vec![],
         reconnect: None,
     });
@@ -87,6 +88,7 @@ async fn t445_new_route_probe_preserves_launch_history_until_identity_is_known()
     );
     state.inventory_ready(Inventory::Devices {
         devices: Some(vec![]),
+        offline: None,
         synthetic: vec![],
         reconnect: None,
     });
@@ -140,6 +142,7 @@ async fn t445_same_attachment_never_reopens_after_route_repair_or_process_loss()
     );
     state.inventory_ready(Inventory::Devices {
         devices: Some(vec![]),
+        offline: None,
         synthetic: vec![],
         reconnect: None,
     });

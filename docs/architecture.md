@@ -786,6 +786,9 @@ confirms removal. This follows Android's
 Failed, timed-out or malformed device listings also preserve the last confirmed
 inventory (T443). A successful, correctly headed empty listing confirms that
 no usable device remains; offline/unauthorized entries are not usable transports.
+The monitor logs once when a transport becomes `offline` and once when it is no
+longer listed that way, and `blent doctor` reports each offline transport as a
+failure (T2498). Failed or malformed listings keep the previous offline set.
 Discovery
 owns up to four concurrent identity/package probe sequences; device mutation
 jobs own up to four forwarding/launch/recovery sequences, with one mutation
