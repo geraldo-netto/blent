@@ -34,7 +34,7 @@ pub(super) fn job() -> Job {
     }
 }
 fn output() -> (Output, crate::video_queue::VideoReceiver) {
-    let (video, receiver) = crate::video_queue::channel(8, Default::default());
+    let (video, receiver) = crate::video_queue::channel(8, Default::default(), Default::default());
     (
         Output {
             retirement: None,

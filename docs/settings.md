@@ -314,12 +314,20 @@ They have no GUI controls; restart the daemon after editing them.
 | `pause_on_lock` | `true` | Pause display work while the host is locked, where lock observation is supported. |
 | `pause_on_display_off` | `true` | Pause display work while the host display is off, where display-power observation is supported. |
 | `pause_without_viewer` | `true` | Pause display work when there is no active tablet viewer. |
+| `viewer_grace_secs` | `30` | Seconds the last viewer group stays active after its last tablet viewer leaves. `0` disables the grace period; values above `600` are clamped. |
+
+`viewer_grace_secs` matters only while `pause_without_viewer` is enabled. If a
+tablet viewer reconnects within the grace period, the running capture and
+encoder continue. Blent does not restart the encoder or wake an idle GPU for a
+brief app switch on the tablet. The tradeoff: after a real disconnect, capture
+and encoding continue for up to this many seconds. The grace period starts only
+after an authenticated viewer leaves, not at daemon startup.
 
 When a supported lock or display-power observer has no confirmed state, its
 enabled pause also applies. Disabling one setting disables that pause reason;
 other reasons still apply. Host suspend, unavailable power state and unknown
 state from a supported power observer independently block display and auxiliary
-media work. These three preferences do not bypass native cleanup or Android
+media work. These preferences do not bypass native cleanup or Android
 camera/microphone consent. Lock, display-off and no-viewer reasons themselves
 affect display work, not auxiliary camera/audio work. Backend observation support
 is separate from physical-device acceptance.

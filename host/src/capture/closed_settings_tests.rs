@@ -28,7 +28,7 @@ async fn t437_closed_settings_stops_idle_capture() {
     drop(settings_tx);
     let (_display_tx, display) = watch::channel(false);
     let (stop_tx, stop) = watch::channel(false);
-    let (video, _receiver) = crate::video_queue::channel(8, Default::default());
+    let (video, _receiver) = crate::video_queue::channel(8, Default::default(), Default::default());
     let mut task = tokio::spawn(async move {
         manager
             .stream_frames(video.into(), settings, display, stop)

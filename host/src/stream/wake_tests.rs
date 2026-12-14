@@ -6,7 +6,7 @@ use crate::poll_probe::Probe;
 async fn t405_idle_listener_has_no_periodic_wakeups() {
     let server = StreamServer::new(Default::default(), Default::default(), Default::default());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let (tx, _rx) = crate::video_queue::channel(8, Default::default());
+    let (tx, _rx) = crate::video_queue::channel(8, Default::default(), Default::default());
     let (_cancel, work) = test_control::controlled(server.run_with_listener(tx, listener));
     let mut future = Box::pin(work);
     let probe = Arc::new(Probe::default());
@@ -20,7 +20,7 @@ async fn t405_idle_listener_has_no_periodic_wakeups() {
 async fn t405_stop_wakes_listener_without_waiting_for_a_tick() {
     let server = StreamServer::new(Default::default(), Default::default(), Default::default());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let (tx, _rx) = crate::video_queue::channel(8, Default::default());
+    let (tx, _rx) = crate::video_queue::channel(8, Default::default(), Default::default());
     let (cancel, work) = test_control::controlled(server.run_with_listener(tx, listener));
     let mut future = Box::pin(work);
     let probe = Arc::new(Probe::default());
@@ -97,7 +97,7 @@ async fn t405_codec_config_wait_has_only_its_final_deadline() {
 async fn t405_stop_before_first_poll_remains_latched() {
     let server = StreamServer::new(Default::default(), Default::default(), Default::default());
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let (tx, _rx) = crate::video_queue::channel(8, Default::default());
+    let (tx, _rx) = crate::video_queue::channel(8, Default::default(), Default::default());
     let (cancel, work) = test_control::controlled(server.run_with_listener(tx, listener));
     cancel.abort();
     let mut future = Box::pin(work);

@@ -36,7 +36,8 @@ fn packet(seq: u32) -> VideoPacket {
 #[tokio::test]
 async fn t1619_async_lag_requests_recovery_without_repeating_for_every_packet() {
     let (mut client, _viewer) = playback().await;
-    let (tx, mut rx) = crate::video_queue::channel(4, client.idr_wanted.clone());
+    let (tx, mut rx) =
+        crate::video_queue::channel(4, client.idr_wanted.clone(), Default::default());
     let interval = blent_config::video::liveness::interval(2000).unwrap();
     tx.send(packet(0)).ok().unwrap();
     assert_eq!(
@@ -105,7 +106,8 @@ async fn t1619_async_lag_requests_recovery_without_repeating_for_every_packet() 
 #[tokio::test]
 async fn t1619_drain_lag_requests_recovery_and_discards_old_dependencies() {
     let (mut client, _viewer) = playback().await;
-    let (tx, mut rx) = crate::video_queue::channel(4, client.idr_wanted.clone());
+    let (tx, mut rx) =
+        crate::video_queue::channel(4, client.idr_wanted.clone(), Default::default());
     tx.send(packet(0)).ok().unwrap();
     let first = rx.try_recv().unwrap();
     for seq in 1..=8 {

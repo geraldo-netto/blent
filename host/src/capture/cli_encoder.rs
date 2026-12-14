@@ -427,7 +427,7 @@ mod tests {
     async fn t465_output_health_survives_missing_video_subscriber_and_reader_eof() {
         let latency = crate::latency::LatencyTracker::new();
         let evidence = latency.encoder_started("libx264", (640, 480, 60, 20000, 18));
-        let (tx, rx) = crate::video_queue::channel(8, Default::default());
+        let (tx, rx) = crate::video_queue::channel(8, Default::default(), Default::default());
         drop(rx); // A recovering decoder may fail before opening its video socket.
         let packets = vec![vec![0, 0, 0, 1, 5, 0x80, 0x11]; 4];
         let input = crate::framed_annex_b::tests::stream(Codec::H264, &packets);
@@ -455,7 +455,7 @@ mod tests {
     #[tokio::test]
     async fn t228_sequences_survive_encoder_restarts_before_ack() {
         let latency = crate::latency::LatencyTracker::new();
-        let (tx, mut rx) = crate::video_queue::channel(8, Default::default());
+        let (tx, mut rx) = crate::video_queue::channel(8, Default::default(), Default::default());
         let packets = [
             vec![0, 0, 0, 1, 5, 0x80, 0x11],
             vec![0, 0, 0, 1, 1, 0x80, 0x22],

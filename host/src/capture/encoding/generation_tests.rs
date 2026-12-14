@@ -252,7 +252,7 @@ async fn t1036_failed_child_creation_keeps_original_native_attempt_cleanup() {
 }
 #[cfg(feature = "inproc-encoder")]
 fn output() -> EncoderOutput {
-    let (video, _) = crate::video_queue::channel(8, Default::default());
+    let (video, _) = crate::video_queue::channel(8, Default::default(), Default::default());
     EncoderOutput {
         fifo: None,
         raw_socket: None,

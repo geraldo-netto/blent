@@ -148,6 +148,7 @@ fn t913_suspend_unavailability_and_unknown_supported_power_interrupt_every_resou
             pause_on_lock: false,
             pause_on_display_off: false,
             pause_without_viewer: false,
+            viewer_grace_secs: 0,
         },
     )
     .unwrap();
@@ -236,6 +237,7 @@ fn setting_cases(capabilities: Capabilities) {
             pause_on_lock: flags & 1 != 0,
             pause_on_display_off: flags & 2 != 0,
             pause_without_viewer: flags & 4 != 0,
+            viewer_grace_secs: 0,
         };
         let mut policy = Policy::new(7, capabilities, settings).unwrap();
         let state = HostState {
@@ -263,6 +265,7 @@ fn t913_settings_round_trip_and_invalid_types_do_not_reconfigure_unrelated_media
             pause_on_lock: flags & 1 != 0,
             pause_on_display_off: flags & 2 != 0,
             pause_without_viewer: flags & 4 != 0,
+            viewer_grace_secs: flags * 75,
         };
         let selected = crate::FileConfig {
             host_activity: settings,

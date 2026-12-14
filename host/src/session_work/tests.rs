@@ -226,7 +226,8 @@ async fn t928_legacy_server_work_serves_both_channels_and_releases_owned_ports()
         .resources
         .codec_config
         .publish(Some(crate::media_storage::MediaBytes::from_static(b"csd")));
-    let (video, _) = crate::video_queue::channel(8, prepared.resources.idr_wanted);
+    let (video, _) =
+        crate::video_queue::channel(8, prepared.resources.idr_wanted, Default::default());
     let (stream, input) = crate::session::start_servers(prepared.stream, prepared.input, video)
         .await
         .unwrap();

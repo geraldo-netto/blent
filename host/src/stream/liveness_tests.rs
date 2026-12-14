@@ -47,7 +47,7 @@ async fn record(viewer: &TcpStream) -> Option<[u8; 6]> {
 async fn t1038_no_frames_for_longer_than_android_deadline_retain_original_viewer_and_fresh_resume()
 {
     let (client, mut viewer) = pair().await;
-    let (tx, rx) = crate::video_queue::channel(8, Default::default());
+    let (tx, rx) = crate::video_queue::channel(8, Default::default(), Default::default());
     let cache = CodecConfig::new(Some(Bytes::from_static(b"csd")));
     let (grant, capabilities) = presence::channel();
     grant.send_replace(true);
@@ -97,7 +97,7 @@ async fn t1038_ready_obsolete_packets_cannot_postpone_transport_liveness_or_revi
     let (grant, capabilities) = presence::channel();
     grant.send_replace(true);
     client.capabilities = capabilities;
-    let (tx, mut rx) = crate::video_queue::channel(8, Default::default());
+    let (tx, mut rx) = crate::video_queue::channel(8, Default::default(), Default::default());
     let mut records = Vec::new();
     for sequence in 0..6 {
         tokio::time::advance(Duration::from_secs(2)).await;
@@ -143,7 +143,7 @@ async fn t1567_authenticated_current_client_gets_liveness_without_ack_and_stop_r
     ));
     let listener = server.bind().await.unwrap();
     let address = listener.local_addr().unwrap();
-    let (tx, rx) = crate::video_queue::channel(8, Default::default());
+    let (tx, rx) = crate::video_queue::channel(8, Default::default(), Default::default());
     drop(rx);
     let owner = server.clone();
     let source = tx.clone();
@@ -177,7 +177,7 @@ async fn t1038_actual_frame_writes_postpone_liveness_without_extra_packets() {
     let (grant, capabilities) = presence::channel();
     grant.send_replace(true);
     client.capabilities = capabilities;
-    let (tx, mut rx) = crate::video_queue::channel(8, Default::default());
+    let (tx, mut rx) = crate::video_queue::channel(8, Default::default(), Default::default());
     let generation = Arc::new(AtomicBool::new(true));
     for sequence in 0..3 {
         tokio::time::advance(Duration::from_millis(1500)).await;
@@ -280,7 +280,7 @@ async fn t1038_presence_change_wakes_idle_playback_without_producer_packet() {
     let (grant, capabilities) = presence::channel();
     grant.send_replace(false); // Exercise the independent presence signal.
     client.capabilities = capabilities;
-    let (tx, mut rx) = crate::video_queue::channel(8, Default::default());
+    let (tx, mut rx) = crate::video_queue::channel(8, Default::default(), Default::default());
     let task = tokio::spawn(async move {
         client
             .next_packet(
@@ -314,7 +314,7 @@ async fn t1038_failed_liveness_write_does_not_renew_deadline() {
 async fn t1038_lagged_legacy_viewer_still_waits_for_fresh_idr() {
     let (mut client, viewer) = pair().await;
     client.wait_for_idr = false;
-    let (tx, mut rx) = crate::video_queue::channel(1, Default::default());
+    let (tx, mut rx) = crate::video_queue::channel(1, Default::default(), Default::default());
     for sequence in 0..32 {
         tx.send(VideoPacket {
             seq: sequence,

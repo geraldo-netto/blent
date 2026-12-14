@@ -141,6 +141,7 @@ fn t1045_prepared_session_keeps_explicit_viewer_preferences() {
         pause_on_lock: false,
         pause_on_display_off: false,
         pause_without_viewer: false,
+        viewer_grace_secs: 0,
     };
     let (ready, _started) = oneshot::channel();
     let session =
@@ -170,6 +171,7 @@ async fn t1045_original_saved_preferences_reach_the_capture_boundary() {
         pause_on_lock: false,
         pause_on_display_off: false,
         pause_without_viewer: false,
+        viewer_grace_secs: 0,
     };
     let (ready, started) = oneshot::channel();
     let (_stop, stopped) = watch::channel(false);

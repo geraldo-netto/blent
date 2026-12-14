@@ -208,7 +208,7 @@ async fn t226_partial_frame_recovers_without_display_hotplug() {
         .open(fifo_path_for(0).unwrap())
         .unwrap();
     wait_for_marker(&root, "partial").await;
-    let (tx, mut rx) = crate::video_queue::channel(16, Default::default());
+    let (tx, mut rx) = crate::video_queue::channel(16, Default::default(), Default::default());
     let (_settings, settings_rx) = watch::channel(settings());
     let (_display, display_rx) = watch::channel(true);
     let (stop, stop_rx) = watch::channel(false);
@@ -255,7 +255,7 @@ async fn t429_encoder_changes_survive_unstarted_manager_cleanup() {
         .open(fifo_path_for(0).unwrap())
         .unwrap();
     wait_for_marker(&root, "partial").await;
-    let (video, mut rx) = crate::video_queue::channel(16, Default::default());
+    let (video, mut rx) = crate::video_queue::channel(16, Default::default(), Default::default());
     let (settings, settings_rx) = watch::channel(settings());
     let (_display, display_rx) = watch::channel(true);
     let (stop, stop_rx) = watch::channel(false);

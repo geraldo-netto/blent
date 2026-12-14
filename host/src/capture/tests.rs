@@ -209,7 +209,7 @@ async fn assert_geometry_gate(
     prepare(&settings);
     let (_display, display) = watch::channel(true);
     let (shutdown, stop) = watch::channel(false);
-    let (video, _) = crate::video_queue::channel(8, Default::default());
+    let (video, _) = crate::video_queue::channel(8, Default::default(), Default::default());
     let task = tokio::spawn(async move {
         manager
             .stream_frames(video.into(), settings_rx, display, stop)
@@ -297,7 +297,7 @@ async fn t091_shutdown_interrupts_real_capture_retry() {
     let (_settings, settings) = watch::channel(manager_settings(&manager));
     let (_display, display) = watch::channel(true);
     let (shutdown, stop) = watch::channel(false);
-    let (video, _) = crate::video_queue::channel(8, Default::default());
+    let (video, _) = crate::video_queue::channel(8, Default::default(), Default::default());
     let mut task = tokio::spawn(async move {
         manager
             .stream_frames(video.into(), settings, display, stop)
@@ -559,7 +559,7 @@ async fn drive_session(manager: &mut CaptureManager, display: bool, change_mode:
     let (_settings_tx, settings_rx) = watch::channel(settings);
     let (_display_tx, display_rx) = watch::channel(display);
     let (_shutdown_tx, shutdown_rx) = watch::channel(false);
-    let (tx, _rx) = crate::video_queue::channel(8, Default::default());
+    let (tx, _rx) = crate::video_queue::channel(8, Default::default(), Default::default());
     let _ = tokio::time::timeout(
         std::time::Duration::from_millis(200),
         manager.stream_frames(tx.into(), settings_rx, display_rx, shutdown_rx),

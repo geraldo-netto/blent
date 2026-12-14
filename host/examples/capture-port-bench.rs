@@ -7,7 +7,7 @@ use blent::{
 };
 use std::{hint::black_box, time::Instant};
 fn main() {
-    let (sender, mut receiver) = video_queue::channel(8, Default::default());
+    let (sender, mut receiver) = video_queue::channel(8, Default::default(), Default::default());
     let output: VideoOutput = sender.clone().into();
     let generation = EncoderGeneration::new();
     let packet = VideoPacket {

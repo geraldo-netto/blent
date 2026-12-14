@@ -81,7 +81,7 @@ async fn t1039_authentication_failure_never_processes_feature_ack_or_admits_view
         .await
         .unwrap();
     let (socket, _) = listener.accept().await.unwrap();
-    let (video, receiver) = crate::video_queue::channel(8, Default::default());
+    let (video, receiver) = crate::video_queue::channel(8, Default::default(), Default::default());
     drop(receiver);
     let watching = video.clone();
     let idr = Arc::new(crate::media::KeyframeRequests::default());

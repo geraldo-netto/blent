@@ -541,7 +541,8 @@ mod tests {
             codec_config: None,
             generation: generation.active.clone(),
         };
-        let (sender, mut receiver) = crate::video_queue::channel(4, Default::default());
+        let (sender, mut receiver) =
+            crate::video_queue::channel(4, Default::default(), Default::default());
         assert!(sender.send(packet(0)).is_ok());
         let first = receiver.try_recv().unwrap();
         for seq in 1..=6 {
@@ -564,7 +565,7 @@ mod tests {
         let mut storage = Vec::with_capacity(8192);
         storage.push(1);
         let cache = CodecConfig::new(Some(Bytes::from(storage)));
-        let (tx, _) = crate::video_queue::channel(8, Default::default());
+        let (tx, _) = crate::video_queue::channel(8, Default::default(), Default::default());
         let task = tokio::spawn(StreamServer::handle_client(
             socket,
             tx.clone(),
@@ -642,7 +643,7 @@ mod tests {
             codec_config: Some(Bytes::from_static(b"config")),
             generation: generation.active.clone(),
         };
-        let (tx, mut rx) = crate::video_queue::channel(8, Default::default());
+        let (tx, mut rx) = crate::video_queue::channel(8, Default::default(), Default::default());
         let (_, counts) = crate::allocation_probe::measure(|| {
             for _ in 0..10000 {
                 for _ in 0..8 {
@@ -685,7 +686,7 @@ mod tests {
         let (_, writer) = server.into_split();
         let old = Bytes::from_static(b"h264-1280x800");
         let new = Bytes::from_static(b"hevc-1920x1080");
-        let (tx, rx) = crate::video_queue::channel(8, Default::default());
+        let (tx, rx) = crate::video_queue::channel(8, Default::default(), Default::default());
         tx.send(VideoPacket {
             seq: 0,
             is_idr: true,
@@ -751,7 +752,7 @@ mod tests {
                     generation: generation.active.clone(),
                 }
             };
-        let (tx, mut rx) = crate::video_queue::channel(8, Default::default());
+        let (tx, mut rx) = crate::video_queue::channel(8, Default::default(), Default::default());
         tx.send(packet(0, true, b"h264-1280x800", &old))
             .ok()
             .unwrap();
@@ -796,7 +797,7 @@ mod tests {
             .await
             .unwrap();
         let (socket, _) = listener.accept().await.unwrap();
-        let (tx, _) = crate::video_queue::channel(8, Default::default());
+        let (tx, _) = crate::video_queue::channel(8, Default::default(), Default::default());
         let task = tokio::spawn(StreamServer::handle_client(
             socket,
             tx.clone(),
@@ -950,7 +951,7 @@ mod tests {
         ));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let address = listener.local_addr().unwrap();
-        let (tx, _) = crate::video_queue::channel(8, Default::default());
+        let (tx, _) = crate::video_queue::channel(8, Default::default(), Default::default());
         let (cancel, work) = test_control::controlled({
             let server = server.clone();
             let tx = tx.clone();
@@ -1071,7 +1072,7 @@ mod tests {
             ));
             let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
             let address = listener.local_addr().unwrap();
-            let (tx, _) = crate::video_queue::channel(8, Default::default());
+            let (tx, _) = crate::video_queue::channel(8, Default::default(), Default::default());
             let (cancel, work) = test_control::controlled({
                 let server = server.clone();
                 let tx = tx.clone();
@@ -1116,7 +1117,7 @@ mod tests {
             Default::default(),
         );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let (tx, _) = crate::video_queue::channel(8, Default::default());
+        let (tx, _) = crate::video_queue::channel(8, Default::default(), Default::default());
         let mut running = Box::pin(server.run_with_listener(tx.clone(), listener));
         assert!(
             tokio::time::timeout(std::time::Duration::from_millis(20), &mut running)

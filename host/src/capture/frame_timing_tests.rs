@@ -24,7 +24,7 @@ async fn t561_frame_logs_correlate_packets_and_only_accepted_acks() {
         vec![0, 0, 1, 0x41, 0x80],
     ];
     let stream = crate::framed_annex_b::tests::stream(Codec::H264, &pictures);
-    let (tx, mut rx) = crate::video_queue::channel(8, Default::default());
+    let (tx, mut rx) = crate::video_queue::channel(8, Default::default(), Default::default());
     read_loop(
         stream.as_slice(),
         tx.into(),

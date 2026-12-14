@@ -181,7 +181,7 @@ async fn t1050_idle_capture_wakes_for_original_pause_without_a_display_or_settin
     let (_settings, settings) = watch::channel(fixture::settings(&manager.config));
     let (_display, display) = watch::channel(false);
     let (stop, stopped) = watch::channel(false);
-    let (video, _) = crate::video_queue::channel(8, Default::default());
+    let (video, _) = crate::video_queue::channel(8, Default::default(), Default::default());
     let task = tokio::spawn(async move {
         manager
             .stream_frames(video.into(), settings, display, stopped)
@@ -215,7 +215,7 @@ async fn t1615_already_quiescent_capture_acknowledges_each_new_pause() {
     let (_settings, settings) = watch::channel(fixture::settings(&manager.config));
     let (_display, display) = watch::channel(true);
     let (stop, stopped) = watch::channel(false);
-    let (video, _receiver) = crate::video_queue::channel(8, Default::default());
+    let (video, _receiver) = crate::video_queue::channel(8, Default::default(), Default::default());
     let mut outcomes = Vec::new();
     {
         let stream = manager.stream_frames(video.into(), settings, display, stopped);

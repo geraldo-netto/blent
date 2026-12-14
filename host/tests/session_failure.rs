@@ -625,7 +625,7 @@ async fn t912_legacy_server_start_keeps_its_listeners_after_export_is_dropped() 
         Box::new(StartupPanic),
         Arc::new(Input),
     );
-    let (video, _) = blent::video_queue::channel(8, Default::default());
+    let (video, _) = blent::video_queue::channel(8, Default::default(), Default::default());
     let (stream, input) = blent::session::start_servers(prepared.stream, prepared.input, video)
         .await
         .unwrap();

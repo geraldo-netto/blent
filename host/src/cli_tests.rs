@@ -1426,7 +1426,7 @@ async fn t031_server_bind_failure_prevents_successful_startup() {
             tablet_rx,
         )
         .unwrap();
-        let (video_tx, _) = crate::video_queue::channel(8, Default::default());
+        let (video_tx, _) = crate::video_queue::channel(8, Default::default(), Default::default());
         let result = start_servers(stream, input, video_tx).await;
         let failed = result.is_err();
         if let Ok((stream, input)) = result {

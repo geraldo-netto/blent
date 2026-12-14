@@ -462,6 +462,10 @@ impl FileConfig {
         self.adb_offline_reset_seconds = self
             .adb_offline_reset_seconds
             .min(crate::adb_offline::MAX_DELAY_SECONDS);
+        self.host_activity.viewer_grace_secs = self
+            .host_activity
+            .viewer_grace_secs
+            .min(crate::host_activity::MAX_VIEWER_GRACE_SECONDS);
         self.width = self.width.clamp(MIN_DISPLAY_WIDTH, MAX_DIMENSION);
         self.height = self.height.clamp(MIN_DISPLAY_HEIGHT, MAX_DIMENSION);
 
@@ -497,6 +501,44 @@ mod tests {
         let parsed: super::FileConfig = toml::from_str("adb_offline_reset_seconds = 0\n").unwrap();
         assert_eq!(parsed.adb_offline_reset_seconds, 0);
         assert!(toml::from_str::<super::FileConfig>("adb_offline_reset_seconds = -1\n").is_err());
+    }
+
+    #[test]
+    fn t2505_viewer_grace_defaults_clamps_and_rejects_invalid_values() {
+        use crate::host_activity::{DEFAULT_VIEWER_GRACE_SECONDS, MAX_VIEWER_GRACE_SECONDS};
+        use std::time::Duration;
+        let default = super::FileConfig::default().host_activity;
+        assert_eq!(default.viewer_grace_secs, DEFAULT_VIEWER_GRACE_SECONDS);
+        assert_eq!(default.viewer_grace(), Duration::from_secs(30));
+        let max = MAX_VIEWER_GRACE_SECONDS;
+        for (configured, sanitized) in [(0, 0), (1, 1), (max, max), (max + 1, max), (u32::MAX, max)]
+        {
+            let mut config = super::FileConfig::default();
+            config.host_activity.viewer_grace_secs = configured;
+            assert_eq!(
+                config.host_activity.viewer_grace(),
+                Duration::from_secs(sanitized.into()),
+                "{configured}"
+            );
+            config.sanitize_requested();
+            assert_eq!(
+                config.host_activity.viewer_grace_secs, sanitized,
+                "{configured}"
+            );
+        }
+        let parsed: super::FileConfig =
+            toml::from_str("[host_activity]\nviewer_grace_secs = 0\n").unwrap();
+        assert_eq!(parsed.host_activity.viewer_grace(), Duration::ZERO);
+        assert!(parsed.host_activity.pause_without_viewer);
+        for value in ["-1", "4294967296", "1.5", "'30'", "true", "[]", "{}"] {
+            assert!(
+                toml::from_str::<super::FileConfig>(&format!(
+                    "[host_activity]\nviewer_grace_secs = {value}\n"
+                ))
+                .is_err(),
+                "{value}"
+            );
+        }
     }
 
     #[test]

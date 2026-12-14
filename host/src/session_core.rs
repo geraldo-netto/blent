@@ -160,6 +160,7 @@ impl Prepared {
         let (video, _) = video_queue::channel(
             video_queue::QUEUE_PACKETS,
             self.resources.idr_wanted.clone(),
+            self.activity_preferences.viewer_grace(),
         );
         let servers =
             BoundServers::bind(self.stream, self.input.with_activity(self.activity.clone()))

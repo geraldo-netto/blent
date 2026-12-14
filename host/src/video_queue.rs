@@ -21,13 +21,16 @@ pub struct VideoSender {
     idr_wanted: Arc<crate::media::KeyframeRequests>,
 }
 
+/// T2505: `viewer_grace` keeps an admitted viewer group present after its last
+/// viewer leaves; the initial receiver is not an admitted viewer.
 pub fn channel(
     capacity: usize,
     idr_wanted: Arc<crate::media::KeyframeRequests>,
+    viewer_grace: std::time::Duration,
 ) -> (VideoSender, VideoReceiver) {
     let (sender, receiver) = broadcast::channel(capacity);
-    let viewers = viewers::Registry::new();
-    let receiver = VideoReceiver::new(receiver, viewers.clone(), None);
+    let viewers = viewers::Registry::new(viewer_grace);
+    let receiver = VideoReceiver::new(receiver, viewers.clone(), None, false);
     (
         VideoSender {
             sender,
@@ -76,6 +79,7 @@ impl VideoSender {
             self.sender.subscribe(),
             self.viewers.clone(),
             capability,
+            true,
         ))
     }
     pub fn receiver_count(&self) -> usize {
@@ -124,8 +128,9 @@ impl VideoReceiver {
         receiver: broadcast::Receiver<VideoPacket>,
         viewers: Arc<viewers::Registry>,
         capability: Option<Arc<dyn crate::capture_contract::LivenessCapability>>,
+        admitted: bool,
     ) -> Self {
-        let original = viewers.add(capability);
+        let original = viewers.add(capability, admitted);
         Self {
             receiver: Some(receiver),
             viewers,
@@ -163,7 +168,7 @@ mod tests {
     #[tokio::test]
     async fn t391_budget_pressure_requires_idr_and_counts_shared_config_once() {
         let wanted = Arc::new(crate::media::KeyframeRequests::default());
-        let (mut tx, mut rx) = channel(8, wanted.clone());
+        let (mut tx, mut rx) = channel(8, wanted.clone(), Default::default());
         tx.budget = Budget::new(3 * 1024);
         let budget = tx.budget.clone();
         let config = MediaBytes::from_static(b"csd");
@@ -187,7 +192,7 @@ mod tests {
 
     #[test]
     fn t391_unauthenticated_receivers_and_oversized_packets_retain_nothing() {
-        let (tx, rx) = channel(8, Default::default());
+        let (tx, rx) = channel(8, Default::default(), Default::default());
         drop(rx);
         let config = MediaBytes::from_static(b"csd");
         assert!(tx.send(packet(0, true, &config)).is_err());

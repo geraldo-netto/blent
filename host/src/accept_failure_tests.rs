@@ -67,7 +67,7 @@ async fn t1633_stream_exhaustion_backs_off_and_stop_remains_immediate() {
     );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let (video, _) = crate::video_queue::channel(8, Default::default());
+    let (video, _) = crate::video_queue::channel(8, Default::default(), Default::default());
     let (cancel, work) =
         crate::stream::test_control::controlled(server.run_with_listener(video, listener));
     let mut future = Box::pin(work);
@@ -147,7 +147,7 @@ async fn t1633_stream_recovers_after_descriptor_capacity_returns() {
     );
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    let (video, _) = crate::video_queue::channel(8, Default::default());
+    let (video, _) = crate::video_queue::channel(8, Default::default(), Default::default());
     let (cancel, work) =
         crate::stream::test_control::controlled(server.run_with_listener(video, listener));
     let mut future = Box::pin(work);

@@ -57,7 +57,7 @@ async fn t1015_whole_manager_shutdown_drop_retains_original_late_native_startup(
     let (_settings, settings) = watch::channel(fixture::settings(&manager.config));
     let (_mode, display) = watch::channel(true);
     let (stop, stopped) = watch::channel(false);
-    let (video, _received) = crate::video_queue::channel(8, Default::default());
+    let (video, _received) = crate::video_queue::channel(8, Default::default(), Default::default());
     let fifo = crate::runtime::fifo_path_for(manager.config.instance).unwrap();
     let task = tokio::spawn(async move {
         let result = manager

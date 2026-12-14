@@ -28,7 +28,8 @@ impl Fixture {
 async fn replay(fixture: &Fixture, chunk: usize) -> (usize, usize, usize) {
     let mut parser = FramedAnnexB::new(Codec::H264, Default::default());
     let mut input = BufReader::with_capacity(chunk, fixture.framed.as_slice());
-    let (sender, _slow_consumer) = crate::video_queue::channel(8, Default::default());
+    let (sender, _slow_consumer) =
+        crate::video_queue::channel(8, Default::default(), Default::default());
     let (mut count, mut peak, mut vector_bytes) = (0, 0, 0);
     loop {
         let (n, packets) = parser.read_from(&mut input).await.unwrap();

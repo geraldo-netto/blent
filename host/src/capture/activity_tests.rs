@@ -50,7 +50,7 @@ async fn t1015_pending_source_cannot_create_native_helper_or_fifo() {
     let (_settings, settings_rx) = watch::channel(settings(&manager.config));
     let (_mode, display) = watch::channel(true);
     let (stop, stopped) = watch::channel(false);
-    let (video, _receiver) = crate::video_queue::channel(8, Default::default());
+    let (video, _receiver) = crate::video_queue::channel(8, Default::default(), Default::default());
     let fifo = fifo_path_for(manager.config.instance).unwrap();
     let task = tokio::spawn(async move {
         let result = manager
@@ -192,7 +192,7 @@ async fn t1015_actual_running_pause_retains_helper_and_resumes_fresh_codec_and_i
     let mut feed = Feed::new(1, capabilities(), Settings::default()).unwrap();
     observe(&mut feed, 1, false);
     let (published, source) = watch::channel(publication(&feed));
-    let (video, mut received) = crate::video_queue::channel(8, Default::default());
+    let (video, mut received) = crate::video_queue::channel(8, Default::default(), Default::default());
     manager.bind_display_work(Arc::new(blent::display_work::View::new(
         Some(source),
         Some(video.viewer_activity()),
@@ -271,7 +271,7 @@ impl Stream {
         let mut feed = Feed::new(1, capabilities(), Settings::default()).unwrap();
         observe(&mut feed, 1, false);
         let (published, source) = watch::channel(publication(&feed));
-        let (video, received) = crate::video_queue::channel(8, Default::default());
+        let (video, received) = crate::video_queue::channel(8, Default::default(), Default::default());
         manager.bind_display_work(Arc::new(blent::display_work::View::new(
             Some(source),
             Some(video.viewer_activity()),
@@ -694,7 +694,7 @@ fn discard_queued(video: &mut blent::video_queue::VideoReceiver) {
 #[test]
 fn t1629_quiescent_fixture_discards_every_packet_after_lag() {
     for count in [0, 7, 8, 9, 32] {
-        let (video, mut received) = crate::video_queue::channel(8, Default::default());
+        let (video, mut received) = crate::video_queue::channel(8, Default::default(), Default::default());
         let generation = Arc::new(std::sync::atomic::AtomicBool::new(false));
         for seq in 0..count {
             video

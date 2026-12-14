@@ -614,7 +614,7 @@ mod tests {
         if unsafe { libc::mkfifo(path.as_ptr(), 0o600) } != 0 {
             return Err(std::io::Error::last_os_error().into());
         }
-        let (tx, mut rx) = crate::video_queue::channel(8, Default::default());
+        let (tx, mut rx) = crate::video_queue::channel(8, Default::default(), Default::default());
         let stop = StopSignal::new()?;
         let stopped = stop.clone();
         // This fixture owns both pipe ends until the original reader settles.

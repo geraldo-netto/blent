@@ -162,7 +162,7 @@ async fn session(instance: u32) -> Session {
     ));
     let listener = server.bind().await.unwrap();
     let address = listener.local_addr().unwrap();
-    let (video, _) = crate::video_queue::channel(8, Default::default());
+    let (video, _) = crate::video_queue::channel(8, Default::default(), Default::default());
     let (cancel, work) = test_control::controlled({
         let (server, video) = (server.clone(), video.clone());
         async move { server.run_with_listener(video, listener).await }

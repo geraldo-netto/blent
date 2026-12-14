@@ -82,7 +82,7 @@ fn t820_fake_output_preserves_immutable_backing_and_generation() {
 }
 #[tokio::test]
 async fn t820_real_queue_and_attachment_adapters_obey_capture_contracts() {
-    let (queue, receiver) = blent::video_queue::channel(2, Default::default());
+    let (queue, receiver) = blent::video_queue::channel(2, Default::default(), Default::default());
     let output: VideoOutput = queue.clone().into();
     let observer = output.viewers();
     assert_eq!(observer.epoch(), 0);

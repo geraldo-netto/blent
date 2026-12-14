@@ -19,7 +19,7 @@ async fn rejected(codec: Codec, data: &[u8]) {
 
 async fn rejected_packets(codec: Codec, packets: &[Vec<u8>]) {
     let data = crate::framed_annex_b::tests::stream(codec, packets);
-    let (tx, _rx) = crate::video_queue::channel(8, Default::default());
+    let (tx, _rx) = crate::video_queue::channel(8, Default::default(), Default::default());
     let result = read_loop(
         data.as_slice(),
         tx.into(),
@@ -74,7 +74,7 @@ fn t407_stdout_read_avoids_scratch_to_parser_payload_copy() {
     let rt = tokio::runtime::Builder::new_current_thread()
         .build()
         .unwrap();
-    let (tx, _rx) = crate::video_queue::channel(8, Default::default());
+    let (tx, _rx) = crate::video_queue::channel(8, Default::default(), Default::default());
     let (result, counts) = crate::allocation_probe::measure(|| {
         rt.block_on(read_loop(
             encoded.as_slice(),
@@ -98,7 +98,7 @@ fn t407_stdout_read_avoids_scratch_to_parser_payload_copy() {
 async fn t407_cancellation_retires_queued_generation_with_partial_next_nal() {
     use tokio::io::AsyncWriteExt;
     let (mut writer, reader) = tokio::io::duplex(256);
-    let (tx, mut receiver) = crate::video_queue::channel(8, Default::default());
+    let (tx, mut receiver) = crate::video_queue::channel(8, Default::default(), Default::default());
     let task = tokio::spawn(read_loop(
         reader,
         tx.into(),
@@ -128,7 +128,7 @@ async fn t407_exact_frame_limit_survives_eof_and_read_boundaries() {
     let data = nal(Codec::H264, 1, maximum - 6);
     assert_eq!(data.len(), maximum);
     let encoded = crate::framed_annex_b::tests::stream(Codec::H264, std::slice::from_ref(&data));
-    let (tx, mut receiver) = crate::video_queue::channel(8, Default::default());
+    let (tx, mut receiver) = crate::video_queue::channel(8, Default::default(), Default::default());
     read_loop(
         encoded.as_slice(),
         tx.into(),

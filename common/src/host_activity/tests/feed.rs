@@ -140,6 +140,7 @@ fn settings(mask: u8) -> Settings {
         pause_on_lock: mask & 1 != 0,
         pause_on_display_off: mask & 2 != 0,
         pause_without_viewer: mask & 4 != 0,
+        viewer_grace_secs: 0,
     }
 }
 fn state(index: u8) -> HostState {

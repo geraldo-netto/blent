@@ -29,14 +29,27 @@ pub struct Settings {
     pub pause_on_lock: bool,
     pub pause_on_display_off: bool,
     pub pause_without_viewer: bool,
+    /// T2505: seconds an admitted viewer group stays present after its last
+    /// viewer leaves, so a quick reconnect keeps the running display work.
+    pub viewer_grace_secs: u32,
 }
+pub const DEFAULT_VIEWER_GRACE_SECONDS: u32 = 30;
+pub const MAX_VIEWER_GRACE_SECONDS: u32 = 600;
 impl Default for Settings {
     fn default() -> Self {
         Self {
             pause_on_lock: true,
             pause_on_display_off: true,
             pause_without_viewer: true,
+            viewer_grace_secs: DEFAULT_VIEWER_GRACE_SECONDS,
         }
+    }
+}
+impl Settings {
+    /// Zero disables the grace period; larger values are clamped.
+    pub fn viewer_grace(self) -> std::time::Duration {
+        let seconds = self.viewer_grace_secs.min(MAX_VIEWER_GRACE_SECONDS);
+        std::time::Duration::from_secs(seconds.into())
     }
 }
 /// Portable source capacity/deadline contract, independent of native adapters.

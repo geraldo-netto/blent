@@ -22,7 +22,7 @@ async fn ready(viewers: &dyn ViewerActivity) {
 
 #[tokio::test]
 async fn t1041_capture_observes_original_grant_and_denies_unmanaged_or_closed_sources() {
-    let (video, raw) = crate::video_queue::channel(8, Default::default());
+    let (video, raw) = crate::video_queue::channel(8, Default::default(), Default::default());
     let viewers = video.viewers();
     assert_eq!(viewers.epoch(), 0);
     let (grant, capability) = presence::channel();
@@ -52,7 +52,7 @@ async fn t1041_authenticated_socket_presence_reaches_capture_and_peer_loss_revok
         .await
         .unwrap();
     let (socket, _) = listener.accept().await.unwrap();
-    let (video, raw) = crate::video_queue::channel(8, Default::default());
+    let (video, raw) = crate::video_queue::channel(8, Default::default(), Default::default());
     drop(raw);
     let viewers = video.viewers();
     let owner = tokio::spawn(StreamServer::handle_client(
@@ -87,7 +87,7 @@ async fn t1041_armed_original_grant_notice_cannot_lose_closure_before_first_poll
 
 #[tokio::test]
 async fn t1041_mixed_original_viewers_wake_on_presence_and_unmanaged_departure() {
-    let (video, initial) = crate::video_queue::channel(8, Default::default());
+    let (video, initial) = crate::video_queue::channel(8, Default::default(), Default::default());
     drop(initial);
     let viewers = video.viewers();
     let (first, capability) = presence::channel();
@@ -122,7 +122,7 @@ async fn t1041_mixed_original_viewers_wake_on_presence_and_unmanaged_departure()
 
 #[tokio::test]
 async fn t1041_late_original_notices_never_grant_replacement_membership() {
-    let (video, initial) = crate::video_queue::channel(8, Default::default());
+    let (video, initial) = crate::video_queue::channel(8, Default::default(), Default::default());
     drop(initial);
     let viewers = video.viewers();
     for _ in 0..1000 {
@@ -149,7 +149,7 @@ async fn t1041_late_original_notices_never_grant_replacement_membership() {
 
 #[tokio::test]
 async fn t1041_read_only_wait_is_idle_and_closed_sources_do_not_spin() {
-    let (video, initial) = crate::video_queue::channel(8, Default::default());
+    let (video, initial) = crate::video_queue::channel(8, Default::default(), Default::default());
     drop(initial);
     let viewers = video.viewers();
     assert!(timeout(Duration::from_millis(10), viewers.changed())
@@ -178,7 +178,7 @@ async fn t1177_exhausted_socket_rejects_without_requesting_encoder_work() {
         .await
         .unwrap();
     let (socket, _) = listener.accept().await.unwrap();
-    let (video, raw) = crate::video_queue::channel(8, Default::default());
+    let (video, raw) = crate::video_queue::channel(8, Default::default(), Default::default());
     drop(raw);
     video.set_viewer_epoch_for_test(u64::MAX);
     let idr = Arc::new(crate::media::KeyframeRequests::default());
@@ -208,7 +208,7 @@ async fn t1494_attached_viewer_wakes_encoder_and_retires_on_route_loss() {
         .unwrap();
     let (socket, _) = listener.accept().await.unwrap();
     let keyframes = Arc::new(crate::media::KeyframeRequests::default());
-    let (video, raw) = crate::video_queue::channel(8, keyframes.clone());
+    let (video, raw) = crate::video_queue::channel(8, keyframes.clone(), Default::default());
     drop(raw);
     let settings = tokio::sync::watch::channel(crate::display_test_support::settings()).0;
     let token = "d".repeat(64);

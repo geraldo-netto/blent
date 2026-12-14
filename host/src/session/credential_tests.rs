@@ -70,7 +70,7 @@ impl Fixture {
         let input_listener = prepared.input.bind().await.unwrap();
         let video = video_listener.local_addr().unwrap();
         let input = input_listener.local_addr().unwrap();
-        let (sender, _) = crate::video_queue::channel(8, Default::default());
+        let (sender, _) = crate::video_queue::channel(8, Default::default(), Default::default());
         let tasks = vec![
             tokio::spawn(async move {
                 prepared

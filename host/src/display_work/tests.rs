@@ -32,7 +32,7 @@ use blent_config::host_activity::*;
 use tokio::time::{timeout, Duration};
 
 fn video() -> video_queue::VideoSender {
-    let (video, initial) = video_queue::channel(8, Default::default());
+    let (video, initial) = video_queue::channel(8, Default::default(), Default::default());
     drop(initial);
     video
 }

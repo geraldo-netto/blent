@@ -52,7 +52,7 @@ impl Trial {
         let evidence =
             tracker.encoder_started_with_decoder(name, template.format, template.decoder.clone());
         let activity = tracker.encoder_activity(evidence.clone());
-        let (video, initial) = video_queue::channel(8, Default::default());
+        let (video, initial) = video_queue::channel(8, Default::default(), Default::default());
         drop(initial);
         let receiver = video.subscribe(Some(capability)).unwrap();
         let lease = super::tests::lease(root.path());
