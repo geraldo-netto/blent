@@ -257,6 +257,17 @@ impl Monitor {
         });
     }
 
+    fn inventory_finished(
+        &mut self,
+        result: std::result::Result<Inventory, tokio::task::JoinError>,
+    ) {
+        match result {
+            Ok(inventory) => self.inventory_ready(inventory),
+            Err(error) => warn!(task = %error.id(), cancelled = error.is_cancelled(),
+                "ADB inventory task failed, retaining last observation until next poll"),
+        }
+    }
+
     fn inventory_ready(&mut self, result: Inventory) {
         match result {
             Inventory::Devices {
@@ -659,7 +670,7 @@ async fn apply_event(state: &mut Monitor, event: Event) {
         Event::Tick => state.tick(),
         Event::Probe(Some((serial, identity))) => state.probe_ready(serial, identity),
         Event::Mutation(serial, result) => state.mutation_ready(serial, result),
-        Event::Inventory(Some(Ok(result))) => state.inventory_ready(result),
+        Event::Inventory(Some(result)) => state.inventory_finished(result),
         Event::Retired(Some(result)) => state.retirement_finished(result),
         Event::PrimaryToken => state.primary_token(Instant::now()),
         Event::ExtraToken(serial) => state.extra_token(serial, Instant::now()),
