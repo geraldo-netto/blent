@@ -1,5 +1,5 @@
-use blent_config::connection::media::Invitation;
 use super::*;
+use blent_config::connection::media::Invitation;
 use clap::Parser;
 use std::{os::unix::fs::PermissionsExt, path::Path, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -216,7 +216,7 @@ async fn t539_virtual_camera_writes_black_on_start_and_stop() {
     let report = new_report();
     let (controller, native) = output_worker::start_with(
         Arc::new(std::fs::File::create(&capture).unwrap()),
-        &profile.profile,
+        &output_worker::Output::new(&profile.profile).unwrap(),
         receiver,
         &report,
         output_device::configure_fixture,
@@ -257,7 +257,10 @@ async fn t539_bridge_invitation_and_mapping_ownership() {
     .await
     .unwrap();
     assert_eq!(bridge.target().serial, "tablet");
-    bridge.invite(&"b".repeat(64), &options().profile).await.unwrap();
+    bridge
+        .invite(&"b".repeat(64), &options().profile)
+        .await
+        .unwrap();
     bridge.close().await.unwrap();
     std::fs::write(
         root.path().join("inventory"),
@@ -279,11 +282,14 @@ async fn t539_bridge_invitation_and_mapping_ownership() {
         "bad",
         "import sys\nprint('failed',file=sys.stderr)\nsys.exit(1)",
     );
-    assert!(
-        crate::adb_mapping::Lease::create(bad, None, &listener, observations.reserve().unwrap())
-            .await
-            .is_err()
-    );
+    assert!(crate::adb_mapping::Lease::create(
+        bad,
+        None,
+        &listener,
+        observations.reserve().unwrap()
+    )
+    .await
+    .is_err());
 }
 
 #[test]
@@ -873,7 +879,7 @@ fn t938_invalid_black_frame_dimensions_are_rejected_before_allocation() {
 
 fn fail_after_clients(
     lease: Arc<std::fs::File>,
-    profile: &CameraProfile,
+    profile: &output_worker::Output,
     frames: watch::Receiver<Option<outputs::Frame>>,
     report: &Report,
 ) -> Result<(

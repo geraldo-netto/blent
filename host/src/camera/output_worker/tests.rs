@@ -39,6 +39,9 @@ impl Rig {
         }
     }
     fn start(&mut self, configure: Configure) -> Result<()> {
+        self.start_output(configure, &Output::new(&profile())?)
+    }
+    fn start_output(&mut self, configure: Configure, output: &Output) -> Result<()> {
         let original = File::options()
             .read(true)
             .write(true)
@@ -49,7 +52,7 @@ impl Rig {
         );
         let (controller, native) = start_with(
             Arc::new(original),
-            &profile(),
+            output,
             self.input.take().unwrap(),
             &self.report,
             configure,
@@ -215,7 +218,7 @@ async fn t1145_real_non_video_configuration_failure_does_not_leak_work() {
     let rig = Rig::new();
     let (controller, native) = start(
         Arc::new(File::open("/dev/null").unwrap()),
-        &profile(),
+        &Output::new(&profile()).unwrap(),
         rig.frames.subscribe(),
         &rig.report,
     )
@@ -344,7 +347,7 @@ async fn t1145_cancelled_unstarted_job_never_configures_or_writes() {
     let job = Job {
         lease: Arc::new(File::open(rig.path("original")).unwrap()),
         spec: Spec::from_profile(&profile()).unwrap(),
-        black: outputs::blank(&profile()).unwrap(),
+        black: Arc::new(outputs::blank(&profile()).unwrap()),
         frames: rig.frames.subscribe(),
         stopped,
         configure: configured,
@@ -382,7 +385,7 @@ async fn t1145_real_native_write_failure_retires_without_followup_writes() {
     let file = File::options().write(true).open("/dev/full").unwrap();
     let (controller, native) = start_with(
         Arc::new(file),
-        &profile(),
+        &Output::new(&profile()).unwrap(),
         rig.frames.subscribe(),
         &rig.report,
         output_device::configure_fixture,
@@ -441,13 +444,15 @@ async fn t1145_invalid_profile_boundaries_never_admit_native_configuration() {
     for width in [0, 1, 159, 161, 1921, u32::MAX] {
         let rig = Rig::new();
         let shape = CameraProfile { width, ..profile() };
-        let result = start_with(
-            Arc::new(File::open(rig.path("original")).unwrap()),
-            &shape,
-            rig.frames.subscribe(),
-            &rig.report,
-            configured,
-        );
+        let result = Output::new(&shape).and_then(|output| {
+            start_with(
+                Arc::new(File::open(rig.path("original")).unwrap()),
+                &output,
+                rig.frames.subscribe(),
+                &rig.report,
+                configured,
+            )
+        });
         assert!(result.is_err());
         assert!(!rig.path("entered").exists());
         rig.report.wait_native().await;
@@ -474,7 +479,7 @@ async fn t1457_delayed_output_observation_cannot_renew_frame_age() {
         Writer::new(configured),
         input,
         stopped,
-        black.clone(),
+        Arc::new(black.clone()),
         watch::channel(None).0,
     ));
     assert!(work.as_mut().now_or_never().is_none());
@@ -488,4 +493,37 @@ async fn t1457_delayed_output_observation_cannot_renew_frame_age() {
     );
     stop.send_replace(true);
     work.await.unwrap();
+}
+
+#[tokio::test]
+async fn t2545_outputs_keep_one_black_image_until_both_writes_retire() {
+    let output = Output::new(&CameraProfile {
+        width: 1920,
+        height: 1080,
+        ..profile()
+    })
+    .unwrap();
+    let weak = Arc::downgrade(&output.black);
+    assert_eq!(output.black.len(), 3_110_400);
+    let mut front = Rig::new();
+    let mut rear = Rig::new();
+    front.start_output(configured, &output).unwrap();
+    rear.start_output(configured, &output).unwrap();
+    for rig in [&front, &rear] {
+        length(&rig.path("original"), output.black.len() as u64).await;
+    }
+    assert_eq!(weak.strong_count(), 3);
+    drop(output);
+    front.settle().await;
+    assert_eq!(weak.strong_count(), 1);
+    rear.settle().await;
+    assert!(weak.upgrade().is_none());
+    for rig in [&front, &rear] {
+        let written = std::fs::read(rig.path("original")).unwrap();
+        assert!(written.len().is_multiple_of(3_110_400));
+        for frame in written.chunks_exact(3_110_400) {
+            assert!(frame[..2_073_600].iter().all(|v| *v == 16));
+            assert!(frame[2_073_600..].iter().all(|v| *v == 128));
+        }
+    }
 }

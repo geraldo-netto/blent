@@ -26,7 +26,7 @@ fn endpoint() -> (Arc<File>, tokio::net::UnixDatagram) {
 }
 fn start(
     lease: Arc<File>,
-    profile: &CameraProfile,
+    profile: &output_worker::Output,
     frames: watch::Receiver<Option<outputs::Frame>>,
     report: &Report,
 ) -> Result<(

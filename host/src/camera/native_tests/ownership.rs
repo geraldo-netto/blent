@@ -89,8 +89,14 @@ async fn creator(root: PathBuf) {
     frame[..6].copy_from_slice(b"pixels");
     let (_frames, input) = watch::channel(Some(outputs::Frame::new(Arc::new(frame))));
     let report = Report::new(watch::channel(State::Starting).0, watch::channel(None).0);
-    let (producer, _original) =
-        output_worker::start_with(lease, &options.profile, input, &report, configured).unwrap();
+    let (producer, _original) = output_worker::start_with(
+        lease,
+        &output_worker::Output::new(&options.profile).unwrap(),
+        input,
+        &report,
+        configured,
+    )
+    .unwrap();
     control.write_all(b"P").unwrap();
     control.set_nonblocking(true).unwrap();
     let mut control = tokio::net::UnixStream::from_std(control).unwrap();

@@ -84,6 +84,11 @@ matched the earlier run. Median unmirrored 1080p 90° time fell from 500.6
 to 437.1 µs/frame over five 60-frame trials. Held reader leases remain
 outside the exchange.
 
+T2545 removes a second 3,110,400-byte black image from a 1080p camera
+session. Two file-backed workers wrote identical limited-range YUV black.
+The regression observed one shared allocation held through the last
+worker's retirement, including asymmetric shutdown.
+
 ## Single-session performance review, December 17, 2026
 
 These are isolated Linux measurements of `84475be0` on a Ryzen 9 7945HX.

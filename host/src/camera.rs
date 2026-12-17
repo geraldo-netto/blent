@@ -154,7 +154,7 @@ async fn serve(
 
 type StartOutput = fn(
     Arc<std::fs::File>,
-    &CameraProfile,
+    &output_worker::Output,
     watch::Receiver<Option<outputs::Frame>>,
     &Report,
 ) -> Result<(
@@ -175,10 +175,11 @@ async fn serve_with(
     let options = session.options;
     let (front, front_rx) = watch::channel(None);
     let (rear, rear_rx) = watch::channel(None);
+    let output = output_worker::Output::new(&options.profile)?;
     let mut producers = Producers::new();
     let mut completions = Vec::with_capacity(2);
     for (index, frames) in [front_rx, rear_rx].into_iter().enumerate() {
-        let (work, completion) = start(devices[index].clone(), &options.profile, frames, status)?;
+        let (work, completion) = start(devices[index].clone(), &output, frames, status)?;
         completions.push(completion);
         producers.push(work);
     }

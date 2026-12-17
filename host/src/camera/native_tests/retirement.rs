@@ -162,7 +162,7 @@ async fn partial(root: &std::path::Path, front: PathBuf, rear: PathBuf) {
     let (_frames, input) = watch::channel(None);
     let result = output_worker::start_with(
         Arc::new(outputs::open_device(&options.front_device, "Blent Front").unwrap()),
-        &options.profile,
+        &output_worker::Output::new(&options.profile).unwrap(),
         input,
         &report,
         traced,
@@ -187,7 +187,7 @@ async fn partial(root: &std::path::Path, front: PathBuf, rear: PathBuf) {
 
 fn gated_start(
     lease: Arc<File>,
-    profile: &CameraProfile,
+    profile: &output_worker::Output,
     frames: watch::Receiver<Option<outputs::Frame>>,
     report: &Report,
 ) -> Result<(

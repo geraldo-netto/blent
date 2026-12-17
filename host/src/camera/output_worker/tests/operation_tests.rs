@@ -50,7 +50,7 @@ async fn t1148_blocked_write_times_out_without_releasing_original_native_work() 
     let (frames, input) = watch::channel(None);
     let (mut controller, native) = start_with(
         output,
-        &profile(),
+        &Output::new(&profile()).unwrap(),
         input,
         &report,
         output_device::configure_fixture,
