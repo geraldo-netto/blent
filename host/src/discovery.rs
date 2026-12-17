@@ -82,19 +82,24 @@ impl Discovery {
                     probed: false,
                 }
             });
-            if self.work.contains(serial) {
-                continue;
-            }
-            self.work.schedule(
-                serial.clone(),
-                probe(
-                    serial.clone(),
-                    adb.to_owned(),
-                    observation.epoch,
-                    observation.installed.clone(),
-                    self.package_interval,
-                ),
+            schedule_probe(
+                &mut self.work,
+                serial,
+                observation,
+                adb,
+                self.package_interval,
             );
+        }
+    }
+
+    /// The transport can become usable again while the old routes settle.
+    /// Never reuse a previous identity or schedule past the stop boundary.
+    pub fn recheck_ineligible(&mut self, serial: &str, adb: &str) {
+        let Some(state) = self.observed.get(serial) else {
+            return;
+        };
+        if state.probed && !state.eligible {
+            schedule_probe(&mut self.work, serial, state, adb, self.package_interval);
         }
     }
 
@@ -137,7 +142,31 @@ impl Discovery {
 
     pub async fn stop(&mut self) {
         self.work.stop().await;
+        self.inventory.clear();
+        self.observed.clear();
     }
+}
+
+fn schedule_probe(
+    work: &mut DeviceTasks<Probe>,
+    serial: &str,
+    observation: &Observation,
+    adb: &str,
+    interval: Duration,
+) {
+    if work.contains(serial) {
+        return;
+    }
+    work.schedule(
+        serial.to_owned(),
+        probe(
+            serial.to_owned(),
+            adb.to_owned(),
+            observation.epoch,
+            observation.installed.clone(),
+            interval,
+        ),
+    );
 }
 
 async fn probe(

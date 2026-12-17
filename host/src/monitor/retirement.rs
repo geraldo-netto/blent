@@ -80,6 +80,7 @@ impl Monitor {
         }
         self.retiring_routes.remove(&serial);
         self.retiring_slots.remove(&instance);
+        self.discovery.recheck_ineligible(&serial, &self.config.adb);
     }
 
     pub(super) fn remove_assignment(&mut self, serial: &str) {

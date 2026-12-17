@@ -87,3 +87,36 @@ async fn t1380_failed_revalidation_reports_unknown_then_recovers() {
     }
     discovery.stop().await;
 }
+
+#[tokio::test]
+async fn t2690_recheck_present_ineligible_transport_on_exact_retirement() {
+    let mut state = tests::fixture();
+    let serial = "OLD".to_string();
+    let owner = DisplayOwner::Adb(serial.clone());
+    let ticket = state.slots.reserve(owner.clone(), 0).unwrap();
+    state.current = Some(serial.clone());
+    state.ready.insert(serial.clone());
+    state.refresh_devices(Some(vec![serial.clone()]), vec![]);
+    let (device, identity) = state.discovery.next().await.unwrap();
+    state.probe_ready(device, identity);
+    state.reconcile().await;
+    assert_eq!(state.slots.closing(ticket), Some(true));
+    assert_eq!(state.discovery.eligibility(&serial), Some(false));
+
+    let root = tempfile::tempdir().unwrap();
+    state.config.adb = identity_adb(root.path()).to_str().unwrap().into();
+    let retired = state.retiring.join_next().await.unwrap().unwrap();
+    state.retired((serial.clone(), 1, ticket));
+    assert_eq!(state.slots.owner(ticket), Some(&owner));
+    state.retired(retired.clone());
+    state.retired(retired);
+    assert!(state.slots.owner(ticket).is_none());
+    assert!(!state.ready.contains(&serial));
+    let observed = tokio::time::timeout(Duration::from_secs(2), state.discovery.next())
+        .await
+        .expect("T2501/T2690 no fresh probe after confirmed retirement")
+        .unwrap();
+    assert_eq!(observed, (serial.clone(), Some("original".into())));
+    assert_eq!(state.discovery.eligible(), vec![serial]);
+    state.stop().await;
+}
