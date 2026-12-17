@@ -160,9 +160,11 @@ static void convert_rgba_adaptive_job(const conv_job_t *job) { convert_ordered_j
 #ifdef BLENT_AVX2
 #include "conversion_box.h"
 __attribute__((target("avx2"), always_inline)) static inline void convert_avx2_ordered(
-        const conv_job_t *job, int adaptive, int swap_rb) {
+        const conv_job_t *job, int adaptive, int swap_rb)
+{
     if (job->scale == 1) convert_strip(job, adaptive, swap_rb);
     else if (job->scale == 2) convert_box_strip(job, 2, adaptive, swap_rb);
+    else if (job->scale == 3) convert_box_strip(job, 3, adaptive, swap_rb);
     else convert_box_strip(job, 4, adaptive, swap_rb);
 }
 __attribute__((target("avx2"))) static void convert_avx2_job(const conv_job_t *job) { convert_avx2_ordered(job, 0, 0); }
@@ -189,8 +191,9 @@ int conv_pool_set_simd(conv_pool_t *pool, conv_simd_t policy) {
 typedef struct { int rows; size_t width; int split; } conv_work_t;
 
 #ifdef BLENT_AVX2
-static int avx2_scale(int scale) {
-    return scale == 1 || scale == 2 || scale == 4;
+static int avx2_scale(int scale)
+{
+    return scale >= 1 && scale <= 4;
 }
 
 static int use_avx2(const conv_job_t *frame, conv_work_t work, conv_simd_t policy) {

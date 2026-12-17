@@ -295,6 +295,16 @@ mock clock tick, without waiting for another display event. Mode publication
 and direct callback handling remain immediate. Shared capture already
 aggregates changes before publishing.
 
+### Scale-three box conversion (T2517)
+
+On Dec 17, seven alternating portable/automatic pairs per workload used
+1280×800 rotating inputs, 128 frames per run and CPUs 2–5. All 56 pairs
+across scales 3 and 4 matched checksums. Scale 3 full-frame median run p50/p95
+fell from 193.315/217.432 to 33.895/41.851 µs with AVX2. Median p50 for a
+64-pixel square, narrow strip and distant damage fell from 4.128, 8.116
+and 2.165 to 1.253, 3.196 and 0.902 µs respectively. The scale 4 full-frame
+control measured 126.946 and 23.515 µs p50. These are host conversion times.
+
 ## Single-session performance review, December 17, 2026
 
 This section records the pre-optimization baseline. References to current

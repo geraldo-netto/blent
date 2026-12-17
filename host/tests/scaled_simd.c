@@ -30,8 +30,39 @@ static void t782_policy(conv_pool_t *pool, conv_simd_t policy) {
     }
 }
 
-static void t782_suite(void) {
+/* Every legal 3x3 sum, including all division boundaries, with no trailing
+ * input padding. The final pair touches the last byte in the source. */
+static void t2517_sums(conv_pool_t *pool)
+{
+    unsigned char src[6 * 6 * 4], out[6], expected[6];
+    conv_job_t job = {src, out, out + 4, 6, 6, 24, 2, 2, 3, 0, 1, NULL, NULL, PIXEL_BGRA};
+    memset(src, 0, sizeof(src));
+    assert(conv_pool_set_simd(pool, CONV_SIMD_PORTABLE));
+    conv_pool_convert(pool, &job);
+    conv_kernel_t portable = pool->kernel;
+    if (!conv_pool_set_simd(pool, CONV_SIMD_AVX2))
+        return;
+    for (unsigned sum = 0; sum <= 9 * 255; sum++)
+    {
+        for (int i = 0; i < 36; i++)
+        {
+            unsigned part = (i / 6 % 3) * 3 + i % 3;
+            memset(src + 4 * i, sum / 9 + (part < sum % 9), 4);
+        }
+        conv_pool_convert(pool, &job);
+        assert(pool->kernel != portable);
+        conv_job_t oracle = job;
+        oracle.ydst = expected;
+        oracle.uvdst = expected + 4;
+        reference(&oracle);
+        assert(!memcmp(out, expected, sizeof(out)));
+    }
+}
+
+static void t782_suite(void)
+{
     conv_pool_t pool = CONV_POOL_INITIALIZER; conv_pool_start(&pool, 4);
+    t2517_sums(&pool);
     t782_policy(&pool, CONV_SIMD_PORTABLE); t782_policy(&pool, CONV_SIMD_AUTO);
     if (conv_simd_available(CONV_SIMD_AVX2)) t782_policy(&pool, CONV_SIMD_AVX2);
     conv_pool_destroy(&pool);

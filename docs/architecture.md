@@ -1429,8 +1429,8 @@ restore the compatible cadence.
 
 The Linux EVDI helper inherits `BLENT_CONVERSION_SIMD` from the host process.
 Default `auto` selects runtime-checked AVX2 for unscaled conversion when average
-work per dirty chroma row is at least 256 pixels. Scales 2 and 4 use AVX2 box
-reduction, including short spans; scale 3 retains the portable kernel. CPU and OS
+work per dirty chroma row is at least 256 pixels. Scales 2 through 4 use AVX2 box
+reduction, including short spans. CPU and OS
 AVX2 support are both required.
 `portable` disables the wider dispatch while retaining ordinary compiler SIMD.
 `avx2` also forces the AVX2 unscaled kernel for narrow spans. Box reduction uses

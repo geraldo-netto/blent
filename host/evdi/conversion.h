@@ -18,10 +18,10 @@ typedef struct {
     pixel_order_t order;       /* zero defaults to BGRA; invalid orders reject the job */
 } conv_job_t;
 
-/* AUTO uses available box kernels for scales 2/4 and wide unscaled work.
+/* AUTO uses available box kernels for scales 2 through 4 and wide unscaled work.
  * PORTABLE retains compiler-vectorized baseline code; AVX2 requires CPU/OS
- * support and forces its unscaled kernel even for short spans. Scale 3 uses
- * the portable kernel. Unsupported/invalid requests leave state intact. */
+ * support and forces its unscaled kernel even for short spans.
+ * Unsupported/invalid requests leave state intact. */
 typedef enum { CONV_SIMD_AUTO, CONV_SIMD_PORTABLE, CONV_SIMD_AVX2 } conv_simd_t;
 
 #define MAX_CONV_THREADS 128
