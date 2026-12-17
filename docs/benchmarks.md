@@ -457,6 +457,30 @@ returned 600/600 render acknowledgements. Per-run decoder p95 was
 12.11 and 11.90 ms before, 11.75 and 11.71 ms after. This checks resumption
 on that decoder only. The installed display resumed with its original routes.
 
+### Encoded slot pregrant (T2681, 2026-12-17)
+
+Same 300 recorded packets and affinity as T2612. With the new
+`--fps 60` option the producer accepts one grant before waiting for
+simulated packet availability. A shared timestamp per packet starts
+the handoff measurement in the child. Request-to-ready also includes
+the wait and grant. Both modes retain the previous two leases during
+handoff. Verification compares every packet's size, key flag and CRC.
+
+| Median over ten runs per transport | Pipe | Sealed |
+|---|---:|---:|
+| Unpaced request to ready p95 (µs) | 14.07 | 33.89 |
+| Paced availability to ready p95 (µs) | 107.38 | 204.79 |
+| Paced availability through CRC p95 (µs) | 117.87 | 217.39 |
+| Paced request to ready p95 (ms) | 16.75 | 16.78 |
+| Paced combined CPU (µs/packet) | 132.34 | 208.19 |
+
+The starts and scheduling conditions differ between rows. Compare
+transports within rows. Pregrant still lost after moving setup outside
+the availability interval. A separate single-fd packing experiment
+also failed to improve unpaced p95 (34.13 → 35.75 µs, 40 runs per build).
+Keep the production pipe. These Linux Python timings do not establish
+a native crossover. No writable sharing or recycled backing was introduced.
+
 ## Single-session performance review, December 17, 2026
 
 This section records the pre-optimization baseline. References to current

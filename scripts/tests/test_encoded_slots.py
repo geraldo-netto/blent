@@ -78,6 +78,23 @@ class EncodedSlots(unittest.TestCase):
                         wire.receive(receiver, ticket, True)
                     self.assertEqual(len(os.listdir("/proc/self/fd")), count)
 
+    def test_t2681_single_descriptor_is_cloexec_and_truncated_grants_never_leak(self):
+        ticket = wire.TICKET.pack(1)
+        sender, receiver = socket.socketpair(type=socket.SOCK_SEQPACKET)
+        with sender, receiver, open(os.devnull) as source:
+            count = len(os.listdir("/proc/self/fd"))
+            socket.send_fds(sender, [ticket], [source.fileno()])
+            fd, = wire.receive(receiver, ticket, True)
+            try:
+                self.assertFalse(os.get_inheritable(fd))
+            finally:
+                os.close(fd)
+            for data, n in [(ticket, 32), (ticket + b"ab", 1), (b"", 1)]:
+                socket.send_fds(sender, [data], [source.fileno()] * n)
+                with self.assertRaises(ValueError):
+                    wire.receive(receiver, ticket, True)
+                self.assertEqual(len(os.listdir("/proc/self/fd")), count)
+
     def test_t2612_reply_requires_identity_exact_length_and_immutable_capacity(self):
         ticket = wire.TICKET.pack(7)
         reply = ticket + wire.framing(3, 0)
@@ -125,6 +142,33 @@ class EncodedSlots(unittest.TestCase):
             self.assertIsNone(owner.pid)
             self.assertFalse(owner.active)
             self.assertIsNone(lease.data)
+
+    def test_t2681_worker_loss_after_pregrant_reaps_before_refund(self):
+        def fail(sequence):
+            raise InterruptedError(sequence)
+
+        def worker(control, writer, packets, shared):
+            wire.produce(control, writer, packets, shared, available=fail)
+
+        with wire.channel([(b"x", 1)], True, worker) as owner:
+            pid = owner.pid
+            with self.assertRaises(EOFError):
+                owner.pull()
+            with self.assertRaises(ChildProcessError):
+                os.waitpid(pid, os.WNOHANG)
+            self.assertFalse(owner.active)
+
+    def test_t2681_paced_grants_charge_before_packet_availability(self):
+        for shared in (False, True):
+            result = bench.run([(b"x", 1), (b"next", 0)] * 3, shared, 240)
+            self.assertEqual(result["bytes"], 15)
+            self.assertEqual(result["fps"], 240)
+            for total, ready in zip(result["request_to_ready_us"], result["ready_us"]):
+                self.assertGreaterEqual(total, ready)
+                self.assertGreater(ready, 0)
+        for fps in (-1, 241):
+            with self.assertRaises(ValueError):
+                bench.run([(b"x", 1)], True, fps)
 
     def test_t2612_exact_reads_and_maximum_packet(self):
         packets = bench.load(io.BytesIO(wire.framing(1, 0) + b"x"))

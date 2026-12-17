@@ -115,22 +115,33 @@ def receive(control, ticket, shared):
     return fds
 
 
-def produce(control, writer, packets, shared):
+def publish(control, ticket, fd, header, payload):
+    try:
+        seal(fd, payload)
+    finally:
+        os.close(fd)
+    if control.send(ticket + header) != len(ticket) + len(header):
+        raise OSError("short reply")
+
+
+def produce(control, writer, packets, shared, *, available=None):
     for sequence, (payload, key) in enumerate(packets):
         ticket = TICKET.pack(sequence)
-        header = framing(len(payload), key)
         fds = receive(control, ticket, shared)
         if fds is None:
             return
-        if not shared:
-            write_packet(writer, header, payload)
-            continue
         try:
-            seal(fds[0], payload)
-        finally:
-            os.close(fds[0])
-        if control.send(ticket + header) != len(ticket) + len(header):
-            raise OSError("short reply")
+            if available is not None:
+                available(sequence)
+            header = framing(len(payload), key)
+        except BaseException:
+            for fd in fds:
+                os.close(fd)
+            raise
+        if shared:
+            publish(control, ticket, fds[0], header, payload)
+        else:
+            write_packet(writer, header, payload)
 
 
 class Lease:
