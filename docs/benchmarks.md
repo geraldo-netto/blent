@@ -140,6 +140,8 @@ Offline tests used simulated memory and transfers. Device throughput,
 partial USB completions with device memory and asynchronous cancellation
 still require a separate link. The available target was in use by ADB.
 
+### Shared encoder input
+
 T2523 skips the worker's initial private planes for shared input. Across
 15 alternating pairs of fresh processes the isolated libavutil 1080p
 startup probe reported 3,133,568 versus zero AVBuffer payload bytes.
@@ -168,7 +170,55 @@ The test retained the same C producer and slot count. Each lease still
 requires its own AVBuffer. The T2571 regression checks header identity,
 metadata reset and an independently retained previous image.
 
+### Display and camera DMA checks
+
+The connected EVDI output was on the platform device `evdi.0`. The two
+render nodes were on separate PCI devices. Blent registers a CPU pointer
+through `evdi_buffer`. Its update path restores the cursor, grabs damaged
+pixels and draws the cursor again. No equivalent exportable producer was
+established for this virtual output. The checks below used isolated images.
+
+T2522 exercised libva DRM PRIME_2 on Mesa 26.3.2. Each GPU passed four
+same-adapter NV12 round trips, using separate and composed layers at
+130×66 (pitch 256) and 1920×1080 (pitch 2048). Each export held one
+object. The RX 6600 XT at 03:00.0 used modifier `0x0200000018601b03`.
+The Radeon 610M at 08:00.0 used `0x020000000401b03`.
+
+The probe filled each visible byte with `(31*x + 5*y + 23*plane) % 251`
+using byte columns and plane-local rows. It uploaded once with
+`vaPutImage`, synchronized the source, exported read-only, imported on the
+same display, synchronized and read back with `vaGetImage`. All visible
+bytes matched. It destroyed the import, closed the exported descriptors
+and destroyed the original surface in that order. This does not establish
+cross-adapter support, hidden-copy counts or fencing through codec release.
+
+A separate FFmpeg conversion test used opaque full-range 130×66 BGRA.
+For each 2×2 block at block coordinates (i,j), RGB was (19i, 27j, 7(i+j))
+modulo 256. The filter was
+`hwupload,scale_vaapi=format=nv12:out_color_matrix=bt709:out_range=limited:out_color_primaries=bt709:out_color_transfer=bt709,hwdownload,format=nv12`.
+Compared with the integer equations in
+`host/tests/conversion_test.c::reference_block`, each adapter differed on
+11,997 of 12,870 bytes, with maximum absolute error 31. This particular
+filter chain fails exact color equivalence. The production path keeps the
+existing conversion and upload. T2538 still requires an appropriate source,
+equivalent conversion and final-use synchronization.
+
+For T2531, Linux reported Blent Front and Rear on video20 and video21
+with v4l2loopback 0.15.3 loaded. The upstream
+[0.15.3 buffer request path](https://github.com/v4l2loopback/v4l2loopback/blob/v0.15.3/v4l2loopback.c#L1542-L1553)
+accepts MMAP and rejects other memory types. No queue state was changed.
+T2621 should compare direct filling of dequeued MMAP buffers with writes
+on an isolated loopback device, retaining ownership until dequeue or
+confirmed shutdown. Blent's current decoder still supplies CPU bytes.
+
+Local measurements, probe sources and verification logs are under
+`/backups/disk2/blent-work/opt-1d973916.9kHzaRva/`.
+
 ## Single-session performance review, December 17, 2026
+
+This section records the pre-optimization baseline. References to current
+paths and proposed work here describe that revision. See the optimization
+checks above for subsequent changes.
 
 These are isolated Linux measurements of `84475be0` on a Ryzen 9 7945HX.
 No tablet, live display, USB endpoint, camera device or GPU was exercised.
