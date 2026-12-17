@@ -8,6 +8,9 @@ struct FakeProbes {
     calls: AtomicUsize,
 }
 impl Probes for FakeProbes {
+    fn requested_workers(&self) -> u32 {
+        0
+    }
     fn scope(&self) -> blent::native_scope::Scope {
         Default::default()
     }
@@ -17,7 +20,9 @@ impl Probes for FakeProbes {
         _: &blent::native_scope::Scope,
     ) -> Vec<Candidate> {
         self.calls.fetch_add(1, Ordering::SeqCst);
-        vec![self.row.clone()]
+        let mut row = self.row.clone();
+        row.measurement.workers_requested = 1;
+        vec![row]
     }
 }
 fn acknowledge(
@@ -309,6 +314,9 @@ impl Drop for ReleaseProbe {
     }
 }
 impl Probes for HeldProbe {
+    fn requested_workers(&self) -> u32 {
+        0
+    }
     fn scope(&self) -> blent::native_scope::Scope {
         self.parent.clone()
     }

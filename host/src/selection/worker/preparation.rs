@@ -26,6 +26,7 @@ pub(super) async fn optimize(
 }
 
 trait Probes {
+    fn requested_workers(&self) -> u32;
     fn scope(&self) -> blent::native_scope::Scope;
     async fn candidates(
         &self,
@@ -35,6 +36,9 @@ trait Probes {
 }
 struct HostProbes<'a>(&'a CaptureConfig, &'a blent::native_scope::Scope);
 impl Probes for HostProbes<'_> {
+    fn requested_workers(&self) -> u32 {
+        self.0.encoder_workers
+    }
     fn scope(&self) -> blent::native_scope::Scope {
         self.1.clone()
     }
@@ -118,8 +122,14 @@ async fn prepare(
     super::super::trial::uninterrupted(&mut input, async {
         let admission = admission::begin(&probes.scope()).await?;
         let candidates = probes.candidates(snapshot, admission.scope()).await;
-        let candidates =
-            measured::benchmark(settings, snapshot, &feedback.rendered, candidates).await;
+        let candidates = measured::benchmark(
+            settings,
+            snapshot,
+            &feedback.rendered,
+            probes.requested_workers(),
+            candidates,
+        )
+        .await;
         Some(Prepared::Measured(candidates))
     })
     .await

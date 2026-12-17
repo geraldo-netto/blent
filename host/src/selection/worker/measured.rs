@@ -2,8 +2,8 @@
 use super::*;
 use crate::selection::trial::Observation;
 
-fn shortlist(mut candidates: Vec<Candidate>, fps: u32) -> Vec<Candidate> {
-    let Some(reference) = quality_reference(&candidates) else {
+fn shortlist(mut candidates: Vec<Candidate>, fps: u32, requested: u32) -> Vec<Candidate> {
+    let Some(reference) = quality_reference(&candidates, requested) else {
         return Vec::new();
     };
     candidates.retain(|c| quality_capacity(c, reference, fps));
@@ -22,11 +22,13 @@ fn shortlist(mut candidates: Vec<Candidate>, fps: u32) -> Vec<Candidate> {
     candidates
 }
 
-pub(super) fn quality_reference(candidates: &[Candidate]) -> Option<f64> {
+fn quality_reference(candidates: &[Candidate], requested: u32) -> Option<f64> {
     candidates
         .iter()
-        .filter(|c| c.measurement.encoder == "libx264")
-        .min_by_key(|c| c.measurement.workers_requested)
+        .find(|c| {
+            c.measurement.encoder == "libx264"
+                && c.measurement.workers_requested == requested.max(1)
+        })
         .and_then(|c| c.measurement.quality_db)
         .filter(|q| q.is_finite())
 }
@@ -78,6 +80,7 @@ pub(super) async fn benchmark(
     settings: &watch::Sender<EncoderSettings>,
     snapshot: &EncoderSettings,
     latency: &LatencyTracker,
+    requested: u32,
     candidates: Vec<Candidate>,
 ) -> Vec<Candidate> {
     if candidates.is_empty() {
@@ -88,7 +91,7 @@ pub(super) async fn benchmark(
         tracing::info!("Automatic trials skipped: capture did not become ready within 15s");
         return Vec::new();
     }
-    benchmark_with(settings, snapshot, candidates, |candidate| {
+    benchmark_with(settings, snapshot, requested, candidates, |candidate| {
         let key = &key;
         async move {
             super::super::trial::observe(
@@ -107,16 +110,14 @@ pub(super) async fn benchmark(
 async fn benchmark_with<F: Future<Output = Option<Observation>>>(
     settings: &watch::Sender<EncoderSettings>,
     snapshot: &EncoderSettings,
+    requested: u32,
     candidates: Vec<Candidate>,
     mut measure: impl FnMut(Candidate) -> F,
 ) -> Vec<Candidate> {
     let key = snapshot.selection_key();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(36);
-    let require_one = candidates
-        .iter()
-        .any(|c| c.measurement.workers_requested == 1);
     let mut measured = Vec::new();
-    for candidate in shortlist(candidates, snapshot.fps) {
+    for candidate in shortlist(candidates, snapshot.fps, requested) {
         record_trial(
             settings,
             &key,
@@ -127,7 +128,7 @@ async fn benchmark_with<F: Future<Output = Option<Observation>>>(
         )
         .await;
     }
-    retain_valid_budgets(&mut measured, require_one);
+    retain_valid_budgets(&mut measured, requested == 0);
     order(&mut measured);
     let alternatives = measured
         .first()
@@ -250,8 +251,13 @@ pub(super) fn reason(candidate: &Candidate) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::tests::candidate;
     use super::*;
+
+    fn candidate(name: &str, hardware: bool, fps: f64, p95: u64) -> Candidate {
+        let mut row = super::super::tests::candidate(name, hardware, fps, p95);
+        row.measurement.workers_requested = u32::from(name == "libx264");
+        row
+    }
 
     #[tokio::test]
     async fn t1207_empty_trials_finish_without_capture_readiness_or_native_work() {
@@ -259,7 +265,7 @@ mod tests {
         let snapshot = super::super::tests::settings();
         let (settings, _) = watch::channel(snapshot.clone());
         let result =
-            benchmark(&settings, &snapshot, &LatencyTracker::new(), Vec::new()).now_or_never();
+            benchmark(&settings, &snapshot, &LatencyTracker::new(), 0, Vec::new()).now_or_never();
         assert!(
             matches!(result, Some(values) if values.is_empty()),
             "T1207 empty trials waited for capture"
@@ -275,6 +281,7 @@ mod tests {
             &settings,
             &snapshot,
             &LatencyTracker::new(),
+            0,
             vec![candidate("libx264", true, 120.0, 1)],
         )
         .await;
@@ -297,6 +304,7 @@ mod tests {
                     &tx,
                     &snapshot,
                     &tracker,
+                    0,
                     vec![candidate("libx264", true, 120.0, 1)],
                 )
                 .await
@@ -309,7 +317,13 @@ mod tests {
             "T627: trial budget started before capture was ready"
         );
         assert!(!work.is_finished());
-        let evidence = tracker.encoder_started("libx264", snapshot.selection_key().format);
+        let evidence = tracker.encoder_started_with_budget(
+            "libx264",
+            snapshot.selection_key().format,
+            None,
+            1,
+            None,
+        );
         tokio::task::yield_now().await;
         assert!(
             tx.borrow().selection.is_none(),
@@ -334,7 +348,7 @@ mod tests {
         one.measurement.workers_requested = 1;
         let mut two = measured("libx264", 10_000);
         two.measurement.workers_requested = 2;
-        let rows = shortlist(vec![two.clone(), one.clone()], 60);
+        let rows = shortlist(vec![two.clone(), one.clone()], 60, 0);
         assert_eq!(rows[0].measurement.workers_requested, 1);
         two.observation.as_mut().unwrap().resources = None;
         assert!(!prefer(&two, &one));
@@ -356,7 +370,7 @@ mod tests {
             .peak_rss_bytes = 121_000;
         assert!(!prefer(&two, &one));
         two.measurement.quality_db = Some(1.0);
-        assert_eq!(shortlist(vec![one, two], 60).len(), 1);
+        assert_eq!(shortlist(vec![one, two], 60, 0).len(), 1);
     }
 
     #[test]
@@ -367,9 +381,41 @@ mod tests {
         let mut two = measured("libx264", 10_000);
         two.measurement.workers_requested = 2;
         two.measurement.quality_db = Some(38.0);
-        let rows = shortlist(vec![two, one], 60);
+        let rows = shortlist(vec![two, one], 60, 0);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].measurement.workers_requested, 1);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn t2448_failed_auto_probe_does_not_promote_its_replacement() {
+        let snapshot = super::super::tests::settings();
+        let (tx, _rx) = watch::channel(snapshot.clone());
+        for workers in [2, 4] {
+            let mut row = measured("libx264", 10_000);
+            row.measurement.workers_requested = workers;
+            let rows = benchmark_with(&tx, &snapshot, 0, vec![row], |c| {
+                std::future::ready(c.observation)
+            })
+            .await;
+            assert!(rows.is_empty(), "T2448 missing Auto reference");
+            assert!(tx.borrow().selection.is_none());
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn t2448_manual_worker_measurement_uses_its_requested_reference() {
+        let snapshot = super::super::tests::settings();
+        for workers in [2, 4] {
+            let (tx, _rx) = watch::channel(snapshot.clone());
+            let mut row = measured("libx264", 10_000);
+            row.measurement.workers_requested = workers;
+            let rows = benchmark_with(&tx, &snapshot, workers, vec![row], |c| {
+                std::future::ready(c.observation)
+            })
+            .await;
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0].measurement.workers_requested, workers);
+        }
     }
 
     #[test]
@@ -418,7 +464,7 @@ mod tests {
         assert_eq!(unhinted.operating_rate, None);
         let (tx, _rx) = watch::channel(snapshot.clone());
         let mut trials = 0;
-        let rows = benchmark_with(&tx, &snapshot, vec![best.clone()], |_| {
+        let rows = benchmark_with(&tx, &snapshot, 0, vec![best.clone()], |_| {
             trials += 1;
             std::future::ready(best.observation.clone())
         })
@@ -452,7 +498,7 @@ mod tests {
         let (tx, _rx) = watch::channel(snapshot.clone());
         let mut slow = measured("libx264", 30_000);
         let fast = measured("h264_vaapi_baseline", 12_000);
-        let rows = benchmark_with(&tx, &snapshot, vec![slow.clone(), fast], |c| {
+        let rows = benchmark_with(&tx, &snapshot, 0, vec![slow.clone(), fast], |c| {
             std::future::ready(c.observation)
         })
         .await;
@@ -461,6 +507,7 @@ mod tests {
         let rows = benchmark_with(
             &tx,
             &snapshot,
+            0,
             vec![measured("libx264", 30_000), slow],
             |c| async move {
                 if c.measurement.encoder == "timed-out" {
@@ -508,11 +555,11 @@ mod tests {
         poor.measurement.quality_db = Some(35.0);
         let mut unknown = candidate("unknown", true, 120.0, 1);
         unknown.measurement.quality_db = None;
-        let rows = shortlist(vec![poor, unknown, slow, good.clone()], 60);
+        let rows = shortlist(vec![poor, unknown, slow, good.clone()], 60, 0);
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].measurement.encoder, "libx264");
-        let many = shortlist(vec![good; 20], 60);
+        let many = shortlist(vec![good; 20], 60, 0);
         assert!(many.len() <= 4);
-        assert!(shortlist(vec![candidate("no-reference", true, 120.0, 1)], 60).is_empty());
+        assert!(shortlist(vec![candidate("no-reference", true, 120.0, 1)], 60, 0).is_empty());
     }
 }
