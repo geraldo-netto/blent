@@ -43,8 +43,10 @@ static void t1185_grab(evdi_handle handle, struct evdi_rect *rects, int *count)
 static frame_lease_t t1185_writer_lease(capture_control_t *control)
 {
     control->current.active = 1;
-    publish_frame(&g_capture);
+    apply_capture_activity(&g_capture);
     control->current.active = 0;
+    assert(frame_exchange_is_ready(&g_frames) && "T2506: paused mode never enabled publication");
+    assert(g_frames.latest_valid && "T2506: the only producer must publish before claiming");
     frame_cursor_t cursor = {0};
     frame_lease_t lease;
     assert(frame_exchange_claim(&g_frames, &cursor, &g_running, NULL, &lease) == 1);

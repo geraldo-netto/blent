@@ -2,11 +2,19 @@
 //! Hardware-independent regressions for the C capture helper.
 //! Run by the normal `cargo test` suite; only a C compiler is required.
 
-use std::{path::PathBuf, process::Command};
+use blent_config::commands::SyncCommandExt;
+use std::{
+    path::PathBuf,
+    process::{Command, Output},
+    time::Duration,
+};
 
 // Each fixture owns a unique directory until its compiler and native child
 // have returned. A case label identifies behavior, never filesystem ownership.
 struct Harness(tempfile::TempDir);
+
+// T2506: each finite native fixture must either return or fail by name.
+const CASE_DEADLINE: Duration = Duration::from_secs(30);
 
 #[test]
 fn t2025_static_capture_avoids_premature_grabs_and_duplicate_requests() {
@@ -31,10 +39,7 @@ fn t1284_shutdown_retires_registered_storage() {
 #[test]
 fn t1186_trace_preserves_request_ack_and_native_progress_order() {
     let harness = Harness::build("T1021");
-    let output = Command::new(harness.0.path().join("helper-test"))
-        .arg("T1186-trace")
-        .output()
-        .unwrap();
+    let output = harness.output("T1186-trace");
     let log = String::from_utf8(output.stderr).unwrap();
     assert!(output.status.success(), "{log}");
     for expected in [
@@ -63,6 +68,14 @@ fn t1186_trace_preserves_request_ack_and_native_progress_order() {
 #[test]
 fn t1186_paused_native_admission_and_pacing_boundaries() {
     Harness::build("T1021").run("T1186-admission");
+}
+
+#[test]
+#[should_panic(expected = "helper regression 5: command timed out")]
+fn t2506_stalled_helper_fails_by_case_name() {
+    let harness = Harness(tempfile::tempdir().unwrap());
+    std::os::unix::fs::symlink("/bin/sleep", harness.0.path().join("helper-test")).unwrap();
+    harness.run_with_deadline("5", Duration::from_millis(100));
 }
 
 #[test]
@@ -104,10 +117,7 @@ fn t789_owned_cursor_retains_native_pixels() {
 #[test]
 fn t775_timeout_guidance_uses_guarded_setup() {
     let harness = Harness::build("T775");
-    let output = Command::new(harness.0.path().join("helper-test"))
-        .arg("T497-main")
-        .output()
-        .unwrap();
+    let output = harness.output("T497-main");
     assert!(output.status.success());
     let text = String::from_utf8(output.stderr).unwrap();
     assert!(text.contains("scripts/setup-evdi.sh"));
@@ -129,10 +139,7 @@ fn t1610_helper_descriptor_options_reserve_standard_streams() {
 #[test]
 fn t1610_helper_usage_matches_shared_product_limits() {
     let harness = Harness::build("T1610");
-    let output = Command::new(harness.0.path().join("helper-test"))
-        .arg("T1610-usage")
-        .output()
-        .unwrap();
+    let output = harness.output("T1610-usage");
     assert!(output.status.success());
     let text = String::from_utf8(output.stderr).unwrap();
     for option in ["--card", "--preferred-card", "--idle-control-file"] {
@@ -229,11 +236,7 @@ fn t1120_original_writer_rejects_preexisting_advice_and_accepts_new_publication(
         "T1120-exhaustion",
         "T1120-unsafe",
     ] {
-        let output = Command::new(harness.0.path().join("helper-test"))
-            .arg(case)
-            .env("BLENT_T1120_ROOT", harness.0.path())
-            .output()
-            .unwrap();
+        let output = harness.output(case);
         assert!(
             output.status.success(),
             "T1120 {case}: {}",
@@ -323,9 +326,14 @@ impl Harness {
         harness
     }
 
-    fn run(&self, case: &str) -> String {
+    fn output(&self, case: &str) -> Output {
+        self.run_with_deadline(case, CASE_DEADLINE)
+    }
+
+    fn run_with_deadline(&self, case: &str, deadline: Duration) -> Output {
         let binary = self.0.path().join("helper-test");
-        let output = if matches!(case, "T083" | "T580-tsan") {
+        let tsan = matches!(case, "T083" | "T580-tsan");
+        if tsan {
             // New kernels can place libraries inside GCC TSan's fixed shadow
             // range. Disable ASLR for this child only when permitted.
             let isolated = Command::new("setarch")
@@ -334,23 +342,35 @@ impl Harness {
                 .arg(&binary)
                 .arg(case)
                 .env("TSAN_OPTIONS", "halt_on_error=1")
-                .output();
+                .output_timeout(deadline);
             match isolated {
                 Ok(output)
                     if !String::from_utf8_lossy(&output.stderr)
                         .contains("Operation not permitted") =>
                 {
-                    output
+                    return output
                 }
-                _ => Command::new(&binary)
-                    .arg(case)
-                    .env("TSAN_OPTIONS", "halt_on_error=1")
-                    .output()
-                    .unwrap(),
+                Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                    panic!("helper regression {case}: {error}")
+                }
+                _ => {}
             }
-        } else {
-            Command::new(&binary).arg(case).output().unwrap()
-        };
+        }
+        let mut command = Command::new(&binary);
+        command.arg(case);
+        if tsan {
+            command.env("TSAN_OPTIONS", "halt_on_error=1");
+        }
+        if case.starts_with("T1120-") {
+            command.env("BLENT_T1120_ROOT", self.0.path());
+        }
+        command
+            .output_timeout(deadline)
+            .unwrap_or_else(|error| panic!("helper regression {case}: {error}"))
+    }
+
+    fn run(&self, case: &str) -> String {
+        let output = self.output(case);
         assert!(
             output.status.success(),
             "helper regression {case}: {}\n{}",
@@ -688,10 +708,7 @@ fn t750_coalesced_snapshots_preserve_pixels_order_and_retained_leases() {
 fn t2316_latency_keeps_long_partial_writes_and_discloses_capacity_loss() {
     let harness = Harness::build("T2316");
     harness.run("T2316");
-    let output = Command::new(harness.0.path().join("helper-test"))
-        .arg("T1690")
-        .output()
-        .unwrap();
+    let output = harness.output("T1690");
     let log = String::from_utf8(output.stderr).unwrap();
     assert!(output.status.success(), "{log}");
     assert!(log.contains("omitted=44"), "{log}");
@@ -701,10 +718,7 @@ fn t2316_latency_keeps_long_partial_writes_and_discloses_capacity_loss() {
 #[test]
 fn t1690_latency_log_discloses_bounded_first_sample_window() {
     let harness = Harness::build("T1690");
-    let output = Command::new(harness.0.path().join("helper-test"))
-        .arg("T1690")
-        .output()
-        .unwrap();
+    let output = harness.output("T1690");
     let log = String::from_utf8(output.stderr).unwrap();
     assert!(output.status.success(), "{log}");
     assert_eq!(log.matches("capture→fifo").count(), 2);
@@ -721,10 +735,7 @@ fn t1690_latency_log_discloses_bounded_first_sample_window() {
 #[test]
 fn t1692_capture_percentiles_use_one_empirical_rank_convention() {
     let harness = Harness::build("T1692");
-    let output = Command::new(harness.0.path().join("helper-test"))
-        .arg("T1690")
-        .output()
-        .unwrap();
+    let output = harness.output("T1690");
     let log = String::from_utf8(output.stderr).unwrap();
     assert!(output.status.success(), "{log}");
     assert!(
