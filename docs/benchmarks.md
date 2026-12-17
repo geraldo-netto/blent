@@ -140,6 +140,16 @@ Offline tests used simulated memory and transfers. Device throughput,
 partial USB completions with device memory and asynchronous cancellation
 still require a separate link. The available target was in use by ADB.
 
+T2523 skips the worker's initial private planes for shared input. Across
+15 alternating pairs of fresh processes the isolated libavutil 1080p
+startup probe reported 3,133,568 versus zero AVBuffer payload bytes.
+Median process peak RSS was 7,868 KiB in both cases. Unwritten storage
+need not become resident. T2523 checks the empty header before the first
+lease. T418 encoded real shared input with libx264. T787 matched the
+FIFO and shared VAAPI bitstreams, keyframe flags and decoded colors on
+both local render nodes at 128×128, 1280×800 and 1282×802. Both VAAPI
+paths still upload pixels from the CPU.
+
 ## Single-session performance review, December 17, 2026
 
 These are isolated Linux measurements of `84475be0` on a Ryzen 9 7945HX.

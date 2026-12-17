@@ -3,6 +3,11 @@ use crate::encoder_io::{read_frame, read_frame_into, FrameSource, FrameTarget, S
 use anyhow::{Context, Result};
 use ffmpeg_next::frame::Video;
 
+pub(super) enum Backing {
+    Private,
+    Shared,
+}
+
 #[derive(Default)]
 pub(super) struct RawInput {
     staging: Vec<u8>,
@@ -58,18 +63,22 @@ pub(super) fn writable(frame: &mut Video) -> Result<()> {
     // Both callers overwrite every visible sample before submission. Leave
     // retained codec references untouched and replace ours only on success.
     if unsafe { ffmpeg_next::ffi::av_frame_is_writable(frame.as_mut_ptr()) } == 0 {
-        *frame = fresh(frame.width(), frame.height())?;
+        *frame = fresh(frame.width(), frame.height(), Backing::Private)?;
     }
     Ok(())
 }
 
-pub(super) fn fresh(width: u32, height: u32) -> Result<Video> {
+pub(super) fn fresh(width: u32, height: u32, backing: Backing) -> Result<Video> {
     let mut frame = Video::empty();
     anyhow::ensure!(
         !unsafe { frame.as_mut_ptr() }.is_null(),
         "allocate encoder AVFrame"
     );
     describe(&mut frame, width, height);
+    // A shared frame is populated exclusively by the original read-only lease.
+    if matches!(backing, Backing::Shared) {
+        return Ok(frame);
+    }
     let result = unsafe { ffmpeg_next::ffi::av_frame_get_buffer(frame.as_mut_ptr(), 32) };
     if result < 0 {
         return Err(ffmpeg_next::Error::from(result)).context("allocate encoder planes");

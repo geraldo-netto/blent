@@ -202,7 +202,7 @@ fn t389_direct_and_staged_inputs_encode_the_same_frames() {
 #[test]
 fn t2609_retained_refill_starts_a_fresh_picture_with_the_original_color_contract() {
     use ffmpeg_next::color::{Primaries, Range, Space, TransferCharacteristic};
-    assert!(fresh(0, 64).is_err());
+    assert!(fresh(0, 64, Backing::Private).is_err());
     for width in [64, 66] {
         let mut original = frame(width, 64);
         original.set_pts(Some(17));

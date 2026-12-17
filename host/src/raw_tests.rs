@@ -1,5 +1,5 @@
 //! T418: actual C producer, exec descriptor handoff, libavcodec retained buffers.
-use super::shared;
+use super::{shared, Backing};
 use crate::encoder_io::StopSignal;
 use crate::raw_memory::{Mapping, Reader};
 use crate::raw_socket::Socket;
@@ -270,11 +270,33 @@ fn t418_cancel_partial_startup_and_crash_preserve_retained_pixels() {
     drop(frame); // Final release after peer exit must not signal/abort this process.
 }
 
+fn shared_encoder() -> super::Encoder {
+    super::Encoder::with_device(
+        "libx264",
+        (64, 64),
+        Backing::Shared,
+        60,
+        500,
+        20,
+        1,
+        "/dev/null",
+    )
+    .unwrap()
+}
+
+#[test]
+fn t2523_shared_startup_has_no_private_planes() {
+    let encoder = shared_encoder();
+    let frame = unsafe { &*encoder.frame.as_ptr() };
+    assert!(frame.buf.iter().all(|plane| plane.is_null()));
+    assert!(frame.data.iter().all(|plane| plane.is_null()));
+}
+
 #[test]
 fn t418_real_encoder_accepts_shared_readonly_nv12() {
     let mut producer = Producer::new();
     let mut reader = producer.reader((64, 64));
-    let mut encoder = super::Encoder::new("libx264", 64, 64, 60, 500, 20).unwrap();
+    let mut encoder = shared_encoder();
     for value in 1..=12 {
         encoder.frame = producer.frame(&mut reader, value);
         let output = encoder.encode_prepared(value == 1).unwrap();
@@ -341,12 +363,28 @@ fn t787_native_case(node: &str, width: u32, height: u32) {
     let mut producer = Producer::new();
     assert_eq!(producer.command(&format!("resize {width} {height}")), 1);
     let mut reader = producer.reader((width, height));
-    let mut shared =
-        super::Encoder::with_device("h264_vaapi_baseline", width, height, 60, 500, 18, 1, node)
-            .unwrap();
-    let mut fifo =
-        super::Encoder::with_device("h264_vaapi_baseline", width, height, 60, 500, 18, 1, node)
-            .unwrap();
+    let mut shared = super::Encoder::with_device(
+        "h264_vaapi_baseline",
+        (width, height),
+        Backing::Shared,
+        60,
+        500,
+        18,
+        1,
+        node,
+    )
+    .unwrap();
+    let mut fifo = super::Encoder::with_device(
+        "h264_vaapi_baseline",
+        (width, height),
+        Backing::Private,
+        60,
+        500,
+        18,
+        1,
+        node,
+    )
+    .unwrap();
     let codec = ffmpeg_next::decoder::find(ffmpeg_next::codec::Id::H264).unwrap();
     let mut decoder = ffmpeg_next::codec::context::Context::new()
         .decoder()

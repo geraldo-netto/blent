@@ -10,8 +10,8 @@ fn t787_invalid_geometry_and_device_are_rejected_before_upload() {
     assert!(Frames::new("/nonexistent-t787", 64, 64).is_err());
     let error = super::super::Encoder::with_device(
         "h264_vaapi_baseline",
-        64,
-        64,
+        (64, 64),
+        super::super::Backing::Private,
         60,
         500,
         18,

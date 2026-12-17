@@ -33,6 +33,8 @@ mod shared;
 #[path = "encoder_storage.rs"]
 mod storage;
 
+use input_frame::Backing;
+
 pub struct Encoder {
     inner: ffmpeg_next::encoder::Video,
     frame: ffmpeg_next::frame::Video,
@@ -57,8 +59,8 @@ impl Encoder {
     ) -> Result<Self> {
         Self::with_device(
             name,
-            width,
-            height,
+            (width, height),
+            Backing::Private,
             fps,
             bitrate_kbps,
             quality,
@@ -68,10 +70,10 @@ impl Encoder {
     }
 
     #[allow(clippy::too_many_arguments)]
-    pub fn with_device(
+    fn with_device(
         name: &str,
-        width: u32,
-        height: u32,
+        (width, height): (u32, u32),
+        backing: Backing,
         fps: u32,
         bitrate_kbps: u32,
         quality: u32,
@@ -120,7 +122,7 @@ impl Encoder {
             .open_with(opts)
             .with_context(|| format!("configure {}", name))?;
 
-        let frame = input_frame::fresh(width, height)?;
+        let frame = input_frame::fresh(width, height, backing)?;
 
         Ok(Self {
             inner,
@@ -319,8 +321,12 @@ pub fn encode_stream(
 
     let mut enc = Encoder::with_device(
         encoder_name,
-        width,
-        height,
+        (width, height),
+        if raw_socket.is_some() {
+            Backing::Shared
+        } else {
+            Backing::Private
+        },
         fps,
         bitrate_kbps,
         quality,
