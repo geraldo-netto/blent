@@ -7,6 +7,7 @@ pub(super) struct Input {
     offset: usize,
     header: Option<(Header, bool)>,
     timer: Deadline,
+    direct: bool,
 }
 impl Input {
     pub fn new() -> Self {
@@ -16,9 +17,13 @@ impl Input {
             offset: 0,
             header: None,
             timer: Deadline::default(),
+            direct: false,
         }
     }
     pub fn payload(&self) -> &[u8] {
+        if self.direct {
+            return &[];
+        }
         let length = self.header.map_or(0, |(header, _)| header.length as usize);
         &self.bytes[..length]
     }
@@ -34,6 +39,7 @@ impl Input {
         mux: &mut Multiplexer,
         timeout: Duration,
         held: &[Option<u64>; CHANNELS as usize],
+        media: &mut Destination<'_>,
     ) -> Poll<Result<(Header, bool)>> {
         self.timer.poll(cx, "receive frame deadline")?;
         if self.header.is_none() {
@@ -45,21 +51,26 @@ impl Input {
                 return Poll::Pending;
             }
             let deliver = mux.receive(header)?;
+            self.direct = deliver && header.channel != Channel::Management && media.is_some();
             self.header = Some((header, deliver));
             self.offset = 0;
         }
         let (header, deliver) = self.header.expect("decoded header");
-        std::task::ready!(read_part(
-            cx,
-            stream,
-            &mut self.bytes[..header.length as usize],
-            &mut self.offset
-        ))?;
+        let live = deliver && mux.accepts_data(header.channel, header.generation);
+        let length = header.length as usize;
+        let target = if self.direct && live {
+            media.as_mut().expect("fixed session destination").window(
+                header.channel,
+                header.generation,
+                length,
+                self.offset,
+            )?
+        } else {
+            &mut self.bytes[self.offset..length]
+        };
+        std::task::ready!(read_part(cx, stream, target, &mut self.offset, length))?;
         self.timer.disarm();
-        Poll::Ready(Ok((
-            header,
-            deliver && mux.accepts_data(header.channel, header.generation),
-        )))
+        Poll::Ready(Ok((header, live)))
     }
     fn read_header<S: AsyncRead + Unpin>(
         &mut self,
@@ -67,7 +78,13 @@ impl Input {
         stream: Pin<&mut S>,
         timeout: Duration,
     ) -> Poll<Result<()>> {
-        let result = read_part(cx, stream, &mut self.header_bytes, &mut self.offset);
+        let result = read_part(
+            cx,
+            stream,
+            &mut self.header_bytes[self.offset..],
+            &mut self.offset,
+            HEADER_BYTES,
+        );
         if !self.timer.active() && self.offset > 0 {
             self.timer.start(timeout);
             self.timer.poll(cx, "receive frame deadline")?;
@@ -80,17 +97,18 @@ fn read_part<S: AsyncRead + Unpin>(
     mut stream: Pin<&mut S>,
     bytes: &mut [u8],
     offset: &mut usize,
+    length: usize,
 ) -> Poll<Result<()>> {
-    if *offset == bytes.len() {
+    if *offset == length {
         return Poll::Ready(Ok(()));
     }
-    let mut buffer = ReadBuf::new(&mut bytes[*offset..]);
+    let mut buffer = ReadBuf::new(bytes);
     std::task::ready!(stream.as_mut().poll_read(cx, &mut buffer))?;
     if buffer.filled().is_empty() {
         return Poll::Ready(Err(anyhow::anyhow!("connection EOF in frame")));
     }
     *offset += buffer.filled().len();
-    if *offset == bytes.len() {
+    if *offset == length {
         Poll::Ready(Ok(()))
     } else {
         cx.waker().wake_by_ref();

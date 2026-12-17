@@ -21,11 +21,25 @@ use output::Output;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
-    /// Complete envelope/body in `payload`. Call consume before reading another.
+    /// Complete envelope and body. Direct media is in the session ring.
+    /// Call consume before reading another record.
     Received { header: Header, deliver: bool },
     /// Complete header/body and flush; Multiplexer writer borrow has retired.
     Written(Header),
 }
+
+/// One serialized stream may borrow an unpublished media suffix for a
+/// single poll. The session commits only on complete, current DATA.
+pub(super) trait MediaInput {
+    fn window(
+        &mut self,
+        channel: Channel,
+        generation: u64,
+        length: usize,
+        offset: usize,
+    ) -> Result<&mut [u8]>;
+}
+type Destination<'a> = Option<&'a mut dyn MediaInput>;
 
 /// One fixed receive staging buffer and the mux's existing outbound ownership.
 /// Never spawn per-frame tasks or copy outbound payloads. A frame deadline starts
@@ -97,10 +111,17 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Transport<S> {
     }
     /// Cancellation-safe: all partial offsets and absolute deadlines live here.
     pub fn poll_event(&mut self, cx: &mut Context<'_>) -> Poll<Result<Event>> {
+        self.poll_into(cx, None)
+    }
+    pub(super) fn poll_into(
+        &mut self,
+        cx: &mut Context<'_>,
+        mut media: Destination<'_>,
+    ) -> Poll<Result<Event>> {
         if self.failed {
             return Poll::Ready(Err(anyhow::anyhow!("connection failed")));
         }
-        let result = self.poll_fair(cx);
+        let result = self.poll_fair(cx, &mut media);
         if matches!(result, Poll::Ready(Err(_))) {
             self.failed = true;
             if self.mux.reserved().is_some() {
@@ -109,19 +130,27 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Transport<S> {
         }
         result
     }
-    fn poll_fair(&mut self, cx: &mut Context<'_>) -> Poll<Result<Event>> {
+    fn poll_fair(
+        &mut self,
+        cx: &mut Context<'_>,
+        media: &mut Destination<'_>,
+    ) -> Poll<Result<Event>> {
         // Alternate completed events; a stream of CREDIT cannot starve writes.
         if self.read_first {
-            if let Poll::Ready(event) = self.poll_read(cx) {
+            if let Poll::Ready(event) = self.poll_read(cx, media) {
                 return Poll::Ready(event);
             }
         }
         if let Poll::Ready(event) = self.poll_write(cx) {
             return Poll::Ready(event);
         }
-        self.poll_read(cx)
+        self.poll_read(cx, media)
     }
-    fn poll_read(&mut self, cx: &mut Context<'_>) -> Poll<Result<Event>> {
+    fn poll_read(
+        &mut self,
+        cx: &mut Context<'_>,
+        media: &mut Destination<'_>,
+    ) -> Poll<Result<Event>> {
         if self.ready {
             return Poll::Pending;
         }
@@ -130,7 +159,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Transport<S> {
             Pin::new(&mut self.stream),
             &mut self.mux,
             self.timeout,
-            &self.held
+            &self.held,
+            media
         ))?;
         self.ready = true;
         self.read_first = false;

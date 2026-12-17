@@ -20,7 +20,10 @@ pub(super) fn resource(channel: Channel) -> Result<Resource> {
     })
 }
 struct Buffer {
-    bytes: VecDeque<u8>,
+    bytes: Box<[u8]>,
+    head: usize,
+    retained: usize,
+    generation: u64,
     borrowed: usize,
     revision: u64,
 }
@@ -38,10 +41,13 @@ impl Channels {
             capacity: capacity as usize,
         }
     }
-    pub fn install(&mut self, resource: Resource) {
+    pub fn install(&mut self, resource: Resource, generation: u64) {
         for channel in members(resource) {
             self.buffers[*channel as usize - 1] = Some(Buffer {
-                bytes: VecDeque::with_capacity(self.capacity),
+                bytes: vec![0; self.capacity].into_boxed_slice(),
+                head: 0,
+                retained: 0,
+                generation,
                 borrowed: 0,
                 revision: 0,
             });
@@ -57,16 +63,24 @@ impl Channels {
         self.buffers
             .get(channel as usize - 1)
             .and_then(Option::as_ref)
-            .is_some_and(|buffer| !buffer.bytes.is_empty() && buffer.borrowed == 0)
+            .is_some_and(|buffer| buffer.retained != 0 && buffer.borrowed == 0)
     }
-    pub fn push(&mut self, channel: Channel, bytes: &[u8]) -> Result<()> {
-        let capacity = self.capacity;
+    fn writable(
+        &mut self,
+        channel: Channel,
+        generation: u64,
+        length: usize,
+    ) -> Result<&mut Buffer> {
         let buffer = self.buffer(channel)?;
+        ensure!(buffer.generation == generation, "stale receive generation");
         ensure!(
-            bytes.len() <= capacity - buffer.bytes.len(),
+            length <= buffer.bytes.len() - buffer.retained,
             "consumer window exceeded"
         );
-        buffer.bytes.extend(bytes);
+        Ok(buffer)
+    }
+    pub fn commit(&mut self, channel: Channel, generation: u64, length: usize) -> Result<()> {
+        self.writable(channel, generation, length)?.retained += length;
         Ok(())
     }
     pub fn read(&mut self, channel: Channel, limit: usize) -> Result<Option<Read>> {
@@ -76,7 +90,7 @@ impl Channels {
         );
         let buffer = self.buffer(channel)?;
         ensure!(buffer.borrowed == 0, "consumer still owns bytes");
-        let count = limit.min(buffer.bytes.len());
+        let count = limit.min(buffer.retained);
         if count == 0 {
             return Ok(None);
         }
@@ -98,12 +112,9 @@ impl Channels {
             offset < read.count && read.count == buffer.borrowed && read.id == buffer.revision,
             "invalid consumer segment"
         );
-        let (first, second) = buffer.bytes.as_slices();
-        if offset < first.len() {
-            Ok(&first[offset..first.len().min(read.count)])
-        } else {
-            Ok(&second[offset - first.len()..read.count - first.len()])
-        }
+        let start = (buffer.head + offset) % buffer.bytes.len();
+        let count = (read.count - offset).min(buffer.bytes.len() - start);
+        Ok(&buffer.bytes[start..start + count])
     }
     pub fn consumed(&mut self, channel: Channel, read: Read) -> Result<()> {
         let buffer = self.buffer(channel)?;
@@ -111,7 +122,8 @@ impl Channels {
             read.count > 0 && buffer.borrowed == read.count && read.id == buffer.revision,
             "stale consumer completion"
         );
-        buffer.bytes.drain(..read.count);
+        buffer.head = (buffer.head + read.count) % buffer.bytes.len();
+        buffer.retained -= read.count;
         buffer.borrowed = 0;
         Ok(())
     }
@@ -123,9 +135,67 @@ impl Channels {
     }
 }
 
+impl crate::broker::transport::MediaInput for Channels {
+    fn window(
+        &mut self,
+        channel: Channel,
+        generation: u64,
+        length: usize,
+        offset: usize,
+    ) -> Result<&mut [u8]> {
+        ensure!(offset < length, "invalid media offset");
+        let buffer = self.writable(channel, generation, length)?;
+        // A consumer advances head by exactly what it subtracts from retained.
+        // The unpublished tail therefore remains fixed between input polls.
+        let capacity = buffer.bytes.len();
+        let start = (buffer.head + buffer.retained + offset) % capacity;
+        let count = (length - offset).min(capacity - start);
+        Ok(&mut buffer.bytes[start..start + count])
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::broker::transport::MediaInput;
+    impl Channels {
+        fn push(&mut self, channel: Channel, bytes: &[u8]) -> Result<()> {
+            let mut offset = 0;
+            while offset < bytes.len() {
+                let window = self.window(channel, 1, bytes.len(), offset)?;
+                window.copy_from_slice(&bytes[offset..offset + window.len()]);
+                offset += window.len();
+            }
+            self.commit(channel, 1, bytes.len())
+        }
+    }
+
+    #[test]
+    fn t2479_wrapped_loan_is_hidden_through_drain_and_generation_loss() {
+        let mut rings = Channels::new(8);
+        let c = Channel::Camera;
+        rings.install(Resource::Camera, 1);
+        rings.push(c, b"abcdef").unwrap();
+        let first = rings.read(c, 5).unwrap().unwrap();
+        rings.consumed(c, first).unwrap();
+        let held = rings.read(c, 1).unwrap().unwrap();
+        rings.window(c, 1, 5, 0).unwrap().copy_from_slice(b"gh");
+        assert_eq!(rings.segment(c, held, 0).unwrap(), b"f");
+        rings.consumed(c, held).unwrap();
+        assert!(!rings.readable(c));
+        rings.window(c, 1, 5, 2).unwrap().copy_from_slice(b"ijk");
+        assert!(!rings.readable(c));
+        rings.commit(c, 1, 5).unwrap();
+        let read = rings.read(c, 5).unwrap().unwrap();
+        assert_eq!(rings.segment(c, read, 0).unwrap(), b"gh");
+        assert_eq!(rings.segment(c, read, 2).unwrap(), b"ijk");
+        rings.retire(Resource::Camera);
+        rings.install(Resource::Camera, 2);
+        assert!(rings.window(c, 1, 5, 2).is_err());
+        assert!(rings.commit(c, 1, 5).is_err());
+        assert!(!rings.readable(c));
+        assert!(rings.window(c, 2, 5, 5).is_err());
+    }
     #[test]
     fn t872_consumer_boundaries_wraparound_and_exhaustion() {
         let mut channels = Channels::new(128);
@@ -135,7 +205,7 @@ mod tests {
             Resource::Microphone,
             Resource::Speakers,
         ] {
-            channels.install(resource);
+            channels.install(resource, 1);
         }
         assert!(super::resource(Channel::Management).is_err());
         assert!(channels.push(Channel::Management, b"x").is_err());

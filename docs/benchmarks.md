@@ -96,6 +96,15 @@ release trials was 108 ns for decode plus encode and 8 ns for in-place
 validation and framing. Both omit the native read and socket write. Tests
 compare full packets including clocks and verify atomic sequence rejection.
 
+T2479 reads active media directly into the host ring. A scripted transport
+checked that the consumer saw the exact read address. The fixed 64 KiB
+management and discard buffer remains. Each installed ring still reserves
+its negotiated byte capacity, now initialized at admission. For 128 MiB of
+simulated memory input per trial, median time per 64 KiB record fell from
+2,294 to 1,140 ns (seven alternating release trials). A 1 KiB control fell
+from 23 to 14 ns. This measures the ring and a synthetic input copy only.
+Cancellation tests interrupted both spans and checked for stale publication.
+
 ## Single-session performance review, December 17, 2026
 
 These are isolated Linux measurements of `84475be0` on a Ryzen 9 7945HX.

@@ -11,6 +11,7 @@ struct Io {
     input: VecDeque<u8>,
     output: Vec<u8>,
     flush_blocked: bool,
+    last_read_end: usize,
     quantum: usize,
 }
 pub(crate) struct Script(Arc<Mutex<Io>>);
@@ -28,6 +29,7 @@ impl AsyncRead for Script {
         for _ in 0..count {
             buffer.put_slice(&[io.input.pop_front().unwrap()]);
         }
+        io.last_read_end = buffer.filled().as_ptr() as usize + count;
         Poll::Ready(Ok(()))
     }
 }
@@ -421,3 +423,51 @@ pub(crate) mod tls;
 mod pump;
 
 mod cancellation;
+
+#[tokio::test]
+async fn t2479_unpublished_bytes_become_the_exact_consumer_span() {
+    let mut rig = Rig::new();
+    let lease = rig.admit(Resource::Camera);
+    let channel = Channel::Camera;
+    rig.peer.offer(channel, vec![42; 47]).unwrap();
+    rig.send().unwrap();
+    let rest = rig.io.lock().unwrap().input.split_off(40 + 39);
+    rig.pump(3).unwrap();
+    assert!(rig.host.read(&lease, channel, 64).unwrap().is_none());
+    rig.io.lock().unwrap().input.extend(rest);
+    rig.pump(3).unwrap();
+    let read = rig.host.read(&lease, channel, 64).unwrap().unwrap();
+    let data = rig.host.segment(&lease, channel, read, 0).unwrap();
+    assert_eq!(data, &[42; 47]);
+    assert_eq!(
+        data.as_ptr() as usize + data.len(),
+        rig.io.lock().unwrap().last_read_end
+    );
+    rig.host.consumed(&lease, channel, read).unwrap();
+}
+
+#[tokio::test]
+async fn t2479_revocation_in_either_span_drains_without_publishing() {
+    for partial in [7, 23] {
+        let mut rig = Rig::new();
+        let lease = rig.admit(Resource::Camera);
+        let channel = Channel::Camera;
+        rig.peer.offer(channel, vec![4; 4080]).unwrap();
+        rig.pump(3).unwrap();
+        let read = rig.host.read(&lease, channel, 4096).unwrap().unwrap();
+        assert_eq!(read.count, 4080);
+        rig.host.consumed(&lease, channel, read).unwrap();
+        rig.pump(4).unwrap();
+        rig.peer.offer(channel, vec![8; 47]).unwrap();
+        rig.send().unwrap();
+        let rest = rig.io.lock().unwrap().input.split_off(40 + partial);
+        rig.pump(5).unwrap();
+        assert!(rig.host.read(&lease, channel, 64).unwrap().is_none());
+        rig.host.cancel(&lease, Reason::Requested).unwrap();
+        rig.host.native_retired(&lease).unwrap();
+        rig.io.lock().unwrap().input.extend(rest);
+        rig.pump(6).unwrap();
+        assert!(!rig.host.channels.readable(channel));
+        assert!(!rig.host.current(&lease));
+    }
+}

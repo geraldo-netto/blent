@@ -83,7 +83,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
     fn install(&mut self, lease: &Lease, now: i64) -> Result<()> {
         let install = self.resources.commit(lease, now)?;
         self.binding(lease)?.installed = true;
-        self.channels.install(lease.key.resource);
+        self.channels
+            .install(lease.key.resource, lease.key.generation);
         for channel in channels::members(lease.key.resource) {
             let transport = self.transport()?;
             transport.hold(*channel, None)?;

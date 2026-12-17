@@ -244,7 +244,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
             );
         }
         self.publish()?;
-        let event = match self.transport()?.poll_event(cx) {
+        let event = match self
+            .transport
+            .as_mut()
+            .expect("online")
+            .poll_into(cx, Some(&mut self.channels))
+        {
             Poll::Pending => {
                 return self
                     .next_notice()
@@ -287,10 +292,8 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
             binding.installed && !binding.closing,
             "media resource inactive"
         );
-        self.channels.push(
-            header.channel,
-            self.transport.as_ref().expect("online").payload(),
-        )?;
+        self.channels
+            .commit(header.channel, header.generation, header.length as usize)?;
         if self.current(&binding.lease) {
             let key = binding.lease.key;
             self.mark_readable(key, header.channel);
