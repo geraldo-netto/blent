@@ -171,7 +171,7 @@ exit 0
         let (serial, result) = state.mutations.next().await;
         state.mutation_ready(serial, result);
         assert!(state.ready.contains("USB"));
-        state.retiring_routes.insert("USB".into(), 0);
+        state.retire("USB".into(), 0, None, None);
         state.check_forwarding();
         assert!(!state.mutations.contains("USB"));
         state.stop().await;

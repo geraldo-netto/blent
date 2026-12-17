@@ -20,10 +20,10 @@ impl Monitor {
         self.slots.close(ticket).expect("current display ticket");
         self.attachments.remove(&serial);
         self.retiring_slots.insert(instance);
-        self.retiring_routes.insert(serial.clone(), instance);
+        let owner = serial.clone();
         let adb = self.config.adb.clone();
         let routes = self.routes.remove(&serial);
-        self.retiring.spawn(async move {
+        let job = self.retiring.spawn(async move {
             if let Some(task) = task {
                 let _ = task.await;
             }
@@ -41,6 +41,32 @@ impl Monitor {
             }
             (serial, instance, ticket)
         });
+        self.retiring_routes.insert(owner, (job.id(), ticket));
+    }
+
+    pub(super) fn retirement_finished(
+        &mut self,
+        result: std::result::Result<RetiredDisplay, tokio::task::JoinError>,
+    ) {
+        match result {
+            Ok(route) => self.retired(route),
+            Err(error) => {
+                // A failed join is never evidence of native retirement.
+                let (serial, (_, ticket)) = self
+                    .retiring_routes
+                    .iter()
+                    .find(|(_, (task, _))| *task == error.id())
+                    .expect("tracked retirement task");
+                let message = format!("ADB tablet {serial} slot {} generation {} retirement task {} failed; ownership unresolved",
+                    ticket.instance(), ticket.lease().generation, error.id());
+                tracing::error!("{message}");
+                self.retirement_failure
+                    .get_or_insert(blent::session_state::Failure {
+                        worker: "ADB retirement",
+                        message,
+                    });
+            }
+        }
     }
 
     pub(super) fn retired(&mut self, (serial, instance, ticket): RetiredDisplay) {

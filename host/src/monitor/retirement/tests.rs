@@ -89,3 +89,43 @@ async fn t919_blocked_native_fixture() {
     assert_eq!(state.available_slot(), Some(1));
     state.stop().await;
 }
+
+#[tokio::test]
+async fn t2683_failed_retirement_reports_exact_owner_without_refunding_it() {
+    let mut state = super::super::tests::fixture();
+    let owner = DisplayOwner::Adb("failed".into());
+    let ticket = state.slots.reserve(owner.clone(), 1).unwrap();
+    state.retire("failed".into(), 1, None, None);
+    // No yield since spawn on this single-threaded executor.
+    state.retiring.abort_all();
+    let failed = state.retiring.join_next().await;
+    assert!(matches!(&failed, Some(Err(error)) if error.is_cancelled()));
+    state
+        .slots
+        .reserve(DisplayOwner::Adb("other".into()), 0)
+        .unwrap();
+    state.retire("other".into(), 0, None, None);
+    apply_event(&mut state, Event::Retired(failed)).await;
+    let (report, failure) = watch::channel(None);
+    assert!(
+        state.report_failure(&report),
+        "T2683 silent retirement failure"
+    );
+    let message = failure.borrow().as_ref().unwrap().message.clone();
+    assert!(
+        message.contains("failed") && message.contains("slot 1"),
+        "{message}"
+    );
+    let other = state.retiring.join_next().await;
+    apply_event(&mut state, Event::Retired(other)).await;
+    assert!(state.can_prepare("other"));
+    assert!(!state.can_prepare("failed"));
+    assert_eq!(state.slots.owner(ticket), Some(&owner));
+    assert!(state
+        .slots
+        .reserve(DisplayOwner::Adb("new".into()), 1)
+        .is_err());
+    assert!(!state.retiring_slots.contains(&0));
+    assert!(state.retiring_slots.contains(&1));
+    state.stop().await;
+}

@@ -4,6 +4,10 @@ use blent::session_state::Failure;
 
 impl Monitor {
     pub(super) fn report_failure(&self, report: &watch::Sender<Option<Failure>>) -> bool {
+        if let Some(failure) = &self.retirement_failure {
+            report.send_replace(Some(failure.clone()));
+            return true;
+        }
         let sessions =
             self.extras
                 .iter()

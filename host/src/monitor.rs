@@ -129,7 +129,8 @@ struct Monitor {
     retiring_slots: HashSet<u32>,
     retiring: JoinSet<RetiredDisplay>,
     slots: Slots,
-    retiring_routes: HashMap<String, u32>,
+    retiring_routes: HashMap<String, (tokio::task::Id, DisplayTicket)>,
+    retirement_failure: Option<blent::session_state::Failure>,
     routes: HashMap<String, RouteOwner>,
     discovery: discovery::Discovery,
     mutations: device_tasks::DeviceTasks<Mutation>,
@@ -164,6 +165,7 @@ impl Monitor {
             retiring_slots: HashSet::new(),
             retiring: JoinSet::new(),
             retiring_routes: HashMap::new(),
+            retirement_failure: None,
             routes: HashMap::new(),
             mutations: device_tasks::DeviceTasks::new(4),
             inventory: JoinSet::new(),
@@ -619,7 +621,9 @@ impl Monitor {
         if let Some(usb) = &mut self.config.usb {
             usb.stop(&mut self.slots).await;
         }
-        while self.retiring.join_next().await.is_some() {}
+        while let Some(result) = self.retiring.join_next().await {
+            self.retirement_finished(result);
+        }
     }
 }
 
@@ -656,7 +660,7 @@ async fn apply_event(state: &mut Monitor, event: Event) {
         Event::Probe(Some((serial, identity))) => state.probe_ready(serial, identity),
         Event::Mutation(serial, result) => state.mutation_ready(serial, result),
         Event::Inventory(Some(Ok(result))) => state.inventory_ready(result),
-        Event::Retired(Some(Ok(route))) => state.retired(route),
+        Event::Retired(Some(result)) => state.retirement_finished(result),
         Event::PrimaryToken => state.primary_token(Instant::now()),
         Event::ExtraToken(serial) => state.extra_token(serial, Instant::now()),
 
