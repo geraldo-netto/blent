@@ -183,8 +183,10 @@ impl<C: Commands> State<C> {
         Ok(())
     }
     async fn cleanup(&mut self, failure: &watch::Sender<Option<String>>) {
+        let recheck = self.control.recheck.clone();
         crate::cleanup_retry::settle(
             self,
+            recheck.as_deref(),
             async |state| state.cleanup_once().await,
             |state, error| {
                 if let Some(error) = error {

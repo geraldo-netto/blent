@@ -100,6 +100,7 @@ fn fixture(inventories: Vec<std::process::Output>) -> (State<Native>, Arc<Atomic
             retarget: None,
         }),
         control: Arc::new(Control {
+            recheck: None,
             serial: Arc::new(Mutex::new("USB".into())),
             expected: [(8890, 18000), (8891, 18001)],
             reservation: Mutex::new(Some(Box::new(Lease(released.clone())))),

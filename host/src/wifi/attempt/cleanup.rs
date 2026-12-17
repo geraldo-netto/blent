@@ -7,6 +7,7 @@ pub(super) async fn retire<C: Commands>(adb: &Adb<C>, address: &str, mut state: 
     let mut reported = false;
     crate::cleanup_retry::settle(
         &mut state,
+        None,
         async |state| once(adb, address, state).await,
         |_, error| {
             if let Some(error) = error.filter(|_| !reported) {

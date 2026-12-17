@@ -12,6 +12,7 @@ mod identity_tests;
 mod worker;
 
 struct Control {
+    recheck: Option<Arc<tokio::sync::Notify>>,
     serial: Arc<Mutex<String>>,
     expected: [(u16, u16); 2],
     reservation: Mutex<Option<Box<dyn Send>>>,
@@ -29,6 +30,7 @@ struct Worker {
 /// original creation/removal settlement (T1345), including unacknowledged effects.
 /// Drop cuts off admission; the retirement pool sponsors original cleanup.
 pub struct Routes {
+    recheck: Option<Arc<tokio::sync::Notify>>,
     serial: Arc<Mutex<String>>,
     expected: [(u16, u16); 2],
     worker: Option<Worker>,
@@ -37,12 +39,19 @@ pub struct Routes {
 impl Routes {
     pub fn new(serial: &str, ports: (u16, u16)) -> Result<Self> {
         ensure!(valid_serial(serial), "Invalid USB serial");
-        Self::for_transport(serial, ports)
+        Self::for_transport(serial, ports, None)
     }
-    pub fn for_transport(serial: &str, ports: (u16, u16)) -> Result<Self> {
+    /// Optional per-owner wakeup for cleanup. A permit carries no proof of
+    /// identity, route absence or settlement and cannot cancel a native call.
+    pub fn for_transport(
+        serial: &str,
+        ports: (u16, u16),
+        recheck: Option<Arc<tokio::sync::Notify>>,
+    ) -> Result<Self> {
         blent_config::tablets::validate_adb_serial(serial)?;
         blent_config::slot_ports(ports.0, ports.1, 1)?;
         Ok(Self {
+            recheck,
             serial: Arc::new(Mutex::new(serial.into())),
             expected: [(8890, ports.0), (8891, ports.1)],
             worker: None,
@@ -96,6 +105,7 @@ impl Routes {
     fn start<C: Commands + 'static>(&self, adb: Adb<C>) -> Result<Worker> {
         let admission = reserve()?;
         let control = Arc::new(Control {
+            recheck: self.recheck.clone(),
             serial: self.serial.clone(),
             expected: self.expected,
             reservation: Mutex::new(None),

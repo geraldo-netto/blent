@@ -14,6 +14,7 @@ fn t1410_route_thread_exit_preserves_lease_until_original_native_session_settles
         _report: watch::channel(None).0,
         thread: blent_config::retirement_work::Thread::new(std::thread::spawn(|| ())),
         control: Arc::new(Control {
+            recheck: None,
             serial: Arc::new(Mutex::new("USB".into())),
             expected: [(8890, 9000), (8891, 9001)],
             reservation: Mutex::new(Some(Box::new(Lease(released.clone())))),

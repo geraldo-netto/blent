@@ -302,6 +302,9 @@ impl Monitor {
     }
 
     fn refresh_devices(&mut self, devices: Option<Vec<String>>, synthetic: Vec<String>) {
+        if let Some(confirmed) = &devices {
+            self.wake_returned_routes(confirmed);
+        }
         let Some(devices) =
             adb_inventory::with_synthetic(devices, self.discovery.inventory(), synthetic)
         else {

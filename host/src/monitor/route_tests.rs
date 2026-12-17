@@ -71,7 +71,11 @@ fn fixture(listing: &str) -> (tempfile::TempDir, Monitor, PathBuf) {
 printf '%s\n' "$*" >> "$0.log"
 if [ "$1" = devices ]; then
     printf 'List of devices attached\n'
-    [ -f "$0.offline" ] || printf 'USB\tdevice\n'
+    if [ -f "$0.offline" ]; then
+        printf 'offline\n' >> "$0.observed"
+    else
+        printf 'USB\tdevice\n'
+    fi
     exit 0
 fi
 [ "$3" = reverse ] || { cat >/dev/null; exit 0; }
@@ -366,5 +370,53 @@ async fn t1346_monitor_loss_retains_cleanup_and_namespace_until_reconnect() {
     assert!(
         listing(&adb).is_empty(),
         "T1346 caller loss abandoned known mappings"
+    );
+}
+
+// T2692 reproduces the short retirement delay observed during T2501 resets.
+#[tokio::test]
+async fn t2501_reappearing_tablet_wakes_the_original_cleanup_before_the_next_retry() {
+    if !private("monitor::route_tests::t2501_reappearing_tablet_wakes_the_original_cleanup_before_the_next_retry") {
+        return;
+    }
+    let (_root, mut state, adb) = fixture("");
+    prepare(&mut state).await;
+    assert!(state.ready.contains("USB"));
+    let offline = adb.with_extension("offline");
+    std::fs::write(&offline, "").unwrap();
+    state.change_primary(&None);
+    // The sixth offline observation precedes a 3.2 s retry interval.
+    let log = adb.with_extension("observed");
+    tokio::time::timeout(Duration::from_secs(10), async {
+        while std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .lines()
+            .count()
+            < 6
+        {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .unwrap();
+    assert!(!state.can_prepare("USB"));
+    assert!(state.retiring_slots.contains(&0));
+    std::fs::remove_file(offline).unwrap();
+    state.refresh_devices(Some(vec!["USB".into()]), vec![]);
+    assert!(!state.can_prepare("USB"));
+    let finished =
+        tokio::time::timeout(Duration::from_millis(1500), state.retiring.join_next()).await;
+    let timely = finished.is_ok();
+    let result = match finished {
+        Ok(result) => result,
+        Err(_) => state.retiring.join_next().await,
+    };
+    state.retired(result.unwrap().unwrap());
+    assert!(state.can_prepare("USB"));
+    assert!(listing(&adb).is_empty());
+    state.stop().await;
+    assert!(
+        timely,
+        "T2501 reappearing tablet stranded behind offline retry"
     );
 }

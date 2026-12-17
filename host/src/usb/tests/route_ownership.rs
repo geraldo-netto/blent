@@ -162,7 +162,7 @@ async fn t1344_caller_loss_cannot_delete_a_different_physical_tablet() {
 async fn t1344_network_without_physical_identity_fails_before_mutation() {
     let fake = Fake::default();
     let adb = Adb(fake.clone());
-    let mut routes = Routes::for_transport("192.0.2.1:5555", (18000, 18001)).unwrap();
+    let mut routes = Routes::for_transport("192.0.2.1:5555", (18000, 18001), None).unwrap();
     assert!(routes.prepare(&adb).await.is_err());
     routes.retire(&adb).await.unwrap();
     assert!(!fake

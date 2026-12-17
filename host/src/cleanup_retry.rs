@@ -9,6 +9,7 @@ fn cleanup_backoff() -> Backoff {
 /// The original worker owns its state until its adapter confirms settlement.
 pub(crate) async fn settle<S>(
     state: &mut S,
+    recheck: Option<&tokio::sync::Notify>,
     mut step: impl AsyncFnMut(&mut S) -> anyhow::Result<bool>,
     mut pending: impl FnMut(&S, Option<anyhow::Error>),
 ) {
@@ -18,7 +19,15 @@ pub(crate) async fn settle<S>(
             Ok(true) => return,
             result => pending(state, result.err()),
         }
-        tokio::time::sleep(retry.advance()).await;
+        let sleep = tokio::time::sleep(retry.advance());
+        if let Some(wake) = recheck {
+            tokio::select! {
+                _ = sleep => {}
+                _ = wake.notified() => retry.reset(),
+            }
+        } else {
+            sleep.await;
+        }
     }
 }
 

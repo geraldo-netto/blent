@@ -201,6 +201,18 @@ delays up to 15 minutes. If the tablet still does not return, replug the cable
 or turn USB debugging off and on again on the tablet. See the
 [settings guide](settings.md#other-controls) to change or disable the reset.
 
+If ADB lists the tablet as `device` again, follow `ADB admission` entries
+for its serial in `journalctl --user -u blent`. Blent reports changes in the
+reason for waiting. `Probe` means the tablet check is pending. `Retiring`
+means the previous slot is still reserved. A confirmed return wakes the
+original route cleanup worker so it can recheck identity and mappings.
+Leave the reverse mappings in place during cleanup.
+
+A `cleared` entry can also mean the device disappeared. Confirm reconnection
+with the tablet connection message and a moving picture. If it stays blank,
+save the service journal, `blent status`, `adb devices -l` and the reverse
+listing for the same tablet before restarting the service.
+
 ## Black screen on the tablet
 
 1. Check `blent status` and the connection route shown in the GUI.

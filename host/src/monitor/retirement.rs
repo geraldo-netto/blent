@@ -2,6 +2,18 @@
 use super::*;
 
 impl Monitor {
+    // A confirmed absent-to-ready transition only interrupts the retry sleep.
+    // The original worker still verifies the transport, identity and routes.
+    pub(super) fn wake_returned_routes(&self, confirmed: &[String]) {
+        for serial in self.retiring_routes.keys() {
+            if !self.discovery.present(serial) && confirmed.contains(serial) {
+                if let Some(route) = self.routes.get(serial) {
+                    route.reappeared();
+                }
+            }
+        }
+    }
+
     pub(super) fn retire(
         &mut self,
         serial: String,
@@ -22,7 +34,7 @@ impl Monitor {
         self.retiring_slots.insert(instance);
         let owner = serial.clone();
         let adb = self.config.adb.clone();
-        let routes = self.routes.remove(&serial);
+        let routes = self.routes.get(&serial).cloned();
         let job = self.retiring.spawn(async move {
             if let Some(task) = task {
                 let _ = task.await;
@@ -78,6 +90,7 @@ impl Monitor {
         if self.slots.retired(ticket).is_err() {
             return;
         }
+        self.routes.remove(&serial);
         self.retiring_routes.remove(&serial);
         self.retiring_slots.remove(&instance);
         self.discovery.recheck_ineligible(&serial, &self.config.adb);

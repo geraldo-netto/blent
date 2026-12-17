@@ -3,13 +3,24 @@ use super::*;
 use blent::usb::{Adb, NativeCommands, Routes};
 
 #[derive(Clone, Default)]
-pub(crate) struct RouteOwner(Arc<tokio::sync::Mutex<Option<Routes>>>);
+pub(crate) struct RouteOwner {
+    routes: Arc<tokio::sync::Mutex<Option<Routes>>>,
+    recheck: Arc<tokio::sync::Notify>,
+}
 
 impl RouteOwner {
+    pub(super) fn reappeared(&self) {
+        self.recheck.notify_one();
+    }
+
     pub(crate) async fn prepare(&self, serial: &str, ports: (u16, u16), adb: &str) -> Result<()> {
-        let mut owned = self.0.lock().await;
+        let mut owned = self.routes.lock().await;
         if owned.is_none() {
-            *owned = Some(Routes::for_transport(serial, ports)?);
+            *owned = Some(Routes::for_transport(
+                serial,
+                ports,
+                Some(self.recheck.clone()),
+            )?);
         }
         owned
             .as_mut()
@@ -37,7 +48,7 @@ impl RouteOwner {
     }
 
     pub(crate) async fn retire(&self, adb: &str) -> Result<()> {
-        let mut owned = self.0.lock().await;
+        let mut owned = self.routes.lock().await;
         if let Some(routes) = owned.as_mut() {
             routes.retire(&Adb(NativeCommands::new(adb.into()))).await?;
         }

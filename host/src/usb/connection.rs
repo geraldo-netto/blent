@@ -68,7 +68,7 @@ impl Connection {
             self.routes.is_none(),
             "Previous attachment still needs cleanup"
         );
-        let routes = Routes::for_transport(serial, self.ports)?;
+        let routes = Routes::for_transport(serial, self.ports, None)?;
         self.launch_ticket = ticket;
         self.connect_routes(adb, routes, identity, transport_of(serial))
             .await
