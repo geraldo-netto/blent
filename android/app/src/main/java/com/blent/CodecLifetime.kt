@@ -51,6 +51,9 @@ internal class CodecLifetime(override val codec: MediaCodec) : DecoderCodecAcces
     }
     private val gate = Object()
     private var users = 0
+    // Scheduling hint only. Output may beat the returning queue call, so a
+    // negative balance must cancel a later submission, never be clamped.
+    private var pendingPictures = 0L
     @Volatile override var retired = false; private set
     @Volatile private var cleanup: Thread? = null
     @Volatile private var released = false
@@ -66,11 +69,31 @@ internal class CodecLifetime(override val codec: MediaCodec) : DecoderCodecAcces
         finally { synchronized(gate) { users--; gate.notifyAll() } }
     }
 
+    fun pictureQueued() {
+        synchronized(gate) {
+            pendingPictures++
+            gate.notifyAll()
+        }
+    }
+
+    fun pictureReleased() {
+        synchronized(gate) { pendingPictures-- }
+    }
+
+    // Never hold a native borrow while parked. Recheck the codec periodically
+    // even if the device emits output without a matching picture submission.
+    fun waitIfIdle() {
+        synchronized(gate) {
+            if (!retired && pendingPictures == 0L) gate.wait(200)
+        }
+    }
+
     fun closeAdmission() { synchronized(gate) { retired = true; gate.notifyAll() } }
 
     fun retire() {
         synchronized(gate) {
             retired = true
+            gate.notifyAll()
             if (cleanup != null) return
             retiring(this)
             cleanup = Thread({

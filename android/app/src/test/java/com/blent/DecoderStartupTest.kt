@@ -54,6 +54,37 @@ class StartupCodecShadow : ShadowMediaCodec() {
 @Config(sdk = [27, 34], shadows = [StartupCodecShadow::class])
 class DecoderStartupTest {
     @org.junit.After fun awaitFixtureRetirement() = awaitDecoderRetirement()
+    @Test fun t2680ReorderedSubmissionAndRetirementWakeIdleOutput() {
+        val owner = CodecLifetime(MediaCodec.createDecoderByType("video/avc"))
+        try {
+            owner.pictureReleased()
+            owner.pictureQueued()
+            val idle = parkedWorker(owner)
+            owner.pictureQueued()
+            idle.join(1000)
+            assertFalse(idle.isAlive)
+            // While output is outstanding a native timeout must immediately retry.
+            owner.waitIfIdle()
+            owner.pictureReleased()
+            val stopped = parkedWorker(owner)
+            owner.retire()
+            stopped.join(1000)
+            assertFalse(stopped.isAlive)
+            assertNull(owner.use { fail("T2680 retired codec borrowed") })
+        } finally {
+            owner.retire()
+            owner.awaitRetirement(5000)
+            assertTrue(owner.finished)
+        }
+    }
+
+    private fun parkedWorker(owner: CodecLifetime): Thread {
+        val worker = Thread { owner.waitIfIdle() }.apply { start() }
+        while (worker.isAlive && worker.state != Thread.State.TIMED_WAITING) Thread.yield()
+        assertEquals(Thread.State.TIMED_WAITING, worker.state)
+        return worker
+    }
+
     @Test fun t1877IdleWaitRetainsOriginalCodecUntilDequeueReturns() {
         val entered = CountDownLatch(1)
         val resume = CountDownLatch(1)
@@ -74,7 +105,7 @@ class DecoderStartupTest {
             receiver.decoder.releaseCodec()
             assertFalse(receiver.decoder.awaitRetirement(1))
             assertFalse(CodecLifetime.beginStartup())
-            assertEquals(50_000L, timeout.get())
+            assertEquals(10_000L, timeout.get())
         } finally {
             resume.countDown()
             receiver.decoder.releaseCodec()

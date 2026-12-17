@@ -203,13 +203,13 @@ internal class DecoderSession(
             var rendered = 0L
             while (codecAlive && mediaCodec === codec) {
                 try {
-                    // Available frames wake the call immediately. Bound an empty wait during retirement.
-                    val index = outputOwner.use { codec.dequeueOutputBuffer(info, 50_000) } ?: break
+                    val index = pollOutput(outputOwner, info) ?: break
                     if (mediaCodec !== codec || !codecAlive || outputOwner.retired) break
                     if (index >= 0) {
                         val seq = outputOwner.use {
                             policy.release(index, info.presentationTimeUs.toInt())
                         } ?: break
+                        outputOwner.pictureReleased()
                         recordOutput(codec, codecTiming, outputStatistics, seq)
                         rendered++
                         if (rendered <= 2) Log.i(TAG, "Rendered output frame #$rendered")
@@ -224,6 +224,13 @@ internal class DecoderSession(
             }
         }
         outputThread = driver.thread(worker).apply { start() }
+    }
+
+    private fun pollOutput(owner: CodecLifetime, info: MediaCodec.BufferInfo): Int? {
+        val codec = owner.codec
+        val index = owner.use { codec.dequeueOutputBuffer(info, 10_000) } ?: return null
+        if (index == MediaCodec.INFO_TRY_AGAIN_LATER) owner.waitIfIdle()
+        return index
     }
 
     private fun outputPolicy(codec: MediaCodec, owner: DecoderCodecAccess,
@@ -267,7 +274,10 @@ internal class DecoderSession(
             val epoch = timingEpoch
             CodecInputAccess(owner, callbackDecoder,
                 { sequence, nanos -> timing.noteArrival(sequence, epoch, nanos) },
-                { synchronized(monitor) { if (mediaCodec === codec) checkOutputProgress() } })
+                {
+                    owner.pictureQueued()
+                    synchronized(monitor) { if (mediaCodec === codec) checkOutputProgress() }
+                })
         }
         return try { operation(access) }
         catch (error: Exception) {

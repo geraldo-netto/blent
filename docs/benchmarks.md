@@ -434,6 +434,29 @@ worker stacks stay reserved at 640×480. Auto still respects startup affinity,
 row count and successful thread creation. No change to sparse work,
 manual requests or scaled modes. These measure host conversion only.
 
+### Interruptible idle output (T2680, 2026-12-17)
+
+RugKing Pad 2 Pro, synchronous AVC, separate debug probe with uninstrumented
+decoder sources, 84ea90fb vs candidate. Six batches of five idle retirements
+per build, alternating order after the first pair. A 320×180 PRIVATE
+ImageReader stayed owned until cleanup. With staggered waits, release request
+through confirmed retirement took 35.69 → 10.41 ms median and 57.40 →
+12.41 ms p95. Render thread schedstat CPU fell 7.52 → 2.64 ms/s and
+timeslices fell 31.42 → 10.36/s over the requested sample intervals.
+Timeslices are a scheduling proxy, not a count of hardware wakeups.
+
+The empty native wait requests 10 ms. With submitted and released picture
+counts balanced, an empty result permits an interruptible wait up to 200 ms
+outside the native borrow. Successful picture submission and retirement wake
+it. A codec that drops a picture may continue polling. The balance never
+authorizes release. Driver delays can still extend retirement.
+
+Two USB runs per build replayed the same 300 AVC access units at 1280×800,
+60 fps with 320 ms gaps every 75 frames including startup. Both builds
+returned 600/600 render acknowledgements. Per-run decoder p95 was
+12.11 and 11.90 ms before, 11.75 and 11.71 ms after. This checks resumption
+on that decoder only. The installed display resumed with its original routes.
+
 ## Single-session performance review, December 17, 2026
 
 This section records the pre-optimization baseline. References to current
