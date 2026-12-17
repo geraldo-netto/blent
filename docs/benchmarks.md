@@ -239,7 +239,11 @@ The connected EVDI output was on the platform device `evdi.0`. The two
 render nodes were on separate PCI devices. Blent registers a CPU pointer
 through `evdi_buffer`. Its update path restores the cursor, grabs damaged
 pixels and draws the cursor again. No equivalent exportable producer was
-established for this virtual output. The checks below used isolated images.
+established for this virtual output. On December 17 a read-only DRM probe
+of the platform node found PRIME import and export capability. The active
+CRTC reported an XR24 1280×800 framebuffer. GETFB2 returned no object
+handle under the normal user identity. The advertised capability alone
+cannot supply the live pixels. The checks below used isolated images.
 
 T2522 exercised libva DRM PRIME_2 on Mesa 26.3.2. Each GPU passed four
 same-adapter NV12 round trips, using separate and composed layers at
@@ -265,6 +269,41 @@ Compared with the integer equations in
 filter chain fails exact color equivalence. The production path keeps the
 existing conversion and upload. T2538 still requires an appropriate source,
 equivalent conversion and final-use synchronization.
+
+#### Direct GPU conversion into VAAPI (T2522, 2026-12-17)
+
+`scripts/benchmarks/vaapi-dmabuf.c` uses one render-node fd for GBM
+and VAAPI. A GLES 3 shader draws a synthetic linear DMA-BUF, then two
+integer shader passes sample it at crop origin (2,4). They write directly
+into the R8 and GR88 layers of the encoder input exported via PRIME_2
+with explicit modifiers. No CPU pixel upload is issued. One hardware
+frame stays owned across GL completion, H.264 submission, drain to EOF,
+codec destruction and VA synchronization. Only then does the verifier
+download the input and compare every visible byte against scalar BT.709.
+
+| Input per GPU | Visible size | Mismatches per GPU | H.264 packets per GPU |
+|---|---|---:|---:|
+| Original block pattern AR24 | 130×66 | 0 / 12,870 | conversion only |
+| Per-pixel pattern AR24 | 130×130 | 0 / 25,350 | 1 |
+| Per-pixel pattern AR24 | 1280×800 | 0 / 1,536,000 | 1 |
+| Per-pixel pattern XR24 | 1280×800 | 0 / 1,536,000 | 1 |
+
+Both the RX 6600 XT and Radeon 610M matched. The encoder rejected
+the short case on the RX 6600 XT (minimum height 128), so both adapters
+use it as a conversion check. The comparison covers encoder input,
+not decoded lossy output. Each failure ends the disposable process
+without reusing uncertain resources. No device loss, repeated frame
+reuse, implicit driver copy count or live performance claim is covered.
+The production encoder still uploads CPU pixels.
+
+With the Linux development headers and libraries installed, run once
+per node from the project root.
+
+```sh
+cc -std=gnu11 -O2 scripts/benchmarks/vaapi-dmabuf.c -o /tmp/blent-dma-probe \
+  $(pkg-config --cflags --libs gbm egl glesv2 libdrm libva-drm libva libavcodec libavutil)
+/tmp/blent-dma-probe /dev/dri/renderD128
+```
 
 For T2531, Linux reported Blent Front and Rear on video20 and video21
 with v4l2loopback 0.15.3 loaded. The upstream
