@@ -1,12 +1,12 @@
-//! Fixed-layout YUV420 transforms. One session owns one bounded scratch frame;
-//! callers exclusively borrow unpublished pixels. One reusable column table is
+//! Fixed-layout YUV420 transforms. Callers exclusively lend two unpublished
+//! frames, exchanged on quarter turns. One reusable column table is
 //! bounded by the validated width (1920 entries). No reader lease is retained.
 use super::{adjustments::Image, CameraProfile};
 use anyhow::{ensure, Result};
 pub struct Transform {
     width: usize,
     height: usize,
-    scratch: Vec<u8>,
+    bytes: usize,
     columns: Vec<usize>,
 }
 impl Transform {
@@ -15,13 +15,15 @@ impl Transform {
         Ok(Self {
             width: profile.width as usize,
             height: profile.height as usize,
-            scratch: vec![0; bytes],
+            bytes,
             columns: vec![0; profile.width as usize],
         })
     }
-    pub fn apply(&mut self, image: Image, frame: &mut [u8]) -> Result<()> {
+    /// On success frame contains the result. Spare may contain the original
+    /// pixels and can be overwritten immediately after this call.
+    pub fn apply(&mut self, image: Image, frame: &mut Vec<u8>, spare: &mut Vec<u8>) -> Result<()> {
         ensure!(
-            frame.len() == self.scratch.len(),
+            frame.len() == self.bytes && spare.len() == self.bytes,
             "Camera transform length mismatch"
         );
         ensure!(
@@ -40,10 +42,10 @@ impl Transform {
             }
             return Ok(());
         }
-        self.scratch.copy_from_slice(frame);
+        std::mem::swap(frame, spare);
         let rect = placement(self.width, self.height);
         quarter(
-            &self.scratch[..pixels],
+            &spare[..pixels],
             &mut frame[..pixels],
             (self.width, self.height),
             rect,
@@ -55,7 +57,7 @@ impl Transform {
             let start = pixels + channel * pixels / 4;
             let end = start + pixels / 4;
             quarter(
-                &self.scratch[start..end],
+                &spare[start..end],
                 &mut frame[start..end],
                 (self.width / 2, self.height / 2),
                 rect.chroma(),

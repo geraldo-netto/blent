@@ -8,19 +8,37 @@ pub(super) struct Pool {
     sensor_rotation: u8,
     slots: Vec<Arc<Vec<u8>>>,
     discard: Vec<u8>,
-    transform: Option<blent_config::camera::transform::Transform>,
-    live: Option<Arc<crate::camera_live::Session>>,
-    brightness: Option<blent_config::camera::brightness::AutoBrightness>,
+    processing: Option<Processing>,
 }
+
+struct Processing {
+    transform: blent_config::camera::transform::Transform,
+    live: Arc<crate::camera_live::Session>,
+    brightness: blent_config::camera::brightness::AutoBrightness,
+}
+
+impl Processing {
+    fn prepare(&mut self, rotation: u8, bytes: &mut Vec<u8>, spare: &mut Vec<u8>) -> Result<()> {
+        let (revision, image) = self.live.observe_frame(bytes)?;
+        let oriented = image.oriented(rotation)?;
+        // Meter the full active picture before a quarter turn adds black bars.
+        self.brightness.update(image.shadows, image.strength)?;
+        self.brightness.apply(bytes)?;
+        self.transform.apply(oriented, bytes, spare)?;
+        self.live.applied(revision);
+        Ok(())
+    }
+}
+
 impl Pool {
     pub(super) fn for_session(live: Arc<crate::camera_live::Session>) -> Result<Self> {
         let profile = &live.profile;
         let mut pool = Self::configured(profile.frame_bytes()?)?;
-        pool.brightness = Some(blent_config::camera::brightness::AutoBrightness::new(
-            profile,
-        )?);
-        pool.transform = Some(blent_config::camera::transform::Transform::new(profile)?);
-        pool.live = Some(live);
+        pool.processing = Some(Processing {
+            brightness: blent_config::camera::brightness::AutoBrightness::new(profile)?,
+            transform: blent_config::camera::transform::Transform::new(profile)?,
+            live,
+        });
         Ok(pool)
     }
 
@@ -46,9 +64,7 @@ impl Pool {
             sensor_rotation: 0,
             slots: (0..slots).map(|_| Arc::new(vec![0; bytes])).collect(),
             discard: vec![0; bytes],
-            brightness: None,
-            transform: None,
-            live: None,
+            processing: None,
         })
     }
     pub(super) async fn read(
@@ -58,15 +74,8 @@ impl Pool {
         for slot in &mut self.slots {
             if let Some(bytes) = Arc::get_mut(slot) {
                 input.read_exact(bytes).await?;
-                if let Some(live) = &self.live {
-                    let (revision, image) = live.observe_frame(bytes)?;
-                    // Meter the full active picture before a quarter turn adds black bars.
-                    let oriented = image.oriented(self.sensor_rotation)?;
-                    let brightness = self.brightness.as_mut().unwrap();
-                    brightness.update(image.shadows, image.strength)?;
-                    brightness.apply(bytes)?;
-                    self.transform.as_mut().unwrap().apply(oriented, bytes)?;
-                    live.applied(revision);
+                if let Some(processing) = &mut self.processing {
+                    processing.prepare(self.sensor_rotation, bytes, &mut self.discard)?;
                 }
                 return Ok(Some(slot.clone()));
             }

@@ -77,6 +77,13 @@ versus 1.15 ns. Combined with T2411 and T2602, the framed reader measured
 5.02 µs/packet on the scene and 1.45 µs/packet on the mixed-size input.
 The scanner change added no allocation calls on either replay.
 
+T2424 exchanges the decoder slot and the pool's discard storage for quarter
+turns. This removes one 3,110,400-byte allocation per 1080p pool and one
+frame copy per quarter turn. All 80 of 80 release benchmark checksums
+matched the earlier run. Median unmirrored 1080p 90° time fell from 500.6
+to 437.1 µs/frame over five 60-frame trials. Held reader leases remain
+outside the exchange.
+
 ## Single-session performance review, December 17, 2026
 
 These are isolated Linux measurements of `84475be0` on a Ryzen 9 7945HX.

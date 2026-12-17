@@ -10,6 +10,7 @@ fn profile() -> CameraProfile {
 fn t1467_identity_mirror_and_half_turn_have_independent_pixel_oracles() {
     let profile = profile();
     let mut transform = Transform::new(&profile).unwrap();
+    let mut spare = vec![0; profile.frame_bytes().unwrap()];
     let source: Vec<_> = (0..profile.frame_bytes().unwrap())
         .map(|i| (i % 251) as u8)
         .collect();
@@ -18,7 +19,7 @@ fn t1467_identity_mirror_and_half_turn_have_independent_pixel_oracles() {
         image.rotation = rotation;
         image.mirror = mirror;
         let mut output = source.clone();
-        transform.apply(image, &mut output).unwrap();
+        transform.apply(image, &mut output, &mut spare).unwrap();
         for y in 0..120 {
             for x in 0..160 {
                 let ox = if mirror ^ (rotation == 180) {
@@ -41,11 +42,12 @@ fn t1467_quarter_turns_keep_layout_and_chroma_aligned_letterboxing() {
             ..Default::default()
         };
         let mut transform = Transform::new(&profile).unwrap();
+        let mut spare = vec![0; profile.frame_bytes().unwrap()];
         let mut image = Image::from_profile(&profile);
         for rotation in [90, 270] {
             image.rotation = rotation;
             let mut frame = vec![90; profile.frame_bytes().unwrap()];
-            transform.apply(image, &mut frame).unwrap();
+            transform.apply(image, &mut frame, &mut spare).unwrap();
             let pixels = (width * height) as usize;
             assert!(frame[..pixels].iter().all(|v| [16, 90].contains(v)));
             assert!(frame[pixels..].iter().all(|v| [128, 90].contains(v)));
@@ -57,15 +59,18 @@ fn t1467_quarter_turns_keep_layout_and_chroma_aligned_letterboxing() {
 fn t1467_invalid_transform_is_atomic() {
     let profile = profile();
     let mut transform = Transform::new(&profile).unwrap();
+    let mut spare = vec![0; profile.frame_bytes().unwrap()];
     let mut image = Image::from_profile(&profile);
     let mut frame = vec![70; profile.frame_bytes().unwrap()];
     for rotation in [1, 89, 360, u16::MAX] {
         image.rotation = rotation;
-        assert!(transform.apply(image, &mut frame).is_err());
+        assert!(transform.apply(image, &mut frame, &mut spare).is_err());
         assert!(frame.iter().all(|v| *v == 70));
     }
     image.rotation = 0;
-    assert!(transform.apply(image, &mut frame[..100]).is_err());
+    assert!(transform
+        .apply(image, &mut vec![70; 100], &mut spare)
+        .is_err());
     assert!(Transform::new(&CameraProfile {
         width: u32::MAX,
         ..profile
@@ -77,6 +82,7 @@ fn t1467_invalid_transform_is_atomic() {
 fn t1467_quarter_turn_quadrants_match_independent_orientation_oracle() {
     let profile = profile();
     let mut transform = Transform::new(&profile).unwrap();
+    let mut spare = vec![0; profile.frame_bytes().unwrap()];
     let mut source = vec![128; profile.frame_bytes().unwrap()];
     for y in 0..120 {
         for x in 0..160 {
@@ -88,7 +94,7 @@ fn t1467_quarter_turn_quadrants_match_independent_orientation_oracle() {
         let mut image = Image::from_profile(&profile);
         image.rotation = rotation;
         let mut output = source.clone();
-        transform.apply(image, &mut output).unwrap();
+        transform.apply(image, &mut output, &mut spare).unwrap();
         assert_eq!(
             [
                 output[34],

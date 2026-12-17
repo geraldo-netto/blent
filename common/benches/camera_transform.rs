@@ -13,6 +13,7 @@ fn sample(width: u32, height: u32, rotation: u16, mirror: bool, repeat: usize) {
         .collect();
     let mut frame = source.clone();
     let mut transform = Transform::new(&profile).unwrap();
+    let mut spare = vec![0; profile.frame_bytes().unwrap()];
     let mut image = Image::from_profile(&profile);
     image.rotation = rotation;
     image.mirror = mirror;
@@ -21,7 +22,11 @@ fn sample(width: u32, height: u32, rotation: u16, mirror: bool, repeat: usize) {
         frame.copy_from_slice(&source);
         let start = Instant::now();
         transform
-            .apply(black_box(image), black_box(&mut frame))
+            .apply(
+                black_box(image),
+                black_box(&mut frame),
+                black_box(&mut spare),
+            )
             .unwrap();
         elapsed += start.elapsed().as_nanos();
         black_box(&frame);

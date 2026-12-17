@@ -147,7 +147,7 @@ async fn t1931_profile_pool_uses_the_admitted_live_owner_from_construction() {
     };
     let live = crate::camera_live::Session::new(requested.clone());
     let mut pool = Pool::for_session(live.clone()).unwrap();
-    assert!(Arc::ptr_eq(pool.live.as_ref().unwrap(), &live));
+    assert!(Arc::ptr_eq(&pool.processing.as_ref().unwrap().live, &live));
     requested.mirror = true;
     assert!(live.update(&requested).unwrap().pending);
     let bytes = vec![128; requested.frame_bytes().unwrap()];
@@ -222,4 +222,30 @@ async fn t2311_shadow_meter_excludes_quarter_turn_bars() {
             }
         }
     }
+}
+
+#[tokio::test]
+async fn t2424_quarter_turn_exchanges_unpublished_storage_and_never_a_lease() {
+    let profile = blent_config::camera::CameraProfile {
+        width: 160,
+        height: 120,
+        ..Default::default()
+    };
+    let source = vec![92; profile.frame_bytes().unwrap()];
+    let mut pool = Pool::for_session(crate::camera_live::Session::new(profile)).unwrap();
+    pool.orient(1).unwrap();
+    let mut held = Vec::new();
+    for index in 0..pool.slots.len() {
+        let target = pool.discard.as_ptr();
+        let input = pool.slots[index].as_ptr();
+        let frame = pool.read(&mut source.as_slice()).await.unwrap().unwrap();
+        assert_eq!(frame.as_ptr(), target);
+        assert_eq!(pool.discard.as_ptr(), input);
+        held.push(frame);
+    }
+    let frozen = (*held[0]).clone();
+    assert!(pool.read(&mut source[..45].as_ref()).await.is_err());
+    assert!(pool.read(&mut source.as_slice()).await.unwrap().is_none());
+    drop(pool);
+    assert_eq!(*held[0], frozen);
 }

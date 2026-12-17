@@ -52,6 +52,7 @@ fn verify(profile: CameraProfile, quarter_rect: Rect) {
         .map(|index| (index % 251) as u8)
         .collect();
     let mut transform = Transform::new(&profile).unwrap();
+    let mut spare = vec![0; profile.frame_bytes().unwrap()];
     let pixels = size.0 * size.1;
     for rotation in [270, 0, 180, 90, 0] {
         let rect = if rotation % 180 == 0 {
@@ -71,7 +72,7 @@ fn verify(profile: CameraProfile, quarter_rect: Rect) {
                 ..Image::from_profile(&profile)
             };
             let mut output = source.clone();
-            transform.apply(image, &mut output).unwrap();
+            transform.apply(image, &mut output, &mut spare).unwrap();
             assert_eq!(
                 output[..pixels],
                 expected(&source[..pixels], size, rect, image, 16)
@@ -130,13 +131,18 @@ fn t1678_every_plane_matches_forward_rotation_oracle_across_live_changes() {
 fn t1678_invalid_frame_bounds_reject_without_modifying_pixels() {
     let profile = CameraProfile::default();
     let mut transform = Transform::new(&profile).unwrap();
+    let mut spare = vec![0; profile.frame_bytes().unwrap()];
     let bytes = profile.frame_bytes().unwrap();
     for size in [0, 1, bytes - 1, bytes + 1] {
         let mut frame = vec![71; size];
         assert!(transform
-            .apply(Image::from_profile(&profile), &mut frame)
+            .apply(Image::from_profile(&profile), &mut frame, &mut spare)
             .is_err());
         assert!(frame.iter().all(|value| *value == 71));
+        assert!(transform
+            .apply(Image::from_profile(&profile), &mut spare, &mut frame)
+            .is_err());
+        assert!(spare.iter().all(|value| *value == 0));
     }
 }
 
@@ -148,10 +154,11 @@ fn t2313_straight_transforms_leave_quarter_turn_storage_untouched() {
         ..Default::default()
     };
     let mut transform = Transform::new(&profile).unwrap();
+    let mut spare = vec![0; profile.frame_bytes().unwrap()];
     let mut frame: Vec<_> = (0..profile.frame_bytes().unwrap())
         .map(|i| (i % 251) as u8)
         .collect();
-    transform.scratch.fill(239);
+    spare.fill(239);
     for rotation in [0, 180] {
         for mirror in [true, false] {
             let image = Image {
@@ -159,8 +166,8 @@ fn t2313_straight_transforms_leave_quarter_turn_storage_untouched() {
                 mirror,
                 ..Image::from_profile(&profile)
             };
-            transform.apply(image, &mut frame).unwrap();
-            assert!(transform.scratch.iter().all(|&b| b == 239));
+            transform.apply(image, &mut frame, &mut spare).unwrap();
+            assert!(spare.iter().all(|&b| b == 239));
         }
     }
 }
