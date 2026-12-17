@@ -120,12 +120,7 @@ impl Encoder {
             .open_with(opts)
             .with_context(|| format!("configure {}", name))?;
 
-        let mut frame =
-            ffmpeg_next::frame::Video::new(ffmpeg_next::format::Pixel::NV12, width, height);
-        frame.set_color_space(ffmpeg_next::color::Space::BT709);
-        frame.set_color_range(ffmpeg_next::color::Range::MPEG);
-        frame.set_color_primaries(ffmpeg_next::color::Primaries::BT709);
-        frame.set_color_transfer_characteristic(ffmpeg_next::color::TransferCharacteristic::BT709);
+        let frame = input_frame::fresh(width, height)?;
 
         Ok(Self {
             inner,

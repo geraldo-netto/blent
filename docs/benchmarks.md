@@ -32,6 +32,13 @@ checks that the CLI poll allocates under 4 KiB, retains no preview and
 still expires the stream. Explicit reports retain preview access even
 without a subscribed receiver.
 
+T2609 keeps exclusive input planes. When a codec retains the old buffer,
+Blent allocates and configures a replacement before dropping its reference.
+On the T389 libx264 comparison all 16 of 16 writability checks succeeded
+(64×64 and 66×34). That run saw no retention saving. T266 and T2609 hold
+real FFmpeg references to exercise the other branch. The retained-input
+timing below is a controlled comparison.
+
 ## Single-session performance review, December 17, 2026
 
 These are isolated Linux measurements of `84475be0` on a Ryzen 9 7945HX.

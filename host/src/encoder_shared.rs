@@ -85,13 +85,7 @@ pub(super) fn wrap(lease: Lease) -> Result<Video> {
         (*raw).data[1] = pixels.add(layout.uv_offset as usize);
         (*raw).linesize[0] = layout.stride as i32;
         (*raw).linesize[1] = layout.stride as i32;
-        frame.set_width(layout.width);
-        frame.set_height(layout.height);
-        frame.set_format(ffmpeg_next::format::Pixel::NV12);
-        frame.set_color_space(ffmpeg_next::color::Space::BT709);
-        frame.set_color_range(ffmpeg_next::color::Range::MPEG);
-        frame.set_color_primaries(ffmpeg_next::color::Primaries::BT709);
-        frame.set_color_transfer_characteristic(ffmpeg_next::color::TransferCharacteristic::BT709);
+        super::input_frame::describe(&mut frame, layout.width, layout.height);
         Ok(frame)
     }
 }

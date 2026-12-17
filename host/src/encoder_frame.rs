@@ -55,12 +55,36 @@ impl FrameTarget for Planes<'_> {
 }
 
 pub(super) fn writable(frame: &mut Video) -> Result<()> {
-    // Detach retained references before acquiring mutable planes/strides.
-    let result = unsafe { ffmpeg_next::ffi::av_frame_make_writable(frame.as_mut_ptr()) };
-    if result < 0 {
-        return Err(ffmpeg_next::Error::from(result)).context("make encoder frame writable");
+    // Both callers overwrite every visible sample before submission. Leave
+    // retained codec references untouched and replace ours only on success.
+    if unsafe { ffmpeg_next::ffi::av_frame_is_writable(frame.as_mut_ptr()) } == 0 {
+        *frame = fresh(frame.width(), frame.height())?;
     }
     Ok(())
+}
+
+pub(super) fn fresh(width: u32, height: u32) -> Result<Video> {
+    let mut frame = Video::empty();
+    anyhow::ensure!(
+        !unsafe { frame.as_mut_ptr() }.is_null(),
+        "allocate encoder AVFrame"
+    );
+    describe(&mut frame, width, height);
+    let result = unsafe { ffmpeg_next::ffi::av_frame_get_buffer(frame.as_mut_ptr(), 32) };
+    if result < 0 {
+        return Err(ffmpeg_next::Error::from(result)).context("allocate encoder planes");
+    }
+    Ok(frame)
+}
+
+pub(super) fn describe(frame: &mut Video, width: u32, height: u32) {
+    frame.set_width(width);
+    frame.set_height(height);
+    frame.set_format(ffmpeg_next::format::Pixel::NV12);
+    frame.set_color_space(ffmpeg_next::color::Space::BT709);
+    frame.set_color_range(ffmpeg_next::color::Range::MPEG);
+    frame.set_color_primaries(ffmpeg_next::color::Primaries::BT709);
+    frame.set_color_transfer_characteristic(ffmpeg_next::color::TransferCharacteristic::BT709);
 }
 
 pub(super) fn copy_nv12(frame: &mut Video, nv12: &[u8]) {

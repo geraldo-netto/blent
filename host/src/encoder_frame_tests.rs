@@ -198,3 +198,37 @@ fn t389_direct_and_staged_inputs_encode_the_same_frames() {
         }
     }
 }
+
+#[test]
+fn t2609_retained_refill_starts_a_fresh_picture_with_the_original_color_contract() {
+    use ffmpeg_next::color::{Primaries, Range, Space, TransferCharacteristic};
+    assert!(fresh(0, 64).is_err());
+    for width in [64, 66] {
+        let mut original = frame(width, 64);
+        original.set_pts(Some(17));
+        original.set_color_space(Space::BT709);
+        original.set_color_range(Range::MPEG);
+        original.set_color_primaries(Primaries::BT709);
+        original.set_color_transfer_characteristic(TransferCharacteristic::BT709);
+        copy_nv12(&mut original, &vec![41; width as usize * 96]);
+        let mut retained = Video::empty();
+        unsafe {
+            assert_eq!(
+                ffmpeg_next::ffi::av_frame_ref(retained.as_mut_ptr(), original.as_ptr()),
+                0
+            );
+        }
+        writable(&mut original).unwrap();
+        assert_eq!(original.pts(), None);
+        assert_eq!(original.color_space(), Space::BT709);
+        assert_eq!(original.color_range(), Range::MPEG);
+        assert_eq!(original.color_primaries(), Primaries::BT709);
+        assert_eq!(
+            original.color_transfer_characteristic(),
+            TransferCharacteristic::BT709
+        );
+        copy_nv12(&mut original, &vec![72; width as usize * 96]);
+        assert_pixels(&retained, 41);
+        assert_eq!(retained.pts(), Some(17));
+    }
+}
