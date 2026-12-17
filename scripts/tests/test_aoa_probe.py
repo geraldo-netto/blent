@@ -40,26 +40,87 @@ int main(int argc,char **argv) {
 #include <assert.h>
 static unsigned char saved_header[24],saved_payload[65536];
 static int phase,corrupt;
+struct libusb_device_handle { int id; };
+static struct libusb_device_handle device;
+static int allocated, freed;
+
+unsigned char *libusb_dev_mem_alloc(libusb_device_handle *owner, size_t length)
+{
+    assert(owner == &device && length == 65536);
+    if (corrupt == 3 || (corrupt == 4 && allocated))
+        return NULL;
+    allocated++;
+    return aligned_alloc(64, length);
+}
+
+int libusb_dev_mem_free(libusb_device_handle *owner, unsigned char *bytes, size_t length)
+{
+    assert(owner == &device && length == 65536);
+    assert(bytes == buffers.send || bytes == buffers.receive);
+    if (corrupt == 5 && !freed)
+    {
+        freed++;
+        return -1;
+    }
+    free(bytes);
+    freed++;
+    return 0;
+}
+
 void accessory_open_selected(accessory_usb *value, accessory_target target,
                              accessory_selection selected, const accessory_identity *identity)
 { (void)value; (void)target; (void)selected; assert(identity == &probe_identity); }
-void accessory_close(accessory_usb *value) { (void)value; }
-static void transfer(accessory_usb *value,int receive,unsigned char *data,int length) {
-    (void)value;
-    assert(receive==(phase>=2));
-    switch (phase) {
-        case 0: assert(length==24);memcpy(saved_header,data,24);break;
-        case 1: assert(length>0 && length<=65536);memcpy(saved_payload,data,(size_t)length);break;
-        case 2: assert(length==24);memcpy(data,saved_header,24);if(corrupt==1)data[0]^=1;break;
-        case 3: memcpy(data,saved_payload,(size_t)length);if(corrupt==2)data[0]^=1;break;
-        default: abort();
-    }
-    phase=(phase+1)%4;
+void accessory_close(accessory_usb *value)
+{
+    assert(value == &usb && allocated == freed);
+    fprintf(stderr, "closed after %d frees\n", freed);
 }
+
+
+static void transfer(accessory_usb *value, int receive, unsigned char *data, int length)
+{
+    assert(value == &usb);
+    assert(receive == (phase >= 2));
+    if (phase == 0 || phase == 2)
+    {
+        assert(length == 24);
+        if (receive)
+            memcpy(data, saved_header, 24);
+        else
+            memcpy(saved_header, data, 24);
+    }
+    else
+    {
+        assert(length > 0 && length <= 65536);
+        if (receive)
+            memcpy(data, saved_payload, (size_t)length);
+        else
+            memcpy(saved_payload, data, (size_t)length);
+    }
+    phase = (phase + 1) % 4;
+}
+
 void accessory_write(accessory_usb *value, unsigned char *data, int length)
-{ transfer(value, 0, data, length); }
+{
+    if (phase == 1)
+        assert(data == buffers.send);
+    transfer(value, 0, data, length);
+}
+
 void probe_read(accessory_usb *value, unsigned char *data, int length)
-{ transfer(value, 1, data, length); }
+{
+    if (phase == 3)
+    {
+        assert(data == buffers.receive);
+        accessory_require(corrupt != 6, "disconnected");
+        accessory_require(corrupt != 7, "timeout");
+    }
+    int damage = phase - 1 == corrupt;
+    transfer(value, 1, data, length);
+    if (damage)
+        data[0] ^= 1;
+}
+
 static void golden_vector(void) {
     unsigned char bytes[24],payload[]={1,2,3};
     const unsigned char expected[]={0x42,0x41,0x4f,0x31,1,0x23,0x45,0x67,0x89,0xab,0xcd,0xef,
@@ -68,16 +129,38 @@ static void golden_vector(void) {
     put32(bytes+12,0);put32(bytes+16,3);put32(bytes+20,(uint32_t)crc32(0,payload,3));
     assert(!memcmp(bytes,expected,24));
 }
-int main(int argc,char **argv) {
-    assert(argc==2);corrupt=atoi(argv[1]);golden_vector();
-    FILE *output=tmpfile();assert(output);
-    for(int sequence=0;sequence<6;sequence++) frame(output,1,sequence);
-    assert(!fclose(output));return 0;
+int main(int argc, char **argv)
+{
+    assert(argc == 3);
+    corrupt = atoi(argv[1]);
+    golden_vector();
+    enum probe_storage mode = probe_mode(argv[2]);
+    assert(atexit(cleanup) == 0);
+    usb.handle = &device;
+    probe_allocate(&buffers, usb.handle, mode);
+    assert(buffers.send != buffers.receive);
+    FILE *output = tmpfile();
+    assert(output);
+    for (int sequence = 0; sequence < 6; sequence++)
+        frame(output, 1, sequence);
+    rewind(output);
+    int id, size, pinned;
+    uint64_t elapsed, cpu;
+    for (int sequence = 0; sequence < 6; sequence++)
+    {
+        assert(fscanf(output, "%d,%d,%" SCNu64 ",%" SCNu64 ",%d", &id, &size, &elapsed, &cpu, &pinned) == 5);
+        assert(id == sequence && size > 0);
+        assert(pinned == (mode == PROBE_DMA ? 131072 : 0));
+    }
+    assert(!fclose(output));
+    return 0;
 }
 ''')
         binary = root / 'echo'
         subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror', '-fsanitize=address,undefined',
                         '-I' + str(ROOT / 'host/accessory'), '-I' + str(ROOT / 'scripts/benchmarks/aoa'), str(source),
+                        '-I' + str(ROOT / 'scripts/tests/fixtures/aoa'),
+                        str(ROOT / 'scripts/benchmarks/aoa/storage.c'),
                         str(ROOT / 'host/accessory/contract.c'), '-lz', '-o', str(binary)], check=True)
         return binary
 
@@ -105,8 +188,24 @@ int main(int argc,char **argv) {
 
     def test_t846_c_wire_golden_vector_payload_boundaries_and_corruption(self):
         for corruption, expected in [('0', 0), ('1', 2), ('2', 2)]:
-            result = subprocess.run([self.echo, corruption], capture_output=True, text=True, timeout=2)
-            self.assertEqual(result.returncode, expected, result.stderr)
+            for mode in ('heap', 'dma'):
+                result = subprocess.run([self.echo, corruption, mode], capture_output=True, text=True)
+                self.assertEqual(result.returncode, expected, result.stderr)
+                frees = 2 if mode == 'dma' else 0
+                self.assertIn(f'closed after {frees} frees', result.stderr)
+
+    def test_t2510_memory_refusal_partial_start_and_device_loss(self):
+        for fault, frees in [(3, 0), (4, 1), (6, 2), (7, 2)]:
+            result = subprocess.run([self.echo, str(fault), 'dma'], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn(f'closed after {frees} frees', result.stderr)
+        failed = subprocess.run([self.echo, '5', 'dma'], capture_output=True, text=True)
+        self.assertEqual(failed.returncode, 2, failed.stderr)
+        self.assertIn('memory release failed', failed.stderr)
+        self.assertNotIn('closed after', failed.stderr)
+        invalid = subprocess.run([self.echo, '0', 'other'], capture_output=True, text=True)
+        self.assertEqual(invalid.returncode, 2, invalid.stderr)
+        self.assertNotIn('closed after', invalid.stderr)
 
 
 class AoaProbeEnumerationTest(unittest.TestCase):

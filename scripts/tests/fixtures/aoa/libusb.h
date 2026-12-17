@@ -6,6 +6,8 @@
 typedef struct libusb_device libusb_device;
 typedef struct libusb_context libusb_context;
 typedef struct libusb_device_handle libusb_device_handle;
+unsigned char *libusb_dev_mem_alloc(libusb_device_handle *owner, size_t length);
+int libusb_dev_mem_free(libusb_device_handle *owner, unsigned char *bytes, size_t length);
 #define LIBUSB_ERROR_IO -1
 #define LIBUSB_ERROR_TIMEOUT -7
 #define LIBUSB_ERROR_ACCESS -3

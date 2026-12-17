@@ -116,6 +116,30 @@ the original array through completion, including cancellation. No additional
 payload array is allocated. Device throughput and process peak memory were
 not measured.
 
+### Accessory memory comparison
+
+T2510 adds an explicit allocation choice to the synchronous USB echo probe.
+Build with `sh scripts/benchmarks/aoa/build.sh OUTPUT_DIRECTORY` and set
+`BLENT_LIBUSB_INCLUDE` to the directory containing libusb.h if needed.
+**Running the probe changes the selected device's USB mode.** Use an isolated
+accessory with the Android echo probe. Recheck its address and identity
+before each run. Invoke `aoa-probe BUS PORT.PATH ADDRESS VENDOR PRODUCT MODE NEW_RESULT.csv`
+with `heap` for aligned memory or `dma` for [libusb device memory](https://libusb.sourceforge.io/api-1.0/group__libusb__asyncio.html).
+Allocation refusal fails the trial. Use only a successful worker exit and
+a complete 4,096-row recording. Reconnect the device after each trial.
+
+The CSV records sequence, payload size, echo round trip in ns, transfer
+process CPU in ns and requested device memory in bytes (0 or 131,072).
+Each direction owns a distinct 64 KiB payload. Header buffers are separate.
+Timing includes both header exchanges and the header check, excluding
+pattern generation, final payload verification and CSV output. Compare
+round trips by payload size and sum payload bytes over transfer time.
+Requested device bytes do not establish physical pinning or copy avoidance.
+The Linux binary built and rejected invalid storage before device access.
+Offline tests used simulated memory and transfers. Device throughput,
+partial USB completions with device memory and asynchronous cancellation
+still require a separate link. The available target was in use by ADB.
+
 ## Single-session performance review, December 17, 2026
 
 These are isolated Linux measurements of `84475be0` on a Ryzen 9 7945HX.
