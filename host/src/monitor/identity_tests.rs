@@ -1,7 +1,7 @@
 use super::*;
 use std::os::unix::fs::PermissionsExt;
 
-fn identity_adb(root: &std::path::Path) -> PathBuf {
+pub(super) fn identity_adb(root: &std::path::Path) -> PathBuf {
     let adb = root.join("adb");
     std::fs::write(
         &adb,

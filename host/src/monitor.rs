@@ -126,6 +126,7 @@ struct Monitor {
     extras: HashMap<String, ExtraSession>,
     relaunches: Relaunches,
     pending: HashMap<String, Pending>,
+    waiting: HashMap<String, admission::Gate>,
     retiring_slots: HashSet<u32>,
     retiring: JoinSet<RetiredDisplay>,
     slots: Slots,
@@ -162,6 +163,7 @@ impl Monitor {
             extras: HashMap::new(),
             relaunches: Default::default(),
             pending: HashMap::new(),
+            waiting: HashMap::new(),
             retiring_slots: HashSet::new(),
             retiring: JoinSet::new(),
             retiring_routes: HashMap::new(),
@@ -361,16 +363,6 @@ impl Monitor {
         self.current = found.clone();
     }
 
-    fn can_prepare(&self, serial: &str) -> bool {
-        !self.retiring_routes.contains_key(serial)
-            && !self.ready.contains(serial)
-            && !self.mutations.contains(serial)
-            && self
-                .forwarding
-                .get(serial)
-                .is_none_or(|retry| retry.ready(Instant::now()))
-    }
-
     fn prepare(&mut self, serial: String, pending: Pending, ports: (u16, u16)) {
         let tablet = pending
             .session
@@ -511,6 +503,7 @@ impl Monitor {
         for serial in others {
             self.prepare_extra(serial).await;
         }
+        self.report_admission(&eligible, &devices);
     }
 
     fn remove_gone(&mut self, others: &[String]) {

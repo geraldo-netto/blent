@@ -124,3 +124,67 @@ async fn t917_full_capacity_retires_extra_without_invalidating_primary() {
     assert!(lease.apply(|| ()));
     state.stop().await;
 }
+
+#[tokio::test]
+async fn t2682_admission_reports_only_transitions_and_clearance() {
+    if crate::test_logging::isolated(
+        "monitor::admission::tests::t2682_admission_reports_only_transitions_and_clearance",
+    ) {
+        return;
+    }
+    let mut state = super::super::tests::fixture();
+    state.slots = Slots::new(1).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    state.config.adb = super::super::identity_tests::identity_adb(root.path())
+        .to_str()
+        .unwrap()
+        .into();
+    let serial = "OLD".to_owned();
+    state.slots.select(Some(peer(7)));
+    state.refresh_devices(Some(vec![serial.clone()]), vec![]);
+    for _ in 0..10 {
+        state.reconcile().await;
+    }
+    let (observed, identity) = state.discovery.next().await.unwrap();
+    state.probe_ready(observed, identity);
+    for _ in 0..10 {
+        state.reconcile().await;
+    }
+    state.slots.select(None);
+    state
+        .forwarding
+        .entry(serial.clone())
+        .or_default()
+        .allow(Instant::now());
+    state.reconcile().await;
+    state.forwarding.clear();
+    for _ in 0..10 {
+        state.reconcile().await;
+    }
+    let task = state
+        .mutations
+        .retire(&serial)
+        .expect("pending preparation");
+    assert!(matches!(task.await, Err(error) if error.is_cancelled()));
+    state.prepared(serial.clone(), true, RelaunchBackoff::default());
+    assert!(state.ready.contains(&serial));
+    state.reconcile().await;
+    state.remove_assignment(&serial);
+    for _ in 0..10 {
+        state.reconcile().await;
+    }
+    state.refresh_devices(Some(vec![]), vec![]);
+    state.reconcile().await;
+    state.stop().await;
+    let log = crate::test_logging::text();
+    for reason in ["Probe", "UsbPriority", "Backoff", "Pending", "Retiring"] {
+        assert_eq!(
+            log.matches(&format!("ADB admission OLD waiting {reason}"))
+                .count(),
+            1,
+            "T2682 {log}"
+        );
+    }
+    assert_eq!(log.matches("ADB admission OLD cleared").count(), 2);
+    assert!(!log.contains(&"07".repeat(32)));
+}

@@ -101,13 +101,14 @@ impl Discovery {
     pub fn eligible(&self) -> Vec<String> {
         self.inventory
             .iter()
-            .filter(|serial| {
-                self.observed
-                    .get(*serial)
-                    .is_some_and(|state| state.eligible)
-            })
+            .filter(|serial| self.eligibility(serial) == Some(true))
             .cloned()
             .collect()
+    }
+
+    pub fn eligibility(&self, serial: &str) -> Option<bool> {
+        let state = self.observed.get(serial)?;
+        state.probed.then_some(state.eligible)
     }
 
     pub fn present(&self, serial: &str) -> bool {
