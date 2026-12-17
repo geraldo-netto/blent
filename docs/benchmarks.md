@@ -371,6 +371,46 @@ allocated zero thumbnail-sized buffers and published no previews. All 48
 visible polls allocated and published previews. Streaming status and expiry
 remained active throughout. Explicit preview sinks remain enabled.
 
+### Encoded slot prototype (T2612)
+
+Keep the production pipe. Linux sealed slots eliminated one payload copy
+but increased CPU and latency for the RugKing stream. The experiment ran
+on the host, using all 300 packets of the first one-worker T2676 recording.
+The synthetic large-packet control improved p95 but used more CPU.
+
+| Input | Transport | Ready p50/p95/p99 µs | Through CRC p95 µs | Combined CPU µs/packet |
+|---|---|---|---|---|
+| Tablet replay | writev + exact read | 15.26 / 18.50 / 26.85 | 20.36 | 26.87 |
+| Tablet replay | sealed slot | 34.29 / 43.14 / 55.33 | 49.57 | 56.77 |
+| 64 × 1 MiB | writev + exact read | 388.52 / 561.78 / 1307.45 | 745.59 | 683.25 |
+| 64 × 1 MiB | sealed slot | 405.26 / 522.40 / 996.96 | 726.55 | 831.34 |
+
+Medians across ten alternating pairs on CPUs 4,6. Both Python paths
+use a parent request and a separate producer process. Ready time starts
+before the request and ends with a validated payload or read-only mapping.
+The next measurement includes touching all bytes for a CRC32 comparison.
+CPU includes process setup and cleanup. This isolates the Linux mechanisms
+and includes Python overhead. It does not measure Tokio, USB or decoding.
+Payload traffic counts explicit kernel boundary copies from packet lengths,
+excluding headers, allocation zeroing, page faults and CRC reads. The pipe
+copied 3,503,346 bytes per tablet run versus 1,751,673 for one producer write.
+
+The parent charges a whole 8 MiB memfd per grant, up to 24 MiB including
+two prior reader leases. It seals size before transfer. The producer adds
+write and final seals and closes its descriptor before replying. The parent
+checks sequence, framing, seals and extent. A failed transfer stops and reaps
+the worker before credit returns. A retained view blocks lease closure, and
+exhausted credits reject admission. No backing is recycled. This synchronous
+experiment assumes a cooperating worker or observable exit and explicit
+cancellation. A wedged live worker still needs external interruption.
+Production adoption and direct codec allocation (T2613) remain blocked.
+
+Run `taskset -c 4,6 python3 scripts/benchmarks/measure_encoded_slots.py FILE`.
+FILE concatenates each big-endian u32 payload length, one key flag byte
+(0 or 1) and the packet. The replay used ffprobe packet sizes and flags.
+The framed input SHA-256 was
+`4795006b416c261d2271e7eaa133d31afebca6e04e970f44d7268b1879f719e0`.
+
 ## Single-session performance review, December 17, 2026
 
 This section records the pre-optimization baseline. References to current
