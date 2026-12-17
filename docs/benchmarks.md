@@ -27,6 +27,11 @@ trial. Median trial mean went from 512.9 to 259.9 µs per frame. Metering and
 smoothing still run on every Auto frame. The permanent tests check the full
 byte mapping including rounding at the identity boundary.
 
+T2540 omits the preview channel in CLI sessions. The fresh-frame regression
+checks that the CLI poll allocates under 4 KiB, retains no preview and
+still expires the stream. Explicit reports retain preview access even
+without a subscribed receiver.
+
 ## Single-session performance review, December 17, 2026
 
 These are isolated Linux measurements of `84475be0` on a Ryzen 9 7945HX.

@@ -38,8 +38,7 @@ pub const fn transport_capabilities() -> blent_config::camera::connection::Trans
 }
 
 pub async fn run(options: &CameraOptions, stopped: watch::Receiver<bool>) -> Result<()> {
-    let (status, _) = watch::channel(State::Starting);
-    let status = Report::new(status, watch::channel(None).0);
+    let status = Report::cli();
     run_native(options.clone(), stopped, status).await
 }
 
@@ -311,7 +310,7 @@ async fn frame_status(frames: &[outputs::Frames; 2], options: &CameraOptions, st
         };
         expires = Some(frame.published + outputs::FRESH_FRAME_AGE);
         status.update(State::Streaming);
-        if tokio::time::Instant::now() >= next_preview {
+        if status.wants_preview() && tokio::time::Instant::now() >= next_preview {
             let preview = blent_config::camera::CameraPreview::from_yuv420(
                 options.lens,
                 options.width,

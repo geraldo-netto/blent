@@ -25,7 +25,7 @@ mod retirement_tests;
 #[derive(Clone)]
 pub struct Report {
     state: watch::Sender<State>,
-    preview: watch::Sender<Option<Arc<CameraPreview>>>,
+    preview: Option<watch::Sender<Option<Arc<CameraPreview>>>>,
     permit: Option<crate::report_scope::Permit>,
     original: Option<crate::report_scope::Permit>,
     native: Arc<Mutex<native::Tracker>>,
@@ -35,6 +35,15 @@ impl Report {
     pub fn new(
         state: watch::Sender<State>,
         preview: watch::Sender<Option<Arc<CameraPreview>>>,
+    ) -> Self {
+        Self::with_sink(state, Some(preview))
+    }
+    pub(crate) fn cli() -> Self {
+        Self::with_sink(watch::channel(State::Starting).0, None)
+    }
+    fn with_sink(
+        state: watch::Sender<State>,
+        preview: Option<watch::Sender<Option<Arc<CameraPreview>>>>,
     ) -> Self {
         Self {
             state,
@@ -48,12 +57,8 @@ impl Report {
     /// Native callbacks receive only their original attempt's publication permit.
     pub fn scoped(&self, permit: crate::report_scope::Permit) -> Self {
         Self {
-            state: self.state.clone(),
-            preview: self.preview.clone(),
             permit: Some(permit),
-            original: self.original.clone(),
-            native: self.native.clone(),
-            live: self.live.clone(),
+            ..self.clone()
         }
     }
     fn original(&self, permit: crate::report_scope::Permit) -> Self {
@@ -105,12 +110,18 @@ impl Report {
         media_control::wait_native(|| self.native_retired(), || self.update(State::Stopping)).await;
     }
     pub fn preview(&self) -> Option<Arc<CameraPreview>> {
-        self.preview.borrow().clone()
+        self.preview.as_ref()?.borrow().clone()
+    }
+    pub(crate) fn wants_preview(&self) -> bool {
+        self.preview.is_some()
     }
     pub fn publish_preview(&self, preview: Option<Arc<CameraPreview>>) {
-        self.publish(|| {
-            self.preview.send_replace(preview);
-        });
+        self.publish(|| self.replace_preview(preview));
+    }
+    fn replace_preview(&self, preview: Option<Arc<CameraPreview>>) {
+        if let Some(sink) = &self.preview {
+            sink.send_replace(preview);
+        }
     }
 
     /// Owning workflow progress: Paused/Finished require actual native settlement.
@@ -126,7 +137,7 @@ impl Report {
     pub fn update(&self, state: State) {
         self.publish(|| {
             if state != State::Streaming {
-                self.preview.send_replace(None);
+                self.replace_preview(None);
             }
             self.state.send_replace(state);
         });

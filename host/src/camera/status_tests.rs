@@ -120,3 +120,29 @@ async fn t1457_delayed_status_observation_cannot_renew_frame_age() {
     );
     assert!(report.preview().is_none());
 }
+
+#[tokio::test(start_paused = true)]
+async fn t2540_cli_tracks_freshness_without_retaining_a_preview() {
+    use futures_util::FutureExt;
+    let options = CameraOptions {
+        profile: CameraProfile {
+            width: 160,
+            height: 120,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let frames = [watch::channel(None).0, watch::channel(None).0];
+    let report = Report::cli();
+    let mut work = Box::pin(frame_status(&frames, &options, &report));
+    assert!(work.as_mut().now_or_never().is_none());
+    frames[0].send_replace(Some(outputs::Frame::new(Arc::new(vec![128; 28800]))));
+    let (progress, counts) = crate::allocation_probe::measure(|| work.as_mut().now_or_never());
+    assert!(progress.is_none());
+    assert!(counts.requested_bytes < 4096);
+    assert_eq!(report.state(), State::Streaming);
+    assert!(report.preview().is_none());
+    tokio::time::advance(Duration::from_secs(2)).await;
+    assert!(work.as_mut().now_or_never().is_none());
+    assert_eq!(report.state(), State::Waiting);
+}
