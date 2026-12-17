@@ -520,6 +520,31 @@ also failed to improve unpaced p95 (34.13 → 35.75 µs, 40 runs per build).
 Keep the production pipe. These Linux Python timings do not establish
 a native crossover. No writable sharing or recycled backing was introduced.
 
+#### Native control for T2681
+
+An isolated C probe reproduced the synchronous request protocol on Linux
+using GCC -O3, CPUs 4 and 6, 20 runs per transport and input in ABBA
+order. It kept the previous two packets alive. Each shared request charged
+a fresh 8 MiB memfd, size seals, SCM_RIGHTS delivery, pwrite, final seals,
+close before reply and parent validation of ticket, header, seals and extent
+before read-only mapping. Each pipe request used writev and exact reads
+into a new allocation. Both checked CRC32 on every packet. The probe
+included child setup, final reap and timing output in combined CPU.
+
+| Input | Transport | Median run p95 ready (µs) | Through CRC p95 (µs) | CPU (µs/packet) |
+|---|---|---:|---:|---:|
+| 300 tablet packets | Pipe | 12.29 | 13.99 | 13.21 |
+| 300 tablet packets | Sealed | 27.43 | 30.65 | 33.40 |
+| 64 × 1 MiB | Pipe | 610.24 | 790.18 | 623.19 |
+| 64 × 1 MiB | Sealed | 529.98 | 790.36 | 798.10 |
+
+The large-packet advantage at map time disappeared after reading all
+bytes. Neither input justified switching the production transport.
+This success-path control is separate from the benchmark's fault tests
+and from production Android latency. The source, raw measurements and
+summary script are in `/backups/disk2/blent-work/gains-84ea90fb.NRzV3OEm/`
+as `slot-native.c`, `*.native` and `nstat.py`.
+
 ## Single-session performance review, December 17, 2026
 
 This section records the pre-optimization baseline. References to current
