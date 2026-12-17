@@ -404,7 +404,12 @@ schema is not imported. Missing storage leaves bounded calibration available;
 write failure means subsequent starts cannot reuse that unsaved result.
 
 Failed render verification or lost progress discards the affected profile and
-uses bounded recovery/measurement. Ordinary attachment retirement, backgrounding
+uses bounded recovery/measurement. If the Linux cache lock or deletion fails,
+the host marks the open file with a rejection attribute. Readers require proof
+that this attribute is absent. Filesystems without user attributes skip reuse.
+If both deletion and marking fail, the selection retains its rejected file
+and logs a warning. A new process may still retry that record and must verify it.
+Ordinary attachment retirement, backgrounding
 and process shutdown preserve successful tuning for the next connection. Reuse
 does not refresh historical measurements. The normal FFmpeg CLI adapter owns
 this policy; the optional in-process build and unsupported platform video

@@ -719,6 +719,75 @@ fn t1490_existing_cache_uses_new_capacity_on_its_next_write() {
 }
 
 #[test]
+fn t2449_contended_rejection_is_visible_to_a_new_reader() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("winner");
+    let (snapshot, row) = setup();
+    let failed = store(path.clone());
+    failed.save(100, &row).unwrap();
+    let lock = retention::Transaction::open(dir.path()).unwrap();
+    let bytes = std::fs::read(&path).unwrap();
+    failed.invalidate();
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    drop(lock);
+    let next = store(path.clone());
+    assert!(
+        next.load(100, &snapshot).is_none(),
+        "T2449 reused failed winner"
+    );
+    next.save(100, &row).unwrap();
+    assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    failed.invalidate();
+    assert!(next.load(100, &snapshot).is_some());
+}
+
+#[test]
+fn t2449_unlink_failure_quarantines_only_the_pinned_inode() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("winner");
+    let (snapshot, row) = setup();
+    let failed = store(path.clone());
+    failed.save(100, &row).unwrap();
+    assert!(failed.load(100, &snapshot).is_some());
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o500)).unwrap();
+    failed.invalidate();
+    std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let next = store(path);
+    assert!(
+        next.load(100, &snapshot).is_none(),
+        "T2449 reused after unlink failure"
+    );
+    next.save(100, &row).unwrap();
+    assert!(next.load(100, &snapshot).is_some());
+}
+
+#[test]
+fn t2449_double_failure_keeps_one_pin_until_invalidation_can_retry() {
+    use std::os::unix::fs::OpenOptionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("winner");
+    let (snapshot, row) = setup();
+    let failed = store(path.clone());
+    failed.save(100, &row).unwrap();
+    // O_PATH still pins the inode and supports fstat, but cannot set xattrs.
+    let pin = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_PATH)
+        .open(&path)
+        .unwrap();
+    assert!(!quarantine::eligible(&pin));
+    failed.winner.lock().unwrap().as_mut().unwrap().file = pin;
+    let lock = retention::Transaction::open(dir.path()).unwrap();
+    failed.invalidate();
+    assert!(failed.load(100, &snapshot).is_none());
+    drop(lock);
+    failed.invalidate();
+    assert!(!path.exists());
+    failed.save(100, &row).unwrap();
+    assert!(failed.load(100, &snapshot).is_some());
+}
+
+#[test]
 fn t2336_invalidation_never_removes_another_publication() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("winner");

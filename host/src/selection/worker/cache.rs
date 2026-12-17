@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::{io::Read, path::PathBuf};
 
 mod context;
+mod quarantine;
 mod retention;
 #[cfg(test)]
 pub(super) mod tests;
@@ -23,6 +24,7 @@ pub(super) struct Cache {
 
 struct Publication {
     file: std::fs::File,
+    rejected: bool,
     fingerprint: String,
 }
 
@@ -110,7 +112,7 @@ impl Cache {
             return None;
         }
         let candidate = compatible(&record, snapshot)?;
-        self.pin(file);
+        self.pin(file).ok()?;
         Some(candidate)
     }
 
@@ -159,30 +161,49 @@ impl Cache {
             &data,
             capacity,
         )?;
-        self.pin(file);
+        self.pin(file)
+    }
+
+    fn pin(&self, file: std::fs::File) -> anyhow::Result<()> {
+        let mut current = self.winner.lock().unwrap();
+        anyhow::ensure!(
+            !current.as_ref().is_some_and(|p| p.rejected),
+            "unsettled cache rejection"
+        );
+        anyhow::ensure!(quarantine::eligible(&file), "cache record unavailable");
+        *current = Some(Publication {
+            file,
+            rejected: false,
+            fingerprint: self.fingerprint.clone(),
+        });
         Ok(())
     }
 
-    fn pin(&self, file: std::fs::File) {
-        *self.winner.lock().unwrap() = Some(Publication {
-            file,
-            fingerprint: self.fingerprint.clone(),
-        });
+    fn remove_winner(&self, file: &std::fs::File) -> anyhow::Result<()> {
+        let (parent, name) = self
+            .path
+            .parent()
+            .zip(self.path.file_name())
+            .ok_or_else(|| anyhow::anyhow!("missing cache location"))?;
+        retention::Transaction::open(parent)?.invalidate(name, file)
     }
 
     pub fn invalidate(&self) {
-        let Some(winner) = self.winner.lock().unwrap().take() else {
+        let mut current = self.winner.lock().unwrap();
+        let Some(winner) = current.as_mut() else {
             return;
         };
         if winner.fingerprint != self.fingerprint {
             return;
         }
-        let Some((parent, name)) = self.path.parent().zip(self.path.file_name()) else {
-            return;
-        };
-        if let Ok(transaction) = retention::Transaction::open(parent) {
-            let _ = transaction.invalidate(name, &winner.file);
+        winner.rejected = true;
+        if let Err(remove) = self.remove_winner(&winner.file) {
+            if let Err(mark) = quarantine::reject(&winner.file) {
+                tracing::warn!(%remove, %mark, "Cannot persist tuning rejection, retaining failed publication");
+                return;
+            }
         }
+        *current = None;
     }
 
     pub async fn retired(&self) {
