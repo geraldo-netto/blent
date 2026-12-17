@@ -56,11 +56,13 @@ __attribute__((target("avx2"), always_inline)) static inline void convert_box_sp
 }
 
 __attribute__((target("avx2"), always_inline)) static inline void convert_box_strip(
-        const conv_job_t *job, int scale, int adaptive, int swap_rb) {
-    for (int cy = job->cy0; cy < job->cy1; cy++) {
+        const conv_job_t *job, int scale, int adaptive, int swap_rb)
+{
+    for (int cy = job->cy0; cy < job->cy1; cy++)
+    {
         if (!row_is_dirty(job->dirty, cy)) continue;
         pixel_row_t row = row_span(job, cy);
-        int split = adaptive && pixel_row_split(row);
+        int split = adaptive ? pixel_row_split(row) : 0;
         for (int part = 0; part <= split; part++) convert_box_span(job, cy, row_part(row, part, split), scale, swap_rb);
     }
 }

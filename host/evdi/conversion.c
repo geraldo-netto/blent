@@ -70,17 +70,32 @@ static inline void convert_scaled_span(const conv_job_t *j, int cy, int n, pixel
     }
 }
 
-static inline pixel_span_t row_part(pixel_row_t row, int part, int split) {
-    if (!split) return (pixel_span_t){row.begin, row.end};
-    if (part) return (pixel_span_t){row.gap.end, row.end};
-    return (pixel_span_t){row.begin, row.gap.begin};
+static inline pixel_span_t row_part(pixel_row_t row, int part, int split)
+{
+    if (!split)
+        return (pixel_span_t){row.begin, row.end};
+    pixel_span_t left = row.gap, right = row.second;
+    if (split == 2 && right.begin < left.begin)
+    {
+        left = row.second;
+        right = row.gap;
+    }
+    if (!part)
+        return (pixel_span_t){row.begin, left.begin};
+    if (split == 1)
+        return (pixel_span_t){left.end, row.end};
+    if (part == 1)
+        return (pixel_span_t){left.end, right.begin};
+    return (pixel_span_t){right.end, row.end};
 }
 
-static inline void convert_strip_scaled(const conv_job_t *j, const int n, int adaptive, int swap_rb) {
-    for (int cy = j->cy0; cy < j->cy1; cy++) {
+static inline void convert_strip_scaled(const conv_job_t *j, const int n, int adaptive, int swap_rb)
+{
+    for (int cy = j->cy0; cy < j->cy1; cy++)
+    {
         if (!row_is_dirty(j->dirty, cy)) continue;
         pixel_row_t row = row_span(j, cy);
-        int split = adaptive && pixel_row_split(row);
+        int split = adaptive ? pixel_row_split(row) : 0;
         for (int part = 0; part <= split; part++)
             convert_scaled_span(j, cy, n, row_part(row, part, split), swap_rb);
     }
@@ -113,11 +128,13 @@ static inline __attribute__((always_inline)) void convert_native_span(const conv
     }
 }
 
-static inline __attribute__((always_inline)) void convert_strip(const conv_job_t *j, int adaptive, int swap_rb) {
-    for (int cy = j->cy0; cy < j->cy1; cy++) {
+static inline __attribute__((always_inline)) void convert_strip(const conv_job_t *j, int adaptive, int swap_rb)
+{
+    for (int cy = j->cy0; cy < j->cy1; cy++)
+    {
         if (!row_is_dirty(j->dirty, cy)) continue;
         pixel_row_t row = row_span(j, cy);
-        int split = adaptive && pixel_row_split(row);
+        int split = adaptive ? pixel_row_split(row) : 0;
         for (int part = 0; part <= split; part++)
             convert_native_span(j, cy, row_part(row, part, split), swap_rb);
     }
@@ -198,11 +215,16 @@ static conv_kernel_t select_kernel(const conv_job_t *frame, conv_work_t work, co
     return work.split ? convert_adaptive_job : convert_job;
 }
 
-static size_t row_work(const conv_job_t *frame, int cy) {
+static size_t row_work(const conv_job_t *frame, int cy)
+{
     if (!row_is_dirty(frame->dirty, cy)) return 0;
     pixel_row_t span = row_span(frame, cy);
     size_t width = (size_t)(span.end - span.begin);
-    if (pixel_row_split(span)) width -= (size_t)(span.gap.end - span.gap.begin);
+    int split = pixel_row_split(span);
+    if (split)
+        width -= (size_t)pixel_width(span.gap);
+    if (split == 2)
+        width -= (size_t)pixel_width(span.second);
     return width;
 }
 

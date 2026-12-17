@@ -3,7 +3,7 @@
 #include "frame_exchange.h"
 #include <pthread.h>
 
-/* Buffer, dirty-mask and two-span row histories always travel together. A row is valid
+/* Buffer, dirty-mask and three-span row histories always travel together. A row is valid
  * only while its row's dirty bit is set. The capture owner alone converts fill;
  * the writer may borrow write until release(). */
 struct frame_exchange {

@@ -553,8 +553,9 @@ See [pipe capacity](pipe-buffer.md) for settings and host-limit instructions.
 
 `frame_exchange.c` owns three NV12 buffers with matching dirty-row masks and
 horizontal spans. EVDI rectangles are clipped and expanded to complete scaled
-2×2 chroma blocks. Each dirty chroma row stores one conservative interval;
-disjoint rectangles on the same row also reconvert the gap between them.
+2×2 chroma blocks. Each dirty chroma row tracks the enclosing interval and up to two
+known-clean gaps. Conversion skips gaps of at least 128 output pixels when
+they save at least half the interval. Other gaps are reconverted.
 Mask bits determine whether a span is valid, so clearing a bit retires its
 interval. New damage merges into every buffer's history, and masks/spans travel
 with their pixel buffers through publication and writer claims. Initial buffers,

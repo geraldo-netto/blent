@@ -13,7 +13,7 @@ typedef struct {
     int scale;                  /* 1 = no downscale */
     int cy0, cy1;               /* chroma-row range [cy0, cy1) this job owns */
     const unsigned char *dirty; /* NULL = all rows; otherwise one bit/chroma row */
-    const pixel_row_t *spans;  /* Optional bounded two-span row history; NULL = full width.
+    const pixel_row_t *spans;  /* Optional bounded three-span row history; NULL = full width.
                                 * Borrowed, aligned and clipped by frame owner. */
     pixel_order_t order;       /* zero defaults to BGRA; invalid orders reject the job */
 } conv_job_t;

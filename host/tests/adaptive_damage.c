@@ -1,5 +1,13 @@
 /* T768: distant updates must skip the unchanged gap, without tile rounding. */
-static void t768_case(int scale, int fragmented) {
+static int expected_block(int mode, int x, int width)
+{
+    if (mode == 1 || x < 16 || x >= width - 16)
+        return 1;
+    return mode == 2 && x >= width / 2 - 16 && x < width / 2;
+}
+
+static void t768_case(int scale, int mode)
+{
     enum { W = 512, H = 8, SIZE = W * H * 3 / 2, GUARD = 32 };
     int sw = W * scale + 1, sh = H * scale + 1, stride = sw * 4 + 64;
     unsigned char *source = calloc(stride, sh), expected[SIZE + GUARD];
@@ -10,7 +18,11 @@ static void t768_case(int scale, int fragmented) {
     memset(f.fill, 0xA5, f.size); memset(expected, 0xA5, sizeof(expected));
     frame_exchange_damage_rect(&f, 0, 0, 16 * scale, H * scale, scale);
     frame_exchange_damage_rect(&f, (W - 16) * scale, 0, W * scale, H * scale, scale);
-    if (fragmented) {
+    if (mode == 2)
+        frame_exchange_damage_rect(&f, (W / 2 - 16) * scale, 0,
+                                   W / 2 * scale, H * scale, scale);
+    if (mode == 1)
+    {
         for (int x = 32; x < W - 16; x += 32)
             frame_exchange_damage_rect(&f, x * scale, 0, (x + 2) * scale, H * scale, scale);
     }
@@ -19,22 +31,28 @@ static void t768_case(int scale, int fragmented) {
         scale, 0, H / 2, f.dirty_fill, f.spans_fill, PIXEL_BGRA};
     conv_pool_convert(&pool, &job);
     job.ydst = expected; job.uvdst = expected + W * H;
-    for (int cy = 0; cy < H / 2; cy++) {
-        for (int x = 0; x < W; x += 2) {
-            if (fragmented || x < 16 || x >= W - 16) reference_block(&job, x, cy);
+    for (int cy = 0; cy < H / 2; cy++)
+    {
+        for (int x = 0; x < W; x += 2)
+        {
+            if (expected_block(mode, x, W)) reference_block(&job, x, cy);
         }
     }
     assert(!memcmp(f.fill, expected, SIZE) && "T768: adaptive conversion must skip large gaps and coalesce fragmented work");
     frame_exchange_free(&f); pthread_mutex_destroy(&f.mutex); conv_pool_destroy(&pool); free(source);
 }
 
-static void t768_union_covered(const frame_exchange_t *f, const unsigned char *expected) {
+static void t768_union_covered(const frame_exchange_t *f, const unsigned char *expected)
+{
     pixel_row_t row = f->spans_fill[0];
-    for (int x = 0; x < f->width; x += 2) {
+    for (int x = 0; x < f->width; x += 2)
+    {
         if (!expected[x / 2]) continue;
         assert(x >= row.begin && x < row.end);
         assert(x < row.gap.begin || x >= row.gap.end);
+        assert(x < row.second.begin || x >= row.second.end);
     }
+    assert(row.gap.end - row.gap.begin >= row.second.end - row.second.begin);
     if (row.gap.begin < row.gap.end)
         assert(row.gap.begin >= row.begin && row.gap.end <= row.end);
 }
@@ -86,9 +104,13 @@ static void t768_threaded(void) {
     conv_pool_destroy(&pool); free(source); free(actual); free(expected);
 }
 
-static void t768_suite(void) {
-    for (int scale = 1; scale <= 4; scale++) {
-        t768_case(scale, 0); t768_case(scale, 1);
+static void t768_suite(void)
+{
+    for (int scale = 1; scale <= 4; scale++)
+    {
+        t768_case(scale, 0);
+        t768_case(scale, 1);
+        t768_case(scale, 2); /* T2516 middle patch splits a known gap. */
     }
     t768_union(); t768_threaded();
 }

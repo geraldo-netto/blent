@@ -49,6 +49,19 @@ These replay probes include framing, checksum, assembly and dropping each
 output. Figures use the median of seven runs after warmup, eight replays per
 run, with test allocation counters enabled.
 
+T2516 adds eight bytes per chroma row (4,320 bytes per 1080p slot).
+The third run cut converted source pixels from 122,880 to 3,072 on the
+three-patch replay. Seven paired 96-frame runs at scale one with one
+worker gave the following median stage times in µs. Marking three patches
+rose from 0.27 to 0.40 µs. Two distant patches also cost slightly more.
+
+| Workload | Previous conversion | Three-run conversion |
+|---|---:|---:|
+| Three patches | 36.00 | 7.21 |
+| Two patches | 4.08 | 4.44 |
+| Narrow strip | 35.66 | 34.49 |
+| Full frame | 711.72 | 668.56 |
+
 ## Single-session performance review, December 17, 2026
 
 These are isolated Linux measurements of `84475be0` on a Ryzen 9 7945HX.

@@ -30,24 +30,46 @@ static inline pixel_span_t pixel_chroma_range(int begin, int end, int scale, int
     return (pixel_span_t){(int)(first / divisor), (int)((last + divisor - 1) / divisor)};
 }
 
-static inline pixel_span_t pixel_larger_gap(pixel_span_t a, pixel_span_t b) {
-    return b.end - b.begin > a.end - a.begin ? b : a;
+static inline void retain_gap(pixel_row_t *row, pixel_span_t gap)
+{
+    if (pixel_width(gap) > pixel_width(row->gap))
+    {
+        row->second = row->gap;
+        row->gap = gap;
+    }
+    else if (pixel_width(gap) > pixel_width(row->second))
+        row->second = gap;
 }
 
-static inline pixel_span_t pixel_remaining_gap(pixel_span_t gap, pixel_span_t x) {
-    int left_end = x.begin < gap.end ? x.begin : gap.end;
-    int right_begin = x.end > gap.begin ? x.end : gap.begin;
-    pixel_span_t left = pixel_larger_gap((pixel_span_t){0}, (pixel_span_t){gap.begin, left_end});
-    return pixel_larger_gap(left, (pixel_span_t){right_begin, gap.end});
+static inline void subtract_damage(pixel_row_t *row, pixel_span_t gap, pixel_span_t x)
+{
+    if (gap.begin == gap.end)
+        return;
+    if (x.end <= gap.begin || x.begin >= gap.end)
+    {
+        retain_gap(row, gap);
+        return;
+    }
+    retain_gap(row, (pixel_span_t){gap.begin, x.begin});
+    retain_gap(row, (pixel_span_t){x.end, gap.end});
 }
 
-static inline void pixel_row_merge(pixel_row_t *row, pixel_span_t x) {
-    pixel_span_t gap = pixel_remaining_gap(row->gap, x);
-    gap = pixel_larger_gap(gap, (pixel_span_t){row->end, x.begin});
-    gap = pixel_larger_gap(gap, (pixel_span_t){x.end, row->begin});
-    if (x.begin < row->begin) row->begin = x.begin;
-    if (x.end > row->end) row->end = x.end;
-    row->gap = gap;
+static inline void pixel_row_merge(pixel_row_t *row, pixel_span_t x)
+{
+    pixel_row_t merged = {.begin = row->begin, .end = row->end};
+    subtract_damage(&merged, row->gap, x);
+    subtract_damage(&merged, row->second, x);
+    if (x.begin < row->begin)
+    {
+        retain_gap(&merged, (pixel_span_t){x.end, row->begin});
+        merged.begin = x.begin;
+    }
+    if (x.end > row->end)
+    {
+        retain_gap(&merged, (pixel_span_t){row->end, x.begin});
+        merged.end = x.end;
+    }
+    *row = merged;
 }
 
 static inline void pixel_damage_merge(unsigned char *mask, pixel_row_t *spans, pixel_span_t rows, pixel_span_t x) {
