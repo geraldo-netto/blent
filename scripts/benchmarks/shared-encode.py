@@ -13,10 +13,10 @@ import subprocess
 from native_benchmark import alternating_order, build_c, build_crate, compiler_version, host_provenance, persist_report, prepare_crate, sha256
 
 ROOT = Path(__file__).resolve().parents[2]
-# Copy native private adapters verbatim; use the production library for shared
-# contracts so VideoOutput and MediaBytes retain their actual type identity.
+# Copy the native release adapters verbatim. The production library supplies
+# the encoder selection policy. Packet storage fixtures are test-only.
 FILES = ['encoder.rs', 'encoder_hardware.rs', 'encoder_frame.rs', 'encoder_shared.rs',
-         'encoder_storage.rs', 'encoder_io.rs', 'encoder_fifo.rs', 'raw_memory.rs',
+         'encoder_io.rs', 'encoder_fifo.rs', 'raw_memory.rs',
          'raw_socket.rs']
 
 
@@ -34,7 +34,6 @@ default = ["inproc-encoder"]
 inproc-encoder = []
 [dependencies]
 anyhow = "1"
-bytes = "1"
 libc = "0.2"
 serde_json = "1"
 tempfile = "3"
@@ -58,7 +57,7 @@ def build(folder):
         source.write((ROOT / 'scripts/benchmarks/shared-encode.rs').read_text())
     modules = ['encoder', 'encoder_io', 'native_measurement', 'raw_memory', 'raw_socket']
     (folder / 'src/main.rs').write_text('\n'.join('mod ' + name + ';' for name in modules) +
-        '\nuse blent::{annex_scan, config, latency, media, media_storage};\nfn main() { encoder::benchmark(&std::env::args().skip(1).collect::<Vec<_>>()).unwrap(); }\n')
+        '\nuse blent::config;\nfn main() { encoder::benchmark(&std::env::args().skip(1).collect::<Vec<_>>()).unwrap(); }\n')
     build_crate(folder, 'blent-shared-encode-bench', target=target_directory(folder))
     evdi = ROOT / 'host/evdi'
     sources = [ROOT / 'scripts/benchmarks/shared-encode-producer.c',

@@ -17,8 +17,9 @@ and fixture framing, and `decoder_device` drives individual decoder trials.
 
 ## Optimization checks, December 17, 2026
 
-Linux release probes on CPU 4 of the review host. These are isolated stage
-measurements. The earlier review below records the starting point.
+The CPU microbenchmarks used Linux release builds on CPU 4 unless stated
+otherwise. The earlier review below records the starting point. The GPU,
+JVM, native integration and replay checks have separate scopes.
 
 T2529 reduced bright 1080p Auto processing from 519.7 to 4.1 µs per frame
 (median of seven 96-frame trial medians). A second replay reset the input
@@ -169,6 +170,33 @@ calls before and one after, including the initial header in both runs.
 The test retained the same C producer and slot count. Each lease still
 requires its own AVBuffer. The T2571 regression checks header identity,
 metadata reset and an independently retained previous image.
+
+### FIFO and shared replay on the updated encoder
+
+The standalone encoder benchmark now uses the production submit and drain
+operations. It borrows the packet for recording and optional transmission.
+T2260 checks measured output and timing order. T793 compares encoded and
+decoded bytes for both 64×48 and padded 66×50 inputs with 123 frames each.
+
+On Linux, `scripts/benchmarks/shared-encode.py` ran five alternating
+FIFO/shared pairs at 1280×800 and 60 fps with two conversion threads, one
+libx264 worker and affinity to CPUs 4, 6, 8 and 10. The FIFO had 4 MiB
+capacity. Shared input used four slots. Each trial measured 120 frames
+between 60 warmup and 60 cooldown frames. All ten complete 240-frame
+streams had the same 1,361,374 bytes. The table shows medians of five
+trial quantiles per mode using nearest ranks, in milliseconds.
+
+| Interval | FIFO p50 | Shared p50 | FIFO p95 | Shared p95 |
+|---|---:|---:|---:|---:|
+| Synthetic capture to packet | 4.228 | 3.749 | 5.005 | 4.689 |
+| Conversion complete to input ready | 0.529 | 0.026 | 0.788 | 0.053 |
+| Input ready to packet | 3.391 | 3.462 | 3.986 | 4.137 |
+
+The last pair had a higher shared p95 (5.928 ms versus 5.353 ms FIFO).
+The first pair had a slightly higher shared p50. This compares two input
+modes on the same updated code. It does not isolate a single change or
+measure desktop capture, USB, decoding or rendering. Automatic selection
+stays limited to the existing eligible libx264 configuration.
 
 ### Display and camera DMA checks
 
