@@ -598,6 +598,7 @@ dependencies = [
  "ksni",
  "libc",
  "linux-raw-sys 0.12.1",
+ "memchr",
  "pipewire",
  "rcgen",
  "rustls",

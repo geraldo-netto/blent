@@ -70,6 +70,13 @@ The final input spare fell from 123,164 to zero bytes. CPU time went from
 53.36 to 51.60 µs/packet before changing the scanner. Changed configuration,
 keyframes and uncertain continuation boundaries still use assembly.
 
+T2515 uses the already locked memchr 2.8.1. On the same H.264 frames the
+isolated scanner took 1.14 µs/packet, down from 42.53. The dense control
+took 4.83 versus 4.94 µs per 16 KiB, and the six-byte control took 1.68
+versus 1.15 ns. Combined with T2411 and T2602, the framed reader measured
+5.02 µs/packet on the scene and 1.45 µs/packet on the mixed-size input.
+The scanner change added no allocation calls on either replay.
+
 ## Single-session performance review, December 17, 2026
 
 These are isolated Linux measurements of `84475be0` on a Ryzen 9 7945HX.

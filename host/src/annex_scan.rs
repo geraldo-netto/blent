@@ -68,21 +68,75 @@ pub fn annex_b_starts(data: &[u8]) -> Vec<(usize, usize)> {
 pub fn annex_b_offsets(data: &[u8]) -> impl Iterator<Item = (usize, usize)> + '_ {
     let mut offset = 0;
     std::iter::from_fn(move || {
-        while offset + 3 <= data.len() {
+        let start = offset;
+        while data.len() - offset >= 3 {
             if let Some(length) = annex_b_prefix_len(&data[offset..]) {
-                let start = offset;
+                let prefix = offset;
                 offset += length;
-                return Some((start, offset));
+                return Some((prefix, offset));
             }
             offset += 1;
+            // Keep short slices and densely packed headers on the scalar path.
+            if offset - start == 2 && data.len() - offset >= 32 {
+                return distant_prefix(data, &mut offset);
+            }
         }
         None
     })
 }
 
+#[inline(never)]
+fn distant_prefix(data: &[u8], offset: &mut usize) -> Option<(usize, usize)> {
+    static FINDER: std::sync::LazyLock<memchr::memmem::Finder<'static>> =
+        std::sync::LazyLock::new(|| memchr::memmem::Finder::new(&[0, 0, 1]));
+    let rest = &data[*offset..];
+    let Some(i) = FINDER.find(rest) else {
+        *offset = data.len();
+        return None;
+    };
+    let start = *offset + i - usize::from(i != 0 && rest[i - 1] == 0);
+    *offset += i + 3;
+    Some((start, *offset))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn reference(data: &[u8]) -> Vec<(usize, usize)> {
+        let mut result = Vec::new();
+        let mut at = 0;
+        while at < data.len() {
+            if let Some(n) = annex_b_prefix_len(&data[at..]) {
+                result.push((at, at + n));
+                at += n;
+            } else {
+                at += 1;
+            }
+        }
+        result
+    }
+
+    #[test]
+    fn t2515_hybrid_search_preserves_scalar_offsets_and_truncated_prefixes() {
+        for size in 0..=9 {
+            for mut code in 0..3usize.pow(size) {
+                let mut data = vec![5; 35];
+                for _ in 0..size {
+                    data.push((code % 3) as u8);
+                    code /= 3;
+                }
+                for bytes in [&data[..], &data[35..]] {
+                    assert!(annex_b_offsets(bytes).eq(reference(bytes)));
+                }
+            }
+        }
+        for pad in 0..=128 {
+            let mut data = vec![0; pad];
+            data.extend([1, 0x65, 0, 0, 1, 0, 0, 0, 1]);
+            assert_eq!(annex_b_starts(&data), reference(&data));
+        }
+    }
+
     #[test]
     fn t2174_header_types_preserve_each_codec_and_camera_admission() {
         for header in u8::MIN..=u8::MAX {
