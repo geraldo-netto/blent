@@ -38,6 +38,9 @@ int conv_simd_available(conv_simd_t policy);
 /* Owner-thread only, before submission or after convert() has joined jobs. */
 int conv_pool_set_simd(conv_pool_t *pool, conv_simd_t policy);
 void conv_pool_start(conv_pool_t *pool, int count);
+/* Owner only, between synchronous submissions. Takes validated, even NV12
+ * output dimensions and source reduction factor. Manual pools stay fixed. */
+void conv_pool_mode(conv_pool_t *pool, int width, int height, int scale);
 void conv_pool_convert(conv_pool_t *pool, const conv_job_t *frame);
 /* Stop and destroy return only after joining all started workers. A join
  * error terminates the helper before releasing any still-borrowed storage. */

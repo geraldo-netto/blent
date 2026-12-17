@@ -12,7 +12,7 @@ typedef struct {
     pthread_cond_t ready;
 } conv_worker_arg_t;
 struct conv_pool {
-    int count, last_jobs;
+    int count, last_jobs, auto_limit;
     conv_simd_t simd;
     conv_kernel_t kernel; /* selected before publishing worker jobs */
     pthread_t threads[MAX_CONV_THREADS];

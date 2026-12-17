@@ -331,6 +331,25 @@ as the native automatic default and preserve manual choices. These trials
 isolate the encoded stream through Android rendering. Desktop capture,
 full selector negotiation and optical display latency remain outside this test.
 
+### Automatic conversion capacity (T2518)
+
+Dec 17 Linux, ten interleaved runs per policy with a 30-participant ceiling.
+Median initial pool setup fell from 533.52 to 45.66 µs at 1280×800.
+Live worker stack reservations (pthread attributes, excluding caller and
+libc caches) went from 232 MiB to 24 MiB, then 8 MiB at 640×480 and back
+to 24 MiB on return. The eager pool stayed at 232 MiB. Resizing now costs
+34.82 and 56.66 µs respectively versus under 0.1 µs with a fixed pool.
+
+| Mode in order | First conversion µs, eager / Auto | Median run p95 µs, eager / Auto |
+|---|---|---|
+| 1280×800 | 108.35 / 105.65 | 92.70 / 80.41 |
+| 640×480 | 49.07 / 73.39 | 52.51 / 60.80 |
+| 1280×800 | 102.10 / 115.78 | 88.42 / 86.31 |
+
+Each phase used a full dirty mask and 100 steady conversions after the first.
+Allocation and capture were outside timing. The gain is startup and reserved
+memory. Small-mode tails increased in this sample.
+
 ## Single-session performance review, December 17, 2026
 
 This section records the pre-optimization baseline. References to current

@@ -74,10 +74,13 @@ static void conv_pool_init(int conversion_threads)
         long cpus = available_cpus();
         if (cpus > MAX_CONV_THREADS + 2) cpus = MAX_CONV_THREADS + 2;
         requested = cpus > 2 ? (int)(cpus - 2) : 1;
+        g_conversion.auto_limit = requested;
+        fprintf(stderr, "[evdi-helper] Conversion capacity: policy=auto ceiling=%d (including caller)\n", requested);
+        return;
     }
     conv_pool_start(&g_conversion, requested);
-    fprintf(stderr, "[evdi-helper] Conversion capacity: policy=%s requested=%d effective=%d (including caller)\n",
-            conversion_threads ? "manual" : "auto", requested, g_conversion.count);
+    fprintf(stderr, "[evdi-helper] Conversion capacity: policy=manual requested=%d effective=%d (including caller)\n",
+            requested, g_conversion.count);
 }
 
 static void initialize_helper_runtime(void)

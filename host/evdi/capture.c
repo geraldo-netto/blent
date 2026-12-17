@@ -254,11 +254,13 @@ static void allocate_framebuffer(capture_context_t *capture)
     capture->framebuffer = initial_framebuffer(capture->fb_size);
 }
 
-static void allocate_stream_buffers(capture_context_t *capture) {
+static void allocate_stream_buffers(capture_context_t *capture)
+{
     /* Stream dimensions: source divided by the scale, forced even because
        NV12 chroma covers 2x2 luma samples. */
     int width = (capture->mode_w / capture->scale) & ~1;
     int height = (capture->mode_h / capture->scale) & ~1;
+    conv_pool_mode(capture->conversion, width, height, capture->scale);
     frame_exchange_dimensions(capture->frames, width, height);
     printf("STREAM_SIZE %d %d\n", width, height);
     fflush(stdout);

@@ -774,7 +774,34 @@ static void stop_test_pool(void) {
     conv_pool_stop(&g_conversion);
 }
 
-static void test_t383_affinity(void) {
+static void test_t2518(void)
+{
+    permitted_cpus = 32;
+    frame_exchange_init(&g_frames);
+    g_capture.scale = 1;
+    conv_pool_init(0);
+    assert(g_conversion.count == 1);
+    struct evdi_mode mode = {1280, 800, 60, 32, 0x34325258};
+    on_mode_changed(mode, &g_capture);
+    assert(g_conversion.count == 4);
+    fail_worker = 2;
+    on_mode_changed(mode, &g_capture);
+    assert(g_conversion.count == 4);
+    on_mode_changed((struct evdi_mode){320, 240, 60, 32, 0x34325258}, &g_capture);
+    assert(g_conversion.count == 1);
+    on_mode_changed(mode, &g_capture);
+    assert(g_conversion.count == 2);
+    fail_worker = 0;
+    on_mode_changed((struct evdi_mode){1282, 800, 60, 32, 0x34325258}, &g_capture);
+    assert(g_conversion.count == 4);
+    conv_pool_destroy(&g_conversion);
+    free(g_capture.framebuffer);
+    frame_exchange_free(&g_frames);
+    pthread_cond_destroy(&g_frames.ready);
+}
+
+static void test_t383_affinity(void)
+{
     const int available[] = {1, 2, 4, 8, 32, 130, 256, -1, -2};
     const int expected[] = {1, 1, 2, 6, 30, 128, 128, 6, 1};
     for (size_t i = 0; i < sizeof(available) / sizeof(available[0]); i++) {
@@ -783,6 +810,7 @@ static void test_t383_affinity(void) {
         assert(child >= 0);
         if (child == 0) {
             conv_pool_init(0);
+            conv_pool_mode(&g_conversion, 8192, 4096, 1);
             assert(g_conversion.count == expected[i] && "T383: worker budget ignores allowed CPUs");
             conv_pool_destroy(&g_conversion);
             _exit(0);
@@ -809,6 +837,7 @@ static void t474_capacity_case(const char *request, int effective, int failure)
             _exit(0);
         }
         conv_pool_init(options.conversion_threads);
+        conv_pool_mode(&g_conversion, 8, 8, 1);
         assert(g_conversion.count == effective && "T474: explicit capacity ignored or incorrect failure accounting");
         test_conversion(8, 8, 1);
         conv_pool_destroy(&g_conversion);
@@ -881,9 +910,11 @@ static void test_t2451_conversion(void)
     t2451_expect(3, 0);
 }
 
-static void test_t047(void) {
+static void test_t047(void)
+{
     fail_worker = 2;
     conv_pool_init(0);
+    conv_pool_mode(&g_conversion, 640, 400, 2);
     assert(g_conversion.count == 2 && "T047: count only successfully created workers");
     test_conversion(8, 8, 1);
     stop_test_pool();
@@ -1032,6 +1063,7 @@ static void test_t254(void)
     g_capture.mode_stride = 8 * 4;
     g_capture.scale = 1;
     conv_pool_init(0);
+    conv_pool_mode(&g_conversion, 1280, 800, 1);
     assert(g_conversion.count > 1);
     for (int frame = 0; frame < 4; frame++)
     {
@@ -1770,6 +1802,7 @@ int main(int argc, char **argv)
         {"T1936-bad-control", test_t1936_failed_control_retires_raw_endpoint},
         {"T1947", test_t1947_reads_complete_extended_edid},
         {"T497-bounds", test_t497_bounds},
+        {"T2518", test_t2518},
         {"T474", test_t474_capacity},
         {"T415-open", test_t415_open},
         {"T415-live", test_t415_live},

@@ -528,11 +528,14 @@ that capture context through EVDI's `user_data`. `conversion.c` owns a worker
 pool whose jobs borrow input, output, dirty masks and horizontal spans until
 conversion completes.
 Native and scaled conversion retain their separate inner loops and BT.709 math.
-By default, the helper sizes its pool from startup CPU affinity (minus two,
+By default, the helper sets a ceiling from startup CPU affinity (minus two,
 clamped to 1..128 participants including the caller). The Linux-only
 `conversion_threads` setting accepts 0 for Auto or a manual 1..128 capacity,
-independent of the affinity heuristic. Startup logs report policy, requested
-capacity and effective participants after any worker-creation failures.
+independent of the affinity heuristic. Auto starts with the caller alone.
+Each new mode caps participants at the full-frame job count (one per 262144
+source pixels rounded up, limited by output chroma rows). A change in count
+joins the old pool between conversions before starting replacements. Logs
+report the ceiling or manual request and actual counts on pool startup.
 Dirty-work size limits the active
 jobs; empty masks skip dispatch, small updates stay on the caller, and selected
 workers divide dirty rows equally. Work size counts the actual span width;

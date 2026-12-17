@@ -766,3 +766,8 @@ fn t2520_pacing_selects_the_latest_publication_without_holding_a_lease() {
 fn t2519_fifo_converts_final_cursor_position_once_per_event_dispatch() {
     Harness::build("T783").run("T2519");
 }
+
+#[test]
+fn t2518_automatic_workers_follow_mode_geometry() {
+    Harness::build("T474").run("T2518");
+}
