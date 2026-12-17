@@ -24,6 +24,7 @@ fn sample(width: u32, height: u32, rotation: u16, mirror: bool, repeat: usize) {
         transform
             .apply(
                 black_box(image),
+                None,
                 black_box(&mut frame),
                 black_box(&mut spare),
             )

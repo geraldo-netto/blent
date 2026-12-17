@@ -66,7 +66,8 @@ axis before rotation adds black bars. It smooths the correction over successive 
 of those samples are dark, their brightness sets the correction target. Manual
 uses a fixed correction target. Both protect highlights, preserve black/white endpoints and
 leave chroma unchanged. Zero strength or a gamma of exactly one skips the lookup table.
-An identity mapping after rounding also skips the pixel pass. Exposure smoothing
+An identity mapping after rounding also skips the pixel pass. Quarter turns
+apply the curve while sampling active output luma, leaving bars untouched. Exposure smoothing
 continues for subsequent live strength changes. This is image processing,
 not face detection or sensor exposure control; it cannot recover missing detail
 and can make captured noise more visible. The bounded luma pass owns only scalar

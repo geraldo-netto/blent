@@ -350,6 +350,16 @@ Each phase used a full dirty mask and 100 steady conversions after the first.
 Allocation and capture were outside timing. The gain is startup and reserved
 memory. Small-mode tails increased in this sample.
 
+### Quarter-turn shadow correction (T2552)
+
+Eight alternating pairs of 60 release frames on CPU 4, 1920×1080 dark
+pattern, automatic metering at 100% strength. Median run p50/p95 in µs
+for full correction then transform versus sampling with the same curve
+were 933/949 versus 471/484 at 90°, 934/947 versus 472/482 at 270°
+and 516/520 versus 513/519 at 0°. Final frame hashes matched per angle.
+Input reset was outside timing. The quarter turns map 606×1080 active
+luma samples instead of 1920×1080. Metering still sees the original image.
+
 ## Single-session performance review, December 17, 2026
 
 This section records the pre-optimization baseline. References to current

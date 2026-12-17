@@ -21,7 +21,14 @@ impl Transform {
     }
     /// On success frame contains the result. Spare may contain the original
     /// pixels and can be overwritten immediately after this call.
-    pub fn apply(&mut self, image: Image, frame: &mut Vec<u8>, spare: &mut Vec<u8>) -> Result<()> {
+    /// The optional curve maps active luma only, after source selection.
+    pub fn apply(
+        &mut self,
+        image: Image,
+        curve: Option<&[u8; 256]>,
+        frame: &mut Vec<u8>,
+        spare: &mut Vec<u8>,
+    ) -> Result<()> {
         ensure!(
             frame.len() == self.bytes && spare.len() == self.bytes,
             "Camera transform length mismatch"
@@ -30,16 +37,9 @@ impl Transform {
             matches!(image.rotation, 0 | 90 | 180 | 270),
             "Invalid camera rotation"
         );
-        if image.rotation == 0 && !image.mirror {
-            return Ok(());
-        }
-
         let pixels = self.width * self.height;
         if image.rotation.is_multiple_of(180) {
-            straight(&mut frame[..pixels], self.width, image);
-            for plane in frame[pixels..].chunks_exact_mut(pixels / 4) {
-                straight(plane, self.width / 2, image);
-            }
+            self.unrotated_axes(image, curve, frame, pixels);
             return Ok(());
         }
         std::mem::swap(frame, spare);
@@ -50,7 +50,7 @@ impl Transform {
             (self.width, self.height),
             rect,
             image,
-            16,
+            (16, curve),
             &mut self.columns,
         );
         for channel in 0..2 {
@@ -62,11 +62,30 @@ impl Transform {
                 (self.width / 2, self.height / 2),
                 rect.chroma(),
                 image,
-                128,
+                (128, None),
                 &mut self.columns,
             );
         }
         Ok(())
+    }
+
+    fn unrotated_axes(
+        &self,
+        image: Image,
+        curve: Option<&[u8; 256]>,
+        frame: &mut [u8],
+        pixels: usize,
+    ) {
+        if let Some(table) = curve {
+            super::brightness::correct(&mut frame[..pixels], table);
+        }
+        if image.rotation == 0 && !image.mirror {
+            return;
+        }
+        straight(&mut frame[..pixels], self.width, image);
+        for plane in frame[pixels..].chunks_exact_mut(pixels / 4) {
+            straight(plane, self.width / 2, image);
+        }
     }
 }
 #[derive(Clone, Copy)]
@@ -142,25 +161,42 @@ fn quarter(
     size: (usize, usize),
     rect: Rect,
     image: Image,
-    black: u8,
+    (black, curve): (u8, Option<&[u8; 256]>),
     columns: &mut [usize],
 ) {
     output.fill(black);
     let offsets = &mut columns[..rect.width];
     column_offsets(offsets, size, image);
+    match curve {
+        Some(table) => sample_rows(source, output, size.0, rect, image.rotation, offsets, |y| {
+            table[y as usize]
+        }),
+        None => sample_rows(source, output, size.0, rect, image.rotation, offsets, |v| v),
+    }
+}
+
+fn sample_rows(
+    source: &[u8],
+    output: &mut [u8],
+    width: usize,
+    rect: Rect,
+    rotation: u16,
+    offsets: &[usize],
+    map: impl Fn(u8) -> u8,
+) {
     for y in 0..rect.height {
-        let scaled = y * size.0 / rect.height;
-        let source_x = if image.rotation == 90 {
+        let scaled = y * width / rect.height;
+        let source_x = if rotation == 90 {
             scaled
         } else {
-            size.0 - 1 - scaled
+            width - 1 - scaled
         };
-        let start = (rect.top + y) * size.0 + rect.left;
+        let start = (rect.top + y) * width + rect.left;
         for (to, offset) in output[start..start + rect.width]
             .iter_mut()
             .zip(offsets.iter())
         {
-            *to = source[source_x + offset];
+            *to = map(source[source_x + offset]);
         }
     }
 }

@@ -72,7 +72,9 @@ fn verify(profile: CameraProfile, quarter_rect: Rect) {
                 ..Image::from_profile(&profile)
             };
             let mut output = source.clone();
-            transform.apply(image, &mut output, &mut spare).unwrap();
+            transform
+                .apply(image, None, &mut output, &mut spare)
+                .unwrap();
             assert_eq!(
                 output[..pixels],
                 expected(&source[..pixels], size, rect, image, 16)
@@ -136,11 +138,11 @@ fn t1678_invalid_frame_bounds_reject_without_modifying_pixels() {
     for size in [0, 1, bytes - 1, bytes + 1] {
         let mut frame = vec![71; size];
         assert!(transform
-            .apply(Image::from_profile(&profile), &mut frame, &mut spare)
+            .apply(Image::from_profile(&profile), None, &mut frame, &mut spare)
             .is_err());
         assert!(frame.iter().all(|value| *value == 71));
         assert!(transform
-            .apply(Image::from_profile(&profile), &mut spare, &mut frame)
+            .apply(Image::from_profile(&profile), None, &mut spare, &mut frame)
             .is_err());
         assert!(spare.iter().all(|value| *value == 0));
     }
@@ -166,7 +168,9 @@ fn t2313_straight_transforms_leave_quarter_turn_storage_untouched() {
                 mirror,
                 ..Image::from_profile(&profile)
             };
-            transform.apply(image, &mut frame, &mut spare).unwrap();
+            transform
+                .apply(image, None, &mut frame, &mut spare)
+                .unwrap();
             assert!(spare.iter().all(|&b| b == 239));
         }
     }

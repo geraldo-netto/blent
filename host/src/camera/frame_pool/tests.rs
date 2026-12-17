@@ -249,3 +249,41 @@ async fn t2424_quarter_turn_exchanges_unpublished_storage_and_never_a_lease() {
     drop(pool);
     assert_eq!(*held[0], frozen);
 }
+
+#[tokio::test]
+async fn t2552_meter_full_picture_but_leave_quarter_turn_source_untouched() {
+    use blent_config::camera::{
+        adjustments::Image, brightness::AutoBrightness, transform::Transform, CameraProfile,
+        ShadowMode,
+    };
+    let mut profile = CameraProfile {
+        width: 160,
+        height: 120,
+        shadow_mode: ShadowMode::Auto,
+        shadow_strength: 100,
+        ..Default::default()
+    };
+    let live = crate::camera_live::Session::new(profile.clone());
+    let mut pool = Pool::for_session(live.clone()).unwrap();
+    let mut meter = AutoBrightness::new(&profile).unwrap();
+    let mut transform = Transform::new(&profile).unwrap();
+    let mut spare = vec![0; profile.frame_bytes().unwrap()];
+    for rotation in [1, 3, 2, 0, 3, 1, 1, 0] {
+        profile.mirror = !profile.mirror;
+        assert!(live.update(&profile).unwrap().pending);
+        pool.orient(rotation).unwrap();
+        let image = Image::from_profile(&profile).oriented(rotation).unwrap();
+        let source: Vec<_> = (0..spare.len()).map(|i| (16 + i % 45) as u8).collect();
+        let mut expected = source.clone();
+        meter.apply(&mut expected).unwrap();
+        transform
+            .apply(image, None, &mut expected, &mut spare)
+            .unwrap();
+        let result = pool.read(&mut source.as_slice()).await.unwrap().unwrap();
+        assert_eq!(*result, expected);
+        assert!(!live.status().pending);
+        if rotation % 2 == 1 {
+            assert!(pool.discard == source, "T2552: quarter turn rewrote source");
+        }
+    }
+}

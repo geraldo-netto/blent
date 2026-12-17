@@ -23,8 +23,9 @@ impl Processing {
         let oriented = image.oriented(rotation)?;
         // Meter the full active picture before a quarter turn adds black bars.
         self.brightness.update(image.shadows, image.strength)?;
-        self.brightness.apply(bytes)?;
-        self.transform.apply(oriented, bytes, spare)?;
+        let curve = self.brightness.meter(bytes)?;
+        self.transform
+            .apply(oriented, curve.as_ref(), bytes, spare)?;
         self.live.applied(revision);
         Ok(())
     }

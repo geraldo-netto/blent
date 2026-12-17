@@ -45,23 +45,24 @@ impl AutoBrightness {
     }
 
     pub fn apply(&mut self, frame: &mut [u8]) -> Result<()> {
+        if let Some(table) = self.meter(frame)? {
+            correct(&mut frame[..self.width * self.height], &table);
+        }
+        Ok(())
+    }
+
+    /// Advance smoothing once on the complete unrotated input. None means identity.
+    pub fn meter(&mut self, frame: &[u8]) -> Result<Option<[u8; 256]>> {
         ensure!(
             frame.len() == self.bytes,
             "camera brightness frame length mismatch"
         );
         if self.mode == ShadowMode::Off {
             self.gamma = 1.0;
-            return Ok(());
+            return Ok(None);
         }
-        let luma = &mut frame[..self.width * self.height];
-        self.update_exposure(luma);
-        let Some(table) = self.correction() else {
-            return Ok(());
-        };
-        for value in luma {
-            *value = table[*value as usize];
-        }
-        Ok(())
+        self.update_exposure(&frame[..self.width * self.height]);
+        Ok(self.correction())
     }
 
     // Meter before deciding whether this frame needs any pixel writes.
@@ -108,6 +109,12 @@ impl AutoBrightness {
             return dark_total as f32 / (dark_count as f32 * 219.0);
         }
         total as f32 / (count as f32 * 219.0)
+    }
+}
+
+pub(super) fn correct(luma: &mut [u8], table: &[u8; 256]) {
+    for value in luma {
+        *value = table[*value as usize];
     }
 }
 
