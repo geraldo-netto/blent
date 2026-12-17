@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "frame_exchange_private.h"
 #include "pixel_damage.h"
+#include "monotonic.h"
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
@@ -194,10 +195,35 @@ static void wait_for_frame(frame_exchange_t *frames, const atomic_int *running,
     }
 }
 
+static int before_send_time(struct timespec deadline)
+{
+    struct timespec now = monotonic_now();
+    if (now.tv_sec != deadline.tv_sec)
+        return now.tv_sec < deadline.tv_sec;
+    return now.tv_nsec < deadline.tv_nsec;
+}
+
+/* The latest slot stays replaceable. Publication wakes us to recheck stop,
+ * mode and time without advancing the absolute schedule. */
+static void wait_for_pacing(frame_exchange_t *frames, const atomic_int *running,
+                            const struct timespec *deadline)
+{
+    while (atomic_load(running) && frames->buffers_ready && before_send_time(*deadline))
+    {
+        int result = pthread_cond_timedwait(&frames->ready, &frames->mutex, deadline);
+        if (result == ETIMEDOUT)
+            break;
+        if (result != 0)
+            _Exit(EXIT_FAILURE);
+    }
+}
+
 int frame_exchange_claim(frame_exchange_t *frames, frame_cursor_t *cursor,
-                         const atomic_int *running, const struct timespec *deadline, frame_lease_t *lease) {
+                         const atomic_int *running, const struct timespec *deadline, frame_lease_t *lease)
+{
     pthread_mutex_lock(&frames->mutex);
     wait_for_frame(frames, running, deadline);
+    wait_for_pacing(frames, running, &cursor->not_before);
     if (!atomic_load(running)) {
         pthread_mutex_unlock(&frames->mutex);
         return -1;

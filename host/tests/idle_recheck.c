@@ -101,6 +101,51 @@ static void t1119_recheck(int interval)
     g_writer.idle_control = NULL;
 }
 
+/* T2520: model a publication during the timed condition wait, when its
+ * mutex is released. The publisher must find no lease to retire. */
+static int t2520_publish(const struct timespec *deadline)
+{
+    long long due = (long long)deadline->tv_sec * 1000 + deadline->tv_nsec / 1000000;
+    assert(due == mock_monotonic_ms + 16);
+    assert(!g_frames.writer_busy);
+    pthread_mutex_unlock(&g_frames.mutex);
+    for (int i = 1; i <= 3; i++)
+    {
+        memset(g_frames.fill, 19 + i, (size_t)g_frames.size);
+        frame_exchange_publish(&g_frames, (mock_monotonic_ms + 5 * i) * 1000, g_frames.generation);
+    }
+    mock_monotonic_ms = due;
+    pthread_mutex_lock(&g_frames.mutex);
+    return ETIMEDOUT;
+}
+
+static void test_t2520_deadline(void)
+{
+    frame_exchange_init(&g_frames);
+    frame_exchange_resize(&g_frames, 4, 4);
+    assert(frame_exchange_allocated(&g_frames));
+    frame_exchange_set_ready(&g_frames, 1);
+    writer_state_t state = {.period_ns = 16000000};
+    g_running = 1;
+    mock_monotonic_ms = 1000;
+    t1120_wait_observer = t2520_publish;
+    for (int burst = 0; burst < 32; burst++)
+    {
+        memset(g_frames.fill, 11, (size_t)g_frames.size);
+        frame_exchange_publish(&g_frames, monotonic_us(), g_frames.generation);
+        pace_writer(&state);
+        int size, fresh;
+        assert(claim_writer_frame(&g_writer, &state, &size, &fresh) == 1);
+        assert(fresh && size == 24 && state.lease.data[0] == 22);
+        assert(monotonic_us() - state.lease.grabbed_us == 1000);
+        frame_exchange_release(&g_frames);
+    }
+    t1120_wait_observer = NULL;
+    mock_monotonic_ms = -1;
+    frame_exchange_free(&g_frames);
+    assert(pthread_cond_destroy(&g_frames.ready) == 0);
+}
+
 static void test_t1119_recheck(void)
 {
     t1119_recheck(500);

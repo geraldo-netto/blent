@@ -277,6 +277,16 @@ confirmed shutdown. Blent's current decoder still supplies CPU bytes.
 Local measurements, probe sources and verification logs are under
 `/backups/disk2/blent-work/opt-1d973916.9kHzaRva/`.
 
+### FIFO pacing and publication
+
+T2520 used 32 controlled bursts with a 16 ms period. Each started with
+one ready picture and published three replacements at 5 ms intervals.
+All 32 selections used the last picture, aged 1 ms at the deadline.
+The original claim chose the first (16 ms at that deadline). No lease
+was busy during any simulated wait. T274 and T324 separately stall an
+actual lease immediately before I/O, exercising bounded retirement and
+rejection of obsolete frames. These are controlled clock checks.
+
 ## Single-session performance review, December 17, 2026
 
 This section records the pre-optimization baseline. References to current

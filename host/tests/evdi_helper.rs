@@ -502,7 +502,7 @@ fn t294_capture_services_expired_deadline_once() {
 }
 
 #[test]
-fn t324_mode_retirement_during_pacing_discards_claimed_frame() {
+fn t324_mode_retirement_before_io_discards_claimed_frame() {
     Harness::build("T324").run("T324");
 }
 
@@ -755,4 +755,9 @@ fn t1689_ninety_fps_does_not_drift_at_poll_boundaries() {
 #[test]
 fn t1689_absolute_phase_skips_missed_requests_and_bounds_poll_waits() {
     Harness::build("T1689").run("T1689-boundaries");
+}
+
+#[test]
+fn t2520_pacing_selects_the_latest_publication_without_holding_a_lease() {
+    Harness::build("T1119-wait").run("T2520");
 }

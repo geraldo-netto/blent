@@ -9,7 +9,13 @@
 typedef struct frame_exchange frame_exchange_t;
 typedef struct frame_damage frame_damage_t;
 
-typedef struct { int have_frame; unsigned generation; } frame_cursor_t;
+typedef struct
+{
+    int have_frame;
+    unsigned generation;
+    /* Writer-owned monotonic deadline. Zero disables pacing. */
+    struct timespec not_before;
+} frame_cursor_t;
 typedef struct {
     const unsigned char *data;
     size_t size;

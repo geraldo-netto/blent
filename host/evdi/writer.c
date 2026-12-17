@@ -35,7 +35,6 @@ typedef struct
     long long last_write_ms;
     /* Next idle decision; each actual decision revalidates original advice. */
     long long idle_due_ms;
-    struct timespec next_allowed;
     frame_cursor_t frame;
     frame_lease_t lease;
     idle_control_reader_t idle;
@@ -122,21 +121,11 @@ static void pace_writer(writer_state_t *state)
        so the stream drifts slower than the target — measured as 58fps
        against a 60fps target, with ffmpeg reporting speed=0.97x. */
     struct timespec now = monotonic_now();
-    long long ahead_ns = (long long)(state->next_allowed.tv_sec - now.tv_sec) * 1000000000LL +
-                         (state->next_allowed.tv_nsec - now.tv_nsec);
-    if (ahead_ns > 0)
-    {
-        struct timespec gap = {.tv_sec = ahead_ns / 1000000000LL,
-                               .tv_nsec = ahead_ns % 1000000000LL};
-        nanosleep(&gap, NULL);
-    }
-    else if (-ahead_ns > 4 * (long long)state->period_ns)
-    {
-        /* Fallen far behind (a stalled encoder, a mode change): resync
-           instead of trying to catch up on a burst of stale frames. */
-        state->next_allowed = now;
-    }
-    add_period(&state->next_allowed, state->period_ns);
+    struct timespec *next = &state->frame.not_before;
+    long long late_ns = (now.tv_sec - next->tv_sec) * 1000000000LL + now.tv_nsec - next->tv_nsec;
+    if (late_ns > 4 * (long long)state->period_ns)
+        *next = now;
+    add_period(next, state->period_ns);
 }
 
 static void write_writer_frame(writer_context_t *writer, const writer_state_t *state, int size,
@@ -164,7 +153,7 @@ void *writer_run(void *arg)
      * original advice object pinned until the last native writer access. */
     if (!idle_control_begin(&state.idle, writer->idle_control))
         fprintf(stderr, "[evdi-helper] Idle admission unavailable; using compatible cadence\n");
-    state.next_allowed = monotonic_now();
+    state.frame.not_before = monotonic_now();
     while ((*writer->running))
     {
         if (!ensure_writer_fifo(writer))

@@ -569,8 +569,8 @@ conversion savings and full-frame overhead. The FIFO still carries complete
 NV12 frames into FFmpeg; H.264, Android decoding and the wire contract are
 unchanged. This is not a changed-tile network protocol.
 Publishing swaps pointers; the writer claims an immutable lease containing the
-pointer, size, generation and capture timestamp. That lease spans pacing and
-every partial write. Mode retirement invalidates the generation and waits for
+pointer, size, generation and capture timestamp. The writer selects the latest frame after pacing.
+The lease spans every partial write. Mode retirement invalidates the generation and waits for
 the lease to end before reallocating; a stalled writer keeps the old allocations
 alive until shutdown joins it. The kernel buffer is unregistered before mode
 replacement frees it.

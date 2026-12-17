@@ -23,7 +23,6 @@ static int mock_pthread_cond_destroy(pthread_cond_t *);
 static long mock_sysconf(int);
 static int mock_sched_getaffinity(pid_t, size_t, cpu_set_t *);
 static int mock_poll(struct pollfd *, nfds_t, int);
-static int mock_nanosleep(const struct timespec *, struct timespec *);
 static void *mock_malloc(size_t);
 static int mock_posix_memalign(void **, size_t, size_t);
 static int mock_clock_gettime(clockid_t, struct timespec *);
@@ -34,7 +33,6 @@ static int mock_pthread_cond_timedwait(pthread_cond_t *, pthread_mutex_t *, cons
 #define sysconf mock_sysconf
 #define sched_getaffinity mock_sched_getaffinity
 #define poll mock_poll
-#define nanosleep mock_nanosleep
 #define malloc mock_malloc
 #define posix_memalign mock_posix_memalign
 #define clock_gettime mock_clock_gettime
@@ -69,7 +67,23 @@ static void *t2315_count_fill(void *destination, int value, size_t count)
 #undef conv_copy_rgba_to_bgra
 #undef add_period
 #include "../evdi/idle_control.c"
+/* Delay a real in-flight lease at the last boundary before FIFO I/O. */
+static atomic_int pause_writer = 0;
+static atomic_int writer_paused = 0;
+static size_t test_fifo_write(fifo_writer_t *fifo, const unsigned char *data,
+                              size_t size, unsigned generation)
+{
+    if (pause_writer)
+    {
+        writer_paused = 1;
+        while (pause_writer)
+            usleep(1000);
+    }
+    return fifo_writer_write(fifo, data, size, generation);
+}
+#define fifo_writer_write test_fifo_write
 #include "../evdi/writer.c"
+#undef fifo_writer_write
 #include "../evdi/device.c"
 #include "../evdi/edid.c"
 #include "../evdi/options.c"
@@ -81,7 +95,6 @@ static void *t2315_count_fill(void *destination, int value, size_t count)
 #undef sysconf
 #undef sched_getaffinity
 #undef poll
-#undef nanosleep
 #undef malloc
 #undef posix_memalign
 #undef clock_gettime
@@ -197,16 +210,6 @@ static int mock_posix_memalign(void **pointer, size_t alignment, size_t size) {
     /* Exercise the ordinary-allocation fallback, including its failure. */
     if (allocation_countdown > 0) return ENOMEM;
     return posix_memalign(pointer, alignment, size);
-}
-static atomic_int pause_writer = 0;
-static atomic_int writer_paused = 0;
-static int mock_nanosleep(const struct timespec *request, struct timespec *remainder) {
-    if (pause_writer && g_frames.writer_busy) {
-        writer_paused = 1;
-        while (pause_writer) usleep(1000);
-        return 0;
-    }
-    return nanosleep(request, remainder);
 }
 static int mock_pthread_create(pthread_t *thread, const pthread_attr_t *attrs,
                                void *(*start)(void *), void *arg) {
@@ -944,7 +947,7 @@ static void test_t324(void) {
     int running = g_running;
     stop_test_writer(writer, pipefd);
     assert(running && "T324: discard a retired frame without stopping capture");
-    assert(received <= 0 && "T324: writer sent a retired frame after its pacing sleep");
+    assert(received <= 0 && "T324: writer sent a retired frame after generation cutoff");
     alarm(0);
 }
 
@@ -1732,6 +1735,7 @@ int main(int argc, char **argv)
         {"T418-startup", test_t418_startup},
         {"T492", test_t492_idle},
         {"T1119-value", test_t1119_interval},
+        {"T2520", test_t2520_deadline},
         {"T1119-wait", test_t1119_recheck},
         {"T1119-second", test_t1119_one_second_recheck},
         {"T1121", test_t1121_exact_record},
