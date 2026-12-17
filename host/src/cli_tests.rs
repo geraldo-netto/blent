@@ -348,6 +348,65 @@ fn persistence_settings(saved: &config::FileConfig) -> media::EncoderSettings {
 }
 
 #[tokio::test]
+async fn t2489_only_unpublished_user_edits_reach_storage() {
+    use blent_config::persistence_contract::{Edit, Transactions};
+    use std::sync::{atomic::AtomicBool, Arc, Mutex};
+    #[derive(Default, Clone)]
+    struct Writes(Arc<Mutex<Vec<(u32, u32)>>>);
+    impl Transactions for Writes {
+        fn transact(&self, _: &AtomicBool, edit: Edit<'_>) -> anyhow::Result<config::FileConfig> {
+            let mut cfg = config::FileConfig::default();
+            edit(&mut cfg)?;
+            if cfg.width == 1 {
+                return Ok(cfg);
+            } // Serial queue barrier.
+            let mut writes = self.0.lock().unwrap();
+            writes.push((cfg.bitrate, cfg.fps));
+            anyhow::ensure!(writes.len() != 1, "first edit failed before publication");
+            Ok(cfg)
+        }
+    }
+
+    let writes = Writes::default();
+    let worker = SettingsWorker::new(writes.clone()).unwrap();
+    let saved = config::FileConfig::default();
+    let (tx, rx) = watch::channel(persistence_settings(&saved));
+    let cli = Cli::try_parse_from(["blent", "--fps", "30"]).unwrap();
+    let writer = persist_settings_with(rx, CliOverrides::new(&cli), worker.writer());
+    tokio::pin!(writer);
+    for (epoch, count) in [0, 0, 1, 2, 2].into_iter().enumerate() {
+        tx.send_modify(|s| {
+            s.decoder_epoch = epoch as u64;
+            s.fps = 30;
+            if epoch == 2 {
+                s.bitrate = saved.bitrate + 1;
+            }
+        });
+        assert!(futures_util::poll!(&mut writer).is_pending());
+        worker
+            .writer()
+            .update(|cfg| {
+                cfg.width = 1;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert_eq!(writes.0.lock().unwrap().len(), count, "T2489 epoch {epoch}");
+    }
+    tx.send_modify(|s| {
+        s.decoder_epoch += 1;
+        s.decoders = None;
+    });
+    drop(tx);
+    writer.await;
+    worker.shutdown().await;
+    assert_eq!(
+        *writes.0.lock().unwrap(),
+        vec![(saved.bitrate + 1, saved.fps); 2]
+    );
+}
+
+#[tokio::test]
 async fn t2490_unconfirmed_sync_does_not_replay_a_published_setting() {
     use blent_config::persistence_contract::{DurabilityUnconfirmed, Edit, Transactions};
     use std::sync::atomic::{AtomicBool, Ordering};
@@ -615,8 +674,10 @@ fn t200_runtime_persistence_preserves_cli_and_unchanged_fields() {
         ..Default::default()
     };
     let mut updated = saved.clone();
-    overrides.apply_encoder(&mut updated, &changed, &previous);
-    overrides.apply_geometry(&mut updated, &changed, &previous);
+    overrides
+        .preferences(&changed)
+        .changes(&overrides.preferences(&previous))
+        .apply(&mut updated);
     assert_eq!(
         (updated.encoder.as_str(), updated.width, updated.fps),
         ("libx264", 1920, 60)
@@ -633,8 +694,10 @@ fn t200_runtime_persistence_preserves_cli_and_unchanged_fields() {
     assert!(updated.pen_only);
 
     let mut unchanged = saved.clone();
-    overrides.apply_encoder(&mut unchanged, &changed, &changed);
-    overrides.apply_geometry(&mut unchanged, &changed, &changed);
+    overrides
+        .preferences(&changed)
+        .changes(&overrides.preferences(&changed))
+        .apply(&mut unchanged);
     assert_eq!(
         unchanged, saved,
         "unchanged stream fields must not overwrite newer disk settings"

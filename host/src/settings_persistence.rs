@@ -47,16 +47,17 @@ pub(crate) fn persist_settings_with(
 ) -> impl std::future::Future<Output = ()> + Send {
     // Capture the baseline at construction, even if this future is polled
     // after a tablet has already published its first settings change.
-    let mut previous = settings_rx.borrow().clone();
+    let mut previous = cli_overrides.preferences(&settings_rx.borrow());
     async move {
         while settings_rx.changed().await.is_ok() {
-            let s = settings_rx.borrow().clone();
-            let next = s.clone();
-            let baseline = previous.clone();
+            let next = cli_overrides.preferences(&settings_rx.borrow_and_update());
+            let edit = next.changes(&previous);
+            if edit == Preferences::default() {
+                continue;
+            }
             let result = writer
                 .update(move |cfg| {
-                    cli_overrides.apply_encoder(cfg, &next, &baseline);
-                    cli_overrides.apply_geometry(cfg, &next, &baseline);
+                    edit.apply(cfg);
                     Ok(())
                 })
                 .await;
@@ -71,7 +72,7 @@ pub(crate) fn persist_settings_with(
                 }
             }
             // Only unpublished edits should be retried on the next change.
-            previous = s;
+            previous = next;
         }
     }
 }
@@ -99,39 +100,73 @@ impl CliOverrides {
             stream_scale: cli.stream_scale.is_some(),
         }
     }
-    pub(crate) fn apply_encoder(
-        &self,
-        cfg: &mut config::FileConfig,
-        s: &media::EncoderSettings,
-        previous: &media::EncoderSettings,
-    ) {
-        if !self.encoder && s.encoder != previous.encoder {
-            cfg.encoder = s.encoder.clone();
-        }
-        if !self.fps && s.fps != previous.fps {
-            cfg.fps = s.fps;
-        }
-        if !self.bitrate && s.bitrate != previous.bitrate {
-            cfg.bitrate = s.bitrate;
-        }
-        if !self.quality && s.quality != previous.quality {
-            cfg.quality = s.quality;
+    pub(crate) fn preferences(self, s: &media::EncoderSettings) -> Preferences {
+        Preferences {
+            encoder: (!self.encoder).then(|| s.encoder.clone()),
+            fps: (!self.fps).then_some(s.fps),
+            bitrate: (!self.bitrate).then_some(s.bitrate),
+            quality: (!self.quality).then_some(s.quality),
+            width: (!self.width).then_some(s.width),
+            height: (!self.height).then_some(s.height),
+            stream_scale: (!self.stream_scale).then_some(s.stream_scale),
         }
     }
-    pub(crate) fn apply_geometry(
-        &self,
-        cfg: &mut config::FileConfig,
-        s: &media::EncoderSettings,
-        previous: &media::EncoderSettings,
-    ) {
-        if !self.width && s.width != previous.width {
-            cfg.width = s.width;
+}
+
+// None leaves the current on-disk value untouched, including concurrent edits.
+#[derive(Default, PartialEq)]
+pub(crate) struct Preferences {
+    encoder: Option<String>,
+    fps: Option<u32>,
+    bitrate: Option<u32>,
+    quality: Option<u32>,
+    width: Option<u32>,
+    height: Option<u32>,
+    stream_scale: Option<u32>,
+}
+
+fn changed<T: PartialEq + Clone>(next: &Option<T>, previous: &Option<T>) -> Option<T> {
+    if next == previous {
+        None
+    } else {
+        next.clone()
+    }
+}
+
+impl Preferences {
+    pub(crate) fn changes(&self, before: &Self) -> Self {
+        Self {
+            encoder: changed(&self.encoder, &before.encoder),
+            fps: changed(&self.fps, &before.fps),
+            bitrate: changed(&self.bitrate, &before.bitrate),
+            quality: changed(&self.quality, &before.quality),
+            width: changed(&self.width, &before.width),
+            height: changed(&self.height, &before.height),
+            stream_scale: changed(&self.stream_scale, &before.stream_scale),
         }
-        if !self.height && s.height != previous.height {
-            cfg.height = s.height;
+    }
+
+    pub(crate) fn apply(self, cfg: &mut config::FileConfig) {
+        if let Some(value) = self.encoder {
+            cfg.encoder = value;
         }
-        if !self.stream_scale && s.stream_scale != previous.stream_scale {
-            cfg.stream_scale = s.stream_scale;
+        if let Some(value) = self.fps {
+            cfg.fps = value;
+        }
+        if let Some(value) = self.bitrate {
+            cfg.bitrate = value;
+        }
+        if let Some(value) = self.quality {
+            cfg.quality = value;
+        }
+        if let Some(value) = self.width {
+            cfg.width = value;
+        }
+        if let Some(value) = self.height {
+            cfg.height = value;
+        }
+        if let Some(value) = self.stream_scale {
+            cfg.stream_scale = value;
         }
     }
 }
