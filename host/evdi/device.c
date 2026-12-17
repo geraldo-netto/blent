@@ -8,6 +8,7 @@
 #include <unistd.h>
 
 #include "device.h"
+#include "monotonic.h"
 
 static int choose_card_after(const char *name, int after, int found)
 {
@@ -109,20 +110,32 @@ static int card_connected_in(const char *root, int card)
     return connected;
 }
 
-static evdi_handle open_card_in(const char *root, int card, int *index)
+static int claim_card(const char *root, int card, evdi_handle handle)
+{
+    /* The inode lease lasts until evdi_close. The connector may have
+       changed during the potentially slow library open. */
+    return flock(evdi_get_event_ready(handle), LOCK_EX | LOCK_NB) == 0 &&
+           !card_connected_in(root, card);
+}
+
+static evdi_handle open_card_in(const char *root, int card, int *index, long long searching)
 {
     *index = card;
     if (card_connected_in(root, card))
         return EVDI_INVALID_HANDLE;
 
+    fprintf(stderr, "[evdi-helper] startup card%d discovery_us=%lld\n", card, monotonic_us() - searching);
+    long long opening = monotonic_us();
     evdi_handle handle = evdi_open(card);
+    fprintf(stderr, "[evdi-helper] startup card%d open_us=%lld\n", card, monotonic_us() - opening);
     if (handle == EVDI_INVALID_HANDLE)
         return EVDI_INVALID_HANDLE;
 
-    /* Keep the DRM inode lease until evdi_close. The connector may have
-       changed during the potentially slow library open. */
-    if (flock(evdi_get_event_ready(handle), LOCK_EX | LOCK_NB) == 0 &&
-        !card_connected_in(root, card))
+    long long claiming = monotonic_us();
+    int acquired = claim_card(root, card, handle);
+    fprintf(stderr, "[evdi-helper] startup card%d lease_us=%lld acquired=%d\n",
+            card, monotonic_us() - claiming, acquired);
+    if (acquired)
         return handle;
 
     evdi_close(handle);
@@ -131,11 +144,13 @@ static evdi_handle open_card_in(const char *root, int card, int *index)
 
 static evdi_handle open_available_device_in(const char *root, int tried, int *index)
 {
+    long long searching = monotonic_us();
     for (int card = find_evdi_device_in(root); card >= 0; card = find_evdi_device_after(root, card))
     {
         if (card == tried)
             continue;
-        evdi_handle handle = open_card_in(root, card, index);
+        evdi_handle handle = open_card_in(root, card, index, searching);
+        searching = monotonic_us();
         if (handle != EVDI_INVALID_HANDLE)
             return handle;
     }
@@ -145,13 +160,14 @@ static evdi_handle open_available_device_in(const char *root, int tried, int *in
 /* A strict pin never falls back. A preference is tried once per scan. */
 static evdi_handle open_session_device_in(const char *root, int pinned, int preferred, int *index)
 {
+    long long searching = monotonic_us();
     if (pinned >= 0)
-        return open_card_in(root, pinned, index);
+        return open_card_in(root, pinned, index, searching);
 
     int tried = -1;
     if (preferred >= 0 && find_evdi_device_after(root, preferred - 1) == preferred)
     {
-        evdi_handle handle = open_card_in(root, preferred, index);
+        evdi_handle handle = open_card_in(root, preferred, index, searching);
         if (handle != EVDI_INVALID_HANDLE)
             return handle;
         tried = preferred;

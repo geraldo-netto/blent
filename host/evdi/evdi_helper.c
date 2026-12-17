@@ -16,6 +16,7 @@
    too short was being handed to a library that reads that member. */
 #include "evdi_lib.h"
 #include "device.h"
+#include "monotonic.h"
 #include "edid.h"
 #include "options.h"
 #include "conversion_private.h"
@@ -278,7 +279,9 @@ int main(int argc, char *argv[])
 
     fprintf(stderr, "[evdi-helper] Connecting with EDID (%ld bytes)...\n", edid_size);
     evdi_enable_cursor_events(handle, true);
+    long long connecting = monotonic_us();
     evdi_connect(handle, edid, (unsigned int)edid_size, 0);
+    fprintf(stderr, "[evdi-helper] startup card%d connect_us=%lld\n", dev_idx, monotonic_us() - connecting);
     free(edid);
 
     pthread_t writer = 0;

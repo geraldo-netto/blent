@@ -30,6 +30,28 @@ connection was 8.0 seconds. Mode negotiation followed in 75 ms. Both timings
 come from one observation each. The native acquisition trace identifies the
 wait before EVDI connects, without isolating an individual library call.
 
+On December 17, two Linux service restarts with a RugKing Pad 2 Pro gave the
+following timings. The helper measured the four calls with a monotonic clock.
+The final column runs from the host video connection to the first tablet render
+acknowledgement in the host journal.
+
+| Start | Card discovery | evdi_open | Lease and connector check | evdi_connect | First render ACK |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | 53 µs | 12.060 s | 43 µs | 146 µs | 12.276 s |
+| 2 | 64 µs | 12.722 s | 60 µs | 162 µs | 12.943 s |
+
+Two separate diagnostic starts using the same bundled libevdi 1.15.0 reported
+`Wait for master timed out` before opening card0 as a DRM slave. Xorg ran as
+root and the helper user could not read its file descriptors. The pinned
+library scans processes between its 50 sleeps of 100 ms. That scan time is
+additional. The five-second stream configuration warning can therefore precede
+a successful first frame. Extending that timeout would not shorten acquisition.
+
+Look for `[evdi-helper] startup` in the service journal. Compare `discovery_us`,
+`open_us`, `lease_us` and `connect_us` for the same card. The lease includes a
+second connector check. A returned connect call alone does not establish that
+a frame reached the tablet.
+
 Input mapping retries when the helper announces its card. A pending connector
 during startup needs no XInput change. If the target stays unavailable after
 EVDI connects, check the active outputs with `xrandr --current --prop`.

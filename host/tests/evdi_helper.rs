@@ -593,6 +593,25 @@ fn t415_report_uses_actual_rounded_kernel_capacity() {
 }
 
 #[test]
+fn t2685_capture_reports_each_startup_stage_separately() {
+    let harness = Harness::build("T497");
+    let output = harness.output("T497-main");
+    let log = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{log}");
+    for stage in ["discovery", "open", "lease", "connect"] {
+        let marker = format!("startup card17 {stage}_us=0");
+        assert!(log.contains(&marker), "T2685 missing {marker} in {log}");
+    }
+    assert_eq!(
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .matches("EVDI_CONNECTED card17")
+            .count(),
+        1
+    );
+}
+
+#[test]
 fn t497_capture_callbacks_startup_and_numeric_fuzz() {
     let harness = Harness::build("T497");
     for case in ["T497-callbacks", "T497-main", "T497-bounds"] {
