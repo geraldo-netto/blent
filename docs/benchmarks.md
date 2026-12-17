@@ -297,7 +297,7 @@ evidence, look up the checks for that revision and workload.
 | Fork performance | Matched changes and resource counts, with implementation status; no total speedup claim. |
 | First physical baseline | AMD VAAPI, Ulefone tablet and sustained USB battery observations. Different hardware from the upstream series below. |
 | Scheduling | High gets more CPU under contention; no consistent live video-latency gain. High is requested by default; Normal remains available. |
-| GPU prototype (removed 2026-12-12) | Historical: matched USB trials measured process CPU down 32.7% and source-update-to-render-ACK median up from 28.72 to 37.43 ms. The opt-in X11 GPU capture helper was never shipped and has been deleted; EVDI/FIFO is the only capture path. |
+| GPU prototype (removed 2026-12-12) | Historical matched USB trials measured process CPU down 32.7% and source-update-to-render-ACK median up from 28.72 to 37.43 ms. The unshipped X11 GPU helper was removed. Linux captures with EVDI. Stock FFmpeg uses FIFO. The optional encoder worker can also borrow shared slots. VAAPI still uploads CPU pixels. |
 | Conversion and workers | T383 dirty-work scheduling, scaled kernels, scalar/vector comparisons and 128 participants. Isolated CPU results, not display or battery gains. |
 | Packet storage | Owned libavcodec buffers, allocation/pool reuse and slow-consumer retention; only this stage is measured. |
 | CLI assembly | T407 recorded owned reads and bounded assembly against T384 with 1/2/4 sessions. Current replay profiles the framed reader. |
