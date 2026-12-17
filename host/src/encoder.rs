@@ -183,6 +183,16 @@ impl Encoder {
         self.collect_packets()
     }
 
+    fn submit_input(&mut self, input: &shared::Input, force_idr: bool) -> Result<()> {
+        let result = self.submit(force_idr);
+        if matches!(input, shared::Input::Shared(_)) {
+            // Upload and send have returned. Retained codec references keep
+            // their own lease, even when output stalls or submission fails.
+            unsafe { ffmpeg_next::ffi::av_frame_unref(self.frame.as_mut_ptr()) };
+        }
+        result
+    }
+
     /// Submit a complete input frame after its exclusive writable borrow ends.
     fn submit(&mut self, force_idr: bool) -> Result<()> {
         self.frame.set_pts(Some(self.pts));
@@ -351,7 +361,7 @@ pub fn encode_stream(
         }
 
         let force = idr_wanted.swap(false, Ordering::Relaxed);
-        enc.submit(force)?;
+        enc.submit_input(&input, force)?;
         enc.drain(|packet| {
             // The packet owns its buffer throughout partial writes and retries.
             if let Some(data) = packet.data() {

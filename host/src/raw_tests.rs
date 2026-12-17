@@ -305,10 +305,8 @@ fn t418_real_encoder_accepts_shared_readonly_nv12() {
     }
 }
 
-#[test]
-fn t418_shared_input_uses_requested_capacity_and_stops_without_fifo() {
-    let mut producer = Producer::new();
-    let mut input = shared::Input::open_with_nonce(
+fn two_slots(producer: &mut Producer) -> shared::Input {
+    let input = shared::Input::open_with_nonce(
         std::path::Path::new("/nonexistent-t418-fifo"),
         Some(producer.socket.clone()),
         (64, 64),
@@ -317,6 +315,59 @@ fn t418_shared_input_uses_requested_capacity_and_stops_without_fifo() {
     )
     .unwrap();
     assert_eq!(producer.command("service"), 1);
+    input
+}
+
+#[test]
+fn t2524_only_codec_references_hold_submitted_slots() {
+    let mut producer = Producer::new();
+    let mut input = two_slots(&mut producer);
+    let stop = StopSignal::new().unwrap();
+    let mut encoder = shared_encoder();
+    assert_eq!(producer.command("frame 14"), 1);
+    assert!(input.read(&mut encoder.frame, &stop).unwrap());
+    let mut retained = ffmpeg_next::frame::Video::empty();
+    unsafe {
+        assert_eq!(
+            ffmpeg_next::ffi::av_frame_ref(retained.as_mut_ptr(), encoder.frame.as_ptr()),
+            0
+        );
+    }
+    encoder.submit_input(&input, true).unwrap();
+    assert_eq!(producer.command("frame 15"), 1);
+    assert_eq!(producer.command("frame 16"), 0);
+    assert!(retained.data(0).iter().all(|value| *value == 14));
+    drop(retained);
+    assert_eq!(
+        producer.command("frame 16"),
+        1,
+        "T2524 worker held the slot until next read"
+    );
+    assert_eq!(producer.command("frame 17"), 0);
+    assert!(encoder.collect_packets().unwrap()[0].1);
+    assert!(input.read(&mut encoder.frame, &stop).unwrap());
+    assert_eq!(encoder.frame.data(0)[0], 15);
+}
+
+#[test]
+fn t2524_rejected_submission_drops_the_worker_reference() {
+    let mut producer = Producer::new();
+    let mut input = two_slots(&mut producer);
+    let stop = StopSignal::new().unwrap();
+    let mut encoder = shared_encoder();
+    encoder.inner.send_eof().unwrap();
+    assert_eq!(producer.command("frame 18"), 1);
+    assert!(input.read(&mut encoder.frame, &stop).unwrap());
+    assert!(encoder.submit_input(&input, false).is_err());
+    assert_eq!(producer.command("frame 19"), 1);
+    assert_eq!(producer.command("frame 20"), 1);
+    assert_eq!(producer.command("frame 21"), 0);
+}
+
+#[test]
+fn t418_shared_input_uses_requested_capacity_and_stops_without_fifo() {
+    let mut producer = Producer::new();
+    let mut input = two_slots(&mut producer);
     let stop = StopSignal::new().unwrap();
     let mut frame = ffmpeg_next::frame::Video::empty();
     assert_eq!(producer.command("frame 14"), 1);

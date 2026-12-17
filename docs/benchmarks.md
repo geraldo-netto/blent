@@ -150,6 +150,17 @@ FIFO and shared VAAPI bitstreams, keyframe flags and decoded colors on
 both local render nodes at 128×128, 1280×800 and 1282×802. Both VAAPI
 paths still upload pixels from the CPU.
 
+T2524 releases the worker's own reference before packet draining on
+both success and failure. With a two-slot C producer, one queued picture
+and one extra FFmpeg reference, the producer had no free slot. Before
+the change, retrying after dropping the extra reference still failed.
+Afterward the first retry succeeded and the next publish was refused,
+preserving the two-slot bound. In one traced run, the producer acknowledged
+reuse 629 µs after the original publication acknowledgement, including the
+intentional hold and tracing overhead. This checks event order only.
+The send-after-EOF test also recovered both slots. Codec references still
+control final release.
+
 ## Single-session performance review, December 17, 2026
 
 These are isolated Linux measurements of `84475be0` on a Ryzen 9 7945HX.
