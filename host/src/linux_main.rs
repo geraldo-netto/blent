@@ -2,6 +2,8 @@ use blent::adb_inventory;
 #[cfg(test)]
 use blent::adb_inventory::package_presence;
 use blent::annex_scan;
+#[cfg(not(feature = "inproc-encoder"))]
+use blent::encoded_read;
 use blent::bounded_line;
 #[cfg(all(test, not(feature = "inproc-encoder")))]
 use blent::ffmpeg_args;

@@ -7,7 +7,7 @@ use crate::{
     media_storage::MediaBytes,
 };
 use anyhow::{ensure, Context, Result};
-use tokio::io::{AsyncBufRead, AsyncReadExt};
+use tokio::io::AsyncBufRead;
 
 const MAX_LINE: usize = 512;
 const MAX_HEADERS: usize = 32;
@@ -76,12 +76,7 @@ impl FramedAnnexB {
         );
         self.previous_dts = Some(dts);
         self.current_pts = (dts == pts).then_some(pts);
-        if self.payload.capacity() < size {
-            self.payload.reserve_exact(size - self.payload.len());
-        }
-        self.payload.resize(size, 0);
-        input
-            .read_exact(&mut self.payload)
+        crate::encoded_read::refill(input, &mut self.payload, size)
             .await
             .context("Truncated encoded packet")?;
         ensure!(

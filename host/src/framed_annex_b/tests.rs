@@ -396,3 +396,24 @@ async fn t2342_ordinary_pictures_transfer_verified_storage_once() {
         assert_eq!(budget.usage().0, 0);
     }
 }
+
+#[tokio::test]
+async fn t2411_short_slice_after_large_idr_transfers_its_own_bytes() {
+    for codec in [Codec::H264, Codec::Hevc] {
+        let mut packets = pictures(codec);
+        packets[0].resize(131072, 0x55);
+        let wire = stream(codec, &packets);
+        let mut input = wire.as_slice();
+        let mut parser = FramedAnnexB::new(codec, Default::default());
+        let (_, held) = parser.read_from(&mut input).await.unwrap();
+        let (result, counts) =
+            crate::allocation_probe::measure_async(parser.read_from(&mut input)).await;
+        let (_, next) = result.unwrap();
+        assert_eq!(&next[0].data[..], &packets[1]);
+        assert_eq!(counts.explicit_copy_bytes, 0);
+        let budget = crate::media_storage::Budget::new(packets[1].len());
+        assert!(next[0].data.charge(&budget));
+        assert!(held[0].is_idr);
+        assert!(held[0].data.ends_with(&[0x55; 128]));
+    }
+}

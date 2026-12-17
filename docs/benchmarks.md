@@ -39,6 +39,16 @@ On the T389 libx264 comparison all 16 of 16 writability checks succeeded
 real FFmpeg references to exercise the other branch. The retained-input
 timing below is a controlled comparison.
 
+T2411 compares 120 mixed-size H.264 packets with two 128 KiB keyframes.
+The parser's final spare capacity fell from 131,072 bytes to zero. Explicit
+copies fell from 2,337,080 to 262,168 bytes. Allocation calls rose from
+371 to 372 and requested bytes from 2,521,160 to 2,652,232. CPU time was
+13.76 versus 14.12 µs/packet. Exact sizing alone doubled allocation traffic
+on the multi-slice corpus (9.30 to 18.07 MB). Evaluate it together with T2602.
+These replay probes include framing, checksum, assembly and dropping each
+output. Figures use the median of seven runs after warmup, eight replays per
+run, with test allocation counters enabled.
+
 ## Single-session performance review, December 17, 2026
 
 These are isolated Linux measurements of `84475be0` on a Ryzen 9 7945HX.
