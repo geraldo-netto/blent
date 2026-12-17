@@ -9,15 +9,58 @@ impl Drop for BenchmarkProducer {
     }
 }
 
+fn benchmark_encoder(
+    input: &shared::Input,
+    width: u32,
+    height: u32,
+    fps: u32,
+) -> anyhow::Result<Encoder> {
+    let backing = match input {
+        shared::Input::Fifo { .. } => Backing::Private,
+        shared::Input::Shared(_) => Backing::Shared,
+    };
+    Encoder::with_device(
+        "libx264",
+        (width, height),
+        backing,
+        fps,
+        60000,
+        18,
+        1,
+        "/dev/dri/renderD128",
+    )
+}
+
+// Keep packet ownership through the optional write. The timed interval ends
+// once production submission and draining yield the single replay packet.
+fn benchmark_packet(
+    encoder: &mut Encoder,
+    input: &shared::Input,
+    force: bool,
+) -> anyhow::Result<ffmpeg_next::Packet> {
+    encoder.submit_input(input, force)?;
+    let mut packet = None;
+    encoder.drain(|next| {
+        anyhow::ensure!(packet.is_none(), "multiple replay packets per frame");
+        packet = Some(next);
+        Ok(())
+    })?;
+    packet.context("missing synchronous replay packet")
+}
+
 // Appended inside an exact copy of encoder.rs, so private production entry
 // points can be measured without widening the production API.
 pub fn benchmark(args: &[String]) -> anyhow::Result<()> {
+    use std::io::Write;
     use std::io::{BufRead, BufReader};
     use std::os::fd::FromRawFd;
-    use std::io::Write;
     use std::process::Stdio;
-    let (width, height, frames, threads): (u32, u32, usize, u32) =
-        (args[2].parse()?, args[3].parse()?, args[4].parse()?, args[5].parse()?);
+    let (width, height, frames, threads): (u32, u32, usize, u32) = (
+        args[2].parse()?,
+        args[3].parse()?,
+        args[4].parse()?,
+        args[5].parse()?,
+    );
     let fps = 60;
     let warmup = 60;
     let cooldown = 60;
@@ -27,37 +70,51 @@ pub fn benchmark(args: &[String]) -> anyhow::Result<()> {
     assert_eq!(unsafe { libc::mkfifo(native.as_ptr(), 0o600) }, 0);
     let (parent, child) = crate::raw_socket::Socket::pair()?;
     let mut command = tokio::process::Command::new(&args[0]);
-    command.arg(&args[1]).arg(&path).args([width.to_string(), height.to_string(),
-        (frames + warmup + cooldown).to_string(), fps.to_string(), threads.to_string()]);
+    command.arg(&args[1]).arg(&path).args([
+        width.to_string(),
+        height.to_string(),
+        (frames + warmup + cooldown).to_string(),
+        fps.to_string(),
+        threads.to_string(),
+    ]);
     child.attach(&mut command)?;
     command.stdout(Stdio::piped()).stderr(Stdio::inherit());
     let mut producer = BenchmarkProducer(command.as_std_mut().spawn()?);
     // Drop the command too: its pre_exec closure owns the child endpoint.
-    drop(command); drop(child);
+    drop(command);
+    drop(child);
     let socket = (args[1] == "shared").then_some(parent);
     // Each replay creates a private socket pair and a single producer.
     let mut input = shared::Input::open_with_nonce(&path, socket, (width, height), 4, 1)?;
     let stop = StopSignal::new()?;
-    let mut encoder = Encoder::with_device("libx264", width, height, fps, 60000, 18, 1, "/dev/dri/renderD128")?;
+    let mut encoder = benchmark_encoder(&input, width, height, fps)?;
     let mut rows = Vec::new();
     let mut encoded = Vec::new();
-    let mut usb = args.get(7).map(|fd| unsafe { std::net::TcpStream::from_raw_fd(fd.parse().unwrap()) });
+    let mut usb = args
+        .get(7)
+        .map(|fd| unsafe { std::net::TcpStream::from_raw_fd(fd.parse().unwrap()) });
     for line in BufReader::new(producer.0.stdout.take().unwrap()).lines() {
         let line = line?;
-        let fields: Vec<u64> = line.split_whitespace().map(|v| v.parse().unwrap()).collect();
+        let fields: Vec<u64> = line
+            .split_whitespace()
+            .map(|v| v.parse().unwrap())
+            .collect();
         assert!(input.read(&mut encoder.frame, &stop)?);
         let input_ready = crate::native_measurement::clock_ns(libc::CLOCK_MONOTONIC);
-        let packets = encoder.encode_prepared(fields[0] % fps as u64 == 0)?;
+        let packet = benchmark_packet(&mut encoder, &input, fields[0] % fps as u64 == 0)?;
         let packet_ready = crate::native_measurement::clock_ns(libc::CLOCK_MONOTONIC);
-        assert_eq!(packets.len(), 1, "fixed zero-B-frame replay must produce one access unit per frame");
+        let payload = packet
+            .data()
+            .filter(|data| !data.is_empty())
+            .context("empty replay packet")?;
         if let Some(connection) = usb.as_mut() {
-            benchmark_send(connection, fields[0] as u32 + 1, &packets[0].0)?;
+            benchmark_send(connection, fields[0] as u32 + 1, payload)?;
         }
-        encoded.extend_from_slice(&packets[0].0);
+        encoded.extend_from_slice(payload);
         if (warmup as u64..(warmup + frames) as u64).contains(&fields[0]) {
             rows.push(serde_json::json!({"sequence": fields[0], "capture_ns": fields[1],
                 "converted_ns": fields[2], "input_ready_ns": input_ready, "packet_ready_ns": packet_ready,
-                "bytes": packets[0].0.len()}));
+                "bytes": payload.len()}));
         }
     }
     // The producer closes its timestamp pipe, then waits for these owners to
@@ -66,15 +123,24 @@ pub fn benchmark(args: &[String]) -> anyhow::Result<()> {
     drop(input);
     assert!(producer.0.wait()?.success());
     assert_eq!(rows.len(), frames);
-    if let Some(connection) = usb.as_mut() { connection.write_all(&2u32.to_be_bytes())?; }
+    if let Some(connection) = usb.as_mut() {
+        connection.write_all(&2u32.to_be_bytes())?;
+    }
     std::fs::write(&args[6], encoded)?;
-    println!("{}", serde_json::json!({"frames": rows, "codec_version": ffmpeg_next::codec::version(),
+    println!(
+        "{}",
+        serde_json::json!({"frames": rows, "codec_version": ffmpeg_next::codec::version(),
         "configuration": ffmpeg_next::codec::configuration(), "mode":args[1], "width":width,
-        "height":height,"fps":fps,"workers":threads}));
+        "height":height,"fps":fps,"workers":threads})
+    );
     Ok(())
 }
 
-fn benchmark_send(connection: &mut std::net::TcpStream, sequence: u32, bytes: &[u8]) -> std::io::Result<()> {
+fn benchmark_send(
+    connection: &mut std::net::TcpStream,
+    sequence: u32,
+    bytes: &[u8],
+) -> std::io::Result<()> {
     use std::io::{IoSlice, Write};
     let mut header = [0u8; 12];
     header[4..8].copy_from_slice(&sequence.to_be_bytes());
@@ -84,7 +150,9 @@ fn benchmark_send(connection: &mut std::net::TcpStream, sequence: u32, bytes: &[
     // Match production's vectored frame write while retaining replay framing.
     while !remaining.is_empty() {
         let count = connection.write_vectored(remaining)?;
-        if count == 0 { return Err(std::io::ErrorKind::WriteZero.into()); }
+        if count == 0 {
+            return Err(std::io::ErrorKind::WriteZero.into());
+        }
         IoSlice::advance_slices(&mut remaining, count);
     }
     Ok(())

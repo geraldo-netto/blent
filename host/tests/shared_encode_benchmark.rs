@@ -30,6 +30,10 @@ fn t2260_shared_encode_replays_owned_fifo_and_shared_frames() {
         let frames = row["frames"].as_array().unwrap();
         assert_eq!(frames.len(), 1);
         assert_eq!(frames[0]["sequence"], 60);
+        assert!(
+            frames[0]["bytes"].as_u64().unwrap() > 0,
+            "T2672 requires a real encoded packet"
+        );
         let timings = [
             "capture_ns",
             "converted_ns",
