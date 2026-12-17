@@ -198,6 +198,41 @@ modes on the same updated code. It does not isolate a single change or
 measure desktop capture, USB, decoding or rendering. Automatic selection
 stays limited to the existing eligible libx264 configuration.
 
+### Native libx264 worker comparison
+
+A separate Linux replay used the release adapters at `067dbfcd`. The external
+benchmark copy varied only the encoder worker argument, fixed at one in
+`scripts/benchmarks/shared-encode.rs`. Its existing `workers` field counts
+conversion threads. The producer used two conversion threads throughout.
+Each requested encoder count matched the H.264 user-data thread count in
+all six runs for that setting. The six repetitions used all permutations
+of 1, 2 and 4. Each process used CPUs 4, 6, 8 and 10, shared input,
+1280×800 at 60 fps, quality 18 and 60,000 kbps. Each trial measured frames
+60 through 119 between 60 warmup and 60 cooldown frames.
+
+| libx264 workers | Capture to packet p50 | p95 | CPU ms/frame | Measured bytes | YUV PSNR | Luma PSNR |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 4.148 ms | 4.371 ms | 5.17 | 336,007 | 53.15 dB | 55.83 dB |
+| 2 | 2.727 ms | 3.562 ms | 5.36 | 339,537 | 53.15 dB | 55.84 dB |
+| 4 | 2.497 ms | 2.993 ms | 5.67 | 310,296 | 52.93 dB | 55.00 dB |
+
+Latencies are medians of six trial nearest-rank percentiles. CPU is the
+median process-tree user plus system time reported by GNU time over all
+180 frames, including producer, startup and teardown. At each setting the
+six full bitstreams had identical SHA-256 digests. FFmpeg decoded one per
+setting. PSNR uses pooled squared error over the 60 measured pictures
+against the moving gradients converted with the integer equations from
+`host/tests/conversion_test.c`, peak 255. YUV weights each 4:2:0 sample
+equally. Measured bytes cover the same 60 pictures.
+
+Two workers reduced median latency by 34% with about 4% more CPU. Four
+saved another 0.23 ms at the median with a larger luma error. This synthetic
+test excludes Android rendering. It does not establish the live selection
+criteria in [Software encoder worker capacity](video-codecs.md#software-encoder-worker-capacity).
+The external runs are in `worker-sweep.WkmVf2FI` under the local evidence
+directory below, with analysis scripts `worker-summary.py`,
+`worker-allplanes.py` and `worker-psnr.py` in its parent.
+
 ### Display and camera DMA checks
 
 The connected EVDI output was on the platform device `evdi.0`. The two
