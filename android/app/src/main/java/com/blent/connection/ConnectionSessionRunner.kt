@@ -8,7 +8,7 @@ internal class ConnectionSessionRunner(
     private val io: ConnectionIo,
     private val limits: ConnectionRunLimits = ConnectionRunLimits(),
 ) : ConnectionRun, ConnectionDeadlineSource {
-    private val reader = ConnectionFrameReader(limits.ioTimeoutMs)
+    private val reader = ConnectionFrameReader(limits.ioTimeoutMs, session)
     private val writer = ConnectionFrameWriter(limits.ioTimeoutMs, limits.write)
     private var reading: ConnectionIoRequest.Read? = null
     private var writing: ConnectionIoRequest.WriteFlushed? = null
@@ -98,6 +98,7 @@ internal class ConnectionSessionRunner(
         if (ended) return
         if (io.retired()) {
             io.closeFailure()?.let { if (error == null) error = it; terminate = true }
+            reader.retired()
             session.transportRetired()
             ended = true
             reading = null; writing = null; frame = null

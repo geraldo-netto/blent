@@ -105,6 +105,17 @@ simulated memory input per trial, median time per 64 KiB record fell from
 from 23 to 14 ns. This measures the ring and a synthetic input copy only.
 Cancellation tests interrupted both spans and checked for stale publication.
 
+T2491 allows the serialized Android reader to lend the native input one
+contiguous ring range at a time. A wrapped record stays unpublished through
+both reads and mux validation. A held output still counts against capacity.
+On the host JVM, copying simulated input into a 256 KiB ring and consuming
+a 64 KiB record took 831 ns versus 1,639 ns with staging. The 1 KiB control
+took 23 versus 26 ns. These are medians of seven warmed 256 MiB trials.
+The 64 KiB management buffer remains. The reservation holds a reference to
+the original array through completion, including cancellation. No additional
+payload array is allocated. Device throughput and process peak memory were
+not measured.
+
 ## Single-session performance review, December 17, 2026
 
 These are isolated Linux measurements of `84475be0` on a Ryzen 9 7945HX.

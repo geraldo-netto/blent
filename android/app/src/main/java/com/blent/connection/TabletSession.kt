@@ -56,19 +56,39 @@ internal class TabletSession(
 
     override fun current(lease: ConnectionResourceLease): Boolean = resources.current(lease)
 
-    override fun receive(frame: ConnectionFrame, now: Long) {
+    override fun reserve(header: ConnectionWire.Header): ConnectionIncoming? {
+        check(connected)
+        if (header.kind != ConnectionWire.DATA || header.channel == ConnectionWire.MANAGEMENT) return null
+        if (!mux.acceptsData(header.channel, header.generation)) return null
+        return channels.reserve(header)
+    }
+
+    override fun receive(input: ConnectionIncoming, now: Long) = dispatch(now) {
+        val header = input.header
+        media(header, mux.receive(header)) { channels.commit(input) }
+    }
+
+    override fun receive(frame: ConnectionFrame, now: Long) = dispatch(now) {
+        require(frame.offset in 0..frame.bytes.size)
+        require(frame.length == frame.header.length && frame.length <= frame.bytes.size - frame.offset)
+        val deliver = mux.receive(frame.header)
+        when (frame.header.channel) {
+            ConnectionWire.MANAGEMENT -> management(frame, deliver, now)
+            else -> media(frame.header, deliver) {
+                channels.push(frame.header.channel, frame.bytes, frame.offset, frame.length)
+            }
+        }
+    }
+
+    private inline fun dispatch(now: Long, consume: () -> Unit) {
         check(connected)
         try {
-            require(now >= 0 && frame.offset in 0..frame.bytes.size)
-            require(frame.length == frame.header.length && frame.length <= frame.bytes.size - frame.offset)
-            val deliver = mux.receive(frame.header)
-            when (frame.header.channel) {
-                ConnectionWire.MANAGEMENT -> management(frame, deliver, now)
-                else -> media(frame, deliver)
-            }
+            require(now >= 0)
+            consume()
             settle(now)
         } catch (error: Exception) { disconnect(); throw error }
     }
+
     private fun management(frame: ConnectionFrame, deliver: Boolean, now: Long) {
         check(frame.header.kind == ConnectionWire.DATA || frame.header.kind == ConnectionWire.CREDIT)
         if (!deliver) return
@@ -151,16 +171,16 @@ internal class TabletSession(
         } else if (wasOpen) publishRevoke(lease, Reason.TIMED_OUT)
         retireConsumers(binding)
     }
-    private fun media(frame: ConnectionFrame, deliver: Boolean) {
-        val channel = frame.header.channel
+    private inline fun media(header: ConnectionWire.Header, deliver: Boolean, publish: () -> Unit) {
+        val channel = header.channel
         val resource = ConnectionChannels.resource(channel)
         val binding = checkNotNull(resources.binding(resource))
         check(binding.installed)
-        if (frame.header.kind == ConnectionWire.CLOSE || frame.header.kind == ConnectionWire.RESET) {
+        if (header.kind == ConnectionWire.CLOSE || header.kind == ConnectionWire.RESET) {
             cancel(binding.lease, Reason.WORKER_FAILED)
         } else if (deliver) {
             check(current(binding.lease))
-            channels.push(channel, frame.bytes, frame.offset, frame.length)
+            publish()
             readable[channel - 1] = binding.lease
         }
     }

@@ -22,7 +22,24 @@ internal sealed interface ConnectionSessionEvent {
     data class Readable(val lease: ConnectionResourceLease, val channel: Int) : ConnectionSessionEvent
 }
 
-internal interface ConnectionSession : ConnectionEndpoints {
+/** One bounded destination, valid only for its original input and owner.
+ * The reader returns each loan before borrowing the next contiguous span. */
+internal class ConnectionIncoming(
+    val header: ConnectionWire.Header, private val bytes: ByteArray, private val tail: Int,
+) {
+    fun window(offset: Int): ConnectionBuffer {
+        require(offset in 0 until header.length)
+        val start = (tail + offset) % bytes.size
+        return ConnectionBuffer(bytes, start, minOf(header.length - offset, bytes.size - start))
+    }
+}
+
+internal interface ConnectionMediaInput {
+    fun reserve(header: ConnectionWire.Header): ConnectionIncoming?
+    fun receive(input: ConnectionIncoming, now: Long)
+}
+
+internal interface ConnectionSession : ConnectionEndpoints, ConnectionMediaInput {
     /** Consume a complete validated frame synchronously; no input loan retained. */
     fun receive(frame: ConnectionFrame, now: Long)
     fun nextFrame(now: Long): ConnectionFrame?

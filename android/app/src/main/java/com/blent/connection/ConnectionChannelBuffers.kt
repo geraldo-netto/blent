@@ -13,6 +13,7 @@ internal class ConnectionChannelBuffers(private val capacity: Int) {
         var head = 0
         var retained = 0
         var pending: ConnectionChannelRead? = null
+        var incoming: ConnectionIncoming? = null
     }
     init { require(capacity in 1..ConnectionWire.MAX_CREDIT) }
     private val rings = arrayOfNulls<Ring>(ConnectionWire.CHANNELS)
@@ -26,9 +27,27 @@ internal class ConnectionChannelBuffers(private val capacity: Int) {
         ConnectionChannels.resource(channel)
         return checkNotNull(rings[channel - 1]) { "Media consumer not installed" }
     }
+    fun reserve(header: ConnectionWire.Header): ConnectionIncoming {
+        val ring = ring(header.channel)
+        check(ring.incoming == null)
+        require(header.length in 1..capacity - ring.retained)
+        val tail = (ring.head + ring.retained) % capacity
+        return ConnectionIncoming(header, ring.bytes, tail).also { ring.incoming = it }
+    }
+
+    /** Consumption can advance the head, but cannot move the unpublished tail.
+     * Retiring a ring detaches it. A late native loan still pins its own array. */
+    fun commit(input: ConnectionIncoming) {
+        val ring = ring(input.header.channel)
+        require(ring.incoming === input) { "Foreign or retired media reservation" }
+        ring.retained += input.header.length
+        ring.incoming = null
+    }
+
     fun push(channel: Int, bytes: ByteArray, offset: Int = 0, length: Int = bytes.size - offset) {
         require(offset >= 0 && offset <= bytes.size && length >= 0 && length <= bytes.size - offset)
         val ring = ring(channel)
+        check(ring.incoming == null)
         require(bytes !== ring.bytes) { "Receive input aliases owned ring storage" }
         require(length <= capacity - ring.retained) { "Consumer receive window exceeded" }
         val tail = (ring.head + ring.retained) % capacity

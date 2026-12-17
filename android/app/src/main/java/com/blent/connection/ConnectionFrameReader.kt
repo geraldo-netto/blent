@@ -4,7 +4,10 @@ package com.blent.connection
  * at most one loan and one completed frame exist. A completed frame must be
  * dispatched/released before another read. Resource credit belongs to Session,
  * not this transport staging buffer. No stream, task or OS behavior lives here. */
-internal class ConnectionFrameReader(timeoutMs: Long) : ConnectionDeadlineSource {
+internal class ConnectionFrameReader(
+    timeoutMs: Long, private val media: ConnectionMediaInput? = null,
+) : ConnectionDeadlineSource {
+    private var incoming: ConnectionIncoming? = null
     private val clock = ConnectionFrameClock(timeoutMs)
     private val headerBytes = ByteArray(ConnectionWire.HEADER_BYTES)
     private val bodyBytes = ByteArray(ConnectionWire.MAX_PAYLOAD)
@@ -22,7 +25,7 @@ internal class ConnectionFrameReader(timeoutMs: Long) : ConnectionDeadlineSource
         return if (parsed == null) {
             ConnectionBuffer(headerBytes, headerOffset, headerBytes.size - headerOffset)
         } else {
-            ConnectionBuffer(bodyBytes, bodyOffset, parsed.length - bodyOffset)
+            incoming?.window(bodyOffset) ?: ConnectionBuffer(bodyBytes, bodyOffset, parsed.length - bodyOffset)
         }.also { native = it }
     }
 
@@ -38,16 +41,28 @@ internal class ConnectionFrameReader(timeoutMs: Long) : ConnectionDeadlineSource
             if (count == 0) return
             if (header == null) receiveHeader(count, now) else bodyOffset += count
             val parsed = header ?: return
-            if (bodyOffset == parsed.length) {
-                completed = ConnectionFrame(parsed, bodyBytes, 0, parsed.length)
-                clock.clear()
-            }
+            if (bodyOffset == parsed.length) finish(parsed, now)
         } catch (error: Exception) { clock.cancel(); throw error }
     }
+    private fun finish(parsed: ConnectionWire.Header, now: Long) {
+        val direct = incoming
+        if (direct == null) {
+            completed = ConnectionFrame(parsed, bodyBytes, 0, parsed.length)
+        } else {
+            checkNotNull(media).receive(direct, now)
+            reset()
+        }
+        clock.clear()
+    }
+
     private fun receiveHeader(count: Int, now: Long) {
         if (headerOffset == 0) clock.start(now)
         headerOffset += count
-        if (headerOffset == headerBytes.size) header = ConnectionWire.decode(headerBytes)
+        if (headerOffset == headerBytes.size) {
+            val parsed = ConnectionWire.decode(headerBytes)
+            header = parsed
+            incoming = media?.reserve(parsed)
+        }
     }
     fun frame(): ConnectionFrame? {
         if (clock.failed || claimed) return null
@@ -57,6 +72,10 @@ internal class ConnectionFrameReader(timeoutMs: Long) : ConnectionDeadlineSource
         require(claimed && completed === frame) { "Foreign or retired frame" }
         completed = null
         claimed = false
+        reset()
+    }
+    private fun reset() {
+        incoming = null
         header = null
         headerOffset = 0
         bodyOffset = 0
@@ -64,5 +83,12 @@ internal class ConnectionFrameReader(timeoutMs: Long) : ConnectionDeadlineSource
     fun nativePending(): Boolean = native != null
     fun tick(now: Long) = clock.check(now)
     fun cancel() = clock.cancel()
+    /** The supervisor observed retirement of every native request. */
+    fun retired() {
+        clock.cancel()
+        native = null
+        incoming = null
+        completed = null
+    }
     override fun nextDeadline(): ConnectionDeadline = clock.nextDeadline()
 }
