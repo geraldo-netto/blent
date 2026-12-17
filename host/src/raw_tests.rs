@@ -218,8 +218,33 @@ fn t2410_offer(peer: &Socket, message: Message) -> std::fs::File {
     observer
 }
 
+// T2688: unrelated concurrent forks may temporarily hold even CLOEXEC
+// descriptors. Check immediate EOF and lock release in a private process.
+fn isolated_descriptors() -> bool {
+    let thread = std::thread::current();
+    let name = thread.name().unwrap();
+    if std::env::var("BLENT_T2688_TEST").as_deref() == Ok(name) {
+        return false;
+    }
+    let output = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", name, "--nocapture"])
+        .env("BLENT_T2688_TEST", name)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed;"),
+        "{stdout}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    true
+}
+
 #[test]
 fn t2410_descriptor_count_cannot_change_with_matching_nonce() {
+    if isolated_descriptors() {
+        return;
+    }
     for slots in SLOT_COUNTS.filter(|n| *n != 4) {
         let (socket, peer) = Socket::pair().unwrap();
         let mut reader = Reader::with_nonce(socket, (64, 64), 4, 1).unwrap();
@@ -272,6 +297,9 @@ fn t2410_resize_preserves_the_admitted_slot_count() {
 
 #[test]
 fn t418_malformed_descriptors_stale_slots_and_peer_crash_are_bounded() {
+    if isolated_descriptors() {
+        return;
+    }
     let (a, b) = Socket::pair().unwrap();
     let message = descriptor();
     assert!(Mapping::open(message, memfd(message, false), a.clone()).is_err());
@@ -324,8 +352,16 @@ fn t418_malformed_descriptors_stale_slots_and_peer_crash_are_bounded() {
         0
     );
     assert!(b.receive().unwrap().is_none());
+    // T2688: fork may briefly retain a CLOEXEC descriptor before exec.
+    // Reproduce that extra kernel reference independently of the Arc.
+    // SAFETY: a owns this socket until the duplication completes.
+    let inherited = unsafe { std::os::fd::BorrowedFd::borrow_raw(a.as_raw_fd()) }
+        .try_clone_to_owned()
+        .unwrap();
     drop(a);
     drop(mapping);
+    assert!(b.receive().unwrap().is_none());
+    drop(inherited);
     assert!(b.receive().is_err());
     assert!(b.send(message, None).is_err());
 }
