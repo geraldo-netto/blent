@@ -57,6 +57,9 @@ internal class CodecLifetime(
     // Scheduling hint only. Output may beat the returning queue call, so a
     // negative balance must cancel a later submission, never be clamped.
     private var pendingPictures = 0L
+    // Allow ten more 10 ms dequeues after activity. A codec may drop a
+    // picture without ever producing a matching output.
+    private var quickPolls = 0
     @Volatile override var retired = false; private set
     @Volatile private var cleanup: Thread? = null
     @Volatile private var released = false
@@ -75,19 +78,25 @@ internal class CodecLifetime(
     fun pictureQueued() {
         synchronized(gate) {
             pendingPictures++
+            quickPolls = 10
             gate.notifyAll()
         }
     }
 
     fun pictureReleased() {
-        synchronized(gate) { pendingPictures-- }
+        synchronized(gate) {
+            pendingPictures--
+            quickPolls = 10
+        }
     }
 
     // Never hold a native borrow while parked. Recheck the codec periodically
     // even if the device emits output without a matching picture submission.
     fun waitIfIdle() {
         synchronized(gate) {
-            if (!retired && pendingPictures == 0L) gate.park(200)
+            if (retired) return
+            if (pendingPictures != 0L && quickPolls > 0) quickPolls--
+            else gate.park(200)
         }
     }
 

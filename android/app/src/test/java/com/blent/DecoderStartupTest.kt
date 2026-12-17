@@ -99,6 +99,34 @@ class DecoderStartupTest {
         }
     }
 
+    @Test fun t2686MissingOutputCannotPreventParkingAfterQuietOrDelayNewWork() {
+        val probe = ControlledPark().apply { expire = true }
+        val owner = CodecLifetime(MediaCodec.createDecoderByType("video/avc"), probe.park)
+        try {
+            owner.pictureQueued()
+            repeat(4) { owner.pictureQueued(); owner.pictureReleased() }
+            repeat(20) { owner.waitIfIdle() }
+            assertTrue("T2686 missing output kept polling", probe.calls.get() > 0)
+            val parked = probe.calls.get()
+            owner.waitIfIdle()
+            assertEquals(parked + 1, probe.calls.get())
+            owner.pictureQueued()
+            owner.waitIfIdle()
+            assertEquals(parked + 1, probe.calls.get())
+            owner.pictureReleased()
+            owner.pictureReleased() // Late output restores balance.
+            owner.waitIfIdle()
+            assertEquals(parked + 2, probe.calls.get())
+            owner.closeAdmission()
+            owner.waitIfIdle()
+            assertEquals(parked + 2, probe.calls.get())
+        } finally {
+            owner.retire()
+            owner.awaitRetirement(5000)
+            assertTrue(owner.finished)
+        }
+    }
+
     @Test fun t2687ExpiryAllowsRecheckAndAdmissionCutoffWakesWaiter() {
         val probe = ControlledPark()
         val owner = CodecLifetime(MediaCodec.createDecoderByType("video/avc"), probe.park)
