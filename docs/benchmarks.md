@@ -252,8 +252,8 @@ CPU is the worker’s user and system time from procfs divided by elapsed time.
 The 10 ms CPU counter resolution gives 0.25 percentage-point steps per trial.
 All 12 workers exited on owner-pipe closure and released their sprite.
 
-This measures X server geometry. Physical presentation and a change to the
-sampling policy remain open under T2130. The fixture, configured modes, raw
+These measurements cover X server geometry. They do not measure physical
+presentation or evaluate a different sampling policy. The fixture, configured modes, raw
 measurements and binary fingerprint are in
 `/backups/disk2/blent-work/batch7-oOy0Io/evidence/root/t2285/`.
 
