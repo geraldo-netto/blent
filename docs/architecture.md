@@ -533,7 +533,10 @@ clamped to 1..128 participants including the caller). The Linux-only
 `conversion_threads` setting accepts 0 for Auto or a manual 1..128 capacity,
 independent of the affinity heuristic. Auto starts with the caller alone.
 Each new mode caps participants at the full-frame job count (one per 262144
-source pixels rounded up, limited by output chroma rows). A change in count
+source pixels rounded up, limited by output chroma rows). For complete
+unscaled frames above 262144 pixels Auto budgets at least four participants
+within those row and affinity limits. Partial updates retain their original
+work budget. At 640×480 this trades two extra worker stacks for lower p95. A change in count
 joins the old pool between conversions before starting replacements. Logs
 report the ceiling or manual request and actual counts on pool startup.
 Dirty-work size limits the active

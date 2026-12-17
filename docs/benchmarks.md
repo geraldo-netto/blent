@@ -420,6 +420,20 @@ from 13.399 to 12.184 µs. Full-frame marking fell from 2.074 to 1.052 µs.
 Two distant 16×64 patches still took about 3.2 µs to convert. All 60 paired
 final checksums matched across five scale-one workloads.
 
+### Small native mode changes (T2679, 2026-12-17)
+
+Same host, GCC -O3, 1280×800 → 640×480 → 1280×800, full dirty masks,
+30-participant ceiling, 12 shuffled blocks per affinity with six transitions
+per variant per block. Median of 72 small-mode p95 values (100 steady frames
+each), two → four participants including caller, was 56.20 → 34.91 µs
+unrestricted and 52.86 → 30.31 µs on CPUs 8–11. Three took 44.00 and
+38.58 µs respectively. Pinned median first conversion fell 49.68 → 30.16 µs
+and pool transition 31.64 → 0.04 µs by retaining the four-participant pool.
+Pinned process CPU per steady conversion rose 91.40 → 95.38 µs. Two extra
+worker stacks stay reserved at 640×480. Auto still respects startup affinity,
+row count and successful thread creation. No change to sparse work,
+manual requests or scaled modes. These measure host conversion only.
+
 ## Single-session performance review, December 17, 2026
 
 This section records the pre-optimization baseline. References to current

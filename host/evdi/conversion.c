@@ -244,10 +244,13 @@ static conv_work_t measure_work(const conv_job_t *frame) {
     return work;
 }
 
-static int work_limit(int limit, int rows, size_t width, int scale)
+static int work_limit(int limit, int rows, size_t width, int scale, int auto_full)
 {
     size_t pixels = width * 2 * scale * scale;
     size_t count = (pixels + 262143) / 262144;
+    /* T2679: keep up to four participants across dense native mode changes.
+     * Partial damage, scaled modes and manual dispatch keep their work budget. */
+    if (auto_full && scale == 1 && count > 1 && count < 4) count = 4;
     if (count > (size_t)rows) count = (size_t)rows;
     if (count > (size_t)limit) count = (size_t)limit;
     return (int)count;
@@ -257,7 +260,7 @@ void conv_pool_mode(conv_pool_t *pool, int width, int height, int scale)
 {
     if (!pool->auto_limit) return;
     int rows = height / 2;
-    int count = work_limit(pool->auto_limit, rows, (size_t)width * rows, scale);
+    int count = work_limit(pool->auto_limit, rows, (size_t)width * rows, scale, 1);
     if (count == pool->count) return;
     conv_pool_stop(pool);
     pool->shutdown = 0;
@@ -269,7 +272,8 @@ void conv_pool_mode(conv_pool_t *pool, int width, int height, int scale)
 static int job_count(const conv_pool_t *pool, const conv_job_t *frame, conv_work_t work)
 {
     if (!frame->dirty) return pool->count;
-    return work_limit(pool->count, work.rows, work.width, frame->scale);
+    int auto_full = pool->auto_limit && work.width == (size_t)frame->ow * (frame->oh / 2);
+    return work_limit(pool->count, work.rows, work.width, frame->scale, auto_full);
 }
 
 static void *conv_worker(void *arg) {

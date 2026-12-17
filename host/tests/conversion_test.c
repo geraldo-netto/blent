@@ -168,8 +168,44 @@ int __wrap_pthread_cond_signal(pthread_cond_t *condition)
     return __real_pthread_cond_signal(condition);
 }
 
+static void t2679_auto_dispatch(void)
+{
+    enum { W = 640, H = 480, SIZE = W * H * 3 / 2 };
+    conv_pool_t pool = CONV_POOL_INITIALIZER;
+    pool.auto_limit = 8;
+    conv_pool_mode(&pool, 1280, 800, 1);
+    conv_pool_mode(&pool, W, H, 1);
+    assert(pool.count == 4);
+    unsigned char *source = malloc(W * H * 4), *actual = malloc(SIZE), *expected = malloc(SIZE);
+    assert(source && actual && expected);
+    for (int i = 0; i < W * H * 4; ++i) source[i] = (unsigned char)(i * 13);
+    unsigned char dirty[H / 16];
+    memset(dirty, 255, sizeof(dirty));
+    conv_job_t job = {source, actual, actual + W * H, W, H, W * 4, W, H, 1, 0, H / 2, dirty, NULL, PIXEL_BGRA};
+    conv_pool_convert(&pool, &job);
+    assert(pool.last_jobs == 4);
+    job.ydst = expected;
+    job.uvdst = expected + W * H;
+    reference(&job);
+    assert(!memcmp(actual, expected, SIZE));
+    memset(dirty, 0, sizeof(dirty));
+    dirty[0] = 1;
+    conv_pool_convert(&pool, &job);
+    assert(pool.last_jobs == 1);
+    conv_pool_mode(&pool, W / 2, H / 2, 2);
+    assert(pool.count == 2);
+    pool.auto_limit = 2;
+    conv_pool_mode(&pool, W, H, 1);
+    assert(pool.count == 2);
+    conv_pool_destroy(&pool);
+    free(source);
+    free(actual);
+    free(expected);
+}
+
 static void sparse_dispatch(void)
 {
+    t2679_auto_dispatch();
     conv_pool_t pool = CONV_POOL_INITIALIZER;
     conv_pool_start(&pool, 8);
     unsigned char *source = calloc(512 * 256, 4), *output = malloc(512 * 256 * 3 / 2);
