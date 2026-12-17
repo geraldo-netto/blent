@@ -79,6 +79,10 @@ the relevant topic when implementing or diagnosing that part.
    chroma-aligned regions to NV12 (BT.709, limited range) and sends raw frames
    through a FIFO in the runtime directory for the stock FFmpeg CLI path.
    Optional native-worker libx264 defaults to the shared-slot adapter described below.
+   Shared input reuses an AVFrame header. Each lease supplies a separate
+   read-only AVBuffer. The worker releases its reference as soon as submission
+   returns, including errors. The last outstanding native reference returns
+   the slot to its original ring.
    After a partial FIFO write the helper quarantines that
    FIFO inode and reports `FIFO_RESET <device> <inode>`. The host retires the
    encoder reader and replaces the FIFO before encoding resumes. A retained,

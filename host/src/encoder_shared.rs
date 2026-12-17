@@ -43,7 +43,7 @@ impl Input {
                 let Some(lease) = reader.next(stop)? else {
                     return Ok(false);
                 };
-                *frame = wrap(lease)?;
+                attach(frame, lease)?;
                 Ok(true)
             }
         }
@@ -55,7 +55,10 @@ unsafe extern "C" fn release_slot(opaque: *mut libc::c_void, _data: *mut u8) {
     drop(Box::from_raw(opaque.cast::<Lease>()));
 }
 
-pub(super) fn wrap(lease: Lease) -> Result<Video> {
+/// Reuse only the AVFrame header. Each AVBuffer has its own release callback.
+pub(super) fn attach(frame: &mut Video, lease: Lease) -> Result<()> {
+    let raw = unsafe { frame.as_mut_ptr() };
+    ensure!(!raw.is_null(), "missing shared AVFrame");
     let layout = lease.message.layout;
     let pixels = lease.bytes().as_ptr().cast_mut();
     let owner = Box::into_raw(Box::new(lease));
@@ -71,21 +74,15 @@ pub(super) fn wrap(lease: Lease) -> Result<Video> {
             drop(Box::from_raw(owner));
             anyhow::bail!("allocate shared AVBufferRef");
         }
-        let mut frame = Video::empty();
-        let raw = frame.as_mut_ptr();
-        // Video::empty owns an AVFrame. ffmpeg-next follows av_frame_alloc's
-        // allocation convention; validate before assigning the buffer reference.
-        if raw.is_null() {
-            let mut buffer = buffer;
-            ffi::av_buffer_unref(&mut buffer);
-        }
-        ensure!(!raw.is_null(), "allocate shared AVFrame");
+        // A previous read may still occupy this header. No fallible work
+        // remains, and independent references keep their old buffers alive.
+        ffi::av_frame_unref(raw);
         (*raw).buf[0] = buffer;
         (*raw).data[0] = pixels;
         (*raw).data[1] = pixels.add(layout.uv_offset as usize);
         (*raw).linesize[0] = layout.stride as i32;
         (*raw).linesize[1] = layout.stride as i32;
-        super::input_frame::describe(&mut frame, layout.width, layout.height);
-        Ok(frame)
+        super::input_frame::describe(frame, layout.width, layout.height);
+        Ok(())
     }
 }

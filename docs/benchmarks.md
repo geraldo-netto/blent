@@ -161,6 +161,13 @@ intentional hold and tracing overhead. This checks event order only.
 The send-after-EOF test also recovered both slots. Codec references still
 control final release.
 
+T2571 changes only the lifetime of the AVFrame header. Interposing
+`av_frame_alloc` on T418's two-read shared input fixture counted three
+calls before and one after, including the initial header in both runs.
+The test retained the same C producer and slot count. Each lease still
+requires its own AVBuffer. The T2571 regression checks header identity,
+metadata reset and an independently retained previous image.
+
 ## Single-session performance review, December 17, 2026
 
 These are isolated Linux measurements of `84475be0` on a Ryzen 9 7945HX.

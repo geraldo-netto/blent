@@ -78,7 +78,13 @@ impl Producer {
 
     fn frame(&mut self, reader: &mut Reader, value: u8) -> ffmpeg_next::frame::Video {
         assert_eq!(self.command(&format!("frame {value}")), 1);
-        shared::wrap(reader.next(&StopSignal::new().unwrap()).unwrap().unwrap()).unwrap()
+        let mut frame = ffmpeg_next::frame::Video::empty();
+        shared::attach(
+            &mut frame,
+            reader.next(&StopSignal::new().unwrap()).unwrap().unwrap(),
+        )
+        .unwrap();
+        frame
     }
 }
 
@@ -362,6 +368,41 @@ fn t2524_rejected_submission_drops_the_worker_reference() {
     assert_eq!(producer.command("frame 19"), 1);
     assert_eq!(producer.command("frame 20"), 1);
     assert_eq!(producer.command("frame 21"), 0);
+}
+
+#[test]
+fn t2571_reusing_a_header_resets_metadata_without_changing_a_retained_frame() {
+    use ffmpeg_next::{color, ffi, frame::Video, picture};
+    let mut producer = Producer::new();
+    let mut input = two_slots(&mut producer);
+    let stop = StopSignal::new().unwrap();
+    let mut frame = Video::empty();
+    let original = unsafe { frame.as_ptr() };
+    assert_eq!(producer.command("frame 23"), 1);
+    assert!(input.read(&mut frame, &stop).unwrap());
+    assert_eq!(unsafe { frame.as_ptr() }, original);
+    frame.set_pts(Some(42));
+    frame.set_kind(picture::Type::I);
+    frame.set_color_range(color::Range::JPEG);
+    let mut retained = Video::empty();
+    unsafe {
+        (*frame.as_mut_ptr()).flags = ffi::AV_FRAME_FLAG_CORRUPT as i32;
+        assert_eq!(ffi::av_frame_ref(retained.as_mut_ptr(), frame.as_ptr()), 0);
+    }
+    assert_eq!(producer.command("frame 24"), 1);
+    assert!(input.read(&mut frame, &stop).unwrap());
+    assert_eq!(unsafe { frame.as_ptr() }, original);
+    assert_eq!(frame.pts(), None);
+    assert_eq!(frame.kind(), picture::Type::None);
+    assert_eq!(unsafe { (*frame.as_ptr()).flags }, 0);
+    assert_eq!(frame.color_range(), color::Range::MPEG);
+    assert_eq!(frame.color_space(), color::Space::BT709);
+    assert_eq!(frame.data(0)[0], 24);
+    assert_eq!(retained.pts(), Some(42));
+    assert_eq!(retained.data(0)[0], 23);
+    assert_eq!(producer.command("frame 25"), 0);
+    drop(retained);
+    assert_eq!(producer.command("frame 25"), 1);
 }
 
 #[test]
