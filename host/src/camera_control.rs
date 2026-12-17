@@ -14,7 +14,9 @@ use std::{
 use tokio::sync::watch;
 
 pub(crate) mod native;
+mod preview;
 pub use native::Resource as NativeResource;
+use preview::PreviewSink;
 #[cfg(test)]
 mod live_tests;
 #[cfg(test)]
@@ -25,7 +27,7 @@ mod retirement_tests;
 #[derive(Clone)]
 pub struct Report {
     state: watch::Sender<State>,
-    preview: Option<watch::Sender<Option<Arc<CameraPreview>>>>,
+    preview: Option<Arc<PreviewSink>>,
     permit: Option<crate::report_scope::Permit>,
     original: Option<crate::report_scope::Permit>,
     native: Arc<Mutex<native::Tracker>>,
@@ -36,15 +38,12 @@ impl Report {
         state: watch::Sender<State>,
         preview: watch::Sender<Option<Arc<CameraPreview>>>,
     ) -> Self {
-        Self::with_sink(state, Some(preview))
+        Self::with_sink(state, Some(Arc::new(PreviewSink::new(preview, true))))
     }
     pub(crate) fn cli() -> Self {
         Self::with_sink(watch::channel(State::Starting).0, None)
     }
-    fn with_sink(
-        state: watch::Sender<State>,
-        preview: Option<watch::Sender<Option<Arc<CameraPreview>>>>,
-    ) -> Self {
+    fn with_sink(state: watch::Sender<State>, preview: Option<Arc<PreviewSink>>) -> Self {
         Self {
             state,
             preview,
@@ -110,18 +109,20 @@ impl Report {
         media_control::wait_native(|| self.native_retired(), || self.update(State::Stopping)).await;
     }
     pub fn preview(&self) -> Option<Arc<CameraPreview>> {
-        self.preview.as_ref()?.borrow().clone()
+        self.preview.as_ref()?.current()
     }
-    pub(crate) fn wants_preview(&self) -> bool {
-        self.preview.is_some()
-    }
-    pub fn publish_preview(&self, preview: Option<Arc<CameraPreview>>) {
-        self.publish(|| self.replace_preview(preview));
-    }
-    fn replace_preview(&self, preview: Option<Arc<CameraPreview>>) {
-        if let Some(sink) = &self.preview {
-            sink.send_replace(preview);
-        }
+
+    /// Build outside all locks. Recheck session and visibility before handoff.
+    pub fn publish_preview(&self, build: impl FnOnce() -> Option<Arc<CameraPreview>>) -> bool {
+        let Some(sink) = &self.preview else {
+            return false;
+        };
+        let mut ticket = None;
+        self.publish(|| ticket = sink.ticket());
+        let Some(ticket) = ticket else { return false };
+        let frame = build();
+        self.publish(|| sink.commit(ticket, frame));
+        true
     }
 
     /// Owning workflow progress: Paused/Finished require actual native settlement.
@@ -137,7 +138,9 @@ impl Report {
     pub fn update(&self, state: State) {
         self.publish(|| {
             if state != State::Streaming {
-                self.replace_preview(None);
+                if let Some(sink) = &self.preview {
+                    sink.clear();
+                }
             }
             self.state.send_replace(state);
         });
@@ -148,7 +151,7 @@ pub struct Controller {
     active: Mutex<Option<Arc<Session>>>,
     supervisor: Supervisor<Arc<Session>>,
     state: watch::Receiver<State>,
-    preview: watch::Receiver<Option<Arc<CameraPreview>>>,
+    preview: Arc<PreviewSink>,
 }
 
 impl Controller {
@@ -166,8 +169,8 @@ impl Controller {
         Fut: Future<Output = Result<()>>,
     {
         let (status, state) = watch::channel(State::Stopped);
-        let (images, preview) = watch::channel(None);
-        let policy = CameraPolicy(Report::new(status, images));
+        let preview = Arc::new(PreviewSink::new(watch::channel(None).0, false));
+        let policy = CameraPolicy(Report::with_sink(status, Some(preview.clone())));
         let supervisor = Supervisor::spawn(pool, "blent-camera", policy, session)?;
         Ok(Self {
             active: Mutex::new(None),
@@ -215,13 +218,17 @@ impl CameraBackend for Controller {
     fn state(&self) -> State {
         self.state.borrow().clone()
     }
+    fn set_preview_visible(&self, visible: bool) {
+        self.preview.set_visible(visible);
+    }
     fn preview(&self) -> Option<Arc<CameraPreview>> {
-        self.preview.borrow().clone()
+        self.preview.current()
     }
 }
 
 impl Drop for Controller {
     fn drop(&mut self) {
+        self.preview.set_visible(false);
         if let Some(session) = self.active.get_mut().unwrap().take() {
             session.close();
         }

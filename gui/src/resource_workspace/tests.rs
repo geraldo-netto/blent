@@ -34,6 +34,7 @@ impl CameraBackend for Camera {
     fn close(self: Box<Self>) -> blent_config::retirement::Fence {
         blent_config::retirement::Fence::Complete
     }
+    fn set_preview_visible(&self, _: bool) {}
     fn preview(&self) -> Option<Arc<blent_config::camera::CameraPreview>> {
         None
     }

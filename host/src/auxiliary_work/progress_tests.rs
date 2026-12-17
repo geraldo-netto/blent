@@ -51,7 +51,7 @@ impl Reports {
             // Last callbacks may run before native retirement. Cutoff must seal
             // them; a retained clone never becomes current in a later attempt.
             camera.update(CameraState::Waiting);
-            camera.publish_preview(None);
+            camera.publish_preview(|| None);
             audio.update(AudioState::Streaming, "late old callback");
             result
         }
@@ -236,7 +236,7 @@ async fn t1085_scoped_preview_release_and_native_proof_ownership_are_independent
     let audio = reports.audio.scoped(permit);
     let frame = Arc::new(CameraPreview::new(Lens::Front, [1, 1], vec![0; 4]).unwrap());
     let old = Arc::downgrade(&frame);
-    camera.publish_preview(Some(frame.clone()));
+    camera.publish_preview(|| Some(frame.clone()));
     assert!(reports.camera.preview().is_some());
     let pool = Pool::new(1).unwrap();
     let admitted = pool.reserve().unwrap();
@@ -244,7 +244,7 @@ async fn t1085_scoped_preview_release_and_native_proof_ownership_are_independent
     reports.progress(Phase::Retiring);
     assert!(reports.camera.preview().is_none());
     assert!(audio.reserve_native().is_err());
-    camera.publish_preview(Some(frame));
+    camera.publish_preview(|| Some(frame));
     assert!(
         old.upgrade().is_none(),
         "T1085 revoked preview retained stale frame"

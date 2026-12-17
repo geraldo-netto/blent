@@ -263,7 +263,6 @@ impl App {
         self.microphone.maintain_start(ctx);
         self.speakers.maintain_start(ctx);
         self.nfc.maintain(ctx);
-        self.camera.maintain_preview(ctx);
     }
 
     fn show_window(&mut self, ctx: &egui::Context) {
@@ -280,6 +279,7 @@ impl App {
         let devices = self.workspace_devices(&status);
         self.reconcile_selection(&devices);
         self.show_workspace_navigation(ctx, &devices);
+        self.camera.maintain_preview(ctx, self.tab == Tab::Camera);
         egui::CentralPanel::default().show(ctx, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
             egui::ScrollArea::vertical()

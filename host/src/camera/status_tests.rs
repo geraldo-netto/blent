@@ -146,3 +146,91 @@ async fn t2540_cli_tracks_freshness_without_retaining_a_preview() {
     assert!(work.as_mut().now_or_never().is_none());
     assert_eq!(report.state(), State::Waiting);
 }
+
+fn preview_controller() -> (control::Controller, Report) {
+    use blent_config::camera::CameraBackend;
+    let (send, receive) = std::sync::mpsc::channel();
+    let owner = control::Controller::new(move |_, mut stop, report| {
+        let send = send.clone();
+        async move {
+            send.send(report).unwrap();
+            let _ = stop.changed().await;
+            Ok(())
+        }
+    })
+    .unwrap();
+    owner.start(CameraProfile::default()).unwrap();
+    (owner, receive.recv_timeout(Duration::from_secs(2)).unwrap())
+}
+
+#[tokio::test(start_paused = true)]
+async fn t2541_hidden_frames_skip_conversion_until_fresh_return() {
+    use blent_config::camera::CameraBackend;
+    use futures_util::FutureExt;
+    let (owner, report) = preview_controller();
+    let options = CameraOptions {
+        profile: CameraProfile {
+            width: 1920,
+            height: 1080,
+            lens: blent_config::camera::Lens::Front,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let frames = [watch::channel(None).0, watch::channel(None).0];
+    let pixels = Arc::new(vec![128; 1920 * 1080 * 3 / 2]);
+    let mut work = Box::pin(frame_status(&frames, &options, &report));
+    assert!(work.as_mut().now_or_never().is_none());
+    for visible in [false, true, false, true] {
+        assert!(owner.preview().is_none());
+        let mut cpu = 0;
+        for _ in 0..24 {
+            frames[0].send_replace(Some(outputs::Frame::new(pixels.clone())));
+            let start = crate::allocation_probe::cpu_ns();
+            let (poll, counts) = crate::allocation_probe::measure(|| work.as_mut().now_or_never());
+            cpu += crate::allocation_probe::cpu_ns() - start;
+            assert!(poll.is_none());
+            assert_eq!(report.state(), State::Streaming);
+            assert_eq!(counts.requested_bytes >= 640 * 360 * 4, visible);
+            assert_eq!(owner.preview().is_some(), visible);
+            tokio::time::advance(Duration::from_millis(201)).await;
+        }
+        eprintln!(
+            "T2541 visible={visible} thread CPU ns per poll {}",
+            cpu / 24
+        );
+        owner.set_preview_visible(false);
+        assert!(owner.preview().is_none());
+        tokio::time::advance(Duration::from_secs(2)).await;
+        assert!(work.as_mut().now_or_never().is_none());
+        assert_eq!(report.state(), State::Waiting);
+        owner.set_preview_visible(!visible);
+    }
+    owner.stop();
+}
+
+#[test]
+fn t2541_hide_and_stop_cut_off_inflight_publication() {
+    use blent_config::camera::{CameraBackend, CameraPreview, Lens};
+    let (owner, report) = preview_controller();
+    let frame = Arc::new(CameraPreview::new(Lens::Front, [2, 2], vec![0; 16]).unwrap());
+    assert!(!report.publish_preview(|| panic!("hidden")));
+    owner.set_preview_visible(true);
+    assert!(report.publish_preview(|| {
+        owner.set_preview_visible(false);
+        owner.set_preview_visible(true);
+        Some(frame.clone())
+    }));
+    assert!(owner.preview().is_none());
+    assert!(report.publish_preview(|| {
+        owner.stop();
+        let limit = std::time::Instant::now() + Duration::from_secs(2);
+        while owner.state() != State::Stopped {
+            assert!(std::time::Instant::now() < limit);
+            std::thread::yield_now();
+        }
+        Some(frame.clone())
+    }));
+    assert!(owner.preview().is_none());
+    assert!(!report.publish_preview(|| panic!("revoked")));
+}

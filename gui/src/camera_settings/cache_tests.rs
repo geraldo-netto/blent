@@ -4,6 +4,7 @@ use std::{cell::RefCell, rc::Rc, sync::Arc};
 
 struct Backend {
     state: Rc<RefCell<CameraState>>,
+    visible: Rc<std::cell::Cell<bool>>,
     frame: Rc<RefCell<Option<Arc<CameraPreview>>>>,
 }
 impl CameraBackend for Backend {
@@ -25,6 +26,9 @@ impl CameraBackend for Backend {
     }
     fn state(&self) -> CameraState {
         self.state.borrow().clone()
+    }
+    fn set_preview_visible(&self, visible: bool) {
+        self.visible.set(visible);
     }
     fn preview(&self) -> Option<Arc<CameraPreview>> {
         self.frame.borrow().clone()
@@ -54,6 +58,7 @@ fn t1458_hidden_tab_releases_cache_on_backend_terminal_states() {
         populate(&mut app, &context, frame);
         let allocated = context.tex_manager().read().num_allocated();
         app.camera.backend = Some(Box::new(Backend {
+            visible: Default::default(),
             state: Rc::new(RefCell::new(state)),
             frame: Rc::new(RefCell::new(None)),
         }));
@@ -71,13 +76,14 @@ fn t1458_hidden_tab_expires_cache_even_if_backend_keeps_frame() {
     let weak = Arc::downgrade(&frame);
     let retained = Rc::new(RefCell::new(Some(frame.clone())));
     app.camera.backend = Some(Box::new(Backend {
+        visible: Default::default(),
         state: Rc::new(RefCell::new(CameraState::Streaming)),
         frame: retained.clone(),
     }));
     populate(&mut app, &context, frame);
     let allocated = context.tex_manager().read().num_allocated();
     crate::tests::window_test_frame(&mut app, &context, Vec::new());
-    assert_eq!(context.tex_manager().read().num_allocated(), allocated);
+    assert_eq!(context.tex_manager().read().num_allocated(), allocated - 1);
     std::thread::sleep(blent_config::camera::FRESH_FRAME_AGE);
     crate::tests::window_test_frame(&mut app, &context, Vec::new());
     assert_eq!(
@@ -87,4 +93,25 @@ fn t1458_hidden_tab_expires_cache_even_if_backend_keeps_frame() {
     );
     retained.borrow_mut().take();
     assert!(weak.upgrade().is_none());
+}
+
+#[test]
+fn t2541_hidden_tab_immediately_releases_fresh_texture() {
+    let (_root, mut app) = crate::tests::settings_test_app(crate::Tab::About);
+    let context = egui::Context::default();
+    let frame = Arc::new(CameraPreview::new(Lens::Front, [2, 2], vec![127; 16]).unwrap());
+    let visible = Rc::new(std::cell::Cell::new(true));
+    app.camera.backend = Some(Box::new(Backend {
+        visible: visible.clone(),
+        state: Rc::new(RefCell::new(CameraState::Streaming)),
+        frame: Rc::new(RefCell::new(Some(frame.clone()))),
+    }));
+    populate(&mut app, &context, frame);
+    let allocated = context.tex_manager().read().num_allocated();
+    crate::tests::window_test_frame(&mut app, &context, Vec::new());
+    assert_eq!(context.tex_manager().read().num_allocated(), allocated - 1);
+    assert!(!visible.get());
+    app.tab = crate::Tab::Camera;
+    crate::tests::window_test_frame(&mut app, &context, Vec::new());
+    assert!(visible.get());
 }

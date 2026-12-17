@@ -128,6 +128,8 @@ pub trait CameraBackend {
     fn stop(&self);
     fn adjust(&self, profile: &CameraProfile) -> Result<adjustments::Status>;
     fn state(&self) -> CameraState;
+    /// GUI demand only. Hiding discards cached images and invalidates in-flight thumbnails.
+    fn set_preview_visible(&self, visible: bool);
     fn preview(&self) -> Option<Arc<CameraPreview>>;
 }
 

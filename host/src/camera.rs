@@ -311,17 +311,19 @@ async fn frame_status(frames: &[outputs::Frames; 2], options: &CameraOptions, st
         };
         expires = Some(frame.published + outputs::FRESH_FRAME_AGE);
         status.update(State::Streaming);
-        if status.wants_preview() && tokio::time::Instant::now() >= next_preview {
-            let preview = blent_config::camera::CameraPreview::from_yuv420(
-                options.lens,
-                options.width,
-                options.height,
-                &frame.pixels,
-                frame.published.into_std(),
-            )
-            .ok()
-            .map(std::sync::Arc::new);
-            status.publish_preview(preview);
+        if tokio::time::Instant::now() >= next_preview
+            && status.publish_preview(|| {
+                blent_config::camera::CameraPreview::from_yuv420(
+                    options.lens,
+                    options.width,
+                    options.height,
+                    &frame.pixels,
+                    frame.published.into_std(),
+                )
+                .ok()
+                .map(std::sync::Arc::new)
+            })
+        {
             next_preview = tokio::time::Instant::now() + std::time::Duration::from_millis(200);
         }
     }

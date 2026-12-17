@@ -360,6 +360,17 @@ and 516/520 versus 513/519 at 0°. Final frame hashes matched per angle.
 Input reset was outside timing. The quarter turns map 606×1080 active
 luma samples instead of 1920×1080. Metering still sees the original image.
 
+### Camera tab visibility (T2541)
+
+Linux release test `t2541_hidden_frames_skip_conversion_until_fresh_return`
+polled the live status task with the same 1080p input at 201 ms of simulated
+time between frames. Each block contained 24 fresh frames. Thread CPU per
+poll including allocation instrumentation was 1.21 and 0.77 µs in the two
+hidden blocks versus 853.80 and 789.76 µs visible. The 48 hidden polls
+allocated zero thumbnail-sized buffers and published no previews. All 48
+visible polls allocated and published previews. Streaming status and expiry
+remained active throughout. Explicit preview sinks remain enabled.
+
 ## Single-session performance review, December 17, 2026
 
 This section records the pre-optimization baseline. References to current
