@@ -15,6 +15,221 @@ When extending a benchmark, import the module that owns the operation.
 For example, `codec_latency` owns paced replay, `codec_artifacts` owns packet
 and fixture framing, and `decoder_device` drives individual decoder trials.
 
+## Single-session performance review, December 17, 2026
+
+These are isolated Linux measurements of `84475be0` on a Ryzen 9 7945HX.
+No tablet, live display, USB endpoint, camera device or GPU was exercised.
+The benchmark variants ran outside the checkout. CPU frequency and other
+system activity were uncontrolled. Times below describe the measured stage
+only. They cannot be added to predict display latency.
+
+Start with work that avoids touching bytes altogether. The measured cases
+favor skipping unused previews (T2540), proving an identity luma map
+(T2529), and avoiding an old-frame copy when another reference exists
+(T2609). For encoded display data, test T2411 and T2602 together. A faster
+scanner alone leaves the multi-slice copy in place.
+
+### Camera processing
+
+At 1920×1080 with bright luma cycling through 160–235, Auto started at
+gamma 1 and stayed there. The default 40% strength rebuilt a lookup table
+and rewrote all 2,073,600 luma bytes per frame. The zero-strength control
+kept metering and smoothing but skipped those steps. Each output matched
+the entire original YUV420 frame in all 2,688 of 2,688 calls across both
+sizes and settings.
+
+| Frame size | Auto at 40% | Auto at 0% |
+| --- | ---: | ---: |
+| 1280×720 | 238.8 µs | 4.4 µs |
+| 1920×1080 | 519.7 µs | 3.9 µs |
+
+These are medians of seven trial medians, 96 calls per trial, alternating
+setting order on CPU 4. T2529 concerns skipping an identity mapping with
+the user's strength intact. Dark scenes and transitions can require the
+full correction. The zero-strength run is a cost reference. A shortcut at
+40% still needs validation.
+
+`CameraPreview::from_yuv420` took 816.2 µs at 1280×720 and 858.9 µs at
+1920×1080. Trial medians ranged from 815.6 to 1182.3 µs and 858.7 to
+859.5 µs respectively. This includes allocation and conversion, excluding
+destruction and upload. Each input byte was its index modulo 251. All
+1,344 of 1,344 results had the expected 640×360 shape and 921,600-byte
+length. The probe did not check colors. Each size ran seven trials of
+96 calls on CPU 4, using the median of the seven middle samples.
+
+The CLI drops its preview receiver at startup. The status task still
+builds previews on fresh frames, spacing them at least 200 ms apart.
+The GUI keeps a receiver even when the camera tab is hidden. T2540 and
+T2541 cover those distinct demand signals. Separately, each of the two
+output jobs owns a black frame. At 1080p a shared immutable frame would
+remove one 3,110,400-byte payload allocation (T2545).
+
+Separately, `common/benches/camera_transform.rs` measured 500.6 µs per 90°
+turn and 149.2 µs per 180° turn at 1920×1080 without mirroring. Each is the
+median of five 60-frame means on CPU 4. The quarter turn includes a scratch
+copy, scaling, rotation and padding. T2424 and T2530 need separate attribution.
+
+### Annex B scanning
+
+T2515 compared `annex_b_offsets` with a reusable `memchr` 2.8.1
+`memmem::Finder` for `00 00 01`, extending the start back one byte when the
+preceding byte was zero. Both produced identical ordered start and header
+offsets for all 120 generated packets and all 88,573 strings of length 0–10
+over bytes 0, 1 and 2, including incomplete trailing headers.
+
+| Input per scan | Current | Finder |
+| --- | ---: | ---: |
+| H.264, mean per packet | 42.53 µs | 1.10 µs |
+| 16 KiB of repeated `00 00 01 41` | 4.94 µs | 20.53 µs |
+| Six bytes, one four-byte prefix | 1.15 ns | 9.20 ns |
+
+FFmpeg 6.1.1 encoded 120 frames of `testsrc2` at 1920×1080 and 60 fps
+using libx264, two threads, ultrafast, zerolatency, CRF 18 and GOP 60.
+FFprobe packet lengths partitioned 9,010,251 bytes. Each trial scanned the
+stream 16 times, the dense control 256 times and the tiny control 100,000
+times. Values are medians of seven trial means per input with alternating
+order on CPU 4. Rust 1.100.1 optimized both probes. Timing excludes finder
+construction, checksumming, packet assembly and delivery. Keep a short and
+dense input control when comparing search strategies.
+
+### Where encoded packets still copy
+
+FFmpeg decoded 120 of 120 frames from the generated stream. Of its
+120 packets, 118 contained two non-IDR slices and the other two contained
+parameter sets and IDR slices. The 118 packets accounted for 8,768,610
+of 9,010,251 encoded bytes. Each had a first slice followed by a
+continuation. The layout inventory used FFprobe boundaries, Annex B start
+codes and the first bit of each slice payload.
+
+At `84475be0`, `AnnexBPacketizer::complete_packet` takes the allocation
+only for an exact-sized ordinary single slice without pending prefix data.
+The 118 two-slice packets therefore enter assembly even with exact-sized
+reads. This is a byte count inferred from the code and packet layout.
+It does not measure allocator or memory bus traffic. T2602 needs a
+complete-picture validation pass before transferring unchanged bytes.
+Keep the existing rejection of a second picture and charge all retained
+capacity through the last reader. T2603 separately covers rewritten
+keyframes where the output order can differ.
+
+### Overwriting retained FIFO input
+
+The native worker already reads aligned FIFO input into the encoder's
+planes. Before reading, `encoder_frame.rs` calls
+[`av_frame_make_writable`](https://ffmpeg.org/doxygen/trunk/group__lavu__frame.html).
+With another reference alive this copies the old pixels, even though
+the next complete input overwrites them. T2609 concerns this conditional
+copy. Padded rows have a separate staging cost (T2525).
+
+| 1920×1080 NV12, prepare and overwrite | Current detach | Replace only if retained |
+| --- | ---: | ---: |
+| Exclusive input | 43.57 µs | 43.61 µs |
+| One extra reference | 91.79 µs | 44.00 µs |
+
+The isolated GCC 13.3.0 `-O3` probe used libavutil 58.29.100, CPU 4,
+32-byte alignment, prebuilt planes and seven trials per condition,
+alternating implementation order. Each trial had 16 warmups followed by
+96 timed calls. Values are medians of trial medians. Replacement dropped
+the worker reference, allocated new buffers and set color fields before
+overwriting. Cloning the reference, checking results and dropping the old
+reference were outside timing. All 3,136 refills including warmups
+preserved the expected visible bytes and four color fields, as did all
+1,568 retained originals. A separate AddressSanitizer and UndefinedBehaviorSanitizer
+run with leak detection reported no errors. Actual FIFO reads, codec
+retention frequency, metadata beyond those fields, failure paths and
+end-to-end latency remain unmeasured.
+
+### EVDI conversion and worker scaling
+
+The GCC 13.3.0 `-O3` replay used `scripts/benchmarks/c-review-conversion.c`
+with 1920×1080 BGRA, 64 bytes of row padding, scale 1, one worker on CPU 4
+and a full-output scalar oracle. A fixture variant replaced case 5 with
+three 16×64 rectangles at x = 0, 952 and 1904, y = 100. The two gaps are
+each 936 pixels, below the half-width threshold of 960. The current row
+history therefore converts 122,880 source pixels for 3,072 touched.
+
+| Damage | Current spans | Experimental 32-pixel tiles |
+| --- | ---: | ---: |
+| Three separated rectangles | 26.98 µs | 9.38 µs |
+| Two edge rectangles | 3.15 µs | 5.48 µs |
+| One 16-pixel vertical strip | 23.87 µs | 41.31 µs |
+| Whole frame | 462.00 µs | 472.00 µs |
+
+Each cell is the median of seven conversion medians with 16 warmups and
+96 timed calls per trial, alternating order. Marking is timed separately.
+T2516 needs an adaptive choice. A blanket tile switch would lose the
+existing two-rectangle advantage.
+
+The original case 5 with 30 two-pixel strips took 24.23 µs with spans
+and 80.22 µs with tiles at scale 1. The tile variant still uses the span
+summary to choose a kernel and invokes it per run (T2656). Fewer converted
+pixels alone did not predict time. Across both fixtures, scales 1 and 2,
+and the worker sweep below, all 180 of 180 process runs compared one
+initial full output successfully with the scalar oracle. Timed repetitions
+were not separately checked.
+
+On CPUs 0–7, the unmodified whole-frame replay gave the following medians
+of five trials, reversing worker order each trial. Process CPU includes
+marking and timing overhead. Eight participants minimized the measured
+median here, with higher total CPU per frame.
+
+| Participants including caller | Median conversion | 95th percentile | Process CPU/frame |
+| ---: | ---: | ---: | ---: |
+| 1 | 475.4 µs | 509.0 µs | 480.1 µs |
+| 2 | 246.8 µs | 264.7 µs | 490.7 µs |
+| 4 | 133.6 µs | 159.1 µs | 513.1 µs |
+| 8 | 79.7 µs | 143.9 µs | 547.3 µs |
+
+Separately, `damage_regions.c` case 3 rotated 1280×800 full frames on
+CPUs 2–5. Four jobs ran at each scale. Median conversion times were 70.0,
+41.0, 192.9 and 25.0 µs for scales 1–4 respectively, across seven trials
+of 128 frames each. Output dimensions differ. Scale 3 uses the portable
+kernel and needs a same-scale comparison (T2517). T2518 concerns how many
+threads the helper starts, distinct from how many it wakes per frame.
+The 28 scale runs reported checksums without an independent pixel oracle.
+
+### Copy boundaries and ownership
+
+Each proposed change below removes work at one boundary. Include retained
+capacity, queue pressure and tail latency in comparisons. A smaller copy
+can be cheaper than pinning a large backing for a slow reader.
+
+| Boundary | Current behavior | Experiment and release condition |
+| --- | --- | --- |
+| EVDI → native encoder | Shared raw input already lends a read-only slot. Automatic selection is restricted to eligible libx264. | Compare other supported pairs with FIFO (T2617). Release the worker reference promptly (T2524). Only the final codec reference returns the slot. |
+| Encoder worker → parent | The worker borrows one compressed packet through vectored writes. The parent reads a fresh allocation. The retained native allocator is test-only. | Test immutable shared encoded storage (T2612) before direct codec allocation (T2613). Account for the entire backing until both native and viewer use end. |
+| Host and Android USB receive | Both stage a complete payload and then copy it to a channel ring. | Reserve unpublished spans (T2479, T2491). Recheck the generation after complete input. Return credit after consumption and flush. |
+| Local USB send | Full buffers transfer ownership. Short reads copy into compact payloads. | Compare charged subranges (T2478, T2465) and recycling full buffers (T2632, T2633). Wait for the last native write and final queue fragment. |
+| Android decoder | Production stages compressed bytes. Direct synchronous input is replay-only and previously showed little latency benefit. | Measure CPU and slot hold on large IDRs (T2665). Close the channel on retirement and wait for native fill to return. |
+| Camera | The tablet sends segments from a borrowed codec view. The host can copy the rest of a packet after a changed SPS and a whole frame for quarter turns. | Test gathering writes (T2622, T2618) and direct rotation into an unpublished slot (T2424). Retain views through complete writes. |
+| Speaker and microphone | The host speaker bridge decodes then serializes unchanged PCM. Android already hands off aligned uncorrected speaker samples. | Read into final wire storage (T2477), keep correction storage separate (T2464), and compare direct identity-rate microphone output (T2627). Retire native loans before reuse. |
+
+### DMA feasibility
+
+At 1920×1080 and 60 full frames/s, packed NV12 carries 186,624,000 bytes/s
+across **each** raw boundary. This is payload arithmetic. Actual memory bus
+traffic, device copies and stalls require native measurements.
+
+* **Display (T2521, T2522, T2538).** The registered EVDI buffer is a CPU
+  pointer. Shared slots avoid the raw pipe but still feed a VAAPI upload.
+  A DMA-BUF experiment needs an exportable source for the intended output,
+  compatible import and [synchronization](https://docs.kernel.org/driver-api/dma-buf.html)
+  through the last consumer. Compare both CPU and render latency given the
+  opposite trends in the removed GPU prototype below.
+* **Direct USB accessory (T2510, T2511, T2539).** Compare
+  [libusb device memory and asynchronous transfers](https://libusb.sourceforge.io/api-1.0/group__libusb__asyncio.html)
+  separately. Persistent DMA allocation can fail. The two 64 KiB buffers,
+  parent pipes and endpoint packet termination have distinct costs. These
+  experiments do not apply to ADB.
+* **Camera (T2531).** The decoder emits CPU YUV420 and the output worker
+  writes a frame at a time. Verify [V4L2 DMA-BUF import](https://docs.kernel.org/userspace-api/media/v4l/dmabuf.html)
+  on the actual output queue and identify a compatible producer first.
+  Retain safe CPU access for preview and image processing.
+
+The external evidence directory is
+`/backups/disk2/blent-work/perf-84475be0.JGvGxVk7/`.
+It contains the fixture variant, probe sources, compiler metadata, generated
+stream, packet lengths, trial records and per-function complexity scores.
+
 ## Cursor cadence on mixed refresh rates
 
 On December 12, 2026, the Linux continuous cursor worker updated its X11 sprite
