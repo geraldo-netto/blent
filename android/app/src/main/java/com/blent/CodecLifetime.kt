@@ -6,7 +6,10 @@ import kotlinx.coroutines.flow.first
 
 /** Retirement closes admission immediately. Native destruction waits for every
  * operation that borrowed the codec; a stuck driver keeps its own storage alive. */
-internal class CodecLifetime(override val codec: MediaCodec) : DecoderCodecAccess {
+internal class CodecLifetime(
+    override val codec: MediaCodec,
+    private val park: Object.(Long) -> Unit = { wait(it) },
+) : DecoderCodecAccess {
     companion object {
         // Activity recreation replaces DecoderSession, so an unfinished native
         // retirement must close admission across receiver instances as well.
@@ -84,7 +87,7 @@ internal class CodecLifetime(override val codec: MediaCodec) : DecoderCodecAcces
     // even if the device emits output without a matching picture submission.
     fun waitIfIdle() {
         synchronized(gate) {
-            if (!retired && pendingPictures == 0L) gate.wait(200)
+            if (!retired && pendingPictures == 0L) gate.park(200)
         }
     }
 

@@ -54,22 +54,43 @@ class StartupCodecShadow : ShadowMediaCodec() {
 @Config(sdk = [27, 34], shadows = [StartupCodecShadow::class])
 class DecoderStartupTest {
     @org.junit.After fun awaitFixtureRetirement() = awaitDecoderRetirement()
+    private class ControlledPark {
+        val calls = AtomicInteger()
+        val entered = java.util.concurrent.LinkedBlockingQueue<Long>()
+        var expire = false
+        val park: Object.(Long) -> Unit = { millis ->
+            calls.incrementAndGet()
+            entered.add(millis)
+            if (!expire) wait()
+        }
+
+        fun checkWake(owner: CodecLifetime, wake: () -> Unit) {
+            val task = java.util.concurrent.FutureTask { owner.waitIfIdle() }
+            val worker = Thread(task).apply { start() }
+            try {
+                assertEquals(200L, entered.poll(5, TimeUnit.SECONDS))
+                wake()
+                task.get(5, TimeUnit.SECONDS)
+            } finally {
+                worker.interrupt()
+                worker.join()
+            }
+        }
+    }
+
     @Test fun t2680ReorderedSubmissionAndRetirementWakeIdleOutput() {
-        val owner = CodecLifetime(MediaCodec.createDecoderByType("video/avc"))
+        val probe = ControlledPark()
+        val owner = CodecLifetime(MediaCodec.createDecoderByType("video/avc"), probe.park)
         try {
             owner.pictureReleased()
             owner.pictureQueued()
-            val idle = parkedWorker(owner)
-            owner.pictureQueued()
-            idle.join(1000)
-            assertFalse(idle.isAlive)
-            // While output is outstanding a native timeout must immediately retry.
+            probe.checkWake(owner, owner::pictureQueued)
+            probe.expire = true
             owner.waitIfIdle()
+            assertEquals("T2687 outstanding output cannot park", 1, probe.calls.get())
             owner.pictureReleased()
-            val stopped = parkedWorker(owner)
-            owner.retire()
-            stopped.join(1000)
-            assertFalse(stopped.isAlive)
+            probe.expire = false
+            probe.checkWake(owner, owner::retire)
             assertNull(owner.use { fail("T2680 retired codec borrowed") })
         } finally {
             owner.retire()
@@ -78,11 +99,23 @@ class DecoderStartupTest {
         }
     }
 
-    private fun parkedWorker(owner: CodecLifetime): Thread {
-        val worker = Thread { owner.waitIfIdle() }.apply { start() }
-        while (worker.isAlive && worker.state != Thread.State.TIMED_WAITING) Thread.yield()
-        assertEquals(Thread.State.TIMED_WAITING, worker.state)
-        return worker
+    @Test fun t2687ExpiryAllowsRecheckAndAdmissionCutoffWakesWaiter() {
+        val probe = ControlledPark()
+        val owner = CodecLifetime(MediaCodec.createDecoderByType("video/avc"), probe.park)
+        try {
+            probe.expire = true
+            owner.waitIfIdle()
+            assertEquals(200L, probe.entered.remove())
+            probe.expire = false
+            probe.checkWake(owner, owner::closeAdmission)
+            probe.expire = true
+            owner.waitIfIdle()
+            assertEquals(2, probe.calls.get())
+        } finally {
+            owner.retire()
+            owner.awaitRetirement(5000)
+            assertTrue(owner.finished)
+        }
     }
 
     @Test fun t1877IdleWaitRetainsOriginalCodecUntilDequeueReturns() {
