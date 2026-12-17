@@ -4,7 +4,8 @@
 #[test]
 fn t793_offline_generated_replay_builds_and_matches_fifo_shared_output() {
     let mut command = std::process::Command::new("python3");
-    command.arg(concat!(
+    // T2673 must locate the benchmark's sibling modules without PYTHONPATH.
+    command.arg("-I").arg(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/tests/shared_encode_replay.py"
     ));

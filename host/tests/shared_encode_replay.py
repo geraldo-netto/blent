@@ -10,13 +10,16 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location('replay', ROOT / 'scripts/benchmarks/shared-encode.py')
 REPLAY = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(REPLAY)
+with patch.object(sys, 'path', [str(ROOT / 'scripts/benchmarks'), *sys.path]):
+    SPEC.loader.exec_module(REPLAY)
 
 
 class GeneratedReplayTests(unittest.TestCase):
