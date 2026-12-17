@@ -56,6 +56,9 @@ static inline void subtract_damage(pixel_row_t *row, pixel_span_t gap, pixel_spa
 
 static inline void pixel_row_merge(pixel_row_t *row, pixel_span_t x)
 {
+    /* A contained rectangle can still dirty pixels inside a retained gap. */
+    if (row->gap.begin == row->gap.end && x.begin >= row->begin && x.end <= row->end)
+        return;
     pixel_row_t merged = {.begin = row->begin, .end = row->end};
     subtract_damage(&merged, row->gap, x);
     subtract_damage(&merged, row->second, x);
@@ -72,12 +75,33 @@ static inline void pixel_row_merge(pixel_row_t *row, pixel_span_t x)
     *row = merged;
 }
 
-static inline void pixel_damage_merge(unsigned char *mask, pixel_row_t *spans, pixel_span_t rows, pixel_span_t x) {
+/* Each byte covers up to eight clipped rows. A clean mask makes every
+ * previous span in that group invalid, independent of the stored bytes. */
+static inline void pixel_damage_merge(unsigned char *mask, pixel_row_t *spans, pixel_span_t rows, pixel_span_t x)
+{
     if (!spans) return;
-    for (int cy = rows.begin; cy < rows.end; cy++) {
-        if (!(mask[cy / 8] & (1u << (cy % 8))))
-            spans[cy] = (pixel_row_t){.begin=x.begin, .end=x.end};
-        else pixel_row_merge(&spans[cy], x);
+    pixel_row_t initial = {.begin = x.begin, .end = x.end};
+    int cy = rows.begin;
+    while (cy < rows.end)
+    {
+        unsigned dirty = mask[cy / 8];
+        int next = (cy / 8 + 1) * 8;
+        if (next > rows.end) next = rows.end;
+        if (dirty == 0)
+        {
+            for (; cy < next; cy++)
+                spans[cy] = initial;
+        }
+        else
+        {
+            for (; cy < next; cy++)
+            {
+                if (dirty & (1u << (cy % 8)))
+                    pixel_row_merge(&spans[cy], x);
+                else
+                    spans[cy] = initial;
+            }
+        }
     }
 }
 

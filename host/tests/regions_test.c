@@ -197,7 +197,42 @@ static void region_kernel_matrix(void) {
     }
 }
 
-static void region_suite(void) {
+/* T2678: a clean bit invalidates even a plausible old span. Exercise every
+ * byte pattern, partial bytes, a retained gap and overlap inside that gap. */
+static void repeated_strip(void)
+{
+    frame_exchange_t f = FRAME_EXCHANGE_INITIALIZER;
+    frame_exchange_resize(&f, 640, 46);
+    for (int pattern = 0; pattern <= 255; pattern++)
+    {
+        frame_exchange_mark_all(&f);
+        memset(f.dirty_fill, pattern, 3);
+        frame_exchange_damage_rect(&f, 100, 2, 108, INT_MAX, 1);
+        frame_exchange_damage_rect(&f, 102, 4, 106, 44, 1);
+        frame_exchange_damage_rect(&f, 600, 2, 606, 46, 1);
+        frame_exchange_damage_rect(&f, 220, 2, 228, 46, 1);
+        assert((f.dirty_fill[0] & 1) == (pattern & 1));
+        for (int cy = 1; cy < 23; cy++)
+        {
+            assert(f.dirty_fill[cy / 8] & (1u << (cy % 8)));
+            pixel_row_t row = f.spans_fill[cy];
+            if (pattern & (1u << (cy % 8)))
+            {
+                assert(row.begin == 0 && row.end == 640 && pixel_row_split(row) == 0);
+                continue;
+            }
+            assert(row.begin == 100 && row.end == 606);
+            assert(row.gap.begin == 228 && row.gap.end == 600);
+            assert(row.second.begin == 108 && row.second.end == 220);
+        }
+    }
+    frame_exchange_free(&f);
+    pthread_mutex_destroy(&f.mutex);
+}
+
+static void region_suite(void)
+{
+    repeated_strip();
     region_bounds();
     invalid_region_scale();
     for (int scale = 1; scale <= 4; scale++) region_lifecycle(scale);

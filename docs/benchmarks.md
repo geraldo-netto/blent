@@ -411,6 +411,15 @@ FILE concatenates each big-endian u32 payload length, one key flag byte
 The framed input SHA-256 was
 `4795006b416c261d2271e7eaa133d31afebca6e04e970f44d7268b1879f719e0`.
 
+### Repeated damage (T2678)
+
+On Dec 17, 12 alternating pairs of 128-frame replays at 1280×800 on CPUs
+8–11 compared 84ea90fb with the changed damage merge. Median marking time
+for an 8×800 strip fell from 1.864 to 0.701 µs and median CPU per iteration
+from 13.399 to 12.184 µs. Full-frame marking fell from 2.074 to 1.052 µs.
+Two distant 16×64 patches still took about 3.2 µs to convert. All 60 paired
+final checksums matched across five scale-one workloads.
+
 ## Single-session performance review, December 17, 2026
 
 This section records the pre-optimization baseline. References to current
