@@ -1,7 +1,8 @@
 use blent_config::video::Codec;
 
-// NAL unit types. Only the CLI path parses the bitstream itself; with the
-// in-process encoder libavcodec hands back one complete access unit per frame.
+// The CLI path assembles pictures. Native worker output already has packet
+// boundaries, so its parent scans keyframes for configuration. Camera color
+// normalization also uses the shared scanner.
 //
 // HEVC types are from H.265 Table 7-1. IRAP covers every type a decoder may
 // start from, not only IDR: a stream may open on a CRA.

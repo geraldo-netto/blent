@@ -572,10 +572,16 @@ software encode/decode regressions verify color and rate behavior.
 
 ### Packetizer ownership and profiling
 
-`host/src/annex_b.rs` owns access-unit assembly; `annex_scan.rs` supplies the
-shared start-code scanner, also used by `encoder_io.rs`. The packetizer's scan cursor and retained buffer are
-separate from pending picture data. Do not discard the last possible prefix
-bytes or mutate codec headers already held by a queued packet. Both three- and
+`host/src/framed_annex_b.rs` reads each complete CLI packet and checks its
+size and checksum. `annex_b.rs` scans that packet with a local iterator from
+`annex_scan.rs`. It retains bounded prefix data and parameter sets between
+packets. An eligible exact-sized single slice can transfer its allocation
+directly. Keep queued headers immutable when the configuration changes.
+
+The native worker already supplies packet boundaries. The parent uses
+`encoder_parameter_sets.rs` to scan keyframes for configuration. Camera
+color normalization also uses the scanner. `encoder_io.rs` handles raw
+FIFO input. Both three- and
 four-byte prefixes, fragmented headers and multi-slice pictures are covered by
 normal tests. Test-only allocation/copy/scan probes and the reproducible baseline
 are documented in [the packetizer replay](benchmarks.md#annex-b-packetizer-replay).
