@@ -62,7 +62,15 @@ static void *t2315_count_fill(void *destination, int value, size_t count)
     return memset(destination, value, count);
 }
 #define memset t2315_count_fill
+static unsigned t2519_conversions;
+static void t2519_convert(conv_pool_t *pool, const conv_job_t *job)
+{
+    t2519_conversions++;
+    conv_pool_convert(pool, job);
+}
+#define conv_pool_convert t2519_convert
 #include "../evdi/capture.c"
+#undef conv_pool_convert
 #undef memset
 #undef conv_copy_rgba_to_bgra
 #undef add_period
@@ -307,7 +315,14 @@ void evdi_connect(evdi_handle handle, const unsigned char *edid, unsigned int le
 void evdi_enable_cursor_events(evdi_handle handle, bool enable) { (void)handle; assert(enable); }
 evdi_selectable evdi_get_event_ready(evdi_handle handle) { return handle->fd; }
 
-void evdi_handle_events(evdi_handle handle, struct evdi_event_context *context) {
+static void (*dispatch_fixture)(struct evdi_event_context *);
+void evdi_handle_events(evdi_handle handle, struct evdi_event_context *context)
+{
+    if (dispatch_fixture)
+    {
+        dispatch_fixture(context);
+        return;
+    }
     (void)handle;
     if (t497_capture_events) { t497_dispatch(context); return; }
     assert(0 && "failed event channel must not dispatch EVDI events");
@@ -1788,6 +1803,7 @@ int main(int argc, char **argv)
         {"T779", test_t779_normalization_work},
         {"T778", test_t778_simd_options},
         {"T783", test_t783_native_mode},
+        {"T2519", test_t2519_cursor_batch},
         {"T783-cursor", test_t783_native_cursor},
         {"T783-shared", test_t752_shared},
         {"T783-options", test_t783_format_options},

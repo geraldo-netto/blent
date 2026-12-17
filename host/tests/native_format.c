@@ -66,3 +66,64 @@ static void test_t783_format_options(void) {
     }
     assert(!unsetenv("BLENT_CAPTURE_FORMAT"));
 }
+
+static void t2519_moves(struct evdi_event_context *events)
+{
+    for (int x = 1; x <= 6; x++)
+    {
+        mock_monotonic_ms = 1000 + x;
+        events->cursor_move_handler((struct evdi_cursor_move){.x = x, .y = 4}, events->user_data);
+    }
+}
+
+static void t2519_check_write(void)
+{
+    int ends[2];
+    assert(pipe(ends) == 0);
+    g_fifo.fd = ends[1];
+    writer_state_t state = {0};
+    int size, fresh;
+    assert(claim_writer_frame(&g_writer, &state, &size, &fresh) == 1);
+    assert(fresh && size == 96 && state.lease.grabbed_us == monotonic_us());
+    write_writer_frame(&g_writer, &state, size, fresh);
+    assert(!g_frames.latest_valid && !g_frames.writer_busy);
+    assert(close(ends[1]) == 0);
+    g_fifo.fd = -1;
+    unsigned char frame[96];
+    assert(read(ends[0], frame, sizeof(frame)) == sizeof(frame));
+    assert(frame[0] == 16 && frame[4 * 8 + 6] == 235);
+    assert(read(ends[0], frame, sizeof(frame)) == 0);
+    assert(close(ends[0]) == 0);
+}
+
+static void test_t2519_cursor_batch(void)
+{
+    frame_exchange_init(&g_frames);
+    g_running = 1;
+    on_mode_changed((struct evdi_mode){8, 8, 60, 32, 0x34325258}, &g_capture);
+    assert(g_frames.latest_valid);
+    memset(g_capture.framebuffer, 0, (size_t)g_capture.fb_size);
+    mark_all_dirty(&g_capture);
+    struct evdi_cursor_set event = {.enabled = 1, .width = 1, .height = 1, .stride = 4,
+                                    .buffer_length = 4, .pixel_format = 0x34325241};
+    event.buffer = malloc(4);
+    assert(event.buffer);
+    *event.buffer = 0xffffffff;
+    on_cursor_set(event, &g_capture);
+    struct evdi_event_context events = {.user_data = &g_capture, .cursor_move_handler = on_cursor_move};
+    struct pollfd fds[2] = {{.revents = POLLIN}, {.fd = -1}};
+    dispatch_fixture = t2519_moves;
+    t2519_conversions = 0;
+    dispatch_capture_events(g_capture.handle, &events, fds, 1);
+    assert(t2519_conversions == 1);
+    assert(g_frames.latest_valid && g_frames.latest_grab_us == 1006000);
+    assert(g_frames.latest[0] == 16 && g_frames.latest[4 * 8 + 6] == 235);
+    assert(g_frames.latest[4 * 8 + 5] == 16);
+    t2519_check_write();
+    dispatch_fixture = NULL;
+    mock_monotonic_ms = -1;
+    on_cursor_set((struct evdi_cursor_set){0}, &g_capture);
+    free(g_capture.framebuffer);
+    frame_exchange_free(&g_frames);
+    assert(pthread_cond_destroy(&g_frames.ready) == 0);
+}

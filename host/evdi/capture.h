@@ -23,6 +23,8 @@ typedef struct
  * publishing, and mode retirement waits for the writer before reallocating. */
 typedef struct {
     cursor_overlay_t cursor;
+    /* Only the synchronous FIFO event dispatch defers cursor publication. */
+    enum { CURSOR_DIRECT, CURSOR_BATCH, CURSOR_DIRTY } cursor_batch;
     frame_exchange_t *frames;
     conv_pool_t *conversion;
     atomic_int *running;

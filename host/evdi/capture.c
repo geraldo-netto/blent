@@ -87,6 +87,9 @@ static int capture_active(const capture_context_t *capture)
 
 static void publish_frame(capture_context_t *capture)
 {
+    /* A mode refresh or pixel grab already includes the current cursor. */
+    if (capture->cursor_batch == CURSOR_DIRTY)
+        capture->cursor_batch = CURSOR_BATCH;
     if (!capture_active(capture))
         return;
     if (!frame_exchange_is_ready(capture->frames) || !capture->framebuffer)
@@ -431,7 +434,10 @@ static void publish_cursor(capture_context_t *capture)
     capture_cadence_wake(&capture->cadence);
     draw_cursor(capture);
     capture->grab_us = monotonic_us();
-    publish_frame(capture);
+    if (capture->cursor_batch == CURSOR_BATCH)
+        capture->cursor_batch = CURSOR_DIRTY;
+    if (capture->cursor_batch == CURSOR_DIRECT)
+        publish_frame(capture);
 }
 
 static void on_cursor_set(struct evdi_cursor_set event, void *user_data) {
@@ -563,15 +569,30 @@ static int capture_event_count(capture_context_t *capture, struct pollfd *fds)
     return capture_wakeup_fd(capture) >= 0 ? 2 : 1;
 }
 
+static void finish_fifo_events(capture_context_t *capture, const struct pollfd *fds)
+{
+    int cursor = capture->cursor_batch == CURSOR_DIRTY;
+    capture->cursor_batch = CURSOR_DIRECT;
+    int refresh = capture_wakeup_fd(capture) >= 0 && (fds[1].revents & POLLIN) &&
+                  frame_exchange_take_request(capture->frames);
+    if (cursor || refresh)
+        publish_frame(capture);
+}
+
 static void dispatch_capture_events(evdi_handle handle, struct evdi_event_context *events, struct pollfd *fds,
                                     int ready)
 {
-    if (ready > 0 && (fds->revents & POLLIN))
-        evdi_handle_events(handle, events);
+    if (ready <= 0)
+        return;
     capture_context_t *capture = events->user_data;
-    if (ready > 0 && capture && !capture->raw_ring && capture_wakeup_fd(capture) >= 0 &&
-        (fds[1].revents & POLLIN) && frame_exchange_take_request(capture->frames))
-        publish_frame(capture);
+    int fifo = capture && !capture->raw_ring;
+    if (fifo)
+        capture->cursor_batch = CURSOR_BATCH;
+    if (fds->revents & POLLIN)
+        evdi_handle_events(handle, events);
+    if (!fifo)
+        return;
+    finish_fifo_events(capture, fds);
 }
 
 static int poll_capture_events(evdi_handle handle, struct evdi_event_context *evtctx, struct pollfd *fd,

@@ -287,6 +287,14 @@ was busy during any simulated wait. T274 and T324 separately stall an
 actual lease immediately before I/O, exercising bounded retirement and
 rejection of obsolete frames. These are controlled clock checks.
 
+T2519 sends six simulated cursor moves in one synchronous EVDI dispatch.
+The previous code converted each move. The regression counts one conversion
+and one FIFO write, including the final white pixel and the restored old
+background. The writer received the final callback timestamp in the same
+mock clock tick, without waiting for another display event. Mode publication
+and direct callback handling remain immediate. Shared capture already
+aggregates changes before publishing.
+
 ## Single-session performance review, December 17, 2026
 
 This section records the pre-optimization baseline. References to current

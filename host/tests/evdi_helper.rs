@@ -761,3 +761,8 @@ fn t1689_absolute_phase_skips_missed_requests_and_bounds_poll_waits() {
 fn t2520_pacing_selects_the_latest_publication_without_holding_a_lease() {
     Harness::build("T1119-wait").run("T2520");
 }
+
+#[test]
+fn t2519_fifo_converts_final_cursor_position_once_per_event_dispatch() {
+    Harness::build("T783").run("T2519");
+}
