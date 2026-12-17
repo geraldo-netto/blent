@@ -31,7 +31,7 @@ impl Receive {
                 return Poll::Pending;
             };
             require(
-                read.id > 0 && read.count > 0 && read.count <= self.block,
+                read.owner > 0 && read.id > 0 && read.count > 0 && read.count <= self.block,
                 "invalid bridge consumer extent",
             )?;
             self.read = Some(read);

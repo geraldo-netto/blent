@@ -83,6 +83,7 @@ impl Endpoint for Channel {
         }
 
         let read = Read {
+            owner: 1,
             id: self.next,
             count,
         };
@@ -288,10 +289,28 @@ async fn t878_revoked_or_rebound_lease_cannot_complete_pending_consumer() {
 #[tokio::test]
 async fn t878_invalid_extents_eof_and_native_errors_fail_closed() {
     for bad in [
-        Read { id: 0, count: 1 },
-        Read { id: 1, count: 0 },
-        Read { id: 1, count: 17 },
         Read {
+            owner: 0,
+            id: 1,
+            count: 1,
+        },
+        Read {
+            owner: 1,
+            id: 0,
+            count: 1,
+        },
+        Read {
+            owner: 1,
+            id: 1,
+            count: 0,
+        },
+        Read {
+            owner: 1,
+            id: 1,
+            count: 17,
+        },
+        Read {
+            owner: 1,
             id: u64::MAX,
             count: usize::MAX,
         },

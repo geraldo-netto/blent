@@ -84,7 +84,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
         let install = self.resources.commit(lease, now)?;
         self.binding(lease)?.installed = true;
         self.channels
-            .install(lease.key.resource, lease.key.generation);
+            .install(lease.key.resource, lease.key.generation)?;
         for channel in channels::members(lease.key.resource) {
             let transport = self.transport()?;
             transport.hold(*channel, None)?;

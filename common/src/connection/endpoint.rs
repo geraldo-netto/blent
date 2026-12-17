@@ -5,6 +5,9 @@ use anyhow::Result;
 /// Exact outstanding consumer borrow; equal byte counts are not interchangeable.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Read {
+    /// Nonzero identity unique to this installed channel and lease. A
+    /// replacement receives a fresh identity even when counters restart.
+    pub owner: u64,
     pub id: u64,
     pub count: usize,
 }
