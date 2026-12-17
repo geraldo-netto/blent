@@ -576,7 +576,7 @@ static void assert_external_card_preserved(const char *root) {
     evdi_handle external = open_available_device_in(root, -1, &index);
     assert(external && index == 2 && "T108: do not steal another EVDI application's output");
     evdi_close(external);
-    assert(!open_available_device_in(root, 0, &index));
+    assert(!open_session_device_in(root, 0, -1, &index));
     assert(!open_session_device_in(root, 0, 2, &index) && "T330: preference cannot override a strict pin");
     external = open_session_device_in(root, -1, 0, &index);
     assert(external && index == 2 && "T330: busy preference must use a free lease");
@@ -585,7 +585,18 @@ static void assert_external_card_preserved(const char *root) {
     snprintf(path, sizeof(path), "%s/evdi.0/drm/card0/card0-DVI-I-1", root); rmdir(path);
 }
 
-static void test_t108(void) {
+static void assert_busy_preference_skipped(const char *root)
+{
+    int index = -1;
+    int before = mock_open_calls;
+    evdi_handle preferred = open_session_device_in(root, -1, 0, &index);
+    assert(preferred && index == 2);
+    assert(mock_open_calls - before == 2 && "T2689: duplicate open of a busy preferred card");
+    evdi_close(preferred);
+}
+
+static void test_t108(void)
+{
     char root[] = "/tmp/blent-card-lease-test-XXXXXX";
     assert(mkdtemp(root));
     snprintf(mock_card_root, sizeof(mock_card_root), "%s", root);
@@ -593,9 +604,10 @@ static void test_t108(void) {
     int index = -1;
     evdi_handle first = open_available_device_in(root, -1, &index);
     assert(first && index == 0);
+    assert_busy_preference_skipped(root);
     evdi_handle second = open_available_device_in(root, -1, &index);
     assert(second && index == 2 && "T108: another helper already owns the lowest card");
-    assert(!open_available_device_in(root, 0, &index) && "T108: pinned busy card must not fall back");
+    assert(!open_session_device_in(root, 0, -1, &index) && "T108: pinned busy card must not fall back");
     make_test_card(root, 4);
     evdi_handle added = open_available_device_in(root, -1, &index);
     assert(added && index == 4 && "T108: discover newly added free card after busy cards");

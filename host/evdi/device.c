@@ -109,41 +109,54 @@ static int card_connected_in(const char *root, int card)
     return connected;
 }
 
-static evdi_handle open_available_device_in(const char *root, int pinned, int *index)
+static evdi_handle open_card_in(const char *root, int card, int *index)
 {
-    int card = pinned >= 0 ? pinned : find_evdi_device_in(root);
-    while (card >= 0)
+    *index = card;
+    if (card_connected_in(root, card))
+        return EVDI_INVALID_HANDLE;
+
+    evdi_handle handle = evdi_open(card);
+    if (handle == EVDI_INVALID_HANDLE)
+        return EVDI_INVALID_HANDLE;
+
+    /* Keep the DRM inode lease until evdi_close. The connector may have
+       changed during the potentially slow library open. */
+    if (flock(evdi_get_event_ready(handle), LOCK_EX | LOCK_NB) == 0 &&
+        !card_connected_in(root, card))
+        return handle;
+
+    evdi_close(handle);
+    return EVDI_INVALID_HANDLE;
+}
+
+static evdi_handle open_available_device_in(const char *root, int tried, int *index)
+{
+    for (int card = find_evdi_device_in(root); card >= 0; card = find_evdi_device_after(root, card))
     {
-        *index = card;
-        if (!card_connected_in(root, card))
-        {
-            evdi_handle handle = evdi_open(card);
-            if (handle != EVDI_INVALID_HANDLE)
-            {
-                /* libevdi permits multiple opens. Hold a kernel-backed lease
-                   on the DRM inode until evdi_close closes this handle. */
-                if (flock(evdi_get_event_ready(handle), LOCK_EX | LOCK_NB) == 0 &&
-                        !card_connected_in(root, card)) return handle;
-                evdi_close(handle);
-            }
-        }
-        if (pinned >= 0) break;
-        card = find_evdi_device_after(root, card);
+        if (card == tried)
+            continue;
+        evdi_handle handle = open_card_in(root, card, index);
+        if (handle != EVDI_INVALID_HANDLE)
+            return handle;
     }
     return EVDI_INVALID_HANDLE;
 }
 
-/* Automatic sessions keep their previous card when it is still free. A
-   strict --card pin never falls back; all paths use the same exclusive lease. */
+/* A strict pin never falls back. A preference is tried once per scan. */
 static evdi_handle open_session_device_in(const char *root, int pinned, int preferred, int *index)
 {
-    if (pinned >= 0) return open_available_device_in(root, pinned, index);
+    if (pinned >= 0)
+        return open_card_in(root, pinned, index);
+
+    int tried = -1;
     if (preferred >= 0 && find_evdi_device_after(root, preferred - 1) == preferred)
     {
-        evdi_handle handle = open_available_device_in(root, preferred, index);
-        if (handle != EVDI_INVALID_HANDLE) return handle;
+        evdi_handle handle = open_card_in(root, preferred, index);
+        if (handle != EVDI_INVALID_HANDLE)
+            return handle;
+        tried = preferred;
     }
-    return open_available_device_in(root, -1, index);
+    return open_available_device_in(root, tried, index);
 }
 
 static int request_evdi_device(void)
