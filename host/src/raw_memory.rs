@@ -178,7 +178,7 @@ impl Drop for Lease {
 pub(crate) struct Reader {
     socket: Socket,
     mapping: Option<Arc<Mapping>>,
-    dimensions: (u32, u32),
+    admitted: Layout,
     last_sequence: u64,
     nonce: u64,
 }
@@ -208,7 +208,7 @@ impl Reader {
         Ok(Self {
             socket,
             mapping: None,
-            dimensions,
+            admitted: layout,
             last_sequence: 0,
             nonce,
         })
@@ -224,14 +224,7 @@ impl Reader {
             }
             if message.kind == DESCRIPTOR {
                 ensure!(fds.len() == 1, "raw descriptor requires exactly one fd");
-                ensure!(
-                    self.mapping
-                        .as_ref()
-                        .is_none_or(|old| message.generation > old.descriptor.generation),
-                    "replayed raw descriptor"
-                );
-                self.mapping = Some(Mapping::open(message, fds.remove(0), self.socket.clone())?);
-                self.last_sequence = 0;
+                self.install(message, fds.remove(0))?;
             } else {
                 ensure!(fds.is_empty(), "unexpected raw frame fd");
                 if let Some(lease) = self.frame(message)? {
@@ -242,6 +235,23 @@ impl Reader {
         Ok(None)
     }
 
+    fn install(&mut self, message: Message, fd: OwnedFd) -> Result<()> {
+        // A mode change may resize the planes, never the HELLO capacity.
+        ensure!(
+            message.layout.slots == self.admitted.slots,
+            "raw slot count changed"
+        );
+        ensure!(
+            self.mapping
+                .as_ref()
+                .is_none_or(|old| message.generation > old.descriptor.generation),
+            "replayed raw descriptor"
+        );
+        self.mapping = Some(Mapping::open(message, fd, self.socket.clone())?);
+        self.last_sequence = 0;
+        Ok(())
+    }
+
     fn frame(&mut self, message: Message) -> Result<Option<Lease>> {
         let mapping = self
             .mapping
@@ -250,7 +260,9 @@ impl Reader {
         ensure!(message.sequence > self.last_sequence, "replayed raw frame");
         let lease = mapping.lease(message)?;
         self.last_sequence = message.sequence;
-        if (message.layout.width, message.layout.height) != self.dimensions {
+        if (message.layout.width, message.layout.height)
+            != (self.admitted.width, self.admitted.height)
+        {
             return Ok(None); // Old mode frames are released while supervisor restarts.
         }
         Ok(Some(lease))

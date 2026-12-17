@@ -195,6 +195,81 @@ fn memfd(message: Message, seals: bool) -> OwnedFd {
     fd
 }
 
+fn t2410_offer(peer: &Socket, message: Message) -> std::fs::File {
+    use std::os::unix::fs::FileExt;
+    let file = std::fs::File::from(memfd(message, true));
+    file.write_all_at(&READY.to_ne_bytes(), 0).unwrap();
+    file.write_all_at(&1u64.to_ne_bytes(), 8).unwrap();
+    file.write_all_at(&[message.generation as u8], CONTROL_BYTES as u64)
+        .unwrap();
+    let fd = file.as_raw_fd();
+    let observer = std::fs::File::open(format!("/proc/self/fd/{fd}")).unwrap();
+    file.try_lock().unwrap();
+    peer.send(message, Some(fd)).unwrap();
+    peer.send(
+        Message {
+            kind: FRAME,
+            sequence: 1,
+            ..message
+        },
+        None,
+    )
+    .unwrap();
+    observer
+}
+
+#[test]
+fn t2410_descriptor_count_cannot_change_with_matching_nonce() {
+    for slots in SLOT_COUNTS.filter(|n| *n != 4) {
+        let (socket, peer) = Socket::pair().unwrap();
+        let mut reader = Reader::with_nonce(socket, (64, 64), 4, 1).unwrap();
+        let stop = StopSignal::new().unwrap();
+        let _original = t2410_offer(&peer, descriptor());
+        let retained = reader.next(&stop).unwrap().unwrap();
+        let changed = Message {
+            generation: 2,
+            layout: Layout::new(64, 64, slots).unwrap(),
+            ..descriptor()
+        };
+        let observer = t2410_offer(&peer, changed);
+        let failure = reader
+            .next(&stop)
+            .err()
+            .expect("T2410 changed slot count accepted");
+        assert!(failure.to_string().contains("slot count"));
+        observer
+            .try_lock()
+            .expect("T2410 descriptor or mapping retained");
+        assert_eq!(retained.bytes()[0], 1);
+    }
+}
+
+#[test]
+fn t2410_resize_preserves_the_admitted_slot_count() {
+    let (socket, peer) = Socket::pair().unwrap();
+    let mut reader = Reader::with_nonce(socket, (64, 64), 4, 1).unwrap();
+    let stop = StopSignal::new().unwrap();
+    let _original = t2410_offer(&peer, descriptor());
+    let retained = reader.next(&stop).unwrap().unwrap();
+    let _other = t2410_offer(
+        &peer,
+        Message {
+            generation: 2,
+            layout: Layout::new(66, 32, 4).unwrap(),
+            ..descriptor()
+        },
+    );
+    let _restored = t2410_offer(
+        &peer,
+        Message {
+            generation: 3,
+            ..descriptor()
+        },
+    );
+    assert_eq!(reader.next(&stop).unwrap().unwrap().bytes()[0], 3);
+    assert_eq!(retained.bytes()[0], 1);
+}
+
 #[test]
 fn t418_malformed_descriptors_stale_slots_and_peer_crash_are_bounded() {
     let (a, b) = Socket::pair().unwrap();
