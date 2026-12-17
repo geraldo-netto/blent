@@ -64,22 +64,10 @@ impl AnnexBPacketizer {
         );
         #[cfg(test)]
         crate::allocation_probe::scanned(input.len());
-        let mut starts = crate::annex_scan::annex_b_offsets(input).peekable();
         let mut out = Vec::new();
-        while let Some((start, header)) = starts.next() {
-            let end = starts.peek().map_or(input.len(), |&(start, _)| start);
-            ensure!(header < end, "Empty encoded NAL");
-            if start == 0 {
-                if end == input.len() && self.transferable(input, header) {
-                    drop(starts);
-                    self.pending_access_unit = std::mem::take(input);
-                    self.pending_has_vcl = true;
-                    break;
-                }
-                self.reserve_packet(input.len());
-            }
-            self.process_nal(&input[start..end], header - start, &mut out)?;
-            ensure!(out.len() <= 1, "Multiple pictures in one encoded packet");
+        if self.assemble(input, &mut out)? {
+            self.pending_access_unit = std::mem::take(input);
+            self.pending_has_vcl = true;
         }
         // Configuration/prefix-only AVPackets may precede the picture. Keep
         // their bounded metadata until its VCL arrives.
@@ -90,13 +78,42 @@ impl AnnexBPacketizer {
         Ok(out)
     }
 
-    /// Transfer only exact-size ordinary slices. A short packet read after a
-    /// large configuration must not inherit that earlier allocation's charge.
-    fn transferable(&self, input: &Vec<u8>, header: usize) -> bool {
-        let kind = annex_scan::nal_type(self.codec, input[header]).expect("Annex B codec");
-        input.capacity() == input.len()
-            && self.pending_access_unit.is_empty()
-            && self.classify_nal(kind) == (NalKind::Vcl, false)
+    /// Defer copying an ordinary picture until a NAL actually requires
+    /// assembly. Return true only if the entire backing can move unchanged.
+    fn assemble(&mut self, input: &Vec<u8>, out: &mut Vec<VideoPacket>) -> Result<bool> {
+        let mut direct = input.capacity() == input.len() && self.pending_access_unit.is_empty();
+        let mut starts = annex_scan::annex_b_offsets(input).peekable();
+        while let Some((start, header)) = starts.next() {
+            let end = starts.peek().map_or(input.len(), |&(next, _)| next);
+            ensure!(header < end, "Empty encoded NAL");
+            let nal = &input[start..end];
+            let offset = header - start;
+            if direct && self.ordinary_slice(nal, offset, start == 0) {
+                continue;
+            }
+            if direct || start == 0 {
+                self.materialize_prefix(input, start)?;
+                direct = false;
+            }
+            self.process_nal(nal, offset, out)?;
+            ensure!(out.len() <= 1, "Multiple pictures in one encoded packet");
+        }
+        Ok(direct)
+    }
+
+    fn ordinary_slice(&self, nal: &[u8], offset: usize, first: bool) -> bool {
+        let kind = annex_scan::nal_type(self.codec, nal[offset]).expect("Annex B codec");
+        self.classify_nal(kind) == (NalKind::Vcl, false)
+            && (first || self.picture_start(nal, offset) == Some(false))
+    }
+
+    fn materialize_prefix(&mut self, input: &[u8], start: usize) -> Result<()> {
+        self.reserve_packet(input.len());
+        if start != 0 {
+            self.extend_pending(&input[..start])?;
+            self.pending_has_vcl = true;
+        }
+        Ok(())
     }
 
     fn reserve_packet(&mut self, input: usize) {
@@ -252,7 +269,7 @@ impl AnnexBPacketizer {
         is_key: bool,
         out: &mut Vec<VideoPacket>,
     ) -> Result<()> {
-        if self.pending_has_vcl && self.starts_new_picture(nal, header_offset) {
+        if self.pending_has_vcl && self.picture_start(nal, header_offset) == Some(true) {
             self.emit_pending_access_unit(out);
         }
         // Insert headers before the first key slice, avoiding a second copy
@@ -272,11 +289,11 @@ impl AnnexBPacketizer {
     /// H.264 answers with `first_mb_in_slice == 0`, which needs the
     /// exp-Golomb reader. HEVC puts `first_slice_segment_in_pic_flag` in the
     /// very first bit after its two-byte header, so it is just a bit test.
-    fn starts_new_picture(&self, nal: &[u8], header_offset: usize) -> bool {
+    fn picture_start(&self, nal: &[u8], header_offset: usize) -> Option<bool> {
         match self.codec {
-            Codec::H264 => Self::first_mb_in_slice(nal, header_offset) == Some(0),
+            Codec::H264 => Self::first_mb_in_slice(nal, header_offset).map(|mb| mb == 0),
             Codec::Vp9 | Codec::Av1 => unreachable!("Framed codecs use IVF"),
-            Codec::Hevc => nal.get(header_offset + 2).is_some_and(|b| b & 0x80 != 0),
+            Codec::Hevc => nal.get(header_offset + 2).map(|b| b & 0x80 != 0),
         }
     }
 
@@ -549,7 +566,7 @@ mod tests {
         data.extend_from_slice(&hevc_slice(1, true)); // picture 1 starts
         data.extend_from_slice(&hevc_slice(1, false)); // ...continues
         let next = hevc_slice(1, true);
-        let mut out = p.complete_packet(&mut data).unwrap();
+        let mut out = p.complete_packet(&mut data.clone()).unwrap();
         out.extend(p.complete_packet(&mut next.clone()).unwrap());
         assert_eq!(out.len(), 2, "two pictures, not three slices");
         assert_eq!(out[0].data.as_ref(), data);

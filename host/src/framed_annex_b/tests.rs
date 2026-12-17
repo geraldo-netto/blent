@@ -417,3 +417,45 @@ async fn t2411_short_slice_after_large_idr_transfers_its_own_bytes() {
         assert!(held[0].data.ends_with(&[0x55; 128]));
     }
 }
+
+#[tokio::test]
+async fn t2602_ordinary_continuations_transfer_one_validated_picture() {
+    for (codec, continuation) in [
+        (Codec::H264, &[0, 0, 1, 0x41, 0x40][..]),
+        (Codec::Hevc, &[0, 0, 1, 2, 1, 0][..]),
+    ] {
+        let first = pictures(codec).remove(1);
+        let mut picture = first.clone();
+        for _ in 0..8 {
+            picture.extend_from_slice(continuation);
+            picture.extend_from_slice(&[0x55; 512]);
+        }
+        let wire = stream(codec, &[picture.clone(), [picture.clone(), first].concat()]);
+        let mut input = wire.as_slice();
+        let mut parser = FramedAnnexB::new(codec, Default::default());
+        let (result, counts) =
+            crate::allocation_probe::measure_async(parser.read_from(&mut input)).await;
+        let (_, held) = result.unwrap();
+        assert_eq!(held.len(), 1);
+        assert_eq!(counts.explicit_copy_bytes, 0);
+        let budget = crate::media_storage::Budget::new(picture.len());
+        assert!(held[0].data.charge(&budget));
+        assert_eq!(budget.usage().0, picture.len());
+        assert!(parser.read_from(&mut input).await.is_err());
+        assert_eq!(&held[0].data[..], &picture);
+        drop(held);
+        assert_eq!(budget.usage().0, 0);
+        let short = &continuation[..continuation.len() - 1];
+        let broken = [picture, short.to_vec()].concat();
+        let wire = stream(codec, std::slice::from_ref(&broken));
+        let mut parser = FramedAnnexB::new(codec, Default::default());
+        let mut input = wire.as_slice();
+        let (result, counts) =
+            crate::allocation_probe::measure_async(parser.read_from(&mut input)).await;
+        assert_eq!(&result.unwrap().1[0].data[..], &broken);
+        assert!(
+            counts.explicit_copy_bytes > 0,
+            "uncertain boundary uses assembly"
+        );
+    }
+}

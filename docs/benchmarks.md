@@ -62,6 +62,14 @@ rose from 0.27 to 0.40 µs. Two distant patches also cost slightly more.
 | Narrow strip | 35.66 | 34.49 |
 | Full frame | 711.72 | 668.56 |
 
+T2602 transferred all 118 ordinary multi-slice allocations in the 120-packet
+H.264 replay. Explicit assembly copies fell from 9,010,931 to 242,321 bytes.
+Scanner input stayed at 9,010,251 bytes and requested allocations returned
+to 9,304,974 bytes over 372 calls (originally 371 plus one reallocation).
+The final input spare fell from 123,164 to zero bytes. CPU time went from
+53.36 to 51.60 µs/packet before changing the scanner. Changed configuration,
+keyframes and uncertain continuation boundaries still use assembly.
+
 ## Single-session performance review, December 17, 2026
 
 These are isolated Linux measurements of `84475be0` on a Ryzen 9 7945HX.
