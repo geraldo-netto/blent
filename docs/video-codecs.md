@@ -304,6 +304,8 @@ budget; changing the saved value requires Save & restart all displays. CLI overr
 persist. Explicit libx264 and the optional in-process build use one worker for
 Auto; the latter accepts manual counts but does not run CLI calibration. Hardware
 encoders keep their existing options. Without current decoder evidence, Auto keeps the one-worker fallback.
+The [RugKing USB trials](benchmarks.md#rugking-usb-worker-trials-t2676)
+support retaining that default at 1280×800 and 60 fps.
 
 <details>
 <summary>Worker measurements and resource acceptance limits</summary>

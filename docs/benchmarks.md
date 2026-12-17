@@ -305,6 +305,32 @@ fell from 193.315/217.432 to 33.895/41.851 µs with AVX2. Median p50 for a
 and 2.165 to 1.253, 3.196 and 0.902 µs respectively. The scale 4 full-frame
 control measured 126.946 and 23.515 µs p50. These are host conversion times.
 
+### RugKing USB worker trials (T2676)
+
+Dec 17, physical RugKing Pad 2 Pro, c2.unisoc.avc.decoder, USB ADB reverse.
+The shared producer and native worker benchmark above used identical moving
+1280×800 gradients at 60 fps, two conversion threads, quality 18, 60000 kbps
+and CPUs 4,6,8,10. Worker orders were 124, 241, 412. First-frame SEI confirmed
+each budget. All 2,700 frames received a render acknowledgement, zero drops.
+Medians of three runs use frames 61–240 per run for steady measurements.
+Times in ms include the return trip from the render callback. The first ACK
+starts at host worker launch. Decoder setup is separate.
+
+| Workers | Capture to ACK p95/p99 | Packet to ACK p95/p99 | First ACK | Decoder setup | ACK fps | CPU ms/ACK | Peak RSS MiB | Bytes/180 frames | First / steady PSNR dB |
+|---|---|---|---|---|---|---|---|---|---|
+| 1 | 21.153/22.617 | 17.712/18.614 | 114.274 | 309.510 | 59.993 | 3.483 | 73.555 | 1042233 | 54.093/53.126 |
+| 2 | 21.317/24.420 | 18.278/20.295 | 105.371 | 296.696 | 59.949 | 3.596 | 75.695 | 985081 | 54.111/53.002 |
+| 4 | 21.938/24.793 | 18.524/22.197 | 116.337 | 293.220 | 59.927 | 3.652 | 80.266 | 966577 | 54.152/52.903 |
+
+Worker process CPU and RSS sampled every 25 ms include replay bookkeeping
+and exclude the producer. Identical stream hashes within each budget allowed
+one FFmpeg decode per budget for PSNR over YUV420 samples against the source
+pattern. Neither alternative cleared the selector's p95 or quality improvement
+threshold. Four also exceeded the 2 ms p99 regression allowance. Keep one
+as the native automatic default and preserve manual choices. These trials
+isolate the encoded stream through Android rendering. Desktop capture,
+full selector negotiation and optical display latency remain outside this test.
+
 ## Single-session performance review, December 17, 2026
 
 This section records the pre-optimization baseline. References to current
