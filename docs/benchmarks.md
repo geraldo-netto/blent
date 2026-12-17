@@ -89,6 +89,13 @@ session. Two file-backed workers wrote identical limited-range YUV black.
 The regression observed one shared allocation held through the last
 worker's retirement, including asymmetric shutdown.
 
+T2477 reads the native record into the final packet starting at byte 27.
+This removes the separate 1,945-byte input vector and a round trip through
+960 signed samples. On prefilled memory the median of seven 250,000-block
+release trials was 108 ns for decode plus encode and 8 ns for in-place
+validation and framing. Both omit the native read and socket write. Tests
+compare full packets including clocks and verify atomic sequence rejection.
+
 ## Single-session performance review, December 17, 2026
 
 These are isolated Linux measurements of `84475be0` on a Ryzen 9 7945HX.

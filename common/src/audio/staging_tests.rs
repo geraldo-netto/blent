@@ -64,3 +64,35 @@ fn t818_reusable_writer_is_atomic_on_invalid_input() {
     assert_eq!(bytes, grant.encode(2, 2, block.samples()).unwrap());
     assert_eq!(bytes.as_ptr(), pointer);
 }
+
+#[test]
+fn t2477_pipe_uses_wire_payload_in_place_across_clock_and_sequence_gaps() {
+    let mut writer = FrameWriter::new(grant());
+    let mut reference = FrameWriter::new(grant());
+    let mut packet = vec![0; FRAME_HEADER_BYTES - 1 + Direction::Speakers.pipe_record_bytes()];
+    let pointer = packet.as_ptr();
+    for time in 1..=16 {
+        let mut record = vec![0; Direction::Speakers.pipe_record_bytes()];
+        record[0] = u8::from(time % 2 != 0);
+        if time % 3 != 0 {
+            record[1..25].copy_from_slice(
+                &ClockSample::encode(Some(ClockSample {
+                    epoch: 2,
+                    frames: 480 * time,
+                    nanos: time,
+                }))
+                .unwrap(),
+            );
+        }
+        for (i, b) in record[25..].iter_mut().enumerate() {
+            *b = (i as u64 + time) as u8;
+        }
+        packet[27..].copy_from_slice(&record);
+        let block = PcmBlock::decode_pipe(Direction::Speakers, &record).unwrap();
+        writer.frame_pipe(&mut packet, time).unwrap();
+        assert_eq!(packet, reference.encode(&block, time).unwrap());
+        assert_eq!(packet.as_ptr(), pointer);
+        assert!(writer.frame_pipe(&mut packet, time).is_err());
+        assert_eq!(packet[28..], record[1..]);
+    }
+}

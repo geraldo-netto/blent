@@ -159,13 +159,9 @@ impl AudioGrant {
         let size = samples.len() * 2 + super::CLOCK_BYTES;
         let encoded_clock = super::ClockSample::encode(clock)?;
         bytes.resize(FRAME_HEADER_BYTES + size, 0);
-        bytes[27] = 0;
-        bytes[28..52].copy_from_slice(&encoded_clock);
-        bytes[..8].copy_from_slice(&self.generation.to_be_bytes());
-        bytes[8..16].copy_from_slice(&sequence.to_be_bytes());
-        bytes[16..24].copy_from_slice(&timestamp_us.to_be_bytes());
-        bytes[24..26].copy_from_slice(&(size as u16).to_be_bytes());
-        bytes[26] = self.profile.direction as u8;
+        self.write_header(sequence, timestamp_us, bytes);
+        bytes[FRAME_HEADER_BYTES..FRAME_HEADER_BYTES + super::CLOCK_BYTES]
+            .copy_from_slice(&encoded_clock);
         for (sample, output) in samples.iter().zip(
             bytes[28 + super::CLOCK_BYTES..]
                 .as_chunks_mut::<2>()
@@ -175,6 +171,15 @@ impl AudioGrant {
             output.copy_from_slice(&sample.to_le_bytes());
         }
         Ok(())
+    }
+    fn write_header(&self, sequence: u64, timestamp_us: u64, bytes: &mut [u8]) {
+        let size = bytes.len() - FRAME_HEADER_BYTES;
+        bytes[..8].copy_from_slice(&self.generation.to_be_bytes());
+        bytes[8..16].copy_from_slice(&sequence.to_be_bytes());
+        bytes[16..24].copy_from_slice(&timestamp_us.to_be_bytes());
+        bytes[24..26].copy_from_slice(&(size as u16).to_be_bytes());
+        bytes[26] = self.profile.direction as u8;
+        bytes[27] = 0;
     }
 }
 
@@ -217,16 +222,24 @@ impl PipeStaging {
     }
 }
 
+fn pipe_metadata(direction: Direction, bytes: &[u8]) -> Result<(bool, Option<super::ClockSample>)> {
+    ensure!(
+        bytes.len() == direction.pipe_record_bytes(),
+        "invalid native audio packet length"
+    );
+    ensure!(bytes[0] <= 1, "invalid native audio discontinuity");
+    Ok((
+        bytes[0] != 0,
+        super::ClockSample::decode(&bytes[1..PIPE_PREFIX])?,
+    ))
+}
+
 impl PcmBlock {
     pub fn decode_pipe(direction: Direction, bytes: &[u8]) -> Result<Self> {
-        ensure!(
-            bytes.len() == direction.pipe_record_bytes(),
-            "invalid native audio packet length"
-        );
-        ensure!(bytes[0] <= 1, "invalid native audio discontinuity");
+        let (discontinuity, clock) = pipe_metadata(direction, bytes)?;
         let mut block = Self::from_le_bytes(direction, &bytes[PIPE_PREFIX..])?;
-        block.clock = super::ClockSample::decode(&bytes[1..PIPE_PREFIX])?;
-        block.discontinuity = bytes[0] != 0;
+        block.clock = clock;
+        block.discontinuity = discontinuity;
         Ok(block)
     }
 
@@ -313,22 +326,38 @@ impl FrameWriter {
         timestamp_us: u64,
         bytes: &mut Vec<u8>,
     ) -> Result<()> {
+        let sequence = self.sequence(block.discontinuity, timestamp_us)?;
+        self.grant
+            .encode_into(sequence, timestamp_us, block.samples(), block.clock, bytes)?;
+        self.commit(sequence, timestamp_us);
+        Ok(())
+    }
+
+    /// The caller fills the entire native record at FRAME_HEADER_BYTES - 1
+    /// and holds the packet through its last write. Only the header changes.
+    pub fn frame_pipe(&mut self, packet: &mut [u8], timestamp_us: u64) -> Result<()> {
+        let record = packet
+            .get(FRAME_HEADER_BYTES - 1..)
+            .ok_or_else(|| anyhow::anyhow!("missing audio header"))?;
+        let (discontinuity, _) = pipe_metadata(self.grant.profile.direction, record)?;
+        let sequence = self.sequence(discontinuity, timestamp_us)?;
+        self.grant.write_header(sequence, timestamp_us, packet);
+        self.commit(sequence, timestamp_us);
+        Ok(())
+    }
+
+    fn sequence(&self, discontinuity: bool, timestamp_us: u64) -> Result<u64> {
         ensure!(
             self.previous_time.is_none_or(|last| timestamp_us > last),
             "audio clock did not advance"
         );
-        let sequence = if block.discontinuity && self.next != 0 {
-            self.next
-                .checked_add(1)
-                .ok_or_else(|| anyhow::anyhow!("audio sequence exhausted"))?
-        } else {
-            self.next
-        };
-        self.grant
-            .encode_into(sequence, timestamp_us, block.samples(), block.clock, bytes)?;
-        self.next = sequence + 1; // encode rejects u64::MAX before state changes.
+        let skip = u64::from(discontinuity && self.next != 0);
+        ensure!(self.next < u64::MAX - skip, "audio sequence exhausted");
+        Ok(self.next + skip)
+    }
+    fn commit(&mut self, sequence: u64, timestamp_us: u64) {
+        self.next = sequence + 1;
         self.previous_time = Some(timestamp_us);
-        Ok(())
     }
 }
 
@@ -418,6 +447,31 @@ impl FrameReader {
 #[cfg(test)]
 mod writer_tests {
     use super::*;
+    #[test]
+    fn t2477_pipe_errors_preserve_record_and_sequence() {
+        let mut writer = FrameWriter::new(crate::audio::tests::grant(Direction::Speakers));
+        let size = FRAME_HEADER_BYTES - 1 + Direction::Speakers.pipe_record_bytes();
+        let mut packet = vec![0; size + 1];
+        for len in (0..size).chain([size + 1]) {
+            assert!(writer.frame_pipe(&mut packet[..len], 10).is_err());
+        }
+        packet.truncate(size);
+        for bad in [27, 28] {
+            packet[bad] = 255;
+            let old = packet.clone();
+            assert!(writer.frame_pipe(&mut packet, 10).is_err());
+            assert_eq!(packet, old);
+            packet[bad] = 0;
+        }
+        writer.next = u64::MAX - 1;
+        packet[27] = 1;
+        assert!(writer.frame_pipe(&mut packet, 10).is_err());
+        assert_eq!(packet[27], 1);
+        packet[27] = 0;
+        writer.frame_pipe(&mut packet, 10).unwrap();
+        assert!(writer.frame_pipe(&mut packet, 11).is_err());
+    }
+
     #[test]
     fn t719_sender_preserves_first_sequence_gaps_and_atomic_rejection() {
         let grant = crate::audio::tests::grant(Direction::Speakers);
