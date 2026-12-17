@@ -237,3 +237,33 @@ fn t2312_zero_strength_skips_curve_and_preserves_temporal_state() {
         assert_eq!(actual, expected);
     }
 }
+
+#[test]
+fn t2529_identity_preserves_all_bytes_and_smoothing() {
+    let profile = profile();
+    let mut adjustment = AutoBrightness::new(&profile).unwrap();
+    let mut bright = frame(&profile, 200);
+    for (i, sample) in bright[..256].iter_mut().enumerate() {
+        *sample = i as u8;
+    }
+    let before = CURVES.get();
+    let mut actual = bright.clone();
+    adjustment.apply(&mut actual).unwrap();
+    assert_eq!(actual, bright);
+    assert_eq!(
+        CURVES.get(),
+        before,
+        "identity should bypass curve creation"
+    );
+
+    for strength in [1, 100, 0, 40] {
+        adjustment.update(ShadowMode::Auto, strength).unwrap();
+        for level in [40, 200, 200, 35] {
+            let mut input = frame(&profile, level);
+            input[..256].copy_from_slice(&bright[..256]);
+            adjustment.apply(&mut input).unwrap();
+            assert_eq!(input[..256], curve(adjustment.gamma, strength));
+            assert_eq!(input[19200..], bright[19200..]);
+        }
+    }
+}

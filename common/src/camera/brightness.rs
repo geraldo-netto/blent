@@ -54,6 +54,18 @@ impl AutoBrightness {
             return Ok(());
         }
         let luma = &mut frame[..self.width * self.height];
+        self.update_exposure(luma);
+        let Some(table) = self.correction() else {
+            return Ok(());
+        };
+        for value in luma {
+            *value = table[*value as usize];
+        }
+        Ok(())
+    }
+
+    // Meter before deciding whether this frame needs any pixel writes.
+    fn update_exposure(&mut self, luma: &[u8]) {
         let target = match self.mode {
             ShadowMode::Manual => 0.45,
             _ => {
@@ -62,15 +74,15 @@ impl AutoBrightness {
             }
         };
         self.gamma += (target - self.gamma) * self.blend;
-        // Preserve the smoothed exposure for a subsequent live strength change.
-        if self.strength == 0 {
-            return Ok(());
+    }
+
+    fn correction(&self) -> Option<[u8; 256]> {
+        if self.strength == 0 || self.gamma == 1.0 {
+            return None;
         }
         let table = curve(self.gamma, self.strength);
-        for value in luma {
-            *value = table[*value as usize];
-        }
-        Ok(())
+        // Rounding can also leave the entire mapping unchanged near unity.
+        table.iter().copied().ne(0..=u8::MAX).then_some(table)
     }
 
     fn center_luma(&self, luma: &[u8]) -> f32 {

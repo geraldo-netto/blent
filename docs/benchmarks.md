@@ -15,6 +15,18 @@ When extending a benchmark, import the module that owns the operation.
 For example, `codec_latency` owns paced replay, `codec_artifacts` owns packet
 and fixture framing, and `decoder_device` drives individual decoder trials.
 
+## Optimization checks, December 17, 2026
+
+Linux release probes on CPU 4 of the review host. These are isolated stage
+measurements. The earlier review below records the starting point.
+
+T2529 reduced bright 1080p Auto processing from 519.7 to 4.1 µs per frame
+(median of seven 96-frame trial medians). A second replay reset the input
+before each call and alternated 36 bright frames with 12 dark ones, twice per
+trial. Median trial mean went from 512.9 to 259.9 µs per frame. Metering and
+smoothing still run on every Auto frame. The permanent tests check the full
+byte mapping including rounding at the identity boundary.
+
 ## Single-session performance review, December 17, 2026
 
 These are isolated Linux measurements of `84475be0` on a Ryzen 9 7945HX.
