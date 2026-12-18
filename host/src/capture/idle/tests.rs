@@ -1077,3 +1077,94 @@ async fn t2658_unchanged_observes_original_membership_and_rechecks_before_effect
     assert!(!subjects.ready());
     assert!(!subjects.permits(mode, &evidence, &stop));
 }
+
+struct CountingMembership {
+    continuity: Arc<()>,
+    changed: tokio::sync::watch::Sender<()>,
+    arms: std::sync::atomic::AtomicUsize,
+    reads: std::sync::atomic::AtomicUsize,
+}
+
+impl blent::capture_contract::ViewerActivity for CountingMembership {
+    fn epoch(&self) -> u64 {
+        0
+    }
+
+    fn presence(&self) -> Option<blent::capture_contract::ViewerPresence> {
+        Some(blent::capture_contract::ViewerPresence::new(
+            1,
+            self.continuity.clone(),
+        ))
+    }
+
+    fn membership(&self) -> blent::capture_contract::ViewerMembership {
+        self.reads.fetch_add(1, Ordering::SeqCst);
+        blent::capture_contract::ViewerMembership {
+            presence: self.presence(),
+            liveness_ready: true,
+        }
+    }
+
+    fn changed(&self) -> blent::capture_contract::Signal<'static> {
+        let mut notice = self.changed.subscribe();
+        self.arms.fetch_add(1, Ordering::SeqCst);
+        Box::pin(async move {
+            let _ = notice.changed().await;
+        })
+    }
+}
+
+#[tokio::test(start_paused = true)]
+async fn t2577_tracker_wakes_keep_one_armed_viewer_notice_until_viewer_changes() {
+    let viewer = Arc::new(CountingMembership {
+        continuity: Arc::new(()),
+        changed: tokio::sync::watch::channel(()).0,
+        arms: 0.into(),
+        reads: 0.into(),
+    });
+    let dir = private_root();
+    let lease = Arc::new(lease(dir.path()));
+    let tracker = LatencyTracker::new();
+    let evidence = evidence(&tracker);
+    let _activity = tracker.encoder_activity(evidence.clone());
+    let task = tokio::spawn(run(
+        Mode::Unchanged,
+        lease.clone(),
+        evidence.clone(),
+        tracker.clone(),
+        Instant::now(),
+        subjects::Subjects::new(Mode::Unchanged, viewer.clone()),
+        Arc::new(AtomicU64::new(0)),
+    ));
+    native_until(|| viewer.reads.load(Ordering::SeqCst) != 0).await;
+    let (_, allocation) =
+        crate::allocation_probe::measure_async(observe_tracker_wakes(&tracker, &evidence, &viewer))
+            .await;
+    let unrelated = viewer.arms.load(Ordering::SeqCst);
+    eprintln!(
+        "T2577 arms={unrelated} allocations={} bytes={}",
+        allocation.allocations, allocation.requested_bytes
+    );
+    viewer.changed.send_replace(());
+    native_until(|| viewer.arms.load(Ordering::SeqCst) > unrelated).await;
+    assert_eq!(viewer.changed.receiver_count(), 1);
+    lease.stop.revoke();
+    task.await.unwrap();
+    assert_eq!(viewer.changed.receiver_count(), 0);
+    assert_eq!(
+        unrelated, 1,
+        "T2577 unrelated tracker wakes rebuilt the notice"
+    );
+}
+
+async fn observe_tracker_wakes(
+    tracker: &LatencyTracker,
+    evidence: &Arc<EncoderEvidence>,
+    viewer: &CountingMembership,
+) {
+    for seq in 0..16 {
+        let before = viewer.reads.load(Ordering::SeqCst);
+        tracker.on_encoded_packet_for(seq, evidence, None, false, false);
+        native_until(|| viewer.reads.load(Ordering::SeqCst) > before).await;
+    }
+}

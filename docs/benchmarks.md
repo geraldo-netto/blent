@@ -1685,6 +1685,17 @@ from 12,800,000 to 90,000 and mean time under lock per check fell from
 91.5 to 7.3 ns in the median paired batches. The measurement includes
 the timer probes and treats a skipped lock as zero held time.
 
+T2577 keeps the original viewer-change notice armed while encoder and
+renewal events wake the idle worker. The worker rearms after a viewer
+change and drops the remaining notice on exit. A hosted worker fixture
+with a synthetic viewer processed 16 separate tracker wakes. It armed
+18 notices before the change and one afterward, including startup.
+The measured wake interval allocated 49 objects and requested 4656 B
+before the change versus 33 objects and 2352 B afterward. These
+thread-local counters include the worker and test-runtime tasks.
+The fixture also proves that an actual viewer notice rearms the wait
+and that stop drops the original subscription.
+
 T2658 reads viewer continuity and readiness under one membership lock
 per Unchanged observation. The idle worker still arms change notices
 before observing and performs separate checks before publishing a

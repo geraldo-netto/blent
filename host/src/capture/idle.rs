@@ -195,8 +195,11 @@ async fn run(
     let recipe = mode != Mode::Unchanged || policy::recipe(&evidence);
     let mut policy = Policy::new(mode, recipe, evidence.decoder.is_some());
     let mut previous = policy.phase();
+    let mut viewer_change = None;
     while evidence.active() && lease.stop.active() {
-        let viewer_change = subjects.changed(mode);
+        // Keep the original notice across unrelated wakes. Rearm before the
+        // next observation only after that notice has completed.
+        let armed = viewer_change.get_or_insert_with(|| subjects.changed(mode));
         if !subjects.same_epoch() {
             lease.clear();
             return;
@@ -234,7 +237,12 @@ async fn run(
         if policy.phase() == Phase::Rejected {
             return;
         }
-        tokio::select! { _ = timer.tick() => {}, _ = updates.changed() => {}, _ = lease.stop.changed() => {}, _ = viewer_change => {} }
+        tokio::select! {
+            _ = timer.tick() => {},
+            _ = updates.changed() => {},
+            _ = lease.stop.changed() => {},
+            _ = armed => viewer_change = None,
+        }
     }
     lease.clear();
 }
