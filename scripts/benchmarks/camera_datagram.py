@@ -35,6 +35,17 @@ def authenticated(key, data, frames):
     return (sequence, index, count, size, payload) if len(payload) == expected else None
 
 
+def matches_packet(packet, count, parts):
+    offset = 0
+    for index in range(count):
+        payload = parts[index]
+        end = offset + len(payload)
+        if not packet.startswith(payload, offset, end):
+            return False
+        offset = end
+    return offset == len(packet)
+
+
 class Receiver:
     def __init__(self, packets, keys, key, start):
         self.packets, self.keys, self.key, self.start = packets, keys, key, start
@@ -64,8 +75,8 @@ class Receiver:
         self.peak = max(self.peak, self.buffered_bytes)
 
     def deliver(self, sequence, entry):
-        data = b''.join(entry[2][i] for i in range(entry[0]))
-        if data != self.packets[sequence]:
+        count, _, parts = entry
+        if not matches_packet(self.packets[sequence], count, parts):
             raise ValueError(f'byte identity failed for replay frame {sequence}')
         age = (time.monotonic() - self.start - sequence/30) * 1000
         row = dict(sequence=sequence, age_ms=age)

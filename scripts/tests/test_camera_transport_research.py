@@ -132,6 +132,17 @@ class DatagramResearchTests(unittest.TestCase):
         self.assertEqual(receiver.complete, [dict(sequence=0, age_ms=10.0)])
         self.assertEqual(receiver.accepted, receiver.complete)
 
+    def test_t2647_packet_identity_requires_exact_bytes_and_length_across_fragments(self):
+        receiver = WIRE.Receiver([b'abcde'], {0}, b'key', 0)
+        for parts in ((b'a', b'bc', b'd'), (b'a', b'bc', b'def'), (b'a', b'cd', b'de')):
+            fragments = dict(enumerate(parts))
+            with self.subTest(parts=parts), self.assertRaisesRegex(ValueError, 'byte identity'):
+                receiver.deliver(0, (len(fragments), 5, fragments))
+            self.assertEqual(receiver.complete, [])
+        with patch.object(WIRE.time, 'monotonic', return_value=.001):
+            receiver.deliver(0, (3, 5, {2: b'de', 0: b'a', 1: b'bc'}))
+        self.assertEqual(receiver.complete, [dict(sequence=0, age_ms=1.0)])
+
     def test_t608_future_frames_cannot_grow_reassembly(self):
         packets = [b'x'] * 100
         key = bytes(range(32))
