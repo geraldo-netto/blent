@@ -118,7 +118,7 @@ Results preserve APK identity, raw samples and collection boundaries.
 For an explicitly available sustained-test window, `rect-power.py` runs five
 cases in forward and reverse order: static H.264 at five and one updates/s,
 static Zstd rectangles, and pen H.264/Zstd. Its default is eight minutes per
-phase (about 83 minutes including transitions). It uses 30-second resource
+phase (about 95 minutes before transitions). It uses 30-second resource
 sampling and on-device Perfetto battery polling every five seconds. The
 rectangle trace allocation is bounded to 600 seconds; its storage scales
 with the selected rate and duration. Do not combine these allocations with
@@ -140,6 +140,17 @@ clock conversion, trace errors, counter availability and sampling coverage.
 Battery-report runs accept 45–600 seconds. The minimum allows 30 seconds for
 settling and three samples at the configured five-second polling cadence.
 The report checks the actual sample interval and stable-window coverage.
+
+The capture requires ADB shell-v2 and Perfetto's per-session service state.
+Each case uses a unique session name and an exclusive local output directory.
+Perfetto holds its 4 MiB buffer on the tablet and streams stdout through the
+original ADB command at the configured end, 90 seconds beyond the replay
+duration. The driver accepts up to 8 MiB of trace output per case. Only the
+original command's successful exit after stdout EOF publishes `power.pftrace`;
+incomplete output stays in `power.pftrace.partial`. No shared tablet trace file
+is created or removed. The isolated API 36 check used Perfetto v49.0 with
+process statistics. Battery counters need confirmation in an available
+physical-tablet test window (T2708).
 
 Positive battery current means net charging, not measured USB input power.
 Check that all ten phases completed before interpreting the balanced result.
