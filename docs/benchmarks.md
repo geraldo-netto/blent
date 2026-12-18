@@ -462,6 +462,24 @@ written records available to drain. Separate tests exercised broken pipe,
 child death, final descriptor closure, and refusal to duplicate the file
 descriptor. The source and sink were private synthetic PipeWire nodes.
 
+### Canonical Annex B key packets (T2731)
+
+Framed keys reuse their exact-sized input when the full key plan confirms
+that its leading parameter sets already match the published configuration
+and the unchanged payload is contiguous. A rewritten header, extra backing
+capacity or retained prefix uses the existing assembly path. Readers keep
+paying for the same original allocation until its final release.
+
+Four stock FFmpeg tee clips covered H.264 and HEVC at 640×480 and 1280×800.
+All 480 packet checksums matched and all 16 key packets could move unchanged.
+Each clip avoided four allocations in 11 paired optimized trials. For the
+1280×800 clips, measured explicit key-path copies fell from 271,579 to 72 B
+for H.264 and 306,826 to 166 B for HEVC. Median CPU to assemble the four
+keys went from 14.44 to 9.20 µs and 13.47 to 7.37 µs respectively. This
+includes the remaining parameter-set copies and excludes decoder input and
+socket publication. Tests also cover noncanonical prefixes and order,
+repeated parameter sets, extra capacity and a retained old reader.
+
 ### FFmpeg tee packet checksums
 
 T2615 compared the whole-buffer zero-seed Adler pass with checksum

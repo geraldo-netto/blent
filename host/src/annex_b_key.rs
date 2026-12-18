@@ -48,7 +48,7 @@ impl KeyPlan {
 }
 
 impl AnnexBPacketizer {
-    pub(super) fn try_key_packet(&mut self, input: &[u8]) -> Result<bool> {
+    pub(super) fn try_key_packet(&mut self, input: &mut Vec<u8>) -> Result<bool> {
         let Some(plan) = self.plan_key(input) else {
             return Ok(false);
         };
@@ -111,17 +111,25 @@ impl AnnexBPacketizer {
 impl KeyPlan {
     fn materialize(
         &self,
-        input: &[u8],
+        input: &mut Vec<u8>,
         config: Option<&Bytes>,
         staging: &mut Vec<u8>,
     ) -> Result<Vec<u8>> {
         let header = config.map_or(&[][..], AsRef::as_ref);
-        let bytes = header.len() + self.payload_bytes;
+        let bytes = header
+            .len()
+            .checked_add(self.payload_bytes)
+            .ok_or_else(|| {
+                anyhow::anyhow!("Annex B keyframe configuration exceeds the wire limit")
+            })?;
         ensure!(
             bytes <= MAX_FRAME_BYTES,
             "Annex B keyframe configuration exceeds the wire limit"
         );
         drop(std::mem::take(staging));
+        if self.can_take(input, header, bytes) {
+            return Ok(std::mem::take(input));
+        }
         let mut data = Vec::with_capacity(bytes);
         data.extend_from_slice(header);
         for span in self.spans() {
@@ -131,5 +139,18 @@ impl KeyPlan {
         }
         copied!(bytes);
         Ok(data)
+    }
+
+    fn can_take(&self, input: &Vec<u8>, header: &[u8], bytes: usize) -> bool {
+        if input.len() != bytes || input.capacity() != bytes || header.is_empty() {
+            return false;
+        }
+        let spans = self.spans();
+        let Some(first) = spans.iter().position(|span| span.parameter.is_none()) else {
+            return false;
+        };
+        spans[first].start == header.len()
+            && spans[first..].iter().all(|span| span.parameter.is_none())
+            && input.starts_with(header)
     }
 }

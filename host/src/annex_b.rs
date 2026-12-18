@@ -730,6 +730,91 @@ mod tests {
         assert!(error.to_string().contains("wire limit"));
     }
 
+    fn verify_original_key_backing(codec: Codec, sets: Vec<u8>, picture: Vec<u8>) {
+        let expected = [sets.clone(), picture].concat();
+        let mut input = expected.clone().into_boxed_slice().into_vec();
+        let pointer = input.as_ptr();
+        let mut reader = AnnexBPacketizer::new(codec, Default::default());
+        let (packet, measured) =
+            crate::allocation_probe::measure(|| reader.complete_packet(&mut input));
+        let packet = packet.unwrap().unwrap();
+        assert!(packet.is_idr);
+        assert_eq!(packet.seq, 0);
+        assert_eq!(packet.data.as_ref(), expected);
+        assert_eq!(packet.codec_config.as_ref().unwrap().as_ref(), sets);
+        assert_eq!(packet.data.as_ptr(), pointer);
+        assert_eq!(measured.explicit_copy_bytes, (2 * sets.len()) as u64);
+        assert_eq!(input.capacity(), 0);
+        verify_retained_key_backing(&mut reader, packet, &expected);
+    }
+
+    fn verify_retained_key_backing(
+        reader: &mut AnnexBPacketizer,
+        packet: VideoPacket,
+        expected: &[u8],
+    ) {
+        let budget = crate::media_storage::Budget::new(expected.len());
+        assert!(packet.data.charge(&budget));
+        let still_viewed = packet.data.slice(expected.len() - 3..);
+        drop(packet);
+        assert_eq!(budget.usage().0, expected.len());
+        let next = reader
+            .complete_packet(&mut expected.to_vec())
+            .unwrap()
+            .unwrap();
+        assert_eq!(next.seq, 1);
+        assert_eq!(next.data.as_ref(), expected);
+        assert!(!next.data.charge(&budget));
+        assert_eq!(still_viewed.as_ref(), &expected[expected.len() - 3..]);
+        drop(still_viewed);
+        assert_eq!(budget.usage().0, 0);
+        assert!(next.data.charge(&budget));
+    }
+
+    #[test]
+    fn t2731_canonical_keys_preserve_the_exact_original_backing_and_charge() {
+        verify_original_key_backing(
+            Codec::H264,
+            [nal(NAL_TYPE_SPS, &[0x42]), nal(NAL_TYPE_PPS, &[0x38])].concat(),
+            [nal(NAL_TYPE_SEI, &[0x12]), nal(NAL_TYPE_IDR, &[0x80, 0x57])].concat(),
+        );
+        verify_original_key_backing(
+            Codec::Hevc,
+            [hevc_nal(32, &[1]), hevc_nal(33, &[2]), hevc_nal(34, &[3])].concat(),
+            [hevc_nal(39, &[0x12]), hevc_slice(19, true)].concat(),
+        );
+    }
+
+    #[test]
+    fn t2731_noncanonical_headers_or_spare_capacity_keep_bounded_rewrite() {
+        let sps = nal(NAL_TYPE_SPS, &[0x42]);
+        let pps = nal(NAL_TYPE_PPS, &[0x38]);
+        let prefix = nal(NAL_TYPE_SEI, &[0x12]);
+        let idr = nal(NAL_TYPE_IDR, &[0x80, 0x57]);
+        let expected = [&sps[..], &pps, &prefix, &idr].concat();
+        for (pieces, padding) in [
+            ([&pps[..], &sps, &prefix, &idr], 0),
+            ([&sps[..], &pps, &prefix, &idr], 512),
+            ([&sps[1..], &pps, &prefix, &idr], 0),
+            ([&sps[..], &prefix, &pps, &idr], 0),
+            ([&[&sps[..], &sps].concat(), &pps, &prefix, &idr], 0),
+        ] {
+            let mut reader = AnnexBPacketizer::new(Codec::H264, Default::default());
+            let mut input =
+                Vec::with_capacity(pieces.iter().map(|p| p.len()).sum::<usize>() + padding);
+            for piece in pieces {
+                input.extend_from_slice(piece);
+            }
+            let pointer = input.as_ptr();
+            let packet = reader.complete_packet(&mut input).unwrap().unwrap();
+            assert_ne!(packet.data.as_ptr(), pointer);
+            assert_eq!(packet.data.as_ref(), expected);
+            assert!(packet
+                .data
+                .charge(&crate::media_storage::Budget::new(expected.len())));
+        }
+    }
+
     #[test]
     fn t2526_one_ordinary_picture_needs_only_its_original_media_backing() {
         let mut parser = AnnexBPacketizer::new(Codec::H264, Default::default());
