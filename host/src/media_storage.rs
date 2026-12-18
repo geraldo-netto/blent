@@ -1,7 +1,7 @@
 //! T391: immutable bytes retain their full backing-allocation charge across slices.
 use bytes::Bytes;
 use std::ops::Deref;
-use std::ops::RangeBounds;
+use std::ops::{Bound, RangeBounds};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -63,6 +63,7 @@ impl Drop for Charge {
 }
 
 struct Backing {
+    data: Bytes,
     bytes: usize,
     charge: Mutex<Option<Charge>>,
 }
@@ -71,8 +72,9 @@ struct Backing {
 /// backing identity and its charge, even when only one byte remains visible.
 #[derive(Clone)]
 pub struct MediaBytes {
-    data: Bytes,
     backing: Arc<Backing>,
+    start: usize,
+    end: usize,
 }
 
 impl Default for MediaBytes {
@@ -84,12 +86,15 @@ impl Default for MediaBytes {
 impl MediaBytes {
     fn owned(data: Bytes, bytes: usize) -> Self {
         assert!(bytes >= data.len());
+        let end = data.len();
         Self {
-            data,
             backing: Arc::new(Backing {
+                data,
                 bytes,
                 charge: Mutex::new(None),
             }),
+            start: 0,
+            end,
         }
     }
 
@@ -115,9 +120,24 @@ impl MediaBytes {
     }
 
     pub fn slice(&self, range: impl RangeBounds<usize>) -> Self {
+        let start = match range.start_bound() {
+            Bound::Included(&index) => index,
+            Bound::Excluded(&index) => index.checked_add(1).expect("slice start overflow"),
+            Bound::Unbounded => 0,
+        };
+        let end = match range.end_bound() {
+            Bound::Included(&index) => index.checked_add(1).expect("slice end overflow"),
+            Bound::Excluded(&index) => index,
+            Bound::Unbounded => self.end - self.start,
+        };
+        assert!(
+            start <= end && end <= self.end - self.start,
+            "slice out of bounds"
+        );
         Self {
-            data: self.data.slice(range),
             backing: self.backing.clone(),
+            start: self.start + start,
+            end: self.start + end,
         }
     }
 
@@ -141,34 +161,83 @@ impl From<Vec<u8>> for MediaBytes {
 impl Deref for MediaBytes {
     type Target = [u8];
     fn deref(&self) -> &[u8] {
-        &self.data
+        &self.backing.data[self.start..self.end]
     }
 }
 impl AsRef<[u8]> for MediaBytes {
     fn as_ref(&self) -> &[u8] {
-        &self.data
+        self.deref()
     }
 }
 impl PartialEq for MediaBytes {
     fn eq(&self, other: &Self) -> bool {
         if Arc::ptr_eq(&self.backing, &other.backing)
-            && std::ptr::eq(self.data.as_ref(), other.data.as_ref())
+            && (self.start, self.end) == (other.start, other.end)
         {
             return true;
         }
-        self.data == other.data
+        self.as_ref() == other.as_ref()
     }
 }
 impl Eq for MediaBytes {}
 impl std::fmt::Debug for MediaBytes {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.data.fmt(f)
+        if self.start == 0 && self.end == self.backing.data.len() {
+            self.backing.data.fmt(f)
+        } else {
+            self.backing.data.slice(self.start..self.end).fmt(f)
+        }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn t2614_first_view_keeps_the_original_backing_without_allocating() {
+        let bytes = vec![17; 256].into_boxed_slice().into_vec();
+        let pointer = bytes.as_ptr();
+        let data = MediaBytes::from(bytes);
+        let (view, measured) = crate::allocation_probe::measure(|| data.slice(8..=15));
+        assert_eq!(view.as_ref(), [17; 8]);
+        assert_eq!(view.as_ptr(), pointer.wrapping_add(8));
+        assert_eq!(
+            measured.allocations, 0,
+            "T2614 first slice should only retain its owner"
+        );
+        assert_eq!(measured.requested_bytes, 0);
+    }
+
+    #[test]
+    fn t2614_nested_ranges_use_the_visible_extent() {
+        let bytes = b"0123456789";
+        let data = MediaBytes::from_static(bytes);
+        let view = data.slice(2..8);
+        for start in 0..=view.len() {
+            for end in start..=view.len() {
+                let range = (Bound::Included(start), Bound::Excluded(end));
+                assert_eq!(view.slice(range).as_ref(), &bytes[2 + start..2 + end]);
+            }
+        }
+        let range = (Bound::Excluded(2), Bound::Included(4));
+        assert_eq!(view.slice(range).as_ref(), b"56");
+        assert_eq!(view.slice(..).as_ref(), view.as_ref());
+        assert_eq!(format!("{view:?}"), r#"b"234567""#);
+    }
+
+    #[test]
+    fn t2614_rejects_reversed_oversized_and_overflowing_view_bounds() {
+        let data = MediaBytes::from_static(b"0123456789").slice(2..8);
+        for range in [
+            (Bound::Included(4), Bound::Excluded(3)),
+            (Bound::Unbounded, Bound::Excluded(7)),
+            (Bound::Excluded(usize::MAX), Bound::Unbounded),
+            (Bound::Unbounded, Bound::Included(usize::MAX)),
+        ] {
+            assert!(std::panic::catch_unwind(|| data.slice(range)).is_err());
+        }
+    }
 
     #[test]
     fn t2527_equality_uses_the_visible_bytes_for_distinct_views() {

@@ -1932,6 +1932,23 @@ The permanent storage tests cover concurrent same-budget admission at exact
 capacity, retry after a refused first charge, rejection by a competing budget
 without reserving from it, and release at the final backing owner's drop.
 
+T2614 keeps the payload and full charge under one shared backing
+owner. A media view records only its current range and a reference
+to that owner. Its x86-64 inline size went from 40 to 24 B. Cold
+creation plus the first clone of a 512 B exact-capacity payload
+requested 584 B in three allocations before and 592 B in two
+after. With 64 KiB of original capacity the same operation kept
+three allocations and requested 32 B more for backing metadata.
+
+In ten paired hosted release batches of 800,000 operations on
+bytes 1.11.1, median clone/drop went from 12.24 to 2.47 ns and
+nonempty slice/drop from 12.09 to 2.47 ns for exact-capacity
+backing. Empty slice/drop remained near 2.5 ns. The first
+nonempty slice preserves the original pointer and adds zero
+allocations. Native FFmpeg tests cover retained payloads across
+encoder retirement and final budget release. Both local VAAPI
+adapters passed their native encoder test selections.
+
 ### Overwriting retained FIFO input
 
 The native worker reads aligned FIFO input directly into the encoder's
