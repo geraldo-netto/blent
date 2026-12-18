@@ -33,6 +33,7 @@ fn t1268_assignments_have_individual_rows_even_with_commas_in_names() {
         std::sync::Arc::make_mut(&mut app.status.lock().unwrap()),
         Some("TABLET0 device model:First,_Tablet\nTABLET1 device model:Second\n"),
         sessions,
+        None,
     );
     let labels = sized_window_frame(
         &mut app,

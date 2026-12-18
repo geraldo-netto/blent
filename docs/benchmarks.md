@@ -15,6 +15,36 @@ When extending a benchmark, import the module that owns the operation.
 For example, `codec_latency` owns paced replay, `codec_artifacts` owns packet
 and fixture framing, and `decoder_device` drives individual decoder trials.
 
+## Linux ADB assignment lookup, December 18, 2026
+
+T2670 compares 758ba21c with an index borrowing at most four model fields
+from the current sample. Only selected rows need model parsing during
+ordinary polls. The optional index occupies 80 bytes on x86-64, with no
+heap storage. A successful sample needs one listing traversal, down from
+one per ADB assignment plus one for forced discovery. T2387 already removed
+the second ADB launch. These measurements exclude command execution.
+
+On CPU 20 of a Ryzen 9 7945HX, Rust 1.100.1 `-O`, the harness replayed
+the exact session projection functions against listings of 4, 64 and
+1024 devices. Requested serials occupy the final rows in reverse order.
+Values are median ns per projection over nine alternating timed batches
+after warmup. Ordinary batches used floor(350000 / rows) projections,
+forced discovery used floor(60000 / rows). Both include cloning the input
+sessions and constructing device values. Forced runs include catalog
+construction and exclude merging the final status.
+
+| 64-row listing | One assignment | Two assignments | Four assignments |
+|---|---:|---:|---:|
+| Ordinary, before / after | 2508 / 1629 | 4934 / 1773 | 9700 / 2133 |
+| Forced, before / after | 15732 / 14022 | 20945 / 14573 | 23179 / 14324 |
+
+A separate ordinary control deferred model parsing in both builds.
+The index then cost 1580 vs 1434 ns with one assignment and 2131 vs
+5559 ns with four. The one-assignment gain over the original comes from
+skipping unrelated model fields. For four assignments, the complete
+ordinary change measured 596 / 434 ns at four rows and 151080 / 25063 ns
+at 1024 rows.
+
 ## EVDI scheduling, December 18, 2026
 
 GCC 13.3 at `-O3` retained the last weighted scan in d28ab0ec.

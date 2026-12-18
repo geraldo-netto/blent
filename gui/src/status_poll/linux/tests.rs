@@ -8,7 +8,7 @@ use blent_config::{
 
 fn checked_inventory(text: &str) -> Result<Vec<Device>, String> {
     let mut issue = None;
-    let devices = inventory(text, &mut issue);
+    let devices = inventory(listed_tablets(text), &mut issue);
     match issue {
         Some(error) => Err(error),
         None => Ok(devices),
@@ -441,4 +441,41 @@ fn t2389_valid_model_boundaries_and_partial_discovery() {
         ["A", "B", "C"]
     );
     assert!(status.inventory_error.unwrap().contains("incomplete"));
+}
+
+#[test]
+fn t2670_index_keeps_first_match_in_instance_order_and_scans_beyond_inventory_capacity() {
+    let sessions: Vec<_> = (0..MAX_SESSIONS as u32)
+        .rev()
+        .map(|instance| runtime::TabletSession {
+            identity: Identity::Adb(format!("A{instance}")),
+            instance,
+            video_port: 8890 + 2 * instance as u16,
+            input_port: 8891 + 2 * instance as u16,
+        })
+        .collect();
+    let mut listing =
+        "A2 device model:Two\nA2 device model:Later\nA0 offline\nA0 device model:Zero\n"
+            .to_string();
+    for serial in 0..1025 {
+        listing.push_str(&format!("extra{serial} device\n"));
+    }
+    listing.push_str("A3 device model:bad\0name\nA1 device model:One\n");
+    for force in [true, false] {
+        let mut source = Platform::default();
+        if force {
+            source.refresh_devices();
+        }
+        let mut status = Status::default();
+        source.query_tablets(&mut status, sessions.clone(), true, || Ok(listing.clone()));
+        let assigned = status
+            .tablets
+            .iter()
+            .filter(|d| d.display_assigned())
+            .map(Device::name)
+            .collect::<Vec<_>>();
+        assert_eq!(assigned, ["Zero", "One", "Two", "A3"]);
+        assert!(status.inventory_error.is_some());
+        assert_eq!(status.tablets.len(), if force { 1024 } else { 4 });
+    }
 }

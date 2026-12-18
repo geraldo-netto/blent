@@ -1,7 +1,7 @@
 //! Linux dynamic status and assigned-tablet probes.
 use super::{Capabilities, Source};
 use crate::{autostart_enabled, command_exists, Status};
-use blent_config::{commands::SyncCommandExt, linux::daemon, runtime};
+use blent_config::{commands::SyncCommandExt, linux::daemon, runtime, tablets::MAX_SESSIONS};
 use std::process::Command;
 #[derive(Default)]
 pub(super) struct Platform {
@@ -109,17 +109,24 @@ impl Platform {
 
 struct ListedTablet<'a> {
     serial: &'a str,
-    model: &'a str,
+    fields: std::str::SplitWhitespace<'a>,
 }
 
-impl ListedTablet<'_> {
-    fn name(&self, issue: &mut Option<String>) -> String {
-        if blent_config::connection::control::names::valid_identity(self.model) {
-            self.model.replace('_', " ")
-        } else {
-            issue.get_or_insert_with(|| "ADB inventory incomplete (invalid model)".into());
-            self.serial.to_owned()
-        }
+impl<'a> ListedTablet<'a> {
+    fn model(&self) -> &'a str {
+        self.fields
+            .clone()
+            .find_map(|field| field.strip_prefix("model:"))
+            .unwrap_or(self.serial)
+    }
+}
+
+fn tablet_name(serial: &str, model: &str, issue: &mut Option<String>) -> String {
+    if blent_config::connection::control::names::valid_identity(model) {
+        model.replace('_', " ")
+    } else {
+        issue.get_or_insert_with(|| "ADB inventory incomplete (invalid model)".into());
+        serial.to_owned()
     }
 }
 
@@ -130,26 +137,26 @@ fn listed_tablets(text: &str) -> impl Iterator<Item = ListedTablet<'_>> {
         if fields.next() != Some("device") {
             return None;
         }
-        let model = fields
-            .find_map(|field| field.strip_prefix("model:"))
-            .unwrap_or(serial);
-        Some(ListedTablet { serial, model })
+        Some(ListedTablet { serial, fields })
     })
 }
 
-fn inventory(text: &str, issue: &mut Option<String>) -> Vec<blent_config::workspace::Device> {
+fn inventory<'a>(
+    rows: impl Iterator<Item = ListedTablet<'a>>,
+    issue: &mut Option<String>,
+) -> Vec<blent_config::workspace::Device> {
     use blent_config::{
         tablets::Identity,
         workspace::{Catalog, Device, Presence},
     };
-    let devices = listed_tablets(text).filter_map(|tablet| {
+    let devices = rows.filter_map(|tablet| {
         if blent_config::tablets::validate_adb_serial(tablet.serial).is_err() {
             issue.get_or_insert_with(|| "ADB inventory incomplete (invalid serial)".into());
             return None;
         }
         Some(Device::new(
             Identity::Adb(tablet.serial.to_owned()),
-            tablet.name(issue),
+            tablet_name(tablet.serial, tablet.model(), issue),
             Presence::Unknown,
             false,
         ))
@@ -161,6 +168,56 @@ fn inventory(text: &str, issue: &mut Option<String>) -> Vec<blent_config::worksp
     catalog.into_devices()
 }
 
+// The session ledger admits at most four slots. Borrow the first matching
+// model for each slot until this poll has copied its device names.
+#[derive(Default)]
+struct AssignmentIndex<'a> {
+    matches: [Option<&'a str>; MAX_SESSIONS],
+    remaining: usize,
+}
+
+impl<'a> AssignmentIndex<'a> {
+    fn record(&mut self, tablet: &ListedTablet<'a>, sessions: &[runtime::TabletSession]) {
+        if self.remaining == 0 {
+            return;
+        }
+        for (slot, session) in self.matches.iter_mut().zip(sessions) {
+            if slot.is_none() && session.identity.adb_serial() == Some(tablet.serial) {
+                *slot = Some(tablet.model());
+                self.remaining -= 1;
+            }
+        }
+    }
+
+    fn observe(
+        text: &'a str,
+        sessions: &[runtime::TabletSession],
+        discovery: Option<&mut Vec<blent_config::workspace::Device>>,
+        issue: &mut Option<String>,
+    ) -> Self {
+        let mut index = Self {
+            remaining: sessions
+                .iter()
+                .filter(|s| s.identity.adb_serial().is_some())
+                .count(),
+            ..Self::default()
+        };
+        let mut rows = listed_tablets(text);
+        if let Some(devices) = discovery {
+            *devices = inventory(
+                rows.by_ref().inspect(|row| index.record(row, sessions)),
+                issue,
+            );
+        }
+        // A full discovery catalog cannot establish absence beyond its limit.
+        while index.remaining != 0 {
+            let Some(row) = rows.next() else { break };
+            index.record(&row, sessions);
+        }
+        index
+    }
+}
+
 #[cfg(test)]
 pub(crate) fn apply_tablet_status(
     s: &mut Status,
@@ -170,41 +227,48 @@ pub(crate) fn apply_tablet_status(
     let sessions = sessions_path
         .and_then(blent_config::runtime::load_sessions)
         .unwrap_or_default();
-    apply_tablet_sessions(s, Some(text), sessions);
+    apply_tablet_sessions(s, Some(text), sessions, None);
 }
 
 pub(crate) fn apply_tablet_sessions(
     s: &mut Status,
     text: Option<&str>,
-    mut sessions: Vec<blent_config::runtime::TabletSession>,
+    mut sessions: Vec<runtime::TabletSession>,
+    discovery: Option<&mut Vec<blent_config::workspace::Device>>,
 ) {
     sessions.sort_by_key(|session| session.instance);
+    let observed = text
+        .map(|text| AssignmentIndex::observe(text, &sessions, discovery, &mut s.inventory_error));
     s.tablets = sessions
-        .iter()
-        .filter_map(|session| {
-            let (name, presence) =
-                assigned_tablet(&session.identity, text, &mut s.inventory_error)?;
-            blent_config::workspace::Device::new(session.identity.clone(), name, presence, true)
-                .ok()
+        .into_iter()
+        .enumerate()
+        .filter_map(|(slot, session)| {
+            let (name, presence) = assigned_tablet(
+                &session.identity,
+                observed.as_ref(),
+                slot,
+                &mut s.inventory_error,
+            )?;
+            blent_config::workspace::Device::new(session.identity, name, presence, true).ok()
         })
         .collect();
 }
 
 fn assigned_tablet(
     identity: &blent_config::tablets::Identity,
-    text: Option<&str>,
+    observed: Option<&AssignmentIndex>,
+    slot: usize,
     issue: &mut Option<String>,
 ) -> Option<(String, blent_config::workspace::Presence)> {
     use blent_config::workspace::Presence;
     let Some(serial) = identity.adb_serial() else {
         return Some((identity.label(), Presence::Connected));
     };
-    let Some(text) = text else {
+    let Some(index) = observed else {
         return Some((identity.label(), Presence::Unknown));
     };
-    listed_tablets(text)
-        .find(|tablet| tablet.serial == serial)
-        .map(|tablet| (tablet.name(issue), Presence::Connected))
+    let model = index.matches.get(slot)?.as_ref()?;
+    Some((tablet_name(serial, model, issue), Presence::Connected))
 }
 
 fn merge_inventory(status: &mut Status, inventory: &[blent_config::workspace::Device]) {
@@ -233,15 +297,22 @@ fn adb_devices() -> std::io::Result<String> {
 }
 
 impl Platform {
-    fn cache_inventory(&mut self, sample: &std::io::Result<String>) {
-        self.inventory_error = None;
-        match sample {
-            Ok(text) => self.inventory = inventory(text, &mut self.inventory_error),
-            Err(error) => {
-                self.inventory.clear();
-                self.inventory_error = Some(error.to_string());
+    fn sample(
+        refresh: bool,
+        sessions: &[runtime::TabletSession],
+        adb_available: bool,
+        devices: impl FnOnce() -> std::io::Result<String>,
+    ) -> Option<std::io::Result<String>> {
+        let assigned = sessions
+            .iter()
+            .any(|session| session.identity.adb_serial().is_some());
+        (refresh || assigned).then(|| {
+            if adb_available {
+                devices()
+            } else {
+                Err(std::io::Error::other("ADB executable unavailable"))
             }
-        }
+        })
     }
 
     pub(super) fn query_tablets(
@@ -252,25 +323,27 @@ impl Platform {
         devices: impl FnOnce() -> std::io::Result<String>,
     ) {
         let refresh = std::mem::take(&mut self.refresh_inventory);
-        let assigned = sessions
-            .iter()
-            .any(|session| session.identity.adb_serial().is_some());
-        status.inventory_error = self.inventory_error.clone();
-        if refresh || assigned {
-            let sample = if adb_available {
-                devices()
-            } else {
-                Err(std::io::Error::other("ADB executable unavailable"))
-            };
-            if refresh {
-                self.cache_inventory(&sample);
-                status.inventory_error = self.inventory_error.clone();
-            } else if let Err(error) = &sample {
-                status.inventory_error = Some(format!("Cannot refresh assigned tablets: {error}"));
-            }
-            apply_tablet_sessions(status, sample.as_deref().ok(), sessions);
+        let sample = Self::sample(refresh, &sessions, adb_available, devices);
+        status.inventory_error = if refresh {
+            None
         } else {
-            apply_tablet_sessions(status, None, sessions);
+            self.inventory_error.clone()
+        };
+        if let Some(Err(error)) = &sample {
+            status.inventory_error = Some(format!("Cannot refresh tablets: {error}"));
+            if refresh {
+                self.inventory.clear();
+            }
+        }
+        let text = sample.as_ref().and_then(|result| result.as_deref().ok());
+        apply_tablet_sessions(
+            status,
+            text,
+            sessions,
+            refresh.then_some(&mut self.inventory),
+        );
+        if refresh {
+            self.inventory_error = status.inventory_error.clone();
         }
         merge_inventory(status, &self.inventory);
     }
