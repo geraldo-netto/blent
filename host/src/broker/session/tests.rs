@@ -63,6 +63,38 @@ pub(crate) struct Rig {
     messages: Vec<Message>,
     pub(crate) received: Vec<(Channel, Vec<u8>)>,
 }
+#[test]
+fn t2630_management_queue_charges_exact_records_and_rejects_bad_models() {
+    let mut rig = Rig::new();
+    let before = rig.host.publications.len();
+    let key = Key {
+        resource: Resource::Camera,
+        request: 1,
+        generation: 1,
+    };
+    let invalid = Key { request: 0, ..key };
+    assert!(rig
+        .host
+        .queue(Message::Prepared(invalid), super::management::Effect::None)
+        .is_err());
+    assert_eq!(rig.host.publications.len(), before);
+    for (record, length) in [(Message::Prepared(key), 28), (Message::Capabilities(1), 29)] {
+        rig.host
+            .queue(record.clone(), super::management::Effect::None)
+            .unwrap();
+        let pending = rig.host.publications.back().unwrap();
+        assert_eq!(
+            (
+                pending.bytes.len(),
+                pending.bytes.capacity(),
+                pending.remaining
+            ),
+            (length, length, length)
+        );
+        assert!(Message::decode(&pending.bytes).unwrap() == record);
+    }
+}
+
 fn ticket() -> Ticket {
     Ticket {
         epoch: 1,

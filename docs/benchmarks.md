@@ -495,6 +495,15 @@ case. A counted 1 KiB run with 257 data and 33 control records used
 1318 TLS records. The model uses a private pipe link without USB
 dispatch or a physical tablet.
 
+T2630 retains management record encoding through stack scratch.
+The direct initialized-heap candidate eliminated the final copy of
+28, 29, or 73 bytes in the tested records. Both paths requested one
+heap allocation of exactly the encoded length. Across 11 paired
+300,000-record hosted release batches, medians changed from 29.9 to
+30.9 ns for Prepared, 25.4 to 26.6 ns for Capabilities, and 34.1 to
+45.1 ns for a Camera Offer. The queue fixture confirms exact charge
+and unchanged queued records after refusing an invalid request.
+
 ### Broker readiness scans
 
 T2513 walks disjoint owner ranges when the broker wraps a readiness
