@@ -116,13 +116,15 @@ def h264(args, row, policy):
 
 
 def idle_control(folder, config, frames):
-    selected = frames[::5]
-    for frame in selected:
+    indices = list(range(0, len(frames), 5))
+    selected = [frames[index] for index in indices]
+    for index, frame in zip(indices, selected):
         starts = re.finditer(b'\x00\x00(?:\x00)?\x01', frame)
-        assert any(frame[start.end()] & 31 == 5 for start in starts)
+        if not any(start.end() < len(frame) and frame[start.end()] & 31 == 5 for start in starts):
+            raise ValueError(f'expected IDR at source frame {index} for idle replay')
     target = folder / 'text-1.video'
     write_fixture(target, 'video/avc', dict(width=1280, height=800, fps=60, frames=len(selected)), config, selected)
-    record = dict(source_sha256=sha(folder / 'text-5.video'), selected_picture_indices=list(range(0, len(frames), 5)),
+    record = dict(source_sha256=sha(folder / 'text-5.video'), selected_picture_indices=indices,
                   all_selected_pictures_are_idr=True, sha256=sha(target), source_cadence=5, control_cadence=1, nominal_fps=60)
     (folder / 'idle-control.json').write_text(json.dumps(record, indent=2) + '\n')
 

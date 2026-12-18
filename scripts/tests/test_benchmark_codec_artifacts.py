@@ -122,6 +122,24 @@ class ArtifactTests(unittest.TestCase):
                     self.assertFalse((output / 'motion-60.video').exists())
                     self.assertNotIn('h264_sha256', row)
 
+    def test_t2707_idle_control_rejects_non_idr_before_recording_evidence(self):
+        rect = load('rect-fixtures')
+        idr = b'\0\0\0\1\x65x'
+        inter = b'\0\0\1\x41x'
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            (output / 'text-5.video').write_bytes(b'source replay')
+            frames = [idr, inter, inter, inter, inter, inter]
+            with self.assertRaisesRegex(ValueError, 'IDR at source frame 5'):
+                rect.idle_control(output, b'configuration', frames)
+            self.assertFalse((output / 'text-1.video').exists())
+            self.assertFalse((output / 'idle-control.json').exists())
+            frames[5] = idr
+            rect.idle_control(output, b'configuration', frames)
+            evidence = json.loads((output / 'idle-control.json').read_text())
+            self.assertEqual(evidence['selected_picture_indices'], [0, 5])
+            self.assertTrue(evidence['all_selected_pictures_are_idr'])
+
     def test_t2267_packet_probe_selects_optional_flags(self):
         result = json.dumps(dict(packets=[dict(pos='0', size='2', flags='K_')]))
         with patch.object(ARTIFACTS.subprocess, 'check_output', return_value=result) as probe:
