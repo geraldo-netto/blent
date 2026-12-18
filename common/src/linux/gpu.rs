@@ -72,13 +72,24 @@ fn pci_product<'a>(database: &'a str, pci: &str) -> Option<&'a str> {
 /// Observations are current owned FFmpeg arguments plus opened render descriptors.
 /// No presentation/throughput claim is derived from a process being alive.
 pub fn active(daemon: u32, fifos: &[PathBuf], devices: &[Device]) -> Vec<ActiveEncoder> {
-    if daemon == 0 {
+    active_in(Path::new("/proc"), daemon, fifos, devices, || {
+        super::processes::same_user_processes_named("ffmpeg").unwrap_or_default()
+    })
+}
+
+fn active_in(
+    proc: &Path,
+    daemon: u32,
+    fifos: &[PathBuf],
+    devices: &[Device],
+    processes: impl FnOnce() -> Vec<super::processes::Process>,
+) -> Vec<ActiveEncoder> {
+    if daemon == 0 || fifos.is_empty() {
         return Vec::new();
     }
-    super::processes::same_user_processes_named("ffmpeg")
-        .unwrap_or_default()
+    processes()
         .iter()
-        .filter_map(|process| observe(Path::new("/proc"), process, daemon, fifos, devices))
+        .filter_map(|process| observe(proc, process, daemon, fifos, devices))
         .collect()
 }
 

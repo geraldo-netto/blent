@@ -109,6 +109,42 @@ fn t727_effective_reports_require_owned_process_and_open_device_evidence() {
 }
 
 #[test]
+fn t2584_process_lookup_waits_for_a_daemon_and_resolved_fifo() {
+    let root = tempfile::tempdir().unwrap();
+    let process_dir = root.path().join("123");
+    std::fs::create_dir(&process_dir).unwrap();
+    let fifo = [PathBuf::from("/owned/capture.fifo")];
+    let calls = std::cell::Cell::new(0);
+    let candidates = || {
+        calls.set(calls.get() + 1);
+        vec![super::super::processes::Process {
+            pid: 123,
+            uid: 0,
+            start_ticks: 1,
+            executable: "ffmpeg".into(),
+            arguments: vec![
+                "ffmpeg".into(),
+                "-i".into(),
+                fifo[0].clone().into_os_string(),
+                "-c:v".into(),
+                "libx264".into(),
+            ],
+            cwd: "/".into(),
+        }]
+    };
+    assert!(active_in(root.path(), 0, &fifo, &[], candidates).is_empty());
+    assert!(active_in(root.path(), 55, &[], &[], candidates).is_empty());
+    assert_eq!(calls.get(), 0);
+    assert!(active_in(root.path(), 55, &fifo, &[], candidates).is_empty());
+    std::fs::write(process_dir.join("stat"), "123 (ffmpeg) S 55").unwrap();
+    let active = active_in(root.path(), 55, &fifo, &[], candidates);
+    assert_eq!(active.len(), 1);
+    assert_eq!(active[0].name, "libx264");
+    assert_eq!(calls.get(), 2);
+    assert!(super::active(std::process::id(), &fifo, &[]).is_empty());
+}
+
+#[test]
 fn t727_pci_names_are_optional_bounded_and_do_not_cross_vendor_sections() {
     let data = "1002  AMD\n\t73ff  Radeon RX 6600 XT\n\t\t1002 0001  Variant\n\n8086  Intel\n\t73ff  Other product\n";
     assert_eq!(pci_product(data, "1002:73FF"), Some("Radeon RX 6600 XT"));
