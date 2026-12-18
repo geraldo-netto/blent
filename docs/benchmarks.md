@@ -755,6 +755,17 @@ on local memory. The hosted shared-capture fixture checks that a
 consumer release makes the original slot eligible without touching
 adjacent busy slots.
 
+T2567 writes full invalidation spans directly in producer-owned
+raw-ring metadata and keeps the existing mask range update. The new
+spans discard both prior gaps. In a hosted GCC 13.3 fixture with 1080p
+metadata, median CPU for eight partially dirty slots fell from 9.77 to
+2.13 µs. Eight clean slots went from 3.22 to 2.12 µs, while eight
+already-full slots went from 3.22 to 2.17 µs. These are medians from
+nine paired 5000-invalidation batches, including clock probes and
+excluding initial-state setup. The fixture matched exact masks and
+spans at 2, 4, 6 and 8 slots. Hosted capture verifies partial tail
+bytes, saturated spans and no writes to the pixel mapping.
+
 T2616 allows up to 8 KiB of read-ahead per native encoder worker.
 After a large packet has drained that buffer, the next packet's header
 and payload read directly from the child pipe. The reader accounts

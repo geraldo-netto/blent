@@ -68,9 +68,7 @@ int frame_exchange_begin(frame_exchange_t *frames, unsigned *generation) {
 static void mark_slot_all(frame_slot_t *slot, const frame_exchange_t *frames)
 {
     memset(slot->dirty, 0xFF, (size_t)frames->dirty_bytes);
-    if (!slot->spans) return;
-    for (int row = 0; row < frames->chroma_rows; row++)
-        slot->spans[row] = (pixel_row_t){.begin = 0, .end = frames->width};
+    pixel_damage_full_spans(slot->spans, frames->chroma_rows, frames->width);
 }
 
 static int slot_has_history(const frame_slot_t *slot)

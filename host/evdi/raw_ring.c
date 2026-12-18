@@ -97,11 +97,14 @@ static int raw_geometry(raw_ring_t *ring, uint32_t width, uint32_t height) {
     return 1;
 }
 
-void raw_ring_mark_all(raw_ring_t *ring) {
-    for (unsigned slot = 0; slot < ring->slots; slot++) {
+void raw_ring_mark_all(raw_ring_t *ring)
+{
+    const int rows = ring->height / 2;
+    for (unsigned slot = 0; slot < ring->slots; slot++)
+    {
         if (!ring->dirty[slot]) continue;
-        pixel_damage_region(ring->dirty[slot], ring->spans[slot],
-            (pixel_span_t){0, ring->height / 2}, (pixel_span_t){0, ring->width});
+        pixel_damage_range(ring->dirty[slot], 0, rows);
+        pixel_damage_full_spans(ring->spans[slot], rows, ring->width);
     }
 }
 

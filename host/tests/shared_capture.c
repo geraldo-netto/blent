@@ -56,8 +56,39 @@ static void t2566_first_available_and_late_release(raw_ring_t *ring)
     assert(raw_ring_publish(ring, slot, 0) == 1);
 }
 
+static void t2567_full_span(const pixel_row_t *span, int width)
+{
+    assert(span->begin == 0);
+    assert(span->end == width);
+    assert(span->gap.begin == span->gap.end);
+    assert(span->second.begin == span->second.end);
+}
+
+static void t2567_invalidates_only_private_histories(void)
+{
+    enum { ROWS = 11, WIDTH = 640 };
+    unsigned char pixels[] = {17, 81, 103};
+    unsigned char dirty[] = {0x55, 0xa0, 0x7f};
+    pixel_row_t spans[ROWS + 1];
+    for (int row = 0; row <= ROWS; row++)
+        spans[row] = (pixel_row_t){.begin = 4, .end = 630, .gap = {120, 420}, .second = {16, 110}};
+    raw_ring_t ring = {
+        .memory = pixels, .slots = 2, .width = WIDTH, .height = 2 * ROWS,
+        .dirty = {dirty}, .spans = {spans},
+    };
+    raw_ring_mark_all(&ring);
+    raw_ring_mark_all(&ring); /* Already saturated histories remain exact. */
+    for (int row = 0; row < ROWS; row++)
+        t2567_full_span(&spans[row], WIDTH);
+    assert(memcmp(dirty, (unsigned char[]){0xff, 0xa7, 0x7f}, sizeof(dirty)) == 0);
+    assert(spans[ROWS].begin == 4);
+    assert(spans[ROWS].end == 630);
+    assert(memcmp(pixels, (unsigned char[]){17, 81, 103}, sizeof(pixels)) == 0);
+}
+
 static void test_t418_ring(void)
 {
+    t2567_invalidates_only_private_histories();
     raw_ring_t ring = RAW_RING_INITIALIZER;
     int pair[2]; assert(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK, 0, pair) == 0);
     t2296_mapping_alignment(pair[0]);

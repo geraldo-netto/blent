@@ -110,4 +110,12 @@ static inline void pixel_damage_region(unsigned char *mask, pixel_row_t *spans,
     pixel_damage_merge(mask, spans, rows, x);
     pixel_damage_range(mask, rows.begin, rows.end);
 }
+
+/* Full invalidation supersedes earlier spans and both retained gaps. */
+static inline void pixel_damage_full_spans(pixel_row_t *spans, int rows, int width)
+{
+    if (!spans) return;
+    for (int row = 0; row < rows; row++)
+        spans[row] = (pixel_row_t){.begin = 0, .end = width};
+}
 #endif
