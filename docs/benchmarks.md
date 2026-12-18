@@ -403,6 +403,21 @@ refill outside the timed interval. The test checks signed bytes,
 multi-block and short quanta, silence and zero callback allocations.
 The timing excludes PipeWire server and device scheduling.
 
+T2627 writes complete identity-rate microphone quanta from the
+original queue spans into the little-endian callback output. Each
+480-sample quantum avoids a 960-byte staging copy. An integer offset
+can span two queue entries. Fractional drift still uses the existing
+correction scratch and partial callback reads keep their original
+carry and earliest-source expiry.
+
+Eleven paired 100,000-quantum hosted trials measured median thread
+CPU of 6.81 and 5.82 ms at zero offset, and 6.63 and 5.70 ms at
+479 samples of offset. Each trial used the bounded queue and included
+producing its equivalent little-endian bytes. The measurement isolates
+complete quantum rendering from callback scheduling and device I/O.
+Permanent tests also exercise signed bytes, drift, silence, invalid
+channels and byte-exact partial expiry and callback carry.
+
 ### FFmpeg tee packet checksums
 
 T2615 compared the whole-buffer zero-seed Adler pass with checksum

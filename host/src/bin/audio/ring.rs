@@ -46,6 +46,14 @@ impl Render {
             self.cursor = BLOCK_FRAMES;
         }
         while !samples.is_empty() {
+            if self.cursor == BLOCK_FRAMES && samples.len() >= BLOCK_FRAMES {
+                let (whole, remaining) = samples
+                    .split_first_chunk_mut::<BLOCK_FRAMES>()
+                    .expect("checked full microphone quantum");
+                self.write_complete(whole);
+                samples = remaining;
+                continue;
+            }
             if self.cursor == BLOCK_FRAMES {
                 self.next();
             }
@@ -59,17 +67,31 @@ impl Render {
             samples = remaining;
         }
     }
-    fn next(&mut self) {
+    fn prepare_quantum(&mut self) -> u64 {
         self.input.transfer(&mut self.queue, self.epoch);
         let delivered = self.epoch.elapsed().as_millis() as u64;
         self.queue.native_clock(self.clock.sample(), delivered);
-        self.valid_through_ms = self
+        delivered
+    }
+
+    fn write_complete(&mut self, output: &mut [[u8; 2]; BLOCK_FRAMES]) {
+        let delivered = self.prepare_quantum();
+        let result = self
             .queue
-            .render(delivered, &mut self.block)
-            .ok()
-            .and_then(|result| result.valid_through_ms);
-        self.drift.publish(&self.queue);
+            .render_mono_le(delivered, output, &mut self.block);
+        self.finish_quantum(result.ok());
+    }
+
+    fn next(&mut self) {
+        let delivered = self.prepare_quantum();
+        let result = self.queue.render(delivered, &mut self.block);
+        self.finish_quantum(result.ok());
         self.cursor = 0;
+    }
+
+    fn finish_quantum(&mut self, result: Option<blent_config::audio::RenderResult>) {
+        self.valid_through_ms = result.and_then(|result| result.valid_through_ms);
+        self.drift.publish(&self.queue);
     }
 }
 
@@ -86,6 +108,24 @@ mod tests {
             producer,
             Render::new(queue, playback, Arc::new(PublishedDrift::default()), epoch),
         )
+    }
+
+    #[test]
+    fn t2627_complete_identity_quantum_writes_bytes_without_staging() {
+        let (mut producer, mut render) = fixture(Instant::now());
+        let samples = [-32768i16, -1001, 257, 32767];
+        let signed: Vec<_> = (0..BLOCK_FRAMES)
+            .flat_map(|index| samples[index % samples.len()].to_le_bytes())
+            .collect();
+        for _ in 0..4 {
+            producer.push(mono(&signed), 0).unwrap();
+        }
+        render.block.fill(-3131);
+        let mut output = [0x55; BLOCK_FRAMES * 2 + 1];
+        render.fill(&mut output);
+        assert_eq!(&output[..signed.len()], &signed);
+        assert_eq!(output[signed.len()], 0);
+        assert_eq!(render.block, [-3131; BLOCK_FRAMES]);
     }
 
     #[test]

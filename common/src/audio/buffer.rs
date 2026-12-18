@@ -231,8 +231,54 @@ impl PcmQueue {
             output.fill(0);
             return Err(QueueError("invalid audio output buffer"));
         }
+        self.render_block(now_ms, |queue, step| match step {
+            Some(step) => queue.interpolate(output, step),
+            None => output.fill(0),
+        })
+    }
+
+    /// One complete microphone quantum. The caller lends scratch for drift
+    /// correction. Aligned input writes directly to little-endian pairs.
+    pub fn render_mono_le(
+        &mut self,
+        now_ms: u64,
+        output: &mut [[u8; 2]; BLOCK_FRAMES],
+        scratch: &mut [i16; BLOCK_FRAMES],
+    ) -> Result<RenderResult, QueueError> {
+        if self.channels != 1 {
+            output.fill([0; 2]);
+            return Err(QueueError("invalid mono audio output"));
+        }
+        self.render_block(now_ms, |queue, step| match step {
+            Some(SCALE) if queue.phase == 0 => queue.write_identity_le(output),
+            Some(step) => {
+                queue.interpolate(scratch, step);
+                Self::write_le(output, scratch);
+            }
+            None => output.fill([0; 2]),
+        })
+    }
+
+    fn write_identity_le(&self, output: &mut [[u8; 2]; BLOCK_FRAMES]) {
+        let spans = self.identity_spans();
+        let (first, second) = output.split_at_mut(spans[0].len());
+        Self::write_le(first, spans[0]);
+        Self::write_le(second, spans[1]);
+    }
+
+    fn write_le(bytes: &mut [[u8; 2]], samples: &[i16]) {
+        for (out, sample) in bytes.iter_mut().zip(samples) {
+            *out = sample.to_le_bytes();
+        }
+    }
+
+    fn render_block(
+        &mut self,
+        now_ms: u64,
+        write: impl FnOnce(&Self, Option<u64>),
+    ) -> Result<RenderResult, QueueError> {
         if let Err(error) = self.advance_clock(now_ms) {
-            output.fill(0);
+            write(self, None);
             return Err(error);
         }
         self.trim_surplus();
@@ -245,14 +291,14 @@ impl PcmQueue {
         let needed = last.div_ceil(SCALE) as usize + 1;
         let silence = !self.primed || self.queued_frames() < needed.max((end / SCALE) as usize);
         let valid_through_ms = if silence {
-            output.fill(0);
+            write(self, None);
             self.underflow();
             None
         } else {
             // Ordered timestamps and phase < SCALE make the queue front
             // the first contributor even when interpolation crosses blocks.
             let deadline = self.blocks[0].0.saturating_add(self.max_age_ms());
-            self.interpolate(output, step);
+            write(self, Some(step));
             self.consume((end / SCALE) as usize);
             self.phase = end % SCALE;
             Some(deadline)
@@ -306,14 +352,22 @@ impl PcmQueue {
     // nonzero integer offset left by previous drift. Slice copies permit the
     // compiler/libc's native bulk-copy path without architecture-specific SIMD.
     fn copy_identity(&self, output: &mut [i16]) {
-        let first =
-            &self.blocks[0].1.samples[self.offset * self.channels..BLOCK_FRAMES * self.channels];
-        let count = first.len().min(output.len());
-        output[..count].copy_from_slice(&first[..count]);
-        if count < output.len() {
-            let remaining = output.len() - count;
-            output[count..].copy_from_slice(&self.blocks[1].1.samples[..remaining]);
-        }
+        let spans = self.identity_spans();
+        let (first, second) = output.split_at_mut(spans[0].len());
+        first.copy_from_slice(spans[0]);
+        second.copy_from_slice(spans[1]);
+    }
+
+    fn identity_spans(&self) -> [&[i16]; 2] {
+        let length = BLOCK_FRAMES * self.channels;
+        let first = &self.blocks[0].1.samples[self.offset * self.channels..length];
+        let needed = length - first.len();
+        let second = if needed == 0 {
+            &[][..]
+        } else {
+            &self.blocks[1].1.samples[..needed]
+        };
+        [first, second]
     }
 
     fn consume(&mut self, frames: usize) {
@@ -395,6 +449,39 @@ mod identity_tests {
         }
         output
     }
+    #[test]
+    fn t2627_complete_wire_quanta_match_scalar_render_receipts() {
+        for offset in [0, 1, 479] {
+            for (phase, ppm) in [(0, 0), (0, 1000), (750_000, -1000)] {
+                let mut reference = fixture(1, offset, phase);
+                let mut direct = fixture(1, offset, phase);
+                reference.primed = true;
+                direct.primed = true;
+                reference
+                    .adjust_drift((1_000_000 + ppm) as u64, 1_000_000)
+                    .unwrap();
+                direct
+                    .adjust_drift((1_000_000 + ppm) as u64, 1_000_000)
+                    .unwrap();
+                let mut expected = [0; BLOCK_FRAMES];
+                let mut wire = [[0; 2]; BLOCK_FRAMES];
+                let mut scratch = [0; BLOCK_FRAMES];
+                let baseline = reference.render(0, &mut expected).unwrap();
+                let actual = direct.render_mono_le(0, &mut wire, &mut scratch).unwrap();
+                assert!(!baseline.silence);
+                assert_eq!(actual, baseline);
+                assert_eq!(wire, expected.map(i16::to_le_bytes));
+                assert_eq!(direct.queued_frames(), reference.queued_frames());
+            }
+        }
+        let mut stereo = fixture(2, 0, 0);
+        let mut wire = [[0x55; 2]; BLOCK_FRAMES];
+        assert!(stereo
+            .render_mono_le(0, &mut wire, &mut [0; BLOCK_FRAMES])
+            .is_err());
+        assert!(wire.iter().all(|pair| *pair == [0; 2]));
+    }
+
     #[test]
     fn t2533_rejected_and_underflow_renders_clear_prefilled_output() {
         for channels in [1, 2] {
