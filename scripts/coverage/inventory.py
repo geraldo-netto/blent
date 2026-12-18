@@ -1,5 +1,6 @@
 """Owned source functions; test-only code is excluded by location or Rust cfg."""
 import ast
+from itertools import groupby
 from pathlib import Path
 import re
 import sys
@@ -7,7 +8,7 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'complexity'))
 from check import source_files, language
 from syntax import parse, walk, function_name, embedded_python
-from rust_source import records as rust_records
+from rust_source import path_records, records as rust_records
 from model import Function
 import java_source
 import java_constructors
@@ -58,8 +59,8 @@ def module_path(root, path, record):
 
 def rust_test_files(root, paths):
     references = {}
-    for path in paths:
-        for record in rust_records((root / path).read_text()):
+    for path, records in path_records(root, paths):
+        for record in records:
             if record.kind != 'module':
                 continue
             destination = module_path(root, path, record)
@@ -92,7 +93,11 @@ def syntax_functions(path, source, kind):
 
 
 def rust_functions(path, source):
-    functions = [row for row in rust_records(source) if row.kind == 'function']
+    yield from rust_function_rows(path, rust_records(source))
+
+
+def rust_function_rows(path, records):
+    functions = [row for row in records if row.kind == 'function']
     for row in functions:
         if row.test_only:
             continue
@@ -139,8 +144,11 @@ def owned_functions(root):
     all_paths = [path for path in source_files(root) if coverage_source(path)]
     paths = [path for path in all_paths if not fixture(path)]
     test_files = rust_test_files(root, [path for path in all_paths if path.suffix == '.rs'])
-    for path in paths:
-        if (root / path).resolve() in test_files:
-            continue
-        source = (root / path).read_text()
-        yield from file_functions(path, source, language(path))
+    available = (path for path in paths if (root / path).resolve() not in test_files)
+    for kind, group in groupby(available, key=language):
+        if kind == 'rust':
+            for path, records in path_records(root, group):
+                yield from rust_function_rows(path, records)
+        else:
+            for path in group:
+                yield from file_functions(path, (root / path).read_text(), kind)

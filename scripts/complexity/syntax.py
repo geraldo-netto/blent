@@ -79,6 +79,10 @@ def javascript_scores(source):
             yield node.start_point.row + 1, name.text.decode() if name else '<lambda>', 1 + js_decisions(node)
 
 
+def rust_scores(rows):
+    return ((row.first, row.name, row.detail['score']) for row in rows if row.kind == 'function')
+
+
 def syntax_scores(source, language):
     if language == 'javascript':
         yield from javascript_scores(source)
@@ -87,8 +91,7 @@ def syntax_scores(source, language):
         yield from java_scores(source)
         return
     if language == 'rust':
-        yield from ((row.first, row.name, row.detail['score'])
-                    for row in rust_records(source) if row.kind == 'function')
+        yield from rust_scores(rust_records(source))
         return
     increment = {'c': c_increment, 'shell': shell_increment}[language]
     for node in walk(parse(source, language)):

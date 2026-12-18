@@ -4,7 +4,7 @@ import argparse
 import json
 from pathlib import Path
 
-from inventory import module_path, rust_records
+from inventory import module_path, path_records
 from rust_platform import guarded
 from report import ROOT, collect, coverage_report, publish, validate_snapshot
 from readers import lcov
@@ -13,11 +13,9 @@ SCOPES = ['common/src/', 'host/src/', 'gui/src/', 'adapters/h264-hex/src/']
 
 def platform_inventory(root, manifest, platform="linux"):
     references, functions = {}, set()
-    for name in manifest['sources']:
-        path = Path(name)
-        if path.suffix != '.rs':
-            continue
-        for node in rust_records((root/path).read_text()):
+    paths = (Path(name) for name in manifest['sources'] if Path(name).suffix == '.rs')
+    for path, nodes in path_records(root, paths):
+        for node in nodes:
             record_node(root, path, node, references, functions, platform)
     foreign = set()
     while True:

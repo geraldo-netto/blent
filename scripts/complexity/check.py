@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """T381: fail closed on parse errors and functions over nine."""
 import argparse
+from itertools import groupby
 from pathlib import Path
 import subprocess
 import sys
 from kotlin import kotlin_scores
-from syntax import embedded_python, python_scores, syntax_scores
+from syntax import embedded_python, python_scores, rust_scores, syntax_scores
+from rust_source import path_records
 
 ROOT = Path(__file__).resolve().parents[2]
 LANGUAGES = {'.rs': 'rust', '.c': 'c', '.h': 'c', '.py': 'python',
@@ -45,17 +47,25 @@ def file_scores(path):
                 yield offset + line, name, score
 
 
-def collect(root, paths):
-    kotlin = []
+def other_scores(root, paths):
     for path in paths:
-        if language(path) == 'kotlin':
-            kotlin.append(root / path)
-            continue
         try:
             for line, name, score in file_scores(root / path):
                 yield str(path), line, name, score
         except (ValueError, SyntaxError) as error:
             raise ValueError(f'{path}: {error}') from error
+
+
+def collect(root, paths):
+    kotlin = []
+    for kind, group in groupby(paths, key=language):
+        if kind == 'kotlin':
+            kotlin.extend(root / path for path in group)
+        elif kind == 'rust':
+            for path, records in path_records(root, group):
+                yield from ((str(path), line, name, score) for line, name, score in rust_scores(records))
+        else:
+            yield from other_scores(root, group)
     for path, line, name, score in kotlin_scores(kotlin):
         yield str(Path(path).relative_to(root)), line, name, score
 
