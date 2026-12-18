@@ -92,33 +92,54 @@ def shared_sources(directory, revision):
     originals = add_sources(directory, SHARED, revision)
     app_sources = directory / 'app/src/main/java'
     for name, text in originals.items():
-        text = re.sub(r'((?:\w+\.)?codec)\.dequeueInputBuffer\(', r'BenchMetrics.input(\1, ', text)
-        text = re.sub(r'((?:\w+\.)?codec)\.dequeueOutputBuffer\(', r'BenchMetrics.output(\1, ', text)
+        text = instrument_dequeue(name, text, 'Input', 'CodecInputAccess.kt')
+        text = instrument_dequeue(name, text, 'Output', 'DecoderSession.kt')
         text = instrument_timing(name, text)
         (app_sources / name).write_text(text)
 
 
+def instrument_dequeue(name, text, direction, expected_source):
+    method = f'dequeue{direction}Buffer'
+    pattern = rf'((?:\w+\.)?codec)\.{method}\('
+    result, count = re.subn(pattern, rf'BenchMetrics.{direction.lower()}(\1, ', text)
+    expected = int(name == expected_source)
+    if count != expected:
+        raise ValueError(f'{name} {method} hook expected {expected}, found {count}')
+    return result
+
+
+def replace_hook(text, anchor, replacement, description):
+    count = text.count(anchor)
+    if count != 1:
+        raise ValueError(f'{description} hook expected 1, found {count}')
+    return text.replace(anchor, replacement)
+
+
 def instrument_timing(name, text):
     if name == 'VideoTiming.kt':
-        signature = 'fun noteReleased(seq: Int, expectedEpoch: Epoch = epoch) {'
-        assert text.count(signature) == 1, 'timing release hook changed'
-        return instrument_cache(text.replace(signature, signature + '\n        BenchMetrics.released(seq)'))
+        return instrument_video_timing(text)
     if name == 'DecoderSession.kt':
-        listener = 'codec.setOnFrameRenderedListener({ _, presentationTimeUs, _ ->'
-        assert text.count(listener) == 1, 'render callback hook changed'
-        text = text.replace(listener, 'codec.setOnFrameRenderedListener({ _, presentationTimeUs, renderedNanos ->\n'
-                            '                    BenchMetrics.notified(presentationTimeUs.toInt(), renderedNanos)')
-        text = text.replace('{ discardedCount.incrementAndGet() }',
-                            '{ sequence -> BenchMetrics.discarded(sequence); discardedCount.incrementAndGet() }')
+        return instrument_decoder_callbacks(text)
     return text
 
 
-def instrument_cache(text):
+def instrument_video_timing(text):
+    signature = 'fun noteReleased(seq: Int, expectedEpoch: Epoch = epoch) {'
+    text = replace_hook(text, signature, signature + '\n        BenchMetrics.released(seq)', 'timing release')
     hit = 'if (cached >= 0 && valid[cached] && arrivalSeq[cached] == seq) return cached'
-    if text.count(hit) != 1:
-        raise ValueError('Current timing cache hook missing or ambiguous')
-    return text.replace(hit, 'if (cached >= 0 && valid[cached] && arrivalSeq[cached] == seq) { '
-                        'BenchMetrics.timingLookup(true); return cached }\n        BenchMetrics.timingLookup(false)')
+    return replace_hook(text, hit, 'if (cached >= 0 && valid[cached] && arrivalSeq[cached] == seq) { '
+                        'BenchMetrics.timingLookup(true); return cached }\n        BenchMetrics.timingLookup(false)',
+                        'timing cache')
+
+
+def instrument_decoder_callbacks(text):
+    listener = 'codec.setOnFrameRenderedListener({ _, presentationTimeUs, _ ->'
+    text = replace_hook(text, listener, 'codec.setOnFrameRenderedListener({ _, presentationTimeUs, renderedNanos ->\n'
+                        '                    BenchMetrics.notified(presentationTimeUs.toInt(), renderedNanos)',
+                        'render callback')
+    return replace_hook(text, '{ discardedCount.incrementAndGet() }',
+                        '{ sequence -> BenchMetrics.discarded(sequence); discardedCount.incrementAndGet() }',
+                        'discard callback')
 
 
 def prepare_project(directory, package, label='Blent decoder replay'):

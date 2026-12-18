@@ -140,6 +140,33 @@ class DecoderBenchmarkTests(unittest.TestCase):
             self.assertIn('MediaInventory.kt', project.SHARED)
             self.assertIn('object VideoWire', (output / 'app/src/main/java/VideoContract.kt').read_text())
 
+    def test_t2476_required_decoder_measurement_hooks_are_exactly_once(self):
+        hooks = [
+            ('VideoTiming.kt', 'timing release', 'fun noteReleased(seq: Int, expectedEpoch: Epoch = epoch) {'),
+            ('VideoTiming.kt', 'timing cache', 'if (cached >= 0 && valid[cached] && arrivalSeq[cached] == seq) return cached'),
+            ('DecoderSession.kt', 'render callback', 'codec.setOnFrameRenderedListener({ _, presentationTimeUs, _ ->'),
+            ('DecoderSession.kt', 'discard callback', '{ discardedCount.incrementAndGet() }'),
+            ('DecoderSession.kt', 'dequeueOutputBuffer', 'codec.dequeueOutputBuffer('),
+            ('CodecInputAccess.kt', 'dequeueInputBuffer', 'codec.dequeueInputBuffer('),
+        ]
+        for name, description, anchor in hooks:
+            for replacement in ('changed', anchor + '\n' + anchor):
+                with self.subTest(hook=description, occurrences=replacement.count(anchor)):
+                    self.assert_instrumentation_rejected(name, anchor, replacement, description)
+
+    def assert_instrumentation_rejected(self, name, anchor, replacement, description):
+        source = project.source
+        original = source(name, None)
+        self.assertEqual(original.count(anchor), 1)
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'replay'
+            with patch.object(project, 'source', side_effect=lambda filename, revision:
+                              original.replace(anchor, replacement) if filename == name else source(filename, revision)):
+                with self.assertRaisesRegex(ValueError, description):
+                    project.prepare(output, 'com.blent.decoderbench.candidate')
+            self.assertFalse((output / 'app/build').exists())
+            self.assertFalse((output / 'provenance.json').exists())
+
     def test_t386_selected_variants_match_provenance_and_trials(self):
         with tempfile.TemporaryDirectory() as directory:
             selected = [('candidate', 'callback-unhinted')]

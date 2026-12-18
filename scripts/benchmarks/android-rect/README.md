@@ -70,6 +70,8 @@ python3 scripts/benchmarks/rect-project.py \
 The build runs permanent JVM fixture-admission tests and writes APK/source
 provenance. Existing production decoder sources are copied into the separate
 project using `decoder-project.py`; instrumentation stays inside that copy.
+The generator checks the required dequeue, release, timing cache, render and
+discard hook sites before building the APK or writing its provenance.
 The repository's ordinary Python benchmark tests cover clock interpretation,
 process identity, source provenance and foreground admission:
 
