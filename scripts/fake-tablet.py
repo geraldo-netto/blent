@@ -11,9 +11,13 @@ a second slot with a single physical tablet.
     scripts/fake-tablet.py --slot 1 --seconds 20
 """
 import argparse, base64, json, os, socket, struct, sys, time
+from contextlib import closing
 
 MAX_VIDEO_PACKET = 8 * 1024 * 1024 + 1  # Same bound as Android.
 DRAIN_BYTES = 64 * 1024
+MAX_UPGRADE_BYTES = 16 * 1024
+MAX_GREETING_BYTES = 64 * 1024
+SETUP_SECONDS = 5
 
 def runtime_dir():
     # T242: same selection order as common/src/linux/runtime.rs. This client
@@ -48,21 +52,64 @@ class BufferedSocket:
         return getattr(self.sock, name)
 
 
-def ws_connect(port):
-    s = socket.create_connection(("127.0.0.1", port), timeout=5)
-    key = base64.b64encode(os.urandom(16)).decode()
-    s.sendall((f"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\n"
-            f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
-            f"Sec-WebSocket-Version: 13\r\n\r\n").encode())
-    resp = b""
-    while b"\r\n\r\n" not in resp:
-        chunk = s.recv(4096)
+def setup_deadline(deadline):
+    return time.monotonic() + SETUP_SECONDS if deadline is None else deadline
+
+
+def setup_remaining(deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError("control setup deadline expired")
+    return remaining
+
+
+class SetupReader:
+    def __init__(self, sock, deadline):
+        self.sock, self.deadline = sock, deadline
+
+    def read(self, operation, request):
+        self.sock.settimeout(setup_remaining(self.deadline))
+        result = operation(request)
+        setup_remaining(self.deadline)
+        return result
+
+    def recv(self, size):
+        return self.read(self.sock.recv, size)
+
+    def recv_into(self, buffer):
+        return self.read(self.sock.recv_into, buffer)
+
+
+def read_upgrade(reader):
+    response = bytearray()
+    while len(response) < MAX_UPGRADE_BYTES:
+        chunk = reader.recv(min(4096, MAX_UPGRADE_BYTES - len(response)))
         if not chunk:
             raise RuntimeError("handshake: connection closed")
-        resp += chunk
-    if b" 101 " not in resp.split(b"\r\n")[0]:
-        raise RuntimeError("handshake failed: " + resp.split(b"\r\n")[0].decode())
-    return BufferedSocket(s, resp.split(b"\r\n\r\n", 1)[1])
+        response.extend(chunk)
+        separator = response.find(b"\r\n\r\n", max(0, len(response) - len(chunk) - 3))
+        if separator >= 0:
+            status = response.split(b"\r\n", 1)[0]
+            if b" 101 " not in status:
+                raise RuntimeError("handshake failed: " + status.decode())
+            return response[separator + 4:]
+    raise ValueError("control upgrade header exceeds its byte limit")
+
+
+def ws_connect(port, *, deadline=None):
+    deadline = setup_deadline(deadline)
+    sock = socket.create_connection(("127.0.0.1", port), timeout=setup_remaining(deadline))
+    try:
+        key = base64.b64encode(os.urandom(16)).decode()
+        sock.settimeout(setup_remaining(deadline))
+        sock.sendall((f"GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nUpgrade: websocket\r\n"
+                      f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\n"
+                      f"Sec-WebSocket-Version: 13\r\n\r\n").encode())
+        return BufferedSocket(sock, read_upgrade(SetupReader(sock, deadline)))
+    except BaseException:
+        sock.close()
+        raise
+
 
 def ws_send(s, obj):
     payload = json.dumps(obj).encode()
@@ -74,18 +121,26 @@ def ws_send(s, obj):
         hdr = bytes([0x81, 0x80 | 126]) + struct.pack(">H", len(payload))
     s.sendall(hdr + mask + masked)
 
-def ws_recv_text(s):
+def greeting_length(reader, length):
+    if length == 126:
+        length = struct.unpack(">H", read_exact(reader, 2))[0]
+    elif length == 127:
+        length = struct.unpack(">Q", read_exact(reader, 8))[0]
+    if length > MAX_GREETING_BYTES:
+        raise ValueError(f"invalid greeting length: {length}")
+    return length
+
+
+def ws_recv_text(sock, *, deadline=None):
+    reader = SetupReader(sock, setup_deadline(deadline))
     try:
-        h = read_exact(s, 2)
-        op, ln = h[0] & 0x0F, h[1] & 0x7F
-        if ln == 126:
-            ln = struct.unpack(">H", read_exact(s, 2))[0]
-        elif ln == 127:
-            ln = struct.unpack(">Q", read_exact(s, 8))[0]
-        data = read_exact(s, ln)
-        return data.decode(errors="replace") if op == 1 else None
+        head = read_exact(reader, 2)
+        if head[0] & 0x0F != 1:
+            return None
+        return read_exact(reader, greeting_length(reader, head[1] & 0x7F)).decode(errors="replace")
     except EOFError:
         return None
+
 
 def read_exact_into(sock, buffer):
     """Fill caller-owned storage; every short read preserves the exact bytes."""
@@ -232,25 +287,25 @@ def main():
     if not a.no_token:
         token = token_for_slot(a.slot)
 
-    # --- control channel ---
-    ws = ws_connect(iport)
-    if token:
-        ws_send(ws, {"type": "auth", "token": token})
-    ws.settimeout(5)
-    greeting = ws_recv_text(ws)
-    print("greeting:", greeting)
-    if not greeting:
-        print("dropped before greeting (expected without a token)")
-        return 0 if a.no_token else 1
-    ws_send(ws, {"type": "resolution", "width": a.width, "height": a.height,
-                 "width_mm": 300, "height_mm": 190})
-    print(f"reported {a.width}x{a.height}")
+    deadline = setup_deadline(None)
+    with closing(ws_connect(iport, deadline=deadline)) as ws:
+        if token:
+            ws.settimeout(setup_remaining(deadline))
+            ws_send(ws, {"type": "auth", "token": token})
+        greeting = ws_recv_text(ws, deadline=deadline)
+        print("greeting:", greeting)
+        if not greeting:
+            print("dropped before greeting (expected without a token)")
+            return 0 if a.no_token else 1
+        ws.settimeout(SETUP_SECONDS)
+        ws_send(ws, {"type": "resolution", "width": a.width, "height": a.height,
+                     "width_mm": 300, "height_mm": 190})
+        print(f"reported {a.width}x{a.height}")
+        with closing(socket.create_connection(("127.0.0.1", vport), timeout=10)) as video:
+            if token:
+                video.sendall(token.encode())
+            return observe_video(video, ws, a.seconds)
 
-    # --- video ---
-    v = socket.create_connection(("127.0.0.1", vport), timeout=10)
-    if token:
-        v.sendall(token.encode())
-    return observe_video(v, ws, a.seconds)
 
 if __name__ == "__main__":
     sys.exit(main())

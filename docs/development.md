@@ -212,7 +212,9 @@ before connecting, and restart the client after a replacement. A proven same-tab
 transport migration keeps its key but closes old sockets. Run with the daemon's
 environment; the script
 reads the token and does not create runtime directories. Rust and Python test
-this order against the shared runtime-bases.json fixture. The client drains video
+this order against the shared runtime-bases.json fixture. The control channel
+uses a five-second setup window, with a 16 KiB HTTP upgrade header limit and
+a 64 KiB greeting payload limit. The client drains video
 through bounded reusable storage. A successful observation reaches the requested
 duration and receives a codec configuration and at least one complete frame.
 Malformed packets and early closure or timeout fail the run. ACKs report complete

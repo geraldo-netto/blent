@@ -16,6 +16,14 @@ class FragmentedSocket:
     def __init__(self, chunks):
         self.chunks = list(chunks)
         self.sent = bytearray()
+        self.closed = False
+        self.timeout = None
+
+    def close(self):
+        self.closed = True
+
+    def settimeout(self, timeout):
+        self.timeout = timeout
 
     def recv(self, size):
         if not self.chunks:
@@ -139,6 +147,50 @@ class PartialIoTest(unittest.TestCase):
                 self.assertEqual(result, (False, 2, 2),
                                  'T327: wall-clock correction changed the elapsed video window')
                 self.assertEqual([call.args[1]['seq'] for call in send.call_args_list], [1, 2])
+
+    def test_t2399_http_upgrade_stops_at_its_header_limit(self):
+        first_line = b'HTTP/1.1 101 Switching Protocols\r\n'
+        sock = FragmentedSocket([first_line + b'X: ' + b'x' * 16_384 + b'\r\n\r\n'])
+        with patch.object(tablet.socket, 'create_connection', return_value=sock):
+            with self.assertRaisesRegex(ValueError, 'upgrade header'):
+                tablet.ws_connect(8891)
+        self.assertTrue(sock.closed)
+        self.assertTrue(sock.chunks)
+
+    def test_t2399_oversized_greeting_never_reads_its_body(self):
+        sock = FragmentedSocket([b'\x81\x7f' + struct.pack('>Q', 65_537), b'payload'])
+        with self.assertRaisesRegex(ValueError, 'greeting length'):
+            tablet.ws_recv_text(sock)
+        self.assertEqual(sock.chunks, [b'payload'])
+
+    def test_t2399_fragment_progress_cannot_extend_the_upgrade_deadline(self):
+        sock = FragmentedSocket([b'HTTP/1.1 ', b'101 Switching Protocols\r\n', b'\r\n'])
+        clock = iter([0, .1, 2, 4, 5.1, 6, 7, 8])
+        with patch.object(tablet.socket, 'create_connection', return_value=sock), \
+                patch.object(tablet.time, 'monotonic', side_effect=clock):
+            with self.assertRaises(TimeoutError):
+                tablet.ws_connect(8891)
+        self.assertTrue(sock.closed)
+
+    def test_t2399_exact_header_limit_keeps_the_following_socket_bytes(self):
+        first_line = b'HTTP/1.1 101 Switching Protocols\r\nX: '
+        response = first_line + b'x' * (16_384 - len(first_line) - 4) + b'\r\n\r\n'
+        client, peer = socket.socketpair()
+        with client, peer, patch.object(tablet.socket, 'create_connection', return_value=client):
+            peer.sendall(response + b'\x81\x05hello')
+            ws = tablet.ws_connect(8891)
+            self.assertEqual(tablet.ws_recv_text(ws), 'hello')
+            self.assertTrue(peer.recv(4096).endswith(b'\r\n\r\n'))
+
+    def test_t2399_only_remaining_upgrade_time_is_available_for_greeting(self):
+        sock = FragmentedSocket([b'HTTP/1.1 101 Switching Protocols\r\n\r\n\x81\x05hello'])
+        clock = iter([0, .5, 1, 1.1, 1.2, 4.9, 5.1])
+        with patch.object(tablet.socket, 'create_connection', return_value=sock), \
+                patch.object(tablet.time, 'monotonic', side_effect=clock):
+            ws = tablet.ws_connect(8891, deadline=5)
+            with self.assertRaises(TimeoutError):
+                tablet.ws_recv_text(ws, deadline=5)
+        self.assertEqual(bytes(ws.pending), b'hello')
 
     def test_t103_upgrade_preserves_overread_and_short_writes(self):
         sock = FragmentedSocket([b'HTTP/1.1 101 Switching Protocols\r\n', b'\r\n\x81\x05hello'])
@@ -277,7 +329,7 @@ class AttachmentTokenTest(unittest.TestCase):
                 with self.subTest(slot=slot), \
                         patch.object(tablet.sys, 'argv', ['fake-tablet', '--slot', str(slot)]), \
                         patch.object(tablet, 'runtime_dir', return_value=directory), \
-                        patch.object(tablet, 'ws_connect', return_value=object()), \
+                        patch.object(tablet, 'ws_connect', return_value=FragmentedSocket([])), \
                         patch.object(tablet, 'ws_send', side_effect=RuntimeError('stop after auth')) as send:
                     with self.assertRaisesRegex(RuntimeError, 'stop after auth'):
                         tablet.main()
