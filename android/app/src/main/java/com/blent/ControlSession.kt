@@ -339,14 +339,11 @@ internal class ControlSession(
     fun clearConfig(): Unit = synchronized(lock) { settings.clear() }
 
     /**
-     * Acknowledge the render callback for frame [seq]. The host starts timing
+     * Acknowledge a render callback while its receipt remains current. The host starts timing
      * when the encoded packet is ready. Its interval includes host queueing,
      * delivery, callback scheduling and the return path, excluding capture and encoding, without
      * either side needing a shared time base.
      */
-    fun sendRendered(seq: Int, decodeUs: Int, decoder: String? = null) =
-        sendRendered(RenderAcknowledgement(seq, decodeUs, decoder))
-
     fun sendRendered(receipt: RenderAcknowledgement) {
         val original = connectionEpoch.snapshot()
         if (!isConnected) return

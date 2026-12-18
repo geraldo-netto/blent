@@ -27,5 +27,5 @@ internal class RenderAcknowledgement(
     val sequence: Int,
     val decodeMicros: Int,
     val decoder: String? = null,
-    val current: () -> Boolean = { true },
+    val current: () -> Boolean,
 )

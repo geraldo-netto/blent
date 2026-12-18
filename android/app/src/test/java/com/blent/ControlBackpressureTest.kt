@@ -277,7 +277,7 @@ class ControlBackpressureTest {
             val socket = connection.recover()
             val generation = capture.control.connectionSnapshot
             socket.rejectType = "rendered"
-            capture.control.sendRendered(10, 20)
+            capture.control.sendRendered(RenderAcknowledgement(10, 20) { capture.control.isCurrentConnection(generation) })
             assertFalse(capture.control.isControlConnected())
             assertTrue(socket.cancelled)
             assertTrue(!capture.control.isCurrentConnection(generation))
@@ -287,7 +287,7 @@ class ControlBackpressureTest {
             socket.listener.onClosed(socket, 1000, "late close")
             socket.open()
             assertEquals(current, capture.control.connectionSnapshot)
-            capture.control.sendRendered(11, 30)
+            capture.control.sendRendered(RenderAcknowledgement(11, 30) { capture.control.isCurrentConnection(current) })
             assertEquals(11, next.accepted.last().getInt("seq"))
         } finally { capture.control.disconnect() }
     }
@@ -299,7 +299,7 @@ class ControlBackpressureTest {
             connection.created.clear()
             val before = socket.queueSize()
             socket.rejectType = "rendered"
-            capture.control.sendRendered(1, 10)
+            capture.control.sendRendered(RenderAcknowledgement(1, 10) { true })
             val stats = capture.control.statistics()
             assertEquals(2L, stats.accepted)
             assertEquals(1L, stats.rejected)

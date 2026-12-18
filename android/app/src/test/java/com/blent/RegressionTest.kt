@@ -193,7 +193,7 @@ class RegressionTest {
     @Test fun t282_concurrentControlMessagesFollowAuthentication() {
         assertAuthFirst("config") { it.control.sendConfig(2000, 30) }
         assertAuthFirst("mode") { it.control.sendMode(true) }
-        assertAuthFirst("rendered") { it.control.sendRendered(12, 100) }
+        assertAuthFirst("rendered") { it.control.sendRendered(RenderAcknowledgement(12, 100) { true }) }
         for (action in listOf(MotionEvent.ACTION_HOVER_MOVE, MotionEvent.ACTION_HOVER_EXIT,
                               MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_BUTTON_RELEASE)) {
             assertAuthFirst("pen") { capture ->

@@ -174,7 +174,7 @@ class ControlGenerationTest {
 
     @Test fun t1179StaleReceiptCannotQueueAtTerminalConnection() {
         Rig(connection = Long.MAX_VALUE - 1).use { rig ->
-            rig.control.sendRendered(0, 0)
+            rig.control.sendRendered(RenderAcknowledgement(0, 0) { true })
             rig.open()
             val original = rig.control.connectionSnapshot
             rig.control.sendRendered(RenderAcknowledgement(1, 10, null) { rig.control.isCurrentConnection(original) })

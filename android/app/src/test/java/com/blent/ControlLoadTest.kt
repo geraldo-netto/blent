@@ -57,7 +57,7 @@ class ControlLoadTest {
             if (!capture.control.isControlConnected()) break
             val event = stroke()
             try { capture.input.handleMotionEvent(event, 100, 100) } finally { event.recycle() }
-            if (index % 4 == 0) capture.control.sendRendered(index, 1000)
+            if (index % 4 == 0) capture.control.sendRendered(RenderAcknowledgement(index, 1000) { true })
         }
     }
 

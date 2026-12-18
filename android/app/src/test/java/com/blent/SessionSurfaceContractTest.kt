@@ -20,11 +20,11 @@ class SessionSurfaceContractTest {
         val session = SessionCoordinator(prefs, { it() }, receiver, tablet)
         try {
             assertFalse(session.showThanks)
-            receiver.onFrameRendered!!(RenderAcknowledgement(1, 123))
+            receiver.onFrameRendered!!(RenderAcknowledgement(1, 123) { true })
             assertTrue(session.showThanks)
             assertTrue(Prefs(app).thankedOnce)
             session.dismissThanks()
-            receiver.onFrameRendered!!(RenderAcknowledgement(2, 123))
+            receiver.onFrameRendered!!(RenderAcknowledgement(2, 123) { true })
             assertFalse(session.showThanks)
             val view = SurfaceView(app)
             session.surfaceReady(view)

@@ -256,7 +256,7 @@ class RemoteDisplayTest {
         assertTrue(events.any { it is WorkerEvent.Display })
         receiver.onConnected?.invoke()
         receiver.onDisconnected?.invoke()
-        receiver.onFrameRendered?.invoke(RenderAcknowledgement(1, 5))
+        receiver.onFrameRendered?.invoke(RenderAcknowledgement(1, 5) { true })
         receiver.onFrameRendered?.invoke(RenderAcknowledgement(2, 5) { false })
         assertEquals(1, events.filterIsInstance<WorkerEvent.Rendered>().size)
         run.cancel(); withTimeout(1000) { job.join() }; run.retire()
