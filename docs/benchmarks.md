@@ -389,6 +389,21 @@ truncation across fragmented reads publish neither a sequence nor codec
 configuration. The timing covers the read and checksum, excluding FFmpeg
 and encoder process scheduling.
 
+### Camera preview conversion
+
+T2542 uses integer steps when the destination divides both source
+dimensions. For fractional multi-row previews it computes column
+indices once using at most 1,280 B of temporary index storage.
+Rows use the same source-coordinate rule as before. Nine alternating
+Rust 1.100.1 release batches per shape wrote into reused output storage.
+Median conversion time for 1280×720 to 640×360 fell from 0.921 to
+0.763 ms. At 1920×1080 to 640×360 it fell from 0.917 to 0.784 ms.
+A fractional 1060×718 to 640×433 fell from 1.256 to 1.100 ms.
+The 2×2 control took 18.6 versus 19.1 ns. These comparisons exclude
+output allocation. The regression checks every RGBA byte on seven
+source shapes, including single-row, single-column and odd-sized
+destinations.
+
 ### Shared encoder input
 
 T2523 skips the worker's initial private planes for shared input. Across

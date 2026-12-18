@@ -60,20 +60,57 @@ impl CameraPreview {
             (height * target / longest).max(1),
         ];
         let mut rgba = Vec::with_capacity(size[0] * size[1] * 4);
-        for y in 0..size[1] {
-            for x in 0..size[0] {
-                rgba.extend(pixel(
-                    bytes,
-                    width,
-                    height,
-                    x * width / size[0],
-                    y * height / size[1],
-                ));
-            }
-        }
+        append_thumbnail(bytes, width, height, size, &mut rgba);
         let mut preview = Self::new(lens, size, rgba)?;
         preview.created = published;
         Ok(preview)
+    }
+}
+
+fn append_thumbnail(
+    bytes: &[u8],
+    width: usize,
+    height: usize,
+    size: [usize; 2],
+    rgba: &mut Vec<u8>,
+) {
+    let [columns, rows] = size;
+    if width.is_multiple_of(columns) && height.is_multiple_of(rows) {
+        let x_step = width / columns;
+        let y_step = height / rows;
+        for y in 0..rows {
+            let pixels = (0..columns).map(|x| x * x_step);
+            append_row(bytes, width, height, pixels, y * y_step, rgba);
+        }
+        return;
+    }
+    if rows == 1 {
+        let pixels = (0..columns).map(|x| x * width / columns);
+        append_row(bytes, width, height, pixels, 0, rgba);
+        return;
+    }
+
+    let mut source_columns = [0u16; SIDE];
+    let source_columns = &mut source_columns[..columns];
+    for (x, source) in source_columns.iter_mut().enumerate() {
+        *source = (x * width / columns) as u16;
+    }
+    for y in 0..rows {
+        let pixels = source_columns.iter().copied().map(usize::from);
+        append_row(bytes, width, height, pixels, y * height / rows, rgba);
+    }
+}
+
+fn append_row(
+    bytes: &[u8],
+    width: usize,
+    height: usize,
+    columns: impl Iterator<Item = usize>,
+    y: usize,
+    rgba: &mut Vec<u8>,
+) {
+    for x in columns {
+        rgba.extend(pixel(bytes, width, height, x, y));
     }
 }
 
@@ -209,6 +246,45 @@ mod quality_tests {
         let (pairs, _) = preview.rgba().as_chunks::<8>();
         for pair in pairs {
             assert_eq!(pair, &[0, 0, 0, 255, 255, 255, 255, 255]);
+        }
+    }
+
+    #[test]
+    fn t2542_preview_coordinates_match_each_from_scratch_pixel() {
+        for (width, height) in [
+            (2, 2),
+            (638, 478),
+            (642, 2),
+            (2, 1060),
+            (1060, 718),
+            (1280, 720),
+            (1920, 1080),
+        ] {
+            let frame_bytes = width * height * 3 / 2;
+            let source: Vec<u8> = (0..frame_bytes)
+                .map(|index| (index as u32).wrapping_mul(2_654_435_761).rotate_left(13) as u8)
+                .collect();
+            let preview = CameraPreview::from_yuv420(
+                Lens::Rear,
+                width as u32,
+                height as u32,
+                &source,
+                std::time::Instant::now(),
+            )
+            .unwrap();
+            let [result_width, result_height] = preview.size();
+            let (rgba, remainder) = preview.rgba().as_chunks::<4>();
+            assert!(remainder.is_empty());
+            assert_eq!(rgba.len(), result_width * result_height);
+            for (index, actual) in rgba.iter().enumerate() {
+                let x = index % result_width * width / result_width;
+                let y = index / result_width * height / result_height;
+                assert_eq!(
+                    *actual,
+                    pixel(&source, width, height, x, y),
+                    "source {width}x{height}, pixel {index}"
+                );
+            }
         }
     }
 
