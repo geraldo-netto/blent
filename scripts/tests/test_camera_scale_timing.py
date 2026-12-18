@@ -261,3 +261,55 @@ class CameraScaleRecordingTest(unittest.TestCase):
             with patch.object(CHECK, 'geometry', side_effect=AssertionError('Decoded unbound clip')), \
                     self.assertRaises(ValueError):
                 CHECK.verify(result)
+
+    @staticmethod
+    def grayscale_pattern(sequence):
+        frame = bytearray()
+        for row in range(8):
+            values = (32, 92) if row < 4 else (152, 212)
+            frame.extend(bytes([values[0]]) * 64 + bytes([values[1]]) * 64)
+        stripe = 4 * 128 + (sequence + 1) * 4
+        frame[stripe:stripe + 4] = b'\xff' * 4
+        return bytes(frame)
+
+    def test_t2408_pattern_preserves_count_sequence_and_decoder_exit(self):
+        frames = [self.grayscale_pattern(sequence) for sequence in range(30)]
+        child_start = CHECK.owned.start
+        for tag, payload, status, expected in [
+            ('complete', b''.join(frames), 0, None),
+            ('truncated', b''.join(frames)[:-1], 0, 'Expected 30 distinct'),
+            ('extra frame', b''.join(frames + frames[:1]), 0, 'Expected 30 distinct'),
+            ('beyond grant', b''.join(frames + frames[:1]) + b'X', 0, '31-frame limit'),
+            ('wrong order', b''.join([frames[1], frames[0], *frames[2:]]), 0, 'Wrong stripe'),
+            ('decoder failed after a bad frame', bytes(8 * 128 * 30), 17, subprocess.CalledProcessError),
+        ]:
+            with self.subTest(tag=tag), tempfile.TemporaryDirectory() as directory:
+                result = Path(directory) / 'pattern.json'
+                recording = result.with_suffix('.h264')
+                recording.write_bytes(payload)
+                result.write_text(json.dumps(dict(output='128x8', pattern_frames=30,
+                                                  recording_sha256=hashlib.sha256(payload).hexdigest())))
+                self.assert_decode_result(result, child_start, status, expected)
+
+    def assert_decode_result(self, result, child_start, status, expected):
+        children = []
+
+        def fake_child(command, **options):
+            self.assertEqual(command[command.index('-frames:v') + 1], '31')
+            program = 'import sys; sys.stdout.buffer.write(open(sys.argv[1], "rb").read()); sys.exit(int(sys.argv[2]))'
+            child = child_start([sys.executable, '-c', program, str(result.with_suffix('.h264')), str(status)], **options)
+            children.append(child)
+            return child
+
+        with patch.object(CHECK, 'geometry'), patch.object(CHECK.owned, 'start', side_effect=fake_child):
+            if expected is None:
+                CHECK.verify(result)
+            elif expected is subprocess.CalledProcessError:
+                with self.assertRaises(subprocess.CalledProcessError) as failure:
+                    CHECK.verify(result)
+                self.assertEqual(failure.exception.returncode, status)
+            else:
+                with self.assertRaisesRegex(ValueError, expected):
+                    CHECK.verify(result)
+        self.assertEqual(len(children), 1)
+        self.assertIsNotNone(children[0].returncode, 'decoder child was not reaped')
