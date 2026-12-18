@@ -810,6 +810,32 @@ single-session CPU time across three runs changed from 2.73 to 2.61
 
 ### Native encoder output reads
 
+T2565 keeps the 32-byte slot controls in the raw ring's 64 KiB control
+region. The probe used one control per cache line in the isolated
+64-byte layout. At eight slots it occupied 512 instead of 256 bytes
+inside the same mapping. The native producer used
+the actual acquire and publish operations over an owned Unix socket. A
+synthetic consumer checked each slot's sequence and pixels at acquire
+and final release, then retired its original slot. Each of the 28
+conditions ran five paired 20,000-frame trials. Conditions covered two
+through eight slots, immediate or maximum delayed release, and cores on
+the same or different processor cache complexes.
+
+| Consumer placement and release | Slot counts faster with 64-byte controls | Median elapsed ratio, 64 / 32 | Median demand-fill ratio, 64 / 32 |
+|---|---:|---:|---:|
+| Same complex, immediate | 3 of 7 slot counts | 1.027 | 1.052 |
+| Same complex, delayed | 6 of 7 slot counts | 0.965 | 1.483 |
+| Different complex, immediate | 4 of 7 slot counts | 0.963 | 1.120 |
+| Different complex, delayed | 2 of 7 slot counts | 1.004 | 1.129 |
+
+The elapsed ratios are medians across the seven slot counts, using
+median elapsed time per frame within each count. The Zen 4 demand-fill
+events count same-complex L3 or another core's L2, or cache fills from a
+different complex on the same NUMA node, according to placement. These
+are process-wide traffic measurements. They include the test's frame
+and socket activity, so they cannot identify fills on an individual
+slot-control address. [Linux perf Zen 4 counter definitions](https://github.com/torvalds/linux/blob/v7.0/tools/perf/pmu-events/arch/x86/amdzen4/cache.json)
+
 T2566 skips visibly busy raw-ring slots before attempting to acquire
 one. The successful acquire still uses compare-exchange with acquire
 ordering. A hosted GCC 13.3 fixture measured nine paired 500,000-scan
