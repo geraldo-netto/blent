@@ -548,6 +548,23 @@ continues to use the stock raw pipe. Applying shared output in production
 would require integrating the job-scoped lease and exact reader retirement
 with the live decoder and camera frame pool.
 
+### Straight camera luma correction (T2734)
+
+Corrected mirrors and half turns map the two original luma pixels during
+each exchange. The meter still reads each original frame. Chroma uses the
+existing transform, and a frame with no correction still uses the plain
+reversal. The operation retains only the original unpublished frame and
+does not borrow the spare frame.
+
+Nine alternating 80-frame pairs per size and adjustment combined real
+metering and full layout transforms. All 324 pairs kept exact frame bytes.
+At 1920×1080 with auto shadow correction, median trial p95 was 697 to 561 µs
+for a horizontal mirror, 691 to 544 µs for a half turn and 625 to 515 µs
+for a mirrored half turn. At 1280×720 it was 323 to 267 µs, 317 to 256 µs
+and 288 to 244 µs. At 640×360 it was 86 to 68 µs, 86 to 75 µs and 80 to
+66 µs. Controls covered identity orientation, correction off and manual
+zero strength. The benchmark excludes decoder, device and publication time.
+
 ### Camera output initialization
 
 T2546 fills the luma and chroma planes of the session's shared black

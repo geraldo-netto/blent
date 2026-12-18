@@ -195,6 +195,58 @@ fn t2313_straight_transforms_leave_quarter_turn_storage_untouched() {
     }
 }
 
+fn verify_straight_correction(profile: CameraProfile) {
+    let size = (profile.width as usize, profile.height as usize);
+    let luma = size.0 * size.1;
+    let lengths = profile.frame_bytes().unwrap();
+    let original: Vec<_> = (0..lengths).map(|i| (i * 13 + i / 17) as u8).collect();
+    let rect = Rect {
+        left: 0,
+        top: 0,
+        width: size.0,
+        height: size.1,
+    };
+    let identity = std::array::from_fn(|value| value as u8);
+    let mapped = std::array::from_fn(|value| (value as u8).wrapping_mul(37).rotate_left(2));
+    let mut transform = Transform::new(&profile).unwrap();
+    let mut spare = vec![237; lengths];
+    for (rotation, mirror) in [(0, false), (0, true), (180, false), (180, true)] {
+        let image = Image {
+            rotation,
+            mirror,
+            ..Image::from_profile(&profile)
+        };
+        let (expected, _) = turned(&original[..luma], size, image);
+        for table in [None, Some(&identity), Some(&mapped)] {
+            let mut actual = original.clone();
+            let allocation = actual.as_ptr();
+            transform
+                .apply(image, table, &mut actual, &mut spare)
+                .unwrap();
+            let expected: Vec<_> = expected
+                .iter()
+                .copied()
+                .map(|value| table.map_or(value, |table| table[value as usize]))
+                .collect();
+            assert_eq!(actual[..luma], expected);
+            assert_eq!(actual.as_ptr(), allocation);
+            assert!(spare.iter().all(|&pixel| pixel == 237));
+            verify_chroma(&original[luma..], &actual[luma..], size, rect, image);
+        }
+    }
+}
+
+#[test]
+fn t2734_straight_luma_uses_each_original_pixel_and_preserves_every_plane() {
+    for (width, height) in [(162, 122), (640, 360)] {
+        verify_straight_correction(CameraProfile {
+            width,
+            height,
+            ..Default::default()
+        });
+    }
+}
+
 #[test]
 fn t2554_cached_columns_map_active_luma_and_leave_bars_black() {
     let profile = CameraProfile {

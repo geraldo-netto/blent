@@ -79,13 +79,18 @@ impl Transform {
         frame: &mut [u8],
         pixels: usize,
     ) {
-        if let Some(table) = curve {
-            super::brightness::correct(&mut frame[..pixels], table);
-        }
+        let luma = &mut frame[..pixels];
         if image.rotation == 0 && !image.mirror {
+            if let Some(table) = curve {
+                super::brightness::correct(luma, table);
+            }
             return;
         }
-        straight(&mut frame[..pixels], self.width, image);
+        if let Some(table) = curve {
+            corrected_straight(luma, self.width, image, table);
+        } else {
+            straight(luma, self.width, image);
+        }
         for plane in frame[pixels..].chunks_exact_mut(pixels / 4) {
             straight(plane, self.width / 2, image);
         }
@@ -137,6 +142,42 @@ fn straight(plane: &mut [u8], width: usize, image: Image) {
         }
     } else {
         plane.reverse();
+    }
+}
+
+fn corrected_straight(plane: &mut [u8], width: usize, image: Image, table: &[u8; 256]) {
+    if image.rotation == 0 {
+        for row in plane.chunks_exact_mut(width) {
+            corrected_reverse(row, table);
+        }
+    } else if image.mirror {
+        let half_rows = plane.len() / width / 2;
+        let (top, bottom) = plane.split_at_mut(half_rows * width);
+        for (first, last) in top
+            .chunks_exact_mut(width)
+            .zip(bottom.rchunks_exact_mut(width))
+        {
+            corrected_swap(first.iter_mut(), last.iter_mut(), table);
+        }
+    } else {
+        corrected_reverse(plane, table);
+    }
+}
+
+fn corrected_reverse(pixels: &mut [u8], table: &[u8; 256]) {
+    let (left, right) = pixels.split_at_mut(pixels.len() / 2);
+    corrected_swap(left.iter_mut(), right.iter_mut().rev(), table);
+}
+
+fn corrected_swap<'a>(
+    first: impl Iterator<Item = &'a mut u8>,
+    last: impl Iterator<Item = &'a mut u8>,
+    table: &[u8; 256],
+) {
+    for (first, last) in first.zip(last) {
+        let mirrored = table[*last as usize];
+        *last = table[*first as usize];
+        *first = mirrored;
     }
 }
 
