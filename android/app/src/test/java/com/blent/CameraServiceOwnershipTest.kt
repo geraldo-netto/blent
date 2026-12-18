@@ -22,8 +22,8 @@ class CameraServiceOwnershipTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val invitations = MutableStateFlow<CameraEndpoint?>(null)
         val starts = mutableListOf<Intent>()
-        val binding = CameraBinding(app, { 0 }, {}, { true },
-            { _, _, _, _ -> awaitCancellation() }, invitations, scope,
+        val binding = CameraBinding({ 0 }, {}, { true },
+            { _, _, _, report -> CameraWorkerRun(report) { awaitCancellation() } }, invitations, scope,
             backgroundService = { run -> starts.add(Intent(app, CameraService::class.java).putExtra("camera_run", run)) })
         private val services = mutableListOf<org.robolectric.android.controller.ServiceController<CameraService>>()
         init {

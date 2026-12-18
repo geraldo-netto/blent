@@ -9,7 +9,6 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 
@@ -32,9 +31,9 @@ class CameraConsentControlsTest {
 
     private class Rig : AutoCloseable {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val binding = CameraBinding(RuntimeEnvironment.getApplication(), { 0 }, {}, { true },
+        val binding = CameraBinding({ 0 }, {}, { true },
             { _, _, _, _ -> error("T973 local consent must not start legacy capture") },
-            MutableStateFlow(null), scope)
+            MutableStateFlow(null), scope, {})
         val prompts = LocalPermissionPrompts()
         val requested = mutableListOf<LocalPermissionPrompt>()
         var permission = false

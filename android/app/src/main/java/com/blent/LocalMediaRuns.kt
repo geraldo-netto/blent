@@ -27,17 +27,10 @@ internal object LocalMediaRuns {
             override suspend fun retire() = resources.cancel()
         }
     }
-    private fun camera(context: Context, task: MediaTask.Camera, report: (WorkerEvent) -> Unit): LifecycleRun {
-        val resources = CameraResources()
-        return object : LifecycleRun {
-            override suspend fun execute() = coroutineScope {
-                launch { resources.startupStatus.collect { if (it != null) report(WorkerEvent.Status(it)) } }
-                CameraCapture(context).run(task.endpoint, task.lens, task.rotation, resources)
-            }
-            override fun cancel() = resources.cancel()
-            override suspend fun retire() = resources.close()
+    private fun camera(context: Context, task: MediaTask.Camera, report: (WorkerEvent) -> Unit): LifecycleRun =
+        CameraWorkerRun({ report(WorkerEvent.Status(it)) }) { resources ->
+            CameraCapture(context).run(task.endpoint, task.lens, task.rotation, resources)
         }
-    }
     private fun metadata(task: MediaTask.Metadata, report: (WorkerEvent) -> Unit) = object : LifecycleRun {
         override suspend fun execute() {
             val text = if (task.shellVersion != 0) MetadataQueries.lane.query { decoderReport(task.shellVersion) } ?: formatDecoderReport(task.shellVersion, null)
@@ -54,6 +47,21 @@ internal object LocalMediaRuns {
         receiver.setNativeSurface(surface)
         return DisplayWorkerRun(receiver, report)
     }
+}
+
+internal class CameraWorkerRun(
+    private val status: (String) -> Unit,
+    private val capture: suspend (CameraResources) -> Unit,
+) : LifecycleRun {
+    private val resources = CameraResources()
+
+    override suspend fun execute() = coroutineScope {
+        val observation = launch { resources.startupStatus.collect { if (it != null) status(it) } }
+        try { capture(resources) } finally { observation.cancel() }
+    }
+
+    override fun cancel() = resources.cancel()
+    override suspend fun retire() = withContext(Dispatchers.IO) { resources.close() }
 }
 
 internal class DisplayWorkerRun(private val receiver: VideoReceiver, private val report: (WorkerEvent) -> Unit) : LifecycleRun {

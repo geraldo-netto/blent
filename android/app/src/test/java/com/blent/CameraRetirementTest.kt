@@ -11,16 +11,16 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [27, 34])
 class CameraRetirementTest {
-    private class Fixture(capture: suspend (CameraEndpoint, CameraLens, Int, CameraResources) -> Unit) : AutoCloseable {
+    private class Fixture(capture: suspend (CameraResources) -> Unit) : AutoCloseable {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val commands = MutableStateFlow<CameraEndpoint?>(null)
-        val binding = CameraBinding(RuntimeEnvironment.getApplication(), { 0 }, {}, { true }, capture, commands, scope)
+        val binding = CameraBinding({ 0 }, {}, { true },
+            { _, _, _, report -> CameraWorkerRun(report, capture) }, commands, scope, {})
         init {
             binding.start()
             commands.value = CameraEndpoint("a".repeat(64), 12345, 1280, 720, 30, 3000, CameraLens.FRONT)
@@ -35,7 +35,7 @@ class CameraRetirementTest {
         val opened = AtomicInteger()
         val closingThread = AtomicReference<Thread>()
         val caller = Thread.currentThread()
-        val fixture = Fixture { _, _, _, resources ->
+        val fixture = Fixture { resources ->
             val number = opened.incrementAndGet()
             resources.own {
                 closingThread.set(Thread.currentThread())
@@ -65,7 +65,7 @@ class CameraRetirementTest {
         val opened = AtomicInteger()
         val closed = AtomicInteger()
         val lateClosed = AtomicInteger()
-        val fixture = Fixture { _, _, _, resources ->
+        val fixture = Fixture { resources ->
             val number = opened.incrementAndGet()
             resources.own { closed.incrementAndGet() }
             if (number == 1) withContext(Dispatchers.IO) {
@@ -99,9 +99,10 @@ class CameraRetirementTest {
         })
         val finish = CompletableDeferred<Unit>()
         val commands = MutableStateFlow<CameraEndpoint?>(null)
-        val binding = CameraBinding(RuntimeEnvironment.getApplication(), { 0 }, {}, { true },
-            { _, _, _, resources -> resources.own { closed.countDown() }; finish.await() }, commands, scope,
-            { run -> if (run == null) error("service stop failed") })
+        val binding = CameraBinding({ 0 }, {}, { true },
+            { _, _, _, report -> CameraWorkerRun(report) { resources ->
+                resources.own { closed.countDown() }; finish.await()
+            } }, commands, scope, { run -> if (run == null) error("service stop failed") })
         try {
             binding.start()
             commands.value = CameraEndpoint("a".repeat(64), 12345, 1280, 720, 30, 3000, CameraLens.FRONT, true)

@@ -8,7 +8,6 @@ import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import java.util.concurrent.CountDownLatch
@@ -33,12 +32,12 @@ class CameraControlsTest {
         // T723: native retirement is asynchronous; hold it across replacement Start.
         val retire = CountDownLatch(1)
         val events = mutableListOf<SettingsEvent>()
-        val binding = CameraBinding(RuntimeEnvironment.getApplication(), { 0 }, { requests++ }, { permission },
-            { _, _, _, resources ->
+        val binding = CameraBinding({ 0 }, { requests++ }, { permission },
+            { _, _, _, report -> CameraWorkerRun(report) { resources ->
                 opened.incrementAndGet()
                 resources.own { closed.incrementAndGet(); check(retire.await(5, TimeUnit.SECONDS)) }
                 awaitCancellation()
-            }, invitations, scope)
+            } }, invitations, scope, {})
         binding.start()
         compose.setContent { BlentTheme {
             SettingsSheet(SettingsValues(), null, {}, false, {}, onSettingsEvent = events::add,
@@ -84,15 +83,15 @@ class CameraControlsTest {
         // T725: Compose idle does not wait for native cleanup on Dispatchers.IO.
         val frontRetired = CountDownLatch(1)
         val rearRetired = CountDownLatch(1)
-        val binding = CameraBinding(RuntimeEnvironment.getApplication(), { 0 }, {}, { true },
-            { _, lens, _, resources ->
+        val binding = CameraBinding({ 0 }, {}, { true },
+            { _, lens, _, report -> CameraWorkerRun(report) { resources ->
                 opened.add(lens)
                 resources.own {
                     val gate = if (lens == CameraLens.FRONT) frontRetired else rearRetired
                     check(gate.await(5, TimeUnit.SECONDS)); closed.add(lens)
                 }
                 awaitCancellation()
-            }, invitations, scope)
+            } }, invitations, scope, {})
         try {
             binding.start()
             compose.setContent { BlentTheme { CameraControls(binding) } }

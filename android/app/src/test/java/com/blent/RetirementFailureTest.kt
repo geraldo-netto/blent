@@ -61,9 +61,10 @@ class RetirementFailureTest {
         val finish = CompletableDeferred<Unit>()
         val commands = MutableStateFlow<CameraEndpoint?>(null)
         val closed = AtomicInteger()
-        val binding = CameraBinding(RuntimeEnvironment.getApplication(), { 0 }, {}, { true },
-            { _, _, _, owned -> owned.own { closed.incrementAndGet() }; finish.await() }, commands, scope,
-            { run -> if (run == null) error("service stop failed") })
+        val binding = CameraBinding({ 0 }, {}, { true },
+            { _, _, _, report -> CameraWorkerRun(report) { owned ->
+                owned.own { closed.incrementAndGet() }; finish.await()
+            } }, commands, scope, { run -> if (run == null) error("service stop failed") })
         try {
             binding.start()
             commands.value = CameraEndpoint("a".repeat(64), 1234, 640, 480, 30, 1000, CameraLens.FRONT, true)

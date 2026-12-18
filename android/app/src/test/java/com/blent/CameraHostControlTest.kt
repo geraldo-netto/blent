@@ -19,19 +19,21 @@ import org.robolectric.annotation.Config
 @Config(sdk = [27, 34])
 class CameraHostControlTest {
     @org.junit.Before fun workerBridge() { WorkerTestBridge.install() }
-    @Test fun t809_localCameraAdapterRetainsAndroidPermissionBoundary() {
+    @Test fun t809_remoteCameraAdapterRetainsAndroidPermissionBoundary() {
         val app = RuntimeEnvironment.getApplication()
-        val commands = MutableStateFlow<CameraEndpoint?>(null)
-        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val commands = CameraInvitations.endpoint
+        val prior = commands.value
         var prompts = 0
-        val binding = CameraBinding(app, { 0 }, { prompts++ }, invitations = commands, scope = scope)
+        val binding = RemoteMediaBindings.camera(app, { 0 }, { prompts++ }, {})
         try {
+            commands.value = null
             shadowOf(app).denyPermissions(android.Manifest.permission.CAMERA)
             binding.start()
             commands.value = CameraEndpoint("a".repeat(64), 12345, 640, 480, 30, 1000, CameraLens.FRONT)
+            shadowOf(Looper.getMainLooper()).idle()
             assertEquals(1, prompts)
             assertNull(binding.selected)
-        } finally { binding.shutdown(); scope.cancel() }
+        } finally { binding.shutdown(); commands.value = prior }
     }
     @Test fun t543_hostBackgroundPolicySurvivesActivityStopButRetiresOnHostStop() = runBlocking {
         val commands = MutableStateFlow<CameraEndpoint?>(null)
@@ -39,8 +41,10 @@ class CameraHostControlTest {
         val events = java.util.Collections.synchronizedList(mutableListOf<String>())
         val services = mutableListOf<Boolean>()
         var serviceRun: String? = null
-        val binding = CameraBinding(RuntimeEnvironment.getApplication(), { 0 }, {}, { true },
-            { _, lens, _, resources -> events.add("open ${lens.label}"); resources.own { events.add("close ${lens.label}") }; awaitCancellation() },
+        val binding = CameraBinding({ 0 }, {}, { true },
+            { _, lens, _, report -> CameraWorkerRun(report) { resources ->
+                events.add("open ${lens.label}"); resources.own { events.add("close ${lens.label}") }; awaitCancellation()
+            } },
             commands, scope, { serviceRun = it ?: serviceRun; services.add(it != null) })
         binding.start()
         val request = CameraEndpoint("a".repeat(64), 12345, 1280, 720, 30, 3000, CameraLens.FRONT, true)
@@ -77,8 +81,8 @@ class CameraHostControlTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         var allowed = false
         var prompts = 0
-        val binding = CameraBinding(RuntimeEnvironment.getApplication(), { 0 }, { prompts++ }, { allowed },
-            { _, _, _, _ -> awaitCancellation() }, commands, scope)
+        val binding = CameraBinding({ 0 }, { prompts++ }, { allowed },
+            { _, _, _, report -> CameraWorkerRun(report) { awaitCancellation() } }, commands, scope, {})
         binding.start()
         val request = CameraEndpoint("a".repeat(64), 12345, 1280, 720, 30, 3000, CameraLens.REAR)
         commands.value = request
@@ -149,8 +153,8 @@ class CameraHostControlTest {
         val commands = MutableStateFlow<CameraEndpoint?>(null)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         var captures = 0
-        val binding = CameraBinding(RuntimeEnvironment.getApplication(), { 0 }, {}, { true },
-            { _, _, _, _ -> captures++ }, commands, scope, { enabled -> if (enabled != null) error("Background permission unavailable") })
+        val binding = CameraBinding({ 0 }, {}, { true },
+            { _, _, _, report -> CameraWorkerRun(report) { captures++ } }, commands, scope, { enabled -> if (enabled != null) error("Background permission unavailable") })
         binding.start()
         commands.value = CameraEndpoint("a".repeat(64), 12345, 1280, 720, 30, 3000, CameraLens.FRONT, true)
         assertEquals(0, captures)
@@ -166,8 +170,8 @@ class CameraHostControlTest {
         var serviceRun: String? = null
         var allowed = true
         var prompts = 0
-        val binding = CameraBinding(RuntimeEnvironment.getApplication(), { 0 }, { prompts++ }, { allowed },
-            { _, _, _, _ -> awaitCancellation() }, commands, scope, { serviceRun = it ?: serviceRun; services.add(it != null) })
+        val binding = CameraBinding({ 0 }, { prompts++ }, { allowed },
+            { _, _, _, report -> CameraWorkerRun(report) { awaitCancellation() } }, commands, scope, { serviceRun = it ?: serviceRun; services.add(it != null) })
         binding.start()
         val request = CameraEndpoint("a".repeat(64), 12345, 1280, 720, 30, 3000, CameraLens.FRONT, true)
         commands.value = request

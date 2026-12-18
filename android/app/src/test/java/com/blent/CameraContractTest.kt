@@ -145,13 +145,13 @@ class CameraContractTest {
         val events = java.util.Collections.synchronizedList(mutableListOf<String>())
         var allowed = false
         var prompts = 0
-        val binding = CameraBinding(RuntimeEnvironment.getApplication(), { 1 }, { prompts++ }, { allowed },
-            { _, lens, rotation, resources ->
-                assertEquals(1, rotation)
+        val binding = CameraBinding({ 1 }, { prompts++ }, { allowed },
+            { _, lens, rotation, report -> CameraWorkerRun(report) { resources ->
+                assertEquals(1, rotation())
                 events.add("open ${lens.label}")
                 resources.own { events.add("close ${lens.label}") }
                 awaitCancellation()
-            }, invitations, scope)
+            } }, invitations, scope, {})
         binding.choose(CameraLens.FRONT)
         assertEquals(0, prompts)
         binding.start(); binding.start()
@@ -186,8 +186,8 @@ class CameraContractTest {
     @Test fun t539_errorsStopCameraAndInvitationsNeverEnableCapture() = runBlocking {
         val invitations = MutableStateFlow<CameraEndpoint?>(null)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val binding = CameraBinding(RuntimeEnvironment.getApplication(), { 0 }, {}, { true },
-            { _, _, _, _ -> error("Camera busy") }, invitations, scope)
+        val binding = CameraBinding({ 0 }, {}, { true },
+            { _, _, _, report -> CameraWorkerRun(report) { error("Camera busy") } }, invitations, scope, {})
         binding.start(); binding.choose(CameraLens.FRONT)
         assertNull(binding.selected)
         invitations.value = endpoint()
