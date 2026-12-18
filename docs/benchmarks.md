@@ -719,6 +719,25 @@ producer writes and queue transitions. The bridge regression
 separately verifies that the next full read allocates zero after
 the original wire flush.
 
+T2634 retains the accessory loopback relay. Each socket pair
+uses two 64 KiB relay buffers and adds a loopback socket write
+and read in each direction. The private API 36 replay verified
+every byte and both relay worker exits. In 14 paired 4 MiB
+per-direction trials, median elapsed was 27.20 ms through the
+relay and 10.32 ms for the direct memory-stream control. Relay
+workers had a median 15 combined context switches. The control
+bounds the transport comparison on emulated synthetic streams.
+
+The API 36 stock socket factory constructed an engine socket
+over a descriptor-free facade and passed through a timeout
+setting. Stock provider construction and timeout configuration
+are preliminary observations. One historical Android accessory
+driver omits a poll operation. The target vendor descriptor
+still needs dedicated AOA evidence for actual read/write
+deadlines, one-sided drain, and original worker and descriptor
+retirement with the current authentication and admission.
+[Conscrypt socket factory](https://android.googlesource.com/platform/external/conscrypt/%2B/6e6b99f7d5794545563a5953babfe793a40c5ae5/common/src/main/java/org/conscrypt/OpenSSLSocketFactoryImpl.java) [Android accessory driver](https://android.googlesource.com/kernel/common/%2B/android-trusty-3.18/drivers/usb/gadget/function/f_accessory.c#775).
+
 ### Corrected audio queue rendering
 
 T2626 resolves interleaved channel offsets once per contributing frame.
