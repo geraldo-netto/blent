@@ -178,6 +178,75 @@ class BuildOutputTest(unittest.TestCase):
                 self.run_command(root, env, 'make', 'clean')
                 self.assertFalse((root / 'target').exists(), 'T336: clean targeted a different directory')
 
+    def test_t2397_failed_staging_apk_and_archiving_keep_the_prior_release(self):
+        for path in ('local', 'portable'):
+            with self.subTest(path=path), tempfile.TemporaryDirectory() as temp:
+                root = Path(temp)
+                env, version, command = self.archive_fixture(root, path)
+                archive = root / f'dist/blent-{version}-linux-x86_64.tar.gz'
+                self.run_command(root, env, *command)
+                original = archive.read_bytes()
+                with tarfile.open(archive) as current:
+                    old_apk = current.extractfile(f'blent-{version}/blent.apk').read()
+                write(root, 'android/app/build/outputs/apk/release/app-release.apk', 'retry-apk')
+                self.reject_failed_bundle(root, env, command, archive, original)
+                self.run_command(root, env, *command)
+                with tarfile.open(archive) as current:
+                    new_apk = current.extractfile(f'blent-{version}/blent.apk').read()
+                self.assertNotEqual(new_apk, old_apk)
+                self.assertEqual(new_apk, b'retry-apk')
+
+    def archive_fixture(self, root, path):
+        if path == 'local':
+            env, version = fixture(root, 'relative', False)
+            tools = 'tools'
+            command = ('make', 'dist-local', 'LIBEVDI=fixture.so')
+        else:
+            from test_packages import PackageTest
+            version = test_notices.NoticeTest().copy_sources(root)
+            PackageTest().portable_fixture(root)
+            tools = 'bin'
+            env = dict(os.environ, PATH=f'{root / tools}{os.pathsep}{os.environ["PATH"]}', HOME=str(root / 'home'))
+            command = ('bash', 'scripts/build-release.sh')
+        env['BLENT_T2397_REAL_TAR'] = shutil.which('tar')
+        write(root, 'android/gradlew', """#!/bin/sh
+if [ "${BLENT_T2397_FAILURE:-}" = apk ]; then
+    printf 'apk\\n' > failed-step
+    exit 42
+fi
+""", executable=True)
+        write(root, f'{tools}/tar', """#!/bin/sh
+failure=${BLENT_T2397_FAILURE:-}
+case "$failure:$3" in
+    stage:--no-recursion)
+        printf '%s\\n' "$failure" > failed-step
+        exit 42
+        ;;
+    interrupt:-czf|invalid:-czf)
+        printf '%s\\n' "$failure" > failed-step
+        printf 'incomplete candidate' > "$4"
+        if [ "$failure" = interrupt ]; then kill -TERM "$$"; fi
+        exit 0
+        ;;
+esac
+exec "$BLENT_T2397_REAL_TAR" "$@"
+""", executable=True)
+        return env, version, command
+
+    def reject_failed_bundle(self, root, env, command, archive, original):
+        tree = set(archive.parent.iterdir())
+        for failure in ('stage', 'apk', 'interrupt', 'invalid'):
+            with self.subTest(failure=failure):
+                archive.write_bytes(original)
+                invalid = dict(env, BLENT_T2397_FAILURE=failure)
+                marker = root / 'failed-step'
+                marker.unlink(missing_ok=True)
+                result = subprocess.run(command, cwd=root, env=invalid, capture_output=True, text=True)
+                self.assertEqual(marker.read_text().strip(), failure, result.stdout + result.stderr)
+                self.assertNotEqual(result.returncode, 0, 'T2397: incomplete archive was accepted')
+                self.assertTrue(archive.read_bytes() == original, 'T2397: prior complete archive was replaced')
+                self.assertEqual(set(archive.parent.iterdir()), tree, 'T2397: candidate archive was retained')
+
     def test_t1645_obsolete_and_invalid_install_arguments_have_no_effects(self):
         for arguments in [['--binaries-only', 'installed'], ['--unknown'],
                           ['--user-install'], ['--user-install', ''], ['--user-install', 'installed', 'extra']]:

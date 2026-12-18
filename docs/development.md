@@ -661,8 +661,10 @@ signing configuration/keys are supplied by the trusted release environment and
 must stay fixed throughout the run; the Git checks do not attest those external
 inputs. The release APK must use the fork application ID and designated certificate;
 `scripts/verify-release-apk.py` verifies both before publication API writes.
-`make dist-local` uses the local toolchain and requires an APK signed with the
-designated release key. It bundles libevdi v1.15.0 beside the helper; if the compiler cannot find
+The portable and local build paths stage and check a candidate tarball before
+atomically replacing the final Linux release archive. A failed archive build
+keeps any prior complete tarball. `make dist-local` uses the local toolchain
+and requires an APK signed with the designated release key. It bundles libevdi v1.15.0 beside the helper; if the compiler cannot find
 that exact library, pass `LIBEVDI=/absolute/path/libevdi.so.1.15.0`. Its tarball is
 only compatible with systems at least as new as the build host. All tar/native
 packages carry the notices and documentation listed in

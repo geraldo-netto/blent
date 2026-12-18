@@ -53,7 +53,7 @@ python3 scripts/ci/verify-portability.py "$D/bin"
 ./android/gradlew -p android assembleRelease -q
 python3 scripts/verify-release-apk.py android/app/build/outputs/apk/release/app-release.apk
 cp android/app/build/outputs/apk/release/app-release.apk "$D/blent.apk"
-tar -C dist -czf "dist/blent-$VERSION-linux-x86_64.tar.gz" "blent-$VERSION"
+./scripts/archive-linux-bundle.sh "$D"
 
 echo "  helper runpath: $(readelf -d "$D/bin/$BLENT_DISPLAY_HELPER" | grep -i runpath | grep -oE "\[.*\]")"
 echo "✓ dist/blent-$VERSION-linux-x86_64.tar.gz (portable)"

@@ -114,12 +114,11 @@ dist-local:
 
 dist-local-build: build
 	rm -rf dist/blent-$(VERSION)
-	rm -f dist/blent-$(VERSION)-linux-x86_64.tar.gz
 	./scripts/stage-linux-bundle.sh "$$CARGO_TARGET_DIR/release" $(call quote,$(if $(filter /%,$(firstword $(evdi_output))),$(evdi_output),host/evdi/$(evdi_output))) $(call quote,$(LIBEVDI)) dist/blent-$(VERSION)
 	./android/gradlew -p android assembleRelease -q
 	python3 scripts/verify-release-apk.py android/app/build/outputs/apk/release/app-release.apk
 	cp android/app/build/outputs/apk/release/app-release.apk dist/blent-$(VERSION)/blent.apk
-	tar -C dist -czf dist/blent-$(VERSION)-linux-x86_64.tar.gz blent-$(VERSION)
+	./scripts/archive-linux-bundle.sh dist/blent-$(VERSION)
 	@echo "✓ Release: dist/blent-$(VERSION)-linux-x86_64.tar.gz"
 
 clean:
