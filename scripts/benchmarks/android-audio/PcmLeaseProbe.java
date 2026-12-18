@@ -1,5 +1,3 @@
-import com.sun.management.ThreadMXBean;
-import java.lang.management.ManagementFactory;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.ShortBuffer;
@@ -7,31 +5,46 @@ import java.util.ArrayDeque;
 import java.util.concurrent.CancellationException;
 
 /**
- * T2560 host-only model of accepted 10 ms stereo input. The reader, queue and
+ * T2560 and T2624 model of accepted 10 ms stereo input. The reader, queue and
  * synchronous writer are serialized here to isolate storage and GC costs.
- * No ART, socket, focus callback timing or Android AudioTrack is measured.
+ * The driver supplies the writer and records platform counters separately.
  */
 public final class PcmLeaseProbe {
-    private static final int SAMPLES = 960;
-    private static final int BYTES = SAMPLES * Short.BYTES;
+    static final int SAMPLES = 960;
+    static final int BYTES = SAMPLES * Short.BYTES;
     private static final int CAPACITY = 21; // AudioBufferBudget(200)
     private static final int SLOTS = CAPACITY + 2; // reader and in-flight write
-    private enum Mode { FRESH, POOLED }
+    enum Mode { FRESH, POOLED, PACKED }
     private enum Owner { READER, QUEUE, WRITER, RETURNED }
 
-    private static void require(boolean valid) {
+    static void require(boolean valid) {
         if (!valid) throw new IllegalStateException("PCM loan invariant");
     }
 
     /** Each handoff carries the specific checkout, even after storage reuse. */
-    private static final class Loan {
+    static final class Loan {
         private final Object epoch;
-        private final short[] samples;
+        final short[] samples;
+        final ByteBuffer packed;
         private Owner owner = Owner.READER;
 
-        Loan(Object epoch, short[] samples) {
+        Loan(Object epoch, short[] samples, ByteBuffer packed) {
             this.epoch = epoch;
             this.samples = samples;
+            this.packed = packed;
+            require((samples == null) != (packed == null));
+        }
+
+        short sample(int index) {
+            require(owner == Owner.WRITER);
+            return packed == null ? samples[index] : packed.getShort(index * Short.BYTES);
+        }
+
+        int accepted(int offset, int bytes) {
+            require(owner == Owner.WRITER);
+            require(bytes >= 0 && bytes % 4 == 0 && bytes <= BYTES - offset * Short.BYTES);
+            require(packed.position() == offset * Short.BYTES + bytes);
+            return bytes / Short.BYTES;
         }
 
         void transfer(Owner expected, Owner next) {
@@ -41,27 +54,40 @@ public final class PcmLeaseProbe {
     }
 
     /** Nonblocking call borrows PCM only until it returns or throws. */
-    private interface Sink {
+    interface Sink {
         int write(Loan loan, int offset, int count);
     }
 
-    private static final class Session {
+    static final class Session {
         private final ArrayDeque<Loan> queue = new ArrayDeque<>(CAPACITY);
         private final ArrayDeque<short[]> free = new ArrayDeque<>(SLOTS);
         private final Mode mode;
-        private final byte[] staging = new byte[BYTES];
-        private final ShortBuffer pcm = ByteBuffer.wrap(staging).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+        private final ArrayDeque<ByteBuffer> buffers = new ArrayDeque<>(SLOTS);
+        private final byte[] staging;
+        private final ShortBuffer pcm;
         private volatile Object epoch = new Object();
         private Loan reader;
         private Loan writer;
         private long admitted;
         private long returned;
-        private long arrays;
+        long arrays;
+        long copies;
 
         Session(Mode mode) {
             this.mode = mode;
-            if (mode == Mode.POOLED) {
-                for (int i = 0; i < SLOTS; i++) free.add(allocate());
+            if (mode == Mode.PACKED) {
+                staging = null;
+                pcm = null;
+                for (int i = 0; i < SLOTS; i++) {
+                    buffers.add(ByteBuffer.allocate(BYTES).order(ByteOrder.LITTLE_ENDIAN));
+                    arrays++;
+                }
+            } else {
+                staging = new byte[BYTES];
+                pcm = ByteBuffer.wrap(staging).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+                if (mode == Mode.POOLED) {
+                    for (int i = 0; i < SLOTS; i++) free.add(allocate());
+                }
             }
         }
 
@@ -72,7 +98,9 @@ public final class PcmLeaseProbe {
 
         private synchronized Loan begin() {
             require(reader == null);
-            reader = new Loan(epoch, mode == Mode.FRESH ? allocate() : free.remove());
+            reader = mode == Mode.PACKED
+                ? new Loan(epoch, null, buffers.remove().clear())
+                : new Loan(epoch, mode == Mode.FRESH ? allocate() : free.remove(), null);
             admitted++;
             return reader;
         }
@@ -82,8 +110,12 @@ public final class PcmLeaseProbe {
             boolean complete = false;
             try {
                 require(payload.length == BYTES);
-                System.arraycopy(payload, 0, staging, 0, BYTES);
-                pcm.clear().get(loan.samples);
+                byte[] target = loan.packed == null ? staging : loan.packed.array();
+                System.arraycopy(payload, 0, target, 0, BYTES);
+                if (loan.packed == null) {
+                    pcm.clear().get(loan.samples);
+                    copies++;
+                }
                 complete = true;
             } finally {
                 finish(loan, complete);
@@ -105,6 +137,7 @@ public final class PcmLeaseProbe {
         private void retire(Loan loan, Owner owner) {
             loan.transfer(owner, Owner.RETURNED);
             if (mode == Mode.POOLED) free.add(loan.samples);
+            if (mode == Mode.PACKED) buffers.add(loan.packed);
             returned++;
         }
 
@@ -144,6 +177,7 @@ public final class PcmLeaseProbe {
             require(reader == null && writer == null && queue.isEmpty());
             require(admitted == returned);
             if (mode == Mode.POOLED) require(free.size() == SLOTS);
+            if (mode == Mode.PACKED) require(buffers.size() == SLOTS);
         }
     }
 
@@ -174,6 +208,7 @@ public final class PcmLeaseProbe {
         session.settle(held);
         session.checkDrained();
         require(session.free.stream().distinct().count() == session.free.size());
+        require(session.buffers.stream().map(ByteBuffer::array).distinct().count() == session.buffers.size());
         for (int i = 0; i < SLOTS - 1; i++) {
             session.receive(payload);
             session.settle(session.claim());
@@ -181,6 +216,8 @@ public final class PcmLeaseProbe {
         session.receive(payload);
         Loan next = session.claim();
         if (mode == Mode.POOLED) require(next.samples == held.samples);
+        if (mode == Mode.PACKED) require(next.packed == held.packed);
+        expectFailure(() -> held.sample(0));
         expectFailure(() -> session.settle(held));
         session.settle(next);
         session.checkDrained();
@@ -210,18 +247,22 @@ public final class PcmLeaseProbe {
         session.checkDrained();
     }
 
-    private static final class PartialWriter implements Sink {
-        private long checksum;
+    static final class PartialWriter implements Sink {
+        long checksum;
 
         public int write(Loan loan, int offset, int count) {
             require(loan.owner == Owner.WRITER);
             int accepted = Math.min(320, count);
-            checksum += loan.samples[offset] + loan.samples[offset + accepted - 1];
+            checksum += loan.sample(offset) + loan.sample(offset + accepted - 1);
+            if (loan.packed != null) {
+                loan.packed.position(loan.packed.position() + accepted * Short.BYTES);
+                return loan.accepted(offset, accepted * Short.BYTES);
+            }
             return accepted;
         }
     }
 
-    private static void replay(Session session, byte[] payload, PartialWriter sink, int blocks) {
+    static void replay(Session session, byte[] payload, PartialWriter sink, int blocks) {
         for (int i = 0; i < blocks; i++) {
             payload[0] = (byte)i;
             session.receive(payload);
@@ -230,30 +271,32 @@ public final class PcmLeaseProbe {
         session.checkDrained();
     }
 
-    private static void measure(Mode mode, byte[] payload) {
-        var bean = (ThreadMXBean)ManagementFactory.getThreadMXBean();
-        long thread = Thread.currentThread().threadId();
+    /** Every signed little-endian value is also accessible to a correction reader. */
+    private static void signedPcm(Mode mode, byte[] original) {
         Session session = new Session(mode);
-        PartialWriter writer = new PartialWriter();
-        replay(session, payload, writer, 100000);
-        writer.checksum = 0;
-        long before = session.arrays;
-        System.out.println("begin");
-        long bytes = bean.getThreadAllocatedBytes(thread);
-        long cpu = bean.getCurrentThreadCpuTime();
-        replay(session, payload, writer, 500000);
-        long elapsed = bean.getCurrentThreadCpuTime() - cpu;
-        long allocated = bean.getThreadAllocatedBytes(thread) - bytes;
-        System.out.println("end");
-        System.out.printf("%s %d %d %d %d%n", mode, session.arrays - before, allocated, elapsed, writer.checksum);
+        byte[] payload = original.clone();
+        for (int base = 0; base < 65536; base += SAMPLES) {
+            for (int i = 0; i < SAMPLES; i++) {
+                payload[2 * i] = (byte)(base + i);
+                payload[2 * i + 1] = (byte)((base + i) >>> 8);
+            }
+            session.receive(payload);
+            Loan loan = session.claim();
+            for (int i = 0; i < SAMPLES; i++) require(loan.sample(i) == (short)(base + i));
+            if (loan.packed != null) {
+                for (int bytes : new int[]{-1, 1, 2, BYTES + 4}) {
+                    expectFailure(() -> loan.accepted(0, bytes));
+                }
+                require(loan.packed.position() == 0);
+            }
+            session.settle(loan);
+        }
+        session.checkDrained();
     }
 
-    public static void main(String[] args) {
-        Mode mode = Mode.valueOf(args[0]);
-        byte[] payload = new byte[BYTES];
-        for (int i = 0; i < BYTES; i++) payload[i] = (byte)(71 * i);
+    static void verify(Mode mode, byte[] payload) {
         boundaries(mode, payload);
         writeFaults(mode, payload);
-        measure(mode, payload);
+        signedPcm(mode, payload);
     }
 }

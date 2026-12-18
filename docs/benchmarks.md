@@ -17,48 +17,90 @@ and fixture framing, and `decoder_device` drives individual decoder trials.
 
 ## Speaker PCM storage model, December 18, 2026
 
-T2560 isolates the sample array created for an accepted 10 ms block.
-`scripts/benchmarks/android-audio/PcmLeaseProbe.java` models staging,
-little-endian conversion, queueing and three partial writes of 320 samples.
-It excludes packet headers, discard (T2463), correction (T2464), socket IO,
-coroutine scheduling and native output. The benchmark serializes the roles.
-A separate fault sequence interleaves them at handoff boundaries.
+T2560 compares fresh and pooled short arrays for an accepted 10 ms block.
+T2624 compares the pooled arrays with a pooled little-endian payload
+accepted by a byte-oriented writer. The payload removes one staging-to-PCM
+copy of 1920 bytes per block. The incoming copy and any copies inside the
+native writer remain outside this saving.
 
-The pool funds 21 queued blocks, one reader and one renderer, or 44,160
-payload bytes in addition to the 1920-byte staging buffer. Each checkout
-gets a distinct loan. Overflow returns the oldest queued loan. Focus loss
+`scripts/benchmarks/android-audio/PcmLeaseProbe.java` models staging,
+conversion, queueing and synchronous writes. The accelerated replay
+scripts three partial writes of 320 samples. It excludes packet headers,
+discard (T2463), correction (T2464), socket IO and coroutine scheduling.
+The benchmark serializes the roles. A separate fault sequence interleaves
+them at handoff boundaries.
+
+Both pools fund 21 queued blocks, one reader and one renderer, or 44,160
+payload bytes. The short-array trial also holds a 1920-byte staging buffer.
+Packed storage holds a heap byte buffer per slot. Each checkout gets a
+distinct loan. Overflow returns the oldest queued loan. Focus loss
 invalidates a pending receive and drains the queue. A writer retains its
 own loan through the last synchronous call, including failure or cancellation.
 The probe checks exact return counts, unique storage, saturation, invalid
-payload lengths, stale settlement after reuse, pause during write, invalid
-write counts and cancellation after zero progress and a partial write.
+payload lengths, stale settlement and reads after reuse, pause during
+write, invalid write counts and cancellation after zero progress and a
+partial write. It checks all 65,536 signed sample values and verifies
+four-byte stereo alignment and byte-buffer position after partial writes.
+
+### Host replay
 
 Compile into an external directory with JDK 21. Run each mode in a separate
-JVM, reversing the order on alternate trials.
+JVM, rotating the first mode each trial.
 
 ```sh
-javac -Xlint:all -Werror -d "$out" scripts/benchmarks/android-audio/PcmLeaseProbe.java
-for mode in FRESH POOLED
+src=scripts/benchmarks/android-audio
+javac -Xlint:all -Werror -d "$out" "$src/PcmLeaseProbe.java" "$src/PcmJvm.java"
+for mode in FRESH POOLED PACKED
 do
-    taskset -c 20 java -Xms64m -Xmx64m -XX:+UseSerialGC -Xlog:gc -cp "$out" PcmLeaseProbe "$mode"
+    taskset -c 20 java -Xms64m -Xmx64m -XX:+UseSerialGC -Xlog:gc -cp "$out" PcmJvm "$mode"
 done
 ```
 
 OpenJDK 21.0.13.1 on Linux, Ryzen 9 7945HX, nine trials per mode.
 Each trial used 100,000 warmup blocks and 500,000 measured blocks.
 The result line gives mode, PCM arrays allocated during measurement,
-thread-allocated bytes, thread CPU ns and checksum. Sum the logged GC
-pauses between `begin` and `end`. The table gives medians.
+thread-allocated bytes, thread CPU ns, checksum and staging-to-PCM copies.
+Sum the logged GC pauses between `begin` and `end`. The table gives medians
+after adding the byte-buffer field to the shared loan. Checksums matched.
 
 | Storage | New PCM arrays per trial | Allocated bytes per block | GC pauses per trial | Total pause ms per trial | Thread CPU ns per block |
 |---|---:|---:|---:|---:|---:|
-| Fresh short array | 500000 | 1960 | 55 | 1.935 | 76.1 |
-| Pooled short array | 0 | 24 | 0 | 0 | 60.8 |
+| Fresh short array | 500000 | 1968 | 55 | 2.057 | 78.3 |
+| Pooled short array | 0 | 32 | 1 | 0.614 | 65.7 |
+| Pooled byte buffer | 0 | 32 | 1 | 0.614 | 67.0 |
 
-All checksums matched. These are accelerated JVM measurements. Production
-keeps its existing allocation until an isolated Android run checks ART
-allocation and pauses at playback cadence, reader/renderer contention and
-exact loan return through real cancellation, focus and native write outcomes.
+### Android emulator replay
+
+The separate `PcmArt.java` driver used Android 16 SDK 36 x86-64 build
+13818094. Compile both it and `PcmLeaseProbe.java` with Java 17 targeting
+the API 36 jar. Use D8 36.0.0 with minimum API 29. The trial ran in
+`app_process` with the resulting dex jar on its classpath, using a fresh
+emulator, private ADB server, loopback-only network, masked host USB
+devices, two virtual CPUs, 2048 MiB RAM and host audio disabled.
+
+Each mode ran six times in rotating order. The ART storage phase used
+10,000 warmup and 50,000 measured blocks per trial. All checksums matched.
+The separate 48 kHz stereo PCM16 `AudioTrack` phase used gain zero, 150
+blocks and nonblocking writes with a 250 ms deadline per block. All 18
+track trials submitted 144,000 samples each and observed 62 or 63 positive
+partial writes plus zero-progress retries. Packed delivery required zero
+staging-to-PCM copies versus 150 in each short-array trial.
+
+| Storage | ART allocated bytes per synthetic block | ART thread CPU ns per synthetic block | Track phase thread CPU µs per block |
+|---|---:|---:|---:|
+| Fresh short array | 1995.9 | 1146 | 63.5 |
+| Pooled short array | 24.2 | 545 | 57.5 |
+| Pooled byte buffer | 24.2 | 323 | 57.1 |
+
+These are medians. ART reported zero blocking collections during the
+accelerated windows, which leaves overall pause costs unknown. Host JVM
+and emulator storage timing disagree on the packed versus pooled ordering.
+The small difference in track CPU does not establish a hardware gain.
+Production stays unchanged. Physical Android acceptance still requires
+playback-cadence GC measurements, real reader/renderer contention, actual
+focus and cancellation races, and exact loan settlement before storage
+reuse. Packed delivery additionally needs correction across block boundaries,
+nonzero gain, native failure and device-specific copy and CPU measurements.
 
 ## Linux ADB assignment lookup, December 18, 2026
 
