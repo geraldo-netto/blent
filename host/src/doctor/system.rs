@@ -11,25 +11,7 @@ pub(super) fn check_modules(r: &mut Report, cfg: &FileConfig) {
 }
 
 pub(super) fn check_modules_at(r: &mut Report, cfg: &FileConfig, root: &Path) {
-    match observe_evdi(root) {
-        Observation::Devices(count) if count > 0 => {
-            r.line(Level::Ok, "evdi module", &format!("{} device(s)", count));
-        }
-        Observation::Devices(_) => {
-            r.line(Level::Fail, "evdi module", "loaded, but no device created");
-            hint_evdi_setup(r, cfg.max_tablets);
-        }
-        Observation::Unavailable => {
-            r.line(
-                Level::Fail,
-                "evdi module",
-                "not loaded or device count unreadable",
-            );
-            r.hint("install a stock EVDI module compatible with the running kernel");
-            hint_evdi_setup(r, cfg.max_tablets);
-        }
-    }
-
+    report_evdi_module(r, observe_evdi(root), cfg.max_tablets);
     let uinput = root.join("dev/uinput");
     // With every input device switched off the daemon never opens uinput,
     // so a problem here is worth knowing about but blocks nothing.
@@ -200,6 +182,24 @@ fn hint_evdi_setup(r: &mut Report, wanted: u32) {
     ));
 }
 
+fn report_evdi_module(r: &mut Report, observation: Observation, configured: u32) {
+    let message = match observation {
+        Observation::Devices(count) if count > 0 => {
+            r.line(Level::Ok, "evdi module", &format!("{count} device(s)"));
+            return;
+        }
+        Observation::Devices(_) => "loaded, but no device created",
+        Observation::NotLoaded => "not loaded",
+        Observation::Pending => "device inspection pending",
+        Observation::Unavailable => "device count unreadable",
+    };
+    r.line(Level::Fail, "evdi module", message);
+    if observation == Observation::NotLoaded {
+        r.hint("install a stock EVDI module compatible with the running kernel");
+    }
+    hint_evdi_setup(r, configured);
+}
+
 pub(super) fn report_tablet_capacity(r: &mut Report, assessment: Assessment) {
     let message = match assessment {
         Assessment::Ready { requested, devices } => {
@@ -214,6 +214,10 @@ pub(super) fn report_tablet_capacity(r: &mut Report, assessment: Assessment) {
             "{} wanted, but only {} EVDI device(s) exist",
             requested, devices
         ),
+        Assessment::Pending { requested } => format!("{requested} wanted, checking EVDI capacity"),
+        Assessment::NotLoaded { requested } => {
+            format!("{requested} wanted, but the EVDI module is not loaded")
+        }
         Assessment::Unavailable { requested } => {
             format!("{} wanted, but EVDI devices cannot be observed", requested)
         }

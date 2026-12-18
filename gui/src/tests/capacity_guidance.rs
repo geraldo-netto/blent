@@ -59,6 +59,45 @@ fn t2111_short_capacity_explains_setup_and_existing_boot_options() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn t2469_setup_explains_pending_absent_and_unreadable_evdi_separately() {
+    use blent_config::linux::display_capacity::observe_evdi;
+    let sandbox = tempfile::tempdir().unwrap();
+    let module = sandbox.path().join("sys/module/evdi");
+    let count = sandbox.path().join("sys/devices/evdi/count");
+    std::fs::create_dir_all(module.parent().unwrap()).unwrap();
+    let absent = observe_evdi(sandbox.path());
+    std::fs::create_dir(&module).unwrap();
+    std::fs::create_dir_all(count.parent().unwrap()).unwrap();
+    std::fs::write(&count, "malformed").unwrap();
+    let malformed = observe_evdi(sandbox.path());
+    std::fs::remove_file(&count).unwrap();
+    std::fs::create_dir(&count).unwrap();
+    let unreadable = observe_evdi(sandbox.path());
+    let (_root, mut app) = settings_test_app(Tab::Settings);
+    for (evdi, expected) in [
+        (Status::default().evdi, "Checking EVDI device capacity."),
+        (absent, "The EVDI kernel module is not loaded"),
+        (malformed, "EVDI device capacity could not be read."),
+        (unreadable, "EVDI device capacity could not be read."),
+    ] {
+        let status = Status {
+            evdi,
+            ..Status::default()
+        };
+        let text = rendered(&mut app, |app, ui| {
+            app.setting_tablets(ui, &status);
+            app.show_system_setup(ui, &status);
+        });
+        assert!(text.contains(expected), "{expected}: {text}");
+        assert_eq!(
+            text.contains("install evdi/evdi-dkms"),
+            expected.contains("not loaded")
+        );
+    }
+}
+
 #[test]
 fn t2111_deferred_setup_with_confirmed_boot_configuration_requests_restart() {
     let sandbox = Sandbox::new();

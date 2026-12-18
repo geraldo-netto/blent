@@ -536,6 +536,27 @@ async fn t497_helper_probe_accepts_usage_and_reports_process_failures() {
 }
 
 #[test]
+fn t2469_doctor_only_suggests_installing_evdi_when_the_module_is_observed_absent() {
+    let directory = tempfile::tempdir().unwrap();
+    let module = directory.path().join("sys/module/evdi");
+    std::fs::create_dir_all(module.parent().unwrap()).unwrap();
+    for loaded in [false, true] {
+        if loaded {
+            std::fs::create_dir(&module).unwrap();
+        }
+        let mut report = Report::new();
+        check_modules_at(&mut report, &FileConfig::default(), directory.path());
+        let messages = report.messages.borrow().join("\n");
+        assert_eq!(messages.contains("install a stock EVDI module"), !loaded);
+        assert!(messages.contains(if loaded {
+            "device count unreadable"
+        } else {
+            "not loaded"
+        }));
+    }
+}
+
+#[test]
 fn t757_evdi_hints_preserve_live_displays() {
     let directory = tempfile::tempdir().unwrap();
     let count = directory.path().join("sys/devices/evdi/count");
@@ -555,7 +576,12 @@ fn t757_evdi_hints_preserve_live_displays() {
         assert_safe_evdi_hint(&report);
     }
     for wanted in [1, 2, 4, 0, 5, u32::MAX] {
-        for observation in [Observation::Devices(0), Observation::Unavailable] {
+        for observation in [
+            Observation::Devices(0),
+            Observation::Pending,
+            Observation::NotLoaded,
+            Observation::Unavailable,
+        ] {
             let mut report = Report::new();
             report_tablet_capacity(&mut report, Assessment::new(wanted, observation));
             assert_safe_evdi_hint(&report);

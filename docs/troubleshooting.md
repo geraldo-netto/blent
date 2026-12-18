@@ -72,8 +72,10 @@ If the output is active and mapping still fails, check `xinput list --short`.
 Read the preceding error. Possible causes include a missing/incompatible
 EVDI module or userspace library, permissions, a busy card, invalid EDID or a
 missing helper executable. Check `modinfo evdi`, `cat /sys/devices/evdi/count`
-and `ldd` on the installed `evdi_helper`. A missing sysfs path differs from
-a loaded module reporting zero devices.
+and `ldd` on the installed `evdi_helper`. The desktop distinguishes a
+pending capacity check, an unreadable device count, and an absent module.
+An absent module is confirmed through Linux's module inventory. A loaded
+module can report zero devices.
 
 If the module is loaded but has too few devices, use GUI system setup and
 follow its reboot guidance. Setup reuses existing devices and refuses live growth

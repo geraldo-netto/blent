@@ -2,13 +2,26 @@
 use crate::display_capacity::Observation;
 use std::path::Path;
 
-/// Read the EVDI device count below `root` (normally `/`). A missing or
-/// unparseable count is an unavailable observation, never zero devices.
+/// A missing count means the module is absent only when the module inventory
+/// is available and does not include EVDI.
 pub fn observe_evdi(root: &Path) -> Observation {
-    std::fs::read_to_string(root.join("sys/devices/evdi/count"))
-        .ok()
-        .and_then(|text| text.trim().parse().ok())
-        .map_or(Observation::Unavailable, Observation::Devices)
+    match std::fs::read_to_string(root.join("sys/devices/evdi/count")) {
+        Ok(text) => text
+            .trim()
+            .parse()
+            .map_or(Observation::Unavailable, Observation::Devices),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => missing_count(root),
+        Err(_) => Observation::Unavailable,
+    }
+}
+
+fn missing_count(root: &Path) -> Observation {
+    let modules = root.join("sys/module");
+    if modules.is_dir() && matches!(modules.join("evdi").try_exists(), Ok(false)) {
+        Observation::NotLoaded
+    } else {
+        Observation::Unavailable
+    }
 }
 
 #[cfg(test)]
@@ -18,6 +31,11 @@ mod tests {
     #[test]
     fn t2112_evdi_observation_rejects_missing_and_invalid_counts() {
         let root = tempfile::tempdir().unwrap();
+        assert_eq!(observe_evdi(root.path()), Observation::Unavailable);
+        let module = root.path().join("sys/module/evdi");
+        std::fs::create_dir_all(module.parent().unwrap()).unwrap();
+        assert_eq!(observe_evdi(root.path()), Observation::NotLoaded);
+        std::fs::create_dir(&module).unwrap();
         assert_eq!(observe_evdi(root.path()), Observation::Unavailable);
         let count = root.path().join("sys/devices/evdi/count");
         std::fs::create_dir_all(count.parent().unwrap()).unwrap();

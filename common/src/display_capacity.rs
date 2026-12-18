@@ -6,9 +6,12 @@ use crate::model::clamp_tablet_count;
 /// Display devices observed by a platform adapter.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Observation {
-    /// The adapter could not observe devices, for example because the driver
-    /// is not loaded or its count is unreadable.
+    /// The adapter has not inspected device capacity yet.
     #[default]
+    Pending,
+    /// The adapter observed that the display driver is absent.
+    NotLoaded,
+    /// The adapter could not establish device capacity or driver absence.
     Unavailable,
     Devices(u32),
 }
@@ -18,6 +21,8 @@ pub enum Observation {
 pub enum Assessment {
     Ready { requested: u32, devices: u32 },
     Short { requested: u32, devices: u32 },
+    Pending { requested: u32 },
+    NotLoaded { requested: u32 },
     Unavailable { requested: u32 },
 }
 
@@ -27,6 +32,8 @@ impl Assessment {
     pub fn new(configured_tablets: u32, observation: Observation) -> Self {
         let requested = clamp_tablet_count(configured_tablets);
         match observation {
+            Observation::Pending => Self::Pending { requested },
+            Observation::NotLoaded => Self::NotLoaded { requested },
             Observation::Unavailable => Self::Unavailable { requested },
             Observation::Devices(devices) if devices >= requested => {
                 Self::Ready { requested, devices }
@@ -39,6 +46,8 @@ impl Assessment {
         match self {
             Self::Ready { requested, .. }
             | Self::Short { requested, .. }
+            | Self::Pending { requested }
+            | Self::NotLoaded { requested }
             | Self::Unavailable { requested } => requested,
         }
     }
@@ -54,7 +63,7 @@ mod tests {
 
     #[test]
     fn t2112_assessment_clamps_requests_and_compares_observed_devices() {
-        use Observation::{Devices, Unavailable};
+        use Observation::{Devices, NotLoaded, Pending, Unavailable};
         let cases = [
             (
                 1,
@@ -81,6 +90,8 @@ mod tests {
                 },
             ),
             (1, Unavailable, Assessment::Unavailable { requested: 1 }),
+            (2, NotLoaded, Assessment::NotLoaded { requested: 2 }),
+            (3, Pending, Assessment::Pending { requested: 3 }),
             (
                 0,
                 Devices(1),
@@ -144,6 +155,6 @@ mod tests {
                 !matches!(expected, Assessment::Ready { .. })
             );
         }
-        assert_eq!(Observation::default(), Unavailable);
+        assert_eq!(Observation::default(), Pending);
     }
 }

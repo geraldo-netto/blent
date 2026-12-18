@@ -60,11 +60,9 @@ pub(crate) fn tablets_note(assessment: Assessment) -> String {
             "{devices} of {requested} EVDI devices exist. Use Set up display and input in \
              General, then restart if setup defers activation."
         ),
-        Assessment::Unavailable { .. } => {
-            "EVDI devices cannot be observed. Install the evdi module, then use Set up display \
-             and input in General."
-                .into()
-        }
+        Assessment::Pending { .. }
+        | Assessment::NotLoaded { .. }
+        | Assessment::Unavailable { .. } => setup_reason(assessment).into(),
     };
     format!("Each tablet needs its own EVDI device. Linux setup prepares one by default and asks for more when you select them. {live}")
 }
@@ -72,9 +70,11 @@ pub(crate) fn tablets_note(assessment: Assessment) -> String {
 /// Why the setup action is shown.
 pub(crate) fn setup_reason(assessment: Assessment) -> &'static str {
     match assessment {
-        Assessment::Unavailable { .. } => {
+        Assessment::Pending { .. } => "Checking EVDI device capacity.",
+        Assessment::NotLoaded { .. } => {
             "The EVDI kernel module is not loaded (install evdi/evdi-dkms)."
         }
+        Assessment::Unavailable { .. } => "EVDI device capacity could not be read.",
         Assessment::Short { .. } => {
             "More virtual display devices are needed for the configured tablet count."
         }
@@ -140,7 +140,7 @@ mod tests {
         let note = setup_note(short).unwrap();
         assert!(note.contains("initial_device_count=2") && note.contains("Xorg"));
         let missing = Assessment::new(1, Observation::Unavailable);
-        assert!(tablets_note(missing).contains("cannot be observed"));
+        assert!(tablets_note(missing).contains("could not be read"));
         assert_eq!(setup_note(missing), None);
         assert_eq!(
             setup_note(Assessment::new(1, Observation::Devices(1))),
