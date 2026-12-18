@@ -22,11 +22,13 @@ internal class AudioPlaybackQueue(targetMs: Int, private val clock: () -> Long) 
         clear()
     }
     @Synchronized fun received(epoch: FocusEpoch, block: AudioBlock) {
-        if (epoch === focusEpoch) offer(block)
+        if (epoch === focusEpoch) insert(block)
     }
 
     /** Transfers PCM ownership to the queue; callers must not mutate it. */
-    @Synchronized fun offer(block: AudioBlock) {
+    @Synchronized fun offer(block: AudioBlock) = insert(block)
+
+    private fun insert(block: AudioBlock) {
         require(block.samples.size == 960)
         val now = advance()
         if (block.discontinuity) clear()

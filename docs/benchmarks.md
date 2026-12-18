@@ -576,6 +576,15 @@ from callback I/O. The first candidate still addressed a second block
 on every fractional frame and was slower in both channel widths. The
 identity-rate bulk copy retained its original path.
 
+T2666 admits a matching focus epoch and inserts its speaker block under
+one entry into the queue monitor. Direct callers share the same locked
+insertion. An isolated API 36 ART fixture compared the original monitor
+re-entry and single-entry paths over 18 paired 250,000-block batches
+across two launches. Median thread CPU was 180.0 versus 185.3 ns per
+receive-and-poll pair. The fixture used aligned stereo blocks and no
+native writes. Focus-epoch cutoff, overflow, discontinuity and drift
+reset are covered by the hosted audio queue and playback tests.
+
 ### Speaker capture callbacks
 
 T2555 decodes a complete PCM block from the borrowed callback bytes and
