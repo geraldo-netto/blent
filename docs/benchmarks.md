@@ -749,6 +749,21 @@ datagram. Using views only during authentication saved 518 B at peak and
 raised median CPU to 3,141 ns per datagram. The original receiver keeps the
 lower measured cost across a full window.
 
+### Camera socket replay buffer experiment (T2650)
+
+A reusable `readinto` buffer replaced one payload allocation per packet with
+one allocation sized for the largest fixture packet. It produced the same
+completion counts and retained the byte, length and truncated-input checks.
+
+On Linux with CPython 3.12.3, the replay receiver read 40 equal-sized packets
+from an isolated sender process over a stream socket pair. Ten alternating
+pairs per size measured receiver CPU separately from the sender. The candidate
+increased the measured Python allocation peak by 520 B at all four sizes.
+Median receiver CPU rose from 207 to 241 µs per run for 17,856 B packets and
+fell from 15.830 to 11.984 ms for 2 MiB packets. The existing reader remains
+the benchmark path because the candidate changes measured receiver cost in
+both directions without lowering peak memory.
+
 ### Camera processing
 
 At 1920×1080 with bright luma cycling through 160–235, Auto started at
