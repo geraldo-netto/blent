@@ -186,12 +186,26 @@ async fn write_access_unit(
     input: &mut (impl tokio::io::AsyncWrite + Unpin),
     packet: super::source_color::Normalized<'_>,
 ) -> std::io::Result<()> {
-    input.write_all(&packet.bytes).await?;
-    if packet.picture {
-        // AUD with primary_pic_type=7 (all slice types), then rbsp_stop_one_bit.
-        input
-            .write_all(&[0, 0, 0, 1, crate::annex_scan::NAL_TYPE_AUD, 0xf0])
-            .await?;
+    // AUD with primary_pic_type=7 (all slice types), then rbsp_stop_one_bit.
+    const AUD: [u8; 6] = [0, 0, 0, 1, crate::annex_scan::NAL_TYPE_AUD, 0xf0];
+    if !packet.picture {
+        return input.write_all(&packet.bytes).await;
+    }
+    if !input.is_write_vectored() {
+        input.write_all(&packet.bytes).await?;
+        return input.write_all(&AUD).await;
+    }
+    let mut parts = [
+        std::io::IoSlice::new(&packet.bytes),
+        std::io::IoSlice::new(&AUD),
+    ];
+    let mut pending = &mut parts[..];
+    while !pending.is_empty() {
+        let written = input.write_vectored(pending).await?;
+        if written == 0 {
+            return Err(std::io::ErrorKind::WriteZero.into());
+        }
+        std::io::IoSlice::advance_slices(&mut pending, written);
     }
     Ok(())
 }

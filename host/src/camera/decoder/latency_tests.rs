@@ -49,6 +49,136 @@ async fn t1585_pipe_failure_is_returned_without_retrying_the_packet() {
     );
 }
 
+struct ShortPipe {
+    bytes: Vec<u8>,
+    calls: Vec<usize>,
+    limit: usize,
+    vectored: bool,
+    interrupt: Option<usize>,
+}
+
+impl ShortPipe {
+    fn send(&mut self, parts: &[std::io::IoSlice<'_>]) -> std::task::Poll<std::io::Result<usize>> {
+        self.calls.push(parts.len());
+        if self.interrupt == Some(self.calls.len()) {
+            return std::task::Poll::Ready(Err(std::io::ErrorKind::Interrupted.into()));
+        }
+        let mut remaining = self.limit;
+        for span in parts {
+            let count = span.len().min(remaining);
+            self.bytes.extend_from_slice(&span[..count]);
+            remaining -= count;
+        }
+        std::task::Poll::Ready(Ok(self.limit - remaining))
+    }
+}
+
+impl tokio::io::AsyncWrite for ShortPipe {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+        data: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        self.send(&[std::io::IoSlice::new(data)])
+    }
+
+    fn poll_write_vectored(
+        mut self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+        parts: &[std::io::IoSlice<'_>],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        self.send(parts)
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.vectored
+    }
+
+    fn poll_flush(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+
+    fn poll_shutdown(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+#[tokio::test]
+async fn t2550_picture_and_delimiter_share_the_first_submission_and_keep_partial_offsets() {
+    let packet = [0, 0, 1, 0x65, 0x80];
+    let delimiter = [0, 0, 0, 1, 9, 0xf0];
+    let expected = [packet.as_slice(), delimiter.as_slice()].concat();
+    for limit in [1, 3, 7, 11] {
+        let mut pipe = ShortPipe {
+            bytes: Vec::new(),
+            calls: Vec::new(),
+            limit,
+            vectored: true,
+            interrupt: None,
+        };
+        write_access_unit(&mut pipe, normalize(&packet).unwrap())
+            .await
+            .unwrap();
+        assert_eq!(pipe.calls[0], 2);
+        assert_eq!(pipe.bytes, expected);
+    }
+    let partial = packet.len() + 2;
+    let mut pipe = ShortPipe {
+        bytes: Vec::new(),
+        calls: Vec::new(),
+        limit: partial,
+        vectored: true,
+        interrupt: Some(2),
+    };
+    let error = write_access_unit(&mut pipe, normalize(&packet).unwrap())
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
+    assert_eq!(pipe.bytes, expected[..partial]);
+    assert_eq!(pipe.calls, [2, 1]);
+}
+
+#[tokio::test]
+async fn t2550_zero_progress_does_not_retry_the_picture() {
+    let packet = [0, 0, 1, 0x65, 0x80];
+    let mut pipe = ShortPipe {
+        bytes: Vec::new(),
+        calls: Vec::new(),
+        limit: 0,
+        vectored: true,
+        interrupt: None,
+    };
+    let error = write_access_unit(&mut pipe, normalize(&packet).unwrap())
+        .await
+        .unwrap_err();
+    assert_eq!(error.kind(), std::io::ErrorKind::WriteZero);
+    assert!(pipe.bytes.is_empty());
+    assert_eq!(pipe.calls, [2]);
+}
+
+#[tokio::test]
+async fn t2550_scalar_writer_preserves_the_picture_and_delimiter() {
+    let packet = [0, 0, 1, 0x65, 0x80];
+    let mut pipe = ShortPipe {
+        bytes: Vec::new(),
+        calls: Vec::new(),
+        limit: 16,
+        vectored: false,
+        interrupt: None,
+    };
+    write_access_unit(&mut pipe, normalize(&packet).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(pipe.bytes, [0, 0, 1, 0x65, 0x80, 0, 0, 0, 1, 9, 0xf0]);
+    assert_eq!(pipe.calls, [1, 1]);
+}
+
 async fn encoded_frame(ffmpeg: &Path) -> Vec<u8> {
     let encoded = Command::new(ffmpeg)
         .args([

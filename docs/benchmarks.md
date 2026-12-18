@@ -500,6 +500,16 @@ first fills of 4 KiB at 124 versus 101 ns and 2 MiB at 71.5 versus
 includes first allocation and excludes camera pipe I/O. Both paths
 retain bounded capacity and deliver only complete packets.
 
+T2550 submits the picture and six-byte H.264 delimiter as two borrowed
+spans in one vectored write to the decoder's Linux child pipe. Short writes
+advance both spans in order. Configuration-only packets still emit no
+delimiter. Nine paired release trials per size used a private child
+draining the pipe. Median writer time per packet fell from 565 to 443 ns
+at 64 B, from 1.95 to 0.70 µs at 4 KiB, and from 788 to 517 µs at 2 MiB.
+A traced 257-packet 64 B trial used 514 successful scalar writes before
+and 257 vectored writes after. A two-packet 2 MiB trial used 66 successful
+submissions on both paths. The benchmark excludes decoding.
+
 ### Native encoder output reads
 
 T2616 allows up to 8 KiB of read-ahead per native encoder worker.
