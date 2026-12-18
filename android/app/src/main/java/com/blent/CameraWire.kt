@@ -6,6 +6,7 @@ import java.net.Socket
 import java.nio.ByteBuffer
 import java.util.concurrent.TimeUnit
 import okio.BufferedSink
+import okio.BufferedSource
 import okio.buffer
 import okio.source
 import okio.sink
@@ -19,7 +20,9 @@ internal object CameraWire {
         open(socket, endpoint.port)
         try {
             val sink = request(socket, endpoint, lens, rotation, capabilities, geometry, encoder, initialKbps)
-            return CameraLink(sink, socket.source().buffer(), endpoint.freshnessMs) { socket.close() }
+            val input = socket.source().buffer()
+            acceptGreeting(input)
+            return CameraLink(sink, input, endpoint.freshnessMs) { socket.close() }
         } catch (error: IOException) {
             throw CameraTransportException("Camera service connection stalled or disconnected", error)
         }
@@ -40,9 +43,13 @@ internal object CameraWire {
         socket.sendBufferSize = 128 * 1024
         val sink = socket.sink().apply { timeout().timeout(3, TimeUnit.SECONDS) }.buffer()
         greeting(sink, endpoint.token, lens, rotation, capabilities, geometry, encoder, initialKbps)
-        val input = socket.getInputStream()
-        check(input.read() == 'O'.code && input.read() == 'K'.code) { "Desktop rejected camera connection" }
         return sink
+    }
+
+    private fun acceptGreeting(input: BufferedSource) {
+        val accepted = input.request(1) && input.readByte() == 'O'.code.toByte() &&
+            input.request(1) && input.readByte() == 'K'.code.toByte()
+        check(accepted) { "Desktop rejected camera connection" }
     }
 
     fun greeting(sink: BufferedSink, token: String, lens: CameraLens, rotation: Int, capabilities: CameraTuningCapabilities, geometry: CameraGeometry, encoder: String, initialKbps: Int) {

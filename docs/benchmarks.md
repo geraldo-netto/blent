@@ -643,6 +643,15 @@ record preparation costs before pipe writes and pacing.
 
 ### Camera packet receipt reads
 
+T2623 shares one buffered camera input between the two-byte greeting
+and later feedback. In a private JDK loopback fixture using Okio 3.6.0,
+strace counted three successful socket reads for a coalesced greeting
+and first feedback before the change, and one with the shared buffer.
+With the first byte separated by an explicit peer gate, successful
+reads fell from three to two. Both split cases included one would-block
+read. Hosted Android fixtures check prefetched feedback, split and
+rejected replies, the original timeout and owner close.
+
 T2549 reads the complete nine-byte frame receipt before validating its
 revision and status. Invalid receipts leave the packet length unread.
 The five-second frame deadline still covers incomplete receipts. On

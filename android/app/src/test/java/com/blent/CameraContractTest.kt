@@ -126,6 +126,76 @@ class CameraContractTest {
         executor.shutdownNow()
     }
 
+    @Test fun t2623_keepsFeedbackBufferedAcrossTheGreetingHandoff() = runBlocking(Dispatchers.IO) {
+        ServerSocket(0).use { server ->
+            val peer = async { server.accept().use { socket ->
+                socket.soTimeout = 2000
+                val input = java.io.DataInputStream(socket.getInputStream())
+                assertArrayEquals(CameraTuningFixture.greeting(endpoint().token), input.readNBytes(112))
+                val reply = Buffer().writeUtf8("OK")
+                reply.writeAll(CameraTuningFixture.ack(1))
+                socket.getOutputStream().write(reply.readByteArray())
+                input.readNBytes(9)
+                assertEquals(2, input.readInt())
+                assertArrayEquals(byteArrayOf(4, 5), input.readNBytes(2))
+                assertEquals(-1, input.read())
+            } }
+            val resources = CameraResources()
+            try {
+                val link = cameraLink(server.localPort, resources)
+                link.send(ByteBuffer.wrap(byteArrayOf(4, 5)), 0, 2, 0)
+                assertNotNull(link.takeCommand())
+            } finally { resources.close() }
+            peer.await()
+        }
+    }
+
+    @Test fun t2623_acceptsSplitGreetingAndRejectsWrongOrTruncatedReplies() = runBlocking(Dispatchers.IO) {
+        for (reply in listOf("OK", "X", "OX", "O", "")) {
+            ServerSocket(0).use { server ->
+                val replyFinished = async { server.accept().use { socket ->
+                    socket.soTimeout = 5000
+                    val input = java.io.DataInputStream(socket.getInputStream())
+                    input.readNBytes(112)
+                    for (character in reply) { socket.getOutputStream().write(character.code); delay(20) }
+                    socket.shutdownOutput()
+                    assertEquals(-1, input.read())
+                } }
+                val resources = CameraResources()
+                try {
+                    if (reply == "OK") cameraLink(server.localPort, resources)
+                    else assertEquals("Desktop rejected camera connection", runCatching {
+                        cameraLink(server.localPort, resources)
+                    }.exceptionOrNull()?.message)
+                } finally { resources.close() }
+                replyFinished.await()
+            }
+        }
+    }
+
+    @Test fun t2623_stalledGreetingTimesOutAndTheOwnerClosesTheSocket() = runBlocking(Dispatchers.IO) {
+        ServerSocket(0).use { server ->
+            val peer = async { server.accept().use { socket ->
+                socket.soTimeout = 5000
+                val input = java.io.DataInputStream(socket.getInputStream())
+                input.readNBytes(112)
+                socket.getOutputStream().write('O'.code)
+                assertEquals(-1, input.read())
+            } }
+            val resources = CameraResources()
+            try {
+                val failure = runCatching { cameraLink(server.localPort, resources) }.exceptionOrNull()
+                assertTrue(failure is CameraTransportException)
+                assertTrue(failure?.cause is java.net.SocketTimeoutException)
+            } finally { resources.close() }
+            peer.await()
+        }
+    }
+
+    private fun cameraLink(port: Int, resources: CameraResources) =
+        CameraWire.connect(endpoint(port), CameraLens.FRONT, 0, resources,
+            CameraTuningFixture.capabilities, CameraTuningFixture.geometry, "fixture", 3000)
+
     @Test fun t539_resourcesCloseOnceInReverseOrderAndRejectLateStartup() {
         val resources = CameraResources()
         val order = mutableListOf<Int>()
