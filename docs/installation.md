@@ -153,8 +153,9 @@ matches the default **Tablets** limit of 1. To use more tablets at once:
    `/etc/modprobe.d/blent-evdi.conf` does not exist, setup writes
    `initial_device_count` with the selected number. Without Xorg, it also adds
    the missing devices immediately.
-3. If setup reports that activation is deferred (always under Xorg), restart
-   the computer.
+3. If setup reports enough existing devices, those devices are ready even
+   under Xorg. That capacity is available without restarting. With Xorg
+   running, setup defers loading EVDI or adding any missing devices.
 4. If the file already exists, setup keeps it unchanged, including other options
    such as `initial_loglevel` and its comments. If its count is lower than
    selected, the GUI names it. Edit the `options evdi` line yourself, for example
@@ -168,9 +169,10 @@ matches the default **Tablets** limit of 1. To use more tablets at once:
    `/etc/modprobe.d` directly. Debian-family images may also hold a copy of
    `blent-evdi.conf` without the module. That copy is unused, and a rebuild only
    refreshes it.
-6. After restarting, check `cat /sys/devices/evdi/count` and `blent doctor`.
-   The **tablet slots** line reports the selected and available devices, and
-   the **Tablets** setting shows the same assessment.
+6. If setup deferred activation, check the module and boot configuration,
+   then restart. Check `cat /sys/devices/evdi/count` and `blent doctor` after
+   setup or after a restart. The **tablet slots** line reports the selected
+   and available devices, and the **Tablets** setting shows the same assessment.
 
 Do not unload EVDI or write to `/sys/devices/evdi/add` in a running Xorg
 session to skip the restart.
