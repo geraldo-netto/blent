@@ -1,6 +1,7 @@
 package com.blent
 
 import android.Manifest
+import android.media.AudioDeviceInfo
 import android.media.AudioRecord
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.*
@@ -8,7 +9,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.*
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.AudioDeviceInfoBuilder
 import org.robolectric.shadows.ShadowAudioRecord
+import org.robolectric.util.ReflectionHelpers
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [27, 34])
@@ -109,6 +112,35 @@ class AudioMicrophoneTest {
             }
         }
     }
+    @Test fun t2392ObservedNativeRerouteReportsItsDestinationAndStopsCapture() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
+        var routed: AudioDeviceInfo? = null
+        AudioMicrophone(app, endpoint(), AudioPreferences(builtIn = false)) { routed }.use { mic ->
+            mic.start()
+            val samples = ShortArray(480)
+            mic.read(samples)
+            assertNull(mic.actualRoute)
+            routed = testInputDevice(AudioDeviceInfo.TYPE_USB_DEVICE, 1, "USB microphone")
+            mic.read(samples)
+            assertEquals("USB microphone", mic.actualRoute)
+            routed = testInputDevice(AudioDeviceInfo.TYPE_BUILTIN_MIC, 2, "Tablet")
+            val error = runCatching { mic.read(samples) }.exceptionOrNull()
+            assertEquals("Microphone route changed · actual: built-in microphone. Start again on your computer.", error?.message)
+        }
+    }
+
+    private fun testInputDevice(type: Int, id: Int, name: String): AudioDeviceInfo {
+        val device = AudioDeviceInfoBuilder.newBuilder().setType(type).build()
+        val port = ReflectionHelpers.getField<Any>(device, "mPort")
+        ReflectionHelpers.setField(port, "mName", name)
+        ReflectionHelpers.setField(port, "mRole", 1)
+        if (type == AudioDeviceInfo.TYPE_BUILTIN_MIC) ReflectionHelpers.setField(port, "mType", Int.MIN_VALUE or 4)
+        val handle = ReflectionHelpers.getField<Any>(port, "mHandle")
+        ReflectionHelpers.setField(handle, "mId", id)
+        return device
+    }
+
     @Test @Config(sdk = [34]) fun t718_androidSilencingIsReported() = runBlocking {
         val app = RuntimeEnvironment.getApplication()
         Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)

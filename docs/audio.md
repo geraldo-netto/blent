@@ -90,8 +90,11 @@ Loading these preferences leaves both audio sessions stopped.
 
 Changing tablet settings stops that direction. Foreground-only audio stops when
 the app hides. Microphone permission loss, native errors, Android silencing or an
-observed route change ends capture. An observed speaker-route change requires
-explicit Start again; reconnecting never resumes either direction automatically.
+observed route change ends capture. Microphone status shows its requested input
+and the route reported by Android, including when that route is still unknown.
+If Android reroutes an active microphone, the stop message identifies the new
+route when available. Start the affected direction again after a route change.
+Reconnecting never resumes either direction automatically.
 
 Speaker focus denial prevents playback. Temporary focus loss pauses and clears
 queued sound. Even a rapid regain waits for the renderer to flush native output

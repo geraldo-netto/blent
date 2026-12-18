@@ -25,6 +25,7 @@ class AudioCaptureTest {
             }) { _, _ -> object : MicrophoneDevice {
                 override val capabilities = 5
                 override val aecEnabled = false
+                override val actualRoute: String? = null
                 override fun start() { starts++ }
                 override suspend fun read(output: ShortArray) { fail("unexpected microphone read") }
                 override fun close() { closes++ }
@@ -96,6 +97,7 @@ class AudioCaptureTest {
             val capture = AudioCapture(RuntimeEnvironment.getApplication()) { _, _ -> object : MicrophoneDevice {
                 override val capabilities = 5
                 override val aecEnabled = false
+                override val actualRoute: String? = null
                 override fun start() { started.set(true) }
                 override suspend fun read(output: ShortArray) { error("T724 late grant reached capture") }
                 override fun close() {}
@@ -122,6 +124,7 @@ class AudioCaptureTest {
             val capture = AudioCapture(RuntimeEnvironment.getApplication()) { _, _ -> object : MicrophoneDevice {
                 override val capabilities = 5
                 override val aecEnabled = false
+                override val actualRoute: String? = null
                 override fun start() {}
                 override suspend fun read(output: ShortArray) { error("T724 reached capture") }
                 override fun close() { closed.set(true) }
@@ -147,6 +150,7 @@ class AudioCaptureTest {
             val capture = AudioCapture(app) { _, _ -> object : MicrophoneDevice {
                 override val capabilities = 5
                 override val aecEnabled = aec
+                override val actualRoute: String? = null
                 override fun start() { started.set(true) }
                 override suspend fun read(output: ShortArray) {
                     check(started.get()); if (reads++ > 0) error("fixture done")
@@ -168,8 +172,48 @@ class AudioCaptureTest {
             try { capture.run(endpoint, AudioPreferences(), resources, { detail = it }); fail("expected EOF") }
             catch (error: IllegalStateException) { assertEquals("fixture done", error.message) }
             peer.await(); assertFalse(resources.hasAttachedSocket); assertTrue(closed.get()); assertTrue(detail.contains("Microphone sharing"))
+            assertTrue("T2392 requested route missing: $detail", detail.contains("requested: built-in microphone"))
+            assertTrue("T2392 unknown actual route missing: $detail", detail.contains("actual: unknown"))
         }
     }
+    @Test fun t2392ObservedRouteUpdatesStatusOnceAndPreservesPreference() = runBlocking {
+        ServerSocket(0).use { server ->
+            val endpoint = AudioEndpoint("a".repeat(64), server.localPort, 1, 1, 40, false)
+            val reports = mutableListOf<String>()
+            val resources = AudioResources()
+            val capture = AudioCapture(RuntimeEnvironment.getApplication()) { _, _ -> object : MicrophoneDevice {
+                override val capabilities = 5
+                override val aecEnabled = false
+                override var actualRoute: String? = null
+                private var reads = 0
+                override fun start() {}
+                override fun close() {}
+                override suspend fun read(output: ShortArray) {
+                    check(reads++ < 2) { "fixture complete" }
+                    org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(10))
+                    actualRoute = "USB microphone"
+                }
+            } }
+            val peer = async(Dispatchers.IO) {
+                server.accept().use { socket ->
+                    socket.soTimeout = 2000
+                    val input = socket.getInputStream()
+                    assertEquals(76, input.readNBytes(76).size)
+                    socket.getOutputStream().write(grant(endpoint))
+                    assertEquals(2024, input.readNBytes(2024).size)
+                }
+            }
+            val outcome = runCatching { capture.run(endpoint, AudioPreferences(), resources, reports::add) }
+            peer.await()
+            assertEquals("fixture complete", outcome.exceptionOrNull()?.message)
+            assertEquals(2, reports.size)
+            assertTrue(reports.all { it.contains("requested: built-in microphone") })
+            assertTrue(reports[0].endsWith("actual: unknown"))
+            assertTrue(reports[1].endsWith("actual: USB microphone"))
+            assertFalse(resources.hasAttachedSocket)
+        }
+    }
+
     @Test fun t718_nativeOpenFailureReportsUnsupportedAndClosesSocket() = runBlocking {
         ServerSocket(0).use { server ->
             val endpoint = AudioEndpoint("a".repeat(64), server.localPort, 1, 1, 40, false)
@@ -188,6 +232,7 @@ class AudioCaptureTest {
             val capture = AudioCapture(RuntimeEnvironment.getApplication()) { _, _ -> object : MicrophoneDevice {
                 override val capabilities = 5
                 override val aecEnabled = false
+                override val actualRoute: String? = null
                 override fun start() {}
                 override suspend fun read(output: ShortArray) { fail("T718 Stop allowed a new native read") }
                 override fun close() { closed = true }

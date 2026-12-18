@@ -227,7 +227,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2392 | open | medium | small | android/app/src/main/java/com/blent/AudioCapture.kt:16 and AudioMicrophone.kt:59,94 track routed-device identity but expose echo-cancellation status without reporting the actual microphone route promised in docs/audio.md. Show the observed route separately from the requested preference and update it on reroute. Cover unknown and mismatched routes. |
 | T2393 | open | medium | small | android/app/src/main/java/com/blent/AudioConsentControls.kt:14 and CameraConsentControls.kt:10 show USB consent without the corresponding worker status. Route admission can look healthy while the native worker is paused or has failed. Present consent and the current original worker outcome together. Exercise admitted audio/camera, worker failure and stale callbacks. |
 | T2425 | open | low | small | android/app/src/main/java/com/blent/SettingsSheet.kt:243 offers only 30, 60 and 90 FPS and omits the current value for other supported rates. Show the effective host or draft rate without creating an override. Cover 10, 45, 89 and a preset. |
 | T2427 | open | low | small | android/app/src/main/java/com/blent/ActivityWindowPolicy.kt:93 assigns a tilt listener after its initialization block cleared it as unavailable. Future start attempts can return early with a disabled listener. Retain only an enabled listener and cover unavailable-then-available and stop/restart. |

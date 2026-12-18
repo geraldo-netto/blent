@@ -12,6 +12,7 @@ import kotlin.coroutines.coroutineContext
 internal interface MicrophoneDevice : AutoCloseable {
     val capabilities: Int
     val aecEnabled: Boolean
+    val actualRoute: String?
     fun start()
     fun clockSample(): AudioClockSample? = null
     suspend fun read(output: ShortArray)
@@ -19,7 +20,8 @@ internal interface MicrophoneDevice : AutoCloseable {
 
 /** All construction, polling and retirement run on Dispatchers.IO. */
 internal class AudioMicrophone(private val context: Context, private val endpoint: AudioEndpoint,
-    preferences: AudioPreferences) : MicrophoneDevice {
+    preferences: AudioPreferences,
+    private val routedDevice: (AudioRecord) -> AudioDeviceInfo? = AudioRecord::getRoutedDevice) : MicrophoneDevice {
     private val manager = context.getSystemService(AudioManager::class.java)
     private var record: AudioRecord? = null
     private val timestamp = AudioTimestamp()
@@ -27,6 +29,8 @@ internal class AudioMicrophone(private val context: Context, private val endpoin
     private val route = AudioRoute()
     override val capabilities: Int
     override val aecEnabled get() = aec?.enabled == true
+    override var actualRoute: String? = null
+        private set
     init {
         val raw = manager.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED) == "true"
         capabilities = 1 or (if (raw) 2 else 0) or 4
@@ -93,11 +97,25 @@ internal class AudioMicrophone(private val context: Context, private val endpoin
     }
     private fun healthy() {
         val native = checkNotNull(record)
-        route.observe(native.routedDevice?.id)
+        observeRoute(routedDevice(native))
         if (android.os.Build.VERSION.SDK_INT >= 29) {
             val config = manager.activeRecordingConfigurations.firstOrNull { it.clientAudioSessionId == native.audioSessionId }
             check(config?.isClientSilenced != true) { "Android silenced microphone capture." }
         }
+    }
+    private fun observeRoute(device: AudioDeviceInfo?) {
+        try {
+            route.observe(device?.id)
+        } catch (error: IllegalStateException) {
+            val observed = device?.inputLabel() ?: "unknown"
+            throw IllegalStateException("Microphone route changed · actual: $observed. Start again on your computer.", error)
+        }
+        if (actualRoute == null && device != null) actualRoute = device.inputLabel()
+    }
+    private fun AudioDeviceInfo.inputLabel(): String = if (type == AudioDeviceInfo.TYPE_BUILTIN_MIC) {
+        "built-in microphone"
+    } else {
+        productName.toString().ifBlank { "external microphone" }
     }
     override fun close() {
         val effect = aec; aec = null

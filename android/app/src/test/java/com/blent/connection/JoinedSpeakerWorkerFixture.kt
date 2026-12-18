@@ -60,6 +60,7 @@ internal class JoinedAudioWorkerFixture(
     private val microphone = object : MicrophoneDevice {
         override val capabilities = 7
         override val aecEnabled = false
+        override val actualRoute: String? = null
         private var reads = 0L
         override fun start() { started.incrementAndGet() }
         override fun clockSample() = if (clockAvailable) AudioClockSample(7, reads * 480, 1000000000 + reads * 10000000) else null
