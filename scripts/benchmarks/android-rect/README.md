@@ -137,6 +137,10 @@ Use the new long-duration APK built from current sources. USB remains connected;
 no charging, battery simulation or production preference setting is changed.
 The report excludes the first 30 measured seconds of each phase and checks
 clock conversion, trace errors, counter availability and sampling coverage.
+Battery-report runs accept 45–600 seconds. The minimum allows 30 seconds for
+settling and three samples at the configured five-second polling cadence.
+The report checks the actual sample interval and stable-window coverage.
+
 Positive battery current means net charging, not measured USB input power.
 Check that all ten phases completed before interpreting the balanced result.
 Touch/app switching cancels replay and stops the remaining comparison.

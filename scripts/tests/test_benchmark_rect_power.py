@@ -4,14 +4,23 @@ import importlib.util
 from pathlib import Path
 import sqlite3
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1] / 'benchmarks'
 sys.path.insert(0, str(ROOT))
-SPEC = importlib.util.spec_from_file_location('rect_power_report', ROOT / 'rect-power-report.py')
-POWER = importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(POWER)
+
+
+def load_benchmark(name):
+    spec = importlib.util.spec_from_file_location(name.replace('-', '_'), ROOT / f'{name}.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+POWER = load_benchmark('rect-power-report')
+RUN = load_benchmark('rect-power')
 
 
 class RectanglePowerTests(unittest.TestCase):
@@ -90,6 +99,38 @@ class RectanglePowerTests(unittest.TestCase):
             POWER.battery_summary([samples[0], samples[2], samples[3]], 0, 15_000_000_000)
         with self.assertRaises(ValueError):
             POWER.integrate([0, 0], [1, 2])
+
+    def test_t2455_replay_duration_rejects_unreportable_values_before_device_work(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for duration in ('-1', '0', '1', '44', '601'):
+                output = root / duration
+                args = ['power', '--serial', 'fixture', '--fixtures', directory, '--provenance', directory,
+                        '--output', str(output), '--seconds', duration]
+                with self.subTest(duration=duration):
+                    with patch.object(sys, 'argv', args), patch.object(sys, 'stderr'), \
+                            patch.object(RUN, 'Device') as device, patch.object(RUN, 'case') as replay:
+                        with self.assertRaises(SystemExit) as failure:
+                            RUN.main()
+                    self.assertEqual(failure.exception.code, 2)
+                    self.assertFalse(output.exists())
+                    device.assert_not_called()
+                    replay.assert_not_called()
+
+    def test_t2455_reportable_duration_boundaries_keep_battery_polling_and_configured_time(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for duration in (45, 600):
+                output = root / str(duration)
+                args = ['power', '--serial', 'fixture', '--fixtures', directory, '--provenance', directory,
+                        '--output', str(output), '--seconds', str(duration)]
+                with self.subTest(duration=duration), patch.object(sys, 'argv', args), \
+                        patch.object(RUN, 'Device') as device, patch.object(RUN, 'case') as replay:
+                    RUN.main()
+                device.assert_called_once_with('fixture')
+                self.assertEqual(replay.call_count, len(RUN.CASES) * 2)
+                self.assertIn(f'duration_ms: {(duration + 90) * 1000}', RUN.power_config(duration))
+                self.assertIn('battery_poll_ms: 5000', RUN.power_config(duration))
 
     def test_t419_charge_counter_quantization_is_retained(self):
         samples = self.samples()

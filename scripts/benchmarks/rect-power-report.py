@@ -6,10 +6,12 @@ import json
 import math
 from pathlib import Path
 import statistics
+from rect_power_policy import MIN_STABLE_SAMPLES, POLL_SECONDS, SETTLING_SECONDS
 from rect_trace import clock_offset, query
 
 
 BATTERY_COUNTERS = frozenset({'batt.current_ua', 'batt.charge_uah', 'batt.voltage_uv', 'batt.capacity_pct'})
+MAX_SAMPLE_GAP_NS = (POLL_SECONDS + 1) * 1_000_000_000
 
 
 def integrate(times, values):
@@ -23,12 +25,12 @@ def integrate(times, values):
 
 def battery_summary(samples, begin, end):
     selected = [row for row in samples if begin <= row['ts'] <= end]
-    if len(selected) < 3:
+    if len(selected) < MIN_STABLE_SAMPLES:
         raise ValueError('insufficient battery samples in the stable window')
     times = [row['ts'] for row in selected]
-    if times[0] - begin > 6_000_000_000 or end - times[-1] > 6_000_000_000:
+    if times[0] - begin > MAX_SAMPLE_GAP_NS or end - times[-1] > MAX_SAMPLE_GAP_NS:
         raise ValueError('battery samples do not cover the stable window')
-    if max(b - a for a, b in zip(times, times[1:])) > 6_000_000_000:
+    if max(b - a for a, b in zip(times, times[1:])) > MAX_SAMPLE_GAP_NS:
         raise ValueError('battery sampling gap exceeds the five-second cadence tolerance')
     seconds = (times[-1] - times[0]) / 1e9
     current = [row['batt.current_ua'] for row in selected]
@@ -89,7 +91,7 @@ def trial(folder, processor):
     begin, end = result['before']['elapsed_ns'], result['after']['elapsed_ns']
     samples = counters(processor, folder / 'power.pftrace')
     # Exclude the first 30 measured seconds as a settling window for every path.
-    battery = battery_summary(samples, begin + 30_000_000_000, end)
+    battery = battery_summary(samples, begin + SETTLING_SECONDS * 1_000_000_000, end)
     seconds = (end - begin) / 1e9
     return dict(path=folder.name, battery=battery, samples=samples,
                 scene=result['scene'], codec=result['case'],

@@ -6,23 +6,23 @@ from pathlib import Path
 import subprocess
 import time
 from android_device import Device
+from rect_power_policy import MAX_REPLAY_SECONDS, MIN_REPLAY_SECONDS, POLL_SECONDS, require_reportable_duration
 
 CASES = [('text', 0, 5), ('text', 0, 1), ('text', 2, 5), ('pen', 0, 60), ('pen', 2, 60)]
 
 
 def power_config(seconds):
-    if not 1 <= seconds <= 600:
-        raise ValueError('replay duration outside bounded range')
+    require_reportable_duration(seconds)
     return '''buffers { size_kb: 4096 fill_policy: DISCARD }
 data_sources { config { name: "android.power" android_power_config {
- battery_poll_ms: 5000
+ battery_poll_ms: %d
  battery_counters: BATTERY_COUNTER_CAPACITY_PERCENT
  battery_counters: BATTERY_COUNTER_CHARGE
  battery_counters: BATTERY_COUNTER_CURRENT
  battery_counters: BATTERY_COUNTER_VOLTAGE
 } } }
 duration_ms: %d
-''' % ((seconds + 90) * 1000)
+''' % (POLL_SECONDS * 1000, (seconds + 90) * 1000)
 
 
 def stop_trace(device, pid):
@@ -70,8 +70,13 @@ def main():
     parser.add_argument('--fixtures', type=Path, required=True)
     parser.add_argument('--provenance', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
-    parser.add_argument('--seconds', type=int, choices=range(1, 601), default=480)
+    parser.add_argument('--seconds', type=int, default=480,
+                        help=f'replay length in seconds ({MIN_REPLAY_SECONDS}–{MAX_REPLAY_SECONDS})')
     args = parser.parse_args()
+    try:
+        require_reportable_duration(args.seconds)
+    except ValueError as error:
+        parser.error(str(error))
     args.output.mkdir()
     order = CASES + list(reversed(CASES))
     (args.output / 'plan.json').write_text(json.dumps(dict(seconds=args.seconds, order=order,
