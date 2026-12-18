@@ -19,19 +19,38 @@ class PortabilityContractsTest(unittest.TestCase):
                                  ('GLIBC_PRIVATE', False), ('', False)]:
             with self.subTest(symbols=symbols), patch.object(portability.subprocess, 'check_output', return_value=symbols):
                 if allowed:
-                    portability.verify_abi(Path('fixture'))
+                    portability.report_abi(Path('fixture'), require_version=True)
                 else:
-                    with self.assertRaises(ValueError): portability.verify_abi(Path('fixture'))
+                    with self.assertRaises(ValueError): portability.report_abi(Path('fixture'), require_version=True)
 
     def test_t497_bundle_requires_sibling_soname_and_origin_search(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root/'libevdi.so.1.15.0').touch()
-            with patch.object(portability, 'verify_abi') as abi:
+            with patch.object(portability, 'report_abi') as abi:
                 with self.assertRaisesRegex(ValueError, 'SONAME link'): portability.verify_bundle(root)
                 self.assertEqual(abi.call_count, 7)
                 (root/'libevdi.so.1').symlink_to('libevdi.so.1.15.0')
                 self.check_dynamic(root)
+
+    def test_t2396_bundle_allows_an_unversioned_dependency_but_requires_program_evidence(self):
+        for missing in ('libevdi.so.1.15.0', 'blent-gui'):
+            with self.subTest(missing=missing), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / 'libevdi.so.1.15.0').touch()
+                (root / 'libevdi.so.1').symlink_to('libevdi.so.1.15.0')
+                with patch.object(portability.subprocess, 'check_output',
+                                  side_effect=lambda command, **_: self.version_fixture(command, missing)):
+                    if missing == 'blent-gui':
+                        with self.assertRaisesRegex(ValueError, 'blent-gui.*no glibc'):
+                            portability.verify_bundle(root)
+                    else:
+                        portability.verify_bundle(root)
+
+    def version_fixture(self, command, missing):
+        if command[0] == 'readelf':
+            return '(RUNPATH) [$ORIGIN]\n(NEEDED) [libevdi.so.1]'
+        return '' if Path(command[-1]).name == missing else 'GLIBC_2.9 GLIBC_2.36'
 
     def test_t718_audio_helper_must_meet_bundle_glibc_floor(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -53,11 +72,13 @@ class PortabilityContractsTest(unittest.TestCase):
             root = Path(directory)
             (root/'libevdi.so.1.15.0').touch()
             (root/'libevdi.so.1').symlink_to('libevdi.so.1.15.0')
-            with patch.object(portability, 'verify_abi') as abi:
+            with patch.object(portability, 'report_abi') as abi:
                 with patch.object(portability.subprocess, 'check_output', return_value='(RUNPATH) [$ORIGIN]\n(NEEDED) [libevdi.so.1]'):
                     portability.verify_bundle(root)
             self.assertEqual(len(abi.call_args_list), 7)
             self.assertEqual({call.args[0].name for call in abi.call_args_list}, expected)
+            self.assertEqual({call.args[0].name for call in abi.call_args_list if not call.kwargs['require_version']},
+                             {'libevdi.so.1.15.0'})
 
     def test_t1261_usb_binaries_reject_new_and_unknown_abis(self):
         for binary in ('blent-usb-broker', 'blent-usb-io'):

@@ -31,17 +31,18 @@ def stage(repo, bundle, appdir, ffmpeg_prefix):
     library = appdir / 'usr/lib'
     library.mkdir()
     payload = Payload(repo / 'packaging/linux-payload.conf')
-    programs = []
-    for name in [*payload.programs, payload.library]:
-        copy(bundle / 'bin' / name, binary / name)
-        programs.append(binary / name)
+    shipped = [binary / name for name in payload.programs]
+    evdi_library = binary / payload.library
+    for target in [*shipped, evdi_library]:
+        copy(bundle / 'bin' / target.name, target)
     (binary / payload.soname).symlink_to(payload.library)
     stock = stage_stock(appdir, ffmpeg_prefix)
     copy(Path('/bin/bash'), binary / 'bash')
-    programs.extend([binary / 'bash', *stock])
-    for program in programs:
-        elf.verify_abi(program)
-    dependencies = elf.closure(programs, library, elf.DYNAMIC_GUI)
+    stock_programs = [binary / 'bash', *stock]
+    for program in [*shipped, *stock_programs]:
+        elf.verify_abi(program, require_version=True)
+    elf.verify_abi(evdi_library, require_version=False)
+    dependencies = elf.closure([*shipped, evdi_library, *stock_programs], library, elf.DYNAMIC_GUI)
     # libevdi is kept as a replaceable, unmodified sibling of the helper.
     (library / payload.soname).unlink(missing_ok=True)
     dependencies.pop(payload.soname, None)

@@ -259,7 +259,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2396 | open | low | small | scripts/ci/verify-portability.py:13 and packaging/appimage/elf.py:40 independently parse GLIBC symbol versions and disagree when no versions are present. Share the numeric floor calculation, make the required-evidence policy explicit for shipped programs versus dependency libraries, and exercise both package formats at the floor and with absent evidence. |
 | T2419 | open | low | small | packaging/appimage/ffmpeg_bundle.py:21 and the conversion/damage benchmark runners import generic child supervision from scripts/mutation. Removing mutation tooling later would break independent packaging and measurement programs. Move the common lifecycle code to a neutral module and retain existing mutation callers. Verify all consumers still drain logs and retire owned children; no mutation cases need adding. |
 
 ## Engineering verification

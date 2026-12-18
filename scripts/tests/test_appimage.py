@@ -359,12 +359,36 @@ exec /usr/bin/mv "$@"
             self.assertEqual(elf.needed('fixture'), ['libc.so.6'])
         for version in ('2.36', '2.35', '2.2.5'):
             with patch.object(elf, 'run', return_value='GLIBC_' + version):
-                elf.verify_abi('fixture')
+                elf.verify_abi('fixture', require_version=True)
         with patch.object(elf, 'run', return_value='GLIBC_2.37'):
             with self.assertRaises(ValueError):
-                elf.verify_abi('fixture')
+                elf.verify_abi('fixture', require_version=True)
         with self.assertRaises(ValueError):
             elf.discover('missing.so', {}, self.root, {}, [])
+
+    def test_t2396_appimage_stage_checks_program_abi_evidence_and_dependency_floor(self):
+        for name, symbols, valid in [('blent-gui', '', False), ('libevdi.so.1.15.0', '', True),
+                                     ('libevdi.so.1.15.0', 'GLIBC_2.9 GLIBC_2.37', False),
+                                     ('blent-gui', 'GLIBC_2.9 GLIBC_2.36', True)]:
+            with self.subTest(name=name, symbols=symbols):
+                self.check_appimage_abi_stage(name, symbols, valid)
+
+    def check_appimage_abi_stage(self, name, symbols, valid):
+        prefix = Path(tempfile.mkdtemp(dir=self.root))
+        payload = build.Payload(REPO / 'packaging/linux-payload.conf')
+        for shipped in [*payload.programs, payload.library]:
+            self.write(prefix / 'bin' / shipped, 'fixture')
+        with patch.object(build.ffmpeg_bundle, 'verify'), patch.object(build, 'stage_stock', return_value=[]), \
+                patch.object(build.ffmpeg_bundle, 'isolate_codecs'), patch.object(build.ffmpeg_identity, 'write'), \
+                patch.object(build, 'stage_metadata'), patch.object(build.elf, 'set_app_rpath'), \
+                patch.object(build.elf, 'check_loaded'), patch.object(build.elf, 'closure', return_value={}), \
+                patch.object(build.elf, 'run', side_effect=lambda command:
+                             symbols if Path(command[-1]).name == name else 'GLIBC_2.36'):
+            if valid:
+                self.assertEqual(build.stage(REPO, prefix, prefix / 'stage', prefix)[0], Path('/bin/bash'))
+            else:
+                with self.assertRaisesRegex(ValueError, name):
+                    build.stage(REPO, prefix, prefix / 'stage', prefix)
 
     def test_t308_dependency_closure_terminates_cycles_and_excludes_host_glibc(self):
         source = self.write(self.root / 'libfixture.so', 'ELF fixture')

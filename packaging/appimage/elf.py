@@ -37,11 +37,19 @@ def library_index():
     return result
 
 
-def verify_abi(binary):
+def verify_abi(binary, *, require_version):
     output = run(['objdump', '-T', str(binary)])
-    versions = [tuple(map(int, v.split('.'))) for v in re.findall(r'GLIBC_([0-9.]+)', output)]
-    if max(versions, default=(0,)) > (2, 36):
-        raise ValueError(f'{binary}: exceeds glibc 2.36')
+    if re.search(r'\bGLIBC_PRIVATE\b', output):
+        raise ValueError(f'{binary}: uses the private glibc ABI')
+    versions = [tuple(map(int, version.split('.')))
+                for version in re.findall(r'\bGLIBC_([0-9]+(?:\.[0-9]+)+)\b', output)]
+    required = max(versions, default=None)
+    if required is None and require_version:
+        raise ValueError(f'{binary}: no glibc version requirements found')
+    if required is not None and required > (2, 36):
+        version = '.'.join(map(str, required))
+        raise ValueError(f'{binary}: requires glibc {version}, exceeds 2.36')
+    return required
 
 
 def closure(binaries, destination, extra=()):
@@ -70,7 +78,7 @@ def discover(name, index, destination, copied, queue):
         raise ValueError(f'unresolved ELF dependency: {name}')
     target = destination / name
     shutil.copy2(source.resolve(), target)
-    verify_abi(target)
+    verify_abi(target, require_version=False)
     copied[name] = source
     queue.append(target)
 

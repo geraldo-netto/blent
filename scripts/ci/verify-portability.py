@@ -8,24 +8,20 @@ import sys
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'packaging/appimage'))
 from linux_payload import Payload
+import elf
 
 
-def verify_abi(binary):
-    symbols = subprocess.check_output(['objdump', '-T', str(binary)], text=True)
-    versions = [tuple(map(int, version.split('.')))
-                for version in re.findall(r'GLIBC_([0-9.]+)', symbols)]
-    if not versions:
-        raise ValueError(f'{binary}: no glibc version requirements found')
-    required = max(versions)
-    if required > (2, 36):
-        raise ValueError(f'{binary}: requires glibc {required}, exceeds 2.36')
-    print(f'{binary.name}: glibc {".".join(map(str, required))}')
+def report_abi(binary, *, require_version):
+    required = elf.verify_abi(binary, require_version=require_version)
+    evidence = 'no glibc version requirements' if required is None else 'glibc ' + '.'.join(map(str, required))
+    print(f'{binary.name}: {evidence}')
 
 
 def verify_bundle(folder):
     payload = Payload(REPO / 'packaging/linux-payload.conf')
-    for name in [*payload.programs, payload.library]:
-        verify_abi(folder / name)
+    for name in payload.programs:
+        report_abi(folder / name, require_version=True)
+    report_abi(folder / payload.library, require_version=False)
     if (folder / payload.soname).resolve() != folder / payload.library:
         raise ValueError('missing or incorrect bundled libevdi SONAME link')
     dynamic = subprocess.check_output(['readelf', '-d', str(folder / payload.helper)], text=True)

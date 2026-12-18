@@ -181,7 +181,10 @@ they do not establish legal completeness.
 `packaging/ci/Dockerfile` supplies the dependencies and matching source indexes.
 Packaging tools are pinned with SHA-256 in `tools.json` and runtime sources in
 `runtime-inputs.json`; a changed or missing digest fails before execution. Every bundled ELF is checked against the
-glibc 2.36 ceiling. Missing libraries or corresponding sources fail packaging.
+glibc 2.36 ceiling. The AppImage and portable tarball use the same ABI check.
+Shipped executables must expose a numeric glibc version requirement. Dependency
+libraries may have no glibc requirement. Private glibc ABI references and
+requirements above 2.36 fail. Missing libraries or corresponding sources fail packaging.
 `ffmpeg.json` pins the upstream FFmpeg source and NV codec headers;
 `ffmpeg_bundle.py` verifies them before extraction/build. Packaging builds this
 version with two compiler jobs by default (`--ffmpeg-jobs 1..128`); a previously
