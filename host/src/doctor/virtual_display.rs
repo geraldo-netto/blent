@@ -102,8 +102,18 @@ pub(super) fn report_connectors(r: &mut Report, connectors: &[vdisplay::EvdiConn
 }
 
 pub(super) fn report_output_mode(r: &mut Report, cfg: &FileConfig, name: &str, w: i64, h: i64) {
+    let dimensions = u32::try_from(w).ok().zip(u32::try_from(h).ok());
+    let Some((w, h)) = dimensions.filter(|&(width, height)| width > 0 && height > 0) else {
+        r.line(
+            Level::Warn,
+            "desktop output mode",
+            &format!("{name} mode dimensions unavailable or out of range"),
+        );
+        r.hint("check the active mode for this output in Display Settings");
+        return;
+    };
     // Auto resolution follows the tablet. Capture always negotiates the actual mode.
-    if cfg.auto_resolution || (w as u32 == cfg.width && h as u32 == cfg.height) {
+    if cfg.auto_resolution || (w == cfg.width && h == cfg.height) {
         r.line(
             Level::Ok,
             "desktop output mode",

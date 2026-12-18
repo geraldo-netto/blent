@@ -14,7 +14,7 @@ use super::system::{
 use super::tablet::check_colour;
 use super::virtual_display::{
     check_named_virtual_display, named_outputs, report_connectors, report_desktop_colour_profiles,
-    report_output_mode,
+    report_display_outputs, report_output_mode,
 };
 use crate::config::FileConfig;
 use crate::vdisplay;
@@ -185,6 +185,56 @@ async fn t2379_display_inventory_identifies_the_missing_observation() {
         (1, 0, "desktop output: none of the listed outputs matches an observed EVDI connector\ncheck the EVDI connector in your session's Display Settings".into()),
         (0, 1, "desktop output mode: DVI-I-7 at 1920x1080".into()),
     ]);
+}
+
+#[test]
+fn t2380_desktop_mode_requires_positive_representable_dimensions() {
+    let mut discrepancies = Vec::new();
+    for (size, valid) in [
+        (None, false),
+        (Some((0, 0)), false),
+        (Some((0, 1080)), false),
+        (Some((1920, 0)), false),
+        (Some((-1, 1080)), false),
+        (Some((1920, -1)), false),
+        (Some((i64::from(u32::MAX) + 1 + 1920, 1080)), false),
+        (Some((1920, i64::from(u32::MAX) + 1 + 1080)), false),
+        (Some((i64::MAX, i64::MAX)), false),
+        (Some((1, 1)), true),
+        (Some((1920, 1080)), true),
+        (Some((i64::from(u32::MAX), i64::from(u32::MAX))), true),
+    ] {
+        let mut output = serde_json::json!({"name": "fixture", "enabled": true});
+        if let Some((width, height)) = size {
+            output["size"] = serde_json::json!({"width": width, "height": height});
+        }
+        let listing = serde_json::json!({"outputs": [output]});
+        let outputs = blent::kscreen::parse(&serde_json::to_vec(&listing).unwrap()).unwrap();
+        for auto_resolution in [false, true] {
+            let cfg = FileConfig {
+                auto_resolution,
+                width: 1920,
+                height: 1080,
+                ..Default::default()
+            };
+            let mut report = Report::new();
+            report_display_outputs(&mut report, &cfg, &outputs);
+            let text = report.messages.borrow().join("\n");
+            let unavailable = text.contains("fixture mode dimensions unavailable or out of range");
+            let expected_warnings =
+                u32::from(!valid || (!auto_resolution && size != Some((1920, 1080))));
+            if unavailable == valid || report.warnings != expected_warnings {
+                discrepancies.push((
+                    size,
+                    auto_resolution,
+                    report.warnings,
+                    expected_warnings,
+                    text,
+                ));
+            }
+        }
+    }
+    assert!(discrepancies.is_empty(), "T2380: {discrepancies:#?}");
 }
 
 #[test]
