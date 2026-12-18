@@ -939,6 +939,25 @@ work, with no socket call reduction over gathering and 40 extra
 retained bytes per reserved backing until its last user released it.
 The fixture covers transport mechanics on emulated loopback.
 
+### Wrapped tablet receive receipts (T2728)
+
+The local tablet consumer keeps one receipt per contiguous ring span. The
+comparison submitted both wrapped spans in one write-and-flush transaction.
+Two private API 36 runs used the actual loopback endpoint and native worker,
+with 14 paired 80-transfer batches per size and workload and exact payloads.
+A wrapped batch went from 160 to 80 submissions, wakes and flushes while
+using 160 socket writes in both paths. Median process allocation deltas stayed
+at 98,304 B for 2 KiB transfers and 135,168 B for 32 KiB transfers.
+
+With a draining reader, median full-transfer p95 was 173 to 71 µs for 2 KiB
+and 184 to 120 µs for 32 KiB. When the peer paused between halves, first-credit
+p95 was 36 µs to 3.52 ms at 2 KiB and 135 µs to 1.25 ms at 32 KiB. Stalled
+2 KiB full-transfer p95 also increased, from 2.81 to 3.52 ms. The combined
+receipt therefore delays early credit under backpressure. Separate receipts
+keep that original progress boundary. Aligned controls used one write,
+completion and flush in either case. The fixture isolates local receive
+transactions from the accessory transport and remote producer.
+
 ### Android microphone recording-health polling (T2561)
 
 The API 29 recorder-specific lookup and the current `AudioManager`
