@@ -191,19 +191,19 @@ impl Panel {
             ui.label("USB inventory unavailable. Existing connections and saved tablets remain manageable.");
             return;
         }
-        if view.snapshot().devices().is_empty() {
+        let mut devices = view.snapshot().devices().iter();
+        if devices.len() == 0 {
             ui.label("No USB devices found. Connect your tablet and open Blent.");
             return;
         }
-        let devices: Vec<_> = view.snapshot().devices().iter().collect();
         let count = device_columns(ui.available_width()).min(devices.len());
-        for row in devices.chunks(count) {
+        for _ in (0..devices.len()).step_by(count) {
             ui.columns(count, |columns| {
-                for (column, (target, device)) in columns.iter_mut().zip(row) {
+                for (column, (target, device)) in columns.iter_mut().zip(devices.by_ref()) {
                     column.push_id(("device", target), |ui| {
                         ui.group(|ui| {
                             ui.set_min_width(ui.available_width());
-                            self.device(ui, view, **target, device);
+                            self.device(ui, view, *target, device);
                         });
                     });
                 }

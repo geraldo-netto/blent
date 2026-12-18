@@ -868,7 +868,7 @@ fn t1338_reserved_or_unknown_device_disables_connect() {
     }
 }
 
-fn grid_devices(handle: &Handle) {
+fn grid_devices(handle: &Handle, targets: impl IntoIterator<Item = u64>) {
     use blent_config::connection::control::{Availability, DeviceNames};
     let mut assembler = Assembler::new(Limits::default()).unwrap();
     assembler
@@ -878,7 +878,7 @@ fn grid_devices(handle: &Handle) {
             local: peer(1),
         })
         .unwrap();
-    for target in 1..=6 {
+    for target in targets {
         assembler
             .push(Notice::Device {
                 revision: 2,
@@ -911,7 +911,7 @@ fn label_rect(labels: &[(String, egui::Rect)], label: &str) -> egui::Rect {
 #[test]
 fn t1339_usb_cards_use_columns_and_reflow_in_narrow_windows() {
     let (mut panel, handle) = fixture();
-    grid_devices(&handle);
+    grid_devices(&handle, 1..=6);
     let ctx = egui::Context::default();
     for (width, columns) in [(320.0, 1), (600.0, 2), (900.0, 3), (320.0, 1)] {
         let labels = frame(&mut panel, &ctx, width, Vec::new());
@@ -927,6 +927,37 @@ fn t1339_usb_cards_use_columns_and_reflow_in_narrow_windows() {
             labels.iter().all(|(_, rect)| rect.right() <= width),
             "T1339 clipped card"
         );
+    }
+}
+
+#[test]
+fn t2715_usb_grid_preserves_target_order_and_an_incomplete_row() {
+    let (mut panel, handle) = fixture();
+    grid_devices(&handle, [50, 12, 30, 1, 7]);
+    let ctx = egui::Context::default();
+    let labels = frame(&mut panel, &ctx, 900.0, Vec::new());
+    let tablets: Vec<_> = labels
+        .iter()
+        .filter_map(|(label, rect)| {
+            let target = label.strip_prefix("Tablet ")?.parse::<u64>().ok()?;
+            Some((target, rect))
+        })
+        .collect();
+    assert_eq!(
+        tablets
+            .iter()
+            .map(|(target, _)| *target)
+            .collect::<Vec<_>>(),
+        [1, 7, 12, 30, 50]
+    );
+    assert_eq!(tablets[0].1.top(), tablets[2].1.top());
+    assert!(tablets[3].1.top() > tablets[0].1.bottom());
+    assert_eq!(tablets[3].1.top(), tablets[4].1.top());
+    assert_eq!(tablets[3].1.left(), tablets[0].1.left());
+    assert_eq!(tablets[4].1.left(), tablets[1].1.left());
+    for target in [1, 7, 12, 30, 50] {
+        let label = format!("USB 1234:5678 · Device {target}");
+        assert!(labels.iter().any(|(text, _)| text == &label));
     }
 }
 
@@ -972,7 +1003,7 @@ fn pointer_click(panel: &mut Panel, ctx: &egui::Context, width: f32, position: e
 #[test]
 fn t1339_columns_keep_target_identity_and_reserved_buttons_disabled() {
     let (mut panel, handle) = fixture();
-    grid_devices(&handle);
+    grid_devices(&handle, 1..=6);
     let ctx = egui::Context::default();
     let labels = frame(&mut panel, &ctx, 900.0, Vec::new());
     let buttons: Vec<_> = labels
@@ -1009,7 +1040,7 @@ fn key_events(key: egui::Key) -> Vec<egui::Event> {
 #[test]
 fn t1339_grid_connect_buttons_remain_keyboard_accessible() {
     let (mut panel, handle) = fixture();
-    grid_devices(&handle);
+    grid_devices(&handle, 1..=6);
     let ctx = egui::Context::default();
     let labels = frame(&mut panel, &ctx, 900.0, Vec::new());
     let target = labels
