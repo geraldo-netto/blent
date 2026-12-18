@@ -759,6 +759,32 @@ deadlines, one-sided drain, and original worker and descriptor
 retirement with the current authentication and admission.
 [Conscrypt socket factory](https://android.googlesource.com/platform/external/conscrypt/%2B/6e6b99f7d5794545563a5953babfe793a40c5ae5/common/src/main/java/org/conscrypt/OpenSSLSocketFactoryImpl.java) [Android accessory driver](https://android.googlesource.com/kernel/common/%2B/android-trusty-3.18/drivers/usb/gadget/function/f_accessory.c#775).
 
+T2664 retains borrowed tablet transport writes and optional bounded
+payload gathering. The comparison reserved a 40-byte prefix for an
+exclusively owned whole block. For eligible 16 KiB frames it copied
+40 header bytes instead of 16,424 header and payload bytes. Partial
+credit left the source suffix untouched and used the existing write
+paths. Mixed traffic still needs gather scratch for eligible slices
+without exclusive ownership. A full 64 KiB block exceeds the configured
+16 KiB gather limit and uses two borrowed writes in every case.
+
+| Exclusive payload | Frames per batch | Borrowed / gathered / headroom writes per frame | Median batch elapsed, same order |
+|---:|---:|:---:|:---:|
+| 64 bytes | 512 | 2 / 1 / 1 | 43.94 / 40.19 / 34.21 ms |
+| 4 KiB | 512 | 2 / 1 / 1 | 6.16 / 5.82 / 5.26 ms |
+| 16 KiB | 128 | 2 / 1 / 1 | 2.52 / 2.28 / 2.23 ms |
+| 64 KiB | 64 | 2 / 2 / 2 | 4.08 / 3.71 / 4.92 ms |
+
+Each cell compares 14 trials from two private API 36 app launches.
+The loopback fixture used socket writes and flush, then checked every
+byte and end-of-stream. Nonexclusive 16 KiB slices still used one
+write under both configured strategies, with 3.14 and 2.75 ms batch
+medians despite identical copies. The timings therefore include
+run-to-run transport variation. The candidate reduced eligible copy
+work, with no socket call reduction over gathering and 40 extra
+retained bytes per reserved backing until its last user released it.
+The fixture covers transport mechanics on emulated loopback.
+
 ### Corrected audio queue rendering
 
 T2626 resolves interleaved channel offsets once per contributing frame.
