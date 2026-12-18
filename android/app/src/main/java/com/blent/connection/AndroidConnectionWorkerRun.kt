@@ -52,7 +52,8 @@ internal class AndroidConnectionWorkerRun(
     private val started = CompletableDeferred<Unit>()
     private val commands = Channel<ByteArray>(32)
     private val cleanupCommands = Channel<ByteArray>(32)
-    private val events = Channel<ByteArray>(32)
+    // The bounded decoder owns each event; queued values never retain a Parcel.
+    private val events = Channel<ConnectionWorkerEvent>(32)
     private var outgoing: Job? = null
     private var cleanupRelay: Job? = null
     init {
@@ -70,9 +71,10 @@ internal class AndroidConnectionWorkerRun(
                 if (revision != generation) return true
                 val bytes = ConnectionWorkerIpc.bytes(data)
                 ConnectionWorkerIpc.end(data)
-                if (ConnectionWorkerCodec.event(bytes) is ConnectionWorkerEvent.Ended) process.ended.complete(Unit)
+                val event = ConnectionWorkerCodec.event(bytes)
+                if (event is ConnectionWorkerEvent.Ended) process.ended.complete(Unit)
                 if (stopped.get()) return true
-                check(events.trySend(bytes).isSuccess) { "Connection worker event backlog exceeded" }
+                check(events.trySend(event).isSuccess) { "Connection worker event backlog exceeded" }
                 return true
             } catch (error: Exception) { fail(error); return false }
         }
@@ -175,7 +177,7 @@ internal class AndroidConnectionWorkerRun(
     private suspend fun observe() {
         while (true) {
             failure.get()?.let { throw it }
-            val event = ConnectionWorkerCodec.event(events.receive())
+            val event = events.receive()
             if (event is ConnectionWorkerEvent.Ended) {
                 event.failure?.let { throw IOException(it) }
                 return

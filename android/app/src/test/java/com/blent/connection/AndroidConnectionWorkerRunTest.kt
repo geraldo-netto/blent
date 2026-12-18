@@ -91,6 +91,34 @@ class AndroidConnectionWorkerRunTest {
         assertTrue(endpoint.deaths.isEmpty())
     }
 
+    @Test fun t2444ValidatedEventsKeepTheirOrderAndOriginalCompletion() = runBlocking {
+        val endpoint = ConnectionWorkerEndpoint().apply {
+            start = {
+                assertTrue(it.raw(byteArrayOf(1, 2, 0)))
+                assertTrue(it.raw(byteArrayOf(1, 4, 0), revision = it.generation + 1))
+                assertTrue(it.raw(byteArrayOf(1, 2, 1)))
+                assertTrue(it.raw(byteArrayOf(1, 2, 3)))
+                assertTrue(it.raw(byteArrayOf(1, 4, 0)))
+            }
+        }
+        val context = ConnectionWorkerContext(endpoint)
+        val received = ArrayList<ConnectionWorkerEvent>()
+        val worker = run(context, report = { received.add(it) })
+        try {
+            withTimeout(2000) { worker.execute() }
+            assertEquals(
+                listOf(ConnectionWorkerPhase.OPENING, ConnectionWorkerPhase.WAITING_APPROVAL,
+                    ConnectionWorkerPhase.CLOSING).map { ConnectionWorkerEvent.State(it) },
+                received,
+            )
+        } finally {
+            worker.cancel()
+            worker.retire()
+        }
+        assertEquals(1, context.unbinds)
+        assertTrue(endpoint.deaths.isEmpty())
+    }
+
     @Test fun t1078NullBindingFixtureUsesAvailableSdkCallbackWithoutNativeAdmission() {
         val endpoint = ConnectionWorkerEndpoint()
         val context = ConnectionWorkerContext(endpoint).apply { nullBinding = true }
