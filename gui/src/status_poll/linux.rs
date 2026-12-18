@@ -4,7 +4,10 @@ use crate::{autostart_enabled, command_exists, Status};
 use blent_config::{
     commands::SyncCommandExt, linux::daemon, runtime, tablets::MAX_SESSIONS, workspace::Presence,
 };
-use std::process::Command;
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+};
 #[derive(Default)]
 pub(super) struct Platform {
     daemon: daemon::StatusProbe,
@@ -60,27 +63,43 @@ impl Source for Platform {
             .and_then(|path| runtime::load_sessions(&path))
             .unwrap_or_default();
         status.pipe_ceiling = blent_config::linux::pipe::ceiling_bytes();
-        status.pipe_capacities = sessions
-            .iter()
-            .map(|session| {
-                let capacity = runtime::fifo_path_for(session.instance)
-                    .ok()
-                    .and_then(|path| blent_config::linux::pipe::effective_bytes(&path));
-                (session.instance, capacity)
-            })
-            .collect();
-        let fifos: Vec<_> = sessions
-            .iter()
-            .filter_map(|session| runtime::fifo_path_for(session.instance).ok())
-            .collect();
+        let pipes = session_pipes(
+            &sessions,
+            |instance| runtime::fifo_path_for(instance).ok(),
+            blent_config::linux::pipe::effective_bytes,
+        );
+        status.pipe_capacities = pipes.capacities;
         status.active_encoders =
-            blent_config::linux::gpu::active(status.daemon_pid, &fifos, &self.gpus);
+            blent_config::linux::gpu::active(status.daemon_pid, &pipes.paths, &self.gpus);
         self.query_tablets(&mut status, sessions, capabilities.adb, adb_devices);
         if status.daemon_running {
             self.query_display(&mut status);
         }
         status
     }
+}
+
+struct SessionPipes {
+    capacities: Vec<(u32, Option<u32>)>,
+    paths: Vec<PathBuf>,
+}
+
+fn session_pipes(
+    sessions: &[runtime::TabletSession],
+    mut locate: impl FnMut(u32) -> Option<PathBuf>,
+    mut capacity: impl FnMut(&Path) -> Option<u32>,
+) -> SessionPipes {
+    let mut pipes = SessionPipes {
+        capacities: Vec::with_capacity(sessions.len()),
+        paths: Vec::with_capacity(sessions.len()),
+    };
+    for session in sessions {
+        let path = locate(session.instance);
+        let observed = path.as_deref().and_then(&mut capacity);
+        pipes.capacities.push((session.instance, observed));
+        pipes.paths.extend(path);
+    }
+    pipes
 }
 
 impl Platform {

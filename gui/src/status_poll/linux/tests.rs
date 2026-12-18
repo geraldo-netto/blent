@@ -6,6 +6,40 @@ use blent_config::{
     workspace::{Device, Presence},
 };
 
+#[test]
+fn t2583_pipe_status_resolves_each_path_once_in_each_poll() {
+    let sessions = [3, 2, 1].map(|instance| runtime::TabletSession {
+        identity: Identity::Adb(format!("tablet-{instance}")),
+        instance,
+        video_port: 19000,
+        input_port: 20000,
+    });
+    for (suffix, bytes) in [("first", 4096), ("second", 8192)] {
+        let mut resolutions = Vec::new();
+        let mut observations = Vec::new();
+        let path = PathBuf::from(suffix);
+        let pipes = session_pipes(
+            &sessions,
+            |instance| {
+                resolutions.push(instance);
+                match instance {
+                    3 => Some(PathBuf::from("unreadable")),
+                    1 => Some(path.clone()),
+                    _ => None,
+                }
+            },
+            |observed| {
+                observations.push(observed.to_owned());
+                (observed == path).then_some(bytes)
+            },
+        );
+        assert_eq!(resolutions, [3, 2, 1]);
+        assert_eq!(observations, [PathBuf::from("unreadable"), path.clone()]);
+        assert_eq!(pipes.paths, observations);
+        assert_eq!(pipes.capacities, [(3, None), (2, None), (1, Some(bytes))]);
+    }
+}
+
 fn checked_inventory(text: &str) -> Result<Vec<Device>, String> {
     let mut issue = None;
     let devices = inventory(listed_tablets(text), &mut issue);
