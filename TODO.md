@@ -216,7 +216,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2430 | open | low | small | android/app/src/main/java/com/blent/AudioPreferencesStore.kt:24 exposes a forwarding AudioPreferences.save extension with no production caller. Use the authoritative preferences store directly and preserve its persistence checks. |
 | T2472 | open | low | small | android/app/src/main/java/com/blent/ControlSession.kt:347 retains a rendered-frame overload without the current-receipt predicate. The production SessionCoordinator uses the receipt-bound path. Remove the obsolete overload and preserve stale acknowledgement rejection on the live API. |
 | T2598 | open | low | small | android/app/src/main/java/com/blent/ControlSession.kt:350,391 builds a JSON object per render ACK and serializes under the shared lock. Compare pre-encoding the fixed schema before ordered admission. Count allocations and lock time. Preserve escaping, optional fields, unsigned sequence, byte budget, handshake order, final receipt and epoch checks and refusal cleanup. |
 | T2599 | open | low | small | android/app/src/main/java/com/blent/VideoPacketReader.kt:22,30 allocates 512 KiB on connection and retains peak growth. Compare a small type probe followed by size-based allocation and bounded shrink after sustained small frames. Measure retained bytes, growth churn and input tails. Keep T1040 validation before growth, T587 cap and synchronous borrow cutoff. |

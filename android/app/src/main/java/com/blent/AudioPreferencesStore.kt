@@ -20,5 +20,3 @@ internal object AudioPreferencesStore {
             prefs.getInt("gain", 100).coerceIn(0, if (direction == 1) 200 else 100), prefs.getBoolean("built_in", true), prefs.getBoolean("speaker_low_latency", false))
     }
 }
-
-internal fun AudioPreferences.save(context: Context, direction: Int = 1) = AudioPreferencesStore.save(this, context, direction)
