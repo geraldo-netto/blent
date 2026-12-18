@@ -1860,12 +1860,28 @@ T2516 needs an adaptive choice. A blanket tile switch would lose the
 existing two-rectangle advantage.
 
 The original case 5 with 30 two-pixel strips took 24.23 µs with spans
-and 80.22 µs with tiles at scale 1. The tile variant still uses the span
-summary to choose a kernel and invokes it per run (T2656). Fewer converted
-pixels alone did not predict time. Across both fixtures, scales 1 and 2,
-and the worker sweep below, all 180 of 180 process runs compared one
-initial full output successfully with the scalar oracle. Timed repetitions
-were not separately checked.
+and 80.22 µs with tiles at scale 1. That tile variant uses the span
+summary to choose a kernel and invokes it per run. Across both fixtures,
+scales 1 and 2, and the worker sweep below, each of 180 process runs
+checked its initial full output against the scalar oracle.
+
+For T2656, a sibling benchmark variant counted runs and covered pixels
+directly from the tile masks before selecting its kernel. It ran beside
+the original span-selected variant on CPU 18, with one worker and the
+same six damage shapes at each scale. Each of the 216 process runs
+checked its initial full output against the scalar oracle. The table
+gives medians of six trial medians. Kernel time excludes selection.
+
+| Shape and scale | Source pixels, spans / tiles | Dispatch, span / runs | Tile kernel, span / runs | Complete tile conversion, span / runs |
+|---|---:|---:|---:|---:|
+| Empty, 1 | 0 / 0 | 0.22 / 1.31 µs | 0.26 / 0.26 µs | 0.49 / 1.48 µs |
+| Two edges, 1 | 2,048 / 4,096 | 0.26 / 1.30 µs | 5.30 / 5.48 µs | 5.56 / 6.57 µs |
+| Fine vertical strips, 1 | 118,912 / 61,440 | 0.25 / 1.30 µs | 82.92 / 76.70 µs | 83.66 / 77.03 µs |
+| Fine vertical strips, 2 | 229,888 / 122,880 | 0.15 / 0.70 µs | 24.73 / 23.70 µs | 23.99 / 25.12 µs |
+
+Run-based selection took longer in every shape and scale. The scale-one
+fine-strip case had a lower complete conversion time with its selected
+kernel. The original comparison remains the T2516 baseline.
 
 On CPUs 0–7, the unmodified whole-frame replay gave the following medians
 of five trials, reversing worker order each trial. Process CPU includes
