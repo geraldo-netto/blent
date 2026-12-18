@@ -2,6 +2,7 @@
 import gzip
 import json
 import re
+import zlib
 
 
 def covered(rows, start, end, gap):
@@ -85,6 +86,6 @@ def observation_integrity(folder, meta, phases, samples, logs, load_lines):
         reasons.extend(phase_evidence(phases, samples, logs))
         if meta.get('observation_guard_version') == 1:
             reasons.extend(guarded_evidence(folder, meta, phases, load_lines))
-    except (OSError, ValueError, KeyError, TypeError) as error:
+    except (OSError, EOFError, zlib.error, ValueError, KeyError, TypeError) as error:
         reasons.append(f'missing or invalid observation evidence: {error}')
     return reasons

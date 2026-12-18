@@ -1,4 +1,5 @@
 """T470: interrupted sessions or failed observers cannot certify a baseline."""
+import gzip
 import json
 import importlib.util
 from pathlib import Path
@@ -81,6 +82,29 @@ class ObservationTests(unittest.TestCase):
             (folder / 'android.log').write_text('         9000000000.0 123 123 D Blent: fixture\n')
             result = summarize(folder)
             self.assertTrue(result['complete'], result['invalid_reasons'])
+
+    def test_t2710_truncated_android_gzip_invalidates_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            evidence(folder)
+            original = folder / 'android.log'
+            complete = gzip.compress(original.read_bytes())
+            bad_block = complete[:10] + b'\x07' + complete[11:]
+            original.unlink()
+            compressed = folder / 'android.log.gz'
+            for content, diagnostic in [(complete, None), (b'not gzip', 'Not a gzipped file'),
+                                        (complete[:-5], 'end-of-stream'), (bad_block, 'invalid block type')]:
+                with self.subTest(diagnostic=diagnostic):
+                    compressed.write_bytes(content)
+                    result = summarize(folder)
+                    if diagnostic is None:
+                        self.assertTrue(result['complete'], result['invalid_reasons'])
+                        self.assertEqual(len(result['phases']), 1)
+                    else:
+                        self.assertFalse(result['complete'])
+                        self.assertEqual(result['phases'], [])
+                        self.assertIn('missing or invalid observation evidence:', result['invalid_reasons'][0])
+                        self.assertIn(diagnostic, result['invalid_reasons'][0])
 
     def test_t470_plot_refuses_failed_observers_before_series(self):
         path = Path(__file__).resolve().parents[1] / 'benchmarks/plot-baseline.py'
