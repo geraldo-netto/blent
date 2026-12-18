@@ -15,6 +15,51 @@ When extending a benchmark, import the module that owns the operation.
 For example, `codec_latency` owns paced replay, `codec_artifacts` owns packet
 and fixture framing, and `decoder_device` drives individual decoder trials.
 
+## Speaker PCM storage model, December 18, 2026
+
+T2560 isolates the sample array created for an accepted 10 ms block.
+`scripts/benchmarks/android-audio/PcmLeaseProbe.java` models staging,
+little-endian conversion, queueing and three partial writes of 320 samples.
+It excludes packet headers, discard (T2463), correction (T2464), socket IO,
+coroutine scheduling and native output. The benchmark serializes the roles.
+A separate fault sequence interleaves them at handoff boundaries.
+
+The pool funds 21 queued blocks, one reader and one renderer, or 44,160
+payload bytes in addition to the 1920-byte staging buffer. Each checkout
+gets a distinct loan. Overflow returns the oldest queued loan. Focus loss
+invalidates a pending receive and drains the queue. A writer retains its
+own loan through the last synchronous call, including failure or cancellation.
+The probe checks exact return counts, unique storage, saturation, invalid
+payload lengths, stale settlement after reuse, pause during write, invalid
+write counts and cancellation after zero progress and a partial write.
+
+Compile into an external directory with JDK 21. Run each mode in a separate
+JVM, reversing the order on alternate trials.
+
+```sh
+javac -Xlint:all -Werror -d "$out" scripts/benchmarks/android-audio/PcmLeaseProbe.java
+for mode in FRESH POOLED
+do
+    taskset -c 20 java -Xms64m -Xmx64m -XX:+UseSerialGC -Xlog:gc -cp "$out" PcmLeaseProbe "$mode"
+done
+```
+
+OpenJDK 21.0.13.1 on Linux, Ryzen 9 7945HX, nine trials per mode.
+Each trial used 100,000 warmup blocks and 500,000 measured blocks.
+The result line gives mode, PCM arrays allocated during measurement,
+thread-allocated bytes, thread CPU ns and checksum. Sum the logged GC
+pauses between `begin` and `end`. The table gives medians.
+
+| Storage | New PCM arrays per trial | Allocated bytes per block | GC pauses per trial | Total pause ms per trial | Thread CPU ns per block |
+|---|---:|---:|---:|---:|---:|
+| Fresh short array | 500000 | 1960 | 55 | 1.935 | 76.1 |
+| Pooled short array | 0 | 24 | 0 | 0 | 60.8 |
+
+All checksums matched. These are accelerated JVM measurements. Production
+keeps its existing allocation until an isolated Android run checks ART
+allocation and pauses at playback cadence, reader/renderer contention and
+exact loan return through real cancellation, focus and native write outcomes.
+
 ## Linux ADB assignment lookup, December 18, 2026
 
 T2670 compares 758ba21c with an index borrowing at most four model fields
