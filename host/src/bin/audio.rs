@@ -5,12 +5,9 @@ mod counts;
 
 #[cfg(all(test, target_os = "linux"))]
 fn allocations(operation: impl FnOnce()) -> u64 {
-    use std::sync::atomic::Ordering;
-    counts::ALLOCS.store(0, Ordering::Relaxed);
-    counts::ACTIVE.store(true, Ordering::Relaxed);
+    let measurement = counts::Measurement::begin();
     operation();
-    counts::ACTIVE.store(false, Ordering::Relaxed);
-    counts::ALLOCS.load(Ordering::Relaxed)
+    measurement.finish().allocations
 }
 
 #[cfg(all(test, target_os = "linux"))]

@@ -14,7 +14,7 @@ mod protocol;
 #[path = "../src/test_logging.rs"]
 mod test_logging;
 use blent_config::audio::*;
-use std::{sync::atomic::Ordering, time::Instant};
+use std::time::Instant;
 use tokio::io::AsyncReadExt;
 
 fn grant(direction: Direction) -> AudioGrant {
@@ -45,25 +45,23 @@ async fn legacy(input: &mut &[u8], frames: &mut FrameReader) -> anyhow::Result<V
     native.extend_from_slice(&packet[header.len()..]);
     Ok(native)
 }
-fn start() {
-    counts::ALLOCS.store(0, Ordering::Relaxed);
-    counts::BYTES.store(0, Ordering::Relaxed);
-    counts::ACTIVE.store(true, Ordering::Relaxed);
+fn assert_steady(allocations: u64) {
+    assert_eq!(allocations, 0, "T818: steady staging allocates");
 }
+
 fn finish(
     mut times: Vec<u128>,
-    count: usize,
     total: u128,
     reused: bool,
     direction: Direction,
     stage: &str,
+    measurement: counts::Measurement,
 ) {
-    counts::ACTIVE.store(false, Ordering::Relaxed);
-    let allocations = counts::ALLOCS.load(Ordering::Relaxed);
-    let bytes = counts::BYTES.load(Ordering::Relaxed);
+    let counts::Totals { allocations, bytes } = measurement.finish();
     if reused {
-        assert_eq!(allocations, 0, "T818: steady staging allocates");
+        assert_steady(allocations);
     }
+    let count = times.len();
     times.sort_unstable();
     println!(
         "T818_STAGING {}",
@@ -79,7 +77,7 @@ async fn receive(direction: Direction, count: usize, reused: bool) {
     let mut reader = grant.reader();
     let mut staging = protocol::Staging::new();
     let mut times = Vec::with_capacity(count);
-    start();
+    let measurement = counts::Measurement::begin();
     let began = Instant::now();
     for packet in &packets {
         let time = Instant::now();
@@ -97,11 +95,11 @@ async fn receive(direction: Direction, count: usize, reused: bool) {
     }
     finish(
         times,
-        count,
         began.elapsed().as_nanos(),
         reused,
         direction,
         "receive",
+        measurement,
     );
 }
 fn send(direction: Direction, count: usize, reused: bool) {
@@ -114,7 +112,7 @@ fn send(direction: Direction, count: usize, reused: bool) {
     .unwrap();
     let mut bytes = Vec::with_capacity(FRAME_HEADER_BYTES + CLOCK_BYTES + MAX_SAMPLES * 2);
     let mut times = Vec::with_capacity(count);
-    start();
+    let measurement = counts::Measurement::begin();
     let began = Instant::now();
     for i in 0..count {
         let time = Instant::now();
@@ -136,14 +134,42 @@ fn send(direction: Direction, count: usize, reused: bool) {
     }
     finish(
         times,
-        count,
         began.elapsed().as_nanos(),
         reused,
         direction,
         "send",
+        measurement,
     );
 }
-#[tokio::test]
+#[test]
+fn t2507_unrelated_worker_allocation_does_not_enter_staging_measurement() {
+    use std::{sync::Barrier, thread};
+
+    let release = Barrier::new(2);
+    let finished = Barrier::new(2);
+    thread::scope(|scope| {
+        scope.spawn(|| {
+            release.wait();
+            drop(std::hint::black_box(Box::new([91u8; 32])));
+            finished.wait();
+        });
+
+        let measurement = counts::Measurement::begin();
+        release.wait();
+        finished.wait();
+        assert_steady(measurement.finish().allocations);
+    });
+}
+
+#[test]
+#[should_panic(expected = "T818: steady staging allocates")]
+fn t2507_zero_allocation_oracle_rejects_an_allocating_stage() {
+    let measurement = counts::Measurement::begin();
+    drop(std::hint::black_box(Box::new([91u8; 32])));
+    assert_steady(measurement.finish().allocations);
+}
+
+#[tokio::test(flavor = "current_thread")]
 async fn t818_bounded_staging_has_zero_steady_allocations() {
     let measured = std::env::var_os("BLENT_T818_MEASURE").is_some();
     let count = if measured { 10000 } else { 64 };

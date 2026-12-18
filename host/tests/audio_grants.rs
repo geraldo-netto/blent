@@ -3,7 +3,6 @@
 #[path = "support/count_alloc.rs"]
 mod counts;
 use blent_config::audio::{AudioCapabilities, AudioGrant, AudioProfile, Direction};
-use std::sync::atomic::Ordering;
 
 #[test]
 fn t1576_stream_handshake_allocation_is_independent_of_pcm_queue_capacity() {
@@ -20,20 +19,16 @@ fn t1576_stream_handshake_allocation_is_independent_of_pcm_queue_capacity() {
         for buffer_ms in [20, 40, 200] {
             let mut profile = AudioProfile::new(direction);
             profile.buffer_ms = buffer_ms;
-            counts::ALLOCS.store(0, Ordering::Relaxed);
-            counts::BYTES.store(0, Ordering::Relaxed);
-            counts::ACTIVE.store(true, Ordering::Relaxed);
+            let measurement = counts::Measurement::begin();
             let grant = AudioGrant::issue(profile, caps).unwrap();
             std::hint::black_box(grant.reader());
             std::hint::black_box(grant.hello());
-            counts::ACTIVE.store(false, Ordering::Relaxed);
+            let counts::Totals { allocations, bytes } = measurement.finish();
             assert!(
                 grant.generation() > previous,
                 "T1576 reused grant generation"
             );
             previous = grant.generation();
-            let bytes = counts::BYTES.load(Ordering::Relaxed);
-            let allocations = counts::ALLOCS.load(Ordering::Relaxed);
             assert_eq!(
                 *baseline.get_or_insert((allocations, bytes)),
                 (allocations, bytes)

@@ -8,14 +8,10 @@
 mod camera_live;
 #[path = "../src/camera/frame_pool.rs"]
 mod frame_pool;
-use std::{
-    sync::{atomic::Ordering, Arc},
-    time::Instant,
-};
+use std::{sync::Arc, time::Instant};
 use tokio::io::AsyncReadExt;
 #[path = "support/count_alloc.rs"]
 mod counts;
-use counts::{ACTIVE, ALLOCS, BYTES};
 fn cpu() -> u64 {
     let mut time = libc::timespec {
         tv_sec: 0,
@@ -34,10 +30,8 @@ async fn measure(bytes: usize, pooled: bool, frames: usize) -> serde_json::Value
     let startup = start.elapsed().as_nanos();
     let (published, _) = tokio::sync::watch::channel(None);
     let mut times = Vec::with_capacity(frames);
-    ALLOCS.store(0, Ordering::Relaxed);
-    BYTES.store(0, Ordering::Relaxed);
     let began = cpu();
-    ACTIVE.store(true, Ordering::Relaxed);
+    let measurement = counts::Measurement::begin();
     for _ in 0..frames {
         let start = Instant::now();
         let mut input = &source[..];
@@ -53,17 +47,18 @@ async fn measure(bytes: usize, pooled: bool, frames: usize) -> serde_json::Value
         std::hint::black_box(published.send_replace(Some(frame)));
         times.push(start.elapsed().as_nanos());
     }
-    ACTIVE.store(false, Ordering::Relaxed);
+    let counts::Totals {
+        allocations,
+        bytes: allocated,
+    } = measurement.finish();
     let elapsed = cpu() - began;
-    let allocations = ALLOCS.load(Ordering::Relaxed);
-    let allocated = BYTES.load(Ordering::Relaxed);
     if pooled {
         assert_eq!(allocations, 0, "T816: steady decode allocates");
     }
     times.sort_unstable();
     serde_json::json!({"bytes":bytes,"pooled":pooled,"frames":frames,"startup_ns":startup,"cpu_ns":elapsed,"p50_ns":times[frames/2],"p95_ns":times[frames*95/100],"allocations":allocations,"allocated_bytes":allocated})
 }
-#[tokio::test]
+#[tokio::test(flavor = "current_thread")]
 async fn t816_paired_frame_allocation_measurements() {
     let benchmark = std::env::var_os("BLENT_T816_MEASURE").is_some();
     let count = if benchmark { 300 } else { 8 };

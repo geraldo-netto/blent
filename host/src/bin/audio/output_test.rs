@@ -41,9 +41,9 @@ fn measure_packets() {
         running: &running,
         bytes: Vec::with_capacity(2 * LENGTH),
     };
-    counts::ACTIVE.store(true, Ordering::Relaxed);
+    let measurement = counts::Measurement::begin();
     let result = output(&mut writer, &queue, Instant::now(), &running);
-    counts::ACTIVE.store(false, Ordering::Relaxed);
+    let allocations = measurement.finish().allocations;
     result.unwrap();
     assert_eq!(writer.bytes[0], 1);
     assert_eq!(
@@ -52,11 +52,7 @@ fn measure_packets() {
     );
     assert_eq!(&writer.bytes[1 + CLOCK_BYTES..LENGTH], &[123; BYTES]);
     assert_eq!(&writer.bytes[LENGTH..], &[0; LENGTH]);
-    assert_eq!(
-        counts::ALLOCS.load(Ordering::Relaxed),
-        0,
-        "two speaker output ticks allocated"
-    );
+    assert_eq!(allocations, 0, "two speaker output ticks allocated");
 }
 
 #[test]
