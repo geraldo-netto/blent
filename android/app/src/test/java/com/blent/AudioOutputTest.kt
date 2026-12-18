@@ -40,8 +40,7 @@ class AudioOutputTest {
         }
         override fun close() { closes++; closing?.invoke() }
     }
-    private fun chunk(at: Long = 0, gap: Boolean = false) = PlaybackChunk(
-        ShortArray(960) { if (it % 2 == 0) 1234 else -4321 }, at, gap)
+    private fun stereoSamples() = ShortArray(960) { if (it % 2 == 0) 1234 else -4321 }
     private suspend fun rejects(action: suspend () -> Unit) {
         try { action(); fail("T719 invalid playback accepted") } catch (_: IllegalArgumentException) {}
     }
@@ -57,7 +56,7 @@ class AudioOutputTest {
                 OutputWrite(if (calls == 1) first else count)
             }
             AudioOutput(AudioBufferBudget(target), { track }, Focus()) { now }.use { output ->
-                assertEquals(SpeakerWrite.Reset, output.write(chunk()))
+                assertEquals(SpeakerWrite.Reset, output.write(stereoSamples(), 0, false))
                 assertEquals(1, calls)
                 assertEquals(first * 2, track.data.size())
                 assertEquals(1, track.flushes)
@@ -70,9 +69,9 @@ class AudioOutputTest {
         val track = Track()
         AudioOutput(AudioBufferBudget(200), { track }, Focus()) { now }.use { output ->
             output.start()
-            assertEquals(SpeakerWrite.Written, output.write(chunk()))
+            assertEquals(SpeakerWrite.Written, output.write(stereoSamples(), 0, false))
             now++
-            assertEquals(SpeakerWrite.Reset, output.write(chunk()))
+            assertEquals(SpeakerWrite.Reset, output.write(stereoSamples(), 0, false))
         }
     }
     @Test fun t801_pauseFlushesOnceAndWaitsUntilFocusResumesOrCallerCancels() = runBlocking {
@@ -83,7 +82,7 @@ class AudioOutputTest {
             val parked = launch(start = CoroutineStart.UNDISPATCHED) { output.awaitReady() }
             assertTrue(parked.isActive); assertEquals(1, track.flushes)
             focus.pause = false; parked.join()
-            assertEquals(SpeakerWrite.Written, output.write(chunk()))
+            assertEquals(SpeakerWrite.Written, output.write(stereoSamples(), 0, false))
             assertEquals(2, track.plays)
             focus.pause = true
             val cancelled = launch(start = CoroutineStart.UNDISPATCHED) { output.awaitReady() }
@@ -96,22 +95,22 @@ class AudioOutputTest {
     @Test fun t797_outputBorrowsOwnedSamplesAndCancellationStopsZeroProgress() = runBlocking {
         val track = Track()
         val focus = Focus()
-        val samples = chunk()
-        val original = samples.samples.clone()
+        val samples = stereoSamples()
+        val original = samples.clone()
         AudioOutput(AudioBufferBudget(40), { track }, focus) { 0 }.use { output ->
-            assertEquals(SpeakerWrite.Written, output.write(samples))
-            assertSame("T797 portable output staged a PCM copy", samples.samples, track.borrowed)
-            assertArrayEquals(original, samples.samples)
+            assertEquals(SpeakerWrite.Written, output.write(samples, 0, false))
+            assertSame("T797 portable output staged a PCM copy", samples, track.borrowed)
+            assertArrayEquals(original, samples)
             val actual = ShortArray(960)
             java.nio.ByteBuffer.wrap(track.data.toByteArray()).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(actual)
             assertArrayEquals(original, actual)
             val entered = CompletableDeferred<Unit>()
             track.result = { entered.complete(Unit); OutputWrite(0) }
-            val writer = launch { output.write(samples) }
+            val writer = launch { output.write(samples, 0, false) }
             entered.await()
             writer.cancelAndJoin()
             assertTrue(writer.isCancelled)
-            assertArrayEquals(original, samples.samples)
+            assertArrayEquals(original, samples)
         }
         assertEquals(1, track.closes)
         assertEquals(1, focus.closes)
@@ -123,12 +122,12 @@ class AudioOutputTest {
         AudioOutput(AudioBufferBudget(40), { if (opens++ == 0) first else second }, focus) { 0 }.use { output ->
             output.start(); val initial = output.clockSample()!!
             assertEquals(1, initial.epoch); assertEquals(480, initial.frames)
-            assertEquals(SpeakerWrite.Written, output.write(chunk(gap = true)))
+            assertEquals(SpeakerWrite.Written, output.write(stereoSamples(), 0, true))
             assertEquals(2, output.clockSample()!!.epoch)
-            focus.pause = true; assertEquals(SpeakerWrite.Paused, output.write(chunk()))
+            focus.pause = true; assertEquals(SpeakerWrite.Paused, output.write(stereoSamples(), 0, false))
             assertEquals(3, output.clockSample()!!.epoch)
             focus.pause = false; first.result = { OutputWrite(0, true) }
-            assertEquals(SpeakerWrite.Reset, output.write(chunk()))
+            assertEquals(SpeakerWrite.Reset, output.write(stereoSamples(), 0, false))
             assertEquals(4, output.clockSample()!!.epoch)
             second.stamp = null; assertNull(output.clockSample())
         }
@@ -137,16 +136,16 @@ class AudioOutputTest {
         val focus = Focus(); val track = Track(); var now = 0L
         val output = AudioOutput(AudioBufferBudget(40), { track }, focus) { now }
         output.start(); assertEquals(1, track.plays); assertEquals("fixture track", output.description())
-        assertEquals(SpeakerWrite.Written, output.write(chunk()))
+        assertEquals(SpeakerWrite.Written, output.write(stereoSamples(), 0, false))
         assertArrayEquals(byteArrayOf(0xd2.toByte(), 4, 0x1f, 0xef.toByte()), track.data.toByteArray().copyOf(4))
         assertEquals(1920, track.data.size())
         focus.pause = true; assertTrue(output.paused)
-        assertEquals(SpeakerWrite.Paused, output.write(chunk())); assertEquals(1, track.flushes)
+        assertEquals(SpeakerWrite.Paused, output.write(stereoSamples(), 0, false)); assertEquals(1, track.flushes)
         assertEquals(1920, track.data.size())
-        focus.pause = false; assertEquals(SpeakerWrite.Written, output.write(chunk(gap = true)))
+        focus.pause = false; assertEquals(SpeakerWrite.Written, output.write(stereoSamples(), 0, true))
         assertEquals(2, track.flushes); assertEquals(3, track.plays)
         now = 201
-        assertEquals(SpeakerWrite.Reset, output.write(chunk())); assertEquals(3, track.flushes)
+        assertEquals(SpeakerWrite.Reset, output.write(stereoSamples(), 0, false)); assertEquals(3, track.flushes)
         assertEquals(3840, track.data.size())
         output.close(); output.close(); assertEquals(1, track.closes); assertEquals(1, focus.closes)
         try { output.start(); fail("closed track started") } catch (_: IllegalStateException) {}
@@ -156,11 +155,11 @@ class AudioOutputTest {
         first.routeId = 1; replacement.routeId = 1
         first.result = { OutputWrite(0, true) }
         AudioOutput(AudioBufferBudget(40), { if (opens++ == 0) first else replacement }, focus) { 0 }.use { output ->
-            output.start(); assertEquals(SpeakerWrite.Reset, output.write(chunk()))
+            output.start(); assertEquals(SpeakerWrite.Reset, output.write(stereoSamples(), 0, false))
             assertEquals(1, first.closes); assertEquals(1, replacement.plays)
-            assertEquals(SpeakerWrite.Written, output.write(chunk()))
+            assertEquals(SpeakerWrite.Written, output.write(stereoSamples(), 0, false))
             replacement.routeId = 3
-            try { output.write(chunk()); fail("changed route allowed") } catch (_: IllegalStateException) {}
+            try { output.write(stereoSamples(), 0, false); fail("changed route allowed") } catch (_: IllegalStateException) {}
         }
         assertEquals(1, replacement.closes); assertEquals(1, focus.closes)
     }
@@ -171,48 +170,48 @@ class AudioOutputTest {
             first.routeId = original; replacement.routeId = replacementRoute
             first.result = { OutputWrite(0, true) }
             AudioOutput(AudioBufferBudget(40), { if (opens++ == 0) first else replacement }, Focus()) { 0 }.use { output ->
-                output.start(); assertEquals(SpeakerWrite.Reset, output.write(chunk()))
+                output.start(); assertEquals(SpeakerWrite.Reset, output.write(stereoSamples(), 0, false))
                 check(output, replacement)
             }
             assertEquals(1, first.closes); assertEquals(1, replacement.closes)
         }
         recreated(1, 1) { output, replacement ->
-            assertEquals(SpeakerWrite.Written, output.write(chunk()))
+            assertEquals(SpeakerWrite.Written, output.write(stereoSamples(), 0, false))
             assertEquals(1920, replacement.data.size())
         }
         recreated(1, 2) { output, replacement ->
-            try { output.write(chunk()); fail("T1970 recreation admitted a different route") }
+            try { output.write(stereoSamples(), 0, false); fail("T1970 recreation admitted a different route") }
             catch (error: IllegalStateException) { assertEquals("Audio route changed. Start again on your computer.", error.message) }
             assertEquals("T1970 audio reached a different route", 0, replacement.data.size())
         }
         recreated(null, 2) { output, replacement ->
-            assertEquals(SpeakerWrite.Written, output.write(chunk()))
+            assertEquals(SpeakerWrite.Written, output.write(stereoSamples(), 0, false))
             replacement.routeId = 3
-            try { output.write(chunk()); fail("T1970 changed replacement route allowed") } catch (_: IllegalStateException) {}
+            try { output.write(stereoSamples(), 0, false); fail("T1970 changed replacement route allowed") } catch (_: IllegalStateException) {}
             assertEquals(1920, replacement.data.size())
         }
     }
     @Test fun t719_invalidNativeCountsClockAndCompleteWriteDeadline() = runBlocking {
         for (count in listOf(Int.MIN_VALUE, -1, 1, 3, 959, 961, Int.MAX_VALUE)) {
             val track = Track(); track.result = { OutputWrite(count) }
-            AudioOutput(AudioBufferBudget(40), { track }, Focus()) { 0 }.use { output -> rejects { output.write(chunk()) } }
+            AudioOutput(AudioBufferBudget(40), { track }, Focus()) { 0 }.use { output -> rejects { output.write(stereoSamples(), 0, false) } }
         }
         val track = Track(); val focus = Focus(); var now = 0L
         AudioOutput(AudioBufferBudget(40), { track }, focus) { now }.use { output ->
-            for (size in listOf(0, 1, 959, 961, 1920)) rejects { output.write(chunk().copy(samples = ShortArray(size))) }
-            rejects { output.write(chunk(-1)) }
-            try { output.write(chunk(1)); fail("future block accepted") } catch (_: IllegalStateException) {}
+            for (size in listOf(0, 1, 959, 961, 1920)) rejects { output.write(ShortArray(size), 0, false) }
+            rejects { output.write(stereoSamples(), -1, false) }
+            try { output.write(stereoSamples(), 1, false); fail("future block accepted") } catch (_: IllegalStateException) {}
             track.result = { now += 50; OutputWrite(2) }
-            try { output.write(chunk()); fail("partial progress restarted deadline") }
+            try { output.write(stereoSamples(), 0, false); fail("partial progress restarted deadline") }
             catch (error: IllegalStateException) { assertEquals("Speaker playback stalled.", error.message) }
             now = 0; var writes = 0
             track.result = { if (writes++ == 0) OutputWrite(0) else OutputWrite(it) }
-            assertEquals(SpeakerWrite.Written, output.write(chunk())); assertEquals(2, writes)
+            assertEquals(SpeakerWrite.Written, output.write(stereoSamples(), 0, false)); assertEquals(2, writes)
             track.result = { now = -1; OutputWrite(2) }
-            try { output.write(chunk()); fail("backwards write clock") } catch (_: IllegalStateException) {}
+            try { output.write(stereoSamples(), 0, false); fail("backwards write clock") } catch (_: IllegalStateException) {}
         }
         val badDead = Track(); badDead.result = { OutputWrite(2, true) }
-        AudioOutput(AudioBufferBudget(40), { badDead }, Focus()) { 0 }.use { output -> rejects { output.write(chunk()) } }
+        AudioOutput(AudioBufferBudget(40), { badDead }, Focus()) { 0 }.use { output -> rejects { output.write(stereoSamples(), 0, false) } }
     }
     @Test fun t719_openAndCloseFailuresStillReleaseFocus() {
         val opening = Focus()

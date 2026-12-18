@@ -77,7 +77,12 @@ internal class AudioPlayback(private val context: Context,
     private suspend fun renderFrame(socket: Socket, player: SpeakerDevice, queue: AudioPlaybackQueue, silence: ShortArray) {
         if (socket.isClosed) return
         queue.nativeClock(player.clockSample())
-        val chunk = queue.poll() ?: PlaybackChunk(silence, SystemClock.elapsedRealtime(), false)
-        if (player.write(chunk) != SpeakerWrite.Written) queue.clear()
+        val chunk = queue.poll()
+        val result = if (chunk == null) {
+            player.write(silence, SystemClock.elapsedRealtime(), false)
+        } else {
+            player.write(chunk.samples, chunk.at, chunk.discontinuity)
+        }
+        if (result != SpeakerWrite.Written) queue.clear()
     }
 }

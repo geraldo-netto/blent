@@ -82,14 +82,14 @@ class AudioSpeakerTest {
         AudioOutput(AudioBufferBudget(20), { track }, focus) { 0L }.use { player ->
             player.start()
             if (partial) track.interrupt = pulse else pulse()
-            val chunk = PlaybackChunk(ShortArray(960), 0L, false)
-            assertEquals(SpeakerWrite.Paused, player.write(chunk))
+            val silence = ShortArray(960)
+            assertEquals(SpeakerWrite.Paused, player.write(silence, 0, false))
             assertTrue(player.paused)
             assertEquals(if (partial) listOf(0) else emptyList<Int>(), track.offsets)
             assertEquals(1, track.flushes)
             player.awaitReady()
             assertFalse(player.paused)
-            assertEquals(SpeakerWrite.Written, player.write(chunk))
+            assertEquals(SpeakerWrite.Written, player.write(silence, 0, false))
             assertEquals(1, track.flushes)
         }
     }
@@ -187,7 +187,7 @@ class AudioSpeakerTest {
         for (processing in 1..2) AudioSpeaker.open(app, endpoint.copy(processing = processing), AudioPreferences(builtIn = false)).use { player ->
             player.start(); assertFalse(player.paused)
             assertTrue(player.description().contains("native buffer"))
-            assertEquals(SpeakerWrite.Written, player.write(PlaybackChunk(ShortArray(960), android.os.SystemClock.elapsedRealtime(), false)))
+            assertEquals(SpeakerWrite.Written, player.write(ShortArray(960), android.os.SystemClock.elapsedRealtime(), false))
         }
         assertTrue("T797 speaker serialized PCM instead of typed write", RoutedTrack.shortWrites > 0)
         try { AudioSpeaker.open(app, endpoint.copy(direction = 1), AudioPreferences()); fail("microphone sent to output") } catch (_: IllegalArgumentException) {}

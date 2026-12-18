@@ -47,9 +47,9 @@ internal class JoinedAudioWorkerFixture(
         override suspend fun awaitReady() = awaitCancellation()
         override fun start() {}
         override fun description() = "joined synthetic speakers"
-        override suspend fun write(chunk: PlaybackChunk): SpeakerWrite {
+        override suspend fun write(samples: ShortArray, at: Long, discontinuity: Boolean): SpeakerWrite {
             written.incrementAndGet()
-            if (chunk.samples.any { it != 0.toShort() }) {
+            if (samples.any { it != 0.toShort() }) {
                 audible.complete(Unit)
                 if (holdWrite) withContext(NonCancellable) { writeRelease.await() }
             }

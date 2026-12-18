@@ -29,7 +29,8 @@ internal interface SpeakerDevice : AutoCloseable {
     fun start()
     fun clockSample(): AudioClockSample? = null
     fun description(): String
-    suspend fun write(chunk: PlaybackChunk): SpeakerWrite
+    /** The renderer retains these samples until this possibly partial write settles. */
+    suspend fun write(samples: ShortArray, at: Long, discontinuity: Boolean): SpeakerWrite
 }
 
 /** Portable playback policy. Native operations and the monotonic clock are adapters. */
@@ -59,28 +60,27 @@ internal class AudioOutput(private val budget: AudioBufferBudget, private val op
         }
         return pause
     }
-    override suspend fun write(chunk: PlaybackChunk): SpeakerWrite {
+    override suspend fun write(samples: ShortArray, at: Long, discontinuity: Boolean): SpeakerWrite {
         check(!closed)
-        require(chunk.samples.size == 960 && chunk.at >= 0)
+        require(samples.size == 960 && at >= 0)
         if (synchronizeFocus()) return SpeakerWrite.Paused
-        if (discardExpired(chunk, clock())) return SpeakerWrite.Reset
-        if (chunk.discontinuity) flush()
-        return transfer(chunk)
+        if (discardExpired(at, clock())) return SpeakerWrite.Reset
+        if (discontinuity) flush()
+        return transfer(samples, at)
     }
-    private fun discardExpired(chunk: PlaybackChunk, now: Long): Boolean {
-        check(now >= chunk.at) { "Audio clock moved backwards." }
-        if (now - chunk.at <= budget.maxAgeMs) return false
+    private fun discardExpired(at: Long, now: Long): Boolean {
+        check(now >= at) { "Audio clock moved backwards." }
+        if (now - at <= budget.maxAgeMs) return false
         flush()
         return true
     }
-    private suspend fun transfer(chunk: PlaybackChunk): SpeakerWrite {
-        val samples = chunk.samples
+    private suspend fun transfer(samples: ShortArray, at: Long): SpeakerWrite {
         val began = clock()
         var offset = 0
         while (offset < samples.size) {
             coroutineContext.ensureActive()
             if (synchronizeFocus()) return SpeakerWrite.Paused
-            if (discardExpired(chunk, checkWriteDeadline(began))) return SpeakerWrite.Reset
+            if (discardExpired(at, checkWriteDeadline(began))) return SpeakerWrite.Reset
             val native = checkNotNull(track)
             route.observe(native.route())
             val result = native.write(samples, offset, samples.size - offset)

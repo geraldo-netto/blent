@@ -585,6 +585,19 @@ receive-and-poll pair. The fixture used aligned stereo blocks and no
 native writes. Focus-epoch cutoff, overflow, discontinuity and drift
 reset are covered by the hosted audio queue and playback tests.
 
+T2667 passes the renderer-owned silence samples and fresh timestamp
+straight to the speaker write boundary. A private API 36 ART fixture
+ran the portable output adapter against a synthetic track and reused
+one silence array. Across two launches and 18 paired 250,000-block
+batches per shape, median process allocation per block changed from
+153.5 to 129.4 B for complete writes and from 186.8 to 162.7 B for
+partial writes. Median thread CPU changed from 380.2 to 346.5 ns and
+from 624.5 to 582.5 ns, respectively. The process allocation counter
+includes unrelated allocations in the test process. The fixture checks
+sample identity and all written sample counts. Hosted playback tests
+verify fresh silence timestamps, actual queued PCM, cancellation,
+focus changes and partial-write expiry.
+
 ### Speaker capture callbacks
 
 T2555 decodes a complete PCM block from the borrowed callback bytes and

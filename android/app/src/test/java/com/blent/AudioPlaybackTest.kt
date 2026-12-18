@@ -30,15 +30,74 @@ class AudioPlaybackTest {
         override suspend fun awaitReady() {}
         override fun start() { starts++ }
         override fun description() = "fixture speakers"
-        override suspend fun write(chunk: PlaybackChunk): SpeakerWrite {
-            if (chunk.samples.any { it != 0.toShort() }) {
-                assertEquals(1234.toShort(), chunk.samples[0]); assertEquals((-4321).toShort(), chunk.samples[1])
+        override suspend fun write(samples: ShortArray, at: Long, discontinuity: Boolean): SpeakerWrite {
+            if (samples.any { it != 0.toShort() }) {
+                assertEquals(1234.toShort(), samples[0]); assertEquals((-4321).toShort(), samples[1])
                 audible.set(true); error("fixture complete")
             }
             delay(5); return SpeakerWrite.Written
         }
         override fun close() { closes++ }
     }
+    private class SilencePlayer : SpeakerDevice {
+        lateinit var socket: Socket
+        private var first: ShortArray? = null
+        val times = mutableListOf<Long>()
+        val prefill = CompletableDeferred<Unit>()
+        var heard = false
+        override val paused = false
+        override suspend fun awaitReady() = error("silence fixture awaited focus")
+        override fun start() {}
+        override fun description() = "silence fixture"
+        override fun close() {}
+
+        override suspend fun write(samples: ShortArray, at: Long, discontinuity: Boolean): SpeakerWrite {
+            if (samples[0] == 1234.toShort()) {
+                assertEquals((-4321).toShort(), samples[1])
+                heard = true
+                socket.close()
+            } else {
+                observeSilence(samples, at, discontinuity)
+                delay(1)
+            }
+            return SpeakerWrite.Written
+        }
+
+        private fun observeSilence(samples: ShortArray, at: Long, discontinuity: Boolean) {
+            assertFalse(discontinuity)
+            assertArrayEquals(ShortArray(960), samples)
+            if (times.size < 2) times.add(at)
+            if (first == null) {
+                first = samples
+                org.robolectric.shadows.ShadowSystemClock.advanceBy(java.time.Duration.ofMillis(20))
+            } else {
+                assertSame(first, samples)
+                prefill.complete(Unit)
+            }
+        }
+    }
+
+    @Test fun t2667SilenceReusesRendererStorageAndGetsAFreshTimestamp() = runBlocking(Dispatchers.IO) {
+        withTimeout(3000) { ServerSocket(0).use { server ->
+            val endpoint = endpoint(server.localPort)
+            val player = SilencePlayer()
+            val peer = async { server.accept().use { socket ->
+                socket.soTimeout = 2000
+                socket.getInputStream().readNBytes(76)
+                socket.getOutputStream().write(grant(endpoint))
+                player.prefill.await()
+                repeat(4) { socket.getOutputStream().write(packet(it.toLong())) }
+                assertEquals(-1, socket.getInputStream().read())
+            } }
+            val playback = AudioPlayback(RuntimeEnvironment.getApplication()) { _, _ -> player }
+            playback.run(endpoint, AudioPreferences(), { if (it != null) player.socket = it }, {})
+            peer.await()
+            assertEquals(2, player.times.size)
+            assertEquals(20L, player.times[1] - player.times[0])
+            assertTrue(player.heard)
+        } }
+    }
+
     @Test fun t809_localAudioWorkerPublishesStatusAndReturnsAfterStop() = runBlocking(Dispatchers.IO) {
         ServerSocket(0).use { server ->
             val endpoint = endpoint(server.localPort)
@@ -71,7 +130,7 @@ class AudioPlaybackTest {
                 override fun start() { attached!!.close() }
                 override suspend fun awaitReady() { error("T801 closed stream awaited focus") }
                 override fun description(): String = error("T801 closed stream sampled device")
-                override suspend fun write(chunk: PlaybackChunk): SpeakerWrite = error("T801 closed stream wrote PCM")
+                override suspend fun write(samples: ShortArray, at: Long, discontinuity: Boolean): SpeakerWrite = error("T801 closed stream wrote PCM")
                 override fun close() { closed++ }
             }
             val inline = object : CoroutineDispatcher() {
@@ -97,7 +156,7 @@ class AudioPlaybackTest {
                 override fun start() {}
                 override fun description() = "paused fixture"
                 override fun clockSample(): AudioClockSample? { reads.incrementAndGet(); return null }
-                override suspend fun write(chunk: PlaybackChunk) = SpeakerWrite.Paused
+                override suspend fun write(samples: ShortArray, at: Long, discontinuity: Boolean) = SpeakerWrite.Paused
                 override fun close() { closes++ }
             }
             val peer = async { server.accept().use { socket ->
@@ -238,7 +297,7 @@ class AudioPlaybackTest {
             override suspend fun awaitReady() {}
             override fun start() {}
             override fun description() = "T964 controlled reader"
-            override suspend fun write(chunk: PlaybackChunk): SpeakerWrite {
+            override suspend fun write(samples: ShortArray, at: Long, discontinuity: Boolean): SpeakerWrite {
                 rendering.complete(checkNotNull(currentCoroutineContext()[Job]))
                 delay(1)
                 return SpeakerWrite.Written
@@ -304,8 +363,8 @@ class AudioPlaybackTest {
         }
         override fun start() {}
         override fun description() = "focus fixture"
-        override suspend fun write(chunk: PlaybackChunk): SpeakerWrite {
-            sample = chunk.samples.first()
+        override suspend fun write(samples: ShortArray, at: Long, discontinuity: Boolean): SpeakerWrite {
+            sample = samples.first()
             checkNotNull(socket).close()
             return SpeakerWrite.Written
         }
@@ -341,9 +400,9 @@ class AudioPlaybackTest {
                 override suspend fun awaitReady() { delay(10); paused = false }
                 override fun start() {}
                 override fun description() = "resumed fixture"
-                override suspend fun write(chunk: PlaybackChunk): SpeakerWrite {
+                override suspend fun write(samples: ShortArray, at: Long, discontinuity: Boolean): SpeakerWrite {
                     if (paused) { delay(10); paused = false; return SpeakerWrite.Paused }
-                    if (chunk.samples[0] != 0.toShort()) error("resumed")
+                    if (samples[0] != 0.toShort()) error("resumed")
                     delay(5); return SpeakerWrite.Written
                 }
                 override fun close() { closes++ }
