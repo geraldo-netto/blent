@@ -778,6 +778,15 @@ pages moved to file-backed storage. Six pairs using stock FFmpeg 6.1.1 at
 640×480 produced the same hashes for 30 decoded frames in each run, with
 median paced wall times of 980 ms for copied input and 977 ms for mapped input.
 
+### RGB quality comparison buffers (T2644)
+
+Two reusable `readinto` buffers produced the same RGB metrics as exact `read`
+calls and rejected the same truncated and surplus input. On Linux with
+CPython 3.12.3 and NumPy, ten pairs of 24-frame comparisons reduced median
+peak RSS from 79,240 to 76,158 KiB while raising median CPU time from 165 to
+184 ms. The Python-traced allocation peak stayed near 36.9 MB. The benchmark
+retains exact `read` calls for the lower measured multi-frame CPU cost.
+
 ### Camera processing
 
 At 1920×1080 with bright luma cycling through 160–235, Auto started at
