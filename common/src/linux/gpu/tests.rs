@@ -157,7 +157,6 @@ fn t2585_descriptor_reads_require_a_backend_and_catalog_that_can_match() {
         ]
         .into_iter()
         .inspect(|_| reads.set(reads.get() + 1))
-        .collect()
     };
     for (backend, catalog, label) in [
         (Backend::X264, devices.as_slice(), "CPU / software"),
@@ -176,7 +175,46 @@ fn t2585_descriptor_reads_require_a_backend_and_catalog_that_can_match() {
     }
     let matched = effective_device_from(Backend::Vaapi, &devices, descriptors);
     assert!(matched.starts_with("opened GPU: AMD"));
-    assert_eq!(reads.get(), 3);
+    assert_eq!(reads.get(), 2);
+}
+
+#[test]
+fn t2586_descriptor_scan_keeps_catalog_precedence_and_stops_at_the_first_device() {
+    let (_root, dri, sys) = fixture();
+    let mut devices = discover_in(&dri, &sys, |_| true);
+    let mut lower = devices[0].clone();
+    lower.node = PathBuf::from("/dev/dri/renderD129");
+    lower.adapter.label = "Second GPU".into();
+    let mut alias = devices[0].clone();
+    alias.adapter.label = "Later alias of first GPU".into();
+    devices.push(lower);
+    devices.push(alias);
+
+    let first = &devices[0].node;
+    let second = &devices[1].node;
+    let other = Path::new("/dev/null");
+    for (paths, wanted, limit) in [
+        (
+            [second.as_path(), other, first, second],
+            "opened GPU: AMD",
+            3,
+        ),
+        (
+            [second.as_path(), other, second, other],
+            "opened GPU: Second GPU",
+            4,
+        ),
+    ] {
+        let reads = std::cell::Cell::new(0);
+        let detail = effective_device_from(Backend::Vaapi, &devices, || {
+            paths.into_iter().map(|path| {
+                reads.set(reads.get() + 1);
+                path.to_path_buf()
+            })
+        });
+        assert!(detail.starts_with(wanted));
+        assert_eq!(reads.get(), limit);
+    }
 }
 
 #[test]

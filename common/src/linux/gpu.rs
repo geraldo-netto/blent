@@ -133,25 +133,43 @@ fn effective_device(process: &Path, backend: Backend, devices: &[Device]) -> Str
             .take(256)
             .flatten()
             .filter_map(|entry| std::fs::read_link(entry.path()).ok())
-            .collect()
     })
 }
 
-fn effective_device_from(
+fn effective_device_from<I: IntoIterator<Item = PathBuf>>(
     backend: Backend,
     devices: &[Device],
-    opened: impl FnOnce() -> Vec<PathBuf>,
+    opened: impl FnOnce() -> I,
 ) -> String {
     if matches!(backend, Backend::X264 | Backend::Vpx | Backend::Aom) {
         return "CPU / software".into();
     }
     if backend == Backend::Vaapi && !devices.is_empty() {
-        let opened = opened();
-        if let Some(device) = devices.iter().find(|device| opened.contains(&device.node)) {
+        if let Some(device) = preferred_open_device(devices, opened()) {
             return format!("opened GPU: {}", device.adapter.label);
         }
     }
     "effective GPU unreported / awaiting device evidence".into()
+}
+
+fn preferred_open_device(
+    devices: &[Device],
+    opened: impl IntoIterator<Item = PathBuf>,
+) -> Option<&Device> {
+    let mut catalog = std::collections::HashMap::with_capacity(devices.len());
+    for (index, device) in devices.iter().enumerate() {
+        catalog.entry(device.node.as_path()).or_insert(index);
+    }
+    let mut best = devices.len();
+    for path in opened {
+        if let Some(index) = catalog.get(path.as_path()) {
+            best = best.min(*index);
+            if best == 0 {
+                break;
+            }
+        }
+    }
+    devices.get(best)
 }
 
 #[cfg(test)]
