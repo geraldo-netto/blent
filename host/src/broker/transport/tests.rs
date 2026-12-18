@@ -541,3 +541,134 @@ async fn t872_receive_gate_rejects_invalid_generations_without_mutation() {
     driver.hold(Channel::Camera, Some(1)).unwrap();
     driver.hold(Channel::Camera, None).unwrap();
 }
+
+fn held_camera(body: &[u8]) -> (Transport<Script>, Header) {
+    let mut driver = driver();
+    driver.stream.quantum = HEADER_BYTES;
+    initial(&mut driver);
+    let channel = Channel::Camera;
+    driver.multiplexer().activate(channel, 1).unwrap();
+    assert_eq!(
+        complete(&mut driver).unwrap(),
+        Event::Written(Header {
+            channel,
+            ..header(Kind::Credit, 0, 0, 128)
+        })
+    );
+    driver.hold(channel, Some(1)).unwrap();
+    let data = Header {
+        channel,
+        ..header(Kind::Data, 0, body.len() as u32, 0)
+    };
+    feed(&mut driver, data, body);
+    assert!(poll(&mut driver).is_pending());
+    assert_eq!(driver.stream.input.len(), body.len());
+    (driver, data)
+}
+
+#[tokio::test(start_paused = true)]
+async fn t2635_releasing_a_held_header_reserves_flow_only_once() {
+    let (mut driver, first) = held_camera(b"old");
+    for _ in 0..64 {
+        assert!(poll(&mut driver).is_pending());
+        assert_eq!(driver.stream.input.len(), 3);
+    }
+    driver.hold(first.channel, None).unwrap();
+    assert_eq!(
+        complete(&mut driver).unwrap(),
+        Event::Received {
+            header: first,
+            deliver: true
+        }
+    );
+    assert_eq!(driver.payload(), b"old");
+    driver.consume().unwrap();
+    let second = Header {
+        sequence: 1,
+        ..first
+    };
+    feed(&mut driver, second, b"new");
+    assert_eq!(
+        complete(&mut driver).unwrap(),
+        Event::Received {
+            header: second,
+            deliver: true
+        }
+    );
+    assert_eq!(driver.payload(), b"new");
+}
+
+#[tokio::test(start_paused = true)]
+async fn t2635_a_held_header_keeps_the_first_byte_deadline() {
+    let (mut driver, _) = held_camera(b"old");
+    tokio::time::advance(Duration::from_millis(49)).await;
+    assert!(poll(&mut driver).is_pending());
+    tokio::time::advance(Duration::from_millis(1)).await;
+    let Poll::Ready(Err(error)) = poll(&mut driver) else {
+        panic!("held input extended its original deadline");
+    };
+    assert!(error.to_string().contains("receive frame deadline"));
+    assert_eq!(driver.stream.input.len(), 3);
+}
+
+#[tokio::test(start_paused = true)]
+async fn t2635_closed_held_generation_drains_before_replacement() {
+    let (mut driver, first) = held_camera(b"old");
+    let channel = first.channel;
+    driver.multiplexer().close(channel, Kind::Close).unwrap();
+    assert_eq!(
+        complete(&mut driver).unwrap(),
+        Event::Written(Header {
+            channel,
+            ..header(Kind::Close, 1, 0, 0)
+        })
+    );
+    driver.hold(channel, Some(2)).unwrap();
+    assert_eq!(
+        complete(&mut driver).unwrap(),
+        Event::Received {
+            header: first,
+            deliver: false
+        }
+    );
+    driver.consume().unwrap();
+    let close = Header {
+        channel,
+        ..header(Kind::Close, 1, 0, 0)
+    };
+    feed(&mut driver, close, b"");
+    assert_eq!(
+        complete(&mut driver).unwrap(),
+        Event::Received {
+            header: close,
+            deliver: false
+        }
+    );
+    driver.consume().unwrap();
+    driver.multiplexer().consumer_retired(channel, 1).unwrap();
+    driver.multiplexer().replace_channel(channel, 2).unwrap();
+    driver.multiplexer().activate(channel, 2).unwrap();
+    let credit = Header {
+        channel,
+        generation: 2,
+        ..header(Kind::Credit, 0, 0, 128)
+    };
+    assert_eq!(complete(&mut driver).unwrap(), Event::Written(credit));
+
+    let next = Header {
+        generation: 2,
+        ..first
+    };
+    feed(&mut driver, next, b"new");
+    assert!(poll(&mut driver).is_pending());
+    assert_eq!(driver.stream.input.len(), 3);
+    driver.hold(channel, None).unwrap();
+    assert_eq!(
+        complete(&mut driver).unwrap(),
+        Event::Received {
+            header: next,
+            deliver: true
+        }
+    );
+    assert_eq!(driver.payload(), b"new");
+}

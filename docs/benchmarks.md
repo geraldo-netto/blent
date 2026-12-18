@@ -594,6 +594,17 @@ both launches. It also reported zero for some allocating batches, so
 the byte-array counts above come from the encoder source and the timing
 observations are limited to this emulator.
 
+T2635 keeps one validated input header while a media generation is held.
+The reader checks the current hold on each poll and admits flow only when
+the hold ends. The stored header has the original receive deadline.
+The hosted input replay measured a median of 15.10 versus 10.18 ns per
+poll on a held header, and 55.77 versus 55.11 ns per complete unheld
+frame. Nine alternating pairs per case each ran 400,000 polls using the
+actual input driver, Tokio deadline and mux. A separate count found one
+header decode instead of 400,000 for the held case. Unheld frames still
+decoded once per frame. The permanent transport checks cover expiry,
+exact release and draining the closed generation before replacement.
+
 T2636 keeps the seven-channel scheduler's ordered scan. A prototype
 tracked nonempty channels in a byte and examined only those queues
 while still validating every external credit. Nine paired batches of
