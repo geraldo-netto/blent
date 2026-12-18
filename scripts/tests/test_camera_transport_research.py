@@ -36,6 +36,20 @@ class DatagramResearchTests(unittest.TestCase):
             self.assertEqual(datagrams[index], body + hmac.digest(key, body, 'sha256')[:16])
         self.assertEqual(len({id(datagram) for datagram in datagrams}), 3)
 
+    def test_t2649_admitted_fragment_outlives_the_callers_mutable_buffer(self):
+        key = bytes(32)
+        packet = b'a' * 1600
+        first, last = WIRE.fragments(key, 0, packet)
+        receiver = WIRE.Receiver([packet], {0}, key, 0)
+        buffer = bytearray(first)
+        receiver.insert(buffer)
+        buffer[:] = bytes(len(buffer))
+        receiver.insert(last)
+        with patch.object(WIRE.time, 'monotonic', return_value=.001):
+            receiver.drain()
+        self.assertEqual(receiver.complete, [dict(sequence=0, age_ms=1.0)])
+        self.assertEqual(receiver.peak, len(packet))
+
     def test_t2475_insertion_does_not_scan_the_reassembly_window(self):
         class NoWindowScan(dict):
             def values(self):

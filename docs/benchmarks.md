@@ -733,6 +733,22 @@ every datagram was retained. At 576 B it increased both streaming peak and
 generation time. The measured allocation savings did not justify using the
 candidate in the replay sender.
 
+### Camera datagram receiver allocation experiment (T2649)
+
+The research receiver retains copies of authenticated payloads. Two candidates
+used bounded views during authentication and either copied the payload or
+kept a read-only view of the incoming datagram. Both preserved the replay
+results and isolated mutable fixture buffers before retaining their contents.
+
+On Linux with CPython 3.12.3, nine matched runs per workload at four picture
+sizes gave equal replay results. With eight 2 MiB pictures in the reassembly
+window and 17,488 reordered and duplicate datagrams, the original retained
+18,199,496 B in Python allocations at the end of insertion. A retained view
+raised that to 23,152,560 B and increased median CPU from 3,058 to 3,254 ns per
+datagram. Using views only during authentication saved 518 B at peak and
+raised median CPU to 3,141 ns per datagram. The original receiver keeps the
+lower measured cost across a full window.
+
 ### Camera processing
 
 At 1920×1080 with bright luma cycling through 160–235, Auto started at
