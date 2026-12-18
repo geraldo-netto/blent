@@ -1610,6 +1610,25 @@ cc -std=gnu11 -O2 scripts/benchmarks/vaapi-dmabuf.c -o /tmp/blent-dma-probe \
 /tmp/blent-dma-probe /dev/dri/renderD128
 ```
 
+A Dec 18 client-only T2522 replay kept one H.264 context and one
+four-surface pool per series, with depth one and no B-frames. Each
+node ran 24 frames at 130×130 and 24 at 1280×800. The source alternated
+linear AR24 and XR24 and changed its RGB values every frame. All 96
+frames per control had the original PTS and matched every visible
+input byte after VA synchronization. The immediate release control
+used one surface and made 23 reuses per series. Holding two completed
+readers used three distinct surfaces and made 21 reuses per series.
+Their retained color data still matched when they were released after
+newer submissions, and the final two held readers remained verifiable
+after the encoder drained and closed.
+
+The fixture used render nodes only. Its reads back to CPU are verification
+operations. The application issued no CPU pixel upload for this path.
+Qualification still needs attributable hardware transfer evidence for
+driver staging and an authorized loss-and-restart fixture on a dedicated
+node. The observed reuse is scoped to these same-adapter layouts and
+healthy client contexts.
+
 For T2531, Linux reported Blent Front and Rear on video20 and video21
 with v4l2loopback 0.15.3 loaded. The upstream
 [0.15.3 buffer request path](https://github.com/v4l2loopback/v4l2loopback/blob/v0.15.3/v4l2loopback.c#L1542-L1553)
