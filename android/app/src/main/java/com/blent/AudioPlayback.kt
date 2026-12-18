@@ -27,11 +27,13 @@ internal class AudioPlayback(private val context: Context,
         // can already be waiting for data when focus is granted.
         val initiallyPaused = player.paused
         val reader = launch(dispatcher) {
+            var epoch = queue.focusEpoch
+            val admit = { !player.paused && queue.focusEpoch === epoch }
             try {
                 while (isActive && !socket.isClosed) {
-                    val epoch = queue.focusEpoch
-                    val block = wire.receive(source)
-                    if (!player.paused) queue.received(epoch, block)
+                    epoch = queue.focusEpoch
+                    val block = wire.receive(source, admit)
+                    if (block != null && !player.paused) queue.received(epoch, block)
                 }
             } catch (error: Exception) {
                 currentCoroutineContext().ensureActive()

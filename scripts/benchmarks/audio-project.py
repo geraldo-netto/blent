@@ -18,11 +18,19 @@ def require_anchor(source, anchor, name):
 def direct_packets(directory):
     packets = (directory / 'originals/AudioPackets.kt').read_text()
     edits = {'internal class AudioPackets(': 'internal class DirectAudioPackets(',
-             'val samples = readSamples(source)': 'val samples = ShortArray(480 * direction) { source.readShortLe() }'}
+             'source.readFully(payload)': 'val samples = ShortArray(480 * direction) { source.readShortLe() }',
+             'AudioBlock(decodeSamples(),': 'AudioBlock(samples,'}
     for anchor, replacement in edits.items():
         if packets.count(anchor) != 1:
             raise ValueError(f"AudioPackets.kt: missing or ambiguous {anchor!r}")
         packets = packets.replace(anchor, replacement)
+    for name in ['payload', 'pcm', 'decodeSamples']:
+        pattern = rf'^    private (?:val|fun) {name}\b.*(?:^    }}\n)?'
+        if name == 'decodeSamples':
+            pattern = rf'^    private fun {name}\b[^\n]*\n(?:^        [^\n]*\n)*^    }}\n'
+        packets, count = re.subn(pattern, '', packets, flags=re.M)
+        if count != 1:
+            raise ValueError(f"AudioPackets.kt: missing or ambiguous {name}")
     for record in ['AudioBlock', 'PlaybackChunk']:
         packets, count = re.subn(rf'^internal data class {record}\(.*\)\n', '', packets, flags=re.M)
         if count != 1:

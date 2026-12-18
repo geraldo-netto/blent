@@ -42,7 +42,7 @@ class ConnectionJoinedMicrophoneTest {
             rig.until { rig.link.payload(ConnectionWire.MICROPHONE).size >= 76 + 2024 }
             val pcm = Buffer().write(rig.link.payload(ConnectionWire.MICROPHONE).copyOfRange(76, 76 + 2024))
             val packets = AudioPackets(1, 1)
-            val first = packets.read(pcm); val second = packets.read(pcm)
+            val first = packets.read(pcm) { true }!!; val second = packets.read(pcm) { true }!!
             assertEquals(480, first.samples.size); assertTrue(first.samples.all { it == 925.toShort() })
             assertEquals(7L, checkNotNull(first.clock).epoch)
             assertTrue(checkNotNull(second.clock).frames > checkNotNull(first.clock).frames)
@@ -138,7 +138,7 @@ class ConnectionJoinedMicrophoneTest {
             rig.until { rig.link.payload(ConnectionWire.MICROPHONE).size == 76 }
             assertTrue(rig.link.feedback(grant(rig.native.tasks.single().endpoint), ConnectionWire.MICROPHONE))
             rig.until { rig.link.payload(ConnectionWire.MICROPHONE).size >= 76 + 1012 }
-            val block = AudioPackets(1, 1).read(Buffer().write(rig.link.payload(ConnectionWire.MICROPHONE).copyOfRange(76, 76 + 1012)))
+            val block = AudioPackets(1, 1).read(Buffer().write(rig.link.payload(ConnectionWire.MICROPHONE).copyOfRange(76, 76 + 1012))) { true }!!
             assertNull(block.clock); assertEquals(480, block.samples.size)
             withContext(rig.dispatcher) { rig.permitted = false; rig.policy.permissionChanged() }
             rig.until { rig.connection.microphoneTarget.value == null && rig.native.exitRequested }

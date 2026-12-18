@@ -785,6 +785,26 @@ work, with no socket call reduction over gathering and 40 extra
 retained bytes per reserved backing until its last user released it.
 The fixture covers transport mechanics on emulated loopback.
 
+### Speaker PCM discard on focus loss
+
+T2463 validates the complete frame and drains its PCM into the reader's
+existing 1,920-byte stereo staging array. At that boundary it checks
+focus and the epoch sampled before the first read. A discarded frame
+advances the wire sequence and timestamp. An admitted frame transfers
+a fresh PCM array and must still pass the queue's original epoch check.
+A truncated frame fails before admission or sequence advancement.
+
+Two private API 36 app launches compared 14 paired batches of 4,096
+stereo frames per shape. The paused and stale-epoch cases avoided one
+960-sample array and one audio block object per frame. Median process
+allocation deltas per frame were 2,048 to zero bytes without clock
+metadata and 2,048 to 32 bytes with valid metadata. Paused frames with
+clock metadata took 12.20 and 9.71 µs median thread CPU per frame.
+The active control took 2.34 µs with clock metadata in both runs and
+2.94 to 3.69 µs without counters. The fixture used buffered records and
+synthetic focus state. Hosted checks covered the actual playback loop,
+short reads, invalid counters and focus epoch changes during a read.
+
 ### Corrected audio queue rendering
 
 T2626 resolves interleaved channel offsets once per contributing frame.

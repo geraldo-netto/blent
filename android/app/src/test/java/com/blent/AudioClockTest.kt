@@ -13,12 +13,12 @@ class AudioClockTest {
         for (clock in listOf(null, stamp(), stamp(Long.MAX_VALUE, Long.MAX_VALUE, Long.MAX_VALUE))) {
             val bytes = Buffer()
             counterWire().send(bytes, samples, 1, 100, clock)
-            assertEquals(clock, AudioPackets(1, 2).read(bytes).clock)
+            assertEquals(clock, AudioPackets(1, 2).read(bytes) { true }!!.clock)
         }
         val complete = Buffer().also { counterWire().send(it, samples, 1, 100, stamp()) }.readByteArray()
         for (size in 28 until 52) {
             assertThrows(java.io.EOFException::class.java) {
-                AudioPackets(1, 2).read(Buffer().write(complete, 0, size))
+                AudioPackets(1, 2).read(Buffer().write(complete, 0, size)) { true }
             }
         }
     }
@@ -36,11 +36,11 @@ class AudioClockTest {
             assertEquals(0L, sent.size)
             val packet = complete.clone()
             ByteBuffer.wrap(packet, 28, 24).putLong(clock.epoch).putLong(clock.frames).putLong(clock.nanos)
-            reject { reader.read(Buffer().write(packet)) }
+            reject { reader.read(Buffer().write(packet)) { true } }
         }
         writer.send(sent, samples, 1, 100, stamp())
         assertArrayEquals(complete, sent.clone().readByteArray())
-        assertEquals(stamp(), reader.read(sent).clock)
+        assertEquals(stamp(), reader.read(sent) { true }!!.clock)
     }
 
     private fun counterWire(): AudioWire {
@@ -146,15 +146,15 @@ class AudioClockTest {
             val bytes = packet.readByteArray(); assertEquals(28 + 24 + 960 * direction, bytes.size)
             val receiver = AudioPackets(1, direction)
             for (size in bytes.indices) {
-                assertThrows(java.io.EOFException::class.java) { receiver.read(Buffer().write(bytes.copyOf(size))) }
+                assertThrows(java.io.EOFException::class.java) { receiver.read(Buffer().write(bytes.copyOf(size))) { true } }
             }
             val bad = bytes.clone(); bad.fill(0, 28, 36)
-            reject { receiver.read(Buffer().write(bad)) }
-            val block = receiver.read(Buffer().write(bytes)); assertEquals(clock, block.clock)
+            reject { receiver.read(Buffer().write(bad)) { true } }
+            val block = receiver.read(Buffer().write(bytes)) { true }!!; assertEquals(clock, block.clock)
             assertTrue(block.samples.all { it == 123.toShort() })
-            reject { receiver.read(Buffer().write(bytes)) }
+            reject { receiver.read(Buffer().write(bytes)) { true } }
             wire.send(packet, ShortArray(480 * direction), 2, 100)
-            assertNull(wire.receive(Buffer().write(bytes)).let { wire.receive(packet).clock })
+            assertNull(wire.receive(Buffer().write(bytes)) { true }.let { wire.receive(packet) { true }!!.clock })
             // T1298: the removed wire version cannot downgrade native-counter framing.
             reject { AudioWire(endpoint).negotiate(Buffer().writeUtf8(endpoint.token).write(grant(endpoint, "BLAUD001"))) }
         }

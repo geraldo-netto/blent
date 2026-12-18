@@ -40,8 +40,8 @@ internal object AudioPipelineProbe {
                 var checksum = 0L
                 repeat(count) {
                     when (mode) {
-                        "packet" -> checksum += reader.read(source).samples[0]
-                        "direct-parser-trial" -> checksum += direct.read(source).samples[0]
+                        "packet" -> checksum += reader.read(source) { true }!!.samples[0]
+                        "direct-parser-trial" -> checksum += direct.read(source) { true }!!.samples[0]
                         else -> check(output.write(samples, at = 0, discontinuity = false) == SpeakerWrite.Written)
                     }
                 }

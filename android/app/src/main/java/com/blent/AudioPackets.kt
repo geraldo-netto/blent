@@ -14,7 +14,7 @@ internal class AudioPackets(private val generation: Long, private val direction:
     init { require(generation != 0L && direction in 1..2) }
     private val payload = ByteArray(960 * direction)
     private val pcm = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-    fun read(source: BufferedSource): AudioBlock {
+    fun read(source: BufferedSource, admit: () -> Boolean): AudioBlock? {
         source.timeout().timeout(250, TimeUnit.MILLISECONDS).deadline(250, TimeUnit.MILLISECONDS)
         try {
             require(source.readLong() == generation) { "Stale audio session." }
@@ -23,14 +23,15 @@ internal class AudioPackets(private val generation: Long, private val direction:
             checkFormat(source)
             val discontinuity = discontinuity(sequence, timestamp)
             val clock = AudioClockSample.fromCounters(source.readLong(), source.readLong(), source.readLong())
-            val samples = readSamples(source)
+            source.readFully(payload)
             previousSequence = sequence
             previousTimestamp = timestamp
-            return AudioBlock(samples, discontinuity, clock)
+            // Consult focus after draining the complete frame. This read owns
+            // the PCM bytes until it either copies them or discards them.
+            return if (admit()) AudioBlock(decodeSamples(), discontinuity, clock) else null
         } finally { source.timeout().clearDeadline() }
     }
-    private fun readSamples(source: BufferedSource): ShortArray {
-        source.readFully(payload)
+    private fun decodeSamples(): ShortArray {
         val samples = ShortArray(480 * direction)
         pcm.clear()
         pcm.get(samples)

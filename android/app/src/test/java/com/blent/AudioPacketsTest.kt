@@ -104,9 +104,9 @@ class AudioPacketsTest {
             catch (error: java.lang.reflect.InvocationTargetException) { throw error.targetException }
         } as okio.BufferedSource
         val reader = AudioPackets(7, 2)
-        val first = reader.read(counted)
+        val first = reader.read(counted) { true }!!
         val saved = first.samples.clone()
-        val second = reader.read(counted)
+        val second = reader.read(counted) { true }!!
         assertArrayEquals(saved, first.samples)
         assertNotSame(first.samples, second.samples)
         second.samples.fill(0)
@@ -115,28 +115,74 @@ class AudioPacketsTest {
         assertEquals("T797 allocates payload bytes before owned PCM", 0, payloadCopies)
     }
 
+    @Test fun t2463_focusChangesDuringFragmentedDrainBeforePcmAdmission() {
+        val reader = AudioPackets(7, 2)
+        val queue = AudioPlaybackQueue(20) { 0 }
+        val oldEpoch = queue.focusEpoch
+        val wire = Buffer().write(packet(0, 1))
+        val fragmented = object : okio.ForwardingSource(wire) {
+            private var changed = false
+            override fun read(sink: Buffer, byteCount: Long): Long {
+                val read = super.read(sink, minOf(byteCount, 127))
+                if (!changed) { changed = true; queue.pause() }
+                return read
+            }
+        }.buffer()
+        val discarded = reader.read(fragmented) {
+            assertTrue(wire.exhausted())
+            queue.focusEpoch === oldEpoch
+        }
+        assertNull(discarded)
+        val current = queue.focusEpoch
+        val first = reader.read(Buffer().write(packet(1, 2))) { true }!!
+        assertFalse(first.discontinuity)
+        queue.received(oldEpoch, first)
+        queue.received(current, reader.read(Buffer().write(packet(2, 3))) { true }!!)
+        assertNull(queue.poll())
+        queue.received(current, reader.read(Buffer().write(packet(3, 4))) { true }!!)
+        assertArrayEquals(first.samples, queue.poll()!!.samples)
+    }
+
+    @Test fun t2463_incompleteOrInvalidDiscardCannotAdvanceReceipt() {
+        val reader = AudioPackets(7, 2)
+        val complete = packet(0, 1)
+        val short = Buffer().write(complete, 0, complete.size - 1)
+        assertThrows(java.io.EOFException::class.java) { reader.read(short) { error("partial frame reached focus gate") } }
+        val invalidClock = complete.clone().apply { this[35] = 1 }
+        assertThrows(IllegalArgumentException::class.java) {
+            reader.read(Buffer().write(invalidClock)) { error("invalid clock reached focus gate") }
+        }
+        assertNull(reader.read(Buffer().write(complete)) { false })
+        assertThrows(IllegalArgumentException::class.java) {
+            reader.read(Buffer().write(complete)) { error("duplicate reached focus gate") }
+        }
+        val next = reader.read(Buffer().write(packet(1, 2))) { true }!!
+        assertFalse(next.discontinuity)
+        assertEquals(1234.toShort(), next.samples[0])
+    }
+
     @Test fun t719_frameBoundsReplayGapsAndUnsignedClocks() {
         for (direction in 1..2) {
             val reader = AudioPackets(7, direction)
-            val first = reader.read(Buffer().write(packet(0, 1, direction)))
+            val first = reader.read(Buffer().write(packet(0, 1, direction))) { true }!!
             assertFalse(first.discontinuity)
             assertEquals(480 * direction, first.samples.size)
             assertTrue(first.samples.withIndex().all { (i, v) -> v.toInt() == if (i % 2 == 0) 1234 else -4321 })
             for ((sequence, time) in listOf(0L to 2L, 1L to 1L, -1L to 2L)) {
-                try { reader.read(Buffer().write(packet(sequence, time, direction))); fail("invalid sequence/time") }
+                try { reader.read(Buffer().write(packet(sequence, time, direction))) { true }; fail("invalid sequence/time") }
                 catch (_: IllegalArgumentException) {}
             }
-            assertTrue(reader.read(Buffer().write(packet(2, Long.MIN_VALUE, direction))).discontinuity)
-            assertFalse(reader.read(Buffer().write(packet(3, -1L, direction))).discontinuity)
+            assertTrue(reader.read(Buffer().write(packet(2, Long.MIN_VALUE, direction))) { true }!!.discontinuity)
+            assertFalse(reader.read(Buffer().write(packet(3, -1L, direction))) { true }!!.discontinuity)
         }
         val bytes = packet(0, 1)
         for (length in 0 until bytes.size step 13) {
-            try { AudioPackets(7, 2).read(Buffer().write(bytes, 0, length)); fail("truncated frame") }
+            try { AudioPackets(7, 2).read(Buffer().write(bytes, 0, length)) { true }; fail("truncated frame") }
             catch (_: java.io.EOFException) {}
         }
         for (index in (0..15) + (24..27)) {
             val invalid = bytes.copyOf(); invalid[index] = (invalid[index].toInt() xor 0x80).toByte()
-            try { AudioPackets(7, 2).read(Buffer().write(invalid)); fail("invalid header byte $index") }
+            try { AudioPackets(7, 2).read(Buffer().write(invalid)) { true }; fail("invalid header byte $index") }
             catch (_: IllegalArgumentException) {}
         }
         for (direction in listOf(-1, 0, 3, Int.MAX_VALUE)) {

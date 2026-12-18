@@ -58,7 +58,7 @@ class AudioProtocolVersionTest {
         wire.negotiate(Buffer().write(offer))
         val wrong = Buffer().writeLong(1).writeLong(0).writeLong(1).writeShort(984)
             .writeByte(1).writeByte(0).write(ByteArray(984))
-        assertThrows(IllegalArgumentException::class.java) { wire.receive(wrong) }
+        assertThrows(IllegalArgumentException::class.java) { wire.receive(wrong) { true } }
         val fresh = Buffer()
         wire.send(fresh, ShortArray(480), 1, 100)
         assertEquals(ByteBuffer.wrap(offer, 136, 8).long, fresh.readLong())
@@ -74,8 +74,8 @@ class AudioProtocolVersionTest {
         assertArrayEquals(ByteArray(24), bytes.copyOfRange(28, 52))
         val legacy = bytes.copyOfRange(0, 28) + bytes.copyOfRange(52, bytes.size)
         ByteBuffer.wrap(legacy).putShort(24, 960)
-        assertThrows(IllegalArgumentException::class.java) { wire.receive(Buffer().write(legacy)) }
-        val block = wire.receive(Buffer().write(bytes))
+        assertThrows(IllegalArgumentException::class.java) { wire.receive(Buffer().write(legacy)) { true } }
+        val block = wire.receive(Buffer().write(bytes)) { true }!!
         assertNull(block.clock)
         assertTrue(block.samples.all { it == 17.toShort() })
     }

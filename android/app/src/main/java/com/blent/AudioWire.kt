@@ -52,7 +52,8 @@ internal class AudioWire(private val endpoint: AudioEndpoint) {
         require(fields.short.toInt() == endpoint.bufferMs)
         receiver = AudioPackets(generation, endpoint.direction)
     }
-    fun receive(source: BufferedSource): AudioBlock = checkNotNull(receiver) { "Audio grant missing." }.read(source)
+    fun receive(source: BufferedSource, admit: () -> Boolean): AudioBlock? =
+        checkNotNull(receiver) { "Audio grant missing." }.read(source, admit)
     fun send(sink: BufferedSink, pcm: ShortArray, timestampUs: Long, gain: Int, clock: AudioClockSample? = null) {
         require(generation != 0L && sequence < Long.MAX_VALUE)
         require(pcm.size == 480 * endpoint.direction && gain in 0..200)
