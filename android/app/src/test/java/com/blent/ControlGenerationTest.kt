@@ -8,6 +8,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [27, 34])
@@ -104,13 +107,44 @@ class ControlGenerationTest {
         assertThrows(IllegalArgumentException::class.java) { ControlEpoch(Long.MIN_VALUE) }
     }
 
+    private class DeferredUi {
+        private val testThread = Thread.currentThread()
+        private val producerReached = CountDownLatch(1)
+        private val allowPublish = CountDownLatch(1)
+        private val callbacks = LinkedBlockingQueue<() -> Unit>()
+
+        fun dispatch(work: () -> Unit) {
+            if (Thread.currentThread() !== testThread) {
+                producerReached.countDown()
+                check(allowPublish.await(5, TimeUnit.SECONDS)) { "terminal UI fixture was not released" }
+            }
+            callbacks.add(work)
+        }
+
+        fun awaitProducer() {
+            assertTrue("T2722 no asynchronous UI producer reached the handoff",
+                producerReached.await(5, TimeUnit.SECONDS))
+        }
+
+        fun release() = allowPublish.countDown()
+
+        fun drainUntil(settled: () -> Boolean) {
+            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+            while (!settled()) {
+                val next = callbacks.poll((deadline - System.nanoTime()).coerceAtLeast(0),
+                    TimeUnit.NANOSECONDS) ?: return
+                next()
+            }
+        }
+    }
+
     @Test fun t1179QueuedModeCannotSurviveTerminalConnectionCutoff() {
         val sockets = mutableListOf<Socket>()
         val capture = TabletControl(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } }, initialConnectionGeneration = Long.MAX_VALUE - 1)
         val prefs = Prefs(org.robolectric.RuntimeEnvironment.getApplication()).apply { hostToken = "ab".repeat(32); checkUpdates = false; streamOverrides = StreamOverrides() }
-        val callbacks = mutableListOf<() -> Unit>()
+        val ui = DeferredUi()
         val receiver = VideoReceiver { error("T1179 no native video") }
-        val session = SessionCoordinator(prefs, { callbacks.add(it) }, receiver, capture)
+        val session = SessionCoordinator(prefs, ui::dispatch, receiver, capture)
         try {
             session.start(); sockets.single().open()
             receiver.start()
@@ -118,12 +152,14 @@ class ControlGenerationTest {
             capture.control.onModeKnown!!.invoke(true)
             val notice = capture.control.connectionSnapshot
             capture.control.disconnect(); capture.control.connect()
-            callbacks.toList().forEach { it() }
+            ui.awaitProducer()
+            ui.release()
+            ui.drainUntil { old.isCancelled }
             assertFalse(capture.control.isCurrentConnection(notice))
             assertFalse(session.penOnlyMode)
             assertTrue("T1179 terminal close notification did not retire video", old.isCancelled)
             assertEquals(1, sockets.size)
-        } finally { session.stop() }
+        } finally { ui.release(); session.stop() }
     }
 
     @Test fun t1179QueuedRejectionCannotRestoreDeniedSettings() {
