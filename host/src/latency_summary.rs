@@ -9,17 +9,19 @@ pub(crate) fn percentiles(values: &mut [u32]) -> Option<[f64; 3]> {
     let tail = (last as f64 * 0.95).round() as usize;
     // Small windows benefit from sorting; sorted windows avoid partitioning.
     // For larger unsorted windows, each partition only visits its own slice.
-    if values.len() <= 64 {
+    let max = if values.len() <= 64 {
         values.sort_unstable();
+        values[last]
     } else if values.is_sorted() {
-        // Already in rank order.
+        values[last]
     } else if values.is_sorted_by(|a, b| a >= b) {
         values.reverse();
+        values[last]
     } else {
         let (lower, _, _) = values.select_nth_unstable(tail);
         lower.select_nth_unstable(median);
-    }
-    let max = *values[tail..].iter().max()?;
+        *values[tail..].iter().max()?
+    };
     Some([values[median], values[tail], max].map(|micros| f64::from(micros) / 1000.0))
 }
 
