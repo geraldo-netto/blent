@@ -54,13 +54,16 @@ impl IvfPacketizer {
             read = 32;
         }
         let mut header = [0; 12];
-        if input.read(&mut header[..1]).await? == 0 {
+        let filled = input.read(&mut header).await?;
+        if filled == 0 {
             return Ok((read, Vec::new()));
         }
-        input
-            .read_exact(&mut header[1..])
-            .await
-            .context("Truncated IVF frame header")?;
+        if filled != header.len() {
+            input
+                .read_exact(&mut header[filled..])
+                .await
+                .context("Truncated IVF frame header")?;
+        }
         let size = u32::from_le_bytes(header[..4].try_into().unwrap()) as usize;
         self.timestamp_us = blent_config::idle::timestamp_us(
             i128::from(u64::from_le_bytes(header[4..12].try_into().unwrap())),

@@ -107,6 +107,81 @@ async fn packets_for(codec: Codec, data: &[u8]) -> Result<Vec<VideoPacket>> {
     }
 }
 
+struct ReadRequests<R> {
+    reader: R,
+    sizes: Vec<usize>,
+}
+
+impl<R: AsyncRead + Unpin> AsyncRead for ReadRequests<R> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buffer: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        self.sizes.push(buffer.remaining());
+        std::pin::Pin::new(&mut self.reader).poll_read(cx, buffer)
+    }
+}
+
+#[tokio::test]
+async fn t2607_ivf_full_headers_need_one_read_each() {
+    let data = fixture();
+    let mut input = ReadRequests {
+        reader: data.as_slice(),
+        sizes: Vec::new(),
+    };
+    check_two_ivf_frames(&mut input).await;
+    assert_eq!(input.sizes, [32, 12, 6, 12, 3, 12]);
+}
+
+#[tokio::test]
+async fn t2607_ivf_empty_and_every_partial_frame_header() {
+    let data = fixture();
+    let prefix = 32 + 12 + 6;
+    for available in 0..12 {
+        let mut parser = IvfPacketizer::new(Codec::Vp9, Default::default());
+        let mut input = &data[..prefix + available];
+        assert_eq!(parser.read_from(&mut input).await.unwrap().0, prefix);
+        let tail = parser.read_from(&mut input).await;
+        if available == 0 {
+            let (read, packets) = tail.unwrap();
+            assert_eq!(read, 0);
+            assert!(packets.is_empty());
+        } else {
+            let error = tail.err().expect("a partial frame header must fail");
+            assert_eq!(error.to_string(), "Truncated IVF frame header");
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn t2607_buffered_ivf_reads_from_an_owned_native_pipe() {
+    let data = fixture();
+    let (writer, reader) = tokio::net::unix::pipe::pipe().unwrap();
+    writer.writable().await.unwrap();
+    assert_eq!(writer.try_write(&data).unwrap(), data.len());
+    drop(writer);
+    check_two_ivf_frames(&mut tokio::io::BufReader::new(reader)).await;
+}
+
+async fn check_two_ivf_frames(input: &mut (impl AsyncRead + Unpin)) {
+    let mut parser = IvfPacketizer::new(Codec::Vp9, Default::default());
+    for (bytes, timestamp, payload) in [
+        (50, 0, &[0x82, 0x49, 0x83, 0x42, 1, 2][..]),
+        (15, 33_333, &[0x86, 3, 4][..]),
+    ] {
+        let (read, packets) = parser.read_from(input).await.unwrap();
+        assert_eq!(read, bytes);
+        assert_eq!(packets.len(), 1);
+        assert_eq!(packets[0].data.as_ref(), payload);
+        assert_eq!(parser.timestamp_us(), Some(timestamp));
+    }
+    let (read, packets) = parser.read_from(input).await.unwrap();
+    assert_eq!(read, 0);
+    assert!(packets.is_empty());
+}
+
 #[tokio::test]
 async fn t433_stock_av1_preserves_decode_hashes_and_late_join_points() {
     let profile = blent_config::encoding::Profile::new("libaom-av1", 30, 20000, 18).unwrap();
