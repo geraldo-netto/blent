@@ -95,8 +95,45 @@ static void t769_case(conv_pool_t *pool, int scale, int pattern)
     free(source); free(actual); free(expected);
 }
 
+/* T2652: 512 split rows at width 256, a clean plateau, then 512 rows
+ * at width 512. The 131072-pixel quotas end before any empty suffix. */
+static void t2652_boundary(void)
+{
+    enum { W = 640, ROWS = CONV_WEIGHT_ROWS + 1, H = ROWS * 2 };
+    unsigned char *src = calloc(W * H, 4), *dst = malloc(W * H * 3 / 2);
+    assert(src && dst);
+    pixel_row_t spans[ROWS] = {0};
+    unsigned char mask[(ROWS + 7) / 8] = {0};
+    for (int cy = 4; cy < 516; cy++)
+    {
+        mask[cy / 8] |= 1u << (cy % 8);
+        spans[cy] = (pixel_row_t){.end = W, .gap = {64, 320}, .second = {384, 512}};
+    }
+    for (int cy = 520; cy < 1032; cy++)
+    {
+        mask[cy / 8] |= 1u << (cy % 8);
+        spans[cy] = (pixel_row_t){.end = 512};
+    }
+    conv_pool_t pool = CONV_POOL_INITIALIZER;
+    conv_pool_start(&pool, 4);
+    for (int rows = ROWS - 2; rows <= ROWS; rows++)
+    {
+        conv_job_t job = {src, dst, dst + W * H, W, H, W * 4, W, H,
+                          1, 4, rows, mask, spans, PIXEL_BGRA};
+        conv_pool_convert(&pool, &job);
+        assert(pool.last_jobs == 3);
+        assert(pool.jobs[0].cy0 == 4 && pool.jobs[0].cy1 == 516);
+        assert(pool.jobs[1].cy0 == 516 && pool.jobs[1].cy1 == 776);
+        assert(pool.jobs[2].cy0 == 776 && pool.jobs[2].cy1 == rows);
+    }
+    conv_pool_destroy(&pool);
+    free(dst);
+    free(src);
+}
+
 static void t769_suite(void)
 {
+    t2652_boundary();
     const int capacities[] = {1, 4, 8};
     for (unsigned i = 0; i < sizeof(capacities) / sizeof(capacities[0]); i++)
     {

@@ -111,7 +111,7 @@ static void reset_output(struct replay *r) {
 }
 static void convert_tiles(struct replay *r)
 {
-    conv_kernel_t kernel = select_kernel(&r->job, measure_work(&r->job), CONV_SIMD_AUTO);
+    conv_kernel_t kernel = select_kernel(&r->job, measure_work(&r->job, NULL), CONV_SIMD_AUTO);
     conv_job_t job=r->job;
     pixel_row_t spans[ROWS]; job.spans=spans; job.dirty=NULL;
     for(int cy=0;cy<job.oh/2;cy++) {
@@ -128,12 +128,12 @@ static void convert_tiles(struct replay *r)
 
 static size_t source_pixels(const conv_job_t *job)
 {
-    return measure_work(job).width * 2 * job->scale * job->scale;
+    return measure_work(job, NULL).width * 2 * job->scale * job->scale;
 }
 
 static int schedule(conv_pool_t *pool, const conv_job_t *job)
 {
-    conv_work_t work = measure_work(job);
+    conv_work_t work = measure_work(job, pool);
     int count = job_count(pool, job, work);
     if (count > 1)
         prepare_jobs(pool, job, count, work);

@@ -188,7 +188,13 @@ int conv_pool_set_simd(conv_pool_t *pool, conv_simd_t policy) {
     return 1;
 }
 
-typedef struct { int rows; size_t width; int split; } conv_work_t;
+typedef struct
+{
+    int rows;
+    size_t width;
+    int split;
+    const size_t *cumulative;
+} conv_work_t;
 
 #ifdef BLENT_AVX2
 static int avx2_scale(int scale)
@@ -231,15 +237,23 @@ static size_t row_work(const conv_job_t *frame, int cy)
     return width;
 }
 
-static conv_work_t measure_work(const conv_job_t *frame) {
-    conv_work_t work = {0};
-    for (int cy = frame->cy0; cy < frame->cy1; cy++) {
-        if (!row_is_dirty(frame->dirty, cy)) continue;
-        work.rows++;
-        size_t width = row_work(frame, cy);
-        pixel_row_t row = row_span(frame, cy);
-        work.width += width;
-        work.split |= width != (size_t)(row.end - row.begin);
+static conv_work_t measure_work(const conv_job_t *frame, conv_pool_t *pool)
+{
+    size_t *weights = NULL;
+    if (pool && pool->count > 1 && frame->dirty && frame->cy1 <= CONV_WEIGHT_ROWS)
+        weights = pool->cumulative;
+    conv_work_t work = {.cumulative = weights};
+    for (int cy = frame->cy0; cy < frame->cy1; cy++)
+    {
+        if (row_is_dirty(frame->dirty, cy))
+        {
+            work.rows++;
+            size_t width = row_work(frame, cy);
+            pixel_row_t row = row_span(frame, cy);
+            work.width += width;
+            work.split |= width != (size_t)(row.end - row.begin);
+        }
+        if (weights) weights[cy] = work.width;
     }
     return work;
 }
@@ -319,6 +333,21 @@ void conv_pool_start(conv_pool_t *pool, int count) {
     fprintf(stderr, "[evdi-helper] NV12 conversion using %d thread(s)\n", pool->count);
 }
 
+/* First inclusive prefix reaching target. A plateau belongs to the next job.
+ * Taller modes still use bounded sequential partitioning without extra storage. */
+static int cumulative_end(const size_t *weights, int begin, int end, size_t target)
+{
+    while (begin < end)
+    {
+        int mid = begin + (end - begin) / 2;
+        if (weights[mid] < target)
+            begin = mid + 1;
+        else
+            end = mid;
+    }
+    return begin + 1;
+}
+
 static int weighted_end(const conv_job_t *frame, int begin, size_t target, size_t *accumulated) {
     while (begin < frame->cy1 && *accumulated < target) {
         *accumulated += row_work(frame, begin);
@@ -340,7 +369,9 @@ static void prepare_jobs(conv_pool_t *pool, const conv_job_t *frame, int count, 
         if (frame->dirty)
         {
             size_t target = (work.width * (i + 1) + count - 1) / count;
-            begin = weighted_end(frame, begin, target, &accumulated);
+            begin = work.cumulative
+                ? cumulative_end(work.cumulative, frame->cy0, frame->cy1, target)
+                : weighted_end(frame, begin, target, &accumulated);
         }
         else
             begin = frame->cy0 + (frame->cy1 - frame->cy0) * (i + 1) / count;
@@ -358,14 +389,23 @@ static void start_workers(conv_pool_t *pool, int count) {
     pthread_mutex_unlock(&pool->mutex);
 }
 
-void conv_pool_convert(conv_pool_t *pool, const conv_job_t *frame) {
-    if (!pixel_order_valid(frame->order)) { pool->last_jobs = 0; return; }
-    conv_work_t work = (frame->dirty || frame->spans) ? measure_work(frame) : (conv_work_t){0};
+void conv_pool_convert(conv_pool_t *pool, const conv_job_t *frame)
+{
+    if (!pixel_order_valid(frame->order))
+    {
+        pool->last_jobs = 0;
+        return;
+    }
+    conv_work_t work = (frame->dirty || frame->spans) ? measure_work(frame, pool) : (conv_work_t){0};
     pool->kernel = select_kernel(frame, work, pool->simd);
     int count = job_count(pool, frame, work);
     pool->last_jobs = count;
     if (count == 0) return;
-    if (count == 1) { pool->kernel(frame); return; }
+    if (count == 1)
+    {
+        pool->kernel(frame);
+        return;
+    }
     prepare_jobs(pool, frame, count, work);
     start_workers(pool, count);
     pool->kernel(&pool->jobs[0]);   /* caller does its own strip */

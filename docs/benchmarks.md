@@ -32,6 +32,26 @@ Each pattern leaves five empty rows at the end and allows four participants.
 
 All boundaries matched. Timings exclude conversion, worker wakeups and display I/O.
 
+T2652 repeated that comparison against T2568, now storing cumulative work
+during measurement and finding earlier boundaries by binary search.
+Every schedule still inspects 540 mask positions for measurement. The
+new partition reads prefix values instead of reevaluating any rows.
+The same three patterns produced identical job boundaries.
+
+| Damage | Row evaluations before / after | ns per schedule before / after | L1 data loads per schedule before / after |
+|---|---:|---:|---:|
+| Dense | 942 / 540 | 772.0 / 477.2 | 6084 / 4440 |
+| Every fourth row | 400 / 135 | 439.2 / 309.5 | 1886 / 1956 |
+| Two gaps on two of every three rows | 942 / 540 | 1078.3 / 655.3 | 6787 / 4442 |
+
+Loads are Linux `perf stat` user counters over three runs of 200,000 schedules
+per case, including process startup. Miss counts varied too much to infer a
+change in miss rate. Each private pool reserves 2160 `size_t` values
+(17,280 bytes here) and writes 4320 bytes per measured 1080p dirty frame
+when multiple workers are available. The capture owner finishes with the
+array before publishing jobs. Ranges beyond that capacity use the T2568
+scan. Tests compare split widths and plateaus on both sides of that bound.
+
 ## Optimization checks, December 17, 2026
 
 The CPU microbenchmarks used Linux release builds on CPU 4 unless stated
