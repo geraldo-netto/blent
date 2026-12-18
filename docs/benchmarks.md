@@ -1201,6 +1201,34 @@ Two workers had the lowest median latency in both modes in this run.
 These results apply to the synthetic Linux path. Physical USB measurements
 require a separate run.
 
+### VAAPI upload wrapper reuse (T2610)
+
+The encoder keeps a fresh AVFrame wrapper per VAAPI upload. A reusable
+wrapper prototype released its upload reference after the call completed.
+A second upload reused the wrapper address while an independent reference
+kept the first surface's original data and metadata. The probe checked
+both surfaces after pool drop. Forced native acquisition failure returned
+an error and allowed the same wrapper to accept the next frame.
+
+Allocation and free took a median 48.81 ns of caller CPU per header
+versus 27.59 ns for resetting one header across nine paired 500,000-call
+isolated trials. In real VAAPI uploads, the smaller header cost had
+mixed results. Each cell is median caller CPU / elapsed per upload
+over seven alternating pairs on Mesa 26.3.2 and FFmpeg 6.1.
+
+| Owned render node and frame | Fresh wrapper | Reusable wrapper |
+|---|---:|---:|
+| renderD128, 64×64 | 12.11 / 52.17 µs | 11.95 / 66.07 µs |
+| renderD128, 1280×800 | 128.55 / 142.20 µs | 126.30 / 140.52 µs |
+| renderD129, 64×64 | 11.49 / 45.05 µs | 11.52 / 44.63 µs |
+| renderD129, 1280×800 | 130.02 / 286.48 µs | 137.38 / 197.35 µs |
+
+The 64×64 trials timed 300 uploads per run. The larger trials
+timed 80. The production test selection passed for both adapters,
+including native encode and retained-surface readback. The encoder
+may retain frame data after submission, independently of the caller's
+wrapper. [FFmpeg encoder submission contract](https://ffmpeg.org/doxygen/6.1/group__lavc__decoding.html).
+
 ### Display and camera DMA checks
 
 The connected EVDI output was on the platform device `evdi.0`. The two
