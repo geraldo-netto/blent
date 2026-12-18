@@ -51,8 +51,11 @@ class Receiver:
         sequence, index, count, size, payload = parsed
         if not self.expected <= sequence < self.expected + WINDOW:
             return
-        entry = self.pending.setdefault(sequence, (count, size, {}))
-        if entry[:2] != (count, size):
+        entry = self.pending.get(sequence)
+        if entry is None:
+            entry = (count, size, {})
+            self.pending[sequence] = entry
+        elif entry[0] != count or entry[1] != size:
             self.invalid += 1
             return
         parts = entry[2]

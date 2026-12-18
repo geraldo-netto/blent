@@ -58,6 +58,23 @@ class DatagramResearchTests(unittest.TestCase):
             receiver.insert(part)
         self.assertEqual(receiver.peak, 1600)
 
+    def test_t2646_conflicting_fragment_metadata_does_not_replace_an_admitted_frame(self):
+        key = bytes(32)
+        packet = b'a' * 1600
+        receiver = WIRE.Receiver([packet], {0}, key, 0)
+        first, last = WIRE.fragments(key, 0, packet)
+        receiver.insert(last)
+        for size in (1, 1500):
+            receiver.insert(next(WIRE.fragments(key, 0, b'b' * size)))
+        self.assertEqual(receiver.invalid, 2)
+        self.assertEqual(receiver.peak, 448)
+        receiver.insert(last)
+        receiver.insert(first)
+        with patch.object(WIRE.time, 'monotonic', return_value=.001):
+            receiver.drain()
+        self.assertEqual(receiver.complete, [dict(sequence=0, age_ms=1.0)])
+        self.assertEqual(receiver.peak, len(packet))
+
     def test_t608_authenticated_fragments_reject_tamper_and_truncation(self):
         key = bytes(range(32))
         parts = list(WIRE.fragments(key, 0, b'x' * 3000))
