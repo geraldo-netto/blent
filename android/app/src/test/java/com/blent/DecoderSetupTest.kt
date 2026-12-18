@@ -278,7 +278,8 @@ class DecoderSetupTest {
         try {
             for (fps in listOf(30, 90, 60)) {
                 receiver.streamFps = fps
-                assertEquals(false, receiver.setupCodec(surface))
+                val generation = prepareTestSurfaceCodec(receiver, surface)
+                assertEquals(false, ensureTestSurfaceCodec(receiver, generation))
                 assertEquals(fps, FailingCodecShadow.lastFormat!!.getInteger(MediaFormat.KEY_FRAME_RATE))
                 assertEquals(fps * 2, FailingCodecShadow.lastFormat!!.getInteger("operating-rate"))
                 receiver.stop()
@@ -302,9 +303,10 @@ class DecoderSetupTest {
             }.also { threads.add(it) }
         }
         val surface = Surface(android.graphics.SurfaceTexture(1))
+        val generation = prepareTestSurfaceCodec(receiver, surface)
         try {
             for (attempt in 1..2) {
-                assertEquals(false, receiver.setupCodec(surface))
+                assertEquals(false, ensureTestSurfaceCodec(receiver, generation))
                 assertEquals("$stage leaked codec on attempt $attempt", attempt, FailingCodecShadow.releases)
                 assertEquals(threads.size, quits)
                 threads.forEach { it.join(500); assertFalse("Callback thread leaked", it.isAlive) }

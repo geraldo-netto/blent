@@ -180,7 +180,7 @@ class DecoderStartupTest {
         StartupCodecShadow.stage = ""
         val surface = Surface(SurfaceTexture(1))
         val receiver = VideoReceiver { error("T1747 no transport") }
-        org.robolectric.util.ReflectionHelpers.setField(receiver, "isRunning", true)
+        val generation = prepareTestSurfaceCodec(receiver, surface)
         var configured = 0
         receiver.decoder.formatCodec = { _, parameters, hints ->
             configured++
@@ -191,7 +191,7 @@ class DecoderStartupTest {
             MediaCodec.createDecoderByType(parameters.mimeType)
         }
         try {
-            assertTrue(receiver.setupCodec(surface))
+            assertTrue(ensureTestSurfaceCodec(receiver, generation))
             assertEquals(1, configured)
         } finally { receiver.stop(); surface.release() }
     }
@@ -204,7 +204,7 @@ class DecoderStartupTest {
         StartupCodecShadow.stage = ""
         val surface = Surface(SurfaceTexture(1))
         val receiver = VideoReceiver { error("T1749 no transport") }
-        org.robolectric.util.ReflectionHelpers.setField(receiver, "isRunning", true)
+        val generation = prepareTestSurfaceCodec(receiver, surface)
         val calls = mutableListOf<String>()
         receiver.decoder.callbackFactory = { _, _, _ -> object : DecoderInputConsumer {
             override fun install() { calls.add("install"); check(!failInstall) { "T1749 install failure" } }
@@ -216,7 +216,7 @@ class DecoderStartupTest {
             MediaCodec.createDecoderByType(parameters.mimeType)
         }
         try {
-            assertEquals(!failInstall, receiver.setupCodec(surface))
+            assertEquals(!failInstall, ensureTestSurfaceCodec(receiver, generation))
             receiver.decoder.releaseCodec()
             awaitDecoderRetirement(receiver.decoder)
             assertEquals(listOf("install", "close"), calls)
@@ -228,7 +228,7 @@ class DecoderStartupTest {
         val surface = Surface(SurfaceTexture(1))
         val receiver = VideoReceiver { error("T1751 no transport") }
         receiver.smoothVideo = false
-        org.robolectric.util.ReflectionHelpers.setField(receiver, "isRunning", true)
+        val generation = prepareTestSurfaceCodec(receiver, surface)
         val policyCreated = java.util.concurrent.CountDownLatch(1)
         val original = defaultDecoderOutputDriver()
         receiver.decoder.outputDriver = original.copy(policy = { codec, alive, discarded ->
@@ -241,7 +241,7 @@ class DecoderStartupTest {
             MediaCodec.createDecoderByType(parameters.mimeType)
         }
         try {
-            assertTrue(receiver.setupCodec(surface))
+            assertTrue(ensureTestSurfaceCodec(receiver, generation))
             assertTrue(policyCreated.await(2, java.util.concurrent.TimeUnit.SECONDS))
         } finally { receiver.stop(); surface.release() }
     }
@@ -272,14 +272,14 @@ class DecoderStartupTest {
         val receiver = VideoReceiver { error("T497 uses only local codec callbacks") }
         val acknowledgements = mutableListOf<Int>()
         receiver.onFrameRendered = { acknowledgements.add(it.sequence) }
-        org.robolectric.util.ReflectionHelpers.setField(receiver, "isRunning", true)
+        val generation = prepareTestSurfaceCodec(receiver, surface)
         try {
             receiver.decoder.createCodec = { throw IllegalStateException("T497 failed allocation") }
-            assertFalse(receiver.setupCodec(surface))
+            assertFalse(ensureTestSurfaceCodec(receiver, generation))
             assertNull(receiver.decoder.mediaCodec)
             assertEquals(0L, receiver.decoder.discardedOutputs)
             receiver.decoder.createCodec = { MediaCodec.createDecoderByType(it.mimeType) }
-            assertTrue("T497 factory failure retained process startup reservation", receiver.setupCodec(surface))
+            assertTrue("T497 factory failure retained process startup reservation", ensureTestSurfaceCodec(receiver, generation))
             val codec = receiver.decoder.mediaCodec!!
             val listener = StartupCodecShadow.renderedListener!!
             for (seq in 1..VideoReceiver.ACK_EVERY) listener.onFrameRendered(codec, seq.toLong(), 0L)
@@ -322,12 +322,13 @@ class DecoderStartupTest {
         val receiver = VideoReceiver()
         val result = AtomicReference<Boolean?>()
         val error = AtomicReference<Throwable?>()
+        val generation = prepareTestSurfaceCodec(receiver, surface)
         receiver.decoder.createCodec = { mime ->
             StartupCodecShadow.gate("create")
             MediaCodec.createDecoderByType(mime.mimeType)
         }
         val setup = Thread {
-            try { result.set(receiver.setupCodec(surface)) }
+            try { result.set(ensureTestSurfaceCodec(receiver, generation)) }
             catch (failure: Throwable) { error.set(failure) }
         }.apply { start() }
         val stopped = CountDownLatch(1)
@@ -361,11 +362,12 @@ class DecoderStartupTest {
         val allocations = AtomicInteger()
         repeat(3) {
             val recreated = VideoReceiver()
+            val generation = prepareTestSurfaceCodec(recreated, surface)
             recreated.decoder.createCodec = {
                 allocations.incrementAndGet()
                 throw IllegalStateException("T425: replacement bypassed setup ownership")
             }
-            try { assertFalse(recreated.setupCodec(surface)) }
+            try { assertFalse(ensureTestSurfaceCodec(recreated, generation)) }
             finally { recreated.stop() }
         }
         assertEquals("T425: Activity recreation admitted repeated native allocations", 0, allocations.get())

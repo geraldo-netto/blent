@@ -267,7 +267,8 @@ class DecoderWatchdogTest {
             socket = Socket()
             set("socket", socket)
             awaitDecoderRetirement(receiver.decoder)
-            assertEquals(true, receiver.setupCodec(surface))
+            val generation = prepareTestSurfaceCodec(receiver, surface)
+            assertEquals(true, ensureTestSurfaceCodec(receiver, generation))
         }
         fun output(elapsedNanos: Long = 0) {
             now.addAndGet(elapsedNanos)

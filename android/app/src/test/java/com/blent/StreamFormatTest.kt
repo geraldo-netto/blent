@@ -85,7 +85,8 @@ class StreamFormatTest {
             }
             val surface = Surface(SurfaceTexture(1))
             try {
-                assertTrue("T466: negotiated scaled format must configure, attempted=$attempted", f.receiver.setupCodec(surface))
+                val generation = prepareTestSurfaceCodec(f.receiver, surface)
+                assertTrue("T466: negotiated scaled format must configure, attempted=$attempted", ensureTestSurfaceCodec(f.receiver, generation))
                 assertEquals(listOf(DecoderFormat("video/avc", 640, 400, 30)), attempted)
             } finally { f.receiver.stop(); surface.release() }
         }

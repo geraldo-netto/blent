@@ -22,8 +22,6 @@ class FramedDecoderTest {
         val receiver = VideoReceiver { error("T627 must not connect") }
         val surface = Surface(SurfaceTexture(1))
         val choice = DecoderSelection("c2.unisoc.avc.decoder", "h264", "constrained-baseline", 40, 8, false, 120)
-        val method = VideoReceiver::class.java.getDeclaredMethod("ensureSurfaceCodec", Long::class.javaPrimitiveType)
-            .apply { isAccessible = true }
         val attempted = mutableListOf<DecoderFormat>()
         receiver.decoder.createCodec = { attempted.add(it); MediaCodec.createDecoderByType(it.mimeType) }
         try {
@@ -33,7 +31,7 @@ class FramedDecoderTest {
                 (field("surfaceReady").get(receiver) as AtomicBoolean).set(true)
                 field("isRunning").set(receiver, true)
                 val generation = (field("sessionGeneration").get(receiver) as java.util.concurrent.atomic.AtomicLong).get()
-                assertEquals(true, method.invoke(receiver, generation))
+                assertTrue(ensureTestSurfaceCodec(receiver, generation))
                 assertEquals("T627: live surface setup discarded the negotiated decoder", selected, attempted.last().selection)
                 assertEquals(selected?.receipt(), receiver.decoder.configuredSelectionReceipt)
                 receiver.stop()
@@ -50,25 +48,24 @@ class FramedDecoderTest {
         val surface = Surface(SurfaceTexture(1))
         val pending = field("pendingSurface").get(receiver) as AtomicReference<Surface?>
         val ready = field("surfaceReady").get(receiver) as AtomicBoolean
-        val method = VideoReceiver::class.java.getDeclaredMethod("ensureSurfaceCodec", Long::class.javaPrimitiveType)
-            .apply { isAccessible = true }
         var allocations = 0
         receiver.decoder.createCodec = { allocations++; MediaCodec.createDecoderByType(it.mimeType) }
         try {
-            assertEquals(false, method.invoke(receiver, 0L))
+            assertFalse(ensureTestSurfaceCodec(receiver, 0L))
             field("isRunning").set(receiver, true)
-            assertEquals(false, method.invoke(receiver, 0L))
+            assertFalse(ensureTestSurfaceCodec(receiver, 0L))
             pending.set(surface)
-            assertEquals(false, method.invoke(receiver, 0L))
-            assertEquals(0, allocations)
+            assertFalse(ensureTestSurfaceCodec(receiver, 0L))
             ready.set(true)
-            assertEquals(true, method.invoke(receiver, 0L))
+            assertFalse("T2473: a ready Surface cannot admit a stale generation", ensureTestSurfaceCodec(receiver, 1L))
+            assertEquals(0, allocations)
+            assertTrue(ensureTestSurfaceCodec(receiver, 0L))
             val owner = receiver.decoder.mediaCodec
-            assertEquals(true, method.invoke(receiver, 0L))
+            assertTrue(ensureTestSurfaceCodec(receiver, 0L))
             assertSame(owner, receiver.decoder.mediaCodec)
             assertEquals(1, allocations)
             receiver.stop()
-            assertEquals(false, method.invoke(receiver, 0L))
+            assertFalse(ensureTestSurfaceCodec(receiver, 0L))
         } finally { receiver.stop(); surface.release() }
     }
 

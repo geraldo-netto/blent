@@ -360,9 +360,6 @@ internal class VideoReceiver(initialRoutes: DisplayRoutes? = AdbDisplayRoutes.cr
         }) { "Unable to configure framed video decoder" }
     }
 
-    internal fun setupCodec(surface: Surface): Boolean =
-        decoder.setupCodec(surface, DecoderFormat(mimeType, formatWidth, formatHeight, streamFps, selection = decoderSelection))
-
     internal fun feedDecoder(
         generation: Long, codec: MediaCodec, data: ByteArray, offset: Int, size: Int,
         isConfig: Boolean, presentationTimeUs: Long, arrivalNanos: Long = System.nanoTime(),
