@@ -48,7 +48,7 @@ fn t1045_no_viewer_denies_work_even_without_machine_support_or_ack() {
         "T1045 empty session still creates work"
     );
     let receiver = video.subscribe(None).unwrap();
-    assert!(!video.viewer_activity().liveness_ready());
+    assert!(!video.viewer_activity().membership().liveness_ready);
     let original = work.begin().unwrap();
     assert!(work.permits(&original));
     drop(receiver);
@@ -204,7 +204,7 @@ fn t1045_acknowledgement_is_not_a_viewer_or_capture_authority() {
     assert!(source.supported());
     assert!(work.begin().is_none());
     let receiver = video.subscribe(Some(source)).unwrap();
-    assert!(video.viewer_activity().liveness_ready());
+    assert!(video.viewer_activity().membership().liveness_ready);
     assert!(work.begin().is_some());
     drop(receiver);
     assert!(work.begin().is_none());

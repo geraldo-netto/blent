@@ -1037,3 +1037,43 @@ async fn t1115_unknown_view_observations_decline_before_worker_admission() {
         "T1115: unsupported viewer observations consumed an idle worker"
     );
 }
+
+struct ReadyViewer(AtomicBool);
+impl blent::capture_contract::LivenessCapability for ReadyViewer {
+    fn supported(&self) -> bool {
+        self.0.load(Ordering::Acquire)
+    }
+
+    fn changed(&self) -> blent::capture_contract::Signal<'static> {
+        Box::pin(std::future::pending())
+    }
+}
+
+#[tokio::test]
+async fn t2658_unchanged_observes_original_membership_and_rechecks_before_effects() {
+    let (video, initial) = blent::video_queue::channel(8, Default::default(), Default::default());
+    drop(initial);
+    let source = Arc::new(ReadyViewer(AtomicBool::new(true)));
+    let original = video.subscribe(Some(source.clone())).unwrap();
+    let mode = Mode::Unchanged;
+    let subjects = subjects::Subjects::new(mode, video.viewer_activity());
+    let notice = subjects.changed(mode);
+    let tracker = LatencyTracker::new();
+    let evidence = evidence(&tracker);
+    let _activity = tracker.encoder_activity(evidence.clone());
+    let stop = worker::Stop::default();
+    assert!(subjects.ready());
+    assert!(subjects.current(mode, &evidence, &stop).permits());
+
+    source.0.store(false, Ordering::Release);
+    assert!(!subjects.permits(mode, &evidence, &stop));
+    drop(original);
+    let _replacement = video
+        .subscribe(Some(Arc::new(ReadyViewer(AtomicBool::new(true)))))
+        .unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(1), notice)
+        .await
+        .unwrap();
+    assert!(!subjects.ready());
+    assert!(!subjects.permits(mode, &evidence, &stop));
+}

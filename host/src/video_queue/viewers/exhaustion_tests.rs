@@ -20,7 +20,7 @@ fn t1177_denial_keeps_original_presence_capability_and_subscription() {
     video.set_viewer_epoch_for_test(u64::MAX - 1);
     let original = video.subscribe(Some(Arc::new(Capability(true))));
     let before = video.viewers.presence().unwrap();
-    assert!(video.viewers.liveness_ready());
+    assert!(video.viewers.membership().liveness_ready);
     let notice = video.viewers.changed();
     let capability = Arc::new(Capability(false));
     for _ in 0..3 {
@@ -29,7 +29,7 @@ fn t1177_denial_keeps_original_presence_capability_and_subscription() {
         assert_eq!(video.viewers.members.lock().unwrap().entries.len(), 1);
         assert_eq!(video.viewers.epoch(), u64::MAX);
         assert!(video.viewers.presence().unwrap().continues(&before));
-        assert!(video.viewers.liveness_ready());
+        assert!(video.viewers.membership().liveness_ready);
         assert_eq!(Arc::strong_count(&capability), 1);
         drop(denied);
     }
@@ -42,7 +42,7 @@ fn t1177_denial_keeps_original_presence_capability_and_subscription() {
     assert_eq!(video.receiver_count(), 0);
     assert!(video.viewers.members.lock().unwrap().entries.is_empty());
     assert!(!video.viewers.presence().unwrap().present());
-    assert!(!video.viewers.liveness_ready());
+    assert!(!video.viewers.membership().liveness_ready);
     assert!(retained_observation.now_or_never().is_some());
 }
 

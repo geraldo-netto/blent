@@ -1,5 +1,7 @@
 //! Original receiver membership and borrowed capability sources. No copied grants.
-use crate::capture_contract::{LivenessCapability, Signal, ViewerActivity, ViewerPresence};
+use crate::capture_contract::{
+    LivenessCapability, Signal, ViewerActivity, ViewerMembership, ViewerPresence,
+};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc, Mutex, Weak,
@@ -30,6 +32,27 @@ impl Members {
     fn held(&self, now: Instant) -> Option<Instant> {
         self.held_until
             .filter(|until| self.entries.is_empty() && now < *until)
+    }
+
+    fn presence(&self, now: Instant) -> ViewerPresence {
+        // A held group counts as one viewer; it has no liveness source.
+        let held = self.held(now).is_some();
+        ViewerPresence::new(
+            self.entries.len().max(usize::from(held)),
+            self.continuity.clone(),
+        )
+    }
+
+    fn liveness_ready(&self) -> bool {
+        !self.entries.is_empty()
+            && self.entries.iter().all(|entry| {
+                entry.upgrade().is_some_and(|entry| {
+                    entry
+                        .capability
+                        .as_ref()
+                        .is_some_and(|source| source.supported())
+                })
+            })
     }
 }
 
@@ -85,30 +108,20 @@ impl Registry {
 
 impl ViewerActivity for Registry {
     fn presence(&self) -> Option<ViewerPresence> {
-        // A held group counts as one viewer; it has no liveness source.
         let members = self.members.lock().unwrap();
-        let held = members.held(Instant::now()).is_some();
-        Some(ViewerPresence::new(
-            members.entries.len().max(usize::from(held)),
-            members.continuity.clone(),
-        ))
+        Some(members.presence(Instant::now()))
     }
 
     fn epoch(&self) -> u64 {
         self.epoch.load(Ordering::Acquire)
     }
 
-    fn liveness_ready(&self) -> bool {
+    fn membership(&self) -> ViewerMembership {
         let members = self.members.lock().unwrap();
-        !members.entries.is_empty()
-            && members.entries.iter().all(|entry| {
-                entry.upgrade().is_some_and(|entry| {
-                    entry
-                        .capability
-                        .as_ref()
-                        .is_some_and(|source| source.supported())
-                })
-            })
+        ViewerMembership {
+            presence: Some(members.presence(Instant::now())),
+            liveness_ready: members.liveness_ready(),
+        }
     }
 
     fn changed(&self) -> Signal<'static> {

@@ -24,12 +24,12 @@ async fn t2505_reconnect_within_grace_keeps_the_original_viewer_group() {
     let first = video.subscribe(None).unwrap();
     let original = video.viewers.presence().unwrap();
     drop(first);
-    let held = video.viewers.presence().unwrap();
+    let held = video.viewers.membership();
     assert!(
-        held.continues(&original),
+        held.presence.unwrap().continues(&original),
         "T2505: viewer loss ended the group"
     );
-    assert!(!video.viewers.liveness_ready());
+    assert!(!held.liveness_ready);
     assert_eq!(video.receiver_count(), 0);
     tokio::time::advance(GRACE - TICK).await;
     let second = video.subscribe(None).unwrap();

@@ -26,15 +26,19 @@ impl Subjects {
     pub(super) fn same_epoch(&self) -> bool {
         self.viewers.epoch() == self.epoch
     }
-    fn continuous(&self) -> bool {
-        self.original.as_ref().is_some_and(|original| {
-            self.viewers
-                .presence()
-                .is_some_and(|current| current.continues(original))
-        })
+    fn continuous(&self, presence: Option<&ViewerPresence>) -> bool {
+        presence
+            .zip(self.original.as_ref())
+            .is_some_and(|(current, original)| current.continues(original))
     }
     pub(super) fn ready(&self) -> bool {
-        self.same_epoch() && self.continuous() && self.viewers.liveness_ready()
+        if !self.same_epoch() || self.original.is_none() {
+            return false;
+        }
+        let membership = self.viewers.membership();
+        membership.liveness_ready
+            && self.continuous(membership.presence.as_ref())
+            && self.same_epoch()
     }
     pub(super) fn current(
         &self,
@@ -45,10 +49,12 @@ impl Subjects {
         if mode != Mode::Unchanged {
             return Conditions::default(); // Legacy cadence has no liveness dependency.
         }
+        let original_live = evidence.active() && stop.active();
+        let membership = self.viewers.membership();
         Conditions {
-            original_live: evidence.active() && stop.active(),
-            viewers_present: self.same_epoch() && self.continuous(),
-            liveness_ready: self.viewers.liveness_ready(),
+            original_live,
+            viewers_present: self.same_epoch() && self.continuous(membership.presence.as_ref()),
+            liveness_ready: membership.liveness_ready,
         }
     }
     pub(super) fn permits(

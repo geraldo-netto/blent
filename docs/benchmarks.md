@@ -1676,6 +1676,17 @@ from 12,800,000 to 90,000 and mean time under lock per check fell from
 91.5 to 7.3 ns in the median paired batches. The measurement includes
 the timer probes and treats a skipped lock as zero held time.
 
+T2658 reads viewer continuity and readiness under one membership lock
+per Unchanged observation. The idle worker still arms change notices
+before observing and performs separate checks before publishing a
+lease effect. In a release fixture using the production registry with
+synthetic supported capabilities, 250,000 observations acquired the
+membership lock 250,000 times instead of 500,000. Across 11 paired
+batches per configuration, median time per observation was 23 versus
+26 ns for one viewer, 32 versus 36 ns for four, and 70 versus 72 ns
+for 16. The timed fixture omits the lock-count instrumentation and
+measures uncontended membership reads without native lease operations.
+
 T2659 compared the trial's sorted percentile calculation with a fixed
 256-entry stack array and with a reused vector on Rust 1.100.1.
 Each shape had nine alternating 50,000-call batches against synthetic

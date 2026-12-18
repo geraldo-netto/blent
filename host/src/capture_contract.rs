@@ -44,6 +44,13 @@ impl ViewerPresence {
     }
 }
 
+/// Presence and liveness of the same observed membership. Readiness is false
+/// when the composition lacks a current grant for any member.
+pub struct ViewerMembership {
+    pub presence: Option<ViewerPresence>,
+    pub liveness_ready: bool,
+}
+
 pub trait ViewerActivity: Send + Sync {
     /// None explicitly denotes a composition without viewer-presence observation.
     fn presence(&self) -> Option<ViewerPresence> {
@@ -52,10 +59,13 @@ pub trait ViewerActivity: Send + Sync {
 
     /// Monotonic connection epoch; a changed value invalidates idle evidence.
     fn epoch(&self) -> u64;
-    /// True only with viewers present and every original liveness source active.
-    /// Unmanaged or closed sources deny peer-dependent pausing.
-    fn liveness_ready(&self) -> bool {
-        false
+    /// Observe continuity and readiness together. An adapter with readiness
+    /// evidence must bind both fields to the same membership observation.
+    fn membership(&self) -> ViewerMembership {
+        ViewerMembership {
+            presence: self.presence(),
+            liveness_ready: false,
+        }
     }
     /// Arm before reading current state. Unsupported compositions have no wake.
     fn changed(&self) -> Signal<'static> {

@@ -10,7 +10,7 @@ async fn ready(viewers: &dyn ViewerActivity) {
     timeout(Duration::from_millis(100), async {
         loop {
             let changed = viewers.changed();
-            if viewers.liveness_ready() {
+            if viewers.membership().liveness_ready {
                 return;
             }
             changed.await;
@@ -31,18 +31,18 @@ async fn t1041_capture_observes_original_grant_and_denies_unmanaged_or_closed_so
     assert_eq!(video.viewer_activity().epoch(), 1);
     grant.send_replace(true);
     assert!(
-        !viewers.liveness_ready(),
+        !viewers.membership().liveness_ready,
         "T1041 unmanaged consumer was ignored"
     );
     drop(raw);
     ready(viewers.as_ref()).await;
     drop(grant);
     assert!(
-        !viewers.liveness_ready(),
+        !viewers.membership().liveness_ready,
         "T1041 closed grant remained eligible"
     );
     drop(original);
-    assert!(!viewers.liveness_ready());
+    assert!(!viewers.membership().liveness_ready);
 }
 
 #[tokio::test]
@@ -64,12 +64,12 @@ async fn t1041_authenticated_socket_presence_reaches_capture_and_peer_loss_revok
     ));
     peer.write_all("a".repeat(64).as_bytes()).await.unwrap();
     peer.read_exact(&mut [0; 8]).await.unwrap();
-    assert!(viewers.liveness_ready());
+    assert!(viewers.membership().liveness_ready);
     ready(viewers.as_ref()).await;
     drop(peer);
     let _ = owner.await.unwrap();
     assert_eq!(video.receiver_count(), 0);
-    assert!(!viewers.liveness_ready());
+    assert!(!viewers.membership().liveness_ready);
 }
 
 #[tokio::test]
@@ -93,31 +93,31 @@ async fn t1041_mixed_original_viewers_wake_on_presence_and_unmanaged_departure()
     let (first, capability) = presence::channel();
     let _first = video.subscribe(Some(Arc::new(capability))).unwrap();
     first.send_replace(true);
-    assert!(viewers.liveness_ready());
+    assert!(viewers.membership().liveness_ready);
     let added = viewers.changed();
     let (second, capability) = presence::channel();
     second.send_replace(false); // Deliberate revoked-source control.
     let second_reader = video.subscribe(Some(Arc::new(capability))).unwrap();
-    assert!(!viewers.liveness_ready());
+    assert!(!viewers.membership().liveness_ready);
     timeout(Duration::from_millis(100), added).await.unwrap();
     let acknowledged = viewers.changed();
     second.send_replace(true);
     timeout(Duration::from_millis(100), acknowledged)
         .await
         .unwrap();
-    assert!(viewers.liveness_ready());
+    assert!(viewers.membership().liveness_ready);
     let unmanaged = video.subscribe(None).unwrap();
     let departed = viewers.changed();
-    assert!(!viewers.liveness_ready());
+    assert!(!viewers.membership().liveness_ready);
     drop(unmanaged);
     timeout(Duration::from_millis(100), departed).await.unwrap();
-    assert!(viewers.liveness_ready());
+    assert!(viewers.membership().liveness_ready);
     let lost = viewers.changed();
     drop(second);
     timeout(Duration::from_millis(100), lost).await.unwrap();
-    assert!(!viewers.liveness_ready());
+    assert!(!viewers.membership().liveness_ready);
     drop(second_reader);
-    assert!(viewers.liveness_ready());
+    assert!(viewers.membership().liveness_ready);
 }
 
 #[tokio::test]
@@ -138,12 +138,12 @@ async fn t1041_late_original_notices_never_grant_replacement_membership() {
         timeout(Duration::from_millis(100), retained_notice)
             .await
             .unwrap();
-        assert!(!viewers.liveness_ready());
+        assert!(!viewers.membership().liveness_ready);
         new.send_replace(true);
-        assert!(viewers.liveness_ready());
+        assert!(viewers.membership().liveness_ready);
         drop(replacement);
         assert_eq!(video.receiver_count(), 0);
-        assert!(!viewers.liveness_ready());
+        assert!(!viewers.membership().liveness_ready);
     }
 }
 
@@ -159,13 +159,13 @@ async fn t1041_read_only_wait_is_idle_and_closed_sources_do_not_spin() {
     grant.send_replace(true);
     let original = video.subscribe(Some(Arc::new(capability))).unwrap();
     drop(grant);
-    assert!(!viewers.liveness_ready());
+    assert!(!viewers.membership().liveness_ready);
     assert!(timeout(Duration::from_millis(10), viewers.changed())
         .await
         .is_err());
     drop(original);
     let unsupported = std::sync::atomic::AtomicU64::new(0);
-    assert!(!unsupported.liveness_ready());
+    assert!(!unsupported.membership().liveness_ready);
     assert!(timeout(Duration::from_millis(10), unsupported.changed())
         .await
         .is_err());
