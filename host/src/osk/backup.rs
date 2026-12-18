@@ -39,3 +39,20 @@ pub(super) fn save(
         blent_config::file_storage::PublishOptions::PRESERVE_SYNC_PARENT,
     )
 }
+
+// A settled preference or a newer live preference may replace the stored state.
+pub(super) fn replace(path: &Path, state: &str) -> io::Result<()> {
+    blent_config::file_storage::publish(
+        path,
+        state.as_bytes(),
+        blent_config::file_storage::PublishOptions::REPLACE_SYNC_PARENT,
+    )
+}
+
+pub(super) fn remove(path: &Path) -> io::Result<()> {
+    match std::fs::remove_file(path) {
+        Ok(()) => sync_directory(path),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => sync_directory(path),
+        Err(error) => Err(error),
+    }
+}

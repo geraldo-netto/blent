@@ -277,6 +277,8 @@ Blent saves KDE's keyboard setting before suppressing it while touch devices
 exist, then attempts restoration. Invalid/unreadable saved state prevents a new
 suppression; failed persistence also leaves the keyboard unchanged (T334).
 Restoration failures are logged and the saved state is retained for retry.
+Once restoration is recorded, a failed file removal leaves a cleanup record
+that Blent can retry without changing the keyboard again.
 
 If the keyboard remains disabled, inspect the log and restore your desired mode
 in **System Settings → Virtual Keyboard**. Repair a damaged saved state before

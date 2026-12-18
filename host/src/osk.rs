@@ -23,6 +23,13 @@ const OBJECT: &str = "/VirtualKeyboard";
 const IFACE: &str = "org.kde.kwin.VirtualKeyboard";
 /// Only when explicitly asked for, rather than on touch input.
 const MODE_MANUAL: &str = "0";
+const RESTORED: &str = "restored";
+
+#[derive(Debug, PartialEq, Eq)]
+enum SavedPreference {
+    Pending(String),
+    Restored,
+}
 
 mod backup;
 mod operation;
@@ -94,15 +101,17 @@ fn valid_mode(raw: &str) -> Option<&str> {
     }
 }
 
-fn read_backup(path: &Path) -> io::Result<Option<String>> {
-    backup::read(path)?.map_or(Ok(None), |raw| {
-        valid_mode(&raw)
-            .map(str::to_owned)
-            .map(Some)
-            .ok_or_else(|| {
-                io::Error::new(io::ErrorKind::InvalidData, "invalid keyboard restore state")
-            })
-    })
+fn read_backup(path: &Path) -> io::Result<Option<SavedPreference>> {
+    backup::read(path)?.as_deref().map(parse_backup).transpose()
+}
+
+fn parse_backup(raw: &str) -> io::Result<SavedPreference> {
+    if raw == RESTORED {
+        return Ok(SavedPreference::Restored);
+    }
+    valid_mode(raw)
+        .map(|mode| SavedPreference::Pending(mode.to_owned()))
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "invalid keyboard restore state"))
 }
 
 async fn backup_ready<Get, GetFuture>(path: &Path, get: Get) -> bool
@@ -110,14 +119,13 @@ where
     Get: FnOnce() -> GetFuture,
     GetFuture: std::future::Future<Output = Option<String>>,
 {
-    match read_backup(path) {
-        Ok(Some(_)) => return true,
-        Ok(None) => {}
+    let saved = match read_backup(path) {
+        Ok(saved) => saved,
         Err(error) => {
             warn!("Cannot use keyboard restore state at {:?}: {} — leaving keyboard unchanged; repair the saved state before retrying", path, error);
             return false;
         }
-    }
+    };
     let current = get().await;
     let Some(mode) = current.as_deref().and_then(valid_mode) else {
         warn!("KWin's virtual keyboard mode is unavailable or unsupported — leaving it alone");
@@ -126,46 +134,106 @@ where
     if mode == MODE_MANUAL {
         return false;
     }
-    if let Err(error) = save_backup_with(path, |file| file.write_all(mode.as_bytes())) {
-        warn!(
-            "Could not durably save keyboard state: {} — leaving it alone",
-            error
-        );
+    if let Err(error) = save_current_preference(path, saved, mode) {
+        warn!("Could not durably save keyboard state: {error} — leaving it alone");
         return false;
     }
     true
+}
+
+fn save_current_preference(
+    path: &Path,
+    saved: Option<SavedPreference>,
+    mode: &str,
+) -> io::Result<()> {
+    match saved {
+        None => save_backup_with(path, |file| file.write_all(mode.as_bytes())),
+        Some(SavedPreference::Pending(previous)) if previous == mode => Ok(()),
+        Some(_) => backup::replace(path, mode),
+    }
 }
 
 async fn restore_unlocked(commands: &dyn CommandPort) {
     let Some(path) = state_path() else { return };
     restore_from(
         &path,
+        || get_mode(commands),
         |saved| async move { set_mode(commands, &saved).await },
     )
     .await;
 }
 
-async fn restore_from<F, Fut>(path: &std::path::Path, apply: F)
+async fn restore_from<Get, GetFuture, Apply, ApplyFuture>(path: &Path, get: Get, apply: Apply)
 where
-    F: FnOnce(String) -> Fut,
-    Fut: std::future::Future<Output = bool>,
+    Get: FnOnce() -> GetFuture,
+    GetFuture: std::future::Future<Output = Option<String>>,
+    Apply: FnOnce(String) -> ApplyFuture,
+    ApplyFuture: std::future::Future<Output = bool>,
+{
+    restore_with_cleanup(path, get, apply, backup::remove).await;
+}
+
+async fn restore_with_cleanup<Get, GetFuture, Apply, ApplyFuture>(
+    path: &Path,
+    get: Get,
+    apply: Apply,
+    remove: impl FnOnce(&Path) -> io::Result<()>,
+) where
+    Get: FnOnce() -> GetFuture,
+    GetFuture: std::future::Future<Output = Option<String>>,
+    Apply: FnOnce(String) -> ApplyFuture,
+    ApplyFuture: std::future::Future<Output = bool>,
 {
     let saved = match read_backup(path) {
         Ok(Some(saved)) => saved,
         Ok(None) => return,
         Err(error) => {
-            warn!(
-                "Keyboard restore state is unusable: {} — retained for repair",
-                error
-            );
+            warn!("Keyboard restore state is unusable: {error} — retained for repair");
             return;
         }
     };
-    if apply(saved).await {
-        info!("On-screen keyboard setting restored");
-        let _ = std::fs::remove_file(path);
-    } else {
-        warn!("Keyboard restoration failed — saved setting retained for retry");
+    if let SavedPreference::Pending(saved) = saved {
+        if !restore_pending(saved, get, apply).await {
+            return;
+        }
+        // Durably retire the preference before unlink so cleanup can retry after restart.
+        if let Err(error) = backup::replace(path, RESTORED) {
+            warn!("Could not durably settle keyboard restore state: {error}");
+            return;
+        }
+    }
+    if let Err(error) = remove(path) {
+        warn!("Could not clean up settled keyboard restore state: {error}");
+    }
+}
+
+async fn restore_pending<Get, GetFuture, Apply, ApplyFuture>(
+    saved: String,
+    get: Get,
+    apply: Apply,
+) -> bool
+where
+    Get: FnOnce() -> GetFuture,
+    GetFuture: std::future::Future<Output = Option<String>>,
+    Apply: FnOnce(String) -> ApplyFuture,
+    ApplyFuture: std::future::Future<Output = bool>,
+{
+    let current = get().await;
+    match current.as_deref().and_then(valid_mode) {
+        Some(MODE_MANUAL) => {
+            if apply(saved).await {
+                info!("On-screen keyboard setting restored");
+                true
+            } else {
+                warn!("Keyboard restoration failed — saved setting retained for retry");
+                false
+            }
+        }
+        Some(_) => true,
+        None => {
+            warn!("KWin's virtual keyboard mode is unavailable — saved setting retained for retry");
+            false
+        }
     }
 }
 
@@ -225,6 +293,10 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+    async fn manual_mode() -> Option<String> {
+        Some(MODE_MANUAL.into())
+    }
+
     struct NoKeyboardCommands;
 
     impl CommandPort for NoKeyboardCommands {
@@ -237,6 +309,73 @@ mod tests {
         > {
             panic!("T2245 invalid backup home reached a desktop command");
         }
+    }
+
+    struct SimulatedKeyboard(AtomicUsize);
+
+    impl CommandPort for SimulatedKeyboard {
+        fn output<'a>(
+            &'a self,
+            program: &'a str,
+            args: &'a [&'a str],
+        ) -> std::pin::Pin<
+            Box<dyn std::future::Future<Output = io::Result<std::process::Output>> + Send + 'a>,
+        > {
+            use std::os::unix::process::ExitStatusExt;
+            assert_eq!(program, "busctl");
+            assert_eq!(&args[..2], &["--user", "get-property"]);
+            let stdout = match args.last().copied() {
+                Some("available") => b"b true".to_vec(),
+                Some("mode") => b"i 0".to_vec(),
+                _ => panic!("unexpected keyboard property"),
+            };
+            Box::pin(async move {
+                Ok(std::process::Output {
+                    status: std::process::ExitStatus::from_raw(0),
+                    stdout,
+                    stderr: Vec::new(),
+                })
+            })
+        }
+
+        fn set_property(
+            &self,
+            request: crate::native_commands::Property,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = io::Result<()>> + Send + '_>>
+        {
+            assert_eq!(request.path, OBJECT);
+            assert_eq!(request.interface, IFACE);
+            assert_eq!(request.name, "mode");
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Box::pin(async { Ok(()) })
+        }
+    }
+
+    #[tokio::test]
+    async fn t2381_restoration_uses_the_native_keyboard_port_in_the_user_data_directory() {
+        const CHILD: &str = "BLENT_T2381_OSK_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            let path = state_path().unwrap();
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "1").unwrap();
+            let commands = SimulatedKeyboard(AtomicUsize::new(0));
+            restore_unlocked(&commands).await;
+            assert_eq!(commands.0.load(Ordering::SeqCst), 1);
+            assert!(!path.exists());
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "osk::tests::t2381_restoration_uses_the_native_keyboard_port_in_the_user_data_directory"])
+            .env("HOME", root.path())
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stdout)
+        );
     }
 
     #[tokio::test]
@@ -291,7 +430,7 @@ mod tests {
                 !suppressed.load(Ordering::SeqCst),
                 "T334: suppressed with invalid backup {contents:?}"
             );
-            restore_from(&path, |_| async {
+            restore_from(&path, manual_mode, |_| async {
                 panic!("T334: invalid saved mode reached D-Bus")
             })
             .await;
@@ -318,7 +457,84 @@ mod tests {
             !suppressed.load(Ordering::SeqCst),
             "T334: unreadable backup allowed suppression"
         );
-        restore_from(&path, |_| async { panic!("T334: unreadable mode applied") }).await;
+        restore_from(&path, manual_mode, |_| async {
+            panic!("T334: unreadable mode applied")
+        })
+        .await;
+        assert!(path.is_dir());
+    }
+
+    #[tokio::test]
+    async fn t2381_suppression_saves_the_live_preference_after_restart() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("osk-restore");
+        std::fs::write(&path, "1").unwrap();
+        let suppressed = AtomicBool::new(false);
+        disable_from(
+            &path,
+            || async { Some("2".into()) },
+            || async {
+                suppressed.store(true, Ordering::SeqCst);
+                true
+            },
+        )
+        .await;
+        assert!(suppressed.load(Ordering::SeqCst));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "2");
+    }
+
+    #[tokio::test]
+    async fn t2381_unlink_failure_survives_restart_without_reapplying_the_backup() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("osk-restore");
+        std::fs::write(&path, "1").unwrap();
+        restore_with_cleanup(
+            &path,
+            manual_mode,
+            |saved| async move {
+                assert_eq!(saved, "1");
+                true
+            },
+            |_| Err(io::ErrorKind::PermissionDenied.into()),
+        )
+        .await;
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), RESTORED);
+        // After the acknowledged restoration, the user explicitly selects manual mode.
+        restore_from(&path, manual_mode, |_| async {
+            panic!("a completed restoration cannot overwrite a later keyboard change")
+        })
+        .await;
+        assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn t2381_changed_live_mode_is_preserved_after_unavailable_query() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("osk-restore");
+        std::fs::write(&path, "1").unwrap();
+        restore_from(
+            &path,
+            || async { None },
+            |_| async { panic!("an unavailable keyboard mode does not admit a write") },
+        )
+        .await;
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "1");
+        restore_from(
+            &path,
+            || async { Some("2".into()) },
+            |_| async { panic!("an old backup cannot overwrite a live user preference") },
+        )
+        .await;
+        assert!(!path.exists());
+    }
+
+    #[test]
+    fn t2381_cleanup_can_retry_after_removal_and_reports_other_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("osk-restore");
+        backup::remove(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        assert!(backup::remove(&path).is_err());
         assert!(path.is_dir());
     }
 
@@ -327,10 +543,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("osk-restore");
         std::fs::write(&path, "2\n").unwrap();
-        let mode = AtomicUsize::new(1);
+        let mode = AtomicUsize::new(2);
         disable_from(
             &path,
-            || async { panic!("T334: keep the previous user's value") },
+            || async { Some("2".into()) },
             || async {
                 mode.store(0, Ordering::SeqCst);
                 true
@@ -339,9 +555,9 @@ mod tests {
         .await;
         assert_eq!(mode.load(Ordering::SeqCst), 0);
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "2\n");
-        restore_from(&path, |_| async { false }).await;
+        restore_from(&path, manual_mode, |_| async { false }).await;
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "2\n");
-        restore_from(&path, |saved| {
+        restore_from(&path, manual_mode, |saved| {
             mode.store(saved.parse().unwrap(), Ordering::SeqCst);
             async { true }
         })
@@ -385,7 +601,10 @@ mod tests {
                 &path,
                 || async { Some(current.into()) },
                 || async {
-                    assert_eq!(read_backup(&path).unwrap().as_deref(), Some(current));
+                    assert_eq!(
+                        read_backup(&path).unwrap(),
+                        Some(SavedPreference::Pending(current.into()))
+                    );
                     suppressed.store(true, Ordering::SeqCst);
                     true
                 },
@@ -433,7 +652,7 @@ mod tests {
                 || async { panic!("T334: nonregular backup allowed suppression") },
             )
             .await;
-            restore_from(path, |_| async {
+            restore_from(path, manual_mode, |_| async {
                 panic!("T334: nonregular backup restored")
             })
             .await;
@@ -535,18 +754,18 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("osk-restore");
         std::fs::write(&path, "2").unwrap();
-        restore_from(&path, |value| async move {
+        restore_from(&path, manual_mode, |value| async move {
             assert_eq!(value, "2");
             false
         })
         .await;
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "2");
-        restore_from(&path, |value| async move {
+        restore_from(&path, manual_mode, |value| async move {
             assert_eq!(value, "2");
             true
         })
         .await;
         assert!(!path.exists());
-        restore_from(&path, |_| async { panic!("already restored") }).await;
+        restore_from(&path, manual_mode, |_| async { panic!("already restored") }).await;
     }
 }

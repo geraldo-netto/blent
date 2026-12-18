@@ -1350,14 +1350,22 @@ trust boundaries, update checks and uninstall behavior.
 
 ### Keyboard restoration state
 
-KWin keyboard suppression requires a valid restore mode (0, 1 or 2). A saved
-mode from an interrupted run takes precedence over the current desktop value.
-New state is written and synchronized in a temporary file, published without
-replacing an existing backup, and followed by a directory sync before suppression.
-An empty, invalid, unreadable or nonregular `~/.local/share/blent/osk-restore`
-file leaves the live keyboard unchanged and is retained for manual repair.
-Failed D-Bus restoration retains valid state for retry. These rules also apply
-when the KWin mode interface is absent: Blent leaves the keyboard unchanged.
+KWin keyboard suppression reads the live mode (0, 1 or 2). Before switching
+from a nonmanual mode to manual, Blent durably saves the live preference,
+replacing a stale record when needed. State is written and synchronized in a
+temporary file, published atomically, and followed by a directory sync.
+Restoration applies a pending preference only while KWin still reports manual
+mode. A live nonmanual preference takes precedence. An empty, invalid,
+unreadable or nonregular `~/.local/share/blent/osk-restore` file leaves the live
+keyboard unchanged and is retained for repair. An unavailable mode or failed
+D-Bus restoration leaves a pending preference for retry.
+
+After restoration succeeds or a live preference has superseded the backup,
+Blent durably records that only file cleanup remains. A failed unlink is logged
+and retried without another keyboard write, including after daemon restart.
+An abrupt exit or storage failure before recording restoration completion leaves
+the pending preference. Recovery still consults the live mode in that case.
+KWin's mode value alone cannot identify who selected manual mode.
 
 Capture keeps runtime-directory and FIFO paths as native `PathBuf`/`OsString`
 values through creation, helper and encoder arguments, in-process reads,

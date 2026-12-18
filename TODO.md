@@ -206,7 +206,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2381 | open | medium | small | host/src/osk.rs:114,166 reuses an existing keyboard backup without consulting the current setting and silently ignores deletion failure after successful restoration. A later attach can restore an obsolete preference. Retain a recoverable cleanup outcome and handle a user setting change between sessions. Exercise unlink failure, restart and retry. |
 | T2593 | open | low | small | host/src/input/mapping/x11.rs:35 collects a lines vector and fields per line, including property rows. Compare streaming header and property groups. Measure allocations on long bounded xrandr output and verify connected state, geometry, primary selection and block boundaries. |
 | T2594 | open | low | small | host/src/input/mapping/x11.rs:13 concatenates EDID hex into a String before decoding. Compare direct row decoding into bounded bytes. Measure temporary storage. Keep the extra-row overflow check, missing property, malformed hex, checksum and property boundary behavior. |
 | T2595 | open | low | small | host/src/input/mapping/x11.rs:58,80 collects connectors and candidates just to decide uniqueness. Compare stopping at the second match. Count allocations and comparisons. Require ambiguity rejection before card filtering, exact EDID and unchanged existing routing oracles. |
