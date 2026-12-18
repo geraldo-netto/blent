@@ -126,6 +126,43 @@ class CameraContractTest {
         executor.shutdownNow()
     }
 
+    @Test fun t2622_directPacketReleasesTheExactBorrowBeforeFeedback() = runBlocking(Dispatchers.IO) {
+        val copied = java.util.concurrent.CountDownLatch(1)
+        val bytes = ByteArray(128 * 1024) { (it * 31).toByte() }
+        val source = ByteBuffer.allocateDirect(bytes.size + 10)
+        source.position(6); source.put(bytes); source.position(3); source.mark()
+        ServerSocket(0).use { server ->
+            val peer = async { server.accept().use { socket ->
+                socket.soTimeout = 2000
+                val input = java.io.DataInputStream(socket.getInputStream())
+                assertArrayEquals(CameraTuningFixture.greeting(endpoint().token), input.readNBytes(112))
+                socket.getOutputStream().write("OK".toByteArray())
+                assertEquals(0L, input.readLong())
+                assertEquals(0, input.readUnsignedByte())
+                assertEquals(bytes.size, input.readInt())
+                assertArrayEquals(bytes, input.readNBytes(bytes.size))
+                assertTrue(copied.await(500, TimeUnit.MILLISECONDS))
+                CameraTuningFixture.reply(socket.getOutputStream(), 1)
+                assertEquals(-1, input.read())
+            } }
+            val resources = CameraResources()
+            try {
+                val link = cameraLink(server.localPort, resources)
+                var calls = 0
+                link.send(source.asReadOnlyBuffer(), 6, bytes.size, 0) {
+                    calls++
+                    source.put(6, 42)
+                    copied.countDown()
+                }
+                assertEquals(1, calls)
+                assertEquals(3, source.position())
+                source.reset()
+                assertNotNull(link.takeCommand())
+            } finally { resources.close() }
+            peer.await()
+        }
+    }
+
     @Test fun t2623_keepsFeedbackBufferedAcrossTheGreetingHandoff() = runBlocking(Dispatchers.IO) {
         ServerSocket(0).use { server ->
             val peer = async { server.accept().use { socket ->

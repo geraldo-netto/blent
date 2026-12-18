@@ -19,16 +19,16 @@ class CameraFeedbackTest {
     @Test fun t614_feedbackRequiresExactConnectionLocalSequence() {
         val output = Buffer()
         val acks = Buffer().apply { for (i in 1L..31L) { writeLong(i); write(CameraTuningFixture.command) } }.readByteArray()
-        val link = CameraLink(output, Buffer().write(acks))
+        val link = CameraLink(CameraPacketOutput(output), Buffer().write(acks))
         repeat(31) { assertTrue(link.send(ByteBuffer.wrap(byteArrayOf(7)), 0, 1, 0) >= 0) }
         repeat(31) { assertEquals(0L, output.readLong()); assertEquals(0, output.readByte().toInt()); assertEquals(1, output.readInt()); assertEquals(7, output.readByte().toInt()) }
         for (ack in listOf(-1L, 0L, 2L, Long.MAX_VALUE)) {
             val input = Buffer().writeLong(ack).readByteArray()
-            val invalid = CameraLink(Buffer(), Buffer().write(input))
+            val invalid = CameraLink(CameraPacketOutput(Buffer()), Buffer().write(input))
             assertTrue(runCatching { invalid.send(ByteBuffer.wrap(byteArrayOf(1)), 0, 1, 0) }.isFailure)
         }
         for (length in 0..7) {
-            val truncated = CameraLink(Buffer(), Buffer().write(ByteArray(length)))
+            val truncated = CameraLink(CameraPacketOutput(Buffer()), Buffer().write(ByteArray(length)))
             assertTrue(runCatching { truncated.send(ByteBuffer.wrap(byteArrayOf(1)), 0, 1, 0) }.isFailure)
         }
     }
@@ -44,7 +44,7 @@ class CameraFeedbackTest {
                     flushed = true
                 }
             }.buffer()
-            val link = CameraLink(target, CameraTuningFixture.ack(1), close = { closed++ })
+            val link = CameraLink(CameraPacketOutput(target), CameraTuningFixture.ack(1), close = { closed++ })
             val result = runCatching { link.send(ByteBuffer.wrap(byteArrayOf(1)), 0, 1, 0) {
                 assertTrue(flushed); copied++
             } }
@@ -63,7 +63,7 @@ class CameraFeedbackTest {
                         val timer = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
                         var released = 0
                         var retired = 0
-                        val link = CameraLink(socket.sink().buffer(), socket.source().buffer(), 50) { retired++; socket.close() }
+                        val link = CameraLink(CameraPacketOutput(socket.sink().buffer()), socket.source().buffer(), 50) { retired++; socket.close() }
                         val started = System.nanoTime()
                         try {
                             assertThrows(CameraTransportException::class.java) {

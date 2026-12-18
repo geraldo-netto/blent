@@ -26,7 +26,7 @@ class CameraLiveTuningTest {
         live.accept(command()); assertEquals(2,live.status);assertEquals(1L,live.revision)
         val next=CameraLiveTuning(CameraTuningFixture.capabilities,{}, {})
         assertEquals(0L,next.revision);next.accept(command());assertEquals(0,next.status)
-        val output=okio.Buffer();val link=CameraLink(output,CameraTuningFixture.ack(1))
+        val output=okio.Buffer();val link=CameraLink(CameraPacketOutput(output),CameraTuningFixture.ack(1))
         link.receipt(live);link.send(java.nio.ByteBuffer.wrap(byteArrayOf(7)),0,1,0)
         assertEquals(1L,output.readLong());assertEquals(2,output.readByte().toInt())
         assertEquals(command(),link.takeCommand());assertNull(link.takeCommand())
@@ -35,7 +35,7 @@ class CameraLiveTuningTest {
         for (index in listOf(0,8,10,11,12,13,15,17)) {
             var closed=0
             val bytes=CameraTuningFixture.command.clone();bytes[index]=127
-            val link=CameraLink(okio.Buffer(),okio.Buffer().writeLong(1).write(bytes),close={closed++})
+            val link=CameraLink(CameraPacketOutput(okio.Buffer()),okio.Buffer().writeLong(1).write(bytes),close={closed++})
             // Revision high byte 127 remains a valid positive Long; all other mutations are invalid.
             val result=runCatching { link.send(java.nio.ByteBuffer.allocate(1),0,1,0) }
             if (index==0) { assertTrue(result.isSuccess);continue }

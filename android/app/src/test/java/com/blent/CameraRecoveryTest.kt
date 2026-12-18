@@ -24,7 +24,7 @@ class CameraRecoveryTest {
             runCatching {
                 CameraRecovery.run(owner) { resources ->
                     when (++attempts) {
-                        1 -> CameraLink(Buffer(), Buffer()).send(ByteBuffer.wrap(byteArrayOf(1)), 0, 1, 0)
+                        1 -> CameraLink(CameraPacketOutput(Buffer()), Buffer()).send(ByteBuffer.wrap(byteArrayOf(1)), 0, 1, 0)
                         2 -> {
                             val endpoint = CameraEndpoint("a".repeat(64), reserved.localPort, 640, 360, 30, 1000)
                             CameraWire.connect(endpoint, CameraLens.FRONT, 0, resources,

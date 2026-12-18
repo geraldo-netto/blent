@@ -75,6 +75,10 @@ class CameraDeadlineTest {
         }
     }
     @Test fun t617_partialPacketCannotBeReusedAfterWriteDeadline() {
+        for (direct in listOf(false, true)) blockedWrite(direct)
+    }
+
+    private fun blockedWrite(direct: Boolean) {
         val executor = Executors.newFixedThreadPool(2)
         val resources = CameraResources()
         val retire = CountDownLatch(1)
@@ -98,10 +102,16 @@ class CameraDeadlineTest {
             try {
                 val endpoint = CameraEndpoint("a".repeat(64), server.localPort, 1280, 720, 30, 3000, freshnessMs = 50)
                 val link = CameraWire.connect(endpoint, CameraLens.FRONT, 0, resources, CameraTuningFixture.capabilities, CameraTuningFixture.geometry, "fixture", 3000)
+                val source = if (direct) ByteBuffer.allocateDirect(CameraWire.MAX_PACKET) else ByteBuffer.allocate(CameraWire.MAX_PACKET)
+                source.position(13).mark()
                 val send = executor.submit<Throwable?> {
-                    runCatching { link.send(ByteBuffer.allocate(CameraWire.MAX_PACKET), 0, CameraWire.MAX_PACKET, 0) }.exceptionOrNull()
+                    runCatching {
+                        link.send(source, 0, source.capacity(), 0) { fail("Incomplete packet released codec storage") }
+                    }.exceptionOrNull()
                 }
                 assertTrue(send.get(750, TimeUnit.MILLISECONDS) is CameraTransportException)
+                assertEquals(13, source.position())
+                source.reset()
                 assertTrue(runCatching { link.send(ByteBuffer.wrap(byteArrayOf(1)), 0, 1, 0) }.isFailure)
                 retire.countDown()
                 assertTrue(peer.get(3, TimeUnit.SECONDS) < CameraWire.MAX_PACKET)

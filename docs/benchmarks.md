@@ -993,6 +993,25 @@ clear, a silence-only clear, and static silence. The median costs were
 chooses the static buffer without touching a mutable payload. These are
 record preparation costs before pipe writes and pacing.
 
+### Camera transport sends (T2622)
+
+The tablet writes a direct codec view with one 13-byte record header
+through the original owned socket channel. It advances across partial
+gathering writes under the same frame deadline used for feedback.
+The caller releases its original storage only after the send finishes.
+Camera output from heap buffers retains the bounded 8 KiB segment path.
+
+Two private API 36 app launches compared 14 paired loopback trials per
+payload and pacing shape. A 64 KiB bulk batch of 64 packets went from
+576 to 64 write calls, with median sending-thread CPU of 25.96 and
+18.79 ms. For 16 bulk 2 MiB packets, calls went from 4,112 to 16 and
+thread CPU from 34.27 to 7.58 ms. Paced 2 MiB batches measured 36.32
+and 7.61 ms. Each gathered call passes the original payload span and
+avoids one application-level copy into Okio segments. The loopback
+fixture verifies exact record bytes and original channel closure on
+a blocked write. Hosted camera checks exercise deadline failures and
+release before the first feedback read for the production entry point.
+
 ### Camera packet receipt reads
 
 T2623 shares one buffered camera input between the two-byte greeting

@@ -3,13 +3,12 @@ package com.blent
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.concurrent.TimeUnit
-import okio.BufferedSink
 import okio.BufferedSource
 
 internal class CameraTransportException(message: String, cause: Throwable? = null) : IOException(message, cause)
 
 /** One packet in flight; ACK means host decoder-input acceptance, never presentation. */
-internal class CameraLink(private val sink: BufferedSink, private val input: BufferedSource,
+internal class CameraLink(private val output: CameraPacketOutput, private val input: BufferedSource,
     private val budgetMs: Int = 150, private val close: () -> Unit = {}) {
     private var sequence = 0L
     private var active = true
@@ -41,11 +40,9 @@ internal class CameraLink(private val sink: BufferedSink, private val input: Buf
     private fun exchange(source: ByteBuffer, offset: Int, size: Int, queueAgeUs: Long, copied: () -> Unit): Long {
         val started = System.nanoTime()
         val deadline = started + TimeUnit.MILLISECONDS.toNanos(budgetMs.toLong()) - queueAgeUs * 1000
-        sink.timeout().deadlineNanoTime(deadline)
         input.timeout().deadlineNanoTime(deadline)
         try {
-            sink.writeLong(revision).writeByte(status)
-            CameraWire.packet(sink, source, offset, size)
+            output.send(revision, status, source, offset, size, deadline)
             copied()
             if (input.readLong() != sequence + 1) throw IOException("Invalid camera feedback sequence")
             command = CameraTuningCommand.read(input)
@@ -53,7 +50,6 @@ internal class CameraLink(private val sink: BufferedSink, private val input: Buf
             sequence++
             return report(started, queueAgeUs)
         } finally {
-            sink.timeout().clearDeadline()
             input.timeout().clearDeadline()
         }
     }

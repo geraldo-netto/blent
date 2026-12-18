@@ -267,7 +267,7 @@ class CameraCaptureTest {
                     }
                 }.buffer()
                 val output = okio.Buffer()
-                val link = CameraLink(output, source)
+                val link = CameraLink(CameraPacketOutput(output), source)
                 val info = MediaCodec.BufferInfo().apply { set(1, 3, 1000, MediaCodec.BUFFER_FLAG_KEY_FRAME) }
                 val result = runCatching { sendOwned(codec, link, info) }
                 if (ack == 1L) result.getOrThrow()
@@ -297,7 +297,7 @@ class CameraCaptureTest {
                     val output = okio.Buffer()
                     val info = MediaCodec.BufferInfo().apply { set(1, 3, 1000, MediaCodec.BUFFER_FLAG_KEY_FRAME) }
                     val started = System.nanoTime()
-                    sendOwned(codec, CameraLink(output, input, 2000), info)
+                    sendOwned(codec, CameraLink(CameraPacketOutput(output), input, 2000), info)
                     val ended = System.nanoTime()
                     assertEquals(1, CameraEncoderShadow.releases)
                     assertEquals(0L, output.readLong()); assertEquals(0, output.readByte().toInt())
@@ -314,7 +314,7 @@ class CameraCaptureTest {
         CameraEncoderShadow.afterPacket = { error("native release failed") }
         try {
             val info = MediaCodec.BufferInfo().apply { set(1, 3, 1000, MediaCodec.BUFFER_FLAG_KEY_FRAME) }
-            val failure = runCatching { sendOwned(codec, CameraLink(okio.Buffer(), CameraTuningFixture.ack(1)), info) }.exceptionOrNull()
+            val failure = runCatching { sendOwned(codec, CameraLink(CameraPacketOutput(okio.Buffer()), CameraTuningFixture.ack(1)), info) }.exceptionOrNull()
             assertEquals("native release failed", failure?.message)
             assertEquals(1, CameraEncoderShadow.releases)
         } finally { CameraEncoderShadow.afterPacket = {}; codec.release() }

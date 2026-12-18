@@ -4,6 +4,7 @@ import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.ByteBuffer
+import java.nio.channels.SocketChannel
 import java.util.concurrent.TimeUnit
 import okio.BufferedSink
 import okio.BufferedSource
@@ -15,14 +16,15 @@ internal object CameraWire {
     const val MAX_PACKET = 2 * 1024 * 1024
 
     fun connect(endpoint: CameraEndpoint, lens: CameraLens, rotation: Int, resources: CameraResources, capabilities: CameraTuningCapabilities, geometry: CameraGeometry, encoder: String, initialKbps: Int): CameraLink {
-        val socket = Socket()
-        resources.interrupt { socket.close() }
+        val channel = SocketChannel.open()
+        val socket = channel.socket()
+        resources.interrupt { channel.close() }
         open(socket, endpoint.port)
         try {
             val sink = request(socket, endpoint, lens, rotation, capabilities, geometry, encoder, initialKbps)
             val input = socket.source().buffer()
             acceptGreeting(input)
-            return CameraLink(sink, input, endpoint.freshnessMs) { socket.close() }
+            return CameraLink(CameraPacketOutput(sink, channel), input, endpoint.freshnessMs) { channel.close() }
         } catch (error: IOException) {
             throw CameraTransportException("Camera service connection stalled or disconnected", error)
         }
@@ -67,10 +69,14 @@ internal object CameraWire {
         sink.flush()
     }
 
-    fun packet(sink: BufferedSink, source: ByteBuffer, offset: Int, size: Int) {
+    fun packetView(source: ByteBuffer, offset: Int, size: Int): ByteBuffer {
         require(size in 1..MAX_PACKET) { "Invalid camera packet size" }
         require(offset >= 0 && offset <= source.limit() - size) { "Invalid camera buffer bounds" }
-        val view = source.duplicate().apply { position(offset); limit(offset + size) }
+        return source.duplicate().apply { position(offset); limit(offset + size) }
+    }
+
+    fun packet(sink: BufferedSink, source: ByteBuffer, offset: Int, size: Int) {
+        val view = packetView(source, offset, size)
         sink.writeInt(size)
         // Emit one Okio segment at a time. Copying the complete payload into
         // Buffer before emitting would still allocate up to MAX_PACKET bytes.
