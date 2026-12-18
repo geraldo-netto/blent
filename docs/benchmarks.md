@@ -2258,6 +2258,30 @@ At 1920×1080 and 60 full frames/s, packed NV12 carries 186,624,000 bytes/s
 across **each** raw boundary. This is payload arithmetic. Actual memory bus
 traffic, device copies and stalls require native measurements.
 
+T2521 keeps the existing EVDI CPU source. A Dec 18 passive check on
+EVDI 1.14.15 counted 1,357 additional captures in 40 seconds and
+190 tablet render ACK samples with zero expired at 1280×800. The
+Dec 17 DRM read observed PRIME capability and framebuffer metadata,
+with no exportable handle in the current client context. DisplayLink's
+buffer API gives the existing helper caller-owned CPU storage and
+feeds dirty rectangles through its update and grab sequence.
+[DisplayLink EVDI API](https://github.com/DisplayLink/evdi/blob/main/docs/details.md#buffers)
+[DRM framebuffer metadata](https://www.kernel.org/doc/html/v6.18/gpu/drm-uapi.html#drm-ioctl-mode-getfb2).
+
+An optional compositor stream needs an independent link to the exact
+virtual connector. The ScreenCast portal's PipeWire serial identifies
+the stream, and its optional mapping ID associates a libei region.
+The producer must also establish the exact DRM connector. Cursor
+selection and PipeWire DMA-BUF, format modifier and synchronization
+negotiation depend on the participating backend and consumer.
+Qualification requires an isolated producer to demonstrate connector
+identity, cursor and damage parity, compatible planes and modifiers,
+and acquire and release through the last consumer across a mode
+change. Keep servicing EVDI updates for the connected output during the
+comparison.
+[ScreenCast portal](https://flatpak.github.io/xdg-desktop-portal/docs/doc-org.freedesktop.portal.ScreenCast.html#org-freedesktop-portal-screencast-start)
+[PipeWire DMA-BUF sharing](https://docs.pipewire.org/1.4/page_dma_buf.html).
+
 * **Display (T2521, T2522, T2538).** The registered EVDI buffer is a CPU
   pointer. Shared slots avoid the raw pipe but still feed a VAAPI upload.
   A DMA-BUF experiment needs an exportable source for the intended output,
