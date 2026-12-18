@@ -50,7 +50,7 @@ async fn recover(previous: u32) {
     assert!((12..=256).contains(&result.samples));
     assert!(result.delivery_permille >= 900);
     assert!((59.0..=61.0).contains(&result.ack_fps));
-    assert_eq!(evidence.samples_after(0).len(), 256);
+    assert_eq!(evidence.samples_after(0, &mut Vec::new()).len(), 256);
 }
 
 fn sample(ordinal: u64, at: tokio::time::Instant) -> RenderSample {

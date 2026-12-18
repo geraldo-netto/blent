@@ -303,19 +303,23 @@ async fn t492_late_join_missing_timestamps_and_bounded_history_fail_closed() {
         tracker.on_encoded_packet_for(seq, &evidence, Some(i64::from(seq)), false, true);
         tracker.on_rendered_from(seq, 0, Some(&evidence.decoder.as_ref().unwrap().receipt()));
     }
-    let samples = evidence.samples_after(0);
+    let mut snapshot = Vec::new();
+    let samples = evidence.samples_after(0, &mut snapshot);
     assert_eq!(samples.len(), 256);
     assert_eq!(samples[0].sequence, 44);
     assert_eq!(samples.last().unwrap().sequence, 299);
     tracker.on_encoded_packet_for(300, &evidence, None, true, true);
     tracker.on_rendered_from(300, 0, Some(&evidence.decoder.as_ref().unwrap().receipt()));
     let mut policy = Policy::new(Mode::Adaptive, false, true);
-    let mut ordinal = 300;
+    let mut acks = RenderAcks {
+        ordinal: 300,
+        ..Default::default()
+    };
     consume(
         &mut policy,
         Conditions::default(),
         &evidence,
-        &mut ordinal,
+        &mut acks,
         origin,
     );
     assert_eq!(policy.phase(), Phase::Rejected);
@@ -328,7 +332,7 @@ async fn t492_late_join_missing_timestamps_and_bounded_history_fail_closed() {
         &mut policy,
         Conditions::default(),
         &evidence,
-        &mut 0,
+        &mut RenderAcks::default(),
         origin,
     );
     assert_eq!(
@@ -337,6 +341,76 @@ async fn t492_late_join_missing_timestamps_and_bounded_history_fail_closed() {
         "T492: discarded ACK history cannot certify a late join"
     );
     assert_eq!(micros(origin, origin - Duration::from_secs(1)), 0);
+}
+
+#[test]
+fn t2657_idle_consumption_reuses_the_owned_suffix_buffer() {
+    let tracker = LatencyTracker::new();
+    let evidence = evidence(&tracker);
+    let receipt = evidence.decoder.as_ref().unwrap().receipt();
+    let origin = Instant::now();
+    let mut policy = Policy::new(Mode::Adaptive, false, true);
+    let mut acks = RenderAcks::default();
+    for sequence in 0..4 {
+        tracker.on_encoded_packet_for(sequence, &evidence, Some(i64::from(sequence)), false, true);
+        tracker.on_rendered_from(sequence, 0, Some(&receipt));
+        let (_, costs) = crate::allocation_probe::measure(|| {
+            consume(
+                &mut policy,
+                Conditions::default(),
+                &evidence,
+                &mut acks,
+                origin,
+            );
+        });
+        if sequence > 0 {
+            assert_eq!(
+                costs.allocations, 0,
+                "one subsequent ACK must reuse the suffix buffer"
+            );
+            assert_eq!(costs.reallocations, 0);
+        } else {
+            assert_eq!(costs.allocations, 1);
+            assert_eq!(
+                costs.requested_bytes as usize,
+                std::mem::size_of::<RenderSample>()
+            );
+        }
+        let (_, idle) = crate::allocation_probe::measure(|| {
+            consume(
+                &mut policy,
+                Conditions::default(),
+                &evidence,
+                &mut acks,
+                origin,
+            );
+        });
+        assert_eq!(idle.allocations, 0);
+        assert_eq!(acks.ordinal, u64::from(sequence) + 1);
+    }
+
+    let single = acks.samples.capacity() * std::mem::size_of::<RenderSample>();
+    let limit = blent_config::encoding::RENDER_TRIAL_SAMPLE_LIMIT as u32;
+    for sequence in 4..4 + limit {
+        tracker.on_encoded_packet_for(sequence, &evidence, Some(i64::from(sequence)), false, true);
+        tracker.on_rendered_from(sequence, 0, Some(&receipt));
+    }
+    let (_, burst) = crate::allocation_probe::measure(|| {
+        consume(
+            &mut policy,
+            Conditions::default(),
+            &evidence,
+            &mut acks,
+            origin,
+        );
+    });
+    let maximum = acks.samples.capacity() * std::mem::size_of::<RenderSample>();
+    assert_eq!(acks.ordinal, u64::from(4 + limit));
+    assert!(acks.samples.is_empty());
+    assert_eq!(acks.samples.capacity(), limit as usize);
+    assert_eq!(burst.allocations + burst.reallocations, 1);
+    assert_eq!(burst.requested_bytes as usize, maximum);
+    println!("T2657 owned sample storage: one ACK {single} bytes, {limit} ACKs {maximum} bytes");
 }
 
 #[test]
@@ -458,9 +532,10 @@ async fn t492_completed_packets_retain_their_own_timing_before_broadcast() {
     for pts in 0..2 {
         let packet = rx.recv().await.unwrap();
         tracker.on_rendered_from(packet.seq, 0, Some(&receipt));
+        let mut snapshot = Vec::new();
         let sample = evidence
-            .samples_after(0)
-            .into_iter()
+            .samples_after(0, &mut snapshot)
+            .iter()
             .find(|sample| sample.sequence == packet.seq)
             .unwrap();
         assert_eq!(sample.media_pts_us, Some(pts));

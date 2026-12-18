@@ -142,14 +142,23 @@ impl EncoderEvidence {
         self.rendered.load(Ordering::Acquire)
     }
 
-    pub fn samples_after(&self, ordinal: u64) -> Vec<RenderSample> {
-        self.samples
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|sample| sample.ordinal > ordinal)
-            .cloned()
-            .collect()
+    /// Replace the caller's snapshot with the retained ACKs newer than ordinal.
+    pub fn samples_after<'a>(
+        &self,
+        ordinal: u64,
+        out: &'a mut Vec<RenderSample>,
+    ) -> &'a [RenderSample] {
+        out.clear();
+        // An ACK counted before insertion either appears below or sends the
+        // existing activity event after insertion, scheduling the next read.
+        if self.rendered() > ordinal {
+            let samples = self.samples.lock().unwrap();
+            let begin = samples.partition_point(|sample| sample.ordinal <= ordinal);
+            let fresh = samples.range(begin..);
+            out.reserve_exact(fresh.len());
+            out.extend(fresh.cloned());
+        }
+        out
     }
 
     /// Read the startup receipt and ready-window boundaries under the same lock.
@@ -568,17 +577,18 @@ mod tests {
         tracker.on_encoded_for(0, &old);
         let current = tracker.encoder_started("libx264", old.format);
         tracker.on_rendered(0, 100);
-        assert!(current.samples_after(0).is_empty());
+        assert!(current.samples_after(0, &mut Vec::new()).is_empty());
         for seq in 1..=300 {
             tracker.on_encoded_for(seq, &current);
             tracker.on_rendered(seq, 100);
             tracker.on_rendered(seq, 100); // A duplicate must not become a sample.
         }
-        let samples = current.samples_after(0);
+        let mut snapshot = Vec::new();
+        let samples = current.samples_after(0, &mut snapshot);
         assert_eq!(samples.len(), RENDER_TRIAL_SAMPLE_LIMIT);
         assert_eq!(samples.last().unwrap().ordinal, 300);
-        assert_eq!(current.samples_after(297).len(), 3);
-        assert_eq!(old.samples_after(0).len(), 1);
+        assert_eq!(current.samples_after(297, &mut Vec::new()).len(), 3);
+        assert_eq!(old.samples_after(0, &mut Vec::new()).len(), 1);
     }
 
     #[derive(Clone)]
@@ -769,7 +779,8 @@ mod tests {
             tracker.on_rendered(sequence, 10);
         }
         let before = encoder.samples.lock().unwrap().capacity();
-        let slow_reader = encoder.samples_after(0);
+        let mut snapshot = Vec::new();
+        let slow_reader = encoder.samples_after(0, &mut snapshot);
         for offset in limit..limit + 32 {
             let sequence = start.wrapping_add(offset);
             tracker.on_encoded_for(sequence, &encoder);

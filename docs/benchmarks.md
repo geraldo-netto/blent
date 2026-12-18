@@ -1254,6 +1254,21 @@ the copy dropped only the three warmup samples and median lock time fell
 from 975 to 383 ns. This measures the selection snapshot operation on a
 fixture, excluding capture, encoder performance and input or USB traffic.
 
+T2657 gives each idle-policy worker reusable storage for its unread
+ACK suffix. An unchanged ordinal skips the history lock. The worker
+drains the copied suffix before awaiting another event and drops its
+storage on exit. On x86-64, a one-receipt suffix requests and retains
+80 B. A 256-receipt burst grows storage once to 20,480 B, which remains
+the worker's high-water capacity. This excludes the in-worker Vec header
+and the encoder's original history. A hosted regression recorded one
+allocation for the first sample, zero for later one-sample suffixes and
+one growth allocation for the 256-sample burst. In nine paired batches
+of 50,000 synthetic checks against a full 256-receipt history, one fresh
+sample every five checks preserved all 10,000 copies. Search visits fell
+from 12,800,000 to 90,000 and mean time under lock per check fell from
+91.5 to 7.3 ns in the median paired batches. The measurement includes
+the timer probes and treats a skipped lock as zero held time.
+
 Active EVDI dirty reads follow an absolute nanosecond schedule. The native poll
 wait rounds up to milliseconds without changing that schedule; late wakeups
 skip missed reads. Static content backs off to one read per second. Read cadence is distinct

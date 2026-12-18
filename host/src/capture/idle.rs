@@ -1,6 +1,6 @@
 //! Linux capture adapter for portable T492/T1115 policies. Requests expire after 1.5s.
 use super::CaptureConfig;
-use crate::latency::{EncoderEvidence, LatencyTracker};
+use crate::latency::{EncoderEvidence, LatencyTracker, RenderSample};
 use anyhow::{Context, Result};
 use blent_config::idle::control::{Cadence, LEASE_US};
 use blent_config::idle::renewal::{Renewal, RENEW_US};
@@ -191,7 +191,7 @@ async fn run(
     let mut updates = tracker.activity_updates();
     let mut timer = tokio::time::interval(Duration::from_micros(RENEW_US));
     let mut renewal = Renewal::default();
-    let mut ordinal = 0;
+    let mut acks = RenderAcks::default();
     let recipe = mode != Mode::Unchanged || policy::recipe(&evidence);
     let mut policy = Policy::new(mode, recipe, evidence.decoder.is_some());
     let mut previous = policy.phase();
@@ -202,9 +202,9 @@ async fn run(
             return;
         }
         let conditions = subjects.current(mode, &evidence, &lease.stop);
-        consume(&mut policy, conditions, &evidence, &mut ordinal, origin);
+        consume(&mut policy, conditions, &evidence, &mut acks, origin);
         #[cfg(test)]
-        consumed_ordinal.store(ordinal, std::sync::atomic::Ordering::Release);
+        consumed_ordinal.store(acks.ordinal, std::sync::atomic::Ordering::Release);
         policy.tick(
             subjects.current(mode, &evidence, &lease.stop),
             micros(origin, Instant::now()),
@@ -266,19 +266,26 @@ fn publish_policy(
     Ok(())
 }
 
+#[derive(Default)]
+struct RenderAcks {
+    ordinal: u64,
+    samples: Vec<RenderSample>,
+}
+
 fn consume(
     policy: &mut Policy,
     conditions: Conditions,
     evidence: &EncoderEvidence,
-    ordinal: &mut u64,
+    acks: &mut RenderAcks,
     origin: Instant,
 ) {
-    for ack in evidence.samples_after(*ordinal) {
-        if ack.ordinal != *ordinal + 1 {
+    evidence.samples_after(acks.ordinal, &mut acks.samples);
+    for ack in acks.samples.drain(..) {
+        if ack.ordinal != acks.ordinal + 1 {
             policy.reject();
             return;
         }
-        *ordinal = ack.ordinal;
+        acks.ordinal = ack.ordinal;
         match ack.media_pts_us.map(|pts_us| Sample {
             sequence: ack.sequence,
             pts_us,

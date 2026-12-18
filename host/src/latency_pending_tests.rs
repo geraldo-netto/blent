@@ -14,10 +14,10 @@ fn t568_older_ack_preserves_newer_pending_frames_across_sequence_wrap() {
         3,
         "T568: older ACK hid newer output"
     );
-    assert_eq!(encoder.samples_after(0)[0].output, 1);
+    assert_eq!(encoder.samples_after(0, &mut Vec::new())[0].output, 1);
     tracker.on_rendered(1, 100);
     assert_eq!(encoder.unrendered_output(), 0);
-    assert_eq!(encoder.samples_after(1)[0].output, 4);
+    assert_eq!(encoder.samples_after(1, &mut Vec::new())[0].output, 4);
     tracker.on_encoded_for(2, &encoder);
     tracker.on_rendered(u32::MAX, 100);
     assert_eq!(
@@ -48,17 +48,17 @@ fn t568_unpublished_outputs_keep_their_place_in_encoder_progress() {
         assert_eq!(state.lost, 0, "T2179: no-viewer output is not lost");
     }
     tracker.on_rendered(8, 100);
-    assert!(encoder.samples_after(0).is_empty());
+    assert!(encoder.samples_after(0, &mut Vec::new()).is_empty());
     tracker.on_rendered(10, 100);
     assert_eq!(
         encoder.unrendered_output(),
         2,
         "T568: pending output was erased"
     );
-    assert_eq!(encoder.samples_after(0)[0].output, 3);
+    assert_eq!(encoder.samples_after(0, &mut Vec::new())[0].output, 3);
     tracker.on_rendered(12, 100);
     assert_eq!(encoder.unrendered_output(), 0);
-    assert_eq!(encoder.samples_after(1)[0].output, 5);
+    assert_eq!(encoder.samples_after(1, &mut Vec::new())[0].output, 5);
 }
 
 #[test]
