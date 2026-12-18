@@ -58,7 +58,8 @@ struct Inner {
     sent: VecDeque<(u32, Instant, Option<EncodedOutput>, bool)>,
     encoder: Option<Arc<EncoderEvidence>>,
     encoder_epoch: u64,
-    discontinuous: bool,
+    /// Entries preceding the newer side of the last sequence gap, or zero when contiguous.
+    prefix_before_gap: usize,
     /// Round-trip latencies in microseconds, for the current report window.
     samples: Vec<u32>,
     /// Complete-frame arrival to render-callback execution on the tablet clock.
@@ -286,11 +287,14 @@ impl LatencyTracker {
             .back()
             .is_some_and(|(previous, _, _, _)| previous.wrapping_add(1) != seq)
         {
-            g.discontinuous = true;
+            g.prefix_before_gap = g.sent.len();
         }
         let admitted_at = Instant::now();
-        if g.sent.len() == MAX_IN_FLIGHT && g.sent.pop_front().is_some_and(|sample| sample.3) {
-            g.lost += 1;
+        if g.sent.len() == MAX_IN_FLIGHT {
+            g.prefix_before_gap = g.prefix_before_gap.saturating_sub(1);
+            if g.sent.pop_front().is_some_and(|sample| sample.3) {
+                g.lost += 1;
+            }
         }
         g.sent.push_back((seq, admitted_at, encoder, expect_ack));
     }
@@ -369,21 +373,19 @@ impl Inner {
             );
         }
         self.sent.drain(..=pos);
-        if self.sent.is_empty() {
-            self.discontinuous = false;
-        }
+        self.prefix_before_gap = self.prefix_before_gap.saturating_sub(pos + 1);
         Some(micros)
     }
 
     fn position(&self, sequence: u32) -> Option<usize> {
-        if self.discontinuous {
+        if self.prefix_before_gap != 0 {
             return self
                 .sent
                 .iter()
                 .position(|(candidate, _, _, _)| *candidate == sequence);
         }
         // Contiguous sequences map directly from the deque's front, including
-        // u32 wrap. Sparse/duplicate/out-of-order arrivals use the old search.
+        // u32 wrap. Search in arrival order while a gap remains in the deque.
         let offset = sequence.wrapping_sub(self.sent.front()?.0) as usize;
         (offset < self.sent.len()).then_some(offset)
     }
@@ -700,7 +702,7 @@ mod tests {
         assert!(state.sent.is_empty());
         assert_eq!(state.samples.len(), 1);
         assert_eq!(state.decode_samples, [u32::MAX]);
-        assert!(!state.discontinuous);
+        assert_eq!(state.prefix_before_gap, 0);
         assert_eq!(summary::percentiles(&mut [1, 7, 9, 17]).unwrap()[0], 0.009);
         assert_eq!(summary::percentiles(&mut [1, 7, 9, 17]).unwrap()[1], 0.017);
     }
@@ -757,5 +759,50 @@ mod tests {
         assert_eq!(state.sent.front().unwrap().0, start.wrapping_add(2));
         assert_eq!(state.sent.len(), MAX_IN_FLIGHT);
         assert_eq!(state.sent.capacity(), before);
+    }
+
+    #[test]
+    fn t2575_lookup_preserves_duplicate_and_wrapping_order_across_multiple_gaps() {
+        let tracker = LatencyTracker::new();
+        for sequence in [u32::MAX - 3, u32::MAX - 1, u32::MAX, 0, 0, 1, 2, 3] {
+            tracker.on_encoded(sequence);
+        }
+        tracker.on_rendered(u32::MAX - 1, 10);
+        assert_eq!(tracker.inner.lock().unwrap().position(0), Some(1));
+        tracker.on_rendered(0, 10);
+        assert_eq!(tracker.inner.lock().unwrap().sent.front().unwrap().0, 0);
+        for sequence in 4..(MAX_IN_FLIGHT as u32) {
+            tracker.on_encoded(sequence);
+        }
+        let state = tracker.inner.lock().unwrap();
+        assert_eq!(state.sent.len(), MAX_IN_FLIGHT);
+        for sequence in 0..MAX_IN_FLIGHT {
+            assert_eq!(state.position(sequence as u32), Some(sequence));
+        }
+        assert_eq!(state.position(u32::MAX), None);
+        assert_eq!(state.position(MAX_IN_FLIGHT as u32), None);
+    }
+
+    #[test]
+    fn t2575_saturated_eviction_clears_the_last_gap_without_hiding_new_gaps() {
+        let tracker = LatencyTracker::new();
+        tracker.on_encoded(0);
+        for sequence in 2..=(MAX_IN_FLIGHT as u32 + 1) {
+            tracker.on_encoded(sequence);
+        }
+        let state = tracker.inner.lock().unwrap();
+        assert_eq!(state.position(0), None);
+        assert_eq!(
+            state.position(MAX_IN_FLIGHT as u32 + 1),
+            Some(MAX_IN_FLIGHT - 1)
+        );
+        drop(state);
+        tracker.on_encoded(1);
+        assert_eq!(
+            tracker.inner.lock().unwrap().position(1),
+            Some(MAX_IN_FLIGHT - 1)
+        );
+        tracker.on_rendered(1, 10);
+        assert!(tracker.inner.lock().unwrap().sent.is_empty());
     }
 }
