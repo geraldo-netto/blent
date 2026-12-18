@@ -37,9 +37,9 @@ def picture(base, photo, scene, number):
     return np.asarray(codec_corpus.paint(scene, base, number))
 
 
-def changed(frame, previous, refresh):
-    if refresh:
-        return (0, 0, 1280, 800), frame.tobytes()
+def changed(frame, previous, refresh_payload):
+    if refresh_payload is not None:
+        return (0, 0, 1280, 800), refresh_payload
     mask = frame.reshape(800, 3840) != previous.reshape(800, 3840)
     ys, xs = np.flatnonzero(mask.any(axis=1)), np.flatnonzero(mask.any(axis=0))
     if not len(xs):
@@ -61,18 +61,21 @@ def records(args, scene, rate, base, photo, codecs, hash_rgb):
         with raw.open('wb') as rgb:
             for number in range(count):
                 frame = picture(base, photo, scene, number)
-                rgb.write(frame.tobytes())
-                region, payload = changed(frame, previous, number % rate == 0)
-                rows.append(write_update(files, codecs, hash_rgb, region, payload, frame, previous))
+                raw_frame = frame.tobytes()
+                rgb.write(raw_frame)
+                refresh_payload = raw_frame if number % rate == 0 else None
+                region, payload = changed(frame, previous, refresh_payload)
+                rows.append(write_update(files, codecs, hash_rgb, region, payload, frame, previous, raw_frame))
                 previous = frame
+                del raw_frame, refresh_payload, payload
     finally:
         for output in files:
             output.close()
     return dict(scene=scene, rate=rate, count=count, rows=rows, rgb_sha256=sha(raw))
 
 
-def write_update(files, codecs, hash_rgb, region, payload, frame, previous):
-    expected = hash_rgb(frame.tobytes(), 1280 * 800, 3)
+def write_update(files, codecs, hash_rgb, region, payload, frame, previous, raw_frame):
+    expected = hash_rgb(raw_frame, 1280 * 800, 3)
     sizes = []
     for codec, output in enumerate(files, 1):
         packed = codecs.encode(codec, payload) if payload else b''

@@ -118,7 +118,7 @@ class RectCodecValidationTests(unittest.TestCase):
         frame = rect.np.ones_like(previous)
         with io.BytesIO() as left, io.BytesIO() as right:
             with self.assertRaisesRegex(ValueError, 'reconstruct'):
-                rect.write_update([left, right], codecs, lambda *_: 42, (0, 0, 0, 0), b'', frame, previous)
+                rect.write_update([left, right], codecs, lambda *_: 42, (0, 0, 0, 0), b'', frame, previous, frame.tobytes())
             self.assertEqual((left.getvalue(), right.getvalue()), (b'', b''))
 
 
