@@ -105,9 +105,9 @@ static void t580_paused_pixels(unsigned char value) {
     memset(g_capture.framebuffer, value, g_capture.fb_size);
     /* Missing damage history must never leak an old/partially converted frame
      * to a new reader. Resume must invalidate all three cached histories. */
-    memset(g_frames.dirty_fill, 0, g_frames.dirty_bytes);
-    memset(g_frames.dirty_latest, 0, g_frames.dirty_bytes);
-    memset(g_frames.dirty_write, 0, g_frames.dirty_bytes);
+    memset(g_frames.fill.dirty, 0, g_frames.dirty_bytes);
+    memset(g_frames.latest.dirty, 0, g_frames.dirty_bytes);
+    memset(g_frames.write.dirty, 0, g_frames.dirty_bytes);
     g_conversion.last_jobs = 0;
     publish_frame(&g_capture);
     assert(g_conversion.last_jobs == 0);
@@ -153,9 +153,9 @@ static void test_t580_generation(void) {
     frame_exchange_reader(&frames, 0);
     frame_exchange_reader(&frames, 1);
     frame_exchange_publish(&frames, 1, generation);
-    assert(!frames.latest_valid && frames.refresh_needed && frames.dirty_fill[0]);
+    assert(!frames.latest_valid && frames.refresh_needed && frames.fill.dirty[0]);
     assert(frame_exchange_begin(&frames, &generation));
-    memset(frames.fill, 0x71, frames.size);
+    memset(frames.fill.data, 0x71, frames.size);
     frame_exchange_publish(&frames, 2, generation);
     assert(!frame_exchange_take_request(&frames));
     frame_cursor_t cursor = {.generation = UINT_MAX};
@@ -173,7 +173,7 @@ static void test_t580_generation(void) {
     frames.buffers_ready = 1;
     frame_exchange_reader(&frames, 1);
     assert(frame_exchange_begin(&frames, &generation));
-    memset(frames.fill, 0x29, frames.size);
+    memset(frames.fill.data, 0x29, frames.size);
     frame_exchange_publish(&frames, 3, generation);
     assert(frame_exchange_claim(&frames, &cursor, &running, NULL, &lease) == 1);
     assert(lease.fresh && lease.size == 180 && lease.data[179] == 0x29);
@@ -216,14 +216,14 @@ static void test_t580_early_reader(void) {
 }
 
 static void t580_fresh_lease(frame_exchange_t *frames, unsigned generation, unsigned char value) {
-    memset(frames->fill, value, frames->size);
+    memset(frames->fill.data, value, frames->size);
     frame_exchange_publish(frames, 1, generation);
     frame_cursor_t cursor = {.generation = UINT_MAX};
     frame_lease_t lease;
     atomic_int running = 1;
     assert(frame_exchange_claim(frames, &cursor, &running, NULL, &lease) == 1);
     assert(lease.size == (size_t)frames->size && lease.fresh);
-    memset(frames->fill, value ^ 0xff, frames->size);
+    memset(frames->fill.data, value ^ 0xff, frames->size);
     frame_exchange_publish(frames, 2, generation);
     for (size_t index = 0; index < lease.size; index++)
         assert(lease.data[index] == value && "T580: fresh publication must preserve a writer lease");
@@ -241,7 +241,7 @@ static void t580_mutate_transition(frame_exchange_t *frames, unsigned seed) {
     frame_exchange_reader(frames, 0);
     frame_exchange_reader(frames, seed & 1);
     frame_exchange_publish(frames, 0, generation);
-    assert(!frames->latest_valid && frames->dirty_fill[0]);
+    assert(!frames->latest_valid && frames->fill.dirty[0]);
     frame_exchange_reader(frames, 1);
     assert(frame_exchange_begin(frames, &generation));
     t580_fresh_lease(frames, generation, (unsigned char)seed);

@@ -67,7 +67,7 @@ static void deadline_and_retention(void) {
     frame_exchange_init(&frames);
     frame_exchange_resize(&frames, 8, 8);
     assert(frame_exchange_allocated(&frames));
-    frames.write[0] = 71;
+    frames.write.data[0] = 71;
     frames.writer_busy = 1;
     polls = waits = entered = 0;
     struct timespec start, end;
@@ -76,7 +76,7 @@ static void deadline_and_retention(void) {
     clock_gettime(CLOCK_MONOTONIC, &end);
     double elapsed = end.tv_sec - start.tv_sec + (end.tv_nsec - start.tv_nsec) / 1e9;
     assert(elapsed >= 0.95 && elapsed < 1.5 && "T389: retirement must use its one-second monotonic deadline");
-    assert(frames.write[0] == 71 && frames.writer_busy && "T389: timeout cannot reclaim leased storage");
+    assert(frames.write.data[0] == 71 && frames.writer_busy && "T389: timeout cannot reclaim leased storage");
     frame_exchange_release(&frames);
     assert(frame_exchange_retire(&frames));
     destroy(&frames);

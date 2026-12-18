@@ -30,11 +30,11 @@ static uint64_t now_ns(clockid_t clock) {
 
 static void convert(struct replay *r) {
     frame_exchange_t *f = &r->frames;
-    conv_job_t job = {.src = r->source, .ydst = f->fill, .uvdst = f->fill + f->width * f->height,
+    conv_job_t job = {.src = r->source, .ydst = f->fill.data, .uvdst = f->fill.data + f->width * f->height,
         .w = WIDTH, .h = HEIGHT, .stride = WIDTH * 4, .ow = f->width, .oh = f->height,
-        .scale = r->scale, .cy0 = 0, .cy1 = f->chroma_rows, .dirty = f->dirty_fill};
+        .scale = r->scale, .cy0 = 0, .cy1 = f->chroma_rows, .dirty = f->fill.dirty};
 #ifndef BLENT_REPLAY_ROWS
-    job.spans = f->spans_fill;
+    job.spans = f->fill.spans;
 #endif
     conv_pool_convert(&r->pool, &job);
 }
@@ -82,7 +82,7 @@ static int compare(const void *a, const void *b) {
 
 static uint64_t checksum(const frame_exchange_t *f) {
     uint64_t hash = UINT64_C(14695981039346656037);
-    for (int i = 0; i < f->size; i++) hash = (hash ^ f->write[i]) * UINT64_C(1099511628211);
+    for (int i = 0; i < f->size; i++) hash = (hash ^ f->write.data[i]) * UINT64_C(1099511628211);
     return hash;
 }
 

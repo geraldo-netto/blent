@@ -59,10 +59,10 @@ static void mark_work(struct lane *lane) {
 
 static void convert(struct lane *lane) {
     frame_exchange_t *f = &lane->frames;
-    conv_job_t frame = {.src=lane->source, .ydst=f->fill, .uvdst=f->fill + f->width * f->height,
+    conv_job_t frame = {.src=lane->source, .ydst=f->fill.data, .uvdst=f->fill.data + f->width * f->height,
         .w=lane->width, .h=lane->height, .stride=lane->stride,
         .ow=f->width, .oh=f->height, .scale=lane->scale,
-        .cy0=0, .cy1=f->chroma_rows, .dirty=f->dirty_fill};
+        .cy0=0, .cy1=f->chroma_rows, .dirty=f->fill.dirty};
     conv_pool_convert(&lane->pool, &frame);
 }
 
@@ -95,7 +95,7 @@ static void initialize(struct lane *lane, int id, int workers) {
     for (int i = 0; i < 6; i++) { convert(lane); rotate(lane); }
     mark_work(lane);
     for (int cy = 0; cy < lane->frames.chroma_rows; cy++) {
-        if (lane->frames.dirty_fill[cy / 8] & (1u << (cy % 8)))
+        if (lane->frames.fill.dirty[cy / 8] & (1u << (cy % 8)))
             lane->logical_bytes += (uint64_t)lane->frames.width * (8 * lane->scale * lane->scale + 3);
     }
 }
@@ -121,7 +121,7 @@ static void *run_lane(void *arg) {
     }
     pthread_barrier_wait(lane->end);
     pthread_barrier_wait(lane->start); /* exclude checksum CPU from the timed phase */
-    lane->checksum = checksum(lane->frames.write, lane->frames.size);
+    lane->checksum = checksum(lane->frames.write.data, lane->frames.size);
     return NULL;
 }
 

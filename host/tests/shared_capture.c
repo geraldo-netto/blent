@@ -127,7 +127,7 @@ static void test_t418_capture(void)
         &g_capture);
     assert(g_capture.have_mode);
     assert(g_capture.publication.pending);
-    assert(!g_frames.fill);
+    assert(!g_frames.fill.data);
     mock_monotonic_ms = 1000;
     t2314_blocked_publication();
     raw_ring_t hello = ring;

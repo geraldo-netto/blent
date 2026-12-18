@@ -71,16 +71,16 @@ static void leased_frame_history(void) {
     const struct timespec deadline = {0};
     frame_cursor_t cursor = {.generation = UINT_MAX};
     frame_lease_t lease;
-    memset(frames.fill, 0x71, frames.size);
-    unsigned char *published = frames.fill, *history = frames.dirty_fill;
+    memset(frames.fill.data, 0x71, frames.size);
+    unsigned char *published = frames.fill.data, *history = frames.fill.dirty;
     frame_exchange_publish(&frames, 123, frames.generation);
     assert(frame_exchange_claim(&frames, &cursor, &running, &deadline, &lease) == 1);
-    assert(lease.data == published && frames.dirty_write == history);
+    assert(lease.data == published && frames.write.dirty == history);
     assert(lease.size == 96 && lease.fresh && lease.grabbed_us == 123);
     assert(frames.writer_busy && history[0] == 0);
     frame_exchange_damage_rect(&frames, 0, 2, 8, 4, 1);
-    assert(history[0] == 2 && (frames.dirty_fill[0] & 2));
-    memset(frames.fill, 0x22, frames.size);
+    assert(history[0] == 2 && (frames.fill.dirty[0] & 2));
+    memset(frames.fill.data, 0x22, frames.size);
     frame_exchange_publish(&frames, 456, frames.generation);
     assert(lease.data[0] == 0x71 && "T380: publication overwrote writer lease");
     frame_exchange_release(&frames);
@@ -174,16 +174,16 @@ static void t823_exchange_contract(void) {
     frame_exchange_resize(&frames, 8, 8);
     assert(frame_exchange_allocated(&frames));
     frame_target_t target = frame_exchange_target(&frames);
-    assert(target.width == 8 && target.height == 8 && target.data == frames.fill);
-    assert(target.dirty == frames.dirty_fill && target.spans == frames.spans_fill);
+    assert(target.width == 8 && target.height == 8 && target.data == frames.fill.data);
+    assert(target.dirty == frames.fill.dirty && target.spans == frames.fill.spans);
     frame_exchange_update(&frames, NULL, NULL);
     for (int scale = -2; scale <= 6; scale++) {
-        memset(frames.dirty_fill, 0, (size_t)frames.dirty_bytes);
+        memset(frames.fill.dirty, 0, (size_t)frames.dirty_bytes);
         frame_exchange_update(&frames, t823_damage, &scale);
-        assert(!!frames.dirty_fill[0] == (scale >= 1 && scale <= 4));
+        assert(!!frames.fill.dirty[0] == (scale >= 1 && scale <= 4));
     }
     frame_exchange_invalidate(&frames);
-    assert(frames.dirty_fill[0] == 255);
+    assert(frames.fill.dirty[0] == 255);
     assert(!frame_exchange_is_ready(&frames));
     frame_exchange_set_ready(&frames, 1);
     assert(frame_exchange_is_ready(&frames));

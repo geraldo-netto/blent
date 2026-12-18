@@ -3,21 +3,26 @@
 #include "frame_exchange.h"
 #include <pthread.h>
 
-/* Buffer, dirty-mask and three-span row histories always travel together. A row is valid
- * only while its row's dirty bit is set. The capture owner alone converts fill;
- * the writer may borrow write until release(). */
+/* A row is valid only while its dirty bit is set. Pixels, history and
+ * the frame timestamp stay together as roles rotate. */
+typedef struct
+{
+    unsigned char *data;
+    unsigned char *dirty;
+    pixel_row_t *spans;
+    long long grabbed_us;
+} frame_slot_t;
+
+/* The capture owner alone converts fill. The writer may borrow write until release. */
 struct frame_exchange {
     pthread_mutex_t mutex;
     pthread_cond_t ready;
-    unsigned char *fill, *latest, *write;
-    unsigned char *dirty_fill, *dirty_latest, *dirty_write;
-    pixel_row_t *spans_fill, *spans_latest, *spans_write;
+    frame_slot_t fill, latest, write;
     int width, height, size, chroma_rows, dirty_bytes;
     int buffers_ready, latest_valid;
     int demand_fd, reader_connected, refresh_needed;
     atomic_int writer_busy;
     atomic_uint generation;
-    long long latest_grab_us, write_grab_us;
     long long latency[LAT_SAMPLES];
     size_t latency_count, latency_omitted;
 };

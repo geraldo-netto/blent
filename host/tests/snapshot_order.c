@@ -23,7 +23,7 @@ static void t750_coalesce(unsigned frame) {
 
 static void t750_check_latest(unsigned wanted) {
     int frame;
-    assert(!check_image(g_frames.latest,SW,1,&frame));
+    assert(!check_image(g_frames.latest.data,SW,1,&frame));
     assert(frame==(int)wanted && "T750: coalesced damage lost the latest complete snapshot");
 }
 

@@ -116,9 +116,9 @@ static void test_t2519_cursor_batch(void)
     t2519_conversions = 0;
     dispatch_capture_events(g_capture.handle, &events, fds, 1);
     assert(t2519_conversions == 1);
-    assert(g_frames.latest_valid && g_frames.latest_grab_us == 1006000);
-    assert(g_frames.latest[0] == 16 && g_frames.latest[4 * 8 + 6] == 235);
-    assert(g_frames.latest[4 * 8 + 5] == 16);
+    assert(g_frames.latest_valid && g_frames.latest.grabbed_us == 1006000);
+    assert(g_frames.latest.data[0] == 16 && g_frames.latest.data[4 * 8 + 6] == 235);
+    assert(g_frames.latest.data[4 * 8 + 5] == 16);
     t2519_check_write();
     dispatch_fixture = NULL;
     mock_monotonic_ms = -1;

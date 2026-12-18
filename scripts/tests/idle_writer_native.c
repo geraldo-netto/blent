@@ -62,6 +62,62 @@ static void withdrawal(frame_exchange_t *frames)
     frame_exchange_reader(frames, 1);
 }
 
+static int remaining_allocations;
+void *__real_malloc(size_t size);
+
+void *__wrap_malloc(size_t size)
+{
+    if (remaining_allocations > 0 && --remaining_allocations == 0)
+        return NULL;
+    return __real_malloc(size);
+}
+
+static void rejected_slot_allocations(void)
+{
+    frame_exchange_t frames = FRAME_EXCHANGE_INITIALIZER;
+    frame_exchange_init(&frames);
+    for (int missing = 1; missing <= 9; missing++)
+    {
+        remaining_allocations = missing;
+        frame_exchange_resize(&frames, 2, 2);
+        assert(remaining_allocations == 0);
+        assert(!frame_exchange_allocated(&frames));
+        assert(frame_exchange_quiescent(&frames));
+    }
+    frame_exchange_resize(&frames, 2, 4);
+    assert(frame_exchange_allocated(&frames));
+    frame_target_t target = frame_exchange_target(&frames);
+    assert(target.width == 2 && target.height == 4);
+    assert(target.dirty[0] == 255);
+    assert(target.spans[0].begin == 0 && target.spans[0].end == 2);
+    assert(target.spans[1].begin == 0 && target.spans[1].end == 2);
+    frame_exchange_free(&frames);
+    assert(!frame_exchange_allocated(&frames));
+    assert(pthread_cond_destroy(&frames.ready) == 0);
+    assert(pthread_mutex_destroy(&frames.mutex) == 0);
+}
+
+static void replacements_keep_original_lease(frame_exchange_t *frames, frame_cursor_t *cursor)
+{
+    publish(frames, 42);
+    frame_lease_t original = claim(frames, cursor);
+    frame_target_t before = frame_exchange_target(frames);
+    publish(frames, 12);
+    frame_target_t replaced = frame_exchange_target(frames);
+    assert(replaced.data != before.data && replaced.dirty != before.dirty);
+    assert(replaced.spans != before.spans);
+    publish(frames, 78);
+    frame_target_t next = frame_exchange_target(frames);
+    assert(next.data == before.data && next.dirty == before.dirty);
+    assert(next.spans == before.spans);
+    verify_pixels(original, 42);
+    frame_exchange_release(frames);
+    frame_lease_t newest = claim(frames, cursor);
+    assert(newest.data == replaced.data);
+    verify_pixels(newest, 78);
+    frame_exchange_release(frames);
+}
+
 static int original_writer_exit(void)
 {
     int output = open("/dev/null", O_WRONLY | O_CLOEXEC);
@@ -74,6 +130,7 @@ static int original_writer_exit(void)
 
 int main(void)
 {
+    rejected_slot_allocations();
     frame_exchange_t frames = FRAME_EXCHANGE_INITIALIZER;
     frame_exchange_init(&frames);
     frame_exchange_resize(&frames, 2, 2);
@@ -90,6 +147,7 @@ int main(void)
         verify_pixels(lease, marker);
         frame_exchange_release(&frames);
     }
+    replacements_keep_original_lease(&frames, &cursor);
     publish(&frames, 42);
     frame_lease_t original = claim(&frames, &cursor);
     assert(!frame_exchange_retire(&frames));

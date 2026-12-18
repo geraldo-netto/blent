@@ -82,7 +82,7 @@ static void advice_begin(advice_probe_t *probe)
     frame_exchange_init(&g_frames);
     frame_exchange_resize(&g_frames, 4, 4);
     assert(frame_exchange_allocated(&g_frames));
-    memset(g_frames.fill, 42, (size_t)g_frames.size);
+    memset(g_frames.fill.data, 42, (size_t)g_frames.size);
     g_frames.buffers_ready = 1;
     g_running = 1;
     mock_monotonic_ms = 1000;

@@ -65,64 +65,84 @@ int frame_exchange_begin(frame_exchange_t *frames, unsigned *generation) {
     return wanted;
 }
 
-static void full_spans(pixel_row_t *spans, int rows, int width) {
-    if (!spans) return;
-    for (int cy = 0; cy < rows; cy++) spans[cy] = (pixel_row_t){.begin=0, .end=width};
+static void mark_slot_all(frame_slot_t *slot, const frame_exchange_t *frames)
+{
+    memset(slot->dirty, 0xFF, (size_t)frames->dirty_bytes);
+    if (!slot->spans) return;
+    for (int row = 0; row < frames->chroma_rows; row++)
+        slot->spans[row] = (pixel_row_t){.begin = 0, .end = frames->width};
 }
 
-void frame_exchange_mark_all(frame_exchange_t *frames) {
-    if (!frames->dirty_fill) return;
-    memset(frames->dirty_fill,   0xFF, (size_t)frames->dirty_bytes);
-    memset(frames->dirty_latest, 0xFF, (size_t)frames->dirty_bytes);
-    memset(frames->dirty_write,  0xFF, (size_t)frames->dirty_bytes);
-    full_spans(frames->spans_fill, frames->chroma_rows, frames->width);
-    full_spans(frames->spans_latest, frames->chroma_rows, frames->width);
-    full_spans(frames->spans_write, frames->chroma_rows, frames->width);
+static int slot_has_history(const frame_slot_t *slot)
+{
+    return slot->dirty && slot->spans;
 }
 
-static void mark_region(frame_exchange_t *frames, pixel_span_t rows, pixel_span_t x) {
-    pixel_damage_region(frames->dirty_fill, frames->spans_fill, rows, x);
-    pixel_damage_region(frames->dirty_latest, frames->spans_latest, rows, x);
-    pixel_damage_region(frames->dirty_write, frames->spans_write, rows, x);
+static int histories_allocated(const frame_exchange_t *frames)
+{
+    return slot_has_history(&frames->fill) && slot_has_history(&frames->latest)
+        && slot_has_history(&frames->write);
 }
 
-void frame_exchange_damage_rect(frame_exchange_t *frames, int x0, int y0, int x1, int y1, int scale) {
-    if (!frames->dirty_fill || scale < 1 || scale > 4) return;
+void frame_exchange_mark_all(frame_exchange_t *frames)
+{
+    if (!frames->fill.dirty) return;
+    mark_slot_all(&frames->fill, frames);
+    mark_slot_all(&frames->latest, frames);
+    mark_slot_all(&frames->write, frames);
+}
+
+static void mark_region(frame_exchange_t *frames, pixel_span_t rows, pixel_span_t x)
+{
+    pixel_damage_region(frames->fill.dirty, frames->fill.spans, rows, x);
+    pixel_damage_region(frames->latest.dirty, frames->latest.spans, rows, x);
+    pixel_damage_region(frames->write.dirty, frames->write.spans, rows, x);
+}
+
+void frame_exchange_damage_rect(frame_exchange_t *frames, int x0, int y0, int x1, int y1, int scale)
+{
+    if (!frames->fill.dirty || scale < 1 || scale > 4) return;
     pixel_span_t x = pixel_chroma_range(x0, x1, scale, frames->width / 2);
     if (x.begin == x.end) return;
     pixel_span_t rows = pixel_chroma_range(y0, y1, scale, frames->chroma_rows);
     mark_region(frames, rows, (pixel_span_t){2 * x.begin, 2 * x.end});
 }
 
-static int histories_allocated(const frame_exchange_t *frames) {
-    return frames->dirty_fill && frames->dirty_latest && frames->dirty_write
-        && frames->spans_fill && frames->spans_latest && frames->spans_write;
+static void free_slot(frame_slot_t *slot)
+{
+    free(slot->data);
+    free(slot->dirty);
+    free(slot->spans);
+    *slot = (frame_slot_t){0};
 }
 
-void frame_exchange_resize(frame_exchange_t *frames, int width, int height) {
+static void resize_slot(frame_slot_t *slot, const frame_exchange_t *frames)
+{
+    free_slot(slot);
+    slot->data = malloc((size_t)frames->size);
+    slot->dirty = malloc((size_t)frames->dirty_bytes);
+    slot->spans = malloc((size_t)frames->chroma_rows * sizeof(*slot->spans));
+}
+
+void frame_exchange_resize(frame_exchange_t *frames, int width, int height)
+{
     frames->width = width;
     frames->height = height;
     /* Packed buffers hold NV12 (Y plane + half-size interleaved CbCr). */
-    frames->size = frames->width * frames->height * 3 / 2;
-    free(frames->fill);   frames->fill = malloc(frames->size);
-    free(frames->latest); frames->latest = malloc(frames->size);
-    free(frames->write);  frames->write = malloc(frames->size);
-
-    /* Fresh buffers hold nothing, so every row is stale in all of them. */
-    frames->chroma_rows = frames->height / 2;
+    frames->size = width * height * 3 / 2;
+    frames->chroma_rows = height / 2;
     frames->dirty_bytes = (frames->chroma_rows + 7) / 8;
-    free(frames->dirty_fill);   frames->dirty_fill   = malloc((size_t)frames->dirty_bytes);
-    free(frames->dirty_latest); frames->dirty_latest = malloc((size_t)frames->dirty_bytes);
-    free(frames->dirty_write);  frames->dirty_write  = malloc((size_t)frames->dirty_bytes);
-    size_t spans_size = (size_t)frames->chroma_rows * sizeof(pixel_row_t);
-    free(frames->spans_fill);   frames->spans_fill = malloc(spans_size);
-    free(frames->spans_latest); frames->spans_latest = malloc(spans_size);
-    free(frames->spans_write);  frames->spans_write = malloc(spans_size);
+
+    resize_slot(&frames->fill, frames);
+    resize_slot(&frames->latest, frames);
+    resize_slot(&frames->write, frames);
+    /* Fresh buffers hold nothing, so every row is stale in all of them. */
     if (histories_allocated(frames)) frame_exchange_mark_all(frames);
 }
 
-int frame_exchange_allocated(const frame_exchange_t *frames) {
-    return frames->fill && frames->latest && frames->write && histories_allocated(frames);
+int frame_exchange_allocated(const frame_exchange_t *frames)
+{
+    return frames->fill.data && frames->latest.data && frames->write.data && histories_allocated(frames);
 }
 
 int frame_exchange_quiescent(frame_exchange_t *frames)
@@ -156,25 +176,26 @@ int frame_exchange_retire(frame_exchange_t *frames)
     return released;
 }
 
-void frame_exchange_publish(frame_exchange_t *frames, long long grabbed_us, unsigned generation) {
+static void swap_slots(frame_slot_t *first, frame_slot_t *second)
+{
+    frame_slot_t saved = *first;
+    *first = *second;
+    *second = saved;
+}
+
+void frame_exchange_publish(frame_exchange_t *frames, long long grabbed_us, unsigned generation)
+{
     pthread_mutex_lock(&frames->mutex);
-    if (frames->generation != generation) {
+    if (frames->generation != generation)
+    {
         pthread_mutex_unlock(&frames->mutex);
         return;
     }
-    memset(frames->dirty_fill, 0, (size_t)frames->dirty_bytes);
-    unsigned char *data = frames->latest;
-    frames->latest = frames->fill;
-    frames->fill = data;
-    unsigned char *dirty = frames->dirty_latest;
-    frames->dirty_latest = frames->dirty_fill;
-    frames->dirty_fill = dirty;
-    pixel_row_t *spans = frames->spans_latest;
-    frames->spans_latest = frames->spans_fill;
-    frames->spans_fill = spans;
+    memset(frames->fill.dirty, 0, (size_t)frames->dirty_bytes);
+    frames->fill.grabbed_us = grabbed_us;
+    swap_slots(&frames->latest, &frames->fill);
     frames->latest_valid = 1;
     frames->refresh_needed = 0;
-    frames->latest_grab_us = grabbed_us;
     pthread_cond_signal(&frames->ready);
     pthread_mutex_unlock(&frames->mutex);
 }
@@ -224,39 +245,34 @@ int frame_exchange_claim(frame_exchange_t *frames, frame_cursor_t *cursor,
     pthread_mutex_lock(&frames->mutex);
     wait_for_frame(frames, running, deadline);
     wait_for_pacing(frames, running, &cursor->not_before);
-    if (!atomic_load(running)) {
+    if (!atomic_load(running))
+    {
         pthread_mutex_unlock(&frames->mutex);
         return -1;
     }
-    if (cursor->generation != frames->generation) {
+    if (cursor->generation != frames->generation)
+    {
         /* Buffers were reallocated; previous frames->write content is gone */
         cursor->generation = frames->generation;
         cursor->have_frame = 0;
     }
-    if (!frames->buffers_ready) {
+    if (!frames->buffers_ready)
+    {
         pthread_mutex_unlock(&frames->mutex);
         return 0;
     }
     lease->fresh = 0;
-    if (frames->latest_valid) {
-        unsigned char *tmp = frames->write;
-        frames->write = frames->latest;
-        frames->latest = tmp;
-        unsigned char *dtmp = frames->dirty_write;
-        frames->dirty_write = frames->dirty_latest;
-        frames->dirty_latest = dtmp;
-        pixel_row_t *stmp = frames->spans_write;
-        frames->spans_write = frames->spans_latest;
-        frames->spans_latest = stmp;
+    if (frames->latest_valid)
+    {
+        swap_slots(&frames->write, &frames->latest);
         frames->latest_valid = 0;
-        frames->write_grab_us = frames->latest_grab_us;
         cursor->have_frame = 1;
         lease->fresh = 1;
     }
-    lease->data = frames->write;
+    lease->data = frames->write.data;
     lease->size = (size_t)frames->size;
     lease->generation = cursor->generation;
-    lease->grabbed_us = frames->write_grab_us;
+    lease->grabbed_us = frames->write.grabbed_us;
     frames->writer_busy = cursor->have_frame;
     pthread_mutex_unlock(&frames->mutex);
 
@@ -272,22 +288,18 @@ void frame_exchange_release(frame_exchange_t *frames) {
     pthread_mutex_unlock(&frames->mutex);
 }
 
-void frame_exchange_free(frame_exchange_t *frames) {
+void frame_exchange_free(frame_exchange_t *frames)
+{
     if (frames->demand_fd >= 0) close(frames->demand_fd);
     frames->demand_fd = -1;
-    free(frames->fill); frames->fill = NULL;
-    free(frames->latest); frames->latest = NULL;
-    free(frames->write); frames->write = NULL;
-    free(frames->dirty_fill); frames->dirty_fill = NULL;
-    free(frames->dirty_latest); frames->dirty_latest = NULL;
-    free(frames->dirty_write); frames->dirty_write = NULL;
-    free(frames->spans_fill); frames->spans_fill = NULL;
-    free(frames->spans_latest); frames->spans_latest = NULL;
-    free(frames->spans_write); frames->spans_write = NULL;
+    free_slot(&frames->fill);
+    free_slot(&frames->latest);
+    free_slot(&frames->write);
 }
 
-frame_target_t frame_exchange_target(const frame_exchange_t *frames) {
-    return (frame_target_t){frames->fill, frames->dirty_fill, frames->spans_fill,
+frame_target_t frame_exchange_target(const frame_exchange_t *frames)
+{
+    return (frame_target_t){frames->fill.data, frames->fill.dirty, frames->fill.spans,
                             frames->width, frames->height};
 }
 void frame_exchange_dimensions(frame_exchange_t *frames, int width, int height) {

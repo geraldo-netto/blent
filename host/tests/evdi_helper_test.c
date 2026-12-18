@@ -1262,7 +1262,7 @@ static void test_t405_idle_writer(void) {
     frame_exchange_init(&g_frames);
     frame_exchange_resize(&g_frames, 4, 4);
     assert(frame_exchange_allocated(&g_frames));
-    memset(g_frames.fill, 42, (size_t)g_frames.size);
+    memset(g_frames.fill.data, 42, (size_t)g_frames.size);
     g_frames.buffers_ready = 1;
     frame_exchange_publish(&g_frames, 0, g_frames.generation);
     int ends[2];

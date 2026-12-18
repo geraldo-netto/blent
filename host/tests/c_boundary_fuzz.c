@@ -92,14 +92,14 @@ static void fuzz_damage(const unsigned char *data) {
     frame_exchange_t frames = FRAME_EXCHANGE_INITIALIZER;
     frame_exchange_resize(&frames, 32, 16);
     assert(frame_exchange_allocated(&frames));
-    memset(frames.dirty_fill, 0, frames.dirty_bytes);
+    memset(frames.fill.dirty, 0, frames.dirty_bytes);
     int scale = fuzz_integer(data, 4);
     if (data[20] & 1) scale = 1 + data[21] % 4;
     frame_exchange_damage_rect(&frames, fuzz_integer(data, 0), fuzz_integer(data, 1),
         fuzz_integer(data, 2), fuzz_integer(data, 3), scale);
     for (int row = 0; row < frames.chroma_rows; row++) {
-        if (!(frames.dirty_fill[row / 8] & (1u << (row % 8)))) continue;
-        pixel_row_t span = frames.spans_fill[row];
+        if (!(frames.fill.dirty[row / 8] & (1u << (row % 8)))) continue;
+        pixel_row_t span = frames.fill.spans[row];
         assert(span.begin >= 0 && span.begin < span.end && span.end <= frames.width);
         assert(!((span.begin | span.end) & 1));
     }

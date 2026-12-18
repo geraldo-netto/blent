@@ -68,7 +68,7 @@ static void t1120_writer_fixture(int publish_current, int unsafe_advice)
     frame_exchange_init(&g_frames);
     frame_exchange_resize(&g_frames, 4, 4);
     assert(frame_exchange_allocated(&g_frames));
-    memset(g_frames.fill, 0x41, (size_t)g_frames.size);
+    memset(g_frames.fill.data, 0x41, (size_t)g_frames.size);
     g_frames.buffers_ready = 1;
     frame_exchange_publish(&g_frames, 0, g_frames.generation);
     t1120_script.wait_steps = 0;

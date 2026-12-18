@@ -35,12 +35,12 @@ static void t554_capture_rectangle(int scale) {
         assert(frame_exchange_claim(&frames, &cursor, &running, &(struct timespec){0}, &lease) == 1);
         frame_exchange_release(&frames);
     }
-    memset(frames.fill, 0xA5, frames.size);
+    memset(frames.fill.data, 0xA5, frames.size);
     struct evdi_rect rect = {.x1 = 5 * scale, .x2 = 7 * scale, .y1 = 3 * scale, .y2 = 5 * scale};
     mark_damage(&capture, &rect, 1);
     publish_frame(&capture);
-    t554_assert_plane(frames.latest, W, H, 2, 6, 16);
-    t554_assert_plane(frames.latest + W * H, W, H / 2, 1, 3, 128);
+    t554_assert_plane(frames.latest.data, W, H, 2, 6, 16);
+    t554_assert_plane(frames.latest.data + W * H, W, H / 2, 1, 3, 128);
     free(capture.framebuffer);
     frame_exchange_free(&frames);
     pthread_cond_destroy(&frames.ready);

@@ -24,15 +24,15 @@ static void check_region_history(const frame_exchange_t *f, const unsigned char 
 }
 
 static void check_region_bounds(frame_exchange_t *f, const int *rect, int scale) {
-    memset(f->dirty_fill, 0, f->dirty_bytes);
-    memset(f->dirty_latest, 0, f->dirty_bytes);
-    memset(f->dirty_write, 0, f->dirty_bytes);
+    memset(f->fill.dirty, 0, f->dirty_bytes);
+    memset(f->latest.dirty, 0, f->dirty_bytes);
+    memset(f->write.dirty, 0, f->dirty_bytes);
     frame_exchange_damage_rect(f, rect[0], rect[1], rect[2], rect[3], scale);
     pixel_span_t x = expected_axis(rect[0], rect[2], scale, f->width / 2);
     pixel_span_t y = expected_axis(rect[1], rect[3], scale, f->chroma_rows);
-    check_region_history(f, f->dirty_fill, f->spans_fill, x, y);
-    check_region_history(f, f->dirty_latest, f->spans_latest, x, y);
-    check_region_history(f, f->dirty_write, f->spans_write, x, y);
+    check_region_history(f, f->fill.dirty, f->fill.spans, x, y);
+    check_region_history(f, f->latest.dirty, f->latest.spans, x, y);
+    check_region_history(f, f->write.dirty, f->write.spans, x, y);
 }
 
 static void region_bounds(void) {
@@ -68,9 +68,9 @@ static void invalid_region_scale(void) {
     frame_exchange_resize(&f, 8, 8);
     const int scales[] = {INT_MIN, -1, 0, 5, INT_MAX};
     for (size_t i = 0; i < sizeof(scales) / sizeof(scales[0]); i++) {
-        memset(f.dirty_fill, 0, f.dirty_bytes);
+        memset(f.fill.dirty, 0, f.dirty_bytes);
         frame_exchange_damage_rect(&f, 0, 0, 8, 8, scales[i]);
-        assert(f.dirty_fill[0] == 0 && "T554: invalid scale must not divide or mark damage");
+        assert(f.fill.dirty[0] == 0 && "T554: invalid scale must not divide or mark damage");
     }
     frame_exchange_free(&f);
     pthread_mutex_destroy(&f.mutex);
@@ -85,13 +85,13 @@ static void mutate_region(unsigned char *source, int stride, const int *r, int v
 
 static void convert_region_frame(conv_pool_t *pool, frame_exchange_t *f, conv_job_t job,
                                  unsigned char *expected) {
-    job.ydst = f->fill; job.uvdst = f->fill + f->width * f->height;
-    job.dirty = f->dirty_fill; job.spans = f->spans_fill;
+    job.ydst = f->fill.data; job.uvdst = f->fill.data + f->width * f->height;
+    job.dirty = f->fill.dirty; job.spans = f->fill.spans;
     conv_pool_convert(pool, &job);
     job.ydst = expected; job.uvdst = expected + f->width * f->height;
     job.dirty = NULL; job.spans = NULL;
     reference(&job);
-    assert(memcmp(f->fill, expected, f->size) == 0 && "T554: missed damage in recycled buffer history");
+    assert(memcmp(f->fill.data, expected, f->size) == 0 && "T554: missed damage in recycled buffer history");
 }
 
 static void region_lifecycle(int scale) {
@@ -206,16 +206,16 @@ static void repeated_strip(void)
     for (int pattern = 0; pattern <= 255; pattern++)
     {
         frame_exchange_mark_all(&f);
-        memset(f.dirty_fill, pattern, 3);
+        memset(f.fill.dirty, pattern, 3);
         frame_exchange_damage_rect(&f, 100, 2, 108, INT_MAX, 1);
         frame_exchange_damage_rect(&f, 102, 4, 106, 44, 1);
         frame_exchange_damage_rect(&f, 600, 2, 606, 46, 1);
         frame_exchange_damage_rect(&f, 220, 2, 228, 46, 1);
-        assert((f.dirty_fill[0] & 1) == (pattern & 1));
+        assert((f.fill.dirty[0] & 1) == (pattern & 1));
         for (int cy = 1; cy < 23; cy++)
         {
-            assert(f.dirty_fill[cy / 8] & (1u << (cy % 8)));
-            pixel_row_t row = f.spans_fill[cy];
+            assert(f.fill.dirty[cy / 8] & (1u << (cy % 8)));
+            pixel_row_t row = f.fill.spans[cy];
             if (pattern & (1u << (cy % 8)))
             {
                 assert(row.begin == 0 && row.end == 640 && pixel_row_split(row) == 0);

@@ -14,8 +14,8 @@ static void t768_case(int scale, int mode)
     assert(source);
     frame_exchange_t f = FRAME_EXCHANGE_INITIALIZER;
     frame_exchange_resize(&f, W, H); assert(frame_exchange_allocated(&f));
-    memset(f.dirty_fill, 0, f.dirty_bytes);
-    memset(f.fill, 0xA5, f.size); memset(expected, 0xA5, sizeof(expected));
+    memset(f.fill.dirty, 0, f.dirty_bytes);
+    memset(f.fill.data, 0xA5, f.size); memset(expected, 0xA5, sizeof(expected));
     frame_exchange_damage_rect(&f, 0, 0, 16 * scale, H * scale, scale);
     frame_exchange_damage_rect(&f, (W - 16) * scale, 0, W * scale, H * scale, scale);
     if (mode == 2)
@@ -27,8 +27,8 @@ static void t768_case(int scale, int mode)
             frame_exchange_damage_rect(&f, x * scale, 0, (x + 2) * scale, H * scale, scale);
     }
     conv_pool_t pool = CONV_POOL_INITIALIZER;
-    conv_job_t job = {source, f.fill, f.fill + W * H, sw, sh, stride, W, H,
-        scale, 0, H / 2, f.dirty_fill, f.spans_fill, PIXEL_BGRA};
+    conv_job_t job = {source, f.fill.data, f.fill.data + W * H, sw, sh, stride, W, H,
+        scale, 0, H / 2, f.fill.dirty, f.fill.spans, PIXEL_BGRA};
     conv_pool_convert(&pool, &job);
     job.ydst = expected; job.uvdst = expected + W * H;
     for (int cy = 0; cy < H / 2; cy++)
@@ -38,13 +38,13 @@ static void t768_case(int scale, int mode)
             if (expected_block(mode, x, W)) reference_block(&job, x, cy);
         }
     }
-    assert(!memcmp(f.fill, expected, SIZE) && "T768: adaptive conversion must skip large gaps and coalesce fragmented work");
+    assert(!memcmp(f.fill.data, expected, SIZE) && "T768: adaptive conversion must skip large gaps and coalesce fragmented work");
     frame_exchange_free(&f); pthread_mutex_destroy(&f.mutex); conv_pool_destroy(&pool); free(source);
 }
 
 static void t768_union_covered(const frame_exchange_t *f, const unsigned char *expected)
 {
-    pixel_row_t row = f->spans_fill[0];
+    pixel_row_t row = f->fill.spans[0];
     for (int x = 0; x < f->width; x += 2)
     {
         if (!expected[x / 2]) continue;
@@ -62,7 +62,7 @@ static void t768_union(void) {
     frame_exchange_resize(&f, 512, 2); assert(frame_exchange_allocated(&f));
     unsigned char expected[256]; unsigned state = 768;
     for (int trial = 0; trial < 256; trial++) {
-        memset(f.dirty_fill, 0, f.dirty_bytes); memset(expected, 0, sizeof(expected));
+        memset(f.fill.dirty, 0, f.dirty_bytes); memset(expected, 0, sizeof(expected));
         for (int rectangle = 0; rectangle < 8; rectangle++) {
             state = state * 1664525u + 1013904223u;
             int a = (int)(state % 256), b = (a + 1 + (int)((state >> 8) % 64));

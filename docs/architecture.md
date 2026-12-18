@@ -566,8 +566,10 @@ GUI status never opens the FIFO, so it cannot wake an encoder waiting for its
 writer or interfere with frame/EOF delivery.
 See [pipe capacity](pipe-buffer.md) for settings and host-limit instructions.
 
-`frame_exchange.c` owns three NV12 buffers with matching dirty-row masks and
-horizontal spans. EVDI rectangles are clipped and expanded to complete scaled
+`frame_exchange.c` owns three frame slots. Each slot contains an NV12 buffer,
+its dirty-row mask and horizontal spans, and the frame's capture timestamp.
+Publication and writer claims rotate whole slots under the exchange mutex.
+EVDI rectangles are clipped and expanded to complete scaled
 2×2 chroma blocks. Each dirty chroma row tracks the enclosing interval and up to two
 known-clean gaps. Conversion skips gaps of at least 128 output pixels when
 they save at least half the interval. Other gaps are reconverted.

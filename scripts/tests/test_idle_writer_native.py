@@ -34,7 +34,7 @@ class IdleWriterNativeTest(unittest.TestCase):
             build(folder, 200)
             binary = folder / 'ownership'
             command = ['cc', '-std=c11', '-O1', '-g', '-pthread', '-Wall', '-Wextra', '-Werror',
-                       '-fsanitize=address,undefined', '-fno-pie', '-no-pie',
+                       '-fsanitize=address,undefined', '-fno-pie', '-no-pie', '-Wl,--wrap=malloc',
                        '-I', str(folder), '-I', str(ROOT / 'host/evdi'),
                        str(ROOT / 'scripts/tests/idle_writer_native.c'),
                        str(ROOT / 'host/evdi/frame_exchange.c'),

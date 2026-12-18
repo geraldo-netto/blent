@@ -70,7 +70,7 @@ static void t1119_recheck(int interval)
     frame_exchange_init(&g_frames);
     frame_exchange_resize(&g_frames, 4, 4);
     assert(frame_exchange_allocated(&g_frames));
-    memset(g_frames.fill, 42, (size_t)g_frames.size);
+    memset(g_frames.fill.data, 42, (size_t)g_frames.size);
     g_frames.buffers_ready = 1;
     frame_exchange_publish(&g_frames, 0, g_frames.generation);
     g_running = 1;
@@ -111,7 +111,7 @@ static int t2520_publish(const struct timespec *deadline)
     pthread_mutex_unlock(&g_frames.mutex);
     for (int i = 1; i <= 3; i++)
     {
-        memset(g_frames.fill, 19 + i, (size_t)g_frames.size);
+        memset(g_frames.fill.data, 19 + i, (size_t)g_frames.size);
         frame_exchange_publish(&g_frames, (mock_monotonic_ms + 5 * i) * 1000, g_frames.generation);
     }
     mock_monotonic_ms = due;
@@ -131,7 +131,7 @@ static void test_t2520_deadline(void)
     t1120_wait_observer = t2520_publish;
     for (int burst = 0; burst < 32; burst++)
     {
-        memset(g_frames.fill, 11, (size_t)g_frames.size);
+        memset(g_frames.fill.data, 11, (size_t)g_frames.size);
         frame_exchange_publish(&g_frames, monotonic_us(), g_frames.generation);
         pace_writer(&state);
         int size, fresh;

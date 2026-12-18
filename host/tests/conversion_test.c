@@ -113,7 +113,7 @@ static void check_damage(int y0, int y1, int scale) {
     for (int history = 0; history < 3; history++) memset(masks[history], 0x11 * (history + 1), 11);
     memcpy(expected, masks, sizeof(masks));
     frame_exchange_t frames = FRAME_EXCHANGE_INITIALIZER;
-    frames.dirty_fill = masks[0] + 1; frames.dirty_latest = masks[1] + 1; frames.dirty_write = masks[2] + 1;
+    frames.fill.dirty = masks[0] + 1; frames.latest.dirty = masks[1] + 1; frames.write.dirty = masks[2] + 1;
     frames.width = 8; frames.chroma_rows = 65; frames.dirty_bytes = 9;
     frame_exchange_damage_rect(&frames, 0, y0, frames.width * scale, y1, scale);
     for (int history = 0; history < 3; history++) expected_damage(expected[history] + 1, y0, y1, scale);
@@ -134,7 +134,7 @@ static void extreme_damage_case(int first, int end, int scale, int all) {
     for (int i = 0; i < 3; i++) memcpy(masks[i], expected, sizeof(expected));
     if (all) { memset(expected + 1, 0xFF, 8); expected[9] = 1; }
     frame_exchange_t frames = FRAME_EXCHANGE_INITIALIZER;
-    frames.dirty_fill = masks[0] + 1; frames.dirty_latest = masks[1] + 1; frames.dirty_write = masks[2] + 1;
+    frames.fill.dirty = masks[0] + 1; frames.latest.dirty = masks[1] + 1; frames.write.dirty = masks[2] + 1;
     frames.width = 8; frames.chroma_rows = 65; frames.dirty_bytes = 9;
     frame_exchange_damage_rect(&frames, 0, first, frames.width * scale, end, scale);
     for (int i = 0; i < 3; i++)
