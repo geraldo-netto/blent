@@ -1991,6 +1991,34 @@ Keep the existing rejection of a second picture and charge all retained
 capacity through the last reader. T2603 separately covers rewritten
 keyframes where the output order can differ.
 
+T2606 retains contiguous AV1 data and repeats the saved sequence only
+when a key temporal unit omits it. The production parser inspected 480
+IVF units from FFmpeg 6.1.1 libaom clips with the realtime Blent settings
+and GOPs of 3, 15 and 30. All 56 key units carried their own sequence.
+Clips covered motion at 64×64, 320×192 and 1280×800 and static bars
+at 1280×800. The sample triggered zero sequence insertions.
+
+A forced missing-sequence fixture compared the current splice with a
+bounded view holding the delimiter and body in one backing and the
+saved sequence in another. A 1 MiB body moved 1,048,580 bytes after its
+delimiter in the contiguous splice, plus the 34-byte sequence copy.
+The resulting contiguous allocation had 2,097,164 bytes of capacity.
+The view retained 1,048,616 bytes including the sequence and moved no
+body bytes. Through 80 writes per size on an owned Unix socket pair,
+both paths needed one vectored call per record. Forced short writes
+preserved one wire length and the delimiter, sequence and body order.
+Retaining a backing also retained its complete charge. A refused
+charge released the candidate unit when dropped.
+
+The spliced path requested 167.8 MB over 80 one-mebibyte test joins,
+including 80 reallocations. The view requested 6.4 kB of backing
+metadata in the same interval. Both excluded the preallocated input
+and preloaded sequence. The two-backing representation was 56 bytes
+against 24 bytes for a single packet view. Stock sampled units never
+needed a splice, and the synthetic joined units saved no socket calls.
+The current join behavior remains exercised by the stock decode hash,
+available-sequence fallback and fragmented stream checks.
+
 ### Encoded storage charge admission (T2528)
 
 The host retains the mutex that guards each backing's storage charge. On a
