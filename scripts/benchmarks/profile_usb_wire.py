@@ -82,10 +82,26 @@ def exact(stream, count):
     return bytes(data)
 
 
+def exact_into(stream, data):
+    used = stream.readinto(data)
+    if not used:
+        raise EOFError('truncated replay response')
+    if used == len(data):
+        return
+    with memoryview(data) as pending:
+        while used < len(data):
+            with pending[used:] as remaining:
+                count = stream.readinto(remaining)
+            if not count:
+                raise EOFError('truncated replay response')
+            used += count
+
+
 class Acknowledgements:
     def __init__(self, connection, receipt):
         self.connection, self.receipt = connection, receipt
         self.rows, self.ready, self.failure = [], [], None
+        self._ack = bytearray(8)
         self.stopping = False
         self.closed = False
         self.thread = threading.Thread(target=self.run, daemon=True, name='profile-usb-acks')
@@ -103,7 +119,8 @@ class Acknowledgements:
                 raise ValueError('configured decoder receipt differs from request')
             self.ready.append(dict(received_ns=now, setup_us=setup_us, receipt=receipt))
         elif kind == 1:
-            sequence, decode_us = struct.unpack('!Ii', exact(stream, 8))
+            exact_into(stream, self._ack)
+            sequence, decode_us = struct.unpack('!Ii', self._ack)
             self.rows.append(dict(sequence=sequence, decode_us=decode_us, acknowledged_ns=time.monotonic_ns()))
         else:
             raise ValueError('unknown replay response')

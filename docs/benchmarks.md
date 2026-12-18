@@ -320,6 +320,19 @@ with tracemalloc changed from 154 to 496 B, 346 to 553 B and 1,142 to
 checks strict ASCII rejection, independent decoded text and safe buffer
 resizing after rejection.
 
+T2641 gives the ACK reader one reusable eight-byte receive buffer per
+session. With a complete payload read it avoids materializing a returned
+chunk, a growing bytearray and its immutable copy for each ACK body.
+The kind byte and setup receipt retain their existing reads. In nine
+paired batches of 10,240 ACKs on CPython 3.12.3, the median CPU for a
+private unbuffered socketpair fell from 2.355 to 2.128 µs per ACK.
+With deliberately forced one-byte reads it rose from 9.929 to 10.536 µs.
+Both versions requested two reads for a complete ACK and nine for the
+one-byte case. Median traced parse peak stayed at 224 B after allocating
+session state. The signed decode, receipt timestamp, incomplete ACK
+handling and record order are covered independently. This is local socket
+evidence.
+
 ### Shared encoder input
 
 T2523 skips the worker's initial private planes for shared input. Across

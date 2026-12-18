@@ -173,6 +173,63 @@ class ProfileUsbTests(unittest.TestCase):
         result['acknowledgements'][1]['sequence'] = 2
         self.assertEqual(len(DRIVER.acks_rows(result)), 2)
 
+    def test_t2641_ack_short_reads_share_exact_storage_and_publish_after_decode(self):
+        class FragmentedAck(io.BytesIO):
+            def __init__(self, data, first):
+                super().__init__(data)
+                self.first = first
+                self.events = []
+                self.destinations = []
+
+            def read(self, length):
+                self.events.append(('read', length))
+                return super().read(length)
+
+            def readinto(self, buffer):
+                self.events.append(('readinto', len(buffer)))
+                if len(buffer) == 8:
+                    self.destinations.append(buffer)
+                    count = self.first
+                    buffer[:count] = super().read(count)
+                    return count
+                return super().readinto(buffer)
+
+            def timestamp(self):
+                self.events.append(('timestamp',))
+                return len(self.events)
+
+        for first in range(1, 9):
+            with self.subTest(first=first):
+                frame = b'\1' + struct.pack('!Ii', 0xffffffff, -2147483648)
+                stream = FragmentedAck(frame * 2, first)
+                acks = WIRE.Acknowledgements(None, 'expected')
+                events = [('read', 1), ('timestamp',), ('readinto', 8)]
+                if first < 8:
+                    events.append(('readinto', 8 - first))
+                events.append(('timestamp',))
+                with patch.object(WIRE.time, 'monotonic_ns', stream.timestamp):
+                    acks.read(stream)
+                    acks.read(stream)
+                self.assertEqual(stream.events, events * 2)
+                self.assertIs(stream.destinations[0], stream.destinations[1])
+                self.assertEqual(acks.rows, [
+                    dict(sequence=0xffffffff, decode_us=-2147483648, acknowledged_ns=len(events)),
+                    dict(sequence=0xffffffff, decode_us=-2147483648, acknowledged_ns=2 * len(events)),
+                ])
+
+    def test_t2641_truncated_ack_keeps_last_completed_row(self):
+        acks = WIRE.Acknowledgements(None, 'expected')
+        frame = b'\1' + struct.pack('!Ii', 123, -1)
+        acks.read(io.BytesIO(frame))
+        row, = acks.rows
+        for size in range(len(frame)):
+            with self.subTest(size=size), self.assertRaises(EOFError):
+                acks.read(io.BytesIO(frame[:size]))
+            self.assertEqual(acks.rows, [row])
+        acks.read(io.BytesIO(frame))
+        self.assertEqual(len(acks.rows), 2)
+        self.assertEqual(acks.rows[1]['sequence'], 123)
+
     def test_t479_incomplete_clock_intervals_cannot_be_treated_as_acks(self):
         for raw in [b'', b'\1\0\0', b'\0\0\x08old']:
             with self.subTest(raw=raw), self.assertRaises(EOFError):
