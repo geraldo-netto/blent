@@ -31,18 +31,30 @@ pub(super) async fn check_named_virtual_display(
     }
     report_connectors(r, connectors);
 
-    match adapter.inventory(program).await {
+    let (label, observation) = match adapter.inventory(program).await {
         Inventory::Available(outputs) => {
             let outputs = named_outputs(
                 outputs,
                 connectors.iter().map(|connector| connector.name.as_str()),
             );
-            report_display_outputs(r, cfg, &outputs);
-            return outputs;
+            if !outputs.is_empty() {
+                report_display_outputs(r, cfg, &outputs);
+                return outputs;
+            }
+            (
+                "desktop output",
+                "none of the listed outputs matches an observed EVDI connector",
+            )
         }
-        Inventory::Malformed => r.line(Level::Warn, "display inventory", "unparseable JSON output"),
-        Inventory::Unavailable => {}
-    }
+        Inventory::Malformed => ("display inventory", "unparseable JSON output"),
+        Inventory::Unavailable => ("display inventory", "unavailable"),
+    };
+    r.line(Level::Warn, label, observation);
+    r.hint(if adapter == DisplayAdapter::X11 {
+        "check the EVDI connector in Display Settings or run `xrandr --current --query`"
+    } else {
+        "check the EVDI connector in your session's Display Settings"
+    });
     Vec::new()
 }
 

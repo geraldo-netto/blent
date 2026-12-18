@@ -68,7 +68,7 @@ async fn t497_virtual_output_diagnostics_tolerate_missing_and_malformed_inventor
         edid: Vec::new(),
         connected: true,
     }];
-    for (text, warnings) in [("invalid", 1), ("{}", 0), (r#"{"outputs":[]}"#, 0)] {
+    for text in ["invalid", "{}", r#"{"outputs":[]}"#] {
         std::fs::write(&inventory, text).unwrap();
         let mut report = Report::new();
         check_named_virtual_display(
@@ -79,7 +79,7 @@ async fn t497_virtual_output_diagnostics_tolerate_missing_and_malformed_inventor
             program.as_os_str(),
         )
         .await;
-        assert_eq!(report.warnings, warnings);
+        assert_eq!(report.warnings, 1);
         assert_eq!(report.failures, 0);
         assert!(report.messages.borrow().join("\n").contains("fixture-evdi"));
     }
@@ -93,6 +93,7 @@ async fn t497_virtual_output_diagnostics_tolerate_missing_and_malformed_inventor
         root.path().join("missing").as_os_str(),
     )
     .await;
+    assert_eq!(report.warnings, 1);
     assert_eq!(report.failures, 0);
     assert!(report.messages.borrow().join("\n").contains("fixture-evdi"));
 }
@@ -129,6 +130,61 @@ fn t497_module_diagnostics_use_supplied_files_without_loading_drivers() {
         .borrow()
         .iter()
         .any(|text| text.contains("not writable")));
+}
+
+#[tokio::test]
+async fn t2379_display_inventory_identifies_the_missing_observation() {
+    use std::os::unix::fs::PermissionsExt;
+    let root = tempfile::tempdir().unwrap();
+    let program = root.path().join("kscreen");
+    let connectors = [vdisplay::EvdiConnector {
+        name: "DVI-I-7".into(),
+        card: 127,
+        edid: Vec::new(),
+        connected: true,
+    }];
+    let mut observed = Vec::new();
+    for (adapter, inventory) in [
+        (DisplayAdapter::X11, None),
+        (DisplayAdapter::Wayland, None),
+        (DisplayAdapter::Unavailable, None),
+        (DisplayAdapter::Wayland, Some("invalid")),
+        (
+            DisplayAdapter::Wayland,
+            Some(r#"{"outputs":[{"name":"DP-1"}]}"#),
+        ),
+        (
+            DisplayAdapter::Wayland,
+            Some(
+                r#"{"outputs":[{"name":"DVI-I-7","enabled":true,"size":{"width":1920,"height":1080}}]}"#,
+            ),
+        ),
+    ] {
+        if let Some(inventory) = inventory {
+            let script = format!("#!/bin/sh\nprintf '%s' '{inventory}'\n");
+            std::fs::write(&program, script).unwrap();
+            std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        }
+        let mut report = Report::new();
+        let outputs = check_named_virtual_display(
+            &mut report,
+            &FileConfig::default(),
+            &connectors,
+            adapter,
+            program.as_os_str(),
+        )
+        .await;
+        let messages = report.messages.borrow();
+        observed.push((report.warnings, outputs.len(), messages[1..].join("\n")));
+    }
+    assert_eq!(observed, [
+        (1, 0, "display inventory: unavailable\ncheck the EVDI connector in Display Settings or run `xrandr --current --query`".into()),
+        (1, 0, "display inventory: unavailable\ncheck the EVDI connector in your session's Display Settings".into()),
+        (1, 0, "display inventory: unavailable\ncheck the EVDI connector in your session's Display Settings".into()),
+        (1, 0, "display inventory: unparseable JSON output\ncheck the EVDI connector in your session's Display Settings".into()),
+        (1, 0, "desktop output: none of the listed outputs matches an observed EVDI connector\ncheck the EVDI connector in your session's Display Settings".into()),
+        (0, 1, "desktop output mode: DVI-I-7 at 1920x1080".into()),
+    ]);
 }
 
 #[test]

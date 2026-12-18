@@ -238,6 +238,10 @@ listing for the same tablet before restarting the service.
 4. Check the selected encoder and desktop Display settings. The virtual
    output may be disabled, or FFmpeg may lack the selected encoder.
 
+If `blent doctor` reports that display inventory is unavailable or has no
+matching output, check for the reported EVDI connector in your session's
+Display Settings. On X11, `xrandr --current --query` also lists the outputs.
+
 For a foreground debug run, first stop the service with
 `systemctl --user stop blent` (or stop an unmanaged daemon with
 `blent stop`), then run `RUST_LOG=blent=debug blent start`. This can
