@@ -32,8 +32,17 @@ impl Fixture {
     }
 
     pub fn start_named(&self, name: &str, args: &[&str]) -> Child {
+        use std::{io::ErrorKind, os::unix::fs::MetadataExt};
+
         let program = self.root.path().join(name);
-        if !program.exists() { std::fs::copy(&self.program, &program).unwrap(); }
+        // A parallel fork can keep a copied executable's writer open until exec.
+        // The link gives the finished executable a new name without opening a writer.
+        if let Err(error) = std::fs::hard_link(&self.program, &program) {
+            assert_eq!(error.kind(), ErrorKind::AlreadyExists);
+            let original = std::fs::metadata(&self.program).unwrap();
+            let existing = std::fs::symlink_metadata(&program).unwrap();
+            assert_eq!((original.dev(), original.ino()), (existing.dev(), existing.ino()));
+        }
         Self::spawn(&program, args)
     }
 

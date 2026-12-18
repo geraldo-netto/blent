@@ -177,6 +177,34 @@ mod daemon_fixture {
 }
 
 #[test]
+fn t2709_named_process_fixtures_share_the_materialized_program() {
+    use std::os::unix::{ffi::OsStrExt, fs::MetadataExt};
+
+    let fixture = daemon_fixture::Fixture::new();
+    let original = std::fs::metadata(fixture.root.path().join("blent")).unwrap();
+    for role in ["evdi_helper", "ffmpeg", "evdi_helper"] {
+        let child = fixture.start_named(role, &["--t2709", role]);
+        let proc = std::path::PathBuf::from(format!("/proc/{}", child.pid()));
+        let alias = fixture.root.path().join(role).canonicalize().unwrap();
+        let executable = proc.join("exe");
+        assert_eq!(std::fs::read_link(&executable).unwrap(), alias);
+        let expected = [
+            alias.as_os_str().as_bytes(),
+            b"\0--t2709\0",
+            role.as_bytes(),
+            b"\0",
+        ]
+        .concat();
+        assert_eq!(std::fs::read(proc.join("cmdline")).unwrap(), expected);
+        let observed = std::fs::metadata(executable).unwrap();
+        assert_eq!(
+            (observed.dev(), observed.ino()),
+            (original.dev(), original.ino())
+        );
+    }
+}
+
+#[test]
 fn t436_doctor_fixture_ignores_unrelated_live_daemon() {
     let fixture = daemon_fixture::Fixture::new();
     let unrelated = fixture.start(&["start"]);
