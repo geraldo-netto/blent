@@ -80,7 +80,8 @@ def write_update(files, codecs, hash_rgb, region, payload, frame, previous):
         x, y, width, height = region
         if payload:
             rebuilt[y:y+height, x:x+width] = np.frombuffer(codecs.decode(codec, packed, len(payload)), np.uint8).reshape(height, width, 3)
-        assert np.array_equal(rebuilt, frame)
+        if not np.array_equal(rebuilt, frame):
+            raise ValueError(f'codec {codec} did not reconstruct the frame for rectangle {region}')
         output.write(struct.pack('>5IQ', *region, len(packed), expected) + packed)
         sizes.append(len(packed))
     return dict(region=region, raw=len(payload), packed=sizes, fnv64=str(expected))

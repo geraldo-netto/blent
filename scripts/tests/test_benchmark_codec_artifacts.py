@@ -1,6 +1,7 @@
 """T469: benchmark provenance follows the bytes, not copied hash strings."""
 import hashlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import struct
@@ -53,6 +54,45 @@ def fixture(root):
     args = SimpleNamespace(corpus=corpus, sweep=root / 'sweep', output=root / 'output',
                            vaapi_device='/not-used', async_depth=None)
     return args, meta, scene, row, selected
+
+
+class RectCodecValidationTests(unittest.TestCase):
+    def test_t2405_failed_native_encoding_never_returns_evidence(self):
+        rect = load('rect-fixtures')
+        codecs = rect.RectCodecs()
+        for codec, library, symbol, size in [
+            (1, codecs.lz4, 'LZ4_compress_default', 0),
+            (2, codecs.zstd, 'ZSTD_compress', -1),
+        ]:
+            with self.subTest(codec=codec), patch.object(library, symbol, return_value=size):
+                with self.assertRaisesRegex(ValueError, 'compress'):
+                    codecs.encode(codec, b'good')
+
+    def test_t2405_wrong_native_decoded_length_is_rejected(self):
+        rect = load('rect-fixtures')
+        codecs = rect.RectCodecs()
+        for codec in [1, 2]:
+            with self.subTest(codec=codec):
+                packed = codecs.encode(codec, b'good')
+                with self.assertRaisesRegex(ValueError, 'decoded length'):
+                    codecs.decode(codec, packed, 5)
+
+    def test_t2405_codec_reconstruction_must_match_source(self):
+        rect = load('rect-fixtures')
+        codecs = rect.RectCodecs()
+        with patch.object(codecs, 'decode', return_value=b'baad'):
+            with self.assertRaisesRegex(ValueError, 'reconstruct'):
+                codecs.encode(1, b'good')
+
+    def test_t2405_reconstruction_failure_writes_no_record(self):
+        rect = load('rect-fixtures')
+        codecs = rect.RectCodecs()
+        previous = rect.np.zeros((1, 1, 3), dtype=rect.np.uint8)
+        frame = rect.np.ones_like(previous)
+        with io.BytesIO() as left, io.BytesIO() as right:
+            with self.assertRaisesRegex(ValueError, 'reconstruct'):
+                rect.write_update([left, right], codecs, lambda *_: 42, (0, 0, 0, 0), b'', frame, previous)
+            self.assertEqual((left.getvalue(), right.getvalue()), (b'', b''))
 
 
 class ArtifactTests(unittest.TestCase):

@@ -29,12 +29,15 @@ class RectCodecs:
         output = C.create_string_buffer(bound)
         if codec == 1:
             size = self.lz4.LZ4_compress_default(raw, output, len(raw), bound)
-            assert size > 0
         else:
             size = self.zstd.ZSTD_compress(output, bound, raw, len(raw), 1)
-            assert not self.zstd.ZSTD_isError(size)
+            if self.zstd.ZSTD_isError(size):
+                raise ValueError(f'Zstandard rectangle compression failed: {size}')
+        if not 0 < size <= bound:
+            raise ValueError(f'invalid rectangle compressed length: {size}, capacity {bound}')
         encoded = output.raw[:size]
-        assert self.decode(codec, encoded, len(raw)) == raw
+        if self.decode(codec, encoded, len(raw)) != raw:
+            raise ValueError('compressed rectangle did not reconstruct its source')
         return encoded
 
     def decode(self, codec, packed, expected):
@@ -43,7 +46,8 @@ class RectCodecs:
             size = self.lz4.LZ4_decompress_safe(packed, output, len(packed), expected)
         else:
             size = self.zstd.ZSTD_decompress(output, expected, packed, len(packed))
-        assert size == expected
+        if size != expected:
+            raise ValueError(f'invalid rectangle decoded length: {size}, expected {expected}')
         return output.raw
 
     def versions(self):
