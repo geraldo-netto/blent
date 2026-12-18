@@ -13,6 +13,25 @@ class ConnectionWireTest {
         try { work(); fail("T846 malformed envelope accepted") } catch (_: IllegalArgumentException) {}
     }
 
+    @Test fun t2663FixedFieldsMatchIndependentBigEndianEncodingAtEveryCounterBit() {
+        for (bit in 0..62) {
+            val value = 1L shl bit
+            val header = ConnectionWire.Header(
+                ConnectionWire.CREDIT, ConnectionWire.MANAGEMENT,
+                value, Long.MAX_VALUE - (value - 1), value - 1, 0, ConnectionWire.MAX_CREDIT,
+            )
+            val expected = java.nio.ByteBuffer.allocate(ConnectionWire.HEADER_BYTES)
+                .order(java.nio.ByteOrder.BIG_ENDIAN)
+                .putInt(0x424c4e54).put(1).put(1).put(6).put(0)
+                .putLong(header.session).putLong(header.generation).putLong(header.sequence)
+                .putInt(0).putInt(ConnectionWire.MAX_CREDIT).array()
+            val wire = ByteArray(ConnectionWire.HEADER_BYTES) { 0x7f }
+            ConnectionWire.encode(header, wire)
+            assertArrayEquals(expected, wire)
+            assertEquals(header, ConnectionWire.decode(expected))
+        }
+    }
+
     @Test fun t846SharedConnectionVectors() {
         val text = javaClass.classLoader!!.getResourceAsStream("connection-v1.json")!!.bufferedReader().use { it.readText() }
         val vectors = JSONArray(text)

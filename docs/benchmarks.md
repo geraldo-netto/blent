@@ -512,6 +512,19 @@ deadline. The hosted rejection fixture checks the original header
 bytes and idle deadline after invalid spans, invalid headers, and
 deadline overflow.
 
+T2663 encodes and decodes fixed Android header fields in big-endian
+order using the existing 40-byte storage. An isolated API 36 ART
+fixture alternated the previous ByteBuffer path with fixed field
+access in 14 batches of 500,000 operations per path across two process
+launches. The median process allocation counter per encode fell from
+48.7 B to 0 B and per decode from 96.9 B to 48.5 B. Median thread CPU
+per encode fell from 183.9 to 68.3 ns and per decode from 168.5 to
+70.7 ns. The allocation counter includes process-wide variation, and
+decoded header objects escape in both cases. The fixture keeps the input
+and output arrays fixed and measures the header codec without transport.
+The hosted suite checks shared Rust vectors, every nonnegative counter
+bit, malformed headers, and frame loan ownership.
+
 ### Broker readiness scans
 
 T2513 walks disjoint owner ranges when the broker wraps a readiness
