@@ -471,6 +471,14 @@ reduced equal-EDID comparisons from 64 to two when two owners appeared
 first. When the single owner appeared at the end, both paths made 64
 comparisons to establish uniqueness.
 
+T2548 only notifies camera state observers on entry into Streaming.
+Each fresh frame still extends the expiry deadline from its own
+capture receipt. In the hosted paused-clock fixture, 32 fresh frames
+produced zero repeated Streaming notifications, down from 32.
+A late subscriber still reads Streaming. Original-frame expiry
+clears the preview and publishes Waiting. A revoked attempt leaves
+the Stopping state and preview intact.
+
 ### Shared encoder input
 
 T2523 skips the worker's initial private planes for shared input. Across

@@ -135,6 +135,16 @@ impl Report {
             Phase::Finished => State::Stopped,
         });
     }
+    pub(crate) fn streaming(&self) {
+        self.publish(|| {
+            self.state.send_if_modified(|current| {
+                let changed = *current != State::Streaming;
+                *current = State::Streaming;
+                changed
+            });
+        });
+    }
+
     pub fn update(&self, state: State) {
         self.publish(|| {
             if state != State::Streaming {

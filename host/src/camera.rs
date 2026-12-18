@@ -310,7 +310,7 @@ async fn frame_status(frames: &[outputs::Frames; 2], options: &CameraOptions, st
             continue;
         };
         expires = Some(frame.published + outputs::FRESH_FRAME_AGE);
-        status.update(State::Streaming);
+        status.streaming();
         if tokio::time::Instant::now() >= next_preview
             && status.publish_preview(|| {
                 blent_config::camera::CameraPreview::from_yuv420(

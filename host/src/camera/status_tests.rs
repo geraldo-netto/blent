@@ -57,6 +57,64 @@ impl Fixture {
 }
 
 #[tokio::test(start_paused = true)]
+async fn t2548_new_frames_refresh_expiry_without_republishing_streaming() {
+    use futures_util::FutureExt;
+
+    let options = CameraOptions {
+        profile: CameraProfile {
+            width: 160,
+            height: 120,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let frames = [watch::channel(None).0, watch::channel(None).0];
+    let (state, mut observer) = watch::channel(State::Waiting);
+    let report = Report::new(state.clone(), watch::channel(None).0);
+    let scope = crate::report_scope::Owner::default();
+    scope.begin();
+    let attempt = report.scoped(scope.permit().unwrap());
+    let mut work = Box::pin(frame_status(&frames, &options, &attempt));
+    let pixels = Arc::new(vec![128; 160 * 120 * 3 / 2]);
+    assert!(work.as_mut().now_or_never().is_none());
+
+    frames[0].send_replace(Some(outputs::Frame::new(pixels.clone())));
+    assert!(work.as_mut().now_or_never().is_none());
+    assert!(observer.has_changed().unwrap());
+    assert_eq!(*observer.borrow_and_update(), State::Streaming);
+    assert!(report.preview().is_some());
+    let mut repeated = 0;
+    for _ in 0..32 {
+        tokio::time::advance(Duration::from_millis(50)).await;
+        frames[0].send_replace(Some(outputs::Frame::new(pixels.clone())));
+        assert!(work.as_mut().now_or_never().is_none());
+        repeated += usize::from(observer.has_changed().unwrap());
+        assert_eq!(*observer.borrow_and_update(), State::Streaming);
+    }
+    assert_eq!(
+        repeated, 0,
+        "fresh frame count was published as state changes"
+    );
+    assert_eq!(*state.subscribe().borrow(), State::Streaming);
+
+    tokio::time::advance(Duration::from_millis(1999)).await;
+    assert!(work.as_mut().now_or_never().is_none());
+    assert_eq!(*observer.borrow(), State::Streaming);
+    tokio::time::advance(Duration::from_millis(1)).await;
+    assert!(work.as_mut().now_or_never().is_none());
+    assert!(observer.has_changed().unwrap());
+    assert_eq!(*observer.borrow_and_update(), State::Waiting);
+    assert!(report.preview().is_none());
+
+    scope.revoke();
+    report.update(State::Stopping);
+    frames[0].send_replace(Some(outputs::Frame::new(pixels)));
+    assert!(work.as_mut().now_or_never().is_none());
+    assert_eq!(*observer.borrow(), State::Stopping);
+    assert!(report.preview().is_none());
+}
+
+#[tokio::test(start_paused = true)]
 async fn t704_streaming_expires_at_two_seconds_and_recovers_on_selected_frames() {
     let fixture = Fixture::start(blent_config::camera::Lens::Front).await;
     fixture.publish(0).await;
