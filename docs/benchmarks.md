@@ -491,6 +491,13 @@ time changed from 2.10 to 1.04 µs. A ready owner every ninth entry
 kept steady turns near 20 ns at 64 owners and 24 ns at 1024. These
 timings include the map scan and synthetic readiness checks.
 
+T2563 polls the local stream flush after the final successful write
+of a leased read. The hosted duplex fixture credits six bytes after
+two three-byte writes in two turns, down from three when flush was
+ready. A pending flush preserves the original read, grants no credit,
+and lets the other direction progress. Flush failure ends the pump
+without repeating the write or confirming consumption. The fixture measures pump turns on a scripted local stream.
+
 ### Corrected audio queue rendering
 
 T2626 resolves interleaved channel offsets once per contributing frame.

@@ -48,20 +48,35 @@ impl Receive {
         endpoint: &mut dyn Endpoint,
     ) -> Poll<Result<()>> {
         let read = self.read.expect("consumer owns bytes");
-        if self.written < read.count {
-            let segment = endpoint.segment(read, self.written)?;
-            require(
-                !segment.is_empty() && segment.len() <= read.count - self.written,
-                "invalid consumer segment",
-            )?;
-            let count = std::task::ready!(Pin::new(&mut *stream).poll_write(cx, segment))?;
-            require(
-                count > 0 && count <= segment.len(),
-                "invalid local write progress",
-            )?;
-            self.written += count;
-            return Poll::Ready(Ok(()));
+        if self.written == read.count {
+            return self.flush(cx, stream, endpoint, read);
         }
+        let segment = endpoint.segment(read, self.written)?;
+        require(
+            !segment.is_empty() && segment.len() <= read.count - self.written,
+            "invalid consumer segment",
+        )?;
+        let count = std::task::ready!(Pin::new(&mut *stream).poll_write(cx, segment))?;
+        require(
+            count > 0 && count <= segment.len(),
+            "invalid local write progress",
+        )?;
+        self.written += count;
+        if self.written == read.count {
+            // A blocked flush keeps the read leased. The write still made
+            // progress, so the pump can service the other direction.
+            let _ = self.flush(cx, stream, endpoint, read)?;
+        }
+        Poll::Ready(Ok(()))
+    }
+
+    fn flush<S: AsyncWrite + Unpin>(
+        &mut self,
+        cx: &mut Context<'_>,
+        stream: &mut S,
+        endpoint: &mut dyn Endpoint,
+        read: Read,
+    ) -> Poll<Result<()>> {
         std::task::ready!(Pin::new(stream).poll_flush(cx))?;
         endpoint.consumed(read)?;
         self.read = None;

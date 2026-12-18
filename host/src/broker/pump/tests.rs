@@ -113,6 +113,8 @@ struct Io {
     input: VecDeque<u8>,
     output: Vec<u8>,
     flush_blocked: bool,
+    flushes: usize,
+    flush_error: bool,
     eof: bool,
     write_zero: bool,
     write_blocked: bool,
@@ -158,7 +160,12 @@ impl AsyncWrite for Script {
         Poll::Ready(Ok(count))
     }
     fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
-        if self.0.lock().unwrap().flush_blocked {
+        let mut io = self.0.lock().unwrap();
+        io.flushes += 1;
+        if io.flush_error {
+            return Poll::Ready(Err(io::Error::other("fixture flush failure")));
+        }
+        if io.flush_blocked {
             Poll::Pending
         } else {
             Poll::Ready(Ok(()))
@@ -194,6 +201,53 @@ fn drive(pump: &mut Pump<Script>, channel: &mut Channel) {
         }
     }
     panic!("T878 bridge failed to reach bounded idle state");
+}
+
+#[tokio::test]
+async fn t2563_final_write_flushes_before_the_same_successful_pump_turn_returns() {
+    let (mut pump, io, mut channel) = rig();
+    channel.incoming.extend(b"abcdef");
+    io.lock().unwrap().input.extend(b"send");
+    assert!(matches!(poll(&mut pump, &mut channel), Poll::Ready(Ok(()))));
+    assert_eq!(channel.completed, 0);
+    assert_eq!(io.lock().unwrap().flushes, 0);
+    assert!(matches!(poll(&mut pump, &mut channel), Poll::Ready(Ok(()))));
+    assert_eq!(io.lock().unwrap().output, b"abcdef");
+    assert_eq!(io.lock().unwrap().flushes, 1);
+    assert_eq!(channel.completed, 6);
+    assert_eq!(channel.outgoing.concat(), b"send");
+    assert!(poll(&mut pump, &mut channel).is_pending());
+}
+
+#[tokio::test]
+async fn t2563_pending_final_flush_preserves_the_original_lease_on_resume() {
+    let (mut pump, io, mut channel) = rig();
+    channel.incoming.extend(b"abc");
+    io.lock().unwrap().flush_blocked = true;
+    assert!(matches!(poll(&mut pump, &mut channel), Poll::Ready(Ok(()))));
+    assert_eq!(io.lock().unwrap().flushes, 1);
+    assert_eq!(channel.completed, 0);
+    let read = channel.borrowed.unwrap();
+    assert!(poll(&mut pump, &mut channel).is_pending());
+    assert_eq!(channel.borrowed, Some(read));
+    io.lock().unwrap().flush_blocked = false;
+    assert!(matches!(poll(&mut pump, &mut channel), Poll::Ready(Ok(()))));
+    assert_eq!(channel.completed, 3);
+    assert_eq!(io.lock().unwrap().output, b"abc");
+}
+
+#[tokio::test]
+async fn t2563_final_flush_failure_never_credits_or_repeats_a_write() {
+    let (mut pump, io, mut channel) = rig();
+    channel.incoming.extend(b"abc");
+    io.lock().unwrap().flush_error = true;
+    assert!(matches!(poll(&mut pump, &mut channel), Poll::Ready(Err(_))));
+    assert_eq!(io.lock().unwrap().output, b"abc");
+    assert_eq!(io.lock().unwrap().flushes, 1);
+    assert_eq!(channel.completed, 0);
+    assert!(channel.borrowed.is_some());
+    assert!(matches!(poll(&mut pump, &mut channel), Poll::Ready(Err(_))));
+    assert_eq!(io.lock().unwrap().flushes, 1);
 }
 
 #[tokio::test]
