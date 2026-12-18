@@ -36,14 +36,16 @@ def command(width, height, mode, rotation):
     return prefix + ['-f', 'h264', '-i', 'pipe:0', '-an', '-vf', filters, '-threads', '1', '-f', 'rawvideo', '-pix_fmt', 'yuv420p', 'pipe:1']
 
 
-def read_frame(stream, size):
-    data = bytearray()
-    while len(data) < size:
-        part = stream.read(size-len(data))
-        if not part:
-            return bytes(data)
-        data.extend(part)
-    return bytes(data)
+def read_frame(stream, buffer):
+    offset = 0
+    while offset < len(buffer):
+        count = stream.readinto(buffer[offset:])
+        if not count:
+            if offset:
+                raise ValueError(f'truncated camera frame: read {offset} of {len(buffer)} bytes')
+            return False
+        offset += count
+    return True
 
 
 def feed(process, packets, sent, started):
@@ -61,13 +63,13 @@ def feed(process, packets, sent, started):
 
 
 def read_frames(process, size, received, rss, digest):
-    while True:
-        data = read_frame(process.stdout, size)
-        if not data:
-            break
-        assert len(data) == size
+    if size <= 0:
+        raise ValueError('camera frame size must be positive')
+    # The reader owns one full frame. Hashing borrows it only through the call.
+    frame = memoryview(bytearray(size))
+    while read_frame(process.stdout, frame):
         received.append(time.monotonic_ns())
-        digest.update(data)
+        digest.update(frame)
         try:
             status = Path(f'/proc/{process.pid}/status').read_text()
             rss.append(int(status.split('VmRSS:')[1].split()[0]))
