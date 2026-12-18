@@ -70,6 +70,17 @@ class DatagramResearchTests(unittest.TestCase):
         self.assertEqual(receiver.accepted, [])
         self.assertEqual(len(receiver.complete), 2)
 
+    def test_t2639_altered_reconstruction_never_records_completion(self):
+        receiver = WIRE.Receiver([b'ab'], {0}, b'key', 0)
+        with self.assertRaisesRegex(ValueError, 'byte identity'):
+            receiver.deliver(0, (2, 2, {1: b'c', 0: b'a'}))
+        self.assertEqual(receiver.complete, [])
+        self.assertEqual(receiver.accepted, [])
+        with patch.object(WIRE.time, 'monotonic', return_value=.01):
+            receiver.deliver(0, (2, 2, {1: b'b', 0: b'a'}))
+        self.assertEqual(receiver.complete, [dict(sequence=0, age_ms=10.0)])
+        self.assertEqual(receiver.accepted, receiver.complete)
+
     def test_t608_future_frames_cannot_grow_reassembly(self):
         packets = [b'x'] * 100
         key = bytes(range(32))

@@ -59,7 +59,8 @@ class Receiver:
 
     def deliver(self, sequence, entry):
         data = b''.join(entry[2][i] for i in range(entry[0]))
-        assert data == self.packets[sequence], 'byte identity failed'
+        if data != self.packets[sequence]:
+            raise ValueError(f'byte identity failed for replay frame {sequence}')
         age = (time.monotonic() - self.start - sequence/30) * 1000
         row = dict(sequence=sequence, age_ms=age)
         self.complete.append(row)
