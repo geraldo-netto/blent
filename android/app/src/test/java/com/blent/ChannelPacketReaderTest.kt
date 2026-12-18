@@ -127,6 +127,33 @@ class ChannelPacketReaderTest {
         }
     }
 
+    private fun sendTypeOnly(sockets: PacketSocketPair, size: Int, type: Int) {
+        sockets.send(ByteBuffer.allocate(5).putInt(size).put(type.toByte()).array())
+        sockets.producer.shutdownOutput()
+    }
+
+    @Test fun t2723_invalid_type_prefix_rejects_without_waiting_for_more_bytes() {
+        for ((size, type) in listOf(32 to 7, 32 to 2, 5 to 1)) {
+            PacketSocketPair().use { sockets ->
+                ChannelPacketReader(sockets.client).use { reader ->
+                    sendTypeOnly(sockets, size, type)
+                    assertThrows(ProtocolException::class.java) { reader.readHeader() }
+                }
+            }
+        }
+    }
+
+    @Test fun t2723_configuration_admission_receives_no_payload_bytes() {
+        PacketSocketPair().use { sockets ->
+            ChannelPacketReader(sockets.client).use { reader ->
+                sendTypeOnly(sockets, 5, 0)
+                assertEquals(ChannelPacketHeader(4, true, 0), reader.readHeader())
+                assertThrows(IllegalArgumentException::class.java) { reader.readPayload(ByteBuffer.allocate(3)) }
+                assertThrows(EOFException::class.java) { reader.readPayload(ByteBuffer.allocateDirect(4)) }
+            }
+        }
+    }
+
     @Test fun t403_eof_cannot_complete_partial_header_or_payload() {
         for (count in 0..3) {
             PacketSocketPair().use { sockets ->

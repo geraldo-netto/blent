@@ -26,7 +26,7 @@ internal class ChannelPacketReader(
 ) : AutoCloseable {
     private val timeout = TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
     private val selector = Selector.open()
-    private val prefix = ByteBuffer.allocateDirect(5)
+    private val prefix = ByteBuffer.allocateDirect(4)
     private var deadline = 0L
     private var pending = 0
     @Volatile private var closed = false
@@ -50,27 +50,31 @@ internal class ChannelPacketReader(
 
     private fun readRecord(): ChannelPacketHeader? {
         deadline = clock() + timeout
-        prefix.clear().limit(4)
-        readExact(prefix)
-        val wireSize = prefix.getInt(0)
+        val wireSize = readPrefix(4).int
         if (wireSize <= 1 || wireSize > VideoWire.MAX_FRAME_SIZE + 1) {
             throw ProtocolException("Invalid packet size: $wireSize")
         }
-        prefix.clear().limit(minOf(wireSize, 5))
-        readExact(prefix)
-        prefix.flip()
-        return parseHeader(wireSize)
+        val type = readPrefix(1).get().toInt() and 0xff
+        return parseHeader(wireSize, type)
     }
 
-    private fun parseHeader(size: Int): ChannelPacketHeader? = when (val type = prefix.get().toInt() and 0xff) {
+    private fun readPrefix(size: Int): ByteBuffer {
+        prefix.clear().limit(size)
+        readExact(prefix)
+        prefix.flip()
+        return prefix
+    }
+
+    private fun parseHeader(size: Int, type: Int): ChannelPacketHeader? = when (type) {
         VideoWire.PACKET_TYPE_CONFIG -> ChannelPacketHeader(size - 1, true, 0)
         VideoWire.PACKET_TYPE_FRAME -> {
             if (size <= VideoWire.FRAME_HEADER_SIZE) throw ProtocolException("Truncated frame: $size")
-            ChannelPacketHeader(size - VideoWire.FRAME_HEADER_SIZE, false, prefix.int.toLong() and 0xffff_ffffL)
+            val sequence = readPrefix(4).int.toLong() and 0xffff_ffffL
+            ChannelPacketHeader(size - VideoWire.FRAME_HEADER_SIZE, false, sequence)
         }
         VideoWire.PACKET_TYPE_LIVENESS -> {
-            if (size != 2 || prefix.get().toInt() != VideoWire.LIVENESS_VERSION) {
-                throw ProtocolException("Invalid liveness packet")
+            if (size != 2 || readPrefix(1).get().toInt() != VideoWire.LIVENESS_VERSION) {
+                throw ProtocolException("Invalid liveness packet: $size")
             }
             null
         }
@@ -82,7 +86,6 @@ internal class ChannelPacketReader(
         check(pending > 0) { "Read a header before its payload" }
         require(destination.capacity() >= pending) { "Payload exceeds destination capacity" }
         destination.clear().limit(pending)
-        destination.put(prefix) // Configuration prefix may include up to four payload bytes.
         readExact(destination)
         pending = 0
     }
