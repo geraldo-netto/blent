@@ -574,22 +574,27 @@ class RegressionTest {
         override fun close() { closed = true }
     }
 
+    @Config(shadows = [StartupCodecShadow::class])
     @Test fun t088_lateOldCleanupLeavesReplacementSocketAndDecoderAlive() {
         val old = VideoSocket()
         val next = VideoSocket()
         val sockets = java.util.concurrent.LinkedBlockingQueue<java.net.Socket>().apply { add(old); add(next) }
         val receiver = VideoReceiver { sockets.remove() }
-        (get(receiver, "surfaceReady") as java.util.concurrent.atomic.AtomicBoolean).set(true)
-        set(receiver, "mediaCodec", android.media.MediaCodec.createDecoderByType(VideoReceiver.MIME_TYPE))
+        val surface = android.view.Surface(android.graphics.SurfaceTexture(1))
+        StartupCodecShadow.stage = ""
+        receiver.decoder.createCodec = { android.media.MediaCodec.createDecoderByType(it.mimeType) }
+        receiver.setNativeSurface(surface)
         try {
             receiver.start()
             assertTrue(old.reading.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            val oldCodec = checkNotNull(receiver.decoder.mediaCodec)
             val oldJob = get(receiver, "job") as kotlinx.coroutines.Job
             receiver.stop()
-            val nextCodec = android.media.MediaCodec.createDecoderByType(VideoReceiver.MIME_TYPE)
-            set(receiver, "mediaCodec", nextCodec)
+            awaitDecoderRetirement(receiver.decoder)
             receiver.start()
             assertTrue(next.reading.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            val nextCodec = checkNotNull(receiver.decoder.mediaCodec)
+            assertNotSame(oldCodec, nextCodec)
             old.releaseRead.countDown()
             kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(2000) { oldJob.join() } }
             assertFalse("Old cleanup closed the replacement socket", next.closed)
@@ -600,6 +605,8 @@ class RegressionTest {
             receiver.stop()
             old.releaseRead.countDown()
             next.releaseRead.countDown()
+            awaitDecoderRetirement(receiver.decoder)
+            surface.release()
         }
     }
 

@@ -19,7 +19,7 @@ import org.robolectric.shadows.ShadowMediaCodec
 @Implements(MediaCodec::class)
 class FailingCodecShadow : ShadowMediaCodec() {
     companion object {
-        var failAt = "configure"
+        @Volatile var failAt = "configure"
         var releases = 0
         var lastFormat: MediaFormat? = null
     }
@@ -45,7 +45,8 @@ class FailingCodecShadow : ShadowMediaCodec() {
         if (failAt == "null-input") null else java.nio.ByteBuffer.allocate(1)
     @Implementation fun queueInputBuffer(index: Int, offset: Int, size: Int, presentationTimeUs: Long, flags: Int) {}
     @Implementation fun dequeueOutputBuffer(info: MediaCodec.BufferInfo, timeoutUs: Long): Int {
-        throw IllegalStateException("injected output failure")
+        if (failAt == "output") throw IllegalStateException("injected output failure")
+        return MediaCodec.INFO_TRY_AGAIN_LATER
     }
 }
 
@@ -108,8 +109,9 @@ class DecoderSetupTest {
     private fun checkPendingConnect(checkCancellation: Boolean) {
         val socket = ConnectingSocket()
         val receiver = VideoReceiver { socket }
-        (get(receiver, "surfaceReady") as java.util.concurrent.atomic.AtomicBoolean).set(true)
-        set(receiver, "mediaCodec", MediaCodec.createDecoderByType(VideoReceiver.MIME_TYPE))
+        val surface = Surface(android.graphics.SurfaceTexture(1))
+        FailingCodecShadow.failAt = "none"
+        receiver.setNativeSurface(surface)
         var job: kotlinx.coroutines.Job? = null
         try {
             receiver.start()
@@ -131,6 +133,8 @@ class DecoderSetupTest {
             receiver.stop()
             socket.close()
             kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(2000) { job?.join() } }
+            awaitDecoderRetirement(receiver.decoder)
+            surface.release()
         }
     }
 
@@ -163,9 +167,9 @@ class DecoderSetupTest {
     private fun checkLateSubscription(stop: Boolean) {
         val socket = RecoverySocket(byteArrayOf(0, 0, 0, 6, 1, 0, 0, 0, 1, 42), true)
         val receiver = VideoReceiver { socket }
+        val surface = Surface(android.graphics.SurfaceTexture(1))
         FailingCodecShadow.failAt = "none"
-        (get(receiver, "surfaceReady") as java.util.concurrent.atomic.AtomicBoolean).set(true)
-        set(receiver, "mediaCodec", MediaCodec.createDecoderByType(VideoReceiver.MIME_TYPE))
+        receiver.setNativeSurface(surface)
         val connected = java.util.concurrent.atomic.AtomicInteger()
         val disconnected = java.util.concurrent.atomic.AtomicInteger()
         val disconnectedEvent = java.util.concurrent.CountDownLatch(1)
@@ -191,6 +195,8 @@ class DecoderSetupTest {
             receiver.stop()
             socket.close()
             kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(2000) { job?.join() } }
+            awaitDecoderRetirement(receiver.decoder)
+            surface.release()
         }
     }
 
@@ -203,9 +209,9 @@ class DecoderSetupTest {
         val disconnected = java.util.concurrent.CountDownLatch(1)
         val connected = java.util.concurrent.atomic.AtomicBoolean()
         val receiver = VideoReceiver { if (opens.getAndIncrement() == 0) original else replacement }
+        val surface = Surface(android.graphics.SurfaceTexture(1))
         FailingCodecShadow.failAt = "none"
-        (get(receiver, "surfaceReady") as java.util.concurrent.atomic.AtomicBoolean).set(true)
-        set(receiver, "mediaCodec", MediaCodec.createDecoderByType(VideoReceiver.MIME_TYPE))
+        receiver.setNativeSurface(surface)
         receiver.onConnected = {
             connected.set(true)
             if (stage == "input-timeout") FailingCodecShadow.failAt = stage
@@ -222,6 +228,8 @@ class DecoderSetupTest {
             original.close()
             replacement.close()
             kotlinx.coroutines.runBlocking { kotlinx.coroutines.withTimeout(2000) { job?.join() } }
+            awaitDecoderRetirement(receiver.decoder)
+            surface.release()
         }
     }
 
@@ -236,39 +244,37 @@ class DecoderSetupTest {
             val receiver = VideoReceiver()
             val socket = java.net.Socket()
             val surface = Surface(android.graphics.SurfaceTexture(1))
-            val codec = MediaCodec.createDecoderByType(VideoReceiver.MIME_TYPE)
             FailingCodecShadow.failAt = stage
             FailingCodecShadow.releases = 0
-            set(receiver, "mediaCodec", codec)
             set(receiver, "socket", socket)
-            set(receiver, "isRunning", true)
-            @Suppress("UNCHECKED_CAST")
-            val pending = get(receiver, "pendingSurface") as java.util.concurrent.atomic.AtomicReference<Surface?>
-            pending.set(surface)
+            val generation = prepareTestSurfaceCodec(receiver, surface)
             try {
+                assertTrue(ensureTestSurfaceCodec(receiver, generation))
+                val codec = checkNotNull(receiver.decoder.mediaCodec)
                 if (stage == "surface") receiver.onSurfaceDestroyed()
-                else receiver.feedDecoder(0L, codec, byteArrayOf(1, 2), 0, 2, false, 1L)
+                else receiver.feedDecoder(generation, codec, byteArrayOf(1, 2), 0, 2, false, 1L)
                 assertTrue("$stage retained a stream without fresh codec headers", socket.isClosed)
                 assertNull("$stage must let reconnect create the replacement decoder", get(receiver, "mediaCodec"))
                 awaitDecoderRetirement(receiver.decoder)
                 assertEquals("$stage leaked or double-released its codec", 1, FailingCodecShadow.releases)
-            } finally { receiver.stop(); surface.release(); socket.close() }
+            } finally { receiver.stop(); awaitDecoderRetirement(receiver.decoder); surface.release(); socket.close() }
         }
     }
 
     @Test fun t134_outputFailureRetiresStreamWithoutWaitingForInput() {
         val receiver = VideoReceiver()
         val socket = java.net.Socket()
-        val codec = MediaCodec.createDecoderByType(VideoReceiver.MIME_TYPE)
-        set(receiver, "mediaCodec", codec)
+        val surface = Surface(android.graphics.SurfaceTexture(1))
+        FailingCodecShadow.failAt = "output"
         set(receiver, "socket", socket)
-        set(receiver, "codecAlive", true)
+        val generation = prepareTestSurfaceCodec(receiver, surface)
         try {
-            receiver.decoder.startOutputThread(codec)
-            (get(receiver, "outputThread") as? Thread)?.join(2000)
+            assertTrue(ensureTestSurfaceCodec(receiver, generation))
+            val output = synchronized(receiver) { get(receiver, "outputThread") as? Thread }
+            output?.join(2000)
             assertTrue("Failed output thread retained the stream", socket.isClosed)
             assertNull(get(receiver, "mediaCodec"))
-        } finally { receiver.stop(); socket.close() }
+        } finally { receiver.stop(); awaitDecoderRetirement(receiver.decoder); surface.release(); socket.close() }
     }
 
     @Test fun t120_decoderHintsUseTheEffectiveRateAcrossRestarts() {

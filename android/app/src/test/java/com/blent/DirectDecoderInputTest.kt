@@ -21,6 +21,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.Implementation
 import org.robolectric.annotation.Implements
 import org.robolectric.shadows.ShadowMediaCodec
+import org.robolectric.util.ReflectionHelpers
 
 @Suppress("UNUSED_PARAMETER")
 @Implements(MediaCodec::class)
@@ -76,6 +77,28 @@ internal class DirectInputFixture(callbacks: Boolean = false) : AutoCloseable {
 @Config(sdk = [27, 34], shadows = [DirectInputCodecShadow::class])
 class DirectDecoderInputTest {
     @get:org.junit.Rule val decoderInventory = DecoderInventoryRule()
+
+    @Test fun t2474InputRequiresThePublishedLifetimeForItsCodec() {
+        DirectInputFixture().use { fixture ->
+            val original = ReflectionHelpers.getField<CodecLifetime>(fixture.decoder, "lifetime")
+            val unrelated = CodecLifetime(MediaCodec.createDecoderByType(VideoReceiver.MIME_TYPE))
+            val outcomes = mutableListOf<Pair<Boolean, Boolean>>()
+            try {
+                for (injected in listOf(null, unrelated)) {
+                    ReflectionHelpers.setField(fixture.decoder, "lifetime", injected)
+                    val admitted = fixture.decoder.useInput(fixture.codec) { true }
+                    val observed = ReflectionHelpers.getField<CodecLifetime?>(fixture.decoder, "lifetime")
+                    outcomes += admitted to (observed === injected)
+                }
+            } finally {
+                ReflectionHelpers.setField(fixture.decoder, "lifetime", original)
+                unrelated.retire()
+                unrelated.awaitRetirement(2000)
+            }
+            assertEquals(listOf(false to true, false to true), outcomes)
+            assertTrue(fixture.decoder.useInput(fixture.codec) { true })
+        }
+    }
 
     @Test fun t497_inputLengthFuzzRejectsBoundsBeforeReadingOrQueueing() {
         val random = java.util.Random(497)

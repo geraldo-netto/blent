@@ -286,13 +286,9 @@ internal class DecoderSession(
         }
     }
 
-    // Caller holds the receiver monitor. The lazy branch supports a codec
-    // adopted by a platform/test adapter before starting its I/O workers.
-    private fun ownerFor(codec: MediaCodec): CodecLifetime? {
-        if (mediaCodec !== codec) return null
-        if (lifetime?.codec !== codec) lifetime = CodecLifetime(codec)
-        return lifetime?.takeUnless { it.retired }
-    }
+    // Caller holds the receiver monitor. Only startup publishes a codec owner.
+    private fun ownerFor(codec: MediaCodec): CodecLifetime? =
+        lifetime?.takeIf { mediaCodec === codec && it.codec === codec && !it.retired }
 
     fun checkOutputProgress() {
         val stall = outputWatchdog.queued(outputClock()) ?: return
@@ -324,7 +320,7 @@ internal class DecoderSession(
             startup = null
             codecAlive = false
             timing.retire(timingEpoch)
-            val owner = mediaCodec?.let { ownerFor(it) } ?: lifetime
+            val owner = lifetime
             mediaCodec = null
             diagnosticState.value = DecoderDiagnostics(watchdogFallback = !outputWatchdog.lowLatencyHints)
             lifetime = null
