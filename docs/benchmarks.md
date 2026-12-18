@@ -1498,14 +1498,17 @@ without reserving from it, and release at the final backing owner's drop.
 
 ### Overwriting retained FIFO input
 
-The native worker already reads aligned FIFO input into the encoder's
-planes. Before reading, `encoder_frame.rs` calls
-[`av_frame_make_writable`](https://ffmpeg.org/doxygen/trunk/group__lavu__frame.html).
-With another reference alive this copies the old pixels, even though
-the next complete input overwrites them. T2609 concerns this conditional
-copy. Padded rows have a separate staging cost (T2525).
+The native worker reads aligned FIFO input directly into the encoder's
+planes. It keeps writable planes and allocates fresh private planes when
+the codec still holds a reference. The retained frame keeps its pixels and
+color metadata. The next frame receives the current NV12 color description
+and a new timestamp when submitted. Padded rows have a separate staging cost.
 
-| 1920×1080 NV12, prepare and overwrite | Current detach | Replace only if retained |
+The historical T2609 probe compared the prior
+`av_frame_make_writable` path, which copied retained pixels, with the
+fresh allocation now used by the worker.
+
+| 1920×1080 NV12, prepare and overwrite | Prior detach by copy | Fresh planes when retained |
 | --- | ---: | ---: |
 | Exclusive input | 43.57 µs | 43.61 µs |
 | One extra reference | 91.79 µs | 44.00 µs |
@@ -1519,9 +1522,9 @@ overwriting. Cloning the reference, checking results and dropping the old
 reference were outside timing. All 3,136 refills including warmups
 preserved the expected visible bytes and four color fields, as did all
 1,568 retained originals. A separate AddressSanitizer and UndefinedBehaviorSanitizer
-run with leak detection reported no errors. Actual FIFO reads, codec
-retention frequency, metadata beyond those fields, failure paths and
-end-to-end latency remain unmeasured.
+run with leak detection reported no errors. The timings cover allocation,
+detach and overwrite. FIFO reads, codec retention frequency, failure paths
+and end-to-end latency require separate measurements.
 
 ### EVDI conversion and worker scaling
 
