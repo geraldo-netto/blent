@@ -45,6 +45,12 @@ pub struct RenderSample {
     pub keyframe: bool,
 }
 
+pub struct RenderWindow<'a> {
+    pub first: &'a RenderSample,
+    pub last: &'a RenderSample,
+    pub count: usize,
+}
+
 struct EncodedOutput {
     encoder: Arc<EncoderEvidence>,
     ordinal: u64,
@@ -144,6 +150,26 @@ impl EncoderEvidence {
             .filter(|sample| sample.ordinal > ordinal)
             .cloned()
             .collect()
+    }
+
+    /// Read the startup receipt and ready-window boundaries under the same lock.
+    /// The selection decision borrows at most three samples and never escapes.
+    pub fn ready_window<T>(
+        &self,
+        floor: u64,
+        warmup: u64,
+        select: impl FnOnce(Option<&RenderSample>, Option<RenderWindow<'_>>) -> Option<T>,
+    ) -> Option<(T, Vec<RenderSample>)> {
+        let samples = self.samples.lock().unwrap();
+        let startup = samples.partition_point(|sample| sample.ordinal <= floor);
+        let begin = samples.partition_point(|sample| sample.ordinal <= warmup);
+        let window = samples.get(begin).map(|first| RenderWindow {
+            first,
+            last: samples.back().unwrap(),
+            count: samples.len() - begin,
+        });
+        let result = select(samples.get(startup), window)?;
+        Some((result, samples.range(begin..).cloned().collect()))
     }
 
     fn acknowledge(

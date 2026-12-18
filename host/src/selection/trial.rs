@@ -1,7 +1,6 @@
 //! Bounded, generation-specific packet-ready → render-ACK observations.
 use super::Key;
-use crate::latency::RenderSample;
-use crate::latency::{EncoderEvidence, LatencyTracker};
+use crate::latency::{EncoderEvidence, LatencyTracker, RenderSample, RenderWindow};
 use blent_config::negotiation::DecoderChoice;
 use std::{future::Future, time::Duration};
 use tokio::sync::watch;
@@ -72,11 +71,13 @@ fn observations(
         return None;
     }
     let floor = super::evidence::render_floor(evidence, before);
-    let samples = evidence.samples_after(floor);
-    let startup_us = startup.observe(evidence.epoch, floor, &samples, started)?;
-    let warmup = floor.checked_add(3)?;
-    let begin = samples.partition_point(|sample| sample.ordinal <= warmup);
-    let mut result = Observation::from_samples(&samples[begin..], started)?;
+    let warmup = floor.saturating_add(3);
+    let (startup_us, samples) = evidence.ready_window(floor, warmup, |first, window| {
+        let startup_us = startup.observe(evidence.epoch, floor, first, started)?;
+        window_metrics(window?)?;
+        Some(startup_us)
+    })?;
+    let mut result = Observation::from_samples(&samples, started)?;
     result.startup_us = startup_us;
     Some(result)
 }
@@ -90,14 +91,14 @@ impl Startup {
         &mut self,
         epoch: u64,
         floor: u64,
-        samples: &[RenderSample],
+        first: Option<&RenderSample>,
         started: tokio::time::Instant,
     ) -> Option<u64> {
         if self.0.is_some_and(|(previous, _)| previous != epoch) {
             self.0 = None;
         }
         if self.0.is_none() {
-            let first = samples.first()?;
+            let first = first?;
             if first.ordinal != floor.checked_add(1)? {
                 return None;
             }
@@ -155,16 +156,32 @@ pub(super) struct Observation {
     pub samples: usize,
 }
 
+fn window_metrics(window: RenderWindow<'_>) -> Option<(f64, u64)> {
+    let duration = window
+        .last
+        .at
+        .saturating_duration_since(window.first.at)
+        .as_secs_f64();
+    let output = window
+        .last
+        .output
+        .saturating_sub(window.first.output)
+        .max(1);
+    let delivery = (window.count - 1) as u64 * 1000 / output;
+    if window.count < 12 || duration < 2.0 || delivery < 900 {
+        return None;
+    }
+    Some(((window.count - 1) as f64 / duration, delivery.min(1000)))
+}
+
 impl Observation {
     pub fn from_samples(samples: &[RenderSample], started: tokio::time::Instant) -> Option<Self> {
         let first = samples.first()?;
-        let last = samples.last()?;
-        let duration = last.at.saturating_duration_since(first.at);
-        let output = last.output.saturating_sub(first.output).max(1);
-        let delivery = (samples.len() - 1) as u64 * 1000 / output;
-        if samples.len() < 12 || duration.as_secs_f64() < 2.0 || delivery < 900 {
-            return None;
-        }
+        let (ack_fps, delivery_permille) = window_metrics(RenderWindow {
+            first,
+            last: samples.last()?,
+            count: samples.len(),
+        })?;
         let mut times: Vec<_> = samples.iter().map(|s| s.micros).collect();
         times.sort_unstable();
         let percentile = |percent: usize| times[((times.len() - 1) * percent).div_ceil(100)];
@@ -173,8 +190,8 @@ impl Observation {
             p50_us: percentile(50),
             p95_us: percentile(95),
             p99_us: percentile(99),
-            ack_fps: (samples.len() - 1) as f64 / duration.as_secs_f64(),
-            delivery_permille: delivery.min(1000),
+            ack_fps,
+            delivery_permille,
             samples: samples.len(),
             startup_us: first
                 .at

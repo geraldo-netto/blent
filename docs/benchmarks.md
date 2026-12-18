@@ -1239,6 +1239,21 @@ The logged count is sampled observations, not all
 frames; the five-second reporting interval can be delayed. These uncorrelated metrics
 do not add up to a measured total display latency.
 
+T2467 checks render ACK window boundaries before copying samples for
+encoder selection. The first ACK still anchors startup in its original
+encoder epoch. The selection window still needs three warmup ACKs,
+twelve subsequent samples, two seconds of observations and at least 90%
+delivery. Percentiles use the copied ready window after releasing the
+history lock. A replay of 50,000 ineligible checks against the same
+256-receipt short history per trial reduced full snapshot calls from
+50,000 to zero and sample copies from 12,800,000 to zero. Median measured
+time under the uncontended lock fell from 1,035 to 44 ns. Nine paired
+Rust 1.100.1 synthetic trials included the clock probes. A 40-receipt
+short window fell from 205 to 40 ns. For an eligible 256-receipt window,
+the copy dropped only the three warmup samples and median lock time fell
+from 975 to 383 ns. This measures the selection snapshot operation on a
+fixture, excluding capture, encoder performance and input or USB traffic.
+
 Active EVDI dirty reads follow an absolute nanosecond schedule. The native poll
 wait rounds up to milliseconds without changing that schedule; late wakeups
 skip missed reads. Static content backs off to one read per second. Read cadence is distinct
