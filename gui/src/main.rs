@@ -81,6 +81,7 @@ struct Status {
     inventory_error: Option<String>,
     /// T2112: display devices observed by the platform adapter.
     evdi: blent_config::display_capacity::Observation,
+    position_adapter_available: bool,
     ffmpeg_ok: bool,
     adb_ok: bool,
     autostart: Option<bool>,

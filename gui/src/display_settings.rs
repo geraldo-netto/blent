@@ -166,7 +166,7 @@ impl App {
         settings_grid(ui, ("settings", Tab::Display), |ui| {
             self.setting_tablets(ui, status);
             let desktop = blent_config::desktop::Desktop::current();
-            self.setting_position(ui, desktop.position_adapter_available());
+            self.setting_position(ui, status.position_adapter_available);
             cursor_settings::show(ui, &mut self.draft.edited.cursor_scope, desktop);
             self.setting_mode(ui);
             self.setting_input_devices(ui);

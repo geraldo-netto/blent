@@ -13,6 +13,8 @@ const CAPABILITY_TTL: Duration = Duration::from_secs(10);
 struct Capabilities {
     daemon_binary: bool,
     ffmpeg: bool,
+    #[cfg(target_os = "linux")]
+    position_adapter_available: bool,
     adb: bool,
     autostart: Option<bool>,
     diagnostics: Option<std::sync::Arc<blent_config::diagnostics::Report>>,
@@ -87,6 +89,8 @@ mod tests {
             Capabilities {
                 daemon_binary: self.installed,
                 ffmpeg: self.installed,
+                #[cfg(target_os = "linux")]
+                position_adapter_available: self.installed,
                 adb: self.installed,
                 autostart: Some(self.installed),
                 diagnostics: None,
@@ -96,6 +100,8 @@ mod tests {
             self.dynamic_calls += 1;
             Status {
                 ffmpeg_ok: caps.ffmpeg,
+                #[cfg(target_os = "linux")]
+                position_adapter_available: caps.position_adapter_available,
                 adb_ok: caps.adb,
                 autostart: caps.autostart,
                 evdi: blent_config::display_capacity::Observation::Devices(

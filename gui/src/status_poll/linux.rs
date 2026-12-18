@@ -26,6 +26,8 @@ impl Source for Platform {
         Capabilities {
             daemon_binary: crate::find_blent_bin().is_some(),
             ffmpeg: command_exists("ffmpeg"),
+            position_adapter_available: blent_config::desktop::Desktop::current()
+                .position_adapter_available(),
             adb: command_exists("adb"),
             autostart: autostart_enabled(),
             diagnostics: None,
@@ -40,6 +42,7 @@ impl Source for Platform {
             gpus: blent_config::linux::gpu::catalog(&self.gpus),
             daemon_binary: capabilities.daemon_binary,
             ffmpeg_ok: capabilities.ffmpeg,
+            position_adapter_available: capabilities.position_adapter_available,
             adb_ok: capabilities.adb,
             autostart: capabilities.autostart,
             diagnostics: capabilities.diagnostics.clone(),

@@ -66,6 +66,7 @@ fn t1299_dynamic_preserves_union_errors_and_recovers() {
         adb: false,
         daemon_binary: false,
         ffmpeg: false,
+        position_adapter_available: false,
         autostart: Some(false),
         diagnostics: None,
     };
