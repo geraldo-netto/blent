@@ -1,5 +1,5 @@
 //! A packet retains its original generation and immutable headers through delivery.
-use crate::latency::{EncoderEvidence, LatencyTracker};
+use crate::latency::{EncoderEvidence, LatencyTracker, ReportCheck};
 use crate::media::VideoPacket;
 use blent::capture_contract::VideoOutput;
 use std::sync::Arc;
@@ -11,21 +11,20 @@ pub(crate) struct Publisher<'a> {
 }
 
 impl Publisher<'_> {
-    /// Return whether a viewer was present at admission, even if it leaves during send.
-    pub fn publish(&self, packet: VideoPacket, media_pts_us: Option<i64>) -> bool {
+    /// Record ACK intent from the admission sample before exposing the packet.
+    pub fn publish(&self, packet: VideoPacket, media_pts_us: Option<i64>) -> ReportCheck {
         let expect_ack = self.output.receiver_count() > 0;
-        self.latency.on_encoded_packet_for(
+        let report = self.latency.on_encoded_packet_for(
             packet.seq,
             self.evidence,
             media_pts_us,
             packet.is_idr,
             expect_ack,
         );
-        if !expect_ack {
-            return false;
+        if expect_ack {
+            let _ = self.output.send(packet);
         }
-        let _ = self.output.send(packet);
-        true
+        report
     }
 
     #[cfg(feature = "inproc-encoder")]
@@ -40,7 +39,7 @@ impl Publisher<'_> {
         if is_idr {
             headers.publish_annex_b_headers(&data, codec);
         }
-        self.publish(
+        let report = self.publish(
             VideoPacket {
                 seq: self.latency.next_sequence(),
                 data,
@@ -50,7 +49,7 @@ impl Publisher<'_> {
             },
             None,
         );
-        self.latency.maybe_report();
+        self.latency.maybe_report_after(report);
     }
 }
 

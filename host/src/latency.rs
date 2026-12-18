@@ -16,7 +16,7 @@ use std::sync::{
     atomic::{AtomicU32, Ordering},
     Arc, Mutex,
 };
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use tracing::info;
 
 /// Bound the in-flight frame history when a tablet stops reporting.
@@ -24,6 +24,7 @@ const MAX_IN_FLIGHT: usize = 256;
 
 /// Samples kept for the percentile report. One report covers ~5s.
 const MAX_SAMPLES: usize = 1024;
+const REPORT_INTERVAL: Duration = Duration::from_secs(5);
 
 #[path = "latency_summary.rs"]
 mod summary;
@@ -80,6 +81,15 @@ struct Inner {
     lost: u64,
     last_report: Option<Instant>,
 }
+
+#[cfg(test)]
+thread_local! {
+    static REPORT_LOCKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// An observation of the report boundary at encoded-packet admission.
+/// A stale observation may request a recheck, but never closes a window.
+pub struct ReportCheck(Option<Instant>);
 
 #[derive(Clone)]
 pub struct LatencyTracker {
@@ -299,9 +309,9 @@ impl LatencyTracker {
         media_pts_us: Option<i64>,
         keyframe: bool,
         expect_ack: bool,
-    ) {
+    ) -> ReportCheck {
         let output = encoder.encoded.fetch_add(1, Ordering::Relaxed) + 1;
-        self.record_encoded(
+        let report = self.record_encoded(
             seq,
             Some(EncodedOutput {
                 encoder: encoder.clone(),
@@ -313,9 +323,17 @@ impl LatencyTracker {
             expect_ack,
         );
         self.activity.send_replace(());
+        report
     }
-    fn record_encoded(&self, seq: u32, encoder: Option<EncodedOutput>, expect_ack: bool) {
-        let Ok(mut g) = self.inner.lock() else { return };
+    fn record_encoded(
+        &self,
+        seq: u32,
+        encoder: Option<EncodedOutput>,
+        expect_ack: bool,
+    ) -> ReportCheck {
+        let Ok(mut g) = self.inner.lock() else {
+            return ReportCheck(None);
+        };
         if g.last_report.is_none() {
             g.last_report = Some(Instant::now());
         }
@@ -333,6 +351,7 @@ impl LatencyTracker {
             }
         }
         g.sent.push_back((seq, admitted_at, encoder, expect_ack));
+        ReportCheck(g.last_report)
     }
 
     /// The host received the tablet's render-callback acknowledgement.
@@ -356,11 +375,24 @@ impl LatencyTracker {
         self.activity.send_replace(());
     }
 
+    /// At the original post-publication check, a newer report boundary can
+    /// only be later than this snapshot. Recheck under the lock when due.
+    pub fn maybe_report_after(&self, report: ReportCheck) {
+        if report
+            .0
+            .is_some_and(|last| last.elapsed() >= REPORT_INTERVAL)
+        {
+            self.maybe_report();
+        }
+    }
+
     /// Log percentiles if the report window has elapsed. Cheap to call often.
     pub fn maybe_report(&self) {
+        #[cfg(test)]
+        REPORT_LOCKS.set(REPORT_LOCKS.get() + 1);
         let Ok(mut g) = self.inner.lock() else { return };
         let Some(last) = g.last_report else { return };
-        if last.elapsed().as_secs() < 5 {
+        if last.elapsed() < REPORT_INTERVAL {
             return;
         }
         g.last_report = Some(Instant::now());
@@ -674,6 +706,41 @@ mod tests {
         assert_eq!(state.samples.len(), 2);
         assert!(state.samples[0] >= 2_000_000);
         assert!(state.samples[1] < 1_000_000);
+    }
+
+    #[test]
+    fn t2576_idle_report_check_does_not_lock_again_after_recording() {
+        let tracker = LatencyTracker::new();
+        let evidence = tracker.encoder_started("test", (640, 480, 60, 20000, 18));
+        REPORT_LOCKS.set(0);
+        let report = tracker.on_encoded_packet_for(1, &evidence, None, false, false);
+        tracker.maybe_report_after(report);
+        assert_eq!(evidence.encoded(), 1);
+        assert_eq!(REPORT_LOCKS.get(), 0);
+        assert!(!tracker.inner.lock().unwrap().sent[0].3);
+    }
+
+    #[test]
+    fn t2576_due_snapshot_includes_ack_before_publication_check_and_rechecks_later_boundary() {
+        let tracker = LatencyTracker::new();
+        let evidence = tracker.encoder_started("test", (640, 480, 60, 20000, 18));
+        tracker.inner.lock().unwrap().last_report = Some(Instant::now() - REPORT_INTERVAL);
+        let first = tracker.on_encoded_packet_for(1, &evidence, None, false, true);
+        let stale = tracker.on_encoded_packet_for(2, &evidence, None, false, true);
+        tracker.on_rendered(1, 21);
+        tracker.maybe_report_after(first);
+        let boundary = {
+            let state = tracker.inner.lock().unwrap();
+            assert!(state.samples.is_empty() && state.decode_samples.is_empty());
+            assert!(state.spare_decode_samples.capacity() >= 1);
+            state.last_report
+        };
+        tracker.on_rendered(2, 34);
+        tracker.maybe_report_after(stale);
+        let state = tracker.inner.lock().unwrap();
+        assert_eq!(state.last_report, boundary);
+        assert_eq!(state.samples.len(), 1);
+        assert_eq!(state.decode_samples, [34]);
     }
 
     #[test]

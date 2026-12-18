@@ -234,11 +234,14 @@ pub(super) async fn read_loop_with_idle(
             .then(|| packetizer.timestamp_us())
             .flatten();
         frames += access_units.len() as u64;
-        publish_packets(&publisher, access_units, timestamp, started);
+        let report = publish_packets(&publisher, access_units, timestamp, started);
         if n == 0 {
             return Ok(());
         }
-        latency.maybe_report();
+        match report {
+            Some(report) => latency.maybe_report_after(report),
+            None => latency.maybe_report(),
+        }
 
         report_encoder_throughput(&mut frames, &mut total, &mut last_log);
     }
@@ -249,11 +252,13 @@ fn publish_packets(
     packets: Vec<crate::media::VideoPacket>,
     timestamp: Option<i64>,
     started: Instant,
-) {
+) -> Option<crate::latency::ReportCheck> {
+    let mut report = None;
     for packet in packets {
         trace_packet(&packet, publisher.evidence.epoch, timestamp, started);
-        publisher.publish(packet, timestamp);
+        report = Some(publisher.publish(packet, timestamp));
     }
+    report
 }
 
 // TRACE is opt-in; tracing does not evaluate fields when this target is disabled.

@@ -667,6 +667,16 @@ exchange path at 1080p counted 2.44 versus 1.86 million user cycles
 and 35,794 versus 19,121 cache-miss events per frame. The tested
 8×16 and 16×32 tiles were slower than 32×32 at both larger sizes.
 
+T2576 observes the last latency report boundary while recording an
+encoded packet and checks elapsed time after publication. A due check
+revalidates the authoritative boundary under the mutex before taking
+the report. The hosted probe's 250,000 ordinary packet reports
+removed 250,000 follow-up lock acquisitions. Across 11 paired
+batches, uncontended time stayed near 41 ns per packet. With a
+matched second thread performing 250,000 reads under the same mutex,
+combined elapsed time changed from 82.2 to 68.6 ns per packet. The
+probe models contention and excludes video I/O.
+
 ### Native encoder output reads
 
 T2616 allows up to 8 KiB of read-ahead per native encoder worker.
