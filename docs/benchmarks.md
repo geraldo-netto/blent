@@ -930,6 +930,28 @@ are process-wide traffic measurements. They include the test's frame
 and socket activity, so they cannot identify fills on an individual
 slot-control address. [Linux perf Zen 4 counter definitions](https://github.com/torvalds/linux/blob/v7.0/tools/perf/pmu-events/arch/x86/amdzen4/cache.json)
 
+T2653 keeps one scale-one kernel per frame. A span-level prototype used
+portable conversion below either 128 or 256 pixels and called the
+AVX2 span routine above the threshold. The 1918×1080 probe used 538
+chroma rows with clipped starts and ends. It measured caller CPU over
+seven 200-frame trials in each case on an AVX2 host. Each cell gives
+BGRA / RGBA median microseconds. Complete output bytes matched the
+forced portable result in all 420 trials.
+
+| Dirty region shape | Automatic | Portable | AVX2 | Per-span 128 | Per-span 256 |
+|---|---:|---:|---:|---:|---:|
+| Wide row in every 12 | 108.45 / 96.85 | 109.67 / 97.07 | 95.70 / 87.24 | 91.73 / 83.50 | 93.64 / 84.49 |
+| Alternating wide and narrow rows | 269.46 / 259.24 | 371.65 / 345.40 | 271.23 / 261.63 | 270.88 / 257.15 | 270.75 / 258.96 |
+| Two spans per row | 262.25 / 256.63 | 306.10 / 308.65 | 266.10 / 256.32 | 258.72 / 255.46 | 265.52 / 258.26 |
+| Three spans per row | 319.02 / 338.05 | 386.53 / 412.57 | 308.21 / 330.49 | 323.02 / 349.51 | 326.09 / 336.37 |
+| Narrow rows | 40.09 / 45.55 | 40.14 / 45.11 | 43.94 / 49.57 | 40.90 / 44.95 | 40.58 / 44.45 |
+| Wide rows | 520.31 / 666.78 | 701.93 / 871.71 | 529.27 / 664.74 | 529.13 / 652.11 | 529.18 / 667.08 |
+
+The 128-pixel prototype improved seven of the twelve shape and pixel
+order pairs versus automatic dispatch. The largest gains came when
+infrequent wide rows were mixed with many narrow rows. The
+three-span case retained better AVX2 timings with a single dispatch.
+
 T2655 keeps ordered row measurement. Both alternative measurements
 used the conversion code at `4c509ba3` with its per-pool cumulative
 weights and final job boundary. One prototype visited set bits in
