@@ -9,7 +9,7 @@ async fn t492_annex_b_exposes_only_unreordered_packet_timing() {
     let data = stream(Codec::H264, &pictures(Codec::H264));
     let mut input = data.as_slice();
     for index in 0..3 {
-        assert_eq!(parser.read_from(&mut input).await.unwrap().1.len(), 1);
+        assert!(parser.read_from(&mut input).await.unwrap().1.is_some());
         assert_eq!(parser.timestamp_us(), Some(index));
     }
     let text = String::from_utf8_lossy(&data).replace("0, 0, 0, 0,", "0, 0, 1, 0,");
@@ -95,11 +95,11 @@ async fn t448_fragmented_packets_keep_configuration_sequence_and_generation() {
             let mut frames = Vec::new();
             for seq in 0..3 {
                 let (_, packets) = parser.read_from(&mut input).await.unwrap();
-                assert_eq!(packets.len(), 1);
-                assert_eq!(packets[0].seq, seq);
-                assert_eq!(packets[0].is_idr, seq != 1);
-                assert!(packets[0].codec_config.is_some());
-                frames.extend(packets);
+                let packet = packets.unwrap();
+                assert_eq!(packet.seq, seq);
+                assert_eq!(packet.is_idr, seq != 1);
+                assert!(packet.codec_config.is_some());
+                frames.push(packet);
             }
             assert!(frames[2]
                 .data
@@ -228,8 +228,7 @@ async fn t448_large_packet_on_tiny_pipe_needs_no_successor_or_eof() {
         let (sent, received) = tokio::join!(writer.write_all(&bytes), parser.read_from(&mut input));
         sent.unwrap();
         let packets = received.unwrap().1;
-        assert_eq!(packets.len(), 1);
-        assert!(packets[0].data.len() >= 1024 * 1024);
+        assert!(packets.unwrap().data.len() >= 1024 * 1024);
     })
     .await
     .expect("T448: full pipe deadlocked");
@@ -244,7 +243,7 @@ async fn t448_cancellation_retires_published_generation_mid_packet() {
         .await
         .unwrap()
         .1
-        .remove(0);
+        .unwrap();
     let (mut writer, reader) = tokio::io::duplex(64);
     writer
         .write_all(b"0, 1, 1, 0, 100, 0x00000000\n\0\0\0\x01")
@@ -276,8 +275,8 @@ async fn t448_metadata_only_packet_keeps_prefix_for_the_following_picture() {
     );
     let mut input = bytes.as_slice();
     let mut parser = FramedAnnexB::new(Codec::H264, Default::default());
-    assert!(parser.read_from(&mut input).await.unwrap().1.is_empty());
-    let packet = parser.read_from(&mut input).await.unwrap().1.remove(0);
+    assert!(parser.read_from(&mut input).await.unwrap().1.is_none());
+    let packet = parser.read_from(&mut input).await.unwrap().1.unwrap();
     assert_eq!(packet.seq, 0);
     assert!(
         packet.data.starts_with(&prefix),
@@ -333,7 +332,7 @@ async fn t1495_complete_keyframe_reserves_once_without_reallocation() {
         parser.read_from(&mut input).await.unwrap()
     })
     .await;
-    assert_eq!(packets[0].data.as_ref(), payload);
+    assert_eq!(packets.unwrap().data.as_ref(), payload);
     assert_eq!(
         counts.reallocations, 0,
         "T1495 redundant keyframe reallocation"
@@ -350,10 +349,10 @@ async fn t575_native_stock_ffmpeg_packets_use_the_existing_wire_contract() {
     for sequence in 0..6 {
         let (bytes, packets) = parser.read_from(&mut input).await.unwrap();
         assert!(bytes > 0);
-        assert_eq!(packets.len(), 1);
-        assert_eq!(packets[0].seq, sequence);
-        assert_eq!(packets[0].is_idr, sequence == 0);
-        assert!(packets[0].codec_config.is_some());
+        let packet = packets.unwrap();
+        assert_eq!(packet.seq, sequence);
+        assert_eq!(packet.is_idr, sequence == 0);
+        assert!(packet.codec_config.is_some());
         let timestamp = parser.timestamp_us().unwrap();
         assert!(timestamp > previous);
         previous = timestamp;
@@ -391,7 +390,7 @@ pub(crate) async fn replay(
     loop {
         let (count, output) = parser.read_from(&mut input).await?;
         assert!(parser.payload.capacity() <= crate::video_queue::MAX_FRAME_BYTES);
-        for packet in output {
+        if let Some(packet) = output {
             consume(packet);
         }
         if count == 0 {
@@ -416,15 +415,16 @@ async fn t2342_ordinary_pictures_transfer_verified_storage_once() {
         let mut input = wire.as_slice();
         let (result, counts) =
             crate::allocation_probe::measure_async(parser.read_from(&mut input)).await;
-        let (_, packets) = result.unwrap();
-        assert_eq!(&packets[0].data[..], &picture);
+        let (_, packet) = result.unwrap();
+        let packet = packet.unwrap();
+        assert_eq!(&packet.data[..], &picture);
         assert_eq!(counts.explicit_copy_bytes, 0);
         assert!(counts.requested_bytes < picture.len() as u64 + 4096);
         assert_eq!(parser.payload.capacity(), 0);
         let budget = crate::media_storage::Budget::new(picture.len());
-        assert!(packets[0].data.charge(&budget));
+        assert!(packet.data.charge(&budget));
         assert_eq!(budget.usage(), (picture.len(), picture.len()));
-        drop(packets);
+        drop(packet);
         assert_eq!(budget.usage().0, 0);
     }
 }
@@ -441,12 +441,14 @@ async fn t2411_short_slice_after_large_idr_transfers_its_own_bytes() {
         let (result, counts) =
             crate::allocation_probe::measure_async(parser.read_from(&mut input)).await;
         let (_, next) = result.unwrap();
-        assert_eq!(&next[0].data[..], &packets[1]);
+        let next = next.unwrap();
+        let held = held.unwrap();
+        assert_eq!(&next.data[..], &packets[1]);
         assert_eq!(counts.explicit_copy_bytes, 0);
         let budget = crate::media_storage::Budget::new(packets[1].len());
-        assert!(next[0].data.charge(&budget));
-        assert!(held[0].is_idr);
-        assert!(held[0].data.ends_with(&[0x55; 128]));
+        assert!(next.data.charge(&budget));
+        assert!(held.is_idr);
+        assert!(held.data.ends_with(&[0x55; 128]));
     }
 }
 
@@ -468,13 +470,13 @@ async fn t2602_ordinary_continuations_transfer_one_validated_picture() {
         let (result, counts) =
             crate::allocation_probe::measure_async(parser.read_from(&mut input)).await;
         let (_, held) = result.unwrap();
-        assert_eq!(held.len(), 1);
+        let held = held.unwrap();
         assert_eq!(counts.explicit_copy_bytes, 0);
         let budget = crate::media_storage::Budget::new(picture.len());
-        assert!(held[0].data.charge(&budget));
+        assert!(held.data.charge(&budget));
         assert_eq!(budget.usage().0, picture.len());
         assert!(parser.read_from(&mut input).await.is_err());
-        assert_eq!(&held[0].data[..], &picture);
+        assert_eq!(&held.data[..], &picture);
         drop(held);
         assert_eq!(budget.usage().0, 0);
         let short = &continuation[..continuation.len() - 1];
@@ -484,7 +486,7 @@ async fn t2602_ordinary_continuations_transfer_one_validated_picture() {
         let mut input = wire.as_slice();
         let (result, counts) =
             crate::allocation_probe::measure_async(parser.read_from(&mut input)).await;
-        assert_eq!(&result.unwrap().1[0].data[..], &broken);
+        assert_eq!(&result.unwrap().1.unwrap().data[..], &broken);
         assert!(
             counts.explicit_copy_bytes > 0,
             "uncertain boundary uses assembly"

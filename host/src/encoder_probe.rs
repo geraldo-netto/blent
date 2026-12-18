@@ -198,22 +198,19 @@ impl Programs {
         let mut times = Vec::new();
         let mut sample = None;
         loop {
-            let (count, packets) = parser.read_from(&mut reader).await?;
-            ensure!(
-                times.len() + packets.len() <= FRAMES,
-                "Excess probe packets"
-            );
-            if !packets.is_empty() {
+            let (count, packet) = parser.read_from(&mut reader).await?;
+            if let Some(packet) = packet {
+                ensure!(times.len() < FRAMES, "Excess probe packets");
                 ensure!(
                     parser.timestamp_us().is_some(),
                     "Missing probe packet timestamp"
                 );
                 attempt.initialized = true;
-            }
-            times.extend(packets.iter().map(|_| started.elapsed().as_micros() as u64));
-            attempt.packets = times.len();
-            if sample.is_none() {
-                sample = packets.into_iter().find(|p| p.is_idr);
+                times.push(started.elapsed().as_micros() as u64);
+                attempt.packets = times.len();
+                if sample.is_none() && packet.is_idr {
+                    sample = Some(packet);
+                }
             }
             if count == 0 {
                 break;

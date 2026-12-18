@@ -485,10 +485,8 @@ async fn collect_idle_join_points(
     let mut keyframes = Vec::new();
     loop {
         let (n, packets) = parser.read_from(&mut output).await.unwrap();
-        for packet in packets {
-            if packet.is_idr {
-                keyframes.push((started.elapsed(), packet.data));
-            }
+        if let Some(packet) = packets.filter(|packet| packet.is_idr) {
+            keyframes.push((started.elapsed(), packet.data));
         }
         if n == 0 {
             break;

@@ -77,14 +77,11 @@ impl Session {
         tokio::time::timeout(DELIVERY, async {
             self.input.write_all(frame).await?;
             loop {
-                let (read, mut packets) = self.parser.read_from(&mut self.output).await?;
+                let (read, packet) = self.parser.read_from(&mut self.output).await?;
                 ensure!(read > 0, "T1107 premature encoder EOF");
-                if packets.is_empty() {
-                    continue;
-                }
-                ensure!(packets.len() == 1, "T1107 duplicated picture");
+                let Some(packet) = packet else { continue };
                 return Ok(Picture {
-                    packet: packets.remove(0),
+                    packet,
                     timestamp: self
                         .parser
                         .timestamp_us()

@@ -38,7 +38,7 @@ impl IvfPacketizer {
     pub(crate) async fn read_from(
         &mut self,
         input: &mut (impl AsyncRead + Unpin),
-    ) -> Result<(usize, Vec<VideoPacket>)> {
+    ) -> Result<(usize, Option<VideoPacket>)> {
         let mut read = 0;
         if self.config.is_none() {
             let mut header = [0; 32];
@@ -56,7 +56,7 @@ impl IvfPacketizer {
         let mut header = [0; 12];
         let filled = input.read(&mut header).await?;
         if filled == 0 {
-            return Ok((read, Vec::new()));
+            return Ok((read, None));
         }
         if filled != header.len() {
             input
@@ -81,7 +81,7 @@ impl IvfPacketizer {
             Codec::Vp9 => vp9_keyframe(&data)?,
             Codec::Av1 => match self.av1.prepare(&mut data)? {
                 Some(keyframe) => keyframe,
-                None => return Ok((read + 12 + size, Vec::new())),
+                None => return Ok((read + 12 + size, None)),
             },
             _ => anyhow::bail!("Unsupported IVF codec"),
         };
@@ -92,7 +92,7 @@ impl IvfPacketizer {
             codec_config: self.config.clone(),
             generation: self.generation.active.clone(),
         };
-        Ok((read + 12 + size, vec![packet]))
+        Ok((read + 12 + size, Some(packet)))
     }
 }
 fn configuration(header: &[u8; 32], codec: Codec) -> Result<MediaBytes> {

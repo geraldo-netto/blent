@@ -25,17 +25,16 @@ impl Fixture {
     }
 }
 
-async fn replay(fixture: &Fixture, chunk: usize) -> (usize, usize, usize) {
+async fn replay(fixture: &Fixture, chunk: usize) -> (usize, usize) {
     let mut parser = FramedAnnexB::new(Codec::H264, Default::default());
     let mut input = BufReader::with_capacity(chunk, fixture.framed.as_slice());
     let (sender, _slow_consumer) =
         crate::video_queue::channel(8, Default::default(), Default::default());
-    let (mut count, mut peak, mut vector_bytes) = (0, 0, 0);
+    let (mut count, mut peak) = (0, 0);
     loop {
-        let (n, packets) = parser.read_from(&mut input).await.unwrap();
-        peak = peak.max(packets.len());
-        vector_bytes = vector_bytes.max(packets.capacity() * std::mem::size_of::<VideoPacket>());
-        for packet in packets {
+        let (n, packet) = parser.read_from(&mut input).await.unwrap();
+        peak = peak.max(usize::from(packet.is_some()));
+        if let Some(packet) = packet {
             assert_eq!(packet.seq as usize, count);
             count += 1;
             sender
@@ -43,7 +42,7 @@ async fn replay(fixture: &Fixture, chunk: usize) -> (usize, usize, usize) {
                 .unwrap_or_else(|_| panic!("T416: queue lost its consumer"));
         }
         if n == 0 {
-            return (count, peak, vector_bytes);
+            return (count, peak);
         }
     }
 }
@@ -52,7 +51,7 @@ async fn replay(fixture: &Fixture, chunk: usize) -> (usize, usize, usize) {
 async fn t416_dense_packets_publish_singly_before_slow_consumer_admission() {
     let fixture = Fixture::new(10_000, 6);
     for chunk in [1, 7, 512 * 1024] {
-        let (count, peak, _) = replay(&fixture, chunk).await;
+        let (count, peak) = replay(&fixture, chunk).await;
         assert_eq!(count, fixture.frames);
         assert_eq!(
             peak, 1,
@@ -70,10 +69,10 @@ fn sample(fixture: Arc<Fixture>, barrier: Arc<Barrier>) -> serde_json::Value {
     barrier.wait();
     let start = Instant::now();
     let cpu = cpu_ns();
-    let ((count, peak, vector), allocations) =
+    let ((count, peak), allocations) =
         crate::allocation_probe::measure(|| runtime.block_on(replay(&fixture, 512 * 1024)));
     assert_eq!(count, fixture.frames);
-    json!({"packets":count,"peak_batch_packets":peak,"peak_batch_vector_bytes":vector,
+    json!({"packets":count,"peak_batch_packets":peak,"packet_option_inline_bytes":std::mem::size_of::<Option<VideoPacket>>(),
         "wall_ns":start.elapsed().as_nanos(),"cpu_ns":cpu_ns()-cpu,"allocation_counts":allocations})
 }
 

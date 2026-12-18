@@ -128,12 +128,11 @@ fn t407_owned_capacity_and_slow_consumers_remain_bounded() {
     data.resize(1024 * 1024 + 6, 0x55);
     data.extend([0, 0, 0, 1, 1, 0x40, 0x55]);
     let mut parser = AnnexBPacketizer::new(Codec::H264, Default::default());
-    let output = parser.complete_packet(&mut data).unwrap();
+    let output = parser.complete_packet(&mut data).unwrap().unwrap();
     assert!(parser.pending_access_unit.capacity() <= MAX_FRAME_BYTES);
     let budget = crate::media_storage::Budget::new(data.len() + 4096);
-    assert_eq!(output.len(), 1);
-    assert!(output[0].data.charge(&budget));
-    let delayed = output[0].data.slice(0..1);
+    assert!(output.data.charge(&budget));
+    let delayed = output.data.slice(0..1);
     drop(output);
     drop(parser);
     assert!(budget.usage().0 >= data.len());

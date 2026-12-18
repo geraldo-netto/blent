@@ -694,6 +694,17 @@ matched second thread performing 250,000 reads under the same mutex,
 combined elapsed time changed from 82.2 to 68.6 ns per packet. The
 probe models contention and excludes video I/O.
 
+T2526 returns one optional video packet from each Annex B and IVF
+read. It keeps parsed-header progress distinct from EOF and rejects
+multiple pictures before delivery. The packet's existing media storage
+and retention charge are independent of this result. The ordinary Annex
+B fixture went from two heap allocations to one. Warmed VP9 IVF went
+from three to two. The hosted slow-consumer replay delivered 87,381
+minimum-size pictures one at a time with 262,160 versus 174,779 heap
+allocations and 38,800,014 versus 5,245,710 requested bytes. Median
+single-session CPU time across three runs changed from 2.73 to 2.61
+µs per picture. The replay excludes capture and encoding.
+
 ### Native encoder output reads
 
 T2616 allows up to 8 KiB of read-ahead per native encoder worker.

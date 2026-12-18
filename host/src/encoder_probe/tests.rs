@@ -184,12 +184,13 @@ async fn t530_reused_format_inspection_supports_bounded_native_samples() {
     let mut reader = tokio::io::BufReader::new(packets.as_slice());
     let mut parser =
         crate::framed_annex_b::FramedAnnexB::new(crate::media::Codec::H264, Default::default());
-    let (_, frames) = parser.read_from(&mut reader).await.unwrap();
+    let (_, frame) = parser.read_from(&mut reader).await.unwrap();
+    let frame = frame.unwrap();
     let stream = crate::probe_format::inspect(
         crate::media::Codec::H264,
         64,
         48,
-        &frames[0],
+        &frame,
         &Default::default(),
     )
     .await

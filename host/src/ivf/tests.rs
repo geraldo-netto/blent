@@ -9,7 +9,7 @@ async fn t492_ivf_timestamps_preserve_sparse_gaps_and_reject_unknown_timebase() 
         let mut parser = IvfPacketizer::new(Codec::Vp9, Default::default());
         assert_eq!(parser.timestamp_us(), None);
         let (_, frames) = parser.read_from(&mut data.as_slice()).await.unwrap();
-        assert_eq!(frames.len(), 1);
+        assert!(frames.is_some());
         assert_eq!(
             parser.timestamp_us(),
             match denominator {
@@ -29,7 +29,7 @@ async fn t497_ivf_configuration_is_absent_until_validated_and_survives_frames() 
     let mut input = data.as_slice();
     let (_, frames) = parser.read_from(&mut input).await.unwrap();
     let config = parser.codec_config().unwrap();
-    assert_eq!(Some(&config), frames[0].codec_config.as_ref());
+    assert_eq!(Some(&config), frames.unwrap().codec_config.as_ref());
     assert_eq!(config.as_ref(), b"BLN1\x03\0\0\0\x40\0\0\0\x40");
     parser.read_from(&mut input).await.unwrap();
     assert_eq!(parser.codec_config().as_ref(), Some(&config));
@@ -146,7 +146,7 @@ async fn t2607_ivf_empty_and_every_partial_frame_header() {
         if available == 0 {
             let (read, packets) = tail.unwrap();
             assert_eq!(read, 0);
-            assert!(packets.is_empty());
+            assert!(packets.is_none());
         } else {
             let error = tail.err().expect("a partial frame header must fail");
             assert_eq!(error.to_string(), "Truncated IVF frame header");
@@ -173,13 +173,12 @@ async fn check_two_ivf_frames(input: &mut (impl AsyncRead + Unpin)) {
     ] {
         let (read, packets) = parser.read_from(input).await.unwrap();
         assert_eq!(read, bytes);
-        assert_eq!(packets.len(), 1);
-        assert_eq!(packets[0].data.as_ref(), payload);
+        assert_eq!(packets.unwrap().data.as_ref(), payload);
         assert_eq!(parser.timestamp_us(), Some(timestamp));
     }
     let (read, packets) = parser.read_from(input).await.unwrap();
     assert_eq!(read, 0);
-    assert!(packets.is_empty());
+    assert!(packets.is_none());
 }
 
 #[tokio::test]
@@ -297,9 +296,22 @@ async fn t432_ivf_fragmentation_and_eof_do_not_drop_or_join_frames() {
         }
     });
     let mut parser = IvfPacketizer::new(Codec::Vp9, Default::default());
-    assert!(parser.read_from(&mut reader).await.unwrap().1[0].is_idr);
+    assert!(
+        parser
+            .read_from(&mut reader)
+            .await
+            .unwrap()
+            .1
+            .unwrap()
+            .is_idr
+    );
     assert_eq!(
-        parser.read_from(&mut reader).await.unwrap().1[0]
+        parser
+            .read_from(&mut reader)
+            .await
+            .unwrap()
+            .1
+            .unwrap()
             .data
             .as_ref(),
         &[0x86, 3, 4]
@@ -426,6 +438,35 @@ async fn t1495_ivf_payload_uses_spare_capacity_without_zero_filling() {
     let mut input = Probe(&data, false);
     let mut parser = IvfPacketizer::new(Codec::Vp9, Default::default());
     let (_, packets) = parser.read_from(&mut input).await.unwrap();
-    assert_eq!(packets[0].data.as_ref(), payload);
+    assert_eq!(packets.unwrap().data.as_ref(), payload);
     assert!(input.1, "T1495 payload unnecessarily zero-initialized");
+}
+
+#[tokio::test]
+async fn t2526_ivf_header_progress_and_picture_have_distinct_ownership() {
+    let mut parser = IvfPacketizer::new(Codec::Vp9, Default::default());
+    let prefix = header();
+    let (progress, empty) = parser.read_from(&mut prefix.as_slice()).await.unwrap();
+    assert_eq!(progress, 32);
+    assert!(empty.is_none());
+    // The configuration's first clone may allocate shared backing metadata.
+    let config = parser.codec_config().unwrap();
+    let payload = vec![0x82, 0x49, 0x83, 0x42, 0x55, 0x55];
+    let mut wire = Vec::new();
+    append_packet(&mut wire, &payload, 0);
+    let (_retained, backing) =
+        crate::allocation_probe::measure(|| MediaBytes::from(vec![0; payload.len()]));
+    let mut source = wire.as_slice();
+    let (result, observed) =
+        crate::allocation_probe::measure_async(parser.read_from(&mut source)).await;
+    let (read, picture) = result.unwrap();
+    assert_eq!(read, wire.len());
+    let picture = picture.unwrap();
+    assert_eq!(picture.data.as_ref(), payload);
+    assert_eq!(picture.codec_config.as_ref(), Some(&config));
+    assert_eq!(observed.allocations, backing.allocations);
+    assert_eq!(observed.requested_bytes, backing.requested_bytes);
+    let (read, eof) = parser.read_from(&mut source).await.unwrap();
+    assert_eq!(read, 0);
+    assert!(eof.is_none());
 }

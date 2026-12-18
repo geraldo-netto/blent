@@ -176,7 +176,7 @@ impl Packetizer {
     pub(super) async fn read_from(
         &mut self,
         input: &mut (impl tokio::io::AsyncBufRead + Unpin),
-    ) -> Result<(usize, Vec<crate::media::VideoPacket>)> {
+    ) -> Result<(usize, Option<crate::media::VideoPacket>)> {
         match self {
             Self::AnnexB(p) => p.read_from(input).await,
             Self::Ivf(p) => p.read_from(input).await,
@@ -220,7 +220,7 @@ pub(super) async fn read_loop_with_idle(
     let mut config_extracted = codec_config.current().is_some();
 
     loop {
-        let (n, access_units) = packetizer
+        let (n, packet) = packetizer
             .read_from(&mut stdout)
             .await
             .context("Read/assembly error from encoder")?;
@@ -230,11 +230,12 @@ pub(super) async fn read_loop_with_idle(
             publish_initial_codec_config(&packetizer, &codec_config, &mut config_extracted, total);
         }
 
-        let timestamp = (access_units.len() == 1)
-            .then(|| packetizer.timestamp_us())
-            .flatten();
-        frames += access_units.len() as u64;
-        let report = publish_packets(&publisher, access_units, timestamp, started);
+        let report = packet.map(|packet| {
+            let timestamp = packetizer.timestamp_us();
+            trace_packet(&packet, publisher.evidence.epoch, timestamp, started);
+            frames += 1;
+            publisher.publish(packet, timestamp)
+        });
         if n == 0 {
             return Ok(());
         }
@@ -245,20 +246,6 @@ pub(super) async fn read_loop_with_idle(
 
         report_encoder_throughput(&mut frames, &mut total, &mut last_log);
     }
-}
-
-fn publish_packets(
-    publisher: &crate::encoded_publisher::Publisher<'_>,
-    packets: Vec<crate::media::VideoPacket>,
-    timestamp: Option<i64>,
-    started: Instant,
-) -> Option<crate::latency::ReportCheck> {
-    let mut report = None;
-    for packet in packets {
-        trace_packet(&packet, publisher.evidence.epoch, timestamp, started);
-        report = Some(publisher.publish(packet, timestamp));
-    }
-    report
 }
 
 // TRACE is opt-in; tracing does not evaluate fields when this target is disabled.
@@ -825,16 +812,15 @@ mod framed_tests {
             // the first, must produce output while stdin stays open.
             stdin.write_all(&vec![80; 64 * 64 * 3 / 2]).await.unwrap();
             let first = parser.read_from(&mut stdout).await.unwrap().1;
-            assert!(first[0].is_idr);
+            assert!(first.unwrap().is_idr);
             for value in [100, 120, 140] {
                 stdin
                     .write_all(&vec![value; 64 * 64 * 3 / 2])
                     .await
                     .unwrap();
                 let frame = parser.read_from(&mut stdout).await.unwrap().1;
-                assert_eq!(
-                    frame.len(),
-                    1,
+                assert!(
+                    frame.is_some(),
                     "T432/T433: sparse frame must not wait for its successor"
                 );
             }

@@ -36,8 +36,7 @@ async fn wait_first(encoder: &str, output: tokio::process::ChildStdout) {
         let mut input = tokio::io::BufReader::new(output);
         let mut parser = crate::ivf::IvfPacketizer::new(codec, Default::default());
         let packet = parser.read_from(&mut input).await.unwrap().1;
-        assert_eq!(packet.len(), 1);
-        assert!(packet[0].is_idr);
+        assert!(packet.unwrap().is_idr);
     } else {
         let mut input = output.take(1024 * 1024);
         let mut bytes = Vec::new();
@@ -104,7 +103,7 @@ async fn t447_all_supplied_raw_pictures_survive_startup() {
             let mut count = 0;
             loop {
                 let (bytes, packets) = parser.read_from(&mut output).await.unwrap();
-                count += packets.len();
+                count += usize::from(packets.is_some());
                 if bytes == 0 {
                     break count;
                 }
@@ -132,8 +131,8 @@ async fn t448_h264_publishes_each_sparse_picture_before_the_next_input() {
             loop {
                 let (bytes, packets) = parser.read_from(&mut output).await.unwrap();
                 assert!(bytes > 0, "T448: encoder ended prematurely");
-                if !packets.is_empty() {
-                    break packets;
+                if let Some(packet) = packets {
+                    break packet;
                 }
             }
         })
@@ -142,12 +141,11 @@ async fn t448_h264_publishes_each_sparse_picture_before_the_next_input() {
             received.is_ok(),
             "T448: picture {index} waits for a successor or EOF"
         );
-        let packets = received.unwrap();
-        assert_eq!(packets.len(), 1);
-        assert_eq!(packets[0].seq, u32::from(index));
-        assert!(packets[0].codec_config.is_some());
+        let packet = received.unwrap();
+        assert_eq!(packet.seq, u32::from(index));
+        assert!(packet.codec_config.is_some());
         if index == 0 {
-            assert!(packets[0].is_idr);
+            assert!(packet.is_idr);
         }
     }
     child.kill().await.unwrap();

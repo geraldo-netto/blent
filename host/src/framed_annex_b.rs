@@ -53,14 +53,14 @@ impl FramedAnnexB {
     pub(crate) async fn read_from(
         &mut self,
         input: &mut (impl AsyncBufRead + Unpin),
-    ) -> Result<(usize, Vec<VideoPacket>)> {
+    ) -> Result<(usize, Option<VideoPacket>)> {
         let mut read = 0;
         loop {
             read_line(input, &mut self.line).await?;
             read += self.line.len();
             if self.line.is_empty() {
                 ensure!(self.headers == 15, "Missing encoded stream header");
-                return Ok((read, Vec::new()));
+                return Ok((read, None));
             }
             if self.line[0] != b'#' {
                 break;
@@ -83,8 +83,8 @@ impl FramedAnnexB {
             adler(&self.payload) == checksum,
             "Encoded packet checksum mismatch"
         );
-        let packets = self.assembler.complete_packet(&mut self.payload)?;
-        Ok((read + size, packets))
+        let packet = self.assembler.complete_packet(&mut self.payload)?;
+        Ok((read + size, packet))
     }
 
     fn header(&mut self) -> Result<()> {

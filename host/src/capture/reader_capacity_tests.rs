@@ -58,10 +58,10 @@ async fn ready_packet(codec: Codec, capacity: usize, size: usize) {
         .await
         .unwrap()
         .unwrap();
-    assert_eq!(packets.len(), 1);
-    assert_eq!(packets[0].seq, 0);
-    assert!(packets[0].is_idr && packets[0].codec_config.is_some());
-    assert_eq!(&packets[0].data[packets[0].data.len() - 8..], &[0x55; 8]);
+    let packet = packets.unwrap();
+    assert_eq!(packet.seq, 0);
+    assert!(packet.is_idr && packet.codec_config.is_some());
+    assert_eq!(&packet.data[packet.data.len() - 8..], &[0x55; 8]);
     let pending =
         tokio::time::timeout(Duration::from_millis(1), parser.read_from(&mut reader)).await;
     assert!(pending.is_err()); // cancellation drops a pending read, no spin.

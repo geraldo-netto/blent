@@ -80,9 +80,9 @@ async fn sample(codec: Codec, capacity: usize, size: usize, mode: usize) -> serd
         let begin = Instant::now();
         let (_, frames) = parser.read_from(&mut input).await.unwrap();
         times.push(begin.elapsed().as_nanos());
-        assert_eq!(frames.len(), 1);
-        assert_eq!(frames[0].seq as usize, seq);
-        assert_eq!(&frames[0].data[frames[0].data.len() - 8..], &[0x55; 8]);
+        let frame = frames.unwrap();
+        assert_eq!(frame.seq as usize, seq);
+        assert_eq!(&frame.data[frame.data.len() - 8..], &[0x55; 8]);
         if mode != 0 {
             ack.send(()).unwrap();
         }
@@ -129,8 +129,7 @@ async fn allocation_sample(codec: Codec, size: usize) -> serde_json::Value {
     let (_, counts) = crate::allocation_probe::measure_async(async {
         for _ in 0..80 {
             let (_, packets) = parser.read_from(&mut input).await.unwrap();
-            assert_eq!(packets.len(), 1);
-            assert_eq!(packets[0].data.len(), size);
+            assert_eq!(packets.unwrap().data.len(), size);
         }
     })
     .await;

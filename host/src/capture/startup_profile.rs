@@ -51,11 +51,8 @@ async fn first_packet(encoder: &str, output: tokio::process::ChildStdout) -> Res
     loop {
         let (read, packets) = parser.read_from(&mut input).await?;
         anyhow::ensure!(read != 0, "encoder ended before first packet");
-        if let Some(packet) = packets.first() {
-            anyhow::ensure!(
-                packets.len() == 1 && packet.is_idr,
-                "unexpected initial packet"
-            );
+        if let Some(packet) = packets {
+            anyhow::ensure!(packet.is_idr, "unexpected initial packet");
             return Ok(packet.data.len());
         }
     }

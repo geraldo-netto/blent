@@ -12,28 +12,27 @@ pub struct Summary {
     pub fps: f64,
 }
 
-/// A read count of zero marks end of input. Its batch may still contain
-/// buffered frames. The caller retains its parser and owns native shutdown.
+/// A read count of zero marks end of input. The read may still complete one
+/// buffered frame. The caller retains its parser and owns native shutdown.
 pub async fn drain<State, Read>(
     started: Instant,
     mut state: State,
-    mut read_batch: impl FnMut(State) -> Read,
+    mut read_packet: impl FnMut(State) -> Read,
 ) -> Result<(Vec<u64>, Option<VideoPacket>)>
 where
-    Read: Future<Output = Result<(State, usize, Vec<VideoPacket>)>>,
+    Read: Future<Output = Result<(State, usize, Option<VideoPacket>)>>,
 {
     let mut times = Vec::with_capacity(FRAME_LIMIT);
     let mut sample = None;
     loop {
-        let (next_state, read, frames) = read_batch(state).await?;
+        let (next_state, read, packet) = read_packet(state).await?;
         state = next_state;
-        ensure!(
-            times.len() + frames.len() <= FRAME_LIMIT,
-            "Unexpected probe frame count"
-        );
-        times.extend(frames.iter().map(|_| started.elapsed().as_micros() as u64));
-        if sample.is_none() {
-            sample = frames.into_iter().find(|frame| frame.is_idr);
+        if let Some(packet) = packet {
+            ensure!(times.len() < FRAME_LIMIT, "Unexpected probe frame count");
+            times.push(started.elapsed().as_micros() as u64);
+            if sample.is_none() && packet.is_idr {
+                sample = Some(packet);
+            }
         }
         if read == 0 {
             return Ok((times, sample));
