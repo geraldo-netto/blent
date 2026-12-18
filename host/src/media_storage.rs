@@ -228,4 +228,64 @@ mod tests {
         assert_eq!(first.usage().0, 32);
         assert_eq!(second.usage().0, 0);
     }
+
+    #[test]
+    fn t2528_concurrent_slices_share_one_charge_after_a_refusal() {
+        let budget = Budget::new(16);
+        let blocker = MediaBytes::from(vec![0; 16]);
+        let data = MediaBytes::from(vec![1; 16]);
+        assert!(blocker.charge(&budget));
+        assert!(!data.charge(&budget));
+        drop(blocker);
+
+        let gate = std::sync::Barrier::new(4);
+        std::thread::scope(|scope| {
+            let workers = (0..4).map(|offset| data.slice(offset..=offset));
+            let admitted: Vec<_> = workers
+                .map(|view| {
+                    let (budget, gate) = (&budget, &gate);
+                    scope.spawn(move || {
+                        gate.wait();
+                        assert!(view.charge(budget));
+                    })
+                })
+                .collect();
+            for worker in admitted {
+                worker.join().unwrap();
+            }
+        });
+        assert_eq!(budget.usage(), (16, 16));
+        let foreign = Budget::new(16);
+        assert!(!data.slice(1..2).charge(&foreign));
+        assert_eq!(foreign.usage(), (0, 0));
+        drop(data);
+        assert_eq!(budget.usage(), (0, 16));
+    }
+
+    #[test]
+    fn t2528_concurrent_foreign_budgets_leave_no_failed_reservation() {
+        let first = Budget::new(16);
+        let second = Budget::new(16);
+        let gate = std::sync::Barrier::new(2);
+        let data = MediaBytes::from(vec![1; 16]);
+        let (first_admitted, second_admitted) = std::thread::scope(|scope| {
+            let left = scope.spawn(|| {
+                gate.wait();
+                data.slice(..1).charge(&first)
+            });
+            let right = scope.spawn(|| {
+                gate.wait();
+                data.slice(1..2).charge(&second)
+            });
+            (left.join().unwrap(), right.join().unwrap())
+        });
+        assert_ne!(first_admitted, second_admitted);
+        let first_bytes = usize::from(first_admitted) * 16;
+        let second_bytes = usize::from(second_admitted) * 16;
+        assert_eq!(first.usage(), (first_bytes, first_bytes));
+        assert_eq!(second.usage(), (second_bytes, second_bytes));
+        drop(data);
+        assert_eq!(first.usage(), (0, first_bytes));
+        assert_eq!(second.usage(), (0, second_bytes));
+    }
 }

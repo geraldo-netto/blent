@@ -879,6 +879,33 @@ Keep the existing rejection of a second picture and charge all retained
 capacity through the last reader. T2603 separately covers rewritten
 keyframes where the output order can differ.
 
+### Encoded storage charge admission (T2528)
+
+The host retains the mutex that guards each backing's storage charge. On a
+single producer, a packet normally checks an already charged configuration and
+reserves storage for its new payload. Both single-assignment candidates cost
+more in that paired admission control.
+
+| Admission on one thread | Mutex baseline | Standard OnceLock with initialization mutex | Mutex baseline | once_cell 1.21.4 |
+| --- | ---: | ---: | ---: | ---: |
+| Established charge | 3.65 ns | 2.11 ns | 3.63 ns | 1.05 ns |
+| Established configuration plus fresh payload | 26.24 ns | 30.42 ns | 26.51 ns | 27.93 ns |
+| Allocate and charge a fresh backing | 24.65 ns | 30.50 ns | 24.89 ns | 27.25 ns |
+| Backing metadata on x86-64 | 32 bytes | 40 bytes | 32 bytes | 32 bytes |
+
+These are median CPU times per admission across seven paired optimized
+Rust 1.100.1 batches for each candidate and shape, using synthetic 64-byte
+configuration and payload views. The paired admission includes creating and
+dropping the payload backing. In the four-thread established-charge control,
+summed CPU time fell from 114.25 to 2.17 ns per call for OnceLock and from
+116.54 to 1.12 ns for once_cell. Corresponding wall time per call fell from
+30.46 to 0.79 ns and from 31.31 to 0.40 ns. These contention runs exercised
+the storage boundary in isolation.
+
+The permanent storage tests cover concurrent same-budget admission at exact
+capacity, retry after a refused first charge, rejection by a competing budget
+without reserving from it, and release at the final backing owner's drop.
+
 ### Overwriting retained FIFO input
 
 The native worker already reads aligned FIFO input into the encoder's
