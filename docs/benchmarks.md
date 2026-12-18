@@ -479,6 +479,22 @@ A late subscriber still reads Streaming. Original-frame expiry
 clears the preview and publishes Waiting. A revoked attempt leaves
 the Stopping state and preview intact.
 
+### Broker stream writes
+
+T2512 submits the frame header and nonempty body together when the
+broker stream supports vectored writes. Both spans retain the current
+mux reservation through any partial write, deadline and final flush.
+Nine paired hosted release trials used the production TLS adapter
+over two owned Linux pipes. Median exchange time per record changed
+from 1.58 to 0.89 µs with 64 B data, 2.19 to 1.53 µs at 1 KiB, and
+44.35 to 44.32 µs at 64 KiB. Median p95 delivery time for an
+interleaved control record changed from 74.2 to 47.8 µs in the 1 KiB
+case. A counted 1 KiB run with 257 data and 33 control records used
+580 versus 290 successful pipe submissions and TLS records. The
+64 KiB run used 821 versus 563 pipe submissions and 1352 versus
+1318 TLS records. The model uses a private pipe link without USB
+dispatch or a physical tablet.
+
 ### Broker readiness scans
 
 T2513 walks disjoint owner ranges when the broker wraps a readiness

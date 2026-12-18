@@ -14,6 +14,8 @@ struct Script {
     block_write: bool,
     block_flush: bool,
     zero_write: bool,
+    vector_capable: bool,
+    vector_writes: Vec<(usize, usize)>,
 }
 impl AsyncRead for Script {
     fn poll_read(
@@ -54,6 +56,32 @@ impl AsyncWrite for Script {
         self.output.extend_from_slice(&bytes[..count]);
         Poll::Ready(Ok(count))
     }
+    fn poll_write_vectored(
+        mut self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        spans: &[io::IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        self.vector_writes.push((spans[0].len(), spans[1].len()));
+        if self.write_error {
+            return Poll::Ready(Err(io::Error::other("write failure")));
+        }
+        if self.block_write {
+            return Poll::Pending;
+        }
+        let budget = if self.zero_write { 0 } else { self.quantum };
+        let mut left = budget;
+        for span in spans {
+            let count = left.min(span.len());
+            self.output.extend_from_slice(&span[..count]);
+            left -= count;
+        }
+        Poll::Ready(Ok(budget - left))
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.vector_capable
+    }
+
     fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
         if self.block_flush {
             Poll::Pending
@@ -114,6 +142,95 @@ fn initial(driver: &mut Transport<Script>) {
         Event::Written(header(Kind::Credit, 0, 0, 128))
     );
 }
+fn gathered_driver(body: &[u8]) -> Transport<Script> {
+    let mut driver = driver();
+    driver.stream.vector_capable = true;
+    initial(&mut driver);
+    assert!(driver.stream.vector_writes.is_empty()); // Empty credit body is scalar.
+    feed(&mut driver, header(Kind::Credit, 0, 0, 128), &[]);
+    assert!(matches!(
+        complete(&mut driver).unwrap(),
+        Event::Received { .. }
+    ));
+    driver.consume().unwrap();
+    driver
+        .multiplexer()
+        .offer(Channel::Management, body.to_vec())
+        .unwrap();
+    driver.stream.output.clear();
+    driver
+}
+
+#[tokio::test]
+async fn t2512_header_and_body_resume_after_crossing_the_vectored_split() {
+    let body = b"example body";
+    let mut driver = gathered_driver(body);
+    let mut encoded = [0; HEADER_BYTES];
+    let expected = header(Kind::Data, 1, body.len() as u32, 0);
+    expected.encode(&mut encoded).unwrap();
+    driver.stream.quantum = HEADER_BYTES + 3;
+    assert!(poll(&mut driver).is_pending());
+    assert_eq!(driver.stream.vector_writes, [(HEADER_BYTES, body.len())]);
+    assert_eq!(driver.stream.output, [&encoded[..], &body[..3]].concat());
+    let owner = driver.mux.reserved().unwrap().bytes.as_ptr();
+    driver.stream.block_write = true;
+    assert!(poll(&mut driver).is_pending());
+    assert_eq!(driver.mux.reserved().unwrap().bytes.as_ptr(), owner);
+    driver.stream.block_write = false;
+    driver.stream.block_flush = true;
+    assert!(poll(&mut driver).is_pending());
+    assert_eq!(driver.stream.output, [&encoded[..], &body[..]].concat());
+    assert_eq!(driver.mux.reserved().unwrap().bytes.as_ptr(), owner);
+    driver.stream.block_flush = false;
+    assert_eq!(complete(&mut driver).unwrap(), Event::Written(expected));
+    assert!(driver.mux.reserved().is_none());
+    assert_eq!(driver.stream.vector_writes.len(), 1);
+}
+
+#[tokio::test]
+async fn t2512_vectored_short_header_then_fault_poison_original_writer() {
+    let body = b"example body";
+    let mut driver = gathered_driver(body);
+    driver.stream.quantum = 7;
+    assert!(poll(&mut driver).is_pending());
+    assert_eq!(driver.stream.vector_writes, [(HEADER_BYTES, body.len())]);
+    driver.stream.write_error = true;
+    assert!(matches!(poll(&mut driver), Poll::Ready(Err(_))));
+    assert_eq!(
+        driver.stream.vector_writes[1],
+        (HEADER_BYTES - 7, body.len())
+    );
+    assert_eq!(driver.stream.output.len(), 7);
+    driver.stream.write_error = false;
+    assert!(matches!(poll(&mut driver), Poll::Ready(Err(_))));
+    assert_eq!(driver.stream.output.len(), 7);
+}
+
+#[tokio::test(start_paused = true)]
+async fn t2512_repeated_vectored_progress_does_not_extend_the_frame_deadline() {
+    let mut driver = gathered_driver(b"untouched body");
+    driver.stream.quantum = 7;
+    assert!(poll(&mut driver).is_pending());
+    assert_eq!(driver.stream.output.len(), 7);
+    tokio::time::advance(Duration::from_millis(49)).await;
+    assert!(poll(&mut driver).is_pending());
+    assert_eq!(driver.stream.output.len(), 14);
+    tokio::time::advance(Duration::from_millis(1)).await;
+    assert!(matches!(poll(&mut driver), Poll::Ready(Err(_))));
+    assert_eq!(driver.stream.output.len(), 14);
+}
+
+#[tokio::test]
+async fn t2512_zero_byte_vectored_write_cannot_flush_or_release_ownership() {
+    let mut driver = gathered_driver(b"record");
+    driver.stream.zero_write = true;
+    assert!(matches!(poll(&mut driver), Poll::Ready(Err(_))));
+    assert_eq!(driver.stream.vector_writes, [(HEADER_BYTES, 6)]);
+    assert!(driver.stream.output.is_empty());
+    assert!(matches!(poll(&mut driver), Poll::Ready(Err(_))));
+    assert_eq!(driver.stream.vector_writes.len(), 1);
+}
+
 #[tokio::test]
 async fn t873_fragmented_reads_writes_preserve_reservations_and_payload() {
     let mut driver = driver();
