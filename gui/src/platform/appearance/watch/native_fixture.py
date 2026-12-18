@@ -4,7 +4,7 @@ import sys
 import gi
 
 gi.require_version("Gtk", "3.0")
-from gi.repository import Gtk, Pango, Gio, GLib
+from gi.repository import Gtk, Pango, GLib
 
 probe = runpy.run_path(sys.argv[1])
 seen = []
@@ -15,9 +15,7 @@ def change():
     settings.set_property("gtk-font-name", "Sans 14")
     settings.set_property("gtk-theme-name", "HighContrast")
     settings.set_property("gtk-enable-animations", False)
-    scale = probe["scale_settings"](Gio)
-    assert scale is not None
-    scale.set_double("text-scaling-factor", 1.5)
+    settings.set_property("gtk-xft-dpi", 144 * 1024)
     return False
 
 
@@ -34,7 +32,7 @@ def expired():
     return False
 
 
-watch = probe["Watch"](Gtk, Pango, Gio, GLib, emit)
+watch = probe["Watch"](Gtk, Pango, GLib, emit)
 expiry = GLib.timeout_add(3000, expired)
 try:
     watch.start()

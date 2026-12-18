@@ -35,7 +35,8 @@ admitting a backend or queuing a replacement.
 
 On Linux, the desktop light theme, font, text scale and animation preference
 refresh automatically while the same Blent window and media sessions remain open.
-GTK notifications drive updates; there is no appearance polling timer. Invalid
+Blent uses the active GTK font DPI for text scale. GTK notifications drive
+updates without a polling timer. Invalid
 updates retain the current appearance and show a notice under General. Restarting
 Blent retries an unavailable native integration. KDE-specific appearance parity
 remains unvalidated.

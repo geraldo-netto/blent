@@ -13,23 +13,13 @@ def rgb(context, name, background):
             for value, base in zip(channels, background)]
 
 
-def scale_settings(Gio):
-    source = Gio.SettingsSchemaSource.get_default()
-    if source is None:
-        return None
-    for name in ("org.cinnamon.desktop.interface", "org.gnome.desktop.interface"):
-        schema = source.lookup(name, True)
-        if schema and schema.has_key("text-scaling-factor"):
-            return Gio.Settings.new_full(schema, None, None)
-    return None
+def text_scale(settings):
+    # GTK exposes its active font DPI in 1/1024 DPI units on X11 and Wayland.
+    dpi = settings.get_property("gtk-xft-dpi")
+    return dpi / (96 * 1024) if dpi > 0 else 1.0
 
 
-def text_scale(Gio):
-    settings = scale_settings(Gio)
-    return settings.get_double("text-scaling-factor") if settings else 1.0
-
-
-def snapshot(Gtk, Pango, Gio):
+def snapshot(Gtk, Pango):
     if not Gtk.init_check([])[0]:
         raise ValueError("GTK display unavailable")
     settings = Gtk.Settings.get_default()
@@ -45,15 +35,15 @@ def snapshot(Gtk, Pango, Gio):
                     accent=rgb(context, "theme_selected_bg_color", background),
                     selected_text=rgb(context, "theme_selected_fg_color", background),
                     font_family=font.get_family(), font_points=font.get_size() / Pango.SCALE,
-                    text_scale=text_scale(Gio), animations=settings.get_property("gtk-enable-animations"))
+                    text_scale=text_scale(settings), animations=settings.get_property("gtk-enable-animations"))
     finally:
         window.destroy()
 
 
 class Watch:
     """Fixed signal registrations and one coalesced one-shot refresh source."""
-    def __init__(self, Gtk, Pango, Gio, GLib, emit):
-        self.modules = Gtk, Pango, Gio
+    def __init__(self, Gtk, Pango, GLib, emit):
+        self.modules = Gtk, Pango
         self.glib = GLib
         self.emit = emit
         self.pending = 0
@@ -67,16 +57,12 @@ class Watch:
         self.connections.append((owner, owner.connect(signal, self.changed)))
 
     def start(self):
-        Gtk, _, Gio = self.modules
+        Gtk, _ = self.modules
         if not Gtk.init_check([])[0]:
             raise ValueError("GTK display unavailable")
         settings = Gtk.Settings.get_default()
         for name in ("gtk-theme-name", "gtk-font-name", "gtk-xft-dpi", "gtk-enable-animations"):
             self.connect(settings, "notify::" + name)
-        scale = scale_settings(Gio)
-        if scale:
-            self.connect(scale, "changed::text-scaling-factor")
-            scale.get_double("text-scaling-factor")  # Arm GSettings notifications.
         self.changed()
 
     def changed(self, *_):
@@ -134,12 +120,12 @@ def emit_frame(values):
 def main():
     import gi
     gi.require_version("Gtk", "3.0")
-    from gi.repository import Gtk, Pango, Gio
+    from gi.repository import Gtk, Pango
     if sys.argv[1:] == ["--watch"]:
         from gi.repository import GLib
-        Watch(Gtk, Pango, Gio, GLib, emit_frame).run()
+        Watch(Gtk, Pango, GLib, emit_frame).run()
     else:
-        for key, value in snapshot(Gtk, Pango, Gio).items():
+        for key, value in snapshot(Gtk, Pango).items():
             print(key + " = " + json.dumps(value))
 
 

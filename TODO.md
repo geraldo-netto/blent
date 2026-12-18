@@ -158,7 +158,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2386 | open | medium | small | gui/src/platform/appearance/gtk.py:16,74 reads and watches the first installed settings schema for text scale. A coinstalled inactive schema can override the active setting, and a missing schema yields 1.0 even on a GTK DPI change. Select the active capability for both snapshot and updates. Cover conflicting installed schemas and a GTK-only source. |
 | T2384 | open | low | small | gui/src/project_links.rs:74 reports the unsaved draft encoder as the GPU/encoder used in the compatibility form. Use the observed encoder when known and distinguish configured or unknown values. Cover unsaved edits, automatic selection and an idle host. |
 | T2385 | open | low | small | gui/src/draft_scope.rs:44,164 omits cursor_scope from the Display and input preference group. Editing X11 pointer scope under gui/src/display_settings.rs sends the unsaved-changes link to Video. Verify the label and destination for each cursor mode. |
 | T2435 | open | low | small | gui/src/connection_guidance.rs:26 claims ADB tablets appear automatically. gui/src/status_poll/linux.rs:241 refreshes unassigned inventory on a forced poll, available via Refresh tablets. Correct the guidance to match observed discovery behavior and preserve idle polling policy. |
