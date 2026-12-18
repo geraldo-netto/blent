@@ -137,6 +137,20 @@ class ProfileUsbTests(unittest.TestCase):
         self.assertEqual(parser.feed(payload + second + payload), [(payload, 11), (payload, 12)])
         parser.finish()
 
+    def test_t2716_strict_header_decode_preserves_buffer_on_invalid_input(self):
+        parser = WIRE.TeePackets()
+        self.assertEqual(parser.feed(b'#first\n#second\n'), [])
+        self.assertEqual(parser.headers, ['#first', '#second'])
+        invalid = b'#bad\xff\n'
+        with self.assertRaises(UnicodeDecodeError) as failure:
+            parser.feed(invalid)
+        self.assertEqual(failure.exception.encoding, 'ascii')
+        self.assertEqual(parser.pending, invalid)
+        parser.pending.clear()
+        self.assertEqual(parser.feed(b'#third\n'), [])
+        self.assertEqual(parser.headers, ['#first', '#second', '#third'])
+        parser.finish()
+
     def test_t479_oversized_corrupt_and_truncated_packets_are_rejected(self):
         for data in [b'a' * 513, b'0, 0, 0, 1, 8388609, 0x0\n', b'0, 0, 0, 1, 1, 0x0\nx']:
             with self.subTest(data=data[:20]), self.assertRaises(ValueError):

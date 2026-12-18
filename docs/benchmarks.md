@@ -309,6 +309,17 @@ The regression for one-byte fragments checks a maximum-size line followed
 by two completed payloads and a successful parser finish. These timings
 come from local fixtures without ADB or an Android connection.
 
+T2716 independently compared decoding a borrowed memoryview with decoding
+the copied header. The single-view variant eliminated one mutable slice and
+one immutable byte string per decoded header. Seven paired trials per shape still
+showed higher median process CPU in all six shapes. For 32-, 128- and
+512-byte coalesced headers it took 1.552, 1.632 and 1.864 µs per record,
+compared with 1.434, 1.516 and 1.749 µs. Isolated decode peaks measured
+with tracemalloc changed from 154 to 496 B, 346 to 553 B and 1,142 to
+965 B respectively. Replay retains the existing decode. The regression
+checks strict ASCII rejection, independent decoded text and safe buffer
+resizing after rejection.
+
 ### Shared encoder input
 
 T2523 skips the worker's initial private planes for shared input. Across
