@@ -101,7 +101,8 @@ def h264(args, row, policy):
     command += ['-g', str(row['rate']), '-y', str(stream)]
     subprocess.run(command, check=True)
     frames = artifacts.extract_packets(stream)
-    assert len(frames) == row['count']
+    if len(frames) != row['count']:
+        raise ValueError(f"{stem}: encoded packet count {len(frames)} differs from expected {row['count']}")
     config = config_for(frames[0], 'h264')
     write_fixture(args.output / (stem + '.video'), 'video/avc',
                   dict(width=1280, height=800, fps=60, frames=row['count']), config, frames)

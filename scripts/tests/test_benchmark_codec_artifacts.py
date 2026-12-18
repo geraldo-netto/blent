@@ -110,6 +110,18 @@ class ArtifactTests(unittest.TestCase):
             self.assertEqual(row['h264_sha256'], hashlib.sha256(stream).hexdigest())
             self.assertTrue((output / 'motion-60.video').is_file())
 
+    def test_t2706_rect_h264_rejects_wrong_count_before_config_or_fixture(self):
+        rect = load('rect-fixtures')
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory)
+            row = dict(scene='motion', rate=60, count=2)
+            for frames in ([], [b'not decoder configuration']):
+                with self.subTest(count=len(frames)), patch.object(rect.subprocess, 'run'), patch.object(rect.artifacts, 'extract_packets', return_value=frames):
+                    with self.assertRaisesRegex(ValueError, 'encoded packet count'):
+                        rect.h264(SimpleNamespace(output=output), row, dict(options=[]))
+                    self.assertFalse((output / 'motion-60.video').exists())
+                    self.assertNotIn('h264_sha256', row)
+
     def test_t2267_packet_probe_selects_optional_flags(self):
         result = json.dumps(dict(packets=[dict(pos='0', size='2', flags='K_')]))
         with patch.object(ARTIFACTS.subprocess, 'check_output', return_value=result) as probe:
