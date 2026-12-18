@@ -12,7 +12,7 @@ pub use settings::{AudioController, AudioOptions, AudioSettings, AudioState, Aud
 mod wire;
 pub use buffer::{PcmQueue, QueueError, RenderResult};
 pub use wire::{
-    AudioGrant, FrameReader, FrameWriter, PcmBlock, PcmView, PipeStaging, Request,
+    AudioGrant, FrameReader, FrameWriter, MonoPcmBlock, PcmBlock, PcmView, PipeStaging, Request,
     FRAME_HEADER_BYTES, HELLO_BYTES, REQUEST_MAGIC,
 };
 

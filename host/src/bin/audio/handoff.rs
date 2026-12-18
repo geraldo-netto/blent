@@ -1,7 +1,7 @@
 //! Complete microphone packets move from one IPC reader to one PipeWire listener.
 //! A slot keeps its original sequence and capture time until transfer or replacement.
 use anyhow::Result;
-use blent_config::audio::{PcmBlock, PcmQueue};
+use blent_config::audio::{MonoPcmBlock, PcmQueue};
 use std::sync::{
     atomic::{AtomicU64, Ordering},
     Arc, Mutex,
@@ -11,7 +11,7 @@ use std::time::Instant;
 struct Packet {
     sequence: u64,
     captured: u64,
-    block: PcmBlock,
+    block: MonoPcmBlock,
 }
 
 struct Slots {
@@ -56,7 +56,7 @@ pub(super) fn channel(queue: &PcmQueue) -> (Input, Playback) {
 }
 
 impl Input {
-    pub(super) fn push(&mut self, block: PcmBlock, captured: u64) -> Result<()> {
+    pub(super) fn push(&mut self, block: MonoPcmBlock, captured: u64) -> Result<()> {
         let next = self
             .next
             .checked_add(1)
@@ -91,7 +91,7 @@ impl Playback {
             };
             packet.block.discontinuity |= self.gap;
             self.gap = queue
-                .push_captured(packet.block, packet.captured, now)
+                .push_captured(packet.block.into_pcm(), packet.captured, now)
                 .is_err();
         }
     }
@@ -114,12 +114,30 @@ impl Input {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use blent_config::audio::{AudioProfile, Direction};
 
-    fn block(byte: u8) -> PcmBlock {
-        PcmBlock::from_le_bytes(Direction::Microphone, &[byte; 960]).unwrap()
+    pub(in crate::native) fn mono(samples: &[u8]) -> MonoPcmBlock {
+        let mut record = [0; Direction::Microphone.pipe_record_bytes()];
+        record[1 + blent_config::audio::CLOCK_BYTES..].copy_from_slice(samples);
+        MonoPcmBlock::decode_pipe(&record).unwrap()
+    }
+
+    fn block(byte: u8) -> MonoPcmBlock {
+        mono(&[byte; 960])
+    }
+
+    #[test]
+    fn t2558_microphone_slot_uses_only_mono_sample_storage() {
+        let generic =
+            std::mem::size_of::<Mutex<Option<(u64, u64, blent_config::audio::PcmBlock)>>>();
+        let mono = std::mem::size_of::<Mutex<Option<Packet>>>();
+        let unused_stereo = std::mem::size_of::<[i16; blent_config::audio::BLOCK_FRAMES]>();
+        assert!(
+            generic >= mono + unused_stereo,
+            "generic={generic} microphone={mono}"
+        );
     }
 
     #[test]
@@ -171,11 +189,11 @@ mod tests {
                     nanos,
                 })
             };
-            let mut first = block(2);
+            let mut first = block(2).into_pcm();
             first.clock = counter(0, 1);
             queue.push(first, 0).unwrap();
             queue.native_clock(counter(0, 1), 0);
-            let mut second = block(3);
+            let mut second = block(3).into_pcm();
             second.clock = counter(97000, 2_000_000_001);
             queue.push(second, 2000).unwrap();
             let drift = crate::allocations(|| {

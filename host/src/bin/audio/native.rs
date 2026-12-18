@@ -1,7 +1,7 @@
 use anyhow::{ensure, Result};
 #[cfg(test)]
 use blent_config::audio::BLOCK_FRAMES;
-use blent_config::audio::{AudioProfile, Direction, PcmQueue};
+use blent_config::audio::{AudioProfile, Direction, MonoPcmBlock, PcmQueue};
 use pipewire as pw;
 use pw::{properties::properties, spa};
 use std::{
@@ -95,7 +95,7 @@ fn input(reader: &mut impl Read, producer: &mut handoff::Input, epoch: Instant) 
     let mut bytes = vec![0; Direction::Microphone.pipe_record_bytes()];
     loop {
         reader.read_exact(&mut bytes)?;
-        let block = blent_config::audio::PcmBlock::decode_pipe(Direction::Microphone, &bytes)?;
+        let block = MonoPcmBlock::decode_pipe(&bytes)?;
         producer.push(block, epoch.elapsed().as_millis() as u64)?;
     }
 }

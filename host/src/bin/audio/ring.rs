@@ -75,8 +75,9 @@ impl Render {
 
 #[cfg(test)]
 mod tests {
+    use super::super::handoff::tests::mono;
     use super::*;
-    use blent_config::audio::{AudioProfile, Direction, PcmBlock};
+    use blent_config::audio::{AudioProfile, Direction};
     fn fixture(epoch: Instant) -> (super::super::handoff::Input, Render) {
         let profile = AudioProfile::new(Direction::Microphone);
         let queue = PcmQueue::new(profile).unwrap();
@@ -99,12 +100,7 @@ mod tests {
                 let mut render =
                     Render::new(queue, playback, Arc::new(PublishedDrift::default()), epoch);
                 for _ in 0..target / 10 {
-                    producer
-                        .push(
-                            PcmBlock::from_le_bytes(Direction::Microphone, &[42; 960]).unwrap(),
-                            0,
-                        )
-                        .unwrap();
+                    producer.push(mono(&[42; 960]), 0).unwrap();
                 }
                 let mut head = [0; 958];
                 render.fill_at(&mut head, 30);
@@ -125,7 +121,7 @@ mod tests {
     fn t1587_buffered_microphone_playback_continues_while_worker_holds_input() {
         let (mut producer, mut render) = fixture(Instant::now());
         for byte in 1..=4 {
-            let block = PcmBlock::from_le_bytes(Direction::Microphone, &[byte; 960]).unwrap();
+            let block = mono(&[byte; 960]);
             producer.push(block, 0).unwrap();
         }
         let mut bytes = [0; 960];
@@ -143,12 +139,7 @@ mod tests {
             let bytes: Vec<_> = (0..BLOCK_FRAMES)
                 .flat_map(|_| sample.to_le_bytes())
                 .collect();
-            producer
-                .push(
-                    PcmBlock::from_le_bytes(Direction::Microphone, &bytes).unwrap(),
-                    0,
-                )
-                .unwrap();
+            producer.push(mono(&bytes), 0).unwrap();
         }
         let mut frame = 0;
         for length in [1, 127, 829, 7, 1921, 981, 1, 17] {
@@ -184,10 +175,7 @@ mod tests {
         drop(guard);
         for _ in 0..4 {
             producer
-                .push(
-                    PcmBlock::from_le_bytes(Direction::Microphone, &[1; 960]).unwrap(),
-                    render.epoch.elapsed().as_millis() as u64,
-                )
+                .push(mono(&[1; 960]), render.epoch.elapsed().as_millis() as u64)
                 .unwrap();
         }
         render.cursor = BLOCK_FRAMES;
@@ -217,12 +205,7 @@ mod tests {
         let (mut producer, mut render) =
             fixture(Instant::now() - std::time::Duration::from_millis(10));
         for _ in 0..4 {
-            producer
-                .push(
-                    PcmBlock::from_le_bytes(Direction::Microphone, &[1; 960]).unwrap(),
-                    10,
-                )
-                .unwrap();
+            producer.push(mono(&[1; 960]), 10).unwrap();
         }
         // The worker can publish after callback entry and before the transfer snapshot.
         render.next();

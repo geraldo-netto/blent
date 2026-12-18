@@ -364,6 +364,22 @@ timed out at 50 ms. The local measurements do not measure USB latency.
 
 ### Host PCM rendering
 
+T2558 decodes microphone pipe records into 480-sample blocks and
+keeps them in the existing bounded mono handoff. The audio callback
+expands each accepted block into the channel-generic render queue.
+The expansion copies 960 sample bytes and zeroes the unused half of
+that queue entry. The handoff moves 968 fewer bytes of inline storage
+per slot, from 1,992 to 1,024 bytes on x86-64. Twenty slots take
+39,840 and 20,480 bytes respectively, apart from the shared container.
+
+Eleven paired 60,000-record hosted trials used the original handoff,
+clock metadata and complete queue transfers. At groups of one, four
+and twenty records, median thread CPU changed from 17.78 to 15.41 ms,
+15.48 to 13.01 ms and 15.09 to 12.64 ms. Neither path allocated in
+those timed intervals. The benchmark excludes PipeWire callbacks and
+physical capture. Native-adapter regressions cover partial reads,
+signed bytes, flags, expiry, wraparound and the nonblocking consumer.
+
 T2533 clears a render buffer on silence or rejection. Successful rendering
 overwrites the whole buffer with a copy or resampled PCM. Thirteen paired
 release trials per shape used 100,000 calls to the Rust playback queue

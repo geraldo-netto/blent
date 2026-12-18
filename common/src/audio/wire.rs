@@ -234,6 +234,38 @@ fn pipe_metadata(direction: Direction, bytes: &[u8]) -> Result<(bool, Option<sup
     ))
 }
 
+/// A complete decoded microphone frame owned by the native mono handoff.
+pub struct MonoPcmBlock {
+    samples: [i16; BLOCK_FRAMES],
+    pub discontinuity: bool,
+    clock: Option<super::ClockSample>,
+}
+
+impl MonoPcmBlock {
+    pub fn decode_pipe(bytes: &[u8]) -> Result<Self> {
+        let (discontinuity, clock) = pipe_metadata(Direction::Microphone, bytes)?;
+        let pcm = &bytes[PIPE_PREFIX..];
+        let samples = std::array::from_fn(|i| i16::from_le_bytes([pcm[i * 2], pcm[i * 2 + 1]]));
+        Ok(Self {
+            samples,
+            discontinuity,
+            clock,
+        })
+    }
+
+    /// Expand only when handing the frame to a channel-generic PCM queue.
+    pub fn into_pcm(self) -> PcmBlock {
+        let mut samples = [0; MAX_SAMPLES];
+        samples[..BLOCK_FRAMES].copy_from_slice(&self.samples);
+        PcmBlock {
+            samples,
+            channels: Direction::Microphone.channels(),
+            discontinuity: self.discontinuity,
+            clock: self.clock,
+        }
+    }
+}
+
 impl PcmBlock {
     pub fn decode_pipe(direction: Direction, bytes: &[u8]) -> Result<Self> {
         let (discontinuity, clock) = pipe_metadata(direction, bytes)?;
