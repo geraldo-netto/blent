@@ -1,6 +1,7 @@
 use blent::adb_inventory;
 #[cfg(test)]
 use blent::adb_inventory::package_presence;
+#[cfg(not(feature = "inproc-encoder"))]
 use blent::annex_scan;
 use blent::bounded_line;
 #[cfg(not(feature = "inproc-encoder"))]
@@ -53,8 +54,6 @@ mod encoded_publisher;
 mod encoder;
 #[cfg_attr(not(feature = "inproc-encoder"), allow(dead_code))]
 mod encoder_io;
-#[cfg(any(test, feature = "inproc-encoder"))]
-mod encoder_parameter_sets;
 #[cfg(feature = "inproc-encoder")]
 mod encoder_worker;
 #[cfg(not(feature = "inproc-encoder"))]

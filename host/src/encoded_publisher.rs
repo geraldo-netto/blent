@@ -38,11 +38,7 @@ impl Publisher<'_> {
         is_idr: bool,
     ) {
         if is_idr {
-            if let Some(config) =
-                crate::encoder_parameter_sets::extract_parameter_sets(&data, codec)
-            {
-                headers.publish(Some(config));
-            }
+            headers.publish_annex_b_headers(&data, codec);
         }
         self.publish(
             VideoPacket {
@@ -55,5 +51,75 @@ impl Publisher<'_> {
             None,
         );
         self.latency.maybe_report();
+    }
+}
+
+#[cfg(all(test, feature = "inproc-encoder"))]
+mod tests {
+    use super::*;
+    use crate::{
+        media::{Codec, CodecConfig, EncoderGeneration},
+        media_storage::MediaBytes,
+    };
+
+    #[test]
+    fn t2604_repeated_idrs_keep_cached_headers_without_allocating() {
+        let cases: [(Codec, &'static [u8], &'static [u8]); 2] = [
+            (
+                Codec::H264,
+                &[
+                    0, 0, 1, 103, 42, 0, 0, 1, 104, 43, 0, 0, 0, 1, 103, 88, 0, 0, 1, 101, 128,
+                ],
+                &[0, 0, 0, 1, 103, 88, 0, 0, 1, 104, 43],
+            ),
+            (
+                Codec::Hevc,
+                &[
+                    0, 0, 1, 64, 1, 21, 0, 0, 1, 66, 1, 22, 0, 0, 1, 68, 1, 23, 0, 0, 0, 1, 66, 1,
+                    24, 0, 0, 1, 38, 1, 128,
+                ],
+                &[
+                    0, 0, 1, 64, 1, 21, 0, 0, 0, 1, 66, 1, 24, 0, 0, 1, 68, 1, 23,
+                ],
+            ),
+        ];
+        let counts =
+            cases.map(|(codec, frame, expected)| repeated_idr_cost(codec, frame, expected));
+        assert_eq!(counts, [(0, 0, 0); 2]);
+    }
+
+    fn repeated_idr_cost(codec: Codec, frame: &'static [u8], expected: &[u8]) -> (u64, u64, u64) {
+        let (sender, receiver) =
+            crate::video_queue::channel(8, Default::default(), Default::default());
+        drop(receiver);
+        let output = VideoOutput::new(sender);
+        let latency = LatencyTracker::new();
+        let evidence = latency.encoder_started("test", (640, 480, 60, 20000, 18));
+        let publisher = Publisher {
+            output: &output,
+            latency: &latency,
+            evidence: &evidence,
+        };
+        let generation = EncoderGeneration::new();
+        let headers = CodecConfig::default();
+        let frame = MediaBytes::from_static(frame);
+        for _ in 0..512 {
+            publisher.encoded(codec, &headers, &generation, frame.clone(), true);
+        }
+        let cached = headers.current().unwrap();
+        let (_, counts) = crate::allocation_probe::measure(|| {
+            publisher.encoded(codec, &headers, &generation, frame.clone(), true);
+        });
+        let observed = headers.current().unwrap();
+        assert_eq!(observed.as_ref(), expected);
+        assert_eq!(observed.as_ptr(), cached.as_ptr());
+        let budget = crate::media_storage::Budget::new(expected.len());
+        assert!(observed.charge(&budget));
+        assert_eq!(budget.usage().0, expected.len());
+        (
+            counts.allocations,
+            counts.reallocations,
+            counts.requested_bytes,
+        )
     }
 }

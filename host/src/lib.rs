@@ -20,6 +20,8 @@ mod control_outcome;
 pub mod control_workers;
 #[cfg(target_os = "linux")]
 pub mod dpms_probe;
+#[cfg(any(test, feature = "inproc-encoder"))]
+mod encoder_parameter_sets;
 #[cfg(any(test, target_os = "linux"))]
 mod graceful_stop;
 #[cfg(target_os = "linux")]

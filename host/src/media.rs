@@ -30,6 +30,22 @@ impl CodecConfig {
             true
         });
     }
+
+    /// Validate complete Annex B parameter sets and publish only changed header bytes.
+    #[cfg(any(test, feature = "inproc-encoder"))]
+    pub fn publish_annex_b_headers(&self, access_unit: &[u8], codec: Codec) {
+        let Some(sets) = crate::encoder_parameter_sets::parameter_sets(access_unit, codec) else {
+            return;
+        };
+        self.0.send_if_modified(|current| {
+            if current.as_deref().is_some_and(|bytes| sets.matches(bytes)) {
+                return false;
+            }
+            *current = Some(sets.into_bytes());
+            true
+        });
+    }
+
     pub async fn wait_ready(&self) -> Option<Bytes> {
         // Subscribe before examining the value. A publish between a check and
         // suspension stays observable in the watch version; no lost wakeup.
@@ -496,6 +512,37 @@ mod codec_config_tests {
         next.publish(Some(Bytes::from(vec![4, 5])));
         assert_eq!(next.wait_ready().await.unwrap().as_ref(), &[4, 5]);
         assert_eq!(previous.as_ref(), &[1, 2, 3]);
+    }
+
+    #[test]
+    fn t2604_only_complete_changed_headers_advance_the_watch_version() {
+        let initial = [0, 0, 1, 103, 42, 0, 0, 0, 1, 104, 43];
+        let headers = CodecConfig::new(Some(Bytes::from(initial.to_vec())));
+        let mut watch = headers.0.subscribe();
+        let retained = headers.current().unwrap();
+        headers.publish_annex_b_headers(&initial, Codec::H264);
+        headers.publish_annex_b_headers(&initial[..5], Codec::H264);
+        headers.publish_annex_b_headers(&[0, 0, 1, 64], Codec::Hevc);
+        headers.publish_annex_b_headers(&initial, Codec::Vp9);
+        assert!(!watch.has_changed().unwrap());
+
+        let mut changed = initial;
+        changed[10] = 44;
+        headers.publish_annex_b_headers(&changed, Codec::H264);
+        assert!(watch.has_changed().unwrap());
+        assert_eq!(
+            watch.borrow_and_update().as_deref(),
+            Some(changed.as_slice())
+        );
+        assert_eq!(retained.as_ref(), &initial);
+
+        let mut longer = changed.to_vec();
+        longer.push(45);
+        headers.publish(Some(Bytes::from(longer)));
+        drop(watch.borrow_and_update());
+        headers.publish_annex_b_headers(&changed, Codec::H264);
+        assert!(watch.has_changed().unwrap());
+        assert_eq!(headers.current().unwrap().as_ref(), &changed);
     }
 }
 

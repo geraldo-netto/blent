@@ -10,9 +10,7 @@ fn parameter_set_slot(header: u8, codec: Codec) -> Option<usize> {
         .position(|&candidate| candidate == kind)
 }
 
-/// Collect the complete decoder configuration from an Annex B access unit.
-/// Ignore AUD/SEI and slice NALs; never publish an incomplete parameter set.
-pub(crate) fn extract_parameter_sets(au: &[u8], codec: Codec) -> Option<Bytes> {
+fn last_parameter_sets(au: &[u8], codec: Codec) -> [Option<&[u8]>; 3] {
     let mut starts = annex_b_offsets(au).peekable();
     let mut sets: [Option<&[u8]>; 3] = [None; 3];
     while let Some((start, header)) = starts.next() {
@@ -25,19 +23,42 @@ pub(crate) fn extract_parameter_sets(au: &[u8], codec: Codec) -> Option<Bytes> {
         };
         sets[slot] = Some(&au[start..end]);
     }
-    let count = parameter_set_types(codec).len();
-    if count == 0 {
-        return None;
+    sets
+}
+
+pub(crate) struct ParameterSets<'a> {
+    spans: [&'a [u8]; 3],
+}
+
+/// Borrow the last complete decoder configuration from one Annex B access unit.
+pub(crate) fn parameter_sets(au: &[u8], codec: Codec) -> Option<ParameterSets<'_>> {
+    let spans = match (
+        parameter_set_types(codec).len(),
+        last_parameter_sets(au, codec),
+    ) {
+        (2, [Some(sps), Some(pps), _]) => [sps, pps, &[]],
+        (3, [Some(vps), Some(sps), Some(pps)]) => [vps, sps, pps],
+        _ => return None,
+    };
+    Some(ParameterSets { spans })
+}
+
+impl ParameterSets<'_> {
+    pub(crate) fn matches(&self, bytes: &[u8]) -> bool {
+        self.spans
+            .iter()
+            .try_fold(bytes, |remaining, span| remaining.strip_prefix(*span))
+            .is_some_and(<[u8]>::is_empty)
     }
-    let length: usize = sets[..count]
-        .iter()
-        .map(|set| set.map(<[u8]>::len))
-        .sum::<Option<_>>()?;
-    let mut config = Vec::with_capacity(length);
-    for set in &sets[..count] {
-        config.extend_from_slice((*set)?);
+
+    pub(crate) fn into_bytes(self) -> Bytes {
+        let length = self.spans.iter().map(|span| span.len()).sum();
+        let mut config = Vec::with_capacity(length);
+        for span in self.spans {
+            config.extend_from_slice(span);
+        }
+        Bytes::from(config)
     }
-    Some(Bytes::from(config))
 }
 
 #[cfg(test)]
@@ -52,7 +73,9 @@ mod tests {
         let mut frame = config.to_vec();
         frame.extend_from_slice(&[0, 0, 1, 38, 1, 128]);
         assert_eq!(
-            extract_parameter_sets(&frame, Codec::Hevc).as_deref(),
+            parameter_sets(&frame, Codec::Hevc)
+                .map(ParameterSets::into_bytes)
+                .as_deref(),
             Some(config.as_slice())
         );
     }
@@ -63,7 +86,9 @@ mod tests {
         let mut frame = config.to_vec();
         frame.extend_from_slice(&[0, 0, 1, 101, 128]);
         assert_eq!(
-            extract_parameter_sets(&frame, Codec::H264).as_deref(),
+            parameter_sets(&frame, Codec::H264)
+                .map(ParameterSets::into_bytes)
+                .as_deref(),
             Some(config.as_slice())
         );
     }
@@ -80,8 +105,9 @@ mod tests {
                 for _ in 0..1024 {
                     frame.extend_from_slice(&[0, 0, 1, slice, 1, 128]);
                 }
-                let (output, counts) =
-                    crate::allocation_probe::measure(|| extract_parameter_sets(&frame, codec));
+                let (output, counts) = crate::allocation_probe::measure(|| {
+                    parameter_sets(&frame, codec).map(ParameterSets::into_bytes)
+                });
                 assert_eq!(output.as_deref(), complete.then_some(config.as_slice()));
                 assert_eq!(counts.reallocations, 0);
                 assert!(counts.allocations <= if complete { 2 } else { 0 });
