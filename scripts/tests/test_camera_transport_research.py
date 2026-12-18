@@ -24,6 +24,40 @@ CAPABILITIES = bytes(15) + bytes([1, 0, 1, 1, 0])
 
 
 class DatagramResearchTests(unittest.TestCase):
+    def test_t2475_insertion_does_not_scan_the_reassembly_window(self):
+        class NoWindowScan(dict):
+            def values(self):
+                raise AssertionError('insertion scanned all pending frames')
+
+        key = bytes(32)
+        packets = [bytes([index]) * 1600 for index in range(WIRE.WINDOW)]
+        receiver = WIRE.Receiver(packets, {0}, key, 0)
+        receiver.pending = NoWindowScan()
+        for sequence, packet in reversed(list(enumerate(packets))):
+            for part in reversed(list(WIRE.fragments(key, sequence, packet))):
+                receiver.insert(part)
+                receiver.insert(part)
+        self.assertEqual(receiver.peak, sum(map(len, packets)))
+        with patch.object(WIRE.time, 'monotonic', return_value=.001):
+            receiver.drain()
+        self.assertEqual(len(receiver.complete), len(packets))
+        self.assertEqual(receiver.pending, {})
+
+    def test_t2475_expiry_and_delivery_release_bytes_before_the_next_window(self):
+        key = bytes(32)
+        packets = [b'a' * 1600, b'b', b'c' * 1600]
+        receiver = WIRE.Receiver(packets, {1}, key, 0)
+        receiver.insert(list(WIRE.fragments(key, 0, packets[0]))[-1])
+        receiver.insert(next(WIRE.fragments(key, 1, packets[1])))
+        self.assertEqual(receiver.peak, 449)
+        with patch.object(WIRE.time, 'monotonic', return_value=.16):
+            receiver.drain()
+        self.assertEqual(receiver.expired, 1)
+        self.assertEqual([row['sequence'] for row in receiver.accepted], [1])
+        for part in WIRE.fragments(key, 2, packets[2]):
+            receiver.insert(part)
+        self.assertEqual(receiver.peak, 1600)
+
     def test_t608_authenticated_fragments_reject_tamper_and_truncation(self):
         key = bytes(range(32))
         parts = list(WIRE.fragments(key, 0, b'x' * 3000))

@@ -40,6 +40,7 @@ class Receiver:
         self.packets, self.keys, self.key, self.start = packets, keys, key, start
         self.pending, self.complete, self.accepted = {}, [], []
         self.expected, self.invalid, self.peak, self.expired = 0, 0, 0, 0
+        self.buffered_bytes = 0
         self.need_key = False
 
     def insert(self, data):
@@ -54,8 +55,10 @@ class Receiver:
         if entry[:2] != (count, size):
             self.invalid += 1
             return
-        entry[2][index] = payload
-        self.peak = max(self.peak, sum(len(v) for row in self.pending.values() for v in row[2].values()))
+        parts = entry[2]
+        self.buffered_bytes += len(payload) - len(parts.get(index, b''))
+        parts[index] = payload
+        self.peak = max(self.peak, self.buffered_bytes)
 
     def deliver(self, sequence, entry):
         data = b''.join(entry[2][i] for i in range(entry[0]))
@@ -68,6 +71,11 @@ class Receiver:
             self.accepted.append(row)
             self.need_key = False
 
+    def release(self, sequence):
+        entry = self.pending.pop(sequence, None)
+        if entry is not None:
+            self.buffered_bytes -= sum(map(len, entry[2].values()))
+
     def drain(self):
         while self.expected < len(self.packets):
             entry = self.pending.get(self.expected)
@@ -79,7 +87,7 @@ class Receiver:
                 self.deliver(self.expected, entry)
             else:
                 return
-            self.pending.pop(self.expected, None)
+            self.release(self.expected)
             self.expected += 1
 
     def receive(self, receiver):
