@@ -126,6 +126,17 @@ class ProfileUsbTests(unittest.TestCase):
                 self.assertIs(type(completed[0][0]), bytes)
                 self.assertEqual(parser.pending.payload_slices, 0)
 
+    def test_t2642_fragmented_header_resets_for_the_next_record(self):
+        payload = b'AV1\n'
+        checksum = zlib.adler32(payload, 0)
+        first = f'0, 0, 11, 1, {len(payload)}, 0x{checksum:08x}'.encode().ljust(512)
+        second = f'0, 1, 12, 1, {len(payload)}, 0x{checksum:08x}\n'.encode()
+        parser = WIRE.TeePackets()
+        for byte in first + b'\n':
+            self.assertEqual(parser.feed(bytes([byte])), [])
+        self.assertEqual(parser.feed(payload + second + payload), [(payload, 11), (payload, 12)])
+        parser.finish()
+
     def test_t479_oversized_corrupt_and_truncated_packets_are_rejected(self):
         for data in [b'a' * 513, b'0, 0, 0, 1, 8388609, 0x0\n', b'0, 0, 0, 1, 1, 0x0\nx']:
             with self.subTest(data=data[:20]), self.assertRaises(ValueError):

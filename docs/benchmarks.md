@@ -295,6 +295,20 @@ Offline tests used simulated memory and transfers. Device throughput,
 partial USB completions with device memory and asynchronous cancellation
 still require a separate link. The available target was in use by ADB.
 
+### USB replay parser
+
+T2642 compared repeated newline search with a retained byte offset on
+CPython 3.12.3. Seven paired trials per shape used 32-, 128- and 512-byte
+headers, each sent as individual bytes or coalesced with the record.
+For 512 one-byte fragments, a full offset reduced the logical search
+range from 131,841 to 513 bytes per header and raised median process CPU
+from 75.5 to 88.6 µs per whole record. Advancing the offset in 64-byte steps
+also raised the median, from 74.7 to 91.7 µs. Both variants took more CPU
+in all six tested shapes, so replay retains the bounded repeated search.
+The regression for one-byte fragments checks a maximum-size line followed
+by two completed payloads and a successful parser finish. These timings
+come from local fixtures without ADB or an Android connection.
+
 ### Shared encoder input
 
 T2523 skips the worker's initial private planes for shared input. Across
