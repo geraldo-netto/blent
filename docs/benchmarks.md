@@ -418,6 +418,33 @@ complete quantum rendering from callback scheduling and device I/O.
 Permanent tests also exercise signed bytes, drift, silence, invalid
 channels and byte-exact partial expiry and callback carry.
 
+T2625 keeps the inline microphone handoff. The fixed-pool prototype
+transferred noncloneable slot descriptors through the same bounded order
+and expiry policy. The producer filled one 480-sample backing before
+publication and the final borrow returned its slot. Optimized disassembly
+showed a 1,000-byte slot extraction and a further 992-byte transfer in the
+inline callback. The pool moved metadata there and retained the original
+sample array for direct rendering. A 20-entry handoff and a 20-entry playback
+queue retained 60,000 bytes of slot and queue storage inline, versus 42,584
+bytes with 41 pooled sample grants and the two descriptor queues. Both paths
+made zero measured allocations during steady rendering.
+
+Eleven alternating hosted pairs per shape used batches of 1, 4 and 20
+admissions and 60,000 callback invocations per run. In a single thread,
+median callback p95 went from 130 to 51 ns, 401 to 81 ns, and 1,793 to
+310 ns. Median decode, handoff and render CPU went from 11.08 to 6.15 ms,
+11.41 to 5.96 ms, and 10.61 to 5.36 ms respectively. With production and
+callback work on separate hosted threads, 6,000 callbacks per run and the
+coordination barriers outside measurement, callback p95 was 471 to 842 ns,
+1,162 to 802 ns, and 220 to 461 ns. The higher one-block tail and mixed
+cross-thread result leave the original handoff in place. The results omit
+PipeWire scheduling and physical microphone input.
+
+The hosted controls compared exact samples and receipts at four queue
+depths, with expiry, reset, drift and skipped callback windows. Forced
+pool exhaustion emitted a gap. An original reader stayed byte-exact while
+another slot was recycled and all grants returned after final drop.
+
 ### FFmpeg tee packet checksums
 
 T2615 compared the whole-buffer zero-seed Adler pass with checksum
