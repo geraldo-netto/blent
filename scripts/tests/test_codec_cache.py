@@ -1,6 +1,7 @@
 """T462: cached quality results need retained, matching decode evidence."""
 import importlib.util
 import hashlib
+import sys
 import json
 from pathlib import Path
 import tempfile
@@ -9,7 +10,9 @@ import unittest
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = importlib.util.spec_from_file_location('codec_match', ROOT / 'scripts/benchmarks/codec-match.py')
+BENCH = ROOT / 'scripts/benchmarks'
+sys.path.insert(0, str(BENCH))
+SPEC = importlib.util.spec_from_file_location('codec_match', BENCH / 'codec-match.py')
 MATCH = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(MATCH)
 
@@ -17,7 +20,6 @@ SPEC.loader.exec_module(MATCH)
 class CodecCacheTests(unittest.TestCase):
     def test_t2299_invalid_tolerance_rejected_before_output(self):
         import subprocess
-        import sys
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / 'output'
             for value in ('nan', 'inf', '-inf', '-0.1'):
