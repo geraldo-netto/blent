@@ -61,13 +61,14 @@ class AudioTargetBindingTest {
         val adb = MutableStateFlow<AudioEndpoint?>(null)
         val workers = mutableListOf<Worker>()
         val background = mutableListOf<String?>()
+        val saved = mutableListOf<AudioPreferences>()
         var permission = true
         var prompts = 0
         var creation: (Worker) -> Unit = {}
         val endpoint = AudioEndpoint("ab".repeat(32), 12345, direction, 1, 40, false)
         val binding = AudioBinding(AudioPreferences(), { prompts++ }, { permission }, { endpoint, settings, report ->
             Worker(endpoint, settings, report).also { workers.add(it); creation(it) }
-        }, adb, scope, { background.add(it) }, direction, {})
+        }, adb, scope, { background.add(it) }, direction, { saved.add(it) })
         fun target(authority: Authority, value: AudioEndpoint = endpoint) = AudioConsumerTarget(value, authority)
         override fun close() {
             workers.forEach { it.release.complete(Unit) }
@@ -270,6 +271,44 @@ class AudioTargetBindingTest {
         assertTrue(authority.claims.isEmpty())
         val source = MediaConsumerPublication<AudioConsumerTarget>(Any(), rig.target(authority))
         assertSame(authority, source.target.authority)
+    }
+
+    @Test fun t2394EqualPreferencesDoNotStopOrPersistActiveAudio() {
+        for (direction in 1..2) {
+            Rig(direction).use { rig ->
+                rig.binding.start()
+                val authority = Authority()
+                rig.binding.useTarget(rig.target(authority))
+                val worker = rig.workers.single()
+                val original = rig.binding.state.value
+                repeat(2) { rig.binding.configure(original.preferences.copy()) }
+                assertSame(original, rig.binding.state.value)
+                assertSame(worker, rig.workers.single())
+                assertEquals(1, worker.started)
+                assertEquals(0, authority.stops)
+                assertTrue(rig.saved.isEmpty())
+
+                for (gain in listOf(Int.MIN_VALUE, -1, 201, Int.MAX_VALUE)) {
+                    assertThrows(IllegalArgumentException::class.java) {
+                        rig.binding.configure(original.preferences.copy(gain = gain))
+                    }
+                }
+                assertSame(original, rig.binding.state.value)
+                assertTrue(rig.saved.isEmpty())
+
+                val changed = original.preferences.copy(gain = 50)
+                rig.binding.configure(changed)
+                assertFalse(rig.binding.sharing)
+                assertEquals(1, authority.stops)
+                assertEquals(listOf(changed), rig.saved)
+                assertTrue(authority.claims.single().proofs.isEmpty())
+                rig.binding.configure(changed.copy())
+                assertEquals(1, authority.stops)
+                assertEquals(listOf(changed), rig.saved)
+                worker.release.complete(Unit)
+                assertEquals(listOf(ResourceRetirement.RETIRED), authority.claims.single().proofs)
+            }
+        }
     }
 
     @Test fun t983BackgroundDeniedBeforeNativeStartReleasesClaimAndSettingsStopOriginalTarget() {

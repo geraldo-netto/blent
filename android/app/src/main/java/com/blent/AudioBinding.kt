@@ -153,7 +153,10 @@ internal class AudioBinding(
     }
     fun configure(value: AudioPreferences) {
         require(value.valid(direction))
-        stopSharing(); save(value); preferences = value
+        if (value == preferences) return
+        stopSharing()
+        save(value)
+        preferences = value
     }
     fun stop() {
         visible = false

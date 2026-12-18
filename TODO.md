@@ -85,7 +85,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2394 | open | low | small | android/app/src/main/java/com/blent/AudioControls.kt:59 and AudioBinding.kt:137 stop and persist audio on an unchanged preference, such as tapping the selected mode or dragging back to the same rounded gain. Make equal settings a no-op. Verify active worker identity and persistence count for equal, changed and repeated inputs. |
 | T2417 | open | low | small | android/app/src/main/java/com/blent/camera/CameraScale.java:113 resolves the same matrix uniform by name on each draw. Cache the checked location for the lifetime of the linked program. Verify recreation, missing uniforms and unchanged pixels, and measure lookup calls before claiming a time saving. |
 | T2428 | open | low | small | android/app/src/main/java/com/blent/AndroidLifecycleBindings.kt:37 retains an unused same-process AudioBinding factory alongside the shipping remote binding and LocalMediaRuns. Remove the obsolete construction path. Keep AudioResources and retarget any callers that exercise current cleanup contracts. |
 | T2429 | open | low | small | android/app/src/main/java/com/blent/AndroidLifecycleBindings.kt:55 retains an unused same-process CameraBinding factory alongside RemoteMediaBindings.kt and LocalMediaRuns.kt. Remove the obsolete construction path while retaining camera cleanup and retirement coverage on the current boundary. |
