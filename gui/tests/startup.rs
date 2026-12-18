@@ -33,7 +33,7 @@ fn t078_workspace_gui_and_accessibility_start_without_worker_panics() {
     // T1488: config and runtime share this fixture; both owners require privacy.
     std::fs::set_permissions(root.join("blent"), std::fs::Permissions::from_mode(0o700)).unwrap();
     std::fs::create_dir(root.join("bin")).unwrap();
-    stub(&root, "curl", "printf checked > \"$XDG_CONFIG_HOME/update-checked\"\necho '{\"tag_name\":\"v999.0.0\",\"draft\":false,\"prerelease\":false}'");
+    stub(&root, "curl", "printf checked > \"$XDG_CONFIG_HOME/update-checked\"\nprintf '%s\\n200' '{\"tag_name\":\"v999.0.0\",\"draft\":false,\"prerelease\":false}'");
     stub(&root, "adb", "printf 'List of devices attached\\n\\n'");
     stub(&root, "systemctl", "exit 1");
     std::fs::write(root.join("blent/config.toml"), "check_updates = true\n").unwrap();

@@ -3,7 +3,7 @@ use blent_config::commands::SyncCommandExt;
 use eframe::egui;
 use std::process::Command;
 
-use blent_config::release::PAGE as RELEASES_PAGE;
+use blent_config::release::{newer_from_response, PAGE as RELEASES_PAGE};
 
 fn urlencode(s: &str) -> String {
     let mut out = String::new();
@@ -69,8 +69,6 @@ fn encoder_evidence(saved: &str, status: &Status) -> String {
     "Encoder unknown".into()
 }
 
-use blent_config::release::newer_from_json as release_from_response;
-
 /// One request when the window opens. Reports; never installs.
 pub(super) fn check_for_update() -> Option<String> {
     let out = Command::new("curl")
@@ -83,10 +81,7 @@ pub(super) fn check_for_update() -> Option<String> {
     if !out.status.success() {
         return None;
     }
-    release_from_response(
-        &String::from_utf8_lossy(&out.stdout),
-        env!("CARGO_PKG_VERSION"),
-    )
+    newer_from_response(&out.stdout, env!("CARGO_PKG_VERSION"))
 }
 
 impl App {

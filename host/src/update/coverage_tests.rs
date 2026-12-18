@@ -9,7 +9,7 @@ const TEST: &str =
 fn isolated_case(test: &str) {
     let directory = tempfile::tempdir().unwrap();
     let tool = directory.path().join("curl");
-    std::fs::write(&tool, "#!/bin/sh\n[ ! -f \"$BLENT_T497_UPDATE/fail\" ] || exit 42\n/bin/cat \"$BLENT_T497_UPDATE/reply\"\n").unwrap();
+    std::fs::write(&tool, "#!/bin/sh\n[ ! -f \"$BLENT_T497_UPDATE/fail\" ] || exit 42\n/bin/cat \"$BLENT_T497_UPDATE/reply\"\nprintf '\\n200'\n").unwrap();
     std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
     let output = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", test, "--nocapture"])

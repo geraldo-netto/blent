@@ -299,6 +299,42 @@ fn t497_setup_errors_preserve_the_program_failure() {
 }
 
 #[test]
+fn t2460_gui_update_requires_http_success_and_strict_utf8() {
+    const TEST: &str = "tests::coverage::t2460_gui_update_requires_http_success_and_strict_utf8";
+    let Some(directory) = std::env::var_os("BLENT_T2460_GUI_FIXTURE") else {
+        let sandbox = Sandbox::new();
+        sandbox.script("curl", "/bin/cat \"$BLENT_T2460_GUI_FIXTURE/reply\"\nfor flag; do\n  if [ \"$flag\" = '--write-out' ]; then printf '\\n'; /bin/cat \"$BLENT_T2460_GUI_FIXTURE/status\"; fi\ndone");
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", TEST, "--nocapture"])
+            .env("BLENT_T2460_GUI_FIXTURE", &sandbox.0)
+            .env("PATH", &sandbox.0)
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&child.stdout),
+            String::from_utf8_lossy(&child.stderr)
+        );
+        return;
+    };
+    let directory = std::path::PathBuf::from(directory);
+    let metadata = b"{\"tag_name\":\"v999.0.0\"}";
+    let mut observed = Vec::new();
+    for (status, reply) in [
+        ("200", metadata.as_slice()),
+        ("302", metadata.as_slice()),
+        ("404", metadata.as_slice()),
+        ("200", b"{\"tag_name\":\"v999.0.0\",\"name\":\"\xff\"}"),
+    ] {
+        std::fs::write(directory.join("status"), status).unwrap();
+        std::fs::write(directory.join("reply"), reply).unwrap();
+        observed.push(check_for_update());
+    }
+    assert_eq!(observed, [Some("999.0.0".into()), None, None, None]);
+}
+
+#[test]
 fn t497_setup_and_lifecycle_actions_use_private_stub_commands() {
     if std::env::var_os("BLENT_T497_GUI_ACTIONS").is_none() {
         isolated_actions();
@@ -436,7 +472,7 @@ fn isolated_actions() {
     );
     sandbox.script(
         "curl",
-        "echo '{\"tag_name\":\"v999.0.0\",\"draft\":false,\"prerelease\":false}'",
+        "printf '%s\\n200' '{\"tag_name\":\"v999.0.0\",\"draft\":false,\"prerelease\":false}'",
     );
     let output = Command::new(std::env::current_exe().unwrap())
         .args([

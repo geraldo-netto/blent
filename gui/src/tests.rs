@@ -18,7 +18,7 @@ use crate::test_shapes::collect_text_rects;
 use crate::{project_links::compatibility_url, system_setup::needs_system_setup};
 use blent_config::commands::daemon_command_timeout;
 use blent_config::model::FileConfig;
-use blent_config::release::{newer_from_json as release_from_response, PAGE as RELEASES_PAGE};
+use blent_config::release::{newer_from_response, PAGE as RELEASES_PAGE};
 use blent_config::version::is_newer as is_newer_version;
 use std::os::unix::fs::PermissionsExt;
 use std::process::Command;
@@ -28,8 +28,9 @@ fn t374_release_json_contract() {
     for line in include_str!("../../testdata/release-responses.tsv").lines() {
         let parts: Vec<_> = line.split('\t').collect();
         let expected = (parts[2] != "-").then_some(parts[2]);
+        let response = format!("{}\n200", parts[0]);
         assert_eq!(
-            release_from_response(parts[0], "1.2.3").as_deref(),
+            newer_from_response(response.as_bytes(), "1.2.3").as_deref(),
             expected,
             "T374: {line}"
         );

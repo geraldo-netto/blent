@@ -18,7 +18,9 @@ use tokio::sync::watch;
 use tracing::{debug, info};
 
 pub use blent_config::release::PAGE as RELEASES_PAGE;
-use blent_config::release::{newer_tag, request_arguments, tag_from_json};
+use blent_config::release::{
+    newer_tag, request_arguments, tag_from_response, STATUS_TRAILER_BYTES,
+};
 
 /// Delay before the first check, so startup is not spent waiting on the
 /// network, and the interval between checks after that.
@@ -44,12 +46,12 @@ async fn latest_using(program: &OsStr) -> Option<String> {
     let bytes = crate::command_output::read(
         program,
         &request_arguments(concat!("User-Agent: blent/", env!("CARGO_PKG_VERSION"))),
-        1_048_576,
+        1_048_576 + STATUS_TRAILER_BYTES,
         Duration::from_secs(5),
     )
     .await
     .ok()?;
-    tag_from_json(std::str::from_utf8(&bytes).ok()?)
+    tag_from_response(&bytes)
 }
 
 /// A daemon owns the polling task even when startup exits early.
@@ -120,7 +122,12 @@ mod tests {
         for line in include_str!("../../testdata/release-responses.tsv").lines() {
             let parts: Vec<_> = line.split('\t').collect();
             let expected = (parts[1] != "-").then_some(parts[1]);
-            assert_eq!(tag_from_json(parts[0]).as_deref(), expected, "T374: {line}");
+            let response = format!("{}\n200", parts[0]);
+            assert_eq!(
+                tag_from_response(response.as_bytes()).as_deref(),
+                expected,
+                "T374: {line}"
+            );
         }
     }
 
@@ -144,8 +151,9 @@ mod tests {
 
     #[test]
     fn tag_is_read_from_release_json() {
-        let body = r#"{"url":"x","tag_name":"v1.4.0","name":"v1.4.0","assets":[]}"#;
-        assert_eq!(tag_from_json(body).as_deref(), Some("v1.4.0"));
-        assert_eq!(tag_from_json("not json"), None);
+        let body =
+            b"{\"url\":\"x\",\"tag_name\":\"v1.4.0\",\"name\":\"v1.4.0\",\"assets\":[]}\n200";
+        assert_eq!(tag_from_response(body).as_deref(), Some("v1.4.0"));
+        assert_eq!(tag_from_response(b"not json\n200"), None);
     }
 }

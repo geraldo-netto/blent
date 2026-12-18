@@ -346,7 +346,10 @@ fn diagnostics_child() {
             "adb",
             "#!/bin/sh\nfor key do :; done\n/bin/cat \"$HOME/$key\"\n",
         ),
-        ("curl", "#!/bin/sh\n/bin/cat \"$HOME/release\"\n"),
+        (
+            "curl",
+            "#!/bin/sh\n/bin/cat \"$HOME/release\"\nprintf '\\n200'\n",
+        ),
         ("kscreen-doctor", "#!/bin/sh\nprintf '{\"outputs\":[]}'\n"),
         ("xinput", "#!/bin/sh\nexit 0\n"),
         ("xrandr", "#!/bin/sh\nexit 0\n"),

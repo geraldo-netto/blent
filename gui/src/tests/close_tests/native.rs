@@ -164,7 +164,7 @@ fn t1783_native_clean_startup_closes_without_a_prompt() {
     write_startup_stub(
         root.path(),
         "curl",
-        "printf '%s' '{\"tag_name\":\"v999.0.0\"}'",
+        "printf '%s\\n200' '{\"tag_name\":\"v999.0.0\"}'",
     );
     write_startup_stub(
         root.path(),

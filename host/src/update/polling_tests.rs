@@ -3,18 +3,27 @@ use super::*;
 use std::path::{Path, PathBuf};
 fn fixture(root: &Path) -> PathBuf {
     let source = root.join("curl_fixture.rs");
-    std::fs::write(&source, r#"
+    std::fs::write(
+        &source,
+        r#"
 use std::io::Write;
 fn main() {
     let root = std::env::current_exe().unwrap().parent().unwrap().to_owned();
     std::fs::write(root.join("started"), std::process::id().to_string()).unwrap();
-    std::fs::write(root.join("arguments"), std::env::args().skip(1).collect::<Vec<_>>().join("\n")).unwrap();
+    let arguments = std::env::args().skip(1).collect::<Vec<_>>();
+    std::fs::write(root.join("arguments"), arguments.join("\n")).unwrap();
     let mode = std::fs::read_to_string(root.join("mode")).unwrap_or_default();
     if mode == "fail" { std::process::exit(42); }
     if mode == "hang" { std::thread::sleep(std::time::Duration::from_secs(60)); }
     std::io::stdout().write_all(&std::fs::read(root.join("reply")).unwrap_or_default()).unwrap();
+    if arguments.iter().any(|arg| arg == "--write-out") {
+        let status = std::fs::read_to_string(root.join("status")).unwrap_or_else(|_| "200".into());
+        print!("\n{status}");
+    }
 }
-"#).unwrap();
+"#,
+    )
+    .unwrap();
     let exe = root.join(format!(
         "curl café & spaces{}",
         std::env::consts::EXE_SUFFIX
@@ -53,6 +62,26 @@ async fn receive(receiver: &mut watch::Receiver<Available>) -> Available {
         .unwrap()
         .unwrap();
     receiver.borrow_and_update().clone()
+}
+
+#[tokio::test]
+async fn t2460_latest_release_requires_successful_http_and_utf8() {
+    let root = tempfile::tempdir().unwrap();
+    let executable = fixture(root.path());
+    let metadata = b"{\"tag_name\":\"v999.0.0\"}";
+    let mut observed = Vec::new();
+    for (status, body) in [
+        ("200", metadata.as_slice()),
+        ("302", metadata.as_slice()),
+        ("404", metadata.as_slice()),
+        ("500", metadata.as_slice()),
+        ("200", b"{\"tag_name\":\"v999.0.0\",\"name\":\"\xff\"}"),
+    ] {
+        std::fs::write(root.path().join("status"), status).unwrap();
+        std::fs::write(root.path().join("reply"), body).unwrap();
+        observed.push(latest_using(executable.as_os_str()).await);
+    }
+    assert_eq!(observed, [Some("v999.0.0".into()), None, None, None, None]);
 }
 
 #[tokio::test]
