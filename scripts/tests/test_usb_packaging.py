@@ -1,6 +1,7 @@
 """T861: production USB executables survive each Linux distribution boundary."""
 from pathlib import Path
 import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -45,8 +46,9 @@ class UsbPackagingTest(unittest.TestCase):
                 if item.name != 'linux-payload.conf':
                     (root / 'packaging' / item.name).symlink_to(item)
             for name in (REPO / 'packaging/distribution-docs.txt').read_text().splitlines():
-                if name and not (root / name).exists():
-                    (root / name).symlink_to(REPO / name)
+                destination = root / name
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(REPO / name, destination)
             manifest = root / 'packaging/linux-payload.conf'
             lines = (REPO / 'packaging/linux-payload.conf').read_text().splitlines()
             manifest.write_text(''.join(line + (':extra-tool' if line.startswith('BLENT_PROGRAMS=') else '') + '\n' for line in lines))

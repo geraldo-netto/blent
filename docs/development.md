@@ -666,7 +666,9 @@ designated release key. It bundles libevdi v1.15.0 beside the helper; if the com
 that exact library, pass `LIBEVDI=/absolute/path/libevdi.so.1.15.0`. Its tarball is
 only compatible with systems at least as new as the build host. All tar/native
 packages carry the notices and documentation listed in
-`packaging/distribution-docs.txt`.
+`packaging/distribution-docs.txt`. Update the file inventory when adding,
+renaming or removing distributed documentation or notices. Source archives
+use the same inventory without needing Git metadata.
 
 Local, portable and CI bundles share `scripts/stage-linux-bundle.sh`. It takes
 the Rust binary directory, helper executable, libevdi file and destination;

@@ -14,6 +14,7 @@ import release_signing_fixture
 REPO = Path(__file__).resolve().parents[2]
 NOTICES = ['LICENSE', 'COPYRIGHT.md', 'THIRD_PARTY_LICENSES.md', 'licenses/libevdi-LGPL-2.1.txt']
 DOC_BUILD_INPUTS = ('scripts/copy-distribution-docs.sh', 'packaging/distribution-docs.txt')
+LOCAL_EXTRAS = ('docs/settings.md~', 'licenses/local-notice-not-for-release.txt')
 
 
 def omitted_fixture_inputs(directory, names):
@@ -38,6 +39,8 @@ class NoticeTest(unittest.TestCase):
                 path.write_text(body)
                 if executable:
                     path.chmod(0o755)
+            for name in LOCAL_EXTRAS:
+                write(name, 'local working copy')
             for name in ['release/blent', 'release/blent-gui', 'release/blent-audio', 'release/blent-usb-broker', 'release/blent-usb-io', 'evdi_helper', 'evdi-src/library/libevdi.so.1.15.0']:
                 write('target-deb12/' + name, '#!/bin/sh\nexit 0\n', True)
             write('bin/distrobox', '#!/bin/bash\nif [ "$BLENT_TEST_BUILD" = portable ]; then touch target-deb12/.build-ok; else shift 3; shift 2; bash -c "$@"; fi\n', True)
@@ -120,6 +123,8 @@ class NoticeTest(unittest.TestCase):
         return re.search(r'^VERSION = (\S+)$', (root / 'Makefile').read_text(), re.M)[1]
 
     def verify_docs(self, folder):
+        extras = [name for name in LOCAL_EXTRAS if os.path.lexists(folder / name)]
+        self.assertEqual(extras, [], 'T2395: local files were staged for distribution')
         for name in NOTICES:
             self.assertTrue((folder / name).is_file(), f'missing {folder / name}')
         # T2020: resolve local links from each shipped document's own directory.
