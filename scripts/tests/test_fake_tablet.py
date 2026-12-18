@@ -1,5 +1,7 @@
 """T103: TCP boundaries must not change the fake tablet's protocol."""
 import importlib.util
+import io
+import socket
 from pathlib import Path
 import struct
 import unittest
@@ -100,8 +102,8 @@ class PartialIoTest(unittest.TestCase):
                    struct.pack('>I', 3) + b'\x07ab']
         for packet in packets:
             with self.subTest(packet=packet), patch.object(tablet, 'ws_send') as send:
-                result = tablet.receive_video(FragmentedSocket([packet]), object(), 5)
-                self.assertEqual(result, (False, 0, None))
+                with self.assertRaises(ValueError):
+                    tablet.receive_video(FragmentedSocket([packet]), object(), 5)
                 send.assert_not_called()
 
     def test_t408_every_video_fragment_boundary_and_sequence_wrap(self):
@@ -171,6 +173,64 @@ class PartialIoTest(unittest.TestCase):
         self.assertEqual(result, (True, 1, 42))
         send.assert_called_once_with(control, {'type': 'rendered', 'seq': 42, 'decode_us': 1000})
         self.assertEqual(tablet.receive_video(FragmentedSocket([]), control, 5), (False, 0, None))
+
+
+class VideoObservationTest(unittest.TestCase):
+    prefix = struct.pack('>I', 4) + b'\0csd' + struct.pack('>IBI', 6, 1, 42) + b'x'
+
+    def run_video(self, chunks, end):
+        now = [0.0]
+
+        class ObservationSocket(FragmentedSocket):
+            def recv_into(self, buffer):
+                if not self.chunks and end == 'window':
+                    now[0] = 1.0
+                    raise socket.timeout()
+                if not self.chunks and end == 'idle':
+                    raise socket.timeout()
+                return super().recv_into(buffer)
+
+            def gettimeout(self):
+                return 10.0
+
+            def settimeout(self, seconds):
+                self.timeout = seconds
+
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with patch.object(tablet.sys, 'argv', ['fake-tablet', '--slot', '0', '--seconds', '1', '--no-token']), \
+                patch.object(tablet.sys, 'stdout', stdout), patch.object(tablet.sys, 'stderr', stderr), \
+                patch.object(tablet.time, 'monotonic', side_effect=lambda: now[0]), \
+                patch.object(tablet, 'ws_recv_text', return_value='fixture hello'), \
+                patch.object(tablet, 'ws_connect', return_value=ObservationSocket([])), \
+                patch.object(tablet.socket, 'create_connection', return_value=ObservationSocket(chunks)), \
+                patch.object(tablet, 'ws_send') as send:
+            status = tablet.main()
+        acknowledgements = [call.args[1] for call in send.call_args_list if call.args[1]['type'] == 'rendered']
+        return status, stdout.getvalue(), stderr.getvalue(), acknowledgements
+
+    def test_t2398_valid_prefix_does_not_make_an_incomplete_observation_succeed(self):
+        invalid = struct.pack('>I', 3) + b'\x07ab'
+        partial = struct.pack('>IBI', 6, 1, 43)
+        cases = [
+            ('malformed', [self.prefix, invalid], 'early', 'invalid video packet'),
+            ('truncated frame', [self.prefix, partial], 'early', 'video stream ended'),
+            ('early closure', [self.prefix], 'early', 'video stream ended'),
+            ('early timeout', [self.prefix], 'idle', 'video stalled'),
+        ]
+        for name, chunks, end, diagnostic in cases:
+            with self.subTest(name=name):
+                status, output, errors, acknowledgements = self.run_video(chunks, end)
+                self.assertEqual(status, 1)
+                self.assertIn('RESULT: FAIL', output)
+                self.assertIn(diagnostic, errors)
+                self.assertEqual([ack['seq'] for ack in acknowledgements], [42])
+
+    def test_t2398_complete_observation_succeeds_after_receiving_media(self):
+        status, output, errors, acknowledgements = self.run_video([self.prefix], 'window')
+        self.assertEqual(status, 0)
+        self.assertIn('RESULT: OK', output)
+        self.assertEqual(errors, '')
+        self.assertEqual([ack['seq'] for ack in acknowledgements], [42])
 
 
 class RuntimePaths(unittest.TestCase):

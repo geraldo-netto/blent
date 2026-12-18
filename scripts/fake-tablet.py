@@ -155,9 +155,6 @@ def receive_video(video, control, seconds):
             kind, length, sequence = read_video_packet(video, header, scratch)
         except (socket.timeout, EOFError):
             break
-        except ValueError as error:
-            print(f"invalid video packet: {error}", file=sys.stderr)
-            break
         if kind == 0:
             got_config = True
             print(f"codec config: {length-1} bytes")
@@ -168,6 +165,52 @@ def receive_video(video, control, seconds):
             # decode_us is explicitly synthetic; it is not tablet latency.
             ws_send(control, {"type": "rendered", "seq": sequence, "decode_us": 1000})
     return got_config, frames, seq_last
+
+
+class VideoReadWindow:
+    """Apply one observation deadline across all fragmented video reads."""
+
+    def __init__(self, source, seconds):
+        self.source = source
+        self.deadline = time.monotonic() + seconds
+        self.idle_timeout = source.gettimeout()
+        self.failure = None
+
+    def recv_into(self, buffer):
+        remaining = self.deadline - time.monotonic()
+        if remaining <= 0:
+            raise socket.timeout
+        timeout = remaining if self.idle_timeout is None else min(remaining, self.idle_timeout)
+        self.source.settimeout(timeout)
+        try:
+            count = self.source.recv_into(buffer)
+        except socket.timeout:
+            if time.monotonic() < self.deadline:
+                self.failure = "video stalled before the observation finished"
+            raise
+        if not count:
+            self.failure = "video stream ended before the observation finished"
+        return count
+
+    def completed(self):
+        return self.failure is None and time.monotonic() >= self.deadline
+
+
+def observe_video(video, control, seconds):
+    window = VideoReadWindow(video, seconds)
+    try:
+        got_config, frames, seq_last = receive_video(window, control, seconds)
+    except ValueError as error:
+        print(f"invalid video packet: {error}", file=sys.stderr)
+        print("RESULT: FAIL")
+        return 1
+    if window.failure:
+        print(window.failure, file=sys.stderr)
+    print(f"frames: {frames}, config: {got_config}, last seq: {seq_last}")
+    print("ACKs: received frames; decode_us=1000 is synthetic, no decode/render measurement")
+    ok = window.completed() and got_config and frames > 0
+    print("RESULT:", "OK" if ok else "FAIL")
+    return 0 if ok else 1
 
 
 def token_for_slot(slot):
@@ -207,12 +250,7 @@ def main():
     v = socket.create_connection(("127.0.0.1", vport), timeout=10)
     if token:
         v.sendall(token.encode())
-    got_config, frames, seq_last = receive_video(v, ws, a.seconds)
-    print(f"frames: {frames}, config: {got_config}, last seq: {seq_last}")
-    print("ACKs: received frames; decode_us=1000 is synthetic, no decode/render measurement")
-    ok = got_config and frames > 0
-    print("RESULT:", "OK" if ok else "FAIL")
-    return 0 if ok else 1
+    return observe_video(v, ws, a.seconds)
 
 if __name__ == "__main__":
     sys.exit(main())

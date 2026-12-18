@@ -213,8 +213,10 @@ transport migration keeps its key but closes old sockets. Run with the daemon's
 environment; the script
 reads the token and does not create runtime directories. Rust and Python test
 this order against the shared runtime-bases.json fixture. The client drains video
-through bounded reusable storage; its ACKs mean complete receipt with synthetic
-decode time, never real rendering. The T408 replay
+through bounded reusable storage. A successful observation reaches the requested
+duration and receives a codec configuration and at least one complete frame.
+Malformed packets and early closure or timeout fail the run. ACKs report complete
+receipt with synthetic decode time. The T408 replay
 recorded one/two/four-client copying and allocation measurements.
 
 ## Project layout
