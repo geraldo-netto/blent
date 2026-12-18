@@ -159,19 +159,20 @@ impl EncoderEvidence {
         self.encoded_at_ack.fetch_max(output, Ordering::Relaxed);
         let ordinal = self.rendered.fetch_add(1, Ordering::Release) + 1;
         let mut samples = self.samples.lock().unwrap();
+        let at = tokio::time::Instant::now();
+        if samples.len() == RENDER_TRIAL_SAMPLE_LIMIT {
+            samples.pop_front();
+        }
         samples.push_back(RenderSample {
             sequence,
             ordinal,
             output,
             ready_at,
-            at: tokio::time::Instant::now(),
+            at,
             micros,
             media_pts_us,
             keyframe,
         });
-        if samples.len() > RENDER_TRIAL_SAMPLE_LIMIT {
-            samples.pop_front();
-        }
     }
 }
 
@@ -287,12 +288,11 @@ impl LatencyTracker {
         {
             g.discontinuous = true;
         }
-        g.sent.push_back((seq, Instant::now(), encoder, expect_ack));
-        while g.sent.len() > MAX_IN_FLIGHT {
-            if g.sent.pop_front().is_some_and(|sample| sample.3) {
-                g.lost += 1;
-            }
+        let admitted_at = Instant::now();
+        if g.sent.len() == MAX_IN_FLIGHT && g.sent.pop_front().is_some_and(|sample| sample.3) {
+            g.lost += 1;
         }
+        g.sent.push_back((seq, admitted_at, encoder, expect_ack));
     }
 
     /// The host received the tablet's render-callback acknowledgement.
@@ -703,5 +703,59 @@ mod tests {
         assert!(!state.discontinuous);
         assert_eq!(summary::percentiles(&mut [1, 7, 9, 17]).unwrap()[0], 0.009);
         assert_eq!(summary::percentiles(&mut [1, 7, 9, 17]).unwrap()[1], 0.017);
+    }
+
+    #[test]
+    fn t2574_full_render_window_keeps_its_admitted_backing() {
+        let tracker = LatencyTracker::new();
+        let encoder = tracker.encoder_started("libx264", (640, 480, 60, 20000, 18));
+        let start = u32::MAX - 15;
+        let limit = RENDER_TRIAL_SAMPLE_LIMIT as u32;
+        for offset in 0..limit {
+            let sequence = start.wrapping_add(offset);
+            tracker.on_encoded_for(sequence, &encoder);
+            tracker.on_rendered(sequence, 10);
+        }
+        let before = encoder.samples.lock().unwrap().capacity();
+        let slow_reader = encoder.samples_after(0);
+        for offset in limit..limit + 32 {
+            let sequence = start.wrapping_add(offset);
+            tracker.on_encoded_for(sequence, &encoder);
+            tracker.on_rendered(sequence, 10);
+            tracker.on_rendered(sequence, 10);
+        }
+        let latest = encoder.samples.lock().unwrap();
+        assert_eq!(latest.len(), RENDER_TRIAL_SAMPLE_LIMIT);
+        assert_eq!(latest.front().unwrap().ordinal, 33);
+        assert_eq!(latest.back().unwrap().ordinal, u64::from(limit + 32));
+        assert_eq!(slow_reader[0].sequence, start);
+        assert_eq!(latest.capacity(), before);
+    }
+
+    #[test]
+    fn t2574_full_inflight_window_retires_only_the_original_record() {
+        let tracker = LatencyTracker::new();
+        let retired = tracker.encoder_started("libx264", (640, 480, 60, 20000, 18));
+        let old_owner = Arc::downgrade(&retired);
+        let current = tracker.encoder_started("libx264", retired.format);
+        let start = u32::MAX - 15;
+        let limit = MAX_IN_FLIGHT as u32;
+        tracker.on_encoded_packet_for(start, &retired, None, false, false);
+        tracker.on_encoded_for(start.wrapping_add(1), &retired);
+        drop(retired);
+        for offset in 2..limit {
+            tracker.on_encoded_for(start.wrapping_add(offset), &current);
+        }
+        let before = tracker.inner.lock().unwrap().sent.capacity();
+        tracker.on_encoded_for(start.wrapping_add(limit), &current);
+        assert_eq!(tracker.inner.lock().unwrap().lost, 0);
+        assert!(old_owner.upgrade().is_some());
+        tracker.on_encoded_for(start.wrapping_add(limit + 1), &current);
+        assert!(old_owner.upgrade().is_none());
+        let state = tracker.inner.lock().unwrap();
+        assert_eq!(state.lost, 1);
+        assert_eq!(state.sent.front().unwrap().0, start.wrapping_add(2));
+        assert_eq!(state.sent.len(), MAX_IN_FLIGHT);
+        assert_eq!(state.sent.capacity(), before);
     }
 }
