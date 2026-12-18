@@ -75,7 +75,7 @@ impl Device {
     // model information, even when their source has stronger presence evidence.
     fn name_rank(&self) -> (bool, Presence, std::cmp::Reverse<&str>) {
         (
-            self.name != self.identity.label(),
+            !self.identity.matches_label(&self.name),
             self.presence,
             std::cmp::Reverse(&self.name),
         )

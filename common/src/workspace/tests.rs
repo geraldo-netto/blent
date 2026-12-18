@@ -19,6 +19,24 @@ fn t1375_generic_labels_never_displace_available_descriptive_names() {
     }
 }
 
+#[test]
+fn t2590_only_the_exact_identity_label_is_generic_during_duplicate_merge() {
+    let usb = crate::connection::pairing::PeerId::parse("ab".repeat(32)).unwrap();
+    for identity in [id("adb-tablet"), Identity::UsbPeer(usb)] {
+        let label = identity.label();
+        let specific = format!("{label} Mini");
+        let available = Device::new(identity.clone(), label, Presence::Connected, true).unwrap();
+        let named = Device::new(identity, specific.clone(), Presence::Offline, false).unwrap();
+        for observations in [[available.clone(), named.clone()], [named, available]] {
+            let (catalog, result) = Catalog::from_devices(observations.into_iter().map(Ok));
+            result.unwrap();
+            assert_eq!(catalog.devices()[0].name(), specific);
+            assert_eq!(catalog.devices()[0].presence(), Presence::Connected);
+            assert!(catalog.devices()[0].display_assigned());
+        }
+    }
+}
+
 fn assert_named_merge(named_presence: Presence, generic_presence: Presence) {
     let identity =
         Identity::UsbPeer(crate::connection::pairing::PeerId::parse("ab".repeat(32)).unwrap());

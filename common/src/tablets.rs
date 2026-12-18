@@ -9,6 +9,8 @@ pub(crate) mod batch;
 
 /// Maximum number of simultaneous display assignments (slots 0 through 3).
 pub const MAX_SESSIONS: usize = 4;
+const USB_LABEL_PREFIX: &str = "USB tablet (";
+const USB_LABEL_END: char = ')';
 
 /// Explicit ADB identities contain 1..=1024 UTF-8 bytes, without control or
 /// directional-formatting characters forbidden by the shared display policy.
@@ -75,9 +77,29 @@ impl Identity {
     pub fn label(&self) -> String {
         match self {
             Self::Adb(serial) => serial.clone(),
-            Self::UsbPeer(peer) => format!("USB tablet ({})", &peer.as_str()[..12]),
+            Self::UsbPeer(peer) => {
+                let id = usb_label_id(peer);
+                let mut label = String::with_capacity(
+                    USB_LABEL_PREFIX.len() + id.len() + USB_LABEL_END.len_utf8(),
+                );
+                label.push_str(USB_LABEL_PREFIX);
+                label.push_str(id);
+                label.push(USB_LABEL_END);
+                label
+            }
         }
     }
+
+    pub(crate) fn matches_label(&self, label: &str) -> bool {
+        match self {
+            Self::Adb(serial) => label == serial,
+            Self::UsbPeer(peer) => label
+                .strip_prefix(USB_LABEL_PREFIX)
+                .and_then(|label| label.strip_suffix(USB_LABEL_END))
+                .is_some_and(|label| label == usb_label_id(peer)),
+        }
+    }
+
     pub fn validate(&self) -> Result<()> {
         if let Self::Adb(serial) = self {
             validate_adb_serial(serial)?;
@@ -85,6 +107,11 @@ impl Identity {
         Ok(())
     }
 }
+
+fn usb_label_id(peer: &PeerId) -> &str {
+    &peer.as_str()[..12]
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TabletSession {
     pub identity: Identity,
