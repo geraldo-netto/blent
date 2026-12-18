@@ -106,6 +106,37 @@ class ObservationTests(unittest.TestCase):
                         self.assertIn('missing or invalid observation evidence:', result['invalid_reasons'][0])
                         self.assertIn(diagnostic, result['invalid_reasons'][0])
 
+    def test_t2406_chunk_boundaries_preserve_android_receipt_detection(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            evidence(folder)
+            path = folder / 'android.log'
+            for content, accepted in [(' ' * 35 + '123456789012345.01234 receipt', True),
+                                      ('old line\u2028\t١٢٣.٤٥ message\n', True),
+                                      (' ' * 35 + '1234567.8\n', False),
+                                      ('word' + ' ' * 35 + '1234567.8 message', False),
+                                      ('next\r\n1234567.8\treceipt\n', True),
+                                      ('1234.56789x receipt\n', False), ('', False)]:
+                with self.subTest(content=content), patch('observation_integrity.LOG_CHUNK_CHARS', 8):
+                    path.write_text(content)
+                    result = summarize(folder)
+                    self.assertEqual(result['complete'], accepted, result['invalid_reasons'])
+                    self.assertEqual('missing Android logs' in result['invalid_reasons'], not accepted)
+
+    def test_t2406_valid_receipt_does_not_hide_late_gzip_damage(self):
+        with tempfile.TemporaryDirectory() as directory:
+            folder = Path(directory)
+            evidence(folder)
+            original = folder / 'android.log'
+            first = gzip.compress(original.read_bytes())
+            original.unlink()
+            later = gzip.compress(b'no further receipt\n' * 20000)
+            (folder / 'android.log.gz').write_bytes(first + later[:-5])
+            result = summarize(folder)
+            self.assertFalse(result['complete'])
+            self.assertEqual(result['phases'], [])
+            self.assertIn('end-of-stream', result['invalid_reasons'][0])
+
     def test_t470_plot_refuses_failed_observers_before_series(self):
         path = Path(__file__).resolve().parents[1] / 'benchmarks/plot-baseline.py'
         spec = importlib.util.spec_from_file_location('observation_plot', path)

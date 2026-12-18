@@ -5,6 +5,12 @@ import re
 import zlib
 
 
+LOG_CHUNK_CHARS = 64 * 1024
+LOG_LINE_ENDS = '\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029'
+LOG_TIMESTAMP = re.compile(r'^\s*\d+\.\d+\s')
+LOG_TIMESTAMP_PREFIX = re.compile(r'\s*(?:(\d+)(?:\.(\d*))?)?')
+
+
 def covered(rows, start, end, gap):
     times = sorted(row['utc'] for row in rows if start <= row.get('utc', -1) < end)
     if len(times) < 2:
@@ -24,15 +30,43 @@ def identity_problem(rows, expected_pid):
     return None
 
 
-def android_log_times(folder):
+def pending_timestamp_prefix(fragment):
+    """Keep only which part of the numeric prefix can continue in the next chunk."""
+    match = LOG_TIMESTAMP_PREFIX.fullmatch(fragment)
+    if match is None:
+        return None
+    seconds, fraction = match.groups()
+    if fraction is not None:
+        return '0.0' if fraction else '0.'
+    return '0' if seconds else ''
+
+
+def log_has_timestamp(source):
+    prefix = ''
+    found = False
+    while chunk := source.read(LOG_CHUNK_CHARS):
+        # Continue reading after a receipt to validate the entire compressed stream.
+        if found:
+            continue
+        for line in chunk.splitlines(keepends=True):
+            if prefix is not None:
+                fragment = prefix + line.rstrip(LOG_LINE_ENDS)
+                if fragment.isspace():
+                    prefix = ''
+                elif LOG_TIMESTAMP.match(fragment):
+                    found = True
+                    break
+                else:
+                    prefix = pending_timestamp_prefix(fragment)
+            if line[-1] in LOG_LINE_ENDS:
+                prefix = ''
+    return found
+
+
+def android_log_has_timestamp(folder):
     path = folder / 'android.log'
-    if path.exists():
-        text = path.read_text()
-    else:
-        with gzip.open(str(path) + '.gz', 'rt') as source:
-            text = source.read()
-    return [float(match.group(1)) for line in text.splitlines()
-            if (match := re.match(r'^\s*(\d+\.\d+)\s', line))]
+    with path.open() if path.exists() else gzip.open(str(path) + '.gz', 'rt') as source:
+        return log_has_timestamp(source)
 
 
 def phase_evidence(phases, samples, logs):
@@ -81,7 +115,7 @@ def observation_integrity(folder, meta, phases, samples, logs, load_lines):
     if problem:
         reasons.append(problem)
     try:
-        if not android_log_times(folder):
+        if not android_log_has_timestamp(folder):
             reasons.append('missing Android logs')
         reasons.extend(phase_evidence(phases, samples, logs))
         if meta.get('observation_guard_version') == 1:
