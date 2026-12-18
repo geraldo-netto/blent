@@ -230,6 +230,47 @@ fn t480_seeded_corruption_is_bounded_and_never_panics() {
     }
 }
 
+#[test]
+fn t2450_cache_rejects_unproducible_counts_and_unknown_trial_fields() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = store(dir.path().join("cache"));
+    let (snapshot, mut row) = setup();
+    row.observation.as_mut().unwrap().resources = Some(crate::selection::resources::Usage {
+        cpu_us_per_frame: 100.0,
+        peak_rss_bytes: 1000,
+    });
+    cache.save(100, &row).unwrap();
+    let original: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&cache.path).unwrap()).unwrap();
+    let mut discrepancies = Vec::new();
+    for (count, expected) in [
+        (11, false),
+        (12, true),
+        (256, true),
+        (257, false),
+        (4096, false),
+    ] {
+        row.observation.as_mut().unwrap().samples = count;
+        let saved = cache.save(100, &row).is_ok();
+        let mut document = original.clone();
+        document["observation"]["samples"] = serde_json::json!(count);
+        std::fs::write(&cache.path, serde_json::to_vec(&document).unwrap()).unwrap();
+        let loaded = cache.load(100, &snapshot).is_some();
+        if (saved, loaded) != (expected, expected) {
+            discrepancies.push(format!("samples={count}: save={saved}, load={loaded}"));
+        }
+    }
+    for path in ["/observation", "/observation/resources"] {
+        let mut document = original.clone();
+        document.pointer_mut(path).unwrap()["unexpected"] = serde_json::json!(true);
+        std::fs::write(&cache.path, serde_json::to_vec(&document).unwrap()).unwrap();
+        if cache.load(100, &snapshot).is_some() {
+            discrepancies.push(format!("unknown field admitted at {path}"));
+        }
+    }
+    assert!(discrepancies.is_empty(), "T2450: {discrepancies:?}");
+}
+
 #[tokio::test]
 async fn t480_proven_identity_and_attachment_retirement_bound_cache_use() {
     let (snapshot, row) = setup();

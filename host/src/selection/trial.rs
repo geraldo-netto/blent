@@ -142,6 +142,7 @@ pub(super) async fn uninterrupted<T>(
 }
 
 #[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Observation {
     #[serde(default)]
     pub resources: Option<super::resources::Usage>,

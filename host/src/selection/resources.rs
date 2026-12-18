@@ -14,6 +14,7 @@ pub(super) trait Sampler {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct Usage {
     pub cpu_us_per_frame: f64,
     pub peak_rss_bytes: u64,

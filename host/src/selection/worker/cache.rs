@@ -1,6 +1,7 @@
 //! Durable environment tuning; current compatibility and render receipts remain mandatory.
 use super::{Candidate, EncoderSettings};
 use crate::selection::trial::Observation;
+use blent_config::encoding::RENDER_TRIAL_SAMPLE_LIMIT;
 use blent_config::negotiation::DecoderChoice;
 use serde::{Deserialize, Serialize};
 use std::{io::Read, path::PathBuf};
@@ -266,7 +267,7 @@ fn observation_valid(value: &Observation) -> bool {
     let times =
         value.p50_us <= value.p95_us && value.p95_us <= value.p99_us && value.p99_us <= 6_000_000;
     times
-        && (12..=4096).contains(&value.samples)
+        && (12..=RENDER_TRIAL_SAMPLE_LIMIT).contains(&value.samples)
         && (900..=1000).contains(&value.delivery_permille)
         && value.ack_fps.is_finite()
         && (0.0..=1000.0).contains(&value.ack_fps)

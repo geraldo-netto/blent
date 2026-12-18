@@ -9,6 +9,7 @@
 //! metric covers the compositor wait, grab, encoding, or packetizer assembly;
 //! their percentiles cannot be summed into total display latency.
 
+use blent_config::encoding::RENDER_TRIAL_SAMPLE_LIMIT;
 use std::collections::VecDeque;
 use std::sync::{
     atomic::{AtomicU32, Ordering},
@@ -17,10 +18,8 @@ use std::sync::{
 use std::time::Instant;
 use tracing::info;
 
-/// How many in-flight frames to remember. At 60 fps this is ~4s of history,
-/// far more than any sane round trip, and bounded so a tablet that stops
-/// reporting cannot grow this without limit.
-const MAX_TRACKED: usize = 256;
+/// Bound the in-flight frame history when a tablet stops reporting.
+const MAX_IN_FLIGHT: usize = 256;
 
 /// Samples kept for the percentile report. One report covers ~5s.
 const MAX_SAMPLES: usize = 1024;
@@ -170,7 +169,7 @@ impl EncoderEvidence {
             media_pts_us,
             keyframe,
         });
-        if samples.len() > MAX_TRACKED {
+        if samples.len() > RENDER_TRIAL_SAMPLE_LIMIT {
             samples.pop_front();
         }
     }
@@ -289,7 +288,7 @@ impl LatencyTracker {
             g.discontinuous = true;
         }
         g.sent.push_back((seq, Instant::now(), encoder, expect_ack));
-        while g.sent.len() > MAX_TRACKED {
+        while g.sent.len() > MAX_IN_FLIGHT {
             if g.sent.pop_front().is_some_and(|sample| sample.3) {
                 g.lost += 1;
             }
@@ -524,7 +523,7 @@ mod tests {
             tracker.on_rendered(seq, 100); // A duplicate must not become a sample.
         }
         let samples = current.samples_after(0);
-        assert_eq!(samples.len(), MAX_TRACKED);
+        assert_eq!(samples.len(), RENDER_TRIAL_SAMPLE_LIMIT);
         assert_eq!(samples.last().unwrap().ordinal, 300);
         assert_eq!(current.samples_after(297).len(), 3);
         assert_eq!(old.samples_after(0).len(), 1);

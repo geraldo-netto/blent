@@ -330,6 +330,8 @@ no privileged tracing. Futex counts remain attribution evidence only.
 
 The cache schema retains the chosen worker budget and historical resource
 observations; its context includes the requested budget. Old records are ignored.
+A saved trial contains at most 256 render samples. Records with counts
+outside the trial bounds or unknown trial or resource fields are ignored.
 Current decoder compatibility and matching render receipts remain mandatory for reuse;
 historical CPU/RSS observations do not establish current resource performance.
 
