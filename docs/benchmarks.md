@@ -492,6 +492,14 @@ three and 10.0 to 9.4 ns, while one-byte fragments kept nine reads and
 changed 19.3 to 20.2 ns. The comparisons exclude packet-body I/O and
 receipt validation.
 
+T2619 fills spare capacity directly when a camera packet grows. Reads
+into previously initialized bytes keep the existing exact-read path.
+Nine alternating release batches using in-memory Tokio input measured
+first fills of 4 KiB at 124 versus 101 ns and 2 MiB at 71.5 versus
+54.0 µs. An 8 B cold fill changed from 17.7 to 19.8 ns. The comparison
+includes first allocation and excludes camera pipe I/O. Both paths
+retain bounded capacity and deliver only complete packets.
+
 ### Native encoder output reads
 
 T2616 allows up to 8 KiB of read-ahead per native encoder worker.

@@ -1,5 +1,6 @@
 //! Fixed, bounded camera uplink. Each connection owns one camera generation.
 use anyhow::{ensure, Result};
+use bytes::BufMut;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
 pub const MAGIC: &[u8; 8] = b"BLCAM007";
@@ -85,14 +86,31 @@ impl PacketBuffer {
             "invalid camera packet size"
         );
         if length > self.bytes.len() {
-            // Geometric growth prevents repeated reallocations for slightly larger frames.
-            let capacity = length.next_power_of_two().min(MAX_PACKET);
-            self.bytes.reserve_exact(capacity - self.bytes.len());
-            self.bytes.resize(length, 0);
+            self.read_growth(reader, length).await?;
+        } else {
+            reader.read_exact(&mut self.bytes[..length]).await?;
         }
-        let payload = &mut self.bytes[..length];
-        reader.read_exact(payload).await?;
-        Ok(payload)
+        Ok(&self.bytes[..length])
+    }
+
+    async fn read_growth(
+        &mut self,
+        reader: &mut (impl AsyncRead + Unpin),
+        length: usize,
+    ) -> Result<()> {
+        // Geometric capacity bounds reallocations without preinitializing payload bytes.
+        let capacity = length.next_power_of_two().min(MAX_PACKET);
+        self.bytes.reserve_exact(capacity - self.bytes.len());
+        self.bytes.clear();
+        let mut payload = (&mut self.bytes).limit(length);
+        while payload.has_remaining_mut() {
+            if reader.read_buf(&mut payload).await? == 0 {
+                return Err(
+                    std::io::Error::new(std::io::ErrorKind::UnexpectedEof, "early eof").into(),
+                );
+            }
+        }
+        Ok(())
     }
 }
 
@@ -309,6 +327,62 @@ pub(crate) mod tests {
             assert!(storage.packet(&mut bytes.as_slice()).await.is_err());
         }
     }
+    struct PayloadReads<'a> {
+        remaining: &'a [u8],
+        initialized: Vec<usize>,
+    }
+
+    impl AsyncRead for PayloadReads<'_> {
+        fn poll_read(
+            mut self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            output: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            self.initialized.push(output.initialized().len());
+            let count = self.remaining.len().min(output.remaining());
+            output.put_slice(&self.remaining[..count]);
+            self.remaining = &self.remaining[count..];
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn t2619_packet_growth_fills_spare_capacity_and_steady_reads_reuse_initialized_bytes() {
+        let mut storage = PacketBuffer::default();
+        for (size, expected_initialized) in [(4096, 0), (1024, 1024), (MAX_PACKET, 0), (79, 79)] {
+            let mut record = (size as u32).to_be_bytes().to_vec();
+            record.resize(size + 4, 0xFE);
+            let mut input = PayloadReads {
+                remaining: &record,
+                initialized: Vec::new(),
+            };
+            let received = storage.packet(&mut input).await.unwrap();
+            assert_eq!(received.len(), size);
+            assert!(received.iter().all(|&byte| byte == 0xFE));
+            assert_eq!(&input.initialized[1..], &[expected_initialized]);
+        }
+    }
+
+    #[tokio::test]
+    async fn t2619_truncated_growth_cannot_publish_or_poison_the_next_packet() {
+        let mut storage = PacketBuffer::default();
+        let incomplete = [0, 0, 0, 8, 0xFE, 0xFE];
+        let error = storage
+            .packet(&mut incomplete.as_slice())
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<std::io::Error>().unwrap().kind(),
+            std::io::ErrorKind::UnexpectedEof,
+        );
+        let complete = [0, 0, 0, 4, 1, 2, 3, 4];
+        assert_eq!(
+            storage.packet(&mut complete.as_slice()).await.unwrap(),
+            &[1, 2, 3, 4]
+        );
+        assert_eq!(storage.bytes.capacity(), 8);
+    }
+
     #[tokio::test]
     async fn t1870_only_complete_initialized_packets_are_exposed_on_reuse() {
         let mut storage = PacketBuffer::default();
