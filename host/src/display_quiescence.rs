@@ -99,16 +99,7 @@ impl Source {
             .is_some_and(|current| Arc::ptr_eq(&current.0, &original.0))
     }
     pub fn changed(&self) -> crate::capture_contract::Signal<'static> {
-        let mut source = self.0.clone();
-        let open = source.has_changed().is_ok();
-        source.borrow_and_update();
-        Box::pin(async move {
-            if open {
-                let _ = source.changed().await;
-            } else {
-                std::future::pending::<()>().await;
-            }
-        })
+        crate::watch_notice::notice(Some(&self.0))
     }
 }
 impl Participant {

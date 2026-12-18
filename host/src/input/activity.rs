@@ -26,7 +26,7 @@ impl Observer {
             .observe(Some(*source.borrow()), source.has_changed().is_ok())
     }
     pub(super) fn changed(&self) -> crate::activity_view::Change {
-        crate::activity_view::notice(self.source.as_ref())
+        crate::watch_notice::notice(self.source.as_ref())
     }
 }
 pub(super) fn message(signal: Signal) -> Result<Message> {
