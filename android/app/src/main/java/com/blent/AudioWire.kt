@@ -20,6 +20,8 @@ internal class AudioWire(private val endpoint: AudioEndpoint) {
     private var sequence = 0L
     private var lastTime = -1L
     private var receiver: AudioPackets? = null
+    // Only the synchronous sending worker owns this bounded PCM scratch.
+    private var sendPcm: ByteArray? = null
     fun request(sink: BufferedSink, capabilities: Int, aec: Boolean) {
         require(capabilities in 1..7)
         writeRequest(sink, capabilities, aec)
@@ -59,8 +61,20 @@ internal class AudioWire(private val endpoint: AudioEndpoint) {
         sink.writeLong(generation).writeLong(sequence).writeLong(timestampUs)
             .writeShort(pcm.size * 2 + 24).writeByte(endpoint.direction).writeByte(0)
         sink.writeLong(clock?.epoch ?: 0).writeLong(clock?.frames ?: 0).writeLong(clock?.nanos ?: 0)
-        for (sample in pcm) sink.writeShortLe((sample.toInt() * gain / 100).coerceIn(-32768, 32767))
+        writePcm(sink, pcm, gain)
         sink.flush(); sequence++; lastTime = timestampUs
+    }
+
+    private fun writePcm(sink: BufferedSink, pcm: ShortArray, gain: Int) {
+        val bytes = sendPcm ?: ByteArray(pcm.size * 2).also { sendPcm = it }
+        var offset = 0
+        for (sample in pcm) {
+            val scaled = (sample.toInt() * gain / 100).coerceIn(-32768, 32767)
+            bytes[offset] = scaled.toByte()
+            bytes[offset + 1] = (scaled shr 8).toByte()
+            offset += 2
+        }
+        sink.write(bytes)
     }
 }
 

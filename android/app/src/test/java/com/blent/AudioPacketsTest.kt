@@ -1,10 +1,80 @@
 package com.blent
 
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
 import org.junit.Assert.*
 import org.junit.Test
 import okio.Buffer
+import okio.Sink
+import okio.Timeout
+import okio.buffer
 
 class AudioPacketsTest {
+    private class MicrophoneSink(private val failFlush: Boolean = false) : Sink {
+        val bytes = Buffer()
+        override fun write(source: Buffer, byteCount: Long) = bytes.write(source, byteCount)
+        override fun flush() {
+            if (failFlush) throw IOException("fixture microphone flush")
+        }
+        override fun timeout() = Timeout.NONE
+        override fun close() {}
+    }
+
+    @Test fun t2559BulkPcmPreservesSignedGainClippingAndExistingFrames() {
+        val levels = shortArrayOf(Short.MIN_VALUE, -31001, -101, -1, 0, 1, 77, 29000, Short.MAX_VALUE)
+        for (direction in 1..2) {
+            val wire = microphoneWire(direction)
+            val device = MicrophoneSink()
+            val sink = device.buffer()
+            val pcm = ShortArray(480 * direction) { levels[it % levels.size] }
+            val snapshot = pcm.clone()
+            val gains = listOf(0, 53, 100, 200)
+            for ((seq, gain) in gains.withIndex()) wire.send(sink, pcm, seq + 1L, gain)
+            for ((seq, gain) in gains.withIndex()) checkMicrophoneRecord(device.bytes, seq, gain, snapshot)
+            for (gain in listOf(-1, 201)) {
+                assertThrows(IllegalArgumentException::class.java) { wire.send(sink, pcm, 5, gain) }
+                assertEquals(0L, device.bytes.size)
+            }
+            assertArrayEquals(snapshot, pcm)
+        }
+    }
+
+    @Test fun t2559FailedFlushLeavesSequenceAndTimestampUnpublished() {
+        val wire = microphoneWire(1)
+        val pcm = ShortArray(480) { -101 }
+        val failing = MicrophoneSink(failFlush = true)
+        assertThrows(IOException::class.java) { wire.send(failing.buffer(), pcm, 1, 53) }
+        checkMicrophoneRecord(failing.bytes, 0, 53, pcm)
+        val fresh = MicrophoneSink()
+        wire.send(fresh.buffer(), pcm, 1, 53)
+        checkMicrophoneRecord(fresh.bytes, 0, 53, pcm)
+    }
+
+    private fun microphoneWire(direction: Int): AudioWire {
+        val endpoint = AudioEndpoint("a".repeat(64), 1234, direction, 1, 40, false)
+        val reply = Buffer().writeUtf8(endpoint.token).writeUtf8("BLAUD002").writeUtf8("b".repeat(64))
+            .writeLong(7).writeByte(direction).writeByte(direction).writeInt(48000).writeShort(480)
+            .writeByte(1).writeByte(0).writeShort(40)
+        return AudioWire(endpoint).also { it.negotiate(reply) }
+    }
+
+    private fun checkMicrophoneRecord(received: Buffer, sequence: Int, gain: Int, pcm: ShortArray) {
+        assertEquals(7L, received.readLong())
+        assertEquals(sequence.toLong(), received.readLong())
+        assertEquals(sequence + 1L, received.readLong())
+        assertEquals((pcm.size * 2 + 24).toShort(), received.readShort())
+        assertEquals((pcm.size / 480).toByte(), received.readByte())
+        assertEquals(0.toByte(), received.readByte())
+        assertArrayEquals(ByteArray(24), received.readByteArray(24))
+        val expected = ByteBuffer.allocate(pcm.size * 2).order(ByteOrder.LITTLE_ENDIAN)
+        for (sample in pcm) {
+            val scaled = (sample.toLong() * gain / 100L).coerceIn(Short.MIN_VALUE.toLong(), Short.MAX_VALUE.toLong())
+            expected.putShort(scaled.toShort())
+        }
+        assertArrayEquals(expected.array(), received.readByteArray(pcm.size * 2L))
+    }
+
     @Test fun t1588PreparedDeviceCannotAdvertiseTheUnavailableSentinel() {
         for (direction in 1..2) {
             val wire = AudioWire(AudioEndpoint("a".repeat(64), 1234, direction, 1, 40, false))

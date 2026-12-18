@@ -609,6 +609,17 @@ sample identity and all written sample counts. Hosted playback tests
 verify fresh silence timestamps, actual queued PCM, cancellation,
 focus changes and partial-write expiry.
 
+T2559 writes each microphone PCM payload to Okio in one call. The
+sending wire lazily retains 960 B for mono or 1920 B for stereo.
+In a private API 36 ART fixture with an Okio 3.6.0 buffered sink and
+synthetic downstream, median thread CPU changed from 17.11 to 2.66 µs
+per mono block and from 33.66 to 4.83 µs per stereo block. Each shape
+had 18 paired 40,000-block batches across two processes. Warmed median
+allocation was zero in both variants, and both issued one downstream
+write per block. The hosted oracle checks signed rounding, clipping,
+sequence and timestamp retention on flush failure, and exact bytes
+when the same scratch serves successive blocks.
+
 ### Speaker capture callbacks
 
 T2555 decodes a complete PCM block from the borrowed callback bytes and
