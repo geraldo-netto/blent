@@ -25,9 +25,14 @@ class TeePackets:
             if self.packet is None:
                 continue
             size, checksum, pts = self.packet
-            if len(self.pending) < size:
+            available = len(self.pending)
+            if available < size:
                 return output
-            payload = bytes(self.pending[:size])
+            if available == size:
+                payload = bytes(self.pending)
+            else:
+                with memoryview(self.pending) as pending, pending[:size] as packet:
+                    payload = bytes(packet)
             del self.pending[:size]
             if zlib.adler32(payload, 0) != checksum:
                 raise ValueError('stock tee packet checksum mismatch')

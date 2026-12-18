@@ -98,6 +98,34 @@ class ProfileUsbTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parser.feed(line + payload)
 
+    def test_t2439_large_payloads_keep_only_the_final_owned_copy(self):
+        class TrackedBuffer(bytearray):
+            payload_slices = 0
+
+            def __getitem__(self, key):
+                if isinstance(key, slice) and isinstance(key.stop, int) and key.stop > 512:
+                    self.payload_slices += 1
+                return super().__getitem__(key)
+
+        payload = b'\x00\x01\xff\n' * (2 * 1024 * 1024)
+        next_payload = b'other\n' * 200
+        line = f'0, 1, 21, 1, {len(payload)}, 0x{zlib.adler32(payload, 0):08x}\n'.encode()
+        next_line = f'0, 2, 22, 1, {len(next_payload)}, 0x{zlib.adler32(next_payload, 0):08x}\n'.encode()
+        for split in [False, True]:
+            with self.subTest(split=split):
+                parser = WIRE.TeePackets()
+                parser.pending = TrackedBuffer()
+                if split:
+                    self.assertEqual(parser.feed(line + payload[:16384]), [])
+                    completed = parser.feed(payload[16384:] + next_line + next_payload)
+                else:
+                    completed = parser.feed(line + payload + next_line + next_payload)
+                parser.finish()
+                parser.pending.extend(b'fresh parser storage')
+                self.assertEqual(completed, [(payload, 21), (next_payload, 22)])
+                self.assertIs(type(completed[0][0]), bytes)
+                self.assertEqual(parser.pending.payload_slices, 0)
+
     def test_t479_oversized_corrupt_and_truncated_packets_are_rejected(self):
         for data in [b'a' * 513, b'0, 0, 0, 1, 8388609, 0x0\n', b'0, 0, 0, 1, 1, 0x0\nx']:
             with self.subTest(data=data[:20]), self.assertRaises(ValueError):
