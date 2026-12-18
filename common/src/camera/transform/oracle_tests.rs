@@ -54,7 +54,7 @@ fn verify(profile: CameraProfile, quarter_rect: Rect) {
     let mut transform = Transform::new(&profile).unwrap();
     let mut spare = vec![0; profile.frame_bytes().unwrap()];
     let pixels = size.0 * size.1;
-    for rotation in [270, 0, 180, 90, 0] {
+    for rotation in [270, 270, 0, 180, 90, 90, 0] {
         let rect = if rotation % 180 == 0 {
             Rect {
                 left: 0,
@@ -172,6 +172,93 @@ fn t2313_straight_transforms_leave_quarter_turn_storage_untouched() {
                 .apply(image, None, &mut frame, &mut spare)
                 .unwrap();
             assert!(spare.iter().all(|&b| b == 239));
+        }
+    }
+}
+
+#[test]
+fn t2554_cached_columns_map_active_luma_and_leave_bars_black() {
+    let profile = CameraProfile {
+        width: 160,
+        height: 120,
+        ..Default::default()
+    };
+    let mut transform = Transform::new(&profile).unwrap();
+    let mut source = vec![90; profile.frame_bytes().unwrap()];
+    let mut spare = vec![0; source.len()];
+    let image = Image {
+        rotation: 90,
+        ..Image::from_profile(&profile)
+    };
+    transform
+        .apply(image, None, &mut source, &mut spare)
+        .unwrap();
+    let baseline = source.clone();
+    let curve = std::array::from_fn(|value| (value as u8).wrapping_add(17));
+    transform
+        .apply(image, Some(&curve), &mut spare, &mut source)
+        .unwrap();
+    for (row, old) in spare[..160 * 120]
+        .chunks_exact(160)
+        .zip(baseline.chunks_exact(160))
+    {
+        assert_eq!(&row[..34], &old[..34]);
+        assert!(row[34..124].iter().all(|pixel| *pixel == curve[90]));
+        assert_eq!(&row[124..], &old[124..]);
+    }
+    assert_eq!(&spare[160 * 120..], &baseline[160 * 120..]);
+}
+
+#[test]
+fn t2554_column_cache_refreshes_for_new_geometry_and_effective_direction() {
+    for profile in [
+        CameraProfile {
+            width: 160,
+            height: 120,
+            ..Default::default()
+        },
+        CameraProfile {
+            width: 160,
+            height: 1080,
+            ..Default::default()
+        },
+    ] {
+        let base = Image::from_profile(&profile);
+        let mut transform = Transform::new(&profile).unwrap();
+        let dim = (profile.width as usize, profile.height as usize);
+        let mut frame: Vec<_> = (0..profile.frame_bytes().unwrap())
+            .map(|i| (i % 251) as u8)
+            .collect();
+        let source = frame.clone();
+        let mut spare = vec![0; frame.len()];
+        let luma = dim.0 * dim.1;
+        let rect = placement(dim.0, dim.1);
+        let retained = rect.width + rect.width / 2;
+        assert_eq!(transform.quarter.offsets.capacity(), retained);
+        super::tests::COLUMN_TABLES.set(0);
+        for (rotation, mirror, rebuilds) in [
+            (90, false, 2),
+            (90, false, 2),
+            (270, true, 2),
+            (270, false, 4),
+            (90, false, 6),
+        ] {
+            let image = Image {
+                rotation,
+                mirror,
+                ..base
+            };
+            frame.copy_from_slice(&source);
+            transform
+                .apply(image, None, &mut frame, &mut spare)
+                .unwrap();
+            assert_eq!(
+                frame[..luma],
+                expected(&source[..luma], dim, rect, image, 16)
+            );
+            verify_chroma(&source[luma..], &frame[luma..], dim, rect, image);
+            assert_eq!(super::tests::COLUMN_TABLES.get(), rebuilds);
+            assert_eq!(transform.quarter.offsets.capacity(), retained);
         }
     }
 }

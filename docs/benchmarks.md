@@ -588,6 +588,20 @@ dropped zero frames while a slot remained free and drained every frame
 when saturated. The hosted lease test exercises all 15 admitted slot
 counts and confirms exact frame consumption and immutable held frames.
 
+T2554 keeps exact quarter-turn column offsets for luma and reuses a
+second table across both chroma planes. Geometry is fixed for the
+transform's lifetime. Only a change in effective source-column order
+regenerates the tables. Four unchanged frames built two tables instead
+of 12 in the hosted fixture. Retained x86-64 heap storage changed from
+10,240 to 2424 B at 1280×720, from 15,360 to 3636 B at 1920×1080, and
+from 5760 to 4320 B at 720×1080 portrait. Nine paired release batches
+of fixed quarter turns were near 197 versus 197 µs at 720p, 442 versus
+444 µs at 1080p, and 221 versus 211 µs for portrait. Separate pinned
+perf runs counted about 1.01 versus 1.06 million user cycles at 720p
+and 2.28 versus 2.24 million at 1080p. These measurements include
+sampling and frame exchange. The table change reduces retained bytes
+and repeated offset generation across the tested geometries.
+
 ### Native encoder output reads
 
 T2616 allows up to 8 KiB of read-ahead per native encoder worker.

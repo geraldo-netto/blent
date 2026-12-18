@@ -1,22 +1,24 @@
 //! Fixed-layout YUV420 transforms. Callers exclusively lend two unpublished
-//! frames, exchanged on quarter turns. One reusable column table is
-//! bounded by the validated width (1920 entries). No reader lease is retained.
+//! frames, exchanged on quarter turns. One bounded placement stores the luma
+//! offsets and the offsets shared by both chroma planes. No reader lease is retained.
 use super::{adjustments::Image, CameraProfile};
 use anyhow::{ensure, Result};
 pub struct Transform {
     width: usize,
     height: usize,
     bytes: usize,
-    columns: Vec<usize>,
+    quarter: QuarterColumns,
 }
 impl Transform {
     pub fn new(profile: &CameraProfile) -> Result<Self> {
         let bytes = profile.frame_bytes()?;
+        let width = profile.width as usize;
+        let height = profile.height as usize;
         Ok(Self {
-            width: profile.width as usize,
-            height: profile.height as usize,
+            width,
+            height,
             bytes,
-            columns: vec![0; profile.width as usize],
+            quarter: QuarterColumns::new(width, height),
         })
     }
     /// On success frame contains the result. Spare may contain the original
@@ -43,15 +45,16 @@ impl Transform {
             return Ok(());
         }
         std::mem::swap(frame, spare);
-        let rect = placement(self.width, self.height);
+        let rect = self.quarter.rect;
+        let (luma, chroma) = self.quarter.for_image((self.width, self.height), image);
         quarter(
             &spare[..pixels],
             &mut frame[..pixels],
-            (self.width, self.height),
+            self.width,
             rect,
             image,
             (16, curve),
-            &mut self.columns,
+            luma,
         );
         for channel in 0..2 {
             let start = pixels + channel * pixels / 4;
@@ -59,11 +62,11 @@ impl Transform {
             quarter(
                 &spare[start..end],
                 &mut frame[start..end],
-                (self.width / 2, self.height / 2),
+                self.width / 2,
                 rect.chroma(),
                 image,
                 (128, None),
-                &mut self.columns,
+                chroma,
             );
         }
         Ok(())
@@ -137,41 +140,61 @@ fn straight(plane: &mut [u8], width: usize, image: Image) {
     }
 }
 
-fn column_offsets(columns: &mut [usize], size: (usize, usize), image: Image) {
+struct QuarterColumns {
+    rect: Rect,
+    offsets: Vec<u32>,
+    reverse: Option<bool>,
+}
+
+impl QuarterColumns {
+    fn new(width: usize, height: usize) -> Self {
+        let rect = placement(width, height);
+        Self {
+            rect,
+            offsets: vec![0; rect.width + rect.chroma().width],
+            reverse: None,
+        }
+    }
+
+    fn for_image(&mut self, size: (usize, usize), image: Image) -> (&[u32], &[u32]) {
+        let reverse = image.mirror != (image.rotation == 90);
+        let (luma, chroma) = self.offsets.split_at_mut(self.rect.width);
+        if self.reverse != Some(reverse) {
+            column_offsets(luma, size, reverse);
+            column_offsets(chroma, (size.0 / 2, size.1 / 2), reverse);
+            self.reverse = Some(reverse);
+        }
+        (luma, chroma)
+    }
+}
+
+fn column_offsets(columns: &mut [u32], size: (usize, usize), reverse: bool) {
+    #[cfg(test)]
+    tests::COLUMN_TABLES.set(tests::COLUMN_TABLES.get() + 1);
     let count = columns.len();
     for (x, offset) in columns.iter_mut().enumerate() {
         let scaled = x * size.1 / count;
-        let mirrored_y = if image.mirror {
-            size.1 - 1 - scaled
-        } else {
-            scaled
-        };
-        let source_y = if image.rotation == 90 {
-            size.1 - 1 - mirrored_y
-        } else {
-            mirrored_y
-        };
-        *offset = source_y * size.0;
+        let source_y = if reverse { size.1 - 1 - scaled } else { scaled };
+        // Profile bounds cap either plane below 1920 × 1080 bytes.
+        *offset = (source_y * size.0) as u32;
     }
 }
 
 fn quarter(
     source: &[u8],
     output: &mut [u8],
-    size: (usize, usize),
+    width: usize,
     rect: Rect,
     image: Image,
     (black, curve): (u8, Option<&[u8; 256]>),
-    columns: &mut [usize],
+    offsets: &[u32],
 ) {
     output.fill(black);
-    let offsets = &mut columns[..rect.width];
-    column_offsets(offsets, size, image);
     match curve {
-        Some(table) => sample_rows(source, output, size.0, rect, image.rotation, offsets, |y| {
+        Some(table) => sample_rows(source, output, width, rect, image.rotation, offsets, |y| {
             table[y as usize]
         }),
-        None => sample_rows(source, output, size.0, rect, image.rotation, offsets, |v| v),
+        None => sample_rows(source, output, width, rect, image.rotation, offsets, |v| v),
     }
 }
 
@@ -181,7 +204,7 @@ fn sample_rows(
     width: usize,
     rect: Rect,
     rotation: u16,
-    offsets: &[usize],
+    offsets: &[u32],
     map: impl Fn(u8) -> u8,
 ) {
     for y in 0..rect.height {
@@ -196,7 +219,7 @@ fn sample_rows(
             .iter_mut()
             .zip(offsets.iter())
         {
-            *to = map(source[source_x + offset]);
+            *to = map(source[source_x + *offset as usize]);
         }
     }
 }

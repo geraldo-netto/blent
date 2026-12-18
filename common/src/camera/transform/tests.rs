@@ -115,3 +115,28 @@ fn t1467_quarter_turn_quadrants_match_independent_orientation_oracle() {
         assert_eq!(output[0], 16);
     }
 }
+
+thread_local! {
+    pub(super) static COLUMN_TABLES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[test]
+fn t2554_stable_quarter_turn_uses_one_luma_and_one_shared_chroma_table() {
+    let profile = profile();
+    let mut transform = Transform::new(&profile).unwrap();
+    let mut spare = vec![0; profile.frame_bytes().unwrap()];
+    let source: Vec<_> = (0..spare.len()).map(|index| (index % 251) as u8).collect();
+    let image = Image {
+        rotation: 90,
+        ..Image::from_profile(&profile)
+    };
+    COLUMN_TABLES.set(0);
+    for _ in 0..4 {
+        let mut frame = source.clone();
+        transform
+            .apply(image, None, &mut frame, &mut spare)
+            .unwrap();
+        assert_eq!(spare, source);
+    }
+    assert_eq!(COLUMN_TABLES.get(), 2);
+}
