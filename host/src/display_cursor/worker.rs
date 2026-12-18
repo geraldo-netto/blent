@@ -114,6 +114,9 @@ impl Display {
     fn tick(&mut self, c: &X, edid: &[u8]) -> Result<()> {
         self.observe(c)?;
         self.refresh_target(c, edid)?;
+        if !self.area.may_show(&self.target) {
+            return self.visible(c, false);
+        }
         let p = c.query_pointer(self.root)?.reply()?;
         if !p.same_screen || !self.area.includes(&self.target, p.root_x, p.root_y) {
             return self.visible(c, false);
@@ -203,6 +206,93 @@ pub(super) fn run(edid: &[u8], mode: Mode) -> Result<()> {
 mod tests {
     use super::*;
     use std::process::{Command, Stdio};
+
+    #[test]
+    fn t2579_ineligible_ticks_skip_pointer_requests_on_an_owned_x_server() {
+        const CHILD: &str = "BLENT_CURSOR_IDLE_REQUEST_FIXTURE";
+        if std::env::var_os(CHILD).is_none() {
+            let status = Command::new("xvfb-run")
+                .arg("-a")
+                .arg(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    std::thread::current().name().unwrap(),
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
+        let (c, screen) = X::connect(None).unwrap();
+        let mut display = Display::new(&c, screen, Mode::Continuous).unwrap();
+        let edid = b"BLNT";
+        display.tick(&c, edid).unwrap();
+        assert!(!display.target.identified());
+        let requests = [Area::Tablet, Area::Desktop, Area::Standby].map(|area| {
+            display.area = area;
+            idle_requests(&mut display, &c, edid)
+        });
+        check_cursor_recovery(&mut display, &c, screen, edid);
+        assert_eq!(requests, [0, 0, 0]);
+    }
+
+    fn idle_requests(display: &mut Display, c: &X, edid: &[u8]) -> u64 {
+        let before = c.get_input_focus().unwrap();
+        let first = before.sequence_number();
+        before.reply().unwrap();
+        for _ in 0..12 {
+            display.tick(c, edid).unwrap();
+        }
+        let after = c.get_input_focus().unwrap();
+        let last = after.sequence_number();
+        after.reply().unwrap();
+        last - first - 1
+    }
+
+    fn check_cursor_recovery(display: &mut Display, c: &X, screen: usize, edid: &[u8]) {
+        use x11rb::protocol::xproto::{AtomEnum, PropMode};
+        let resources = c
+            .randr_get_screen_resources_current(display.root)
+            .unwrap()
+            .reply()
+            .unwrap();
+        c.randr_change_output_property(
+            resources.outputs[0],
+            display.edid_atom,
+            AtomEnum::INTEGER.into(),
+            8,
+            PropMode::REPLACE,
+            edid.len() as u32,
+            edid,
+        )
+        .unwrap()
+        .check()
+        .unwrap();
+        c.set_selection_owner(display.sprite.win, display.compositor, x11rb::CURRENT_TIME)
+            .unwrap()
+            .check()
+            .unwrap();
+        display.tick(c, edid).unwrap();
+        assert!(display.target.identified());
+        assert!(display.area == Area::Desktop && display.visible);
+
+        let successor = Sprite::new(c, screen).unwrap();
+        c.set_selection_owner(successor.win, display.selection.atom, x11rb::CURRENT_TIME)
+            .unwrap()
+            .check()
+            .unwrap();
+        display.image_dirty = true;
+        display.tick(c, edid).unwrap();
+        assert!(display.area == Area::Standby && !display.visible);
+        assert!(display.image_dirty);
+        c.destroy_window(successor.win).unwrap().check().unwrap();
+        display.tick(c, edid).unwrap();
+        assert!(display.area == Area::Desktop && display.visible);
+        assert!(!display.image_dirty);
+        display.visible(c, false).unwrap();
+    }
 
     #[test]
     fn t2123_invalid_cursor_resources_report_errors_and_leave_selection_free() {

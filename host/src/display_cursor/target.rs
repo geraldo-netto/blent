@@ -16,12 +16,12 @@ pub(super) enum Area {
 }
 
 impl Area {
+    pub(super) fn may_show(self, target: &Target) -> bool {
+        self != Self::Standby && target.identified()
+    }
+
     pub(super) fn includes(self, target: &Target, x: i16, y: i16) -> bool {
-        match self {
-            Self::Tablet => target.contains(x, y),
-            Self::Desktop => target.identified(),
-            Self::Standby => false,
-        }
+        self.may_show(target) && (self == Self::Desktop || target.contains(x, y))
     }
 }
 
