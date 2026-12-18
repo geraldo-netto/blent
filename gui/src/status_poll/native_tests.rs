@@ -15,7 +15,7 @@ fn native() -> TabletSession {
 fn t922_usb_status_does_not_require_or_probe_adb() {
     for available in [false, true] {
         let mut status = Status::default();
-        linux::query_tablets(&mut status, vec![native()], available, || {
+        Platform::default().query_tablets(&mut status, vec![native()], available, || {
             panic!("T922 native display queried ADB")
         });
         assert!(
@@ -39,7 +39,7 @@ fn t922_failed_adb_inventory_preserves_independent_usb_status() {
     adb.instance = 1;
     adb.identity = Identity::Adb("ADB".into());
     let mut status = Status::default();
-    linux::query_tablets(&mut status, vec![adb.clone(), native()], true, || {
+    Platform::default().query_tablets(&mut status, vec![adb.clone(), native()], true, || {
         Err(std::io::ErrorKind::TimedOut.into())
     });
     assert!(!status.tablets.is_empty());
@@ -52,7 +52,7 @@ fn t922_failed_adb_inventory_preserves_independent_usb_status() {
             .join(", "),
         "USB tablet (abababababab), ADB"
     );
-    linux::query_tablets(&mut status, vec![adb, native()], true, || {
+    Platform::default().query_tablets(&mut status, vec![adb, native()], true, || {
         Ok("ADB device model:Tablet_Model\n".into())
     });
     assert_eq!(
@@ -77,13 +77,13 @@ fn t922_empty_and_adb_only_status_keep_inventory_rules() {
         .unwrap()],
         ..Default::default()
     };
-    linux::query_tablets(&mut status, vec![], true, || {
+    Platform::default().query_tablets(&mut status, vec![], true, || {
         panic!("empty status queried ADB")
     });
     assert!(status.tablets.is_empty());
     let mut adb = native();
     adb.identity = Identity::Adb("tablet_serial".into());
-    linux::query_tablets(&mut status, vec![adb.clone()], false, || {
+    Platform::default().query_tablets(&mut status, vec![adb.clone()], false, || {
         panic!("unavailable ADB queried")
     });
     assert_eq!(status.tablets.len(), 1);
@@ -92,9 +92,9 @@ fn t922_empty_and_adb_only_status_keep_inventory_rules() {
         status.tablets[0].presence(),
         blent_config::workspace::Presence::Unknown
     );
-    linux::query_tablets(&mut status, vec![adb.clone()], true, || Ok(String::new()));
+    Platform::default().query_tablets(&mut status, vec![adb.clone()], true, || Ok(String::new()));
     assert!(status.tablets.is_empty());
-    linux::query_tablets(&mut status, vec![adb], true, || {
+    Platform::default().query_tablets(&mut status, vec![adb], true, || {
         Ok(
             "List of devices attached\n\nshort\ntablet_serial offline\ntablet_serial device\n"
                 .into(),
@@ -109,4 +109,28 @@ fn t922_empty_and_adb_only_status_keep_inventory_rules() {
             .join(", "),
         "tablet serial"
     );
+}
+
+#[test]
+fn t2387_usb_only_consumes_explicit_refresh_once() {
+    let mut source = Platform::default();
+    let mut status = Status::default();
+    source.refresh_devices();
+    source.query_tablets(
+        &mut status,
+        vec![native()],
+        true,
+        || Ok("A device\n".into()),
+    );
+    assert_eq!(status.tablets.len(), 2);
+    assert_eq!(status.tablets[1].identity(), &Identity::Adb("A".into()));
+    source.query_tablets(&mut status, vec![native()], true, || {
+        panic!("stale forced probe")
+    });
+    assert_eq!(status.tablets.len(), 2);
+    source.refresh_devices();
+    source.query_tablets(&mut status, vec![native()], false, || panic!("missing ADB"));
+    assert_eq!(status.tablets.len(), 1);
+    assert_eq!(status.tablets[0].identity(), &native().identity);
+    assert!(status.inventory_error.unwrap().contains("ADB"));
 }

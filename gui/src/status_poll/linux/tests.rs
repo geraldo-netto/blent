@@ -286,7 +286,7 @@ fn t1922_failed_live_inventory_retains_assignment_without_claiming_reachability(
         input_port: 8891,
     };
     let mut status = Status::default();
-    query_tablets(&mut status, vec![session.clone()], true, || {
+    Platform::default().query_tablets(&mut status, vec![session.clone()], true, || {
         Err(std::io::Error::other("temporary inventory failure"))
     });
     assert_eq!(status.tablets.len(), 1);
@@ -300,7 +300,7 @@ fn t1922_failed_live_inventory_retains_assignment_without_claiming_reachability(
         .unwrap()
         .contains("temporary inventory failure"));
     let mut status = Status::default();
-    query_tablets(&mut status, vec![session], true, || {
+    Platform::default().query_tablets(&mut status, vec![session], true, || {
         Ok("TABLET device model:Known_Model".into())
     });
     assert_eq!(status.tablets[0].presence(), Presence::Connected);
@@ -317,10 +317,11 @@ fn t2135_only_fields_after_state_supply_the_model() {
         video_port: 8890,
         input_port: 8891,
     };
-    let listing = "model:serial_name offline model:Offline\nmodel:serial_name device model:Live_Name\n";
+    let listing =
+        "model:serial_name offline model:Offline\nmodel:serial_name device model:Live_Name\n";
     let discovered = inventory(listing).unwrap();
     let mut status = Status::default();
-    query_tablets(&mut status, vec![session], true, || Ok(listing.into()));
+    Platform::default().query_tablets(&mut status, vec![session], true, || Ok(listing.into()));
     assert_eq!(discovered[0].identity(), &identity);
     assert_eq!(status.tablets[0].identity(), &identity);
     assert_eq!(discovered[0].name(), "Live Name");
@@ -336,7 +337,7 @@ fn t2388_missing_adb_preserves_assignment_until_confirmed_absent() {
         input_port: 8891,
     };
     let mut missing = Status::default();
-    query_tablets(&mut missing, vec![session.clone()], false, || {
+    Platform::default().query_tablets(&mut missing, vec![session.clone()], false, || {
         panic!("missing ADB must not be launched")
     });
     assert_eq!(missing.tablets.len(), 1);
@@ -347,13 +348,13 @@ fn t2388_missing_adb_preserves_assignment_until_confirmed_absent() {
     assert!(missing.inventory_error.as_deref().unwrap().contains("ADB"));
 
     let mut empty = Status::default();
-    query_tablets(&mut empty, vec![session], true, || {
+    Platform::default().query_tablets(&mut empty, vec![session], true, || {
         Ok("List of devices attached\n\n".into())
     });
     assert!(empty.tablets.is_empty());
     assert!(empty.inventory_error.is_none());
 
     let mut idle = Status::default();
-    query_tablets(&mut idle, vec![], false, || panic!("idle ADB query"));
+    Platform::default().query_tablets(&mut idle, vec![], false, || panic!("idle ADB query"));
     assert!(idle.inventory_error.is_none());
 }

@@ -10,24 +10,14 @@ pub(super) struct Platform {
     gpu_discovery: blent_config::linux::gpu::Discovery,
     inventory: Vec<blent_config::workspace::Device>,
     inventory_error: Option<String>,
+    refresh_inventory: bool,
     display: Option<blent_config::linux::display_control::Client>,
 }
 
 impl Source for Platform {
     fn refresh_devices(&mut self) {
-        match adb_devices()
-            .map_err(|error| error.to_string())
-            .and_then(|text| inventory(&text))
-        {
-            Ok(devices) => {
-                self.inventory = devices;
-                self.inventory_error = None;
-            }
-            Err(error) => {
-                self.inventory.clear();
-                self.inventory_error = Some(error);
-            }
-        }
+        // Defer the forced probe until dynamic() knows the live assignments.
+        self.refresh_inventory = true;
     }
     fn capabilities(&mut self) -> Capabilities {
         self.gpus = self.gpu_discovery.refresh();
@@ -80,9 +70,7 @@ impl Source for Platform {
             .collect();
         status.active_gpus =
             blent_config::linux::gpu::active(status.daemon_pid, &fifos, &self.gpus);
-        status.inventory_error = self.inventory_error.clone();
-        query_tablets(&mut status, sessions, capabilities.adb, adb_devices);
-        merge_inventory(&mut status, &self.inventory);
+        self.query_tablets(&mut status, sessions, capabilities.adb, adb_devices);
         if status.daemon_running {
             self.query_display(&mut status);
         }
@@ -232,26 +220,52 @@ fn adb_devices() -> std::io::Result<String> {
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
-pub(super) fn query_tablets(
-    status: &mut Status,
-    sessions: Vec<runtime::TabletSession>,
-    adb_available: bool,
-    devices: impl FnOnce() -> std::io::Result<String>,
-) {
-    if !sessions
-        .iter()
-        .any(|session| session.identity.adb_serial().is_some())
-    {
-        apply_tablet_sessions(status, None, sessions);
-        return;
+impl Platform {
+    fn cache_inventory(&mut self, sample: &std::io::Result<String>) {
+        match sample
+            .as_ref()
+            .map_err(ToString::to_string)
+            .and_then(|text| inventory(text))
+        {
+            Ok(devices) => {
+                self.inventory = devices;
+                self.inventory_error = None;
+            }
+            Err(error) => {
+                self.inventory.clear();
+                self.inventory_error = Some(error);
+            }
+        }
     }
-    let result = if adb_available {
-        devices()
-    } else {
-        Err(std::io::Error::other("ADB executable unavailable"))
-    };
-    if let Err(error) = &result {
-        status.inventory_error = Some(format!("Cannot refresh assigned tablets: {error}"));
+
+    pub(super) fn query_tablets(
+        &mut self,
+        status: &mut Status,
+        sessions: Vec<runtime::TabletSession>,
+        adb_available: bool,
+        devices: impl FnOnce() -> std::io::Result<String>,
+    ) {
+        let refresh = std::mem::take(&mut self.refresh_inventory);
+        let assigned = sessions
+            .iter()
+            .any(|session| session.identity.adb_serial().is_some());
+        status.inventory_error = self.inventory_error.clone();
+        if refresh || assigned {
+            let sample = if adb_available {
+                devices()
+            } else {
+                Err(std::io::Error::other("ADB executable unavailable"))
+            };
+            if refresh {
+                self.cache_inventory(&sample);
+                status.inventory_error = self.inventory_error.clone();
+            } else if let Err(error) = &sample {
+                status.inventory_error = Some(format!("Cannot refresh assigned tablets: {error}"));
+            }
+            apply_tablet_sessions(status, sample.as_deref().ok(), sessions);
+        } else {
+            apply_tablet_sessions(status, None, sessions);
+        }
+        merge_inventory(status, &self.inventory);
     }
-    apply_tablet_sessions(status, result.as_deref().ok(), sessions);
 }

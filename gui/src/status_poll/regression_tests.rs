@@ -15,7 +15,7 @@ fn isolated() {
     let executable = directory.path().join("bin/blent");
     std::fs::copy(std::env::current_exe().unwrap(), &executable).unwrap();
     let adb = directory.path().join("adb");
-    std::fs::write(&adb, "#!/bin/sh\n/bin/cat \"$HOME/inventory\"\nread -r status < \"$HOME/status\"\nexit \"$status\"\n").unwrap();
+    std::fs::write(&adb, "#!/bin/sh\necho \"$*\" >> \"$HOME/calls\"\n/bin/cat \"$HOME/inventory\"\nread -r status < \"$HOME/status\"\nexit \"$status\"\n").unwrap();
     std::fs::set_permissions(adb, std::fs::Permissions::from_mode(0o700)).unwrap();
     let output = std::process::Command::new(executable)
         .args(["--exact", TEST, "--nocapture"])
@@ -67,8 +67,14 @@ fn t516_dynamic_inventory_requires_success_and_recovers() {
     let mut source = linux::Platform::default();
     for (code, connected) in [(17, false), (0, true), (1, false), (0, true)] {
         std::fs::write(root.join("status"), format!("{code}\n")).unwrap();
+        std::fs::write(root.join("calls"), "").unwrap();
         source.refresh_devices();
         let status = source.dynamic(&capabilities);
+        assert_eq!(
+            std::fs::read_to_string(root.join("calls")).unwrap(),
+            "devices -l\n",
+            "T2387 forced poll must share one successful or failed ADB sample"
+        );
         assert_eq!(
             status
                 .tablets

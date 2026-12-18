@@ -141,7 +141,6 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn t409_no_idle_adb_calls_and_live_assignment_refresh() {
-        use super::linux::query_tablets;
         use blent_config::runtime;
         let calls = std::cell::Cell::new(0);
         let devices = || {
@@ -150,7 +149,7 @@ mod tests {
         };
         for _ in 0..30 {
             let mut status = Status::default();
-            query_tablets(&mut status, vec![], true, devices);
+            Platform::default().query_tablets(&mut status, vec![], true, devices);
             assert!(status.tablets.is_empty());
         }
         assert_eq!(calls.get(), 0);
@@ -161,9 +160,9 @@ mod tests {
             input_port: 20000,
         };
         let mut status = Status::default();
-        query_tablets(&mut status, vec![session.clone()], false, devices);
+        Platform::default().query_tablets(&mut status, vec![session.clone()], false, devices);
         assert_eq!(calls.get(), 0);
-        query_tablets(&mut status, vec![session.clone()], true, devices);
+        Platform::default().query_tablets(&mut status, vec![session.clone()], true, devices);
         assert!(!status.tablets.is_empty());
         assert_eq!(
             status
@@ -176,7 +175,7 @@ mod tests {
         );
         assert_eq!(calls.get(), 1);
         let mut failed = Status::default();
-        query_tablets(&mut failed, vec![session], true, || {
+        Platform::default().query_tablets(&mut failed, vec![session], true, || {
             Err(std::io::ErrorKind::TimedOut.into())
         });
         assert_eq!(
