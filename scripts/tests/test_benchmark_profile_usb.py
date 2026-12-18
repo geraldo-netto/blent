@@ -2,6 +2,7 @@
 import importlib.util
 import io
 from pathlib import Path
+import select
 import struct
 import sys
 from types import SimpleNamespace
@@ -234,6 +235,82 @@ class ProfileUsbTests(unittest.TestCase):
         for raw in [b'', b'\1\0\0', b'\0\0\x08old']:
             with self.subTest(raw=raw), self.assertRaises(EOFError):
                 WIRE.Acknowledgements(None, 'expected').read(io.BytesIO(raw))
+
+    def test_t2640_small_packet_retains_one_send_after_framing(self):
+        connection = Mock()
+        encoded = io.BytesIO()
+        delivery = PIPELINE.PacketDelivery(connection, 0, encoded)
+        delivery.parser = Mock()
+        delivery.parser.feed.return_value = [(b'body', 1)]
+        with patch.object(PIPELINE.os, 'read', return_value=b'fixture'), \
+                patch.object(PIPELINE.os, 'writev') as write:
+            self.assertTrue(delivery.read(Mock()))
+        connection.sendall.assert_called_once_with(struct.pack('!III', 0, 1, 4) + b'body')
+        write.assert_not_called()
+        self.assertEqual(encoded.getvalue(), b'body')
+
+    def test_t2640_gathered_packet_resumes_exact_partial_offsets(self):
+        payload = b'\x00\x01\xff\n' * 16384
+        header = struct.pack('!III', 0, 6, len(payload))
+        expected = header + payload
+        actual = bytearray()
+        steps = iter([5, BlockingIOError(), 19, len(expected) - 24])
+
+        def send(fd, parts):
+            self.assertEqual(fd, 42)
+            observed = b''.join(parts)
+            self.assertEqual(observed, expected[len(actual):])
+            backing = parts[-1]
+            self.assertIs(backing.obj if isinstance(backing, memoryview) else backing, payload)
+            count = next(steps)
+            if isinstance(count, OSError):
+                raise count
+            actual.extend(observed[:count])
+            return count
+
+        connection = Mock()
+        connection.gettimeout.return_value = 4
+        connection.fileno.return_value = 42
+        encoded = io.BytesIO()
+        delivery = PIPELINE.PacketDelivery(connection, 5, encoded)
+        delivery.parser = Mock()
+        delivery.parser.feed.return_value = [(payload, 912)]
+        with patch.object(PIPELINE.os, 'read', return_value=b'fixture'), \
+                patch.object(PIPELINE.os, 'writev', side_effect=send) as write, \
+                patch.object(select, 'poll') as poll:
+            poll.return_value.poll.return_value = [(42, 4)]
+            self.assertTrue(delivery.read(Mock()))
+        self.assertEqual(write.call_count, 4)
+        self.assertEqual(poll.return_value.poll.call_count, 1)
+        self.assertEqual(actual, expected)
+        self.assertEqual(encoded.getvalue(), payload)
+        self.assertEqual([(row['sequence'], row['pts'], row['bytes']) for row in delivery.rows],
+                         [(6, 912, len(payload))])
+        connection.sendall.assert_not_called()
+
+    def test_t2640_timeout_or_write_failure_keeps_packet_unpublished(self):
+        connection = Mock()
+        connection.gettimeout.return_value = 4
+        connection.fileno.return_value = 42
+        for outcome in [BlockingIOError(), BrokenPipeError(), 0]:
+            with self.subTest(outcome=outcome):
+                encoded = io.BytesIO()
+                delivery = PIPELINE.PacketDelivery(connection, 0, encoded)
+                delivery.parser = Mock()
+                delivery.parser.feed.return_value = [(b'body' * 256, 1)]
+                with patch.object(PIPELINE.os, 'read', return_value=b'fixture'), \
+                        patch.object(PIPELINE.os, 'writev', side_effect=[2, outcome]) as write, \
+                        patch.object(select, 'poll') as poll, \
+                        patch.object(PIPELINE.time, 'monotonic', side_effect=[1.0, 1.0, 3.0, 4.875, 5.0]):
+                    poll.return_value.poll.return_value = [(42, 4)]
+                    failure = TimeoutError if isinstance(outcome, BlockingIOError) else ConnectionError
+                    with self.assertRaises(failure):
+                        delivery.read(Mock())
+                self.assertEqual(write.call_count, 2)
+                if isinstance(outcome, BlockingIOError):
+                    poll.return_value.poll.assert_called_once_with(125)
+                self.assertEqual(delivery.rows, [])
+                self.assertEqual(encoded.getvalue(), b'')
 
     def test_t479_host_benchmark_keeps_exported_encoder_policy(self):
         profile = dict(encoder='h264_vaapi', options=[['-profile:v', 'constrained_baseline'], ['-qp', '18']])

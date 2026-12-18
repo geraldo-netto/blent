@@ -333,6 +333,21 @@ session state. The signed decode, receipt timestamp, incomplete ACK
 handling and record order are covered independently. This is local socket
 evidence.
 
+T2640 sends the 12-byte replay header and owned payload together with
+vectored I/O when a timed socket supports it and the payload is at least
+1 KiB. Smaller packets retain the single send. Each packet has one write
+deadline covering retries and partial progress. The payload used for
+the evidence file remains the original owned bytes. On private loopback
+TCP with CPython 3.12.3, the final comparison used nine paired batches per
+size. Median sender CPU at 8 MiB fell from 1.573 to 1.374 ms. At 1 MiB it
+rose from 160.1 to 165.6 µs. A send of an 8 MiB payload avoids copying
+all 8 MiB into a second object. In a separate traced eight-packet trial,
+both paths used eight writes at 1 KiB. At 8 MiB, the vectored path used
+101 successful writes and 37 would-block writes versus 63 successful
+writes with the original path. These counts depend on receiver pacing.
+A stalled private socket produced only the exact packet prefix and
+timed out at 50 ms. The local measurements do not measure USB latency.
+
 ### Shared encoder input
 
 T2523 skips the worker's initial private planes for shared input. Across

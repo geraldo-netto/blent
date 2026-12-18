@@ -1,9 +1,11 @@
 """Stock production encoder policy over a separately measured USB replay route."""
 import codec_latency as LATENCY
 import json
+import math
 import mmap
 import os
 from pathlib import Path
+import select
 import struct
 import subprocess
 import time
@@ -12,6 +14,7 @@ import profile_process as owned
 
 
 ROOT = Path(__file__).resolve().parents[2]
+MIN_GATHER_PAYLOAD = 1024
 
 
 def policies(fps, bitrate, quality):
@@ -40,6 +43,49 @@ def command(profile, meta, render_node, *, key_interval_us=1_000_000):
                    '[f=framecrc:flush_packets=1]pipe:1|[f=data:flush_packets=1]pipe:1']
 
 
+def wait_writable(fd, deadline):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError('timed out')
+    poll = select.poll()
+    poll.register(fd, select.POLLOUT)
+    if not poll.poll(math.ceil(remaining * 1000)):
+        raise TimeoutError('timed out')
+
+
+def write_packet_suffix(fd, header, payload, offset):
+    if offset == 0:
+        return os.writev(fd, (header, payload))
+    if offset < len(header):
+        return os.writev(fd, (header[offset:], payload))
+    with memoryview(payload)[offset - len(header):] as suffix:
+        return os.writev(fd, (suffix,))
+
+
+def send_packet(connection, header, payload):
+    timeout = connection.gettimeout() if len(payload) >= MIN_GATHER_PAYLOAD else None
+    if not timeout or not hasattr(os, 'writev') or not hasattr(select, 'poll'):
+        connection.sendall(header + payload)
+        return
+    # Positive Python socket timeouts already make the fd nonblocking.
+    # Preserve the shared socket timeout used by the concurrent ACK reader.
+    deadline = time.monotonic() + timeout
+    fd = connection.fileno()
+    size = len(header) + len(payload)
+    offset = 0
+    while offset < size:
+        if time.monotonic() >= deadline:
+            raise TimeoutError('timed out')
+        try:
+            progress = write_packet_suffix(fd, header, payload, offset)
+        except BlockingIOError:
+            wait_writable(fd, deadline)
+            continue
+        if not progress:
+            raise ConnectionError('replay packet write made no progress')
+        offset += progress
+
+
 class PacketDelivery:
     def __init__(self, connection, offset, encoded):
         self.connection, self.offset, self.encoded = connection, offset, encoded
@@ -50,7 +96,7 @@ class PacketDelivery:
         for payload, pts in self.parser.feed(data):
             sequence = self.offset + len(self.rows) + 1
             at = time.monotonic_ns()
-            self.connection.sendall(struct.pack('!III', 0, sequence, len(payload)) + payload)
+            send_packet(self.connection, struct.pack('!III', 0, sequence, len(payload)), payload)
             self.rows.append(dict(sequence=sequence, pts=pts, bytes=len(payload), ready_ns=at,
                                   sent_ns=time.monotonic_ns()))
             self.encoded.write(payload)
