@@ -225,7 +225,7 @@ impl Native {
         self.abandoned
             .retain(|proof| !self.connections.recover_failed(slots, proof, now));
     }
-    pub(super) fn status(&self) -> Vec<runtime::TabletSession> {
+    pub(super) fn status(&self) -> impl Iterator<Item = TabletSessionView<'_>> {
         self.connections.status()
     }
     pub(super) async fn stop(&mut self, slots: &mut Slots) {

@@ -181,14 +181,14 @@ fn t927_all_peers_progress_and_ambiguous_new_admission_never_preempts_adb() {
     let second = f.start();
     assert_eq!(second.instance(), 2);
     let _second = f.bind(second);
-    assert_eq!(f.connections.status().len(), 2);
+    assert_eq!(f.connections.status().count(), 2);
     assert!(matches!(
         f.connections.plan(&mut f.slots, f.now).unwrap(),
         Decision::None
     ));
     f.links(&[(1, 2, 1), (2, 2, 1), (3, 3, 1), (4, 4, 1)]);
     assert_eq!(
-        f.connections.status().len(),
+        f.connections.status().count(),
         2,
         "T927 duplicate invalidated existing exact link"
     );
@@ -214,7 +214,7 @@ fn t927_source_loss_and_changed_ticket_hold_capacity_until_joined_cleanup() {
         let (native, route) = f.bind(admission);
         let ticket = f.slots.ticket(&Identity::UsbPeer(peer(2))).unwrap();
         f.links(&[(1, 2, 2)]);
-        assert!(f.connections.status().is_empty());
+        assert!(f.connections.status().next().is_none());
         assert_eq!(f.slots.closing(ticket), Some(true));
         assert!(matches!(
             f.connections.plan(&mut f.slots, f.now).unwrap(),
@@ -311,7 +311,7 @@ fn t927_external_capacity_cancel_retires_active_owner() {
     f.slots.close(ticket).unwrap();
     f.poll();
     assert!(
-        f.connections.status().is_empty(),
+        f.connections.status().next().is_none(),
         "T927 closing capacity retained active owner"
     );
     assert!(route.closed.load(Ordering::SeqCst));
@@ -391,7 +391,7 @@ fn t927_registration_failure_does_not_close_other_owner_or_hide_retirement() {
         },
     );
     assert!(f.connections.poll(&mut f.slots, f.now).is_err());
-    assert_eq!(f.connections.status().len(), 1);
+    assert_eq!(f.connections.status().count(), 1);
     assert!(!route.closed.load(Ordering::SeqCst));
     assert_eq!(calls.lock().unwrap().requests.len(), 1);
     f.poll();

@@ -8,7 +8,7 @@ use crate::{
 };
 use anyhow::{ensure, Result};
 use blent_config::tablets::Identity;
-use blent_config::tablets::TabletSession;
+use blent_config::tablets::TabletSessionView;
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},
@@ -250,8 +250,8 @@ impl Connections {
             self.starting.remove(&admission.instance());
         }
     }
-    pub fn status(&self) -> Vec<TabletSession> {
-        self.sessions.iter().filter_map(Session::status).collect()
+    pub fn status(&self) -> impl Iterator<Item = TabletSessionView<'_>> {
+        self.sessions.iter().filter_map(Session::status)
     }
     pub fn close(&mut self, slots: &mut Slots) {
         self.closed = true;

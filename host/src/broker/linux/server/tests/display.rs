@@ -365,9 +365,12 @@ async fn t908_real_tls_exported_session_carries_config_frame_ack_and_touch_then_
     })
     .await;
     assert!(settings.borrow().geometry_ready);
-    let status = connections.status();
+    let status: Vec<_> = connections.status().collect();
     assert_eq!(status.len(), 1);
-    assert_eq!(status[0].identity.peer(), Some(&auth.pin));
+    assert_eq!(
+        status[0].identity,
+        blent_config::tablets::IdentityView::UsbPeer(&auth.pin)
+    );
     assert_eq!((status[0].video_port, status[0].input_port), ports);
     remote_stop.send(()).unwrap();
     let stream = bounded(remote).await.unwrap();
@@ -382,7 +385,7 @@ async fn t908_real_tls_exported_session_carries_config_frame_ack_and_touch_then_
         }
     })
     .await;
-    assert!(connections.status().is_empty());
+    assert!(connections.status().next().is_none());
     for port in [ports.0, ports.1] {
         assert!(tokio::net::TcpListener::bind(("127.0.0.1", port))
             .await

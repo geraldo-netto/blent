@@ -112,6 +112,46 @@ fn t923_failed_publication_preserves_original_state_and_allows_retry() {
 }
 
 #[test]
+fn t2712_borrowed_assignments_skip_equal_rows_and_retry_unpublished_changes() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("sessions.json");
+    let mut ledger = SessionLedger::new(path.clone()).unwrap();
+    let adb = session(0);
+    let mut usb = session(2);
+    usb.identity = crate::tablets::Identity::UsbPeer(
+        crate::connection::pairing::PeerId::parse("ab".repeat(32)).unwrap(),
+    );
+    ledger.update_views([usb.view(), adb.view()]).unwrap();
+    assert_eq!(ledger.record.value.sessions, [adb.clone(), usb.clone()]);
+
+    std::fs::remove_file(&path).unwrap();
+    std::fs::create_dir(&path).unwrap();
+    ledger.update_views([adb.view(), usb.view()]).unwrap();
+    assert!(ledger
+        .update_views([adb.view(), adb.view()])
+        .unwrap_err()
+        .to_string()
+        .contains("duplicate display instance"));
+    assert!(ledger
+        .update_views([adb.view(); 5])
+        .unwrap_err()
+        .to_string()
+        .contains("too many display assignments"));
+
+    let mut changed = usb.clone();
+    changed.video_port += 1;
+    assert!(ledger.update_views([adb.view(), changed.view()]).is_err());
+    assert_eq!(ledger.record.value.sessions, [adb.clone(), usb]);
+    std::fs::remove_dir(&path).unwrap();
+
+    ledger.update_views([changed.view(), adb.view()]).unwrap();
+    let snapshot: SessionSnapshot = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
+    assert_eq!(snapshot.value.sessions, [adb, changed.clone()]);
+    ledger.update_views([changed.view()]).unwrap();
+    assert_eq!(ledger.record.value.sessions, [changed]);
+}
+
+#[test]
 fn t923_reader_rejects_truncation_corruption_and_stale_owners() {
     let mut fixture = LiveSnapshot::new();
     let bytes = fixture.bytes();

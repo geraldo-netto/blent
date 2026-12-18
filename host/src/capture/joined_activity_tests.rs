@@ -40,7 +40,7 @@ async fn held_resume(
     publish(feed, published, 2 + 2 * turn, state);
     until(|| {
         fixture.connections.poll(&mut fixture.slots, now).unwrap();
-        fixture.connections.status().is_empty() && !first.generation.load(Ordering::Acquire)
+        fixture.connections.status().next().is_none() && !first.generation.load(Ordering::Acquire)
     })
     .await;
     until(|| root.join("pause-requested").exists()).await;
@@ -56,7 +56,7 @@ async fn held_resume(
         count,
         "T1009 resume substituted for original native ACK"
     );
-    assert!(fixture.connections.status().is_empty());
+    assert!(fixture.connections.status().next().is_none());
     let ticket = fixture
         .slots
         .ticket(&blent_config::tablets::Identity::UsbPeer(peer(2)))
@@ -159,7 +159,7 @@ async fn t1009_coalesced_resume_and_original_authority_loss_cannot_replay_native
             .connections
             .poll(&mut fixture.slots, now + Duration::from_secs(3))
             .unwrap();
-        assert!(fixture.connections.status().is_empty());
+        assert!(fixture.connections.status().next().is_none());
         assert_eq!(fixture.count.load(Ordering::SeqCst), 2);
         fresh.generation
     }))

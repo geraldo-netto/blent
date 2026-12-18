@@ -80,8 +80,7 @@ fn t925_capacity_waits_for_both_registration_and_native_session() {
         let mut fixture = Fixture::new();
         let client = fixture.active(now);
         let status = fixture.session.status().unwrap();
-        assert_eq!(status.identity.peer(), Some(&peer(2)));
-        assert!(status.identity.adb_serial().is_none());
+        assert_eq!(status.identity, IdentityView::UsbPeer(&peer(2)));
         assert_eq!(
             (status.instance, status.video_port, status.input_port),
             (0, 8890, 8891)

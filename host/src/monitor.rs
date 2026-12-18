@@ -21,7 +21,7 @@ pub(crate) use token_redelivery::RelaunchBackoff;
 #[cfg(feature = "accessory-transport")]
 mod usb_display;
 use blent::display_slots::{Plan as DisplayPlan, Slots, Ticket as DisplayTicket};
-use blent_config::tablets::Identity as DisplayOwner;
+use blent_config::tablets::{Identity as DisplayOwner, IdentityView, TabletSessionView};
 type RetiredDisplay = (String, u32, DisplayTicket);
 pub(crate) use routes::RouteOwner;
 
@@ -571,37 +571,40 @@ impl Monitor {
         let Some(ledger) = ledger else {
             return;
         };
-        if let Err(error) = ledger.update(self.sessions()) {
+        if let Err(error) = ledger.update_views(self.session_views()) {
             warn!("Could not update tablet sessions: {error}");
         }
     }
 
     fn sessions(&self) -> Vec<runtime::TabletSession> {
-        let mut sessions: Vec<_> = self
+        self.session_views()
+            .map(TabletSessionView::into_owned)
+            .collect()
+    }
+
+    fn session_views(&self) -> impl Iterator<Item = TabletSessionView<'_>> {
+        let primary = self
             .current
             .iter()
             .filter(|serial| self.ready.contains(*serial))
-            .map(|serial| runtime::TabletSession {
-                identity: blent_config::tablets::Identity::Adb(serial.clone()),
+            .map(|serial| TabletSessionView {
+                identity: IdentityView::Adb(serial),
                 instance: 0,
                 video_port: self.config.ports.0,
                 input_port: self.config.ports.1,
-            })
-            .collect();
-        sessions.extend(
-            self.extras
-                .iter()
-                .map(|(serial, session)| runtime::TabletSession {
-                    identity: blent_config::tablets::Identity::Adb(serial.clone()),
-                    instance: session.instance,
-                    video_port: session.video_port,
-                    input_port: session.input_port,
-                }),
-        );
+            });
+        let extras = self
+            .extras
+            .iter()
+            .map(|(serial, session)| TabletSessionView {
+                identity: IdentityView::Adb(serial),
+                instance: session.instance,
+                video_port: session.video_port,
+                input_port: session.input_port,
+            });
+        let sessions = primary.chain(extras);
         #[cfg(feature = "accessory-transport")]
-        if let Some(usb) = &self.config.usb {
-            sessions.extend(usb.status());
-        }
+        let sessions = sessions.chain(self.config.usb.iter().flat_map(usb_display::Native::status));
         sessions
     }
 
@@ -774,6 +777,50 @@ mod tests {
         assert!(!ledger.exists());
     }
 
+    #[test]
+    fn t2712_unchanged_monitor_assignments_do_not_allocate_a_snapshot() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("sessions.json");
+        let mut ledger = Some(runtime::SessionLedger::new(path.clone()).unwrap());
+        let mut state = fixture();
+        state.current = Some("first-tablet".into());
+        state.ready.insert("first-tablet".into());
+        state.publish(&mut ledger);
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("first-tablet"));
+        assert_no_snapshot_allocation(&state, &mut ledger);
+
+        state.current = Some("second-tablet".into());
+        state.ready.insert("second-tablet".into());
+        state.publish(&mut ledger);
+        assert!(std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("second-tablet"));
+        state.ready.clear();
+        state.publish(&mut ledger);
+        assert!(!std::fs::read_to_string(&path)
+            .unwrap()
+            .contains("second-tablet"));
+    }
+
+    pub(super) fn assert_no_snapshot_allocation(
+        state: &Monitor,
+        ledger: &mut Option<runtime::SessionLedger>,
+    ) {
+        let ((), counts) = crate::allocation_probe::measure(|| {
+            for _ in 0..128 {
+                state.publish(ledger);
+            }
+        });
+        assert_eq!(
+            counts.allocations + counts.reallocations,
+            0,
+            "{} requested bytes",
+            counts.requested_bytes
+        );
+    }
+
     #[tokio::test]
     async fn t388_route_follows_adb_transport_not_physical_identity() {
         let mut state = fixture();
@@ -866,9 +913,16 @@ mod tests {
         .start(state.config.extra.shutdown_rx.clone())
         .await
         .unwrap();
+        let report = runtime::TabletSession {
+            identity: DisplayOwner::Adb("SURVIVOR".into()),
+            instance: 1,
+            video_port: runtime.video_port,
+            input_port: runtime.input_port,
+        };
         state.current = Some("OLD".into());
         state.ready.insert("SURVIVOR".into());
         state.extras.insert("SURVIVOR".into(), runtime);
+        assert_eq!(state.sessions(), [report]);
         state
             .slots
             .reserve(DisplayOwner::Adb("SURVIVOR".into()), 1)

@@ -247,7 +247,7 @@ impl Fixture {
     }
     async fn active(&mut self, now: Instant) {
         timeout(Duration::from_secs(5), async {
-            while self.connections.status().is_empty() {
+            while self.connections.status().next().is_none() {
                 self.connections.poll(&mut self.slots, now).unwrap();
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }
@@ -261,7 +261,7 @@ impl Fixture {
         timeout(Duration::from_secs(5), async {
             loop {
                 self.connections.poll(&mut self.slots, now).unwrap();
-                if self.connections.status().is_empty()
+                if self.connections.status().next().is_none()
                     && self.headers.current().is_none()
                     && !first.generation.load(Ordering::Acquire)
                 {

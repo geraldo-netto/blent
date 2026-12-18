@@ -456,6 +456,7 @@ async fn t908_active_native_status_and_usb_steps_do_not_queue_adb_inventory() {
         serde_json::from_value(snapshot["sessions"].clone()).unwrap();
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].identity.peer(), Some(&peer(2)));
+    crate::monitor::tests::assert_no_snapshot_allocation(&fixture.state, &mut ledger);
     assert_eq!(
         (sessions[0].video_port, sessions[0].input_port),
         fixture.state.config.ports

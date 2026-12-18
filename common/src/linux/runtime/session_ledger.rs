@@ -1,7 +1,7 @@
 //! Process-owned snapshot of the daemon's actual tablet assignments.
 use super::{process_start, runtime_dir};
 use crate::process_stamped_file::{self, ProcessStamp, Record};
-use crate::tablets::TabletSession;
+use crate::tablets::{TabletSession, TabletSessionView, MAX_SESSIONS};
 use anyhow::{Context, Result};
 use std::path::{Path, PathBuf};
 
@@ -58,6 +58,24 @@ impl SessionLedger {
         Ok(())
     }
 
+    pub fn update_views<'a>(
+        &mut self,
+        sessions: impl IntoIterator<Item = TabletSessionView<'a>>,
+    ) -> Result<()> {
+        let mut sample = [None; MAX_SESSIONS];
+        for (index, observation) in sessions.into_iter().enumerate() {
+            let entry = sample
+                .get_mut(index)
+                .context("too many display assignments")?;
+            *entry = Some(observation);
+        }
+        let observed = sample.into_iter().flatten();
+        if same_sessions(&self.record.value.sessions, observed.clone()) {
+            return Ok(());
+        }
+        self.update(observed.map(TabletSessionView::into_owned).collect())
+    }
+
     pub fn update(&mut self, mut sessions: Vec<TabletSession>) -> Result<()> {
         crate::tablets::batch::validate(&sessions)?;
         sessions.sort_by_key(|session| session.instance);
@@ -70,6 +88,25 @@ impl SessionLedger {
         }
         Ok(())
     }
+}
+
+fn same_sessions<'a>(
+    previous: &[TabletSession],
+    observed: impl Iterator<Item = TabletSessionView<'a>>,
+) -> bool {
+    let mut matched = [false; MAX_SESSIONS];
+    let mut count = 0;
+    for session in observed {
+        let Ok(at) = previous.binary_search_by_key(&session.instance, |stored| stored.instance)
+        else {
+            return false;
+        };
+        if std::mem::replace(&mut matched[at], true) || previous[at].view() != session {
+            return false;
+        }
+        count += 1;
+    }
+    count == previous.len()
 }
 
 impl Drop for SessionLedger {

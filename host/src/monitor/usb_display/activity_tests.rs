@@ -75,7 +75,8 @@ async fn active(fixture: &mut Fixture, now: Instant) {
             .as_ref()
             .unwrap()
             .status()
-            .is_empty()
+            .next()
+            .is_none()
         {
             let native = fixture.state.config.usb.as_mut().unwrap();
             native
@@ -129,7 +130,8 @@ async fn t1051_primary_native_pause_retains_capacity_and_configuration_through_f
         .as_ref()
         .unwrap()
         .status()
-        .is_empty());
+        .next()
+        .is_none());
     assert_eq!(fixture.state.slots.closing(ticket), Some(false));
     assert!(!*fixture.runtime.stop_tx.borrow());
     published.send_replace(observation(false, 3, &mut feed));
@@ -149,7 +151,8 @@ async fn t1051_primary_native_pause_retains_capacity_and_configuration_through_f
         .as_ref()
         .unwrap()
         .status()
-        .is_empty());
+        .next()
+        .is_none());
     assert!(!*fixture.runtime.stop_tx.borrow());
     fixture.stop().await;
 }

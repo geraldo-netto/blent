@@ -10,7 +10,7 @@ use anyhow::{ensure, Result};
 use blent_config::{
     connection::registration_client::Factory as Registration,
     credentials::Entropy,
-    tablets::{Identity, TabletSession},
+    tablets::{IdentityView, TabletSessionView},
 };
 use std::time::{Duration, Instant};
 mod activity;
@@ -177,9 +177,9 @@ impl Session {
                 .map_or(State::Retiring, Display::state)
         }
     }
-    pub fn status(&self) -> Option<TabletSession> {
-        (self.state() == State::Active).then(|| TabletSession {
-            identity: Identity::UsbPeer(self.request.candidate.peer().clone()),
+    pub fn status(&self) -> Option<TabletSessionView<'_>> {
+        (self.state() == State::Active).then(|| TabletSessionView {
+            identity: IdentityView::UsbPeer(self.request.candidate.peer()),
             instance: self.request.ticket.instance(),
             video_port: self.request.ports.0,
             input_port: self.request.ports.1,

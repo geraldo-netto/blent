@@ -92,7 +92,51 @@ pub struct TabletSession {
     pub video_port: u16,
     pub input_port: u16,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum IdentityView<'a> {
+    Adb(&'a str),
+    UsbPeer(&'a PeerId),
+}
+
+/// A session assignment borrowed from its current owner during publication.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TabletSessionView<'a> {
+    pub identity: IdentityView<'a>,
+    pub instance: u32,
+    pub video_port: u16,
+    pub input_port: u16,
+}
+
+impl TabletSessionView<'_> {
+    pub fn into_owned(self) -> TabletSession {
+        let identity = match self.identity {
+            IdentityView::Adb(serial) => Identity::Adb(serial.to_owned()),
+            IdentityView::UsbPeer(peer) => Identity::UsbPeer(peer.clone()),
+        };
+        TabletSession {
+            identity,
+            instance: self.instance,
+            video_port: self.video_port,
+            input_port: self.input_port,
+        }
+    }
+}
+
 impl TabletSession {
+    pub fn view(&self) -> TabletSessionView<'_> {
+        let identity = match &self.identity {
+            Identity::Adb(serial) => IdentityView::Adb(serial),
+            Identity::UsbPeer(peer) => IdentityView::UsbPeer(peer),
+        };
+        TabletSessionView {
+            identity,
+            instance: self.instance,
+            video_port: self.video_port,
+            input_port: self.input_port,
+        }
+    }
+
     fn validate(&self) -> Result<()> {
         self.identity.validate()?;
         ensure!(
