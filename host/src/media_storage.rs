@@ -151,6 +151,11 @@ impl AsRef<[u8]> for MediaBytes {
 }
 impl PartialEq for MediaBytes {
     fn eq(&self, other: &Self) -> bool {
+        if Arc::ptr_eq(&self.backing, &other.backing)
+            && std::ptr::eq(self.data.as_ref(), other.data.as_ref())
+        {
+            return true;
+        }
         self.data == other.data
     }
 }
@@ -164,6 +169,18 @@ impl std::fmt::Debug for MediaBytes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn t2527_equality_uses_the_visible_bytes_for_distinct_views() {
+        let data = MediaBytes::from(b"abcabcxyz".to_vec());
+        let first = data.slice(..3);
+        assert_eq!(first, data.slice(..3));
+        assert_eq!(first, data.slice(3..6));
+        assert_eq!(first, MediaBytes::from(b"abc".to_vec()));
+        assert_ne!(first, data.slice(..2));
+        assert_ne!(first, data.slice(6..));
+        assert_eq!(data.slice(..0), data.slice(3..3));
+    }
 
     #[test]
     fn t497_debug_view_and_retirement_do_not_change_storage_ownership() {
