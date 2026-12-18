@@ -1,5 +1,6 @@
 """T400: synthetic RGB desktop/text/pen pictures converted once to capture NV12."""
 import hashlib
+from itertools import repeat
 import math
 import subprocess
 from PIL import Image, ImageDraw
@@ -41,6 +42,14 @@ def paint(scene, base, number):
     return image
 
 
+def rgb_frames(scene, base, frames):
+    if scene == 'text' and frames > 0:
+        yield from repeat(base.tobytes(), frames)
+        return
+    for number in range(frames):
+        yield paint(scene, base, number).tobytes()
+
+
 def corpus(scene, args, base):
     target = args.output / (scene + '.nv12')
     command = ['ffmpeg', '-hide_banner', '-loglevel', 'warning', '-f', 'rawvideo', '-pixel_format', 'rgb24',
@@ -50,8 +59,9 @@ def corpus(scene, args, base):
     with (args.output / (scene + '-generation.log')).open('w') as log:
         child = subprocess.Popen(command, stdin=subprocess.PIPE, stderr=log)
         try:
-            for number in range(args.frames):
-                child.stdin.write(paint(scene, base, number).tobytes())
+            for frame in rgb_frames(scene, base, args.frames):
+                child.stdin.write(frame)
+                del frame
             child.stdin.close()
             if child.wait(timeout=60) != 0:
                 raise RuntimeError(f'corpus conversion failed: {scene}')
