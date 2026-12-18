@@ -7,10 +7,11 @@ from pathlib import Path
 import subprocess
 import sys
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from evidence import collect
 import generated
 import isolation
-from monitor import supervise
+from native_supervision import supervise
 from workspace import checkout_matches, snapshot, unchanged, write_json
 
 ROOT = Path(__file__).resolve().parents[2]

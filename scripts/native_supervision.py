@@ -8,7 +8,7 @@ import sys
 import threading
 import time
 
-from process import terminate
+from native_process_tree import terminate
 
 
 class Progress:

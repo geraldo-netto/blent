@@ -6,12 +6,38 @@ import sys
 import tempfile
 import unittest
 
-MUTATION = Path(__file__).resolve().parents[1] / 'mutation'
-sys.path.insert(0, str(MUTATION))
-from monitor import Progress, supervise
+SCRIPTS = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(SCRIPTS))
+from native_supervision import Progress, supervise
 
 
 class NativeProgressTest(unittest.TestCase):
+    def test_t2419_packaging_and_benchmarks_use_shared_supervision(self):
+        driver = '''
+from importlib import import_module
+from pathlib import Path
+import os, sys
+
+sys.path.insert(0, sys.argv[1])
+supervise = import_module(sys.argv[2]).supervise
+owner = Path(sys.modules[supervise.__module__].__file__).resolve()
+log = Path(sys.argv[2] + '.log')
+outcome = supervise([sys.executable, '-c', 'print("BLENT_PROGRESS 9")'],
+                    Path.cwd(), os.environ, log, .01)
+for value in (owner.parent, outcome['status'], outcome['code'], outcome['progress']['completed']):
+    print(value)
+'''
+        consumers = ((SCRIPTS.parent / 'packaging/appimage', 'ffmpeg_bundle'),
+                     (SCRIPTS / 'benchmarks', 'conversion'),
+                     (SCRIPTS / 'benchmarks', 'damage_replay'))
+        with tempfile.TemporaryDirectory() as directory:
+            for location, name in consumers:
+                with self.subTest(consumer=name):
+                    result = subprocess.run([sys.executable, '-I', '-c', driver, str(location), name],
+                                            cwd=directory, capture_output=True, text=True, check=True)
+                    self.assertEqual(result.stdout.splitlines(), [str(SCRIPTS), 'completed', '0', '9'])
+                    self.assertEqual((Path(directory) / f'{name}.log').read_bytes(), b'BLENT_PROGRESS 9\n')
+
     def test_t1860_generated_campaign_counts_only_completed_mutant_records(self):
         progress = Progress()
         progress.feed(b'Found 5 mutants to test\n INFO tick\n')
@@ -56,14 +82,14 @@ else:
         driver = '''
 from pathlib import Path
 import json, os, sys
-from monitor import supervise
+from native_supervision import supervise
 print(json.dumps(supervise([sys.executable, '-c', sys.argv[1], sys.argv[2]], Path.cwd(),
                            dict(os.environ), Path('worker.log'), .01)))
 '''
         for mode in ('stall', 'cancel'):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as directory:
                 result = subprocess.run([sys.executable, '-c', driver, worker, mode], cwd=directory,
-                                        env=dict(os.environ, PYTHONPATH=str(MUTATION)), capture_output=True)
+                                        env=dict(os.environ, PYTHONPATH=str(SCRIPTS)), capture_output=True)
                 if mode == 'stall':
                     import json
                     self.assertEqual(result.returncode, 0, result.stderr)

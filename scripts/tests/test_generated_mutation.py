@@ -8,7 +8,8 @@ import threading
 import unittest
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mutation'))
+SCRIPTS = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(SCRIPTS / 'mutation'), str(SCRIPTS)]
 import generated
 from generated_edits import edit, MARKER
 from workspace import private_unchanged

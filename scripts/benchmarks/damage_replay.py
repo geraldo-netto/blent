@@ -8,8 +8,8 @@ import platform
 import subprocess
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mutation'))
-from monitor import supervise
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from native_supervision import supervise
 
 ROOT = Path(__file__).resolve().parents[2]
 VARIANTS = {

@@ -7,7 +7,7 @@ import threading
 import isolation
 from evidence import identity
 from generated_edits import edit
-from monitor import cancellation, supervise
+from native_supervision import cancellation, supervise
 from workspace import private_unchanged, write_json
 
 

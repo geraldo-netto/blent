@@ -8,9 +8,10 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mutation'))
+SCRIPTS = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(SCRIPTS / 'mutation'), str(SCRIPTS)]
 import evidence
-from monitor import supervise
+from native_supervision import supervise
 import run as mutation
 
 

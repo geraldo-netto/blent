@@ -13,8 +13,9 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import isolation
-from monitor import supervise
+from native_supervision import supervise
 from run import ROOT, environment, positive
 from workspace import checkout_matches, fingerprint, snapshot, unchanged, write_json
 

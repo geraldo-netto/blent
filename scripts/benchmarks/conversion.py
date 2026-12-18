@@ -11,8 +11,8 @@ import tempfile
 
 from conversion_sources import copy_sources
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'mutation'))
-from monitor import supervise
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from native_supervision import supervise
 from native_benchmark import (STRICT_C_FLAGS, alternating_order, build_c, compiler_version,
                               host_provenance, persist_report, sha256, source_hashes)
 

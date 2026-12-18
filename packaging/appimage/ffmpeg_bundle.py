@@ -18,8 +18,8 @@ import tempfile
 
 import tools
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts/mutation'))
-from monitor import supervise
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'scripts'))
+from native_supervision import supervise
 
 FLAGS = ['--disable-shared', '--enable-static', '--enable-pic', '--disable-autodetect',
          '--disable-doc', '--disable-debug', '--disable-ffplay', '--enable-gpl',
