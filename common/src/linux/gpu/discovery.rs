@@ -1,5 +1,7 @@
 //! One poll-owner cache: bounded current identities and labels, never device handles.
-use super::{device_label, pci_database, Adapter, Backend, Device, Path, PathBuf};
+use super::{
+    device_label, pci::Products, pci_database, pci_id, Adapter, Backend, Device, Path, PathBuf,
+};
 use std::{
     ffi::CString,
     io::{self, Read},
@@ -85,10 +87,14 @@ impl Discovery {
             return;
         }
         let database = database();
+        let products = Products::collect(
+            database.lines(),
+            sources.iter().map(|source| pci_id(&source.event)),
+        );
         self.labels = sources
             .into_iter()
             .map(|source| {
-                let text = device_label(&source.identity, &source.event, &database);
+                let text = device_label(&source.identity, &source.event, &products);
                 Label { source, text }
             })
             .collect();

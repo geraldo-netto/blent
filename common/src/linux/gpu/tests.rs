@@ -37,14 +37,15 @@ fn t727_discovery_checks_stable_identity_permissions_and_native_bounds() {
     let long = format!("{}-render", "a".repeat(200));
     symlink("../renderD128", dri.join("by-path").join(long)).unwrap();
     assert_eq!(discover_in(&dri, &sys, |_| true).len(), 1);
+    let no_products = pci::Products::collect(std::iter::empty(), std::iter::empty());
     for (id, expected) in [
         ("8086:1234", "Intel"),
         ("10DE:0011", "NVIDIA"),
         ("ABCD:0000", "GPU"),
     ] {
-        assert!(device_label("id", &format!("PCI_ID={id}"), "").starts_with(expected));
+        assert!(device_label("id", &format!("PCI_ID={id}"), &no_products).starts_with(expected));
     }
-    assert!(device_label("id", "", "").contains("unknown driver"));
+    assert!(device_label("id", "", &no_products).contains("unknown driver"));
     std::fs::remove_file(sys.join("renderD128/device/uevent")).unwrap();
     assert_eq!(discover_in(&dri, &sys, |_| true).len(), 1);
     let native = discover(); // Actual Linux inventory and read/write permission check.
@@ -220,15 +221,20 @@ fn t2586_descriptor_scan_keeps_catalog_precedence_and_stops_at_the_first_device(
 #[test]
 fn t727_pci_names_are_optional_bounded_and_do_not_cross_vendor_sections() {
     let data = "1002  AMD\n\t73ff  Radeon RX 6600 XT\n\t\t1002 0001  Variant\n\n8086  Intel\n\t73ff  Other product\n";
-    assert_eq!(pci_product(data, "1002:73FF"), Some("Radeon RX 6600 XT"));
-    assert_eq!(pci_product(data, "8086:73FF"), Some("Other product"));
-    for invalid in ["", "1002", "1002:ffff", "ffff:73ff", ":", "1002:73ff:00"] {
-        assert!(pci_product(data, invalid).is_none());
+    let invalid = ["", "1002", "1002:ffff", "ffff:73ff", ":", "1002:73ff:00"];
+    let requests = ["1002:73FF", "8086:73FF"].into_iter().chain(invalid);
+    let products = pci::Products::collect(data.lines(), requests);
+    assert_eq!(products.find("1002:73FF"), Some("Radeon RX 6600 XT"));
+    assert_eq!(products.find("8086:73FF"), Some("Other product"));
+    for invalid in invalid {
+        assert!(products.find(invalid).is_none());
     }
-    assert!(
-        device_label("pci-first-render", "PCI_ID=1002:73FF\nDRIVER=amdgpu", data)
-            .contains("Radeon RX 6600 XT")
-    );
+    assert!(device_label(
+        "pci-first-render",
+        "PCI_ID=1002:73FF\nDRIVER=amdgpu",
+        &products
+    )
+    .contains("Radeon RX 6600 XT"));
     let root = tempfile::tempdir().unwrap();
     let file = root.path().join("pci.ids");
     assert_eq!(pci_database(&[&file]), "");
@@ -236,6 +242,73 @@ fn t727_pci_names_are_optional_bounded_and_do_not_cross_vendor_sections() {
     assert_eq!(pci_database(&[&root.path().join("absent"), &file]), data);
     std::fs::write(&file, vec![b'x'; 4 * 1024 * 1024 + 1]).unwrap();
     assert_eq!(pci_database(&[&file]).len(), 4 * 1024 * 1024);
+}
+
+#[test]
+fn t2588_scan_keeps_first_matching_vendor_and_product_records() {
+    let rows = [
+        "1002  First vendor",
+        "# comment",
+        "\t73ff  First product",
+        "\t73ff  Duplicate product",
+        "\t\t1002 1234  Subsystem",
+        "",
+        "\t1234  After comment and blank",
+        "1002  Second vendor",
+        "\t5678  Absent from first section",
+        "8086  Intel",
+        "\t890a  Intel product",
+        "C 00  Class",
+    ];
+    let visited = std::cell::Cell::new(0);
+    let products = pci::Products::collect(
+        rows.into_iter().inspect(|_| visited.set(visited.get() + 1)),
+        [
+            "1002:73FF",
+            "1002:1234",
+            "1002:5678",
+            "8086:890A",
+            "FFFF:0001",
+        ]
+        .into_iter(),
+    );
+    assert_eq!(visited.get(), rows.len());
+    assert_eq!(products.find("1002:73ff"), Some("First product"));
+    assert_eq!(products.find("1002:1234"), Some("After comment and blank"));
+    assert_eq!(products.find("1002:5678"), None);
+    assert_eq!(products.find("8086:890a"), Some("Intel product"));
+    assert_eq!(products.find("ffff:0001"), None);
+}
+
+#[test]
+fn t2588_scan_stops_after_the_requested_results_are_found() {
+    let rows = ["1002  AMD", "\t73ff  Found", "\t1234  Unneeded tail"];
+    let visited = std::cell::Cell::new(0);
+    let products = pci::Products::collect(
+        rows.into_iter().inspect(|_| visited.set(visited.get() + 1)),
+        ["1002:73FF", "1002:73ff"].into_iter(),
+    );
+    assert_eq!(visited.get(), 2);
+    assert_eq!(products.find("1002:73ff"), Some("Found"));
+    let unknown = pci::Products::collect(rows.into_iter(), ["not a PCI ID"].into_iter());
+    assert_eq!(unknown.find("not a PCI ID"), None);
+}
+
+#[test]
+fn t2588_scan_stops_after_the_first_section_for_a_missing_product() {
+    let rows = [
+        "1002  AMD",
+        "\t73ff  Other product",
+        "1002  Duplicate",
+        "\t1234  Too late",
+    ];
+    let visited = std::cell::Cell::new(0);
+    let products = pci::Products::collect(
+        rows.into_iter().inspect(|_| visited.set(visited.get() + 1)),
+        ["1002:1234"].into_iter(),
+    );
+    assert_eq!(visited.get(), 3);
+    assert_eq!(products.find("1002:1234"), None);
 }
 
 fn discover_in(dri: &Path, sys: &Path, accessible: impl Fn(&Path) -> bool) -> Vec<Device> {

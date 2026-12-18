@@ -12,6 +12,7 @@ pub struct Device {
 }
 
 mod discovery;
+mod pci;
 #[cfg(test)]
 use discovery::permissions;
 pub use discovery::{discover, Discovery};
@@ -26,11 +27,15 @@ pub fn catalog(devices: &[Device]) -> Catalog {
     }
 }
 
-fn device_label(identity: &str, event: &str, database: &str) -> String {
-    let pci = event
+fn pci_id(event: &str) -> &str {
+    event
         .lines()
         .find_map(|line| line.strip_prefix("PCI_ID="))
-        .unwrap_or("unknown");
+        .unwrap_or("unknown")
+}
+
+fn device_label(identity: &str, event: &str, products: &pci::Products<'_>) -> String {
+    let pci = pci_id(event);
     let vendor = match pci.split(':').next().unwrap_or("") {
         "1002" => "AMD",
         "8086" => "Intel",
@@ -41,7 +46,7 @@ fn device_label(identity: &str, event: &str, database: &str) -> String {
         .lines()
         .find_map(|line| line.strip_prefix("DRIVER="))
         .unwrap_or("unknown driver");
-    let product = pci_product(database, pci).unwrap_or(pci);
+    let product = products.find(pci).unwrap_or(pci);
     let product: String = product.chars().take(256).collect();
     let driver: String = driver.chars().take(128).collect();
     format!("{vendor} {product} · {driver} · {identity}")
@@ -54,19 +59,6 @@ fn pci_database(paths: &[&Path]) -> String {
         let _ = file.take(4 * 1024 * 1024).read_to_string(&mut text);
     }
     text
-}
-
-fn pci_product<'a>(database: &'a str, pci: &str) -> Option<&'a str> {
-    let (vendor, device) = pci.split_once(':')?;
-    let vendor = format!("{}  ", vendor.to_ascii_lowercase());
-    let device = format!("\t{}  ", device.to_ascii_lowercase());
-    let mut lines = database
-        .lines()
-        .skip_while(|line| !line.starts_with(&vendor));
-    lines.next()?;
-    lines
-        .take_while(|line| line.starts_with(['\t', '#']) || line.is_empty())
-        .find_map(|line| line.strip_prefix(&device))
 }
 
 /// Observations are current owned FFmpeg arguments plus opened render descriptors.
