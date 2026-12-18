@@ -404,6 +404,17 @@ output allocation. The regression checks every RGBA byte on seven
 source shapes, including single-row, single-column and odd-sized
 destinations.
 
+T2544 uses the direct egui RGBA upload conversion for previews with
+known opaque webcam pixels. Caller-supplied RGBA still applies egui's
+alpha conversion. The benchmark includes construction and queuing one
+upload on an existing texture handle in pinned egui 0.32.3. Across
+11 paired release batches, median elapsed time at 640×360 fell from
+197.5 to 94.2 µs and at 640×640 from 354.2 to 167.7 µs.
+At 640×360 both paths made three allocation requests totaling 921,888 B
+per upload in a separate 20-upload sample. The texture regression checks
+opaque and mixed alpha bytes, skips repeat uploads for the same frame
+and confirms texture retirement. The probe excludes the GPU transfer.
+
 ### Camera output initialization
 
 T2546 fills the luma and chroma planes of the session's shared black

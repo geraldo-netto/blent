@@ -9,6 +9,7 @@ pub struct CameraPreview {
     lens: Lens,
     size: [usize; 2],
     rgba: Vec<u8>,
+    guaranteed_opaque: bool,
     created: std::time::Instant,
 }
 
@@ -26,6 +27,7 @@ impl CameraPreview {
             lens,
             size,
             rgba,
+            guaranteed_opaque: false,
             created: std::time::Instant::now(),
         })
     }
@@ -42,6 +44,11 @@ impl CameraPreview {
     }
     pub fn rgba(&self) -> &[u8] {
         &self.rgba
+    }
+
+    /// Planar webcam pixels guarantee opaque alpha. Supplied RGBA may contain any alpha.
+    pub fn guaranteed_opaque(&self) -> bool {
+        self.guaranteed_opaque
     }
 
     pub fn from_yuv420(
@@ -63,6 +70,7 @@ impl CameraPreview {
         append_thumbnail(bytes, width, height, size, &mut rgba);
         let mut preview = Self::new(lens, size, rgba)?;
         preview.created = published;
+        preview.guaranteed_opaque = true;
         Ok(preview)
     }
 }

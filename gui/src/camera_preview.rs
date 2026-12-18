@@ -59,7 +59,11 @@ impl Preview {
         {
             return;
         }
-        let image = egui::ColorImage::from_rgba_unmultiplied(frame.size(), frame.rgba());
+        let image = if frame.guaranteed_opaque() {
+            egui::ColorImage::from_rgba_premultiplied(frame.size(), frame.rgba())
+        } else {
+            egui::ColorImage::from_rgba_unmultiplied(frame.size(), frame.rgba())
+        };
         if let Some(texture) = &mut self.texture {
             texture.set(image, egui::TextureOptions::LINEAR);
         } else {
@@ -92,6 +96,60 @@ mod tests {
         ] {
             assert_eq!(display_size(available, source.into()), expected.into());
         }
+    }
+
+    #[test]
+    fn t2544_texture_upload_preserves_alpha_bytes_and_frame_identity() {
+        let context = egui::Context::default();
+        let mut preview = Preview::default();
+        let opaque = CameraPreview::from_yuv420(
+            Lens::Rear,
+            2,
+            2,
+            &[16, 235, 81, 145, 90, 240],
+            std::time::Instant::now(),
+        )
+        .unwrap();
+        let mixed = CameraPreview::new(
+            Lens::Rear,
+            [2, 2],
+            vec![
+                200, 30, 50, 127, 90, 75, 120, 0, 0, 70, 255, 255, 1, 2, 3, 1,
+            ],
+        )
+        .unwrap();
+        assert!(opaque.guaranteed_opaque());
+        assert!(!mixed.guaranteed_opaque());
+        for frame in [Arc::new(opaque), Arc::new(mixed)] {
+            let expected = egui::ColorImage::from_rgba_unmultiplied(frame.size(), frame.rgba());
+            let update = context.run(egui::RawInput::default(), |ctx| {
+                preview.update(ctx, Some(frame.clone()));
+            });
+            let id = preview.texture.as_ref().unwrap().id();
+            let delta = update
+                .textures_delta
+                .set
+                .iter()
+                .find(|(texture, _)| *texture == id)
+                .unwrap();
+            let egui::ImageData::Color(image) = &delta.1.image;
+            assert_eq!(image.pixels, expected.pixels);
+            assert!(Arc::ptr_eq(preview.frame.as_ref().unwrap(), &frame));
+            let unchanged = context.run(egui::RawInput::default(), |ctx| {
+                preview.update(ctx, Some(frame.clone()));
+            });
+            assert!(unchanged
+                .textures_delta
+                .set
+                .iter()
+                .all(|(texture, _)| *texture != id));
+        }
+
+        let id = preview.texture.as_ref().unwrap().id();
+        let retired = context.run(egui::RawInput::default(), |ctx| {
+            preview.maintain(ctx, false)
+        });
+        assert!(retired.textures_delta.free.contains(&id));
     }
 
     #[test]
