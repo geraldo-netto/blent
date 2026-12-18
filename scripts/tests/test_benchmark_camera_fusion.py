@@ -1,5 +1,6 @@
 """Fault and evidence checks for the local camera fusion pipe replay."""
-from contextlib import contextmanager
+from contextlib import contextmanager, redirect_stdout
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -41,6 +42,33 @@ def observed_pipe():
 
 
 class CameraFusionTest(unittest.TestCase):
+    def test_t2401_rejected_fused_filter_is_not_evidence_of_a_pipe_stall(self):
+        command_for = FUSION.trial_command
+
+        def rejected_filter(path, fused, sink):
+            command = command_for(path, fused, sink)
+            if fused:
+                command[command.index('-filter_complex') + 1] = '[0:v]fixture_filter_does_not_exist[p]'
+            return command
+
+        stdout = io.StringIO()
+        with patch.object(FUSION, 'trial_command', side_effect=rejected_filter), redirect_stdout(stdout):
+            with self.assertRaisesRegex(RuntimeError, 'Fused FFmpeg.*fixture_filter_does_not_exist'):
+                FUSION.main()
+        self.assertEqual(stdout.getvalue(), '')
+
+    def test_t2401_stall_requires_a_live_observation_and_blocked_sink(self):
+        independent = dict(complete_preview_frames=300, exit_code=0)
+        fused = dict(complete_preview_frames=12, first_byte_ms=50, preview_closed=False, intentionally_stopped=True, stderr='',
+                     sink=dict(capacity_bytes=65536, pending_bytes=61696, write_poll_ready=False))
+        FUSION.verify_trials(independent, fused)
+        for change in (dict(preview_closed=True), dict(intentionally_stopped=False),
+                       dict(complete_preview_frames=300), dict(first_byte_ms=None), dict(stderr='fixture filter failure'),
+                       dict(sink=dict(fused['sink'], write_poll_ready=True)),
+                       dict(sink=dict(fused['sink'], pending_bytes=0))):
+            with self.subTest(change=change), self.assertRaises(RuntimeError):
+                FUSION.verify_trials(independent, dict(fused, **change))
+
     def test_t2400_spawn_failure_closes_both_owned_pipe_ends(self):
         failure = OSError('fixture could not start camera process')
         with observed_pipe() as descriptors, patch.object(subprocess, 'Popen', side_effect=failure):
