@@ -554,6 +554,15 @@ with three exact repeats. Normalization took 54.8 versus 34.6 ns per
 packet on that stream and produced byte-identical output. Android encoder
 repeat frequency varies with the source codec.
 
+T2628 keeps one correction table per camera decoder, keyed on exact
+gamma bits and strength. Full input metering and smoothing still run
+as applicable on each frame. On x86-64 the decoder's inline brightness
+state grew from 40 to 304 B with no added allocation. Eleven paired
+50,000-frame hosted release batches at 640×360 measured settled Manual
+metering at 1.80 µs versus 31.3 ns per frame with 50,000 cache hits.
+Varying Auto metering took 5.14 versus 5.13 µs with one hit in 50,000
+frames. Off remained near 21 ns. These timings exclude pixel writes.
+
 ### Native encoder output reads
 
 T2616 allows up to 8 KiB of read-ahead per native encoder worker.

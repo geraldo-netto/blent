@@ -1,6 +1,7 @@
 //! Optional center-metered shadow lift for bounded, limited-range YUV420 frames.
 //! One decoder owns this scalar state. Each call exclusively borrows a complete
-//! unpublished frame; no buffer, reference, callback or native resource is retained.
+//! unpublished frame. It retains one correction table, with no frame borrow
+//! or native resource held between calls.
 use super::{CameraProfile, ShadowMode};
 use anyhow::{ensure, Result};
 
@@ -12,6 +13,12 @@ pub struct AutoBrightness {
     blend: f32,
     mode: ShadowMode,
     strength: u8,
+    cached: Option<CachedCorrection>,
+}
+
+struct CachedCorrection {
+    key: (u32, u8),
+    table: Option<[u8; 256]>,
 }
 
 impl AutoBrightness {
@@ -32,6 +39,7 @@ impl AutoBrightness {
             gamma: 1.0,
             mode: profile.shadow_mode,
             strength: profile.shadow_strength,
+            cached: None,
             // Approximately 0.3 seconds to settle 63% of an exposure change.
             blend: 1.0 - (-1.0 / (profile.fps as f32 * 0.3)).exp(),
         })
@@ -77,13 +85,21 @@ impl AutoBrightness {
         self.gamma += (target - self.gamma) * self.blend;
     }
 
-    fn correction(&self) -> Option<[u8; 256]> {
+    fn correction(&mut self) -> Option<[u8; 256]> {
         if self.strength == 0 || self.gamma == 1.0 {
             return None;
         }
+        let key = (self.gamma.to_bits(), self.strength);
+        if let Some(cached) = &self.cached {
+            if cached.key == key {
+                return cached.table;
+            }
+        }
         let table = curve(self.gamma, self.strength);
         // Rounding can also leave the entire mapping unchanged near unity.
-        table.iter().copied().ne(0..=u8::MAX).then_some(table)
+        let table = table.iter().copied().ne(0..=u8::MAX).then_some(table);
+        self.cached = Some(CachedCorrection { key, table });
+        table
     }
 
     fn center_luma(&self, luma: &[u8]) -> f32 {

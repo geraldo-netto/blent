@@ -267,3 +267,75 @@ fn t2529_identity_preserves_all_bytes_and_smoothing() {
         }
     }
 }
+
+#[test]
+fn t2628_settled_manual_gamma_uses_one_exact_curve() {
+    let profile = CameraProfile {
+        shadow_mode: ShadowMode::Manual,
+        shadow_strength: 79,
+        ..profile()
+    };
+    let source = frame(&profile, 40);
+    let mut adjustment = AutoBrightness::new(&profile).unwrap();
+    let mut previous = None;
+    for _ in 0..180 {
+        previous = adjustment.meter(&source).unwrap();
+    }
+    let gamma = adjustment.gamma;
+    let before = CURVES.get();
+    for _ in 0..16 {
+        assert_eq!(adjustment.meter(&source).unwrap(), previous);
+        assert_eq!(adjustment.gamma, gamma);
+    }
+    assert!(previous.is_some());
+    assert_eq!(CURVES.get() - before, 0);
+}
+
+#[test]
+fn t2628_mode_and_strength_changes_keep_uncached_output_and_metering() {
+    let profile = profile();
+    let mut adjustment = AutoBrightness::new(&profile).unwrap();
+    let mut reference = AutoBrightness::new(&profile).unwrap();
+    for (mode, strength) in [
+        (ShadowMode::Manual, 80),
+        (ShadowMode::Manual, 1),
+        (ShadowMode::Manual, 0),
+        (ShadowMode::Auto, 80),
+        (ShadowMode::Off, 80),
+        (ShadowMode::Auto, 80),
+    ] {
+        adjustment.update(mode, strength).unwrap();
+        reference.update(mode, strength).unwrap();
+        for level in [40, 40, 120, 35, 160, 235] {
+            let mut input = frame(&profile, level);
+            for (index, byte) in input[..256].iter_mut().enumerate() {
+                *byte = index as u8;
+            }
+            let mut expected = input.clone();
+            reference.cached = None;
+            reference.apply(&mut expected).unwrap();
+            adjustment.apply(&mut input).unwrap();
+            assert_eq!(
+                input, expected,
+                "mode={mode:?} strength={strength} level={level}"
+            );
+            assert_eq!(adjustment.gamma, reference.gamma);
+        }
+    }
+}
+
+#[test]
+fn t2628_rounded_identity_is_an_exact_reusable_result() {
+    let profile = profile();
+    let mut adjustment = AutoBrightness::new(&profile).unwrap();
+    adjustment.update(ShadowMode::Manual, 1).unwrap();
+    adjustment.gamma = 0.999;
+    let before = CURVES.get();
+    assert_eq!(adjustment.correction(), None);
+    assert_eq!(adjustment.correction(), None);
+    assert_eq!(CURVES.get() - before, 1);
+    adjustment.update(ShadowMode::Manual, 100).unwrap();
+    adjustment.gamma = 0.45;
+    assert!(adjustment.correction().is_some());
+    assert_eq!(CURVES.get() - before, 2);
+}
