@@ -500,6 +500,17 @@ misses and both blocks delivered in order. The overlap fixes both
 arrival points at the encoder boundary to assess the ownership
 difference. It gives no production miss-rate estimate.
 
+T2557 keeps one mutable speaker output record and writes a shared
+immutable silence record when the queue is empty. The optimized loop
+clears the 1945 B mutable record once before entering the loop. Each
+successful audio encode overwrites the entire record. Eleven hosted
+release batches of 640,000 records per workload compared a per-cycle
+clear, a silence-only clear, and static silence. The median costs were
+33.8, 21.0, and 21.0 ns/record with all audio, and 23.2, 16.8, and
+10.6 ns with alternating audio and silence. The pure-silence path
+chooses the static buffer without touching a mutable payload. These are
+record preparation costs before pipe writes and pacing.
+
 ### Camera packet receipt reads
 
 T2549 reads the complete nine-byte frame receipt before validating its

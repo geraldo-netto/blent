@@ -149,19 +149,24 @@ fn output(
     epoch: Instant,
     running: &AtomicBool,
 ) -> Result<()> {
+    static SILENCE: [u8; Direction::Speakers.pipe_record_bytes()] =
+        [0; Direction::Speakers.pipe_record_bytes()];
+    let mut packet = [0; Direction::Speakers.pipe_record_bytes()];
     let mut due = Instant::now();
     while running.load(Ordering::Acquire) {
-        let mut packet = [0; Direction::Speakers.pipe_record_bytes()];
         let block = queue
             .lock()
             .map_err(|_| anyhow::anyhow!("audio queue poisoned"))?
             .pop(epoch.elapsed().as_millis() as u64)?;
-        if let Some(block) = block {
+        let record = if let Some(block) = block {
             #[cfg(test)]
             tests::observe_encoding_queue(queue);
             block.encode_pipe(&mut packet)?;
-        }
-        writer.write_all(&packet)?;
+            &packet
+        } else {
+            &SILENCE
+        };
+        writer.write_all(record)?;
         writer.flush()?;
         due += Duration::from_millis(10);
         // Slow readers cannot accumulate a burst of old pacing deadlines.
@@ -243,6 +248,78 @@ mod tests {
             writer.received,
             vec![0; Direction::Speakers.pipe_record_bytes()]
         );
+    }
+
+    struct PipeRecords<'a> {
+        running: &'a AtomicBool,
+        records: Vec<Vec<u8>>,
+        stop_after: usize,
+    }
+
+    impl Write for PipeRecords<'_> {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.records.push(bytes.to_vec());
+            if self.records.len() == self.stop_after {
+                self.running.store(false, Ordering::Release);
+            }
+            Ok(bytes.len())
+        }
+
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+
+    fn clocked_block(clock_epoch: u64) -> PcmBlock {
+        let mut block = PcmBlock::from_le_bytes(Direction::Speakers, &[7; BYTES]).unwrap();
+        block.clock = Some(blent_config::audio::ClockSample {
+            epoch: clock_epoch,
+            frames: 123,
+            nanos: 987_654,
+        });
+        block
+    }
+
+    #[test]
+    fn t2557_silence_after_clocked_audio_has_no_pcm_or_clock_bytes() {
+        let queue = Mutex::new(PcmQueue::new(AudioProfile::new(Direction::Speakers)).unwrap());
+        queue.lock().unwrap().push(clocked_block(77), 0).unwrap();
+        let running = AtomicBool::new(true);
+        let mut writer = PipeRecords {
+            running: &running,
+            records: Vec::new(),
+            stop_after: 2,
+        };
+        output(&mut writer, &queue, Instant::now(), &running).unwrap();
+        let [audio, silence] = writer.records.as_slice() else {
+            panic!("expected two records")
+        };
+        assert_eq!(audio[0], 0);
+        assert_eq!(&audio[1..9], &77u64.to_be_bytes());
+        assert_eq!(&audio[9..17], &123u64.to_be_bytes());
+        assert_eq!(&audio[17..25], &987_654u64.to_be_bytes());
+        assert_eq!(&audio[25..], &[7; BYTES]);
+        assert_eq!(silence, &vec![0; Direction::Speakers.pipe_record_bytes()]);
+    }
+
+    #[test]
+    fn t2557_bad_clock_cannot_write_previously_encoded_audio() {
+        let queue = Mutex::new(PcmQueue::new(AudioProfile::new(Direction::Speakers)).unwrap());
+        {
+            let mut queue = queue.lock().unwrap();
+            queue.push(clocked_block(77), 0).unwrap();
+            queue.push(clocked_block(0), 0).unwrap();
+        }
+        let running = AtomicBool::new(true);
+        let mut writer = PipeRecords {
+            running: &running,
+            records: Vec::new(),
+            stop_after: 2,
+        };
+        let fault = output(&mut writer, &queue, Instant::now(), &running).unwrap_err();
+        assert_eq!(fault.to_string(), "invalid native audio clock");
+        assert_eq!(writer.records.len(), 1);
+        assert_eq!(&writer.records[0][25..], &[7; BYTES]);
     }
 
     #[test]
