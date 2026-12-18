@@ -826,6 +826,29 @@ verified every rendered sample and metadata through three synthetic
 write slices. A hosted playback regression drives real partial and
 zero-progress branches before checking retirement and array reuse.
 
+T2534 resolves the contributing Android queue block and its stereo
+offset once per frame. An integral sample copies its channel pair.
+A fractional sample reads a second queue block only when it crosses
+the boundary. The original signed scalar oracle covers 128 input
+shapes including offset, phase and positive and negative drift.
+
+Two private API 36 app launches compared 14 paired 800-tick batches
+for each rate. Both paths rendered 800 blocks per batch with matching
+PCM and metadata checksums. The fixture started a producer monitor
+attempt while the renderer held the same monitor. Renderer timings
+covered the poll inside that monitor. Producer timings included the
+synchronized handoff and scheduler delay.
+
+| Drift | Median poll interval | Median producer wait | Trial p95 producer wait |
+|---:|---:|---:|---:|
+| −1,000 ppm | 31.23 to 12.63 µs | 34.66 to 15.84 µs | 39.11 to 16.20 µs |
+| +1,000 ppm | 30.41 to 11.41 µs | 34.09 to 13.62 µs | 38.70 to 14.13 µs |
+| Zero | 0.30 to 0.38 µs | 2.84 to 2.96 µs | 2.97 to 3.08 µs |
+
+Each entry is the median of the listed statistic across the paired
+batches. The fixture uses synthetic arrivals and clocks on emulated
+ART. The zero-rate control transferred aligned original arrays.
+
 T2626 resolves interleaved channel offsets once per contributing frame.
 It reads across queue blocks only when a fractional sample actually
 straddles the boundary. Integral samples copy one channel span.

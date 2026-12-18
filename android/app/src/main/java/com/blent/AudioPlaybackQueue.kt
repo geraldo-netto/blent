@@ -76,20 +76,30 @@ internal class AudioPlaybackQueue(targetMs: Int, private val clock: () -> Long) 
         val samples = correctionSamples ?: ShortArray(960).also { correctionSamples = it }
         for (frame in 0 until 480) {
             val position = phase + frame * step
-            val index = position / 1_000_000
-            val fraction = position % 1_000_000
-            for (channel in 0..1) {
-                val first = sample(index.toInt(), channel)
-                val next = sample(index.toInt() + if (fraction != 0L) 1 else 0, channel)
-                samples[frame * 2 + channel] = (first + (next - first) * fraction / 1_000_000).toShort()
-            }
+            val index = offset + (position / 1_000_000).toInt()
+            interpolateStereo(samples, frame * 2, index, position % 1_000_000)
         }
         return samples
     }
-    private fun sample(frame: Int, channel: Int): Long {
-        val at = offset + frame
-        return blocks[at / 480].samples[(at % 480) * 2 + channel].toLong()
+
+    private fun interpolateStereo(samples: ShortArray, target: Int, index: Int, fraction: Long) {
+        val block = index / 480
+        val source = (index % 480) * 2
+        val first = blocks[block].samples
+        if (fraction == 0L) {
+            samples[target] = first[source]
+            samples[target + 1] = first[source + 1]
+            return
+        }
+        val nextOffset = (source + 2) % 960
+        val next = if (nextOffset == 0) blocks[block + 1].samples else first
+        samples[target] = interpolateSample(first[source], next[nextOffset], fraction)
+        samples[target + 1] = interpolateSample(first[source + 1], next[nextOffset + 1], fraction)
     }
+
+    private fun interpolateSample(first: Short, next: Short, fraction: Long): Short =
+        (first + (next - first) * fraction / 1_000_000).toShort()
+
     private fun consume(frames: Int) {
         offset += frames
         while (offset >= 480) { blocks.removeFirst(); offset -= 480 }
