@@ -27,14 +27,17 @@ def fixture(path):
 def receive(connection, packets):
     with connection, connection.makefile('rb') as stream:
         chunk, trial, count = struct.unpack('!III', exact(stream, 12))
-        assert count == len(packets) * 10
+        if count != len(packets) * 10:
+            raise ValueError(f'unexpected replay packet count: {count}')
         connection.sendall(struct.pack('!I', count))
         start, cpu = time.monotonic_ns(), time.process_time_ns()
         for index in range(count):
             size, = struct.unpack('!I', exact(stream, 4))
             expected = packets[index % len(packets)]
-            assert size == len(expected)
-            assert exact(stream, size) == expected
+            if size != len(expected):
+                raise ValueError(f'unexpected replay packet size at index {index}: {size}')
+            if exact(stream, size) != expected:
+                raise ValueError(f'replay packet differs from the fixture at index {index}')
         connection.sendall(struct.pack('!I', count))
         return dict(chunk=chunk, trial=trial, packets=count, elapsed_ns=time.monotonic_ns()-start,
                     cpu_ns=time.process_time_ns()-cpu)

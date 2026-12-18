@@ -1,6 +1,8 @@
 """T608: validate research measurements' authentication, bounds and recovery policy."""
 import importlib.util
 import io
+import socket
+import struct
 from pathlib import Path
 import sys
 import tempfile
@@ -96,6 +98,38 @@ class SocketReplayFixtureTests(unittest.TestCase):
                     camera_socket.fixture(path)
             path.write_bytes(count + size + b'a')
             self.assertEqual(camera_socket.fixture(path), [b'a'])
+
+
+class SocketReplayReceiveTests(unittest.TestCase):
+    def test_t2638_malformed_records_never_get_a_completion_reply(self):
+        item = struct.pack('!I', 1) + b'a'
+        cases = [
+            (1, item, ValueError, b''),
+            (10, struct.pack('!I', 2) + b'aa', ValueError, struct.pack('!I', 10)),
+            (10, item * 9 + struct.pack('!I', 1) + b'b', ValueError, struct.pack('!I', 10)),
+            (10, item * 9 + struct.pack('!I', 1), EOFError, struct.pack('!I', 10)),
+        ]
+        for count, records, error, reply in cases:
+            with self.subTest(count=count, records=records):
+                server, peer = socket.socketpair()
+                with server, peer:
+                    peer.sendall(struct.pack('!III', 100, 2, count) + records)
+                    peer.shutdown(socket.SHUT_WR)
+                    with self.assertRaises(error):
+                        camera_socket.receive(server, [b'a'])
+                    with peer.makefile('rb') as stream:
+                        self.assertEqual(stream.read(), reply)
+
+    def test_t2638_correct_records_get_a_completion_reply(self):
+        server, peer = socket.socketpair()
+        records = (struct.pack('!I', 1) + b'a' + struct.pack('!I', 2) + b'bc') * 10
+        with server, peer:
+            peer.sendall(struct.pack('!III', 100, 2, 20) + records)
+            peer.shutdown(socket.SHUT_WR)
+            result = camera_socket.receive(server, [b'a', b'bc'])
+            with peer.makefile('rb') as stream:
+                self.assertEqual(stream.read(), struct.pack('!II', 20, 20))
+        self.assertEqual((result['chunk'], result['trial'], result['packets']), (100, 2, 20))
 
 
 class CurrentCameraStreamTests(unittest.TestCase):
