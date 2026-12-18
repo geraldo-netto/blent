@@ -664,6 +664,7 @@ fn t753_cursor_removal_restores_static_background() {
     harness.run("T753");
     harness.run("T753-bounds");
     harness.run("T753-shared");
+    harness.run("T2569");
 }
 
 #[test]

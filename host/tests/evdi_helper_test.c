@@ -1860,6 +1860,7 @@ int main(int argc, char **argv)
         {"T789", test_t789_owned_cursor},
         {"T753-bounds", test_t753_bounds},
         {"T753-shared", test_t753_shared},
+        {"T2569", test_t2569_snapshot_cursor_history},
         {"T293", test_t293},
         {"T290", test_t290},
         {"T279", test_t279},

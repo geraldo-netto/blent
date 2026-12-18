@@ -216,3 +216,96 @@ static void test_t753_shared(void)
     conv_pool_destroy(&g_conversion);
     pthread_cond_destroy(&g_frames.ready);
 }
+
+static unsigned t2569_dirty_area(const raw_ring_t *ring)
+{
+    unsigned area = 0;
+    for (unsigned row = 0; row < ring->height / 2; row++)
+    {
+        if (ring->dirty[0][row / 8] & (1u << (row % 8)))
+            area += 2 * (ring->spans[0][row].end - ring->spans[0][row].begin);
+    }
+    return area;
+}
+
+static unsigned t2569_converted_pixels(capture_context_t *capture, raw_ring_t *ring)
+{
+    atomic_store_explicit(fixture_slot_state(ring, 0), RAW_FREE, memory_order_release);
+    unsigned char *pixels = ring->memory + RAW_CONTROL_BYTES;
+    const unsigned size = ring->width * ring->height;
+    memset(pixels, 127, size);
+    capture->publication.pending = 1;
+    mock_monotonic_ms += 17;
+    assert(publish_shared_capture(capture) && ring->sequence == 2);
+    unsigned changed = 0;
+    for (unsigned i = 0; i < size; i++)
+        changed += pixels[i] != 127;
+    return changed;
+}
+
+static void t2569_verify_snapshot(capture_context_t *capture, raw_ring_t *ring,
+                                  struct evdi_rect damage, int count, unsigned expected)
+{
+    unsigned char previous[384];
+    memcpy(previous, ring->memory + RAW_CONTROL_BYTES, sizeof(previous));
+    t752_grabs = 1;
+    t752_count = count;
+    t752_rects[0] = damage;
+    grab_now(capture);
+    t752_grabs = 0;
+    const unsigned area = t2569_dirty_area(ring);
+    assert(memcmp(previous, ring->memory + RAW_CONTROL_BYTES, sizeof(previous)) == 0);
+    assert(*(uint32_t *)capture->framebuffer == 0xffffffff);
+    const unsigned converted = t2569_converted_pixels(capture, ring);
+    fprintf(stderr, "T2569 count=%d pending=%u converted=%u expected=%u\n", count, area, converted, expected);
+    assert(converted == expected);
+    assert(area == expected);
+}
+
+static void t2569_case(struct evdi_rect damage, int count, unsigned expected, int pending_cursor)
+{
+    frame_exchange_t frames = FRAME_EXCHANGE_INITIALIZER;
+    conv_pool_t pool = CONV_POOL_INITIALIZER;
+    atomic_int running = 1;
+    capture_context_t capture = CAPTURE_INITIALIZER(&frames, &pool, &running);
+    raw_ring_t ring = RAW_RING_INITIALIZER;
+    int pair[2];
+    assert(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_NONBLOCK, 0, pair) == 0);
+    assert(raw_ring_init(&ring, pair[0]));
+    frame_exchange_init(&frames);
+    capture.raw_ring = &ring;
+    on_mode_changed((struct evdi_mode){16, 16, 60, 32, 0x34325258}, &capture);
+    struct evdi_cursor_set event = {
+        .width = 2, .height = 2, .stride = 8, .buffer_length = 16, .enabled = 1, .pixel_format = 0x34325241};
+    event.buffer = malloc(16);
+    assert(event.buffer);
+    memset(event.buffer, 255, 16);
+    on_cursor_set(event, &capture);
+    raw_ring_t hello = ring;
+    hello.nonce = 56;
+    t418_control(&hello, pair[1], 4);
+    mock_monotonic_ms = 1000;
+    assert(service_shared_capture(&capture, POLLIN) && ring.sequence == 1);
+    assert(t2569_dirty_area(&ring) == 0);
+    if (pending_cursor)
+        raw_ring_damage(&ring, 0, 0, 2, 2, 1);
+    t2569_verify_snapshot(&capture, &ring, damage, count, expected);
+    cursor_overlay_destroy(&capture.cursor);
+    close(pair[1]);
+    raw_ring_close(&ring);
+    free(capture.framebuffer);
+    frame_exchange_free(&frames);
+    conv_pool_destroy(&pool);
+    pthread_cond_destroy(&frames.ready);
+    pthread_mutex_destroy(&frames.mutex);
+}
+
+static void test_t2569_snapshot_cursor_history(void)
+{
+    t2569_case((struct evdi_rect){8, 8, 10, 10}, 1, 4, 0);
+    t2569_case((struct evdi_rect){0}, 0, 0, 0);
+    t2569_case((struct evdi_rect){1, 1, 3, 3}, 1, 16, 0);
+    t2569_case((struct evdi_rect){0}, EVDI_DAMAGE_CAPACITY, 256, 0);
+    t2569_case((struct evdi_rect){2, 10, -4, 8}, 1, 4, 0);
+    t2569_case((struct evdi_rect){8, 8, 10, 10}, 1, 8, 1);
+}

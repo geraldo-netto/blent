@@ -1547,6 +1547,18 @@ presentation or evaluate a different sampling policy. The fixture, configured mo
 measurements and binary fingerprint are in
 `/backups/disk2/blent-work/batch7-oOy0Io/evidence/root/t2285/`.
 
+T2569 still restores and redraws an EVDI cursor around a synchronous
+snapshot. When the cursor rectangle is unchanged and the reported
+desktop damage is disjoint, it leaves the original slot damage history
+alone. In the shared-capture fixture, a disjoint 2×2 desktop update
+converted four luma pixels instead of eight on the released original
+slot. The fixture counted destination writes and preserved the leased
+pixels until that slot's release. Empty, overlapping, clipped and
+saturated snapshots converted 0, 16, 4 and 256 luma pixels in the final
+fixture. Pending cursor damage still converted its original four
+pixels alongside the disjoint update. The synchronous grab boundary
+is visible in the [tagged EVDI library source](https://github.com/DisplayLink/evdi/blob/v1.15.1/library/evdi_lib.c#L683-L733).
+
 T2582 pairs geometry and EDID requests for each connected output in the
 cursor topology read. A private single-output Xvfb fixture using x11rb
 0.13.2 returned the same CRTC geometry and EDID. The traced snapshot

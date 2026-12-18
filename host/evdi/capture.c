@@ -73,9 +73,15 @@ static void restore_cursor(capture_context_t *capture) {
     cursor_damage(capture, cursor_overlay_restore(&capture->cursor, capture->framebuffer, capture->mode_stride));
 }
 
-static void draw_cursor(capture_context_t *capture) {
-    cursor_damage(capture, cursor_overlay_draw(&capture->cursor, capture->framebuffer,
-        capture->mode_w, capture->mode_h, capture->mode_stride));
+static cursor_rect_t composite_cursor(capture_context_t *capture)
+{
+    return cursor_overlay_draw(&capture->cursor, capture->framebuffer,
+        capture->mode_w, capture->mode_h, capture->mode_stride);
+}
+
+static void draw_cursor(capture_context_t *capture)
+{
+    cursor_damage(capture, composite_cursor(capture));
 }
 
 static int capture_active(const capture_context_t *capture)
@@ -378,20 +384,56 @@ static void normalize_snapshot(capture_context_t *capture, const struct evdi_rec
     normalize_framebuffer(capture, rects, count);
 }
 
+static int cursor_rect_matches(cursor_rect_t old, cursor_rect_t current)
+{
+    return old.x1 == current.x1 && old.x2 == current.x2 &&
+        old.y1 == current.y1 && old.y2 == current.y2;
+}
+
+static int snapshot_overlaps_cursor(const capture_context_t *capture, cursor_rect_t cursor,
+                                    const struct evdi_rect *rects, int count)
+{
+    if (cursor.x1 >= cursor.x2 || cursor.y1 >= cursor.y2) return 0;
+    for (int i = 0; i < count; i++)
+    {
+        pixel_span_t x = pixel_span_clipped(rects[i].x1, rects[i].x2, capture->mode_w);
+        pixel_span_t y = pixel_span_clipped(rects[i].y1, rects[i].y2, capture->mode_h);
+        if (x.begin < cursor.x2 && cursor.x1 < x.end && y.begin < cursor.y2 && cursor.y1 < y.end)
+            return 1;
+    }
+    return 0;
+}
+
+static void snapshot_cursor_damage(capture_context_t *capture, cursor_rect_t restored,
+                                   cursor_rect_t redrawn, const struct evdi_rect *rects,
+                                   int count, int conservative)
+{
+    if (!conservative && cursor_rect_matches(restored, redrawn) &&
+        !snapshot_overlaps_cursor(capture, redrawn, rects, count))
+        return;
+    cursor_damage(capture, restored);
+    cursor_damage(capture, redrawn);
+}
+
 static void grab_snapshot(capture_context_t *capture, int full)
 {
     if (!capture_active(capture))
         return;
     struct evdi_rect rects[EVDI_DAMAGE_CAPACITY];
     int num_rects = 0;
-    restore_cursor(capture);
+    /* The synchronous grab copies pixels. Cursor events are dispatched
+       separately on this capture thread. Keep the actual restore and redraw. */
+    const cursor_rect_t restored = cursor_overlay_restore(&capture->cursor,
+        capture->framebuffer, capture->mode_stride);
     long long t0 = monotonic_us();
     evdi_grab_pixels(capture->handle, rects, &num_rects);
     long long grabbed_us = monotonic_us();
     capture->cadence.last_fallback_grab_ms = grabbed_us / 1000;
     const int saturated = num_rects >= EVDI_DAMAGE_CAPACITY;
     normalize_snapshot(capture, rects, num_rects, full || saturated);
-    draw_cursor(capture);
+    const cursor_rect_t redrawn = composite_cursor(capture);
+    snapshot_cursor_damage(capture, restored, redrawn, rects, num_rects,
+                           full || saturated || num_rects < 0);
     capture_stats_record(&capture->stats, grabbed_us - t0, num_rects > 0);
     if (num_rects > 0)
     {
