@@ -33,7 +33,7 @@ internal object AudioPipelineProbe {
                 val direct = DirectAudioPackets(7, 2)
                 val track = PipelineTrack()
                 val output = AudioOutput(AudioBufferBudget(40), { track }, focus) { 0 }
-                val chunk = PlaybackChunk(ShortArray(960) { (it * 71).toShort() }, 0, false)
+                val samples = ShortArray(960) { (it * 71).toShort() }
                 val bytes = allocated()
                 val cpu = Debug.threadCpuTimeNanos()
                 val start = System.nanoTime()
@@ -42,7 +42,7 @@ internal object AudioPipelineProbe {
                     when (mode) {
                         "packet" -> checksum += reader.read(source).samples[0]
                         "direct-parser-trial" -> checksum += direct.read(source).samples[0]
-                        else -> check(output.write(chunk) == SpeakerWrite.Written)
+                        else -> check(output.write(samples, at = 0, discontinuity = false) == SpeakerWrite.Written)
                     }
                 }
                 val elapsed = System.nanoTime() - start
@@ -69,7 +69,7 @@ internal object AudioPipelineProbe {
             val cpu = Debug.threadCpuTimeNanos()
             val start = System.nanoTime()
             repeat(100) {
-                check(output.write(PlaybackChunk(samples, SystemClock.elapsedRealtime(), false)) == SpeakerWrite.Written)
+                check(output.write(samples, at = SystemClock.elapsedRealtime(), discontinuity = false) == SpeakerWrite.Written)
             }
             val elapsed = System.nanoTime() - start
             val usedCpu = Debug.threadCpuTimeNanos() - cpu
