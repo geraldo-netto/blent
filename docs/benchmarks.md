@@ -576,6 +576,25 @@ channels per scan. Android uses the same scheduling condition. The
 hosted Rust and Android mux tests cover the original reservation,
 terminal precedence, credit and round-robin data order.
 
+T2636 keeps the seven-channel scheduler's ordered scan. A prototype
+tracked nonempty channels in a byte and examined only those queues
+while still validating every external credit. Nine paired batches of
+500,000 turns measured median caller CPU time with the production
+scheduler and the prototype.
+
+| Scheduler workload | Ordered scan | Nonempty mask |
+|---|---:|---:|
+| Empty queues | 7.11 ns | 1.76 ns |
+| Seven queues blocked by credit | 5.41 ns | 8.57 ns |
+| One pending channel, repeated cancellation | 9.32 ns | 4.95 ns |
+| Seven pending channels, repeated cancellation | 4.04 ns | 4.97 ns |
+| One fresh offer and completed reservation per turn | 14.28 ns | 18.10 ns |
+
+The prototype matched 100,000 deterministic offer, clear, credit,
+reservation and completion operations. These measurements isolate the
+scheduler. The mask saved time on empty and sparse queues, with higher
+costs on credit stalls and the complete send path.
+
 T2564 submits two borrowed ring spans when a local bridge read wraps
 and the writer supports vectored I/O. It borrows the same read until
 flush succeeds. The hosted loopback TCP fixture used a 256 KiB ring
