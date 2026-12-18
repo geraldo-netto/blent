@@ -462,6 +462,15 @@ size put median decoding of one block at 804 versus 480 ns and 256
 blocks at 183.5 versus 116.7 µs. The probe includes checksum validation
 of the decoded bytes and excludes the native RandR query.
 
+T2595 checks only enough RandR matches to decide uniqueness. Native
+input-mapping tests preserve output order and reject a second known
+owner before applying the selected card filter. The single-match fixture
+went from two allocations to zero, and ambiguous owners and outputs
+also allocate no candidate lists. A synthetic count with 64 connectors
+reduced equal-EDID comparisons from 64 to two when two owners appeared
+first. When the single owner appeared at the end, both paths made 64
+comparisons to establish uniqueness.
+
 ### Shared encoder input
 
 T2523 skips the worker's initial private planes for shared input. Across

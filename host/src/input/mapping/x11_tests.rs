@@ -90,6 +90,31 @@ END unknown
 }
 
 #[test]
+fn t2595_unique_target_selection_is_allocation_free_and_rejects_all_owners_before_card_filter() {
+    let identity = edid(1280);
+    let primary = output("DVI-I-2-1", true, &identity);
+    let duplicate = primary.clone() + &output("DVI-I-3-1", false, &identity);
+    let active = x11_active_outputs(&primary);
+    let multiple = x11_active_outputs(&duplicate);
+    let owners = [connector(1, "DVI-I-1", 1280), connector(2, "DVI-I-2", 1280)];
+    let (selected, costs) = crate::allocation_probe::measure(|| {
+        x11_target_output(false, &active, &owners[..1], Some(1))
+    });
+    assert_eq!(selected, Some("DVI-I-2-1"));
+    assert_eq!(costs.allocations, 0);
+    assert_eq!(costs.reallocations, 0);
+    let (owner_rejection, costs) =
+        crate::allocation_probe::measure(|| x11_target_output(false, &active, &owners, Some(1)));
+    assert_eq!(owner_rejection, None);
+    assert_eq!(costs.allocations, 0);
+    let (target_rejection, costs) = crate::allocation_probe::measure(|| {
+        x11_target_output(false, &multiple, &owners[..1], Some(1))
+    });
+    assert_eq!(target_rejection, None);
+    assert_eq!(costs.allocations, 0);
+}
+
+#[test]
 fn t577_provider_renaming_cannot_assign_another_tablets_output() {
     let connectors = [connector(1, "DVI-I-1", 1280), connector(2, "DVI-I-2", 1200)];
     let text = output("DVI-I-2-1", false, &connectors[0].edid)

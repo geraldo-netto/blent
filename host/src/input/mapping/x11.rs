@@ -81,16 +81,24 @@ pub(super) fn x11_active_outputs(text: &str) -> Vec<Output<'_>> {
 }
 
 fn matching_connectors<'a>(
-    output: &Output<'_>,
+    edid: &'a [u8],
     connectors: &'a [EvdiConnector],
-) -> Vec<&'a EvdiConnector> {
-    if !valid_edid(&output.edid) {
-        return Vec::new();
-    }
-    connectors
-        .iter()
-        .filter(|connector| connector.connected && connector.edid == output.edid)
-        .collect()
+) -> Option<impl Iterator<Item = &'a EvdiConnector>> {
+    valid_edid(edid).then(|| {
+        connectors
+            .iter()
+            .filter(move |connector| connector.connected && connector.edid == edid)
+    })
+}
+
+fn owned_by_card(output: &Output<'_>, connectors: &[EvdiConnector], card: Option<u32>) -> bool {
+    let Some(mut owners) = matching_connectors(&output.edid, connectors) else {
+        return false;
+    };
+    let Some(owner) = owners.next() else {
+        return false;
+    };
+    owners.next().is_none() && card.is_none_or(|card| owner.card == card)
 }
 
 pub(super) fn x11_target_output<'a>(
@@ -102,14 +110,11 @@ pub(super) fn x11_target_output<'a>(
     if pen_only {
         return physical_output(active, connectors);
     }
-    let candidates: Vec<_> = active
+    let mut candidates = active
         .iter()
-        .filter(|output| {
-            let owners = matching_connectors(output, connectors);
-            owners.len() == 1 && card.is_none_or(|card| owners[0].card == card)
-        })
-        .collect();
-    (candidates.len() == 1).then(|| candidates[0].name)
+        .filter(|output| owned_by_card(output, connectors, card));
+    let first = candidates.next()?;
+    candidates.next().is_none().then_some(first.name)
 }
 
 fn physical_output<'a>(active: &[Output<'a>], connectors: &[EvdiConnector]) -> Option<&'a str> {
@@ -123,7 +128,8 @@ fn physical_output<'a>(active: &[Output<'a>], connectors: &[EvdiConnector]) -> O
     active
         .iter()
         .filter(|output| {
-            valid_edid(&output.edid) && matching_connectors(output, connectors).is_empty()
+            matching_connectors(&output.edid, connectors)
+                .is_some_and(|mut owners| owners.next().is_none())
         })
         .max_by_key(|output| output.primary)
         .map(|output| output.name)
