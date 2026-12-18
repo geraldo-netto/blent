@@ -1423,6 +1423,36 @@ The test retained the same C producer and slot count. Each lease still
 requires its own AVBuffer. The T2571 regression checks header identity,
 metadata reset and an independently retained previous image.
 
+T2617 keeps the existing automatic selection for shared raw input.
+Five paired replays per render node drove the in-process H.264 VAAPI
+Baseline profile at 1280×800 and 60 fps, with two conversion threads.
+Each run measured 60 packets between equal warm-up and cooldowns.
+All ten pairs gave identical complete H.264 streams across FIFO and
+shared input. The table shows medians across the runs.
+
+| Node | Median frame age, FIFO / shared | Trial p95 frame age, FIFO / shared | Process CPU, FIFO / shared |
+|---|---:|---:|---:|
+| RX 6600 XT | 3.51 / 3.37 ms | 4.65 / 5.60 ms | 0.56 / 0.57 s |
+| Radeon 610M | 4.70 / 4.23 ms | 9.54 / 10.41 ms | 0.78 / 0.62 s |
+
+Frame age starts at synthetic capture and ends when the encoded
+packet is ready. Process CPU includes the producer and encoder.
+Every measured shared frame sampled one busy slot of four at
+publication. In a separate RX 6600 XT trace, 122 FIFO raw writes
+carried 187,392,000 bytes. Shared transport used 246 control writes
+and 23,616 socket bytes including setup and releases, with raw pixels
+in the mapped slots. The VAAPI adapter uploads CPU pixels in both
+cases. Shared input reduced raw transport bytes and had higher trial
+p95 frame age on each adapter.
+
+A client-only lifecycle replay on both nodes encoded exact output at
+128×128 and 1282×802. It held an original sealed frame through Stop,
+old codec closure and remapping. Releasing it could not free a new
+slot while all four successor slots were held. The original producer
+settled through EOF and wait; a fresh child and native context encoded
+and stopped independently. Display capture and installed sessions
+were outside the fixture.
+
 ### FIFO and shared replay on the updated encoder
 
 The standalone encoder benchmark now uses the production submit and drain
