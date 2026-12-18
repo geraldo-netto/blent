@@ -429,6 +429,22 @@ per upload in a separate 20-upload sample. The texture regression checks
 opaque and mixed alpha bytes, skips repeat uploads for the same frame
 and confirms texture retirement. The probe excludes the GPU transfer.
 
+T2543 retains per-preview RGBA backing. A nonblocking one-buffer
+return slot reused a backing only after the last preview reader dropped
+it. Each publication still had a distinct live `Arc` identity. A reader
+holding the first preview kept its old pixels while all 80 new previews
+were generated, with zero dropped previews in either path.
+
+Eleven paired 80-preview batches per shape isolated hosted YUV-to-RGBA
+conversion and publication. At 1280×720 with one stalled reader, calls
+fell from 160 to 83 and requested bytes from 73.73 MB to 2.77 MB. Median
+thread CPU was 56.04 ms for separate allocation and 56.36 ms for reuse.
+At 1080×1080 with a stalled reader the figures were 160 to 83 calls,
+131.08 to 4.92 MB, and 94.31 to 95.65 ms. The candidate kept one extra
+idle backing after readers drained, up to 1,638,400 bytes for the square
+thumbnail. The allocation savings did not lower conversion time in these
+batches, and the worker would hold storage while previews were idle.
+
 ### Camera output initialization
 
 T2546 fills the luma and chroma planes of the session's shared black
