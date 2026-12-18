@@ -1,5 +1,6 @@
 """T103: TCP boundaries must not change the fake tablet's protocol."""
 import importlib.util
+from contextlib import redirect_stderr
 import io
 import socket
 from pathlib import Path
@@ -48,6 +49,50 @@ class FragmentedSocket:
 
 
 class PartialIoTest(unittest.TestCase):
+    def test_t2443_selects_explicit_listener_bases_and_preserves_slot_offset(self):
+        for flags, slot, expected in [
+            ([], 1, (8892, 8893)),
+            (['--video-port', '19000', '--input-port', '20000'], 2, (19004, 20004)),
+            (['--video-port', '65529', '--input-port', '65528'], 3, (65535, 65534)),
+        ]:
+            with self.subTest(flags=flags, slot=slot):
+                self.assert_fixture_ports(flags, slot, expected)
+
+    def assert_fixture_ports(self, flags, slot, expected):
+        video_port, input_port = expected
+        control, video = FragmentedSocket([]), FragmentedSocket([])
+        argv = ['fake-tablet.py', '--slot', str(slot), *flags]
+        with patch.object(tablet.sys, 'argv', argv), \
+                patch.object(tablet, 'token_for_slot', return_value='fixture-token') as token, \
+                patch.object(tablet, 'ws_connect', return_value=control) as websocket, \
+                patch.object(tablet, 'ws_recv_text', return_value='greeting'), \
+                patch.object(tablet, 'ws_send'), \
+                patch.object(tablet.socket, 'create_connection', return_value=video) as connect, \
+                patch.object(tablet, 'observe_video', return_value=0):
+            self.assertEqual(tablet.main(), 0)
+        token.assert_called_once_with(slot)
+        self.assertEqual(websocket.call_args.args, (input_port,))
+        connect.assert_called_once_with(('127.0.0.1', video_port), timeout=10)
+        self.assertTrue(control.closed and video.closed)
+
+    def test_t2443_rejects_bad_listener_pairs_before_reading_tokens(self):
+        for flags in [
+            ['--video-port', '19000'],
+            ['--input-port', '20000'],
+            ['--video-port', '0', '--input-port', '20000'],
+            ['--video-port', '65535', '--input-port', '20000'],
+            ['--video-port', '19000', '--input-port', '19000'],
+            ['--video-port', '19000', '--input-port', '19002'],
+        ]:
+            with self.subTest(flags=flags), redirect_stderr(io.StringIO()), \
+                    patch.object(tablet.sys, 'argv', ['fake-tablet.py', *flags]), \
+                    patch.object(tablet, 'token_for_slot') as token, patch.object(tablet, 'ws_connect') as connect:
+                with self.assertRaises(SystemExit) as failure:
+                    tablet.main()
+                self.assertEqual(failure.exception.code, 2)
+                token.assert_not_called()
+                connect.assert_not_called()
+
     def test_t1567_liveness_preserves_following_media_without_render_ack(self):
         heartbeat = bytes([0, 0, 0, 2, 2, 1])
         config = struct.pack('>I', 4) + b'\x00csd'

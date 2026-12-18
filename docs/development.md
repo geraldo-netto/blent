@@ -199,7 +199,9 @@ The Linux lifecycle fixtures need private PID and mount namespaces; they use
 Windows coverage remains an explicit prerequisite in `TODO.md`.
 
 `scripts/fake-tablet.py` pretends to be a tablet on the loopback ports
-(authenticates, reports a resolution, acks frames). With
+(authenticates, reports a resolution, acks frames). For a daemon with custom
+`video_port` and `input_port` settings, pass both base ports as `--video-port`
+and `--input-port`. The script adds twice the slot number to each base. With
 `BLENT_FAKE_TABLET=fake1,fake2` and `max_tablets = 2` it exercises a
 second pipeline without a second physical tablet. It still drives the real
 host capture/encoder pipeline and can attach EVDI; it is not an isolated unit

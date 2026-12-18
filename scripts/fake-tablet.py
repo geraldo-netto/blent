@@ -18,6 +18,7 @@ DRAIN_BYTES = 64 * 1024
 MAX_UPGRADE_BYTES = 16 * 1024
 MAX_GREETING_BYTES = 64 * 1024
 SETUP_SECONDS = 5
+DEFAULT_PORTS = (8890, 8891)
 
 def runtime_dir():
     # T242: same selection order as common/src/linux/runtime.rs. This client
@@ -274,15 +275,34 @@ def token_for_slot(slot):
         return stream.read().strip()
 
 
+def ports_for_slot(video, control, slot):
+    if (video, control) == (None, None):
+        video, control = DEFAULT_PORTS
+    elif video is None or control is None:
+        raise ValueError("supply both --video-port and --input-port")
+    # Validate the earlier slots with the same two-port stride as the daemon.
+    ports = [base + 2 * index for index in range(slot + 1) for base in (video, control)]
+    if not all(1 <= port <= 65535 for port in ports):
+        raise ValueError("video and input slot ports must be between 1 and 65535")
+    if len(set(ports)) != len(ports):
+        raise ValueError("video and input listener ports overlap")
+    return ports[-2], ports[-1]
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--slot", type=int, choices=range(4), default=1)
     ap.add_argument("--seconds", type=int, default=20)
     ap.add_argument("--width", type=int, default=2560)
     ap.add_argument("--height", type=int, default=1600)
+    ap.add_argument("--video-port", type=int, help="daemon video port before the slot offset (default 8890)")
+    ap.add_argument("--input-port", type=int, help="daemon input port before the slot offset (default 8891)")
     ap.add_argument("--no-token", action="store_true", help="skip auth, to check we get dropped")
     a = ap.parse_args()
-    vport, iport = 8890 + 2 * a.slot, 8891 + 2 * a.slot
+    try:
+        vport, iport = ports_for_slot(a.video_port, a.input_port, a.slot)
+    except ValueError as error:
+        ap.error(str(error))
     token = None
     if not a.no_token:
         token = token_for_slot(a.slot)
