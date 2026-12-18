@@ -67,5 +67,4 @@ def execute(args, plan, plan_sha256, provenance, variant):
         fixture = (args.plan.parent / item['fixture']).resolve()
         trial = SimpleNamespace(serial=args.serial, output=args.output, seconds=item['seconds'], warmup=item['warmup'],
                                 burst=item.get('burst', 1), selection=item.get('selection'))
-        setattr(trial, item['scene'], fixture)
-        DEVICE.trial(trial, variant, item['profile'], item['scene'], item['rate'], item['trial'])
+        DEVICE.trial(trial, variant, item['profile'], item['scene'], item['rate'], item['trial'], fixture=fixture)

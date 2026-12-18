@@ -44,9 +44,9 @@ def remote_trial(device, package):
         device.run('shell', 'run-as', package, 'rm', '-rf', path)
 
 
-def replay_result(device, args, folder, package, profile, scene, rate):
+def replay_result(device, args, folder, package, profile, rate, *, fixture):
     with remote_trial(device, package) as (identity, path):
-        digest = device.upload(package, getattr(args, scene), path + '/stream.bin')
+        digest = device.upload(package, fixture, path + '/stream.bin')
         burst = getattr(args, 'burst', 1)
         device.launch(folder, '-S', '-W', '-n', f'{package}/com.blent.benchmark.MainActivity',
                       '--ez', 'run', 'true', '--es', 'profile', profile, '--ei', 'rate', str(rate),
@@ -62,14 +62,14 @@ def replay_result(device, args, folder, package, profile, scene, rate):
         return result
 
 
-def trial(args, variant, profile, scene, rate, number):
+def trial(args, variant, profile, scene, rate, number, *, fixture):
     folder = args.output / f'{scene}-{rate}-{number}-{variant}-{profile}'
     folder.mkdir()
     package = f'com.blent.decoderbench.{variant}'
     device = Device(args.serial)
     (folder / 'battery-before.txt').write_text(device.battery())
     started = datetime.now(timezone.utc).isoformat()
-    result = replay_result(device, args, folder, package, profile, scene, rate)
+    result = replay_result(device, args, folder, package, profile, rate, fixture=fixture)
     result.update(variant=variant, scene=scene, trial=number, host_started_utc=started,
                   host_finished_utc=datetime.now(timezone.utc).isoformat())
     (folder / 'result.json').write_text(json.dumps(result, indent=2) + '\n')
@@ -88,10 +88,11 @@ def run(args):
                     adb=device.version(),
                     fingerprint=device.fingerprint())
     (args.output / 'metadata.json').write_text(json.dumps(metadata, indent=2) + '\n')
+    fixtures = {'motion': args.motion, 'static': args.static}
     for number in range(args.trials):
-        for case, (scene, rate) in enumerate(itertools.product(['motion', 'static'], [60, 5])):
+        for case, (scene, rate) in enumerate(itertools.product(fixtures, [60, 5])):
             order = args.variants if (number + case) % 2 else list(reversed(args.variants))
             for variant, profile in order:
-                trial(args, variant, profile, scene, rate, number)
+                trial(args, variant, profile, scene, rate, number, fixture=fixtures[scene])
     # The Activity finishes its own task. Never relaunch another Activity here:
     # the user may have chosen a different app just after measurement completed.

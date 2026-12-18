@@ -143,8 +143,9 @@ class DecoderBenchmarkTests(unittest.TestCase):
     def test_t386_selected_variants_match_provenance_and_trials(self):
         with tempfile.TemporaryDirectory() as directory:
             selected = [('candidate', 'callback-unhinted')]
+            fixtures = {scene: Path(directory) / f'{scene}.bin' for scene in ('motion', 'static')}
             args = SimpleNamespace(output=Path(directory) / 'run', serial='test-device',
-                                   seconds=30, warmup=5, trials=1, variants=selected)
+                                   seconds=30, warmup=5, trials=1, variants=selected, **fixtures)
             with patch.object(BENCH.Device, 'fingerprint', return_value='test fingerprint'), \
                     patch.object(BENCH.Device, 'version', return_value='test adb'), \
                     patch.object(BENCH, 'trial') as trial:
@@ -153,6 +154,8 @@ class DecoderBenchmarkTests(unittest.TestCase):
             self.assertEqual(metadata['variants'], [list(item) for item in selected])
             self.assertEqual(trial.call_count, 4)
             self.assertEqual({call.args[1:3] for call in trial.call_args_list}, set(selected))
+            self.assertEqual([(call.args[3], call.kwargs['fixture']) for call in trial.call_args_list],
+                             [(scene, fixtures[scene]) for scene in ('motion', 'motion', 'static', 'static')])
 
 
 if __name__ == '__main__':

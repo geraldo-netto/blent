@@ -34,7 +34,8 @@ class CompletionTests(unittest.TestCase):
         device = module('decoder_device')
         with tempfile.TemporaryDirectory() as directory:
             args = SimpleNamespace(output=Path(directory) / 'output', serial='fixture', seconds=1,
-                                   warmup=0, trials=1, variants=[('candidate', 'legacy')])
+                                   warmup=0, trials=1, variants=[('candidate', 'legacy')],
+                                   motion=Path(directory) / 'motion.bin', static=Path(directory) / 'static.bin')
             with patch.object(device.Device, 'capture', return_value='fixture') as capture, \
                     patch.object(device, 'trial'), patch.object(device.Device, 'version', return_value='adb'):
                 device.run(args)

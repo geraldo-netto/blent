@@ -263,8 +263,9 @@ class CodecDeliveryTests(unittest.TestCase):
         from unittest.mock import MagicMock
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            args = SimpleNamespace(output=root, serial='stub', motion=root/'clip', warmup=0, seconds=2)
-            args.motion.write_bytes(b'clip')
+            args = SimpleNamespace(output=root, serial='stub', warmup=0, seconds=2)
+            fixture = root / 'clip'
+            fixture.write_bytes(b'clip')
             device = MagicMock()
             device.battery.return_value = device.thermal.return_value = ''
             device.capture.return_value = ''
@@ -273,5 +274,5 @@ class CodecDeliveryTests(unittest.TestCase):
                          send_fps=60, stats=dict(rendered=1), sent=1)
             device.wait_json.return_value = wrong
             with patch.object(decoder_device, 'Device', return_value=device), self.assertRaises(ValueError):
-                decoder_device.trial(args, 'candidate', 'legacy', 'motion', 60, 0)
+                decoder_device.trial(args, 'candidate', 'legacy', 'motion', 60, 0, fixture=fixture)
             self.assertFalse(any(root.rglob('result.json')))
