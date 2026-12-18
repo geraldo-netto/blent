@@ -76,7 +76,7 @@ internal fun SettingsSheet(
 
             OrientationControls(settings.orientation) { onSettingsEvent(SettingsEvent.Orientation(it)) }
 
-            if (!penOnly) {
+            if (!penOnly || pending) {
                 SettingsSection("Video stream")
                 SmoothVideoControl(settings.smoothVideo, onSettingsEvent)
                 StreamControls(bitrateMbps, fpsChoice,

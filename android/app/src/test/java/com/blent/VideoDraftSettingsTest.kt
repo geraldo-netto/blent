@@ -1,5 +1,6 @@
 package com.blent
 
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import org.junit.Assert.*
@@ -86,6 +87,51 @@ class VideoDraftSettingsTest {
         compose.onNodeWithText("30 fps").performScrollTo().assertIsDisplayed().assertIsSelected()
         compose.onNodeWithText("Apply video changes").performScrollTo().assertIsDisplayed().assertIsEnabled()
         compose.runOnIdle { assertEquals(0, dismissals) }
+    }
+
+    @Test fun t2426AcceptedModeRequestKeepsDraftAccessible() {
+        verifyModeRequestKeepsDraft(accepted = true)
+    }
+
+    @Test fun t2426RejectedModeRequestKeepsDraftAccessible() {
+        verifyModeRequestKeepsDraft(accepted = false)
+    }
+
+    @Test fun t2426RemoteModeChangeKeepsDraftAccessible() {
+        val penOnly = mutableStateOf(false)
+        val events = mutableListOf<SettingsEvent>()
+        compose.setContent { BlentTheme {
+            SettingsSheet(SettingsValues(), null, {}, penOnly.value, {}, onSettingsEvent = events::add)
+        } }
+        compose.onNodeWithText("30 fps").performScrollTo().performClick()
+        compose.runOnIdle { penOnly.value = true }
+        applyDraft()
+        compose.runOnIdle { assertEquals(listOf(SettingsEvent.Stream(null, 30)), events) }
+    }
+
+    private fun verifyModeRequestKeepsDraft(accepted: Boolean) {
+        val penOnly = mutableStateOf(false)
+        val events = mutableListOf<SettingsEvent>()
+        compose.setContent { BlentTheme {
+            SettingsSheet(SettingsValues(), null, {}, penOnly.value, {}, onSettingsEvent = { event ->
+                events.add(event)
+                if (accepted && event is SettingsEvent.Mode) penOnly.value = event.penOnly
+            })
+        } }
+        compose.onNodeWithText("30 fps").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Graphics tablet").performScrollTo().performClick()
+        compose.onNodeWithText("Keep editing").performClick()
+        if (accepted) compose.onNodeWithContentDescription("Graphics tablet").assertIsOn()
+        else compose.onNodeWithContentDescription("Graphics tablet").assertIsOff()
+        applyDraft()
+        compose.runOnIdle {
+            assertEquals(listOf(SettingsEvent.Mode(true), SettingsEvent.Stream(null, 30)), events)
+        }
+    }
+
+    private fun applyDraft() {
+        compose.onNodeWithText("30 fps").performScrollTo().assertIsSelected()
+        compose.onNodeWithText("Apply video changes").performScrollTo().assertIsEnabled().performClick()
     }
 
     @Test fun t1785UnchangedVideoActionIsDisabledAndDoneCloses() {
