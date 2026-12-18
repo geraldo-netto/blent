@@ -16,6 +16,9 @@ macro_rules! copied {
     };
 }
 
+#[path = "annex_b_key.rs"]
+mod key;
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum NalKind {
     Sps,
@@ -65,7 +68,7 @@ impl AnnexBPacketizer {
         #[cfg(test)]
         crate::allocation_probe::scanned(input.len());
         let mut out = None;
-        if self.assemble(input, &mut out)? {
+        if !self.try_key_packet(input)? && self.assemble(input, &mut out)? {
             self.pending_access_unit = std::mem::take(input);
             self.pending_has_vcl = true;
         }
@@ -207,6 +210,10 @@ impl AnnexBPacketizer {
         if self.pending_has_vcl {
             self.emit_pending_access_unit(out)?;
         }
+        self.update_parameter_set(payload, nal_type)
+    }
+
+    fn update_parameter_set(&mut self, payload: &[u8], nal_type: u8) -> Result<()> {
         let slot = annex_scan::parameter_set_types(self.codec)
             .iter()
             .position(|&kind| kind == nal_type)
@@ -648,6 +655,81 @@ mod tests {
             ]
         );
     }
+    #[test]
+    fn t2603_complete_key_rewrite_allocates_final_capacity_once() {
+        let mut reader = AnnexBPacketizer::new(Codec::H264, Default::default());
+        let sps = nal(NAL_TYPE_SPS, &[0x42, 0x11]);
+        let pps = nal(NAL_TYPE_PPS, &[0x38, 0x22]);
+        let mut parameter_sets = [sps.clone(), pps.clone()].concat();
+        assert!(reader
+            .complete_packet(&mut parameter_sets)
+            .unwrap()
+            .is_none());
+        let config = reader.codec_config().unwrap();
+        let prefix = nal(NAL_TYPE_SEI, &vec![0x55; 256 * 1024]);
+        let first = nal(NAL_TYPE_IDR, &[0x80, 0x41]);
+        let continuation = nal(NAL_TYPE_IDR, &[0x40, 0x61]);
+        let mut input = [prefix.clone(), first.clone(), continuation.clone()].concat();
+        let expected = [sps, pps, prefix, first, continuation].concat();
+        let (packet, measured) =
+            crate::allocation_probe::measure(|| reader.complete_packet(&mut input));
+        let packet = packet.unwrap().unwrap();
+        assert!(packet.is_idr);
+        assert_eq!(packet.seq, 0);
+        assert_eq!(packet.codec_config.as_ref(), Some(&config));
+        assert_eq!(packet.data.as_ref(), expected);
+        assert_eq!(
+            (measured.reallocations, measured.explicit_copy_bytes),
+            (0, expected.len() as u64)
+        );
+    }
+
+    #[test]
+    fn t2603_rewrite_keeps_exact_bytes_above_the_span_limit() {
+        let mut reader = AnnexBPacketizer::new(Codec::Hevc, Default::default());
+        let headers = [hevc_nal(32, &[1]), hevc_nal(33, &[2]), hevc_nal(34, &[3])].concat();
+        assert!(reader
+            .complete_packet(&mut headers.clone())
+            .unwrap()
+            .is_none());
+        let retained = reader.codec_config().unwrap();
+        for prefixes in [15, 16, 40] {
+            let prefix = hevc_nal(39, &[0x51]).repeat(prefixes);
+            let slice = hevc_slice(19, true);
+            let mut input = [prefix.clone(), slice.clone()].concat();
+            let packet = reader.complete_packet(&mut input).unwrap().unwrap();
+            assert_eq!(
+                packet.data.as_ref(),
+                [headers.clone(), prefix, slice].concat()
+            );
+            assert_eq!(packet.codec_config.as_ref(), Some(&retained));
+        }
+        assert_eq!(retained.as_ref(), headers);
+    }
+
+    #[test]
+    fn t2603_rewrite_validates_a_prefix_and_joined_size_before_publication() {
+        let mut reader = AnnexBPacketizer::new(Codec::H264, Default::default());
+        let headers = [nal(NAL_TYPE_SPS, &[0x42]), nal(NAL_TYPE_PPS, &[0x38])].concat();
+        assert!(reader
+            .complete_packet(&mut headers.clone())
+            .unwrap()
+            .is_none());
+        let slice = nal(NAL_TYPE_IDR, &[0x80]);
+        let mut input = [slice.clone(), vec![0, 0, 1, 0, 0, 1]].concat();
+        assert!(reader.complete_packet(&mut input).is_err());
+
+        let mut reader = AnnexBPacketizer::new(Codec::H264, Default::default());
+        assert!(reader
+            .complete_packet(&mut headers.clone())
+            .unwrap()
+            .is_none());
+        let mut input = slice;
+        input.resize(MAX_FRAME_BYTES, 0x55);
+        let error = reader.complete_packet(&mut input).err().unwrap();
+        assert!(error.to_string().contains("wire limit"));
+    }
+
     #[test]
     fn t2526_one_ordinary_picture_needs_only_its_original_media_backing() {
         let mut parser = AnnexBPacketizer::new(Codec::H264, Default::default());

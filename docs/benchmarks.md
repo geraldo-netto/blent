@@ -1991,6 +1991,27 @@ Keep the existing rejection of a second picture and charge all retained
 capacity through the last reader. T2603 separately covers rewritten
 keyframes where the output order can differ.
 
+T2603 sizes a complete Annex B key picture from at most 16 validated
+NAL spans. It builds the bounded output with the normalized parameter
+sets first, followed by prefix and picture bytes in source order. The
+incremental assembler handles cross-packet prefixes and layouts outside
+the complete-picture plan. Each published frame owns its backing and
+retains its immutable configuration until the last reader releases it.
+
+A hosted optimized comparison used 11 paired batches of 120 synthetic
+pictures per shape. For a 64 KiB key slice with 64 KiB of SEI and
+replaced parameter sets, reallocations fell from 121 to zero per batch,
+requested bytes from 47.70 MB to 15.75 MB and explicit copies from
+23.60 MB to 15.74 MB. Median thread CPU was 0.60 and 0.52 ms per batch.
+A cross-packet 256 KiB prefix used the incremental assembler in both
+runs, at 0.55 ms per batch. With a missing parameter set the median was
+1.01 ms in both runs. These timings isolate assembly from encoding.
+
+One 120-packet 1280×800 libx264 stream matched all four key pictures and
+116 ordinary pictures byte-for-byte, including sequence, configuration
+and key flags. The ordinary packets incurred zero explicit assembly
+copies and zero reallocations in both runs.
+
 T2606 retains contiguous AV1 data and repeats the saved sequence only
 when a key temporal unit omits it. The production parser inspected 480
 IVF units from FFmpeg 6.1.1 libaom clips with the realtime Blent settings
