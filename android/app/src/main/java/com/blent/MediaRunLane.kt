@@ -48,10 +48,11 @@ internal class MediaRunLane(
         claim: MediaConsumerClaim?,
         permission: () -> Boolean,
         create: ((String) -> Unit) -> LifecycleRun,
+        workerStatus: (String) -> Unit,
         complete: (Exception?) -> Unit,
     ) {
         resources.replace({
-            MediaConsumerRun(claim, permission) { create { text -> reportCurrent(revision, text) } }
+            MediaConsumerRun(claim, permission) { create { text -> reportCurrent(revision, text, workerStatus) } }
         }, { failure ->
             if (generations.current(revision)) {
                 generations.revoke()
@@ -60,8 +61,8 @@ internal class MediaRunLane(
         }, { proof -> claim?.retired(proof) })
     }
 
-    private fun reportCurrent(revision: Long, text: String) {
-        updates.submit { if (generations.current(revision)) report(text) }
+    private fun reportCurrent(revision: Long, text: String, workerStatus: (String) -> Unit) {
+        updates.submit { if (generations.current(revision)) workerStatus(text) }
     }
 
     fun stopTarget(authority: MediaConsumerAuthority?) {

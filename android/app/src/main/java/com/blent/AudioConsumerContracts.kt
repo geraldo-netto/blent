@@ -5,6 +5,7 @@ package com.blent
 internal class AudioConsumerTarget(
     override val endpoint: AudioEndpoint,
     override val authority: MediaConsumerAuthority,
+    val consentOwner: Any? = null,
 ) : MediaConsumerTarget<AudioEndpoint> {
     init { require(endpoint.valid()) { "Invalid audio consumer target" } }
 }

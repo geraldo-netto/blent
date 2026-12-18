@@ -26,7 +26,7 @@ internal fun AudioConsentControls(binding: AudioBinding, access: MediaAccessCont
         sharingAdvice = "Audio controls leave display and camera sharing unchanged.",
         bottomSpace = 8.dp,
     )
-    MediaConsentControls(access, view, text, canStart, { !offer.backgroundRequested || binding.preferences.background }) {
+    MediaConsentControls(access, view, text, state.usbWorker, canStart, { !offer.backgroundRequested || binding.preferences.background }) {
         if (!canStart) Text("This request needs background $label. Enable the background setting below first.",
             style = MaterialTheme.typography.bodySmall)
     }

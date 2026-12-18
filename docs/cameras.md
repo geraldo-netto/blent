@@ -2,7 +2,10 @@
 
 Blent can send the tablet's front or rear camera to a Linux calling application.
 Start requires a request on the computer and Android camera permission.
-Direct USB also requires a separate tablet Start for each offer. A fresh ADB request can start capture immediately when Android permission is already granted.
+Direct USB also requires a separate tablet Start for each offer. The tablet
+controls show the current camera worker status beside the admitted offer.
+A fresh ADB request can start capture immediately when Android permission is
+already granted.
 When USB sharing ends, a previously received ADB invitation stays off until you
 press **Start camera** again or the computer sends a fresh invitation.
 

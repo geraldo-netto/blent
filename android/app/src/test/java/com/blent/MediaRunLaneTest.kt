@@ -33,11 +33,12 @@ class MediaRunLaneTest {
         val recovered = CompletableDeferred<Unit>()
         val next = CompletableDeferred<Unit>()
         val retired = CompletableDeferred<Unit>()
-        val lane = MediaRunLane(scope, 0, "Test", {}, { text ->
+        val status: (String) -> Unit = { text ->
             check(text != "bad status") { "observer failed" }
             statuses.add(text)
             if (text == "next status") next.complete(Unit) else recovered.complete(Unit)
-        })
+        }
+        val lane = MediaRunLane(scope, 0, "Test", {}, status)
         try {
             lane.replace(lane.acquire(), null, { true }, { report ->
                 object : LifecycleRun {
@@ -50,7 +51,7 @@ class MediaRunLaneTest {
                     override fun cancel() = Unit
                     override suspend fun retire() { retired.complete(Unit) }
                 }
-            }, { assertNull(it) })
+            }, status, { assertNull(it) })
             withTimeout(2_000) { retired.await() }
             assertEquals(listOf("Status update failed: observer failed", "next status"), statuses)
         } finally { scope.cancel() }

@@ -81,7 +81,7 @@ internal class CameraBinding(
         } catch (error: Exception) {
             runs.revoke()
             selected = null
-            status = error.message ?: "Camera background service unavailable."
+            reportWorker(source.target?.consentOwner, error.message ?: "Camera background service unavailable.", ongoing = false)
             runs.stopTarget(source.target?.authority)
             background(false)
         }
@@ -152,17 +152,30 @@ internal class CameraBinding(
         require(angle in 0..3) { "Invalid display rotation" }
         requestedRotation = angle
         mutableState.update { it.copy(selected = lens, adbRevision = revision.takeIf { source.target == null }) }
-        status = "${lens.label} camera selected."
-        val authority = source.target?.authority
+        val target = source.target
+        val consentOwner = target?.consentOwner
+        reportWorker(consentOwner, "${lens.label} camera selected.")
+        val authority = target?.authority
         runs.withClaim(authority) { claim ->
             runs.checkCurrent(revision)
-            runs.replace(revision, claim, ::hasPermission, { report -> createRun(host, lens, { angle }, report) }) { failure ->
-                runs.stopTarget(authority)
-                if (failure != null) status = failure.message ?: "Camera sharing failed."
-                selected = null
-                background(false)
+            runs.replace(revision, claim, ::hasPermission, { report -> createRun(host, lens, { angle }, report) },
+                { text -> reportWorker(consentOwner, text) }) { failure ->
+                finishWorker(consentOwner, authority, failure)
             }
         }
+    }
+
+    private fun reportWorker(owner: Any?, text: String, ongoing: Boolean = true) {
+        val worker = owner?.let { MediaWorkerStatus(it, text, ongoing) }
+        mutableState.update { state -> state.copy(status = text, usbWorker = worker ?: state.usbWorker) }
+    }
+
+    private fun finishWorker(owner: Any?, authority: MediaConsumerAuthority?, failure: Exception?) {
+        if (failure != null) reportWorker(owner, failure.message ?: "Camera sharing failed.", ongoing = false)
+        else if (owner != null) reportWorker(owner, "Camera worker ended.", ongoing = false)
+        runs.stopTarget(authority)
+        selected = null
+        background(false)
     }
 
     private fun idleStatus(): String = runs.cleanupStatus("Native cleanup incomplete", includeBackground = false)
@@ -170,6 +183,7 @@ internal class CameraBinding(
 
     private fun stopCapture() {
         runs.revoke()
+        mutableState.update { state -> state.copy(usbWorker = state.usbWorker?.stopRequested()) }
         runs.stopResources()
         requestedRotation = null
         selected = null

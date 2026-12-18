@@ -11,7 +11,7 @@ internal class MediaConsumerObservation<O : MediaAccessOffer, E, T : MediaConsum
     permission: () -> Boolean,
     private val useTarget: (T?) -> Unit,
     scope: CoroutineScope,
-    target: (E, MediaConsumerAuthority) -> T,
+    target: (E, MediaConsumerAuthority, Any) -> T,
 ) {
     private var closed = false
     private val selection = MediaConsumerSelection({ consent.value }, permission, target)

@@ -12,7 +12,7 @@ internal class MediaAccessObservation<O : MediaAccessOffer, E, T : MediaConsumer
     useTarget: (T?) -> Unit,
     prompts: LocalPermissionPrompts,
     scope: CoroutineScope,
-    target: (E, MediaConsumerAuthority) -> T,
+    target: (E, MediaConsumerAuthority, Any) -> T,
 ) {
     val policy = MediaConsentPolicy<O>(permission, prompts)
     private val consent = MediaConsentObservation(offers, policy, scope)

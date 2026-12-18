@@ -7,7 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 
 @Composable
-internal fun CameraConsentControls(access: MediaAccessControls<CameraAccessOffer>, view: MediaConsentView<CameraAccessOffer>) {
+internal fun CameraConsentControls(access: MediaAccessControls<CameraAccessOffer>, view: MediaConsentView<CameraAccessOffer>, worker: MediaWorkerStatus?) {
     val offer = view.offer ?: return
     val lens = if (offer.lens == CameraLens.FRONT) "Front" else "Rear"
     val text = MediaConsentText(
@@ -22,5 +22,5 @@ internal fun CameraConsentControls(access: MediaAccessControls<CameraAccessOffer
         sharingAdvice = "Camera controls leave display sharing unchanged.",
         bottomSpace = 20.dp,
     )
-    MediaConsentControls(access, view, text) { Spacer(Modifier.height(8.dp)) }
+    MediaConsentControls(access, view, text, worker) { Spacer(Modifier.height(8.dp)) }
 }

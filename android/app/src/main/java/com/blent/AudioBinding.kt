@@ -79,7 +79,7 @@ internal class AudioBinding(
             launch(preferences.effective(value.endpoint), value)
         } catch (error: Exception) {
             stopSharing()
-            status = error.message ?: "Audio unavailable."
+            reportWorker(value.consentOwner, error.message ?: "Audio unavailable.", ongoing = false)
         }
     }
     private fun invite(endpoint: AudioEndpoint) {
@@ -114,21 +114,34 @@ internal class AudioBinding(
             if (endpoint.background) runs.startBackground()
             runs.checkCurrent(revision)
             mutableState.update { it.copy(sharing = true, adbRevision = revision.takeIf { owner == null }) }
-            status = "Starting $label…"
-            runs.replace(revision, claim, permission, { report -> createRun(endpoint, settings, report) }) { failure ->
-                runs.stopTarget(authority)
-                if (failure != null) status = failure.message ?: "Audio stopped."
-                sharing = false
-                runs.stopBackground()
+            val consentOwner = owner?.consentOwner
+            reportWorker(consentOwner, "Starting $label…")
+            runs.replace(revision, claim, permission, { report -> createRun(endpoint, settings, report) },
+                { text -> reportWorker(consentOwner, text) }) { failure ->
+                finishWorker(consentOwner, authority, failure)
             }
         }
     }
+
+    private fun reportWorker(owner: Any?, text: String, ongoing: Boolean = true) {
+        val worker = owner?.let { MediaWorkerStatus(it, text, ongoing) }
+        mutableState.update { state -> state.copy(status = text, usbWorker = worker ?: state.usbWorker) }
+    }
+
+    private fun finishWorker(owner: Any?, authority: MediaConsumerAuthority?, failure: Exception?) {
+        if (failure != null || owner != null) reportWorker(owner, failure?.message ?: "Audio worker ended.", ongoing = false)
+        runs.stopTarget(authority)
+        sharing = false
+        runs.stopBackground()
+    }
+
     fun stopAdb(revision: Long) {
         if (state.value.adbRevision == revision) stopSharing()
     }
 
     fun stopSharing() {
         runs.revoke()
+        mutableState.update { state -> state.copy(usbWorker = state.usbWorker?.stopRequested()) }
         pending = null
         targetStarted = true
         runs.stopTarget(target?.authority)

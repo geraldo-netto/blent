@@ -13,7 +13,7 @@ internal fun CameraControls(binding: CameraBinding, access: MediaAccessControls<
     MediaControls(access, legacy = { LegacyCameraControls(binding) }) { owner, view ->
         val state by binding.state.collectAsState()
         AdbSessionControls("camera", state.status, state.adbRevision, binding::stopAdb)
-        CameraConsentControls(owner, view)
+        CameraConsentControls(owner, view, state.usbWorker)
     }
 }
 

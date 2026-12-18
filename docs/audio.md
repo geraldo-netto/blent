@@ -56,6 +56,8 @@ visible; an invitation received while hidden does not start a new audio session.
 
 The two directions remain independent. Pairing trusts a computer; it does not
 consent to recording or playback. A new USB offer needs fresh local Start.
+The tablet controls show the current microphone or speaker worker status next
+to the corresponding admitted USB offer.
 The CLI equivalents are `blent audio --direction microphone` and
 `blent audio --direction speakers`. Add `--serial TABLET_SERIAL` for an explicit
 ADB tablet or `--usb-peer <full-tablet-fingerprint>` for direct USB. Ctrl-C/SIGTERM

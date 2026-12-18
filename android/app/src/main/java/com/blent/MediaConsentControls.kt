@@ -54,6 +54,7 @@ internal fun <O : MediaAccessOffer> MediaConsentControls(
     access: MediaAccessControls<O>,
     view: MediaConsentView<O>,
     text: MediaConsentText,
+    worker: MediaWorkerStatus?,
     canStart: Boolean = true,
     startAllowedNow: () -> Boolean = { true },
     beforeButtons: @Composable () -> Unit,
@@ -64,6 +65,7 @@ internal fun <O : MediaAccessOffer> MediaConsentControls(
             SettingsSection("${text.label.replaceFirstChar { it.uppercase() }} sharing")
             Text(text.request)
             Text(mediaConsentStatus(view, text), style = MaterialTheme.typography.bodySmall)
+            UsbWorkerStatus(view, worker)
             Text(text.advice, style = MaterialTheme.typography.bodySmall)
             beforeButtons()
             MediaConsentButtons(text.label, !view.enabled && view.foreground && canStart, view.enabled,
@@ -79,6 +81,14 @@ internal fun <O : MediaAccessOffer> MediaConsentControls(
             Spacer(Modifier.height(text.bottomSpace))
         }
     }
+}
+
+@Composable
+private fun UsbWorkerStatus(view: MediaConsentView<*>, worker: MediaWorkerStatus?) {
+    val offer = view.offer ?: return
+    if (!view.enabled || !offer.admitted) return
+    val status = worker?.forOffer(offer) ?: return
+    Text(status, style = MaterialTheme.typography.bodySmall)
 }
 
 @OptIn(ExperimentalLayoutApi::class)

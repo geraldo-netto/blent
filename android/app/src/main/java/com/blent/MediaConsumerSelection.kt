@@ -5,7 +5,7 @@ package com.blent
 internal class MediaConsumerSelection<O : MediaAccessOffer, E, T : MediaConsumerTarget<E>>(
     private val consent: () -> MediaConsentView<O>,
     private val permission: () -> Boolean,
-    private val target: (E, MediaConsumerAuthority) -> T,
+    private val target: (E, MediaConsumerAuthority, Any) -> T,
 ) {
     private var publication: MediaConsumerPublication<T>? = null
     private var selected: T? = null
@@ -20,7 +20,7 @@ internal class MediaConsumerSelection<O : MediaAccessOffer, E, T : MediaConsumer
         if (previous?.owner === value.owner && previous.target === value.target) return selected
         publication = value
         val original = Any().also { identity = it }
-        return target(value.target.endpoint, authority(value, original)).also { selected = it }
+        return target(value.target.endpoint, authority(value, original), value.owner).also { selected = it }
     }
 
     private fun local(view: MediaConsentView<O>, offer: O): Boolean =
