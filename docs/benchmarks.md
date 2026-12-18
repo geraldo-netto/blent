@@ -952,6 +952,35 @@ order pairs versus automatic dispatch. The largest gains came when
 infrequent wide rows were mixed with many narrow rows. The
 three-span case retained better AVX2 timings with a single dispatch.
 
+T2654 keeps the 262,144-source-pixel conversion cutoff. A probe used
+the exact scheduling code at `4c509ba3` and compared half and double
+that cutoff. It covered scales 1–4, 1280×720 and 1920×1080 source modes,
+dense and two-in-twelve-row synthetic damage, and limits of four and
+eight workers. Six paired 80-frame trials per setting matched output
+hashes and respected the worker limits. The table shows ratios to the
+current cutoff. Each value is the median across the four combinations
+of geometry and worker limit, using each combination's median trial
+result.
+
+| Scale | Half cutoff, sparse p50 / p95 / CPU | Double cutoff, sparse p50 / p95 / CPU | Half cutoff, dense p50 / p95 / CPU |
+|---|---:|---:|---:|
+| 1 | 0.703 / 0.730 / 1.106 | 1.320 / 1.343 / 0.995 | 0.981 / 1.124 / 1.029 |
+| 2 | 0.793 / 0.931 / 1.182 | 1.171 / 1.145 / 0.885 | 1.033 / 1.220 / 1.022 |
+| 3 | 0.904 / 1.049 / 1.303 | 1.188 / 1.235 / 0.909 | 1.011 / 0.937 / 0.986 |
+| 4 | 1.143 / 1.192 / 1.470 | 0.994 / 1.090 / 0.880 | 1.030 / 1.046 / 0.979 |
+
+CPU covers the whole process, including coordination. In a separate
+stress replay, four modes alternated before each of 80 conversions,
+with automatic worker selection. At an eight-worker limit, the
+baseline started a pool 80 times, with median trial p95 of 655 µs
+and CPU of 588 µs per conversion including the mode switch. The
+half cutoff started it once, with p95 262 µs and CPU 276 µs. At
+a limit of four, both the baseline and half cutoff started the pool
+once. This compares rapid mode changes in a hosted fixture. The
+stationary sparse improvements at scales 1 and 2 consumed more CPU,
+and the lower cutoff raised the measured tail for dense input at
+three of four scales.
+
 T2655 keeps ordered row measurement. Both alternative measurements
 used the conversion code at `4c509ba3` with its per-pool cumulative
 weights and final job boundary. One prototype visited set bits in
