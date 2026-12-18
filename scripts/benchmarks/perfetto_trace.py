@@ -20,23 +20,30 @@ QUERY_SECONDS = 3
 FLUSH_GRACE_SECONDS = 15
 
 
+def poll_output(poller, deadline):
+    if deadline is None:
+        return bool(poller.poll(0))
+    millis = math.ceil((deadline - time.monotonic()) * 1000)
+    if millis <= 0 or not poller.poll(millis):
+        raise TimeoutError('timed out waiting for original Perfetto stdout')
+    return True
+
+
 def drain(process, output, capacity, deadline):
     fd = process.stdout.fileno()
     poller = select.poll()
     poller.register(fd, select.POLLIN)
     remaining = capacity
-    while True:
-        millis = math.ceil((deadline - time.monotonic()) * 1000)
-        if millis <= 0 or not poller.poll(millis):
-            raise TimeoutError('timed out waiting for original Perfetto stdout')
+    while poll_output(poller, deadline):
         chunk = os.read(fd, min(65536, remaining + 1))
         if not chunk:
-            return capacity - remaining
+            break
         if len(chunk) > remaining:
             output.write(chunk[:remaining])
             raise ValueError('Perfetto output exceeds its byte grant')
         output.write(chunk)
         remaining -= len(chunk)
+    return capacity - remaining
 
 
 def require_success(process, deadline):
@@ -81,36 +88,69 @@ def finish_trace(process, output, deadline):
         raise ValueError('original Perfetto command returned an empty trace')
 
 
+def preserve_available_output(process, output, error):
+    try:
+        remaining = MAX_TRACE_BYTES - output.tell()
+        if remaining:
+            drain(process, output, remaining, deadline=None)
+    except (OSError, ValueError) as partial_error:
+        error.add_note(f'Perfetto partial output: {partial_error}')
+
+
 @contextmanager
-def ready_process(device, config_path, command, name, start):
+def ready_process(device, config_path, command, name, start, output):
     with config_path.open('rb') as input_config:
         process = owned.start(command, stdin=input_config, stdout=subprocess.PIPE)
     try:
         await_readiness(device, process, name, start + READY_SECONDS)
         yield process
+    except BaseException as error:
+        preserve_available_output(process, output, error)
+        raise
     finally:
         owned.close(process)
+
+
+@contextmanager
+def record_capture_failure(folder, name):
+    try:
+        yield
+    except BaseException as error:
+        details = {'session': name, 'error_type': type(error).__name__, 'error': str(error),
+                   'returncode': getattr(error, 'returncode', None),
+                   'notes': getattr(error, '__notes__', ())}
+        try:
+            (folder / 'trace-failure.json').write_text(json.dumps(details) + '\n')
+        except OSError as write_error:
+            error.add_note(f'Could not retain Perfetto capture failure: {write_error}')
+        raise
+
+
+def prepare_capture(folder, name, duration_seconds, config, command):
+    config_path = folder / 'power.pbtxt'
+    config_path.write_text(config + f'unique_session_name: "{name}"\n')
+    (folder / 'trace-start.json').write_text(json.dumps({
+        'session': name, 'duration_seconds': duration_seconds, 'command': command,
+        'max_trace_bytes': MAX_TRACE_BYTES,
+    }) + '\n')
+    return config_path
 
 
 @contextmanager
 def capture(device, folder, duration_seconds, config):
     require_shell_v2(device)
     name = 'blent-power-' + uuid4().hex
-    config_path = folder / 'power.pbtxt'
-    config_path.write_text(config + f'unique_session_name: "{name}"\n')
     command = device.command('shell', '-T', 'perfetto', '--txt', '-c', '-', '-o', '-')
-    (folder / 'trace-start.json').write_text(json.dumps({
-        'session': name, 'duration_seconds': duration_seconds, 'command': command,
-        'max_trace_bytes': MAX_TRACE_BYTES,
-    }) + '\n')
-    partial = folder / 'power.pftrace.partial'
-    with partial.open('xb') as output:
-        start = time.monotonic()
-        with ready_process(device, config_path, command, name, start) as process:
-            yield
-            earliest_expiry = start + duration_seconds
-            if not query_started(device, name, earliest_expiry):
-                raise RuntimeError('original Perfetto session stopped before replay completion')
-            finish_trace(process, output, earliest_expiry + READY_SECONDS + FLUSH_GRACE_SECONDS)
-    os.link(partial, folder / 'power.pftrace')
-    partial.unlink()
+    with record_capture_failure(folder, name):
+        config_path = prepare_capture(folder, name, duration_seconds, config, command)
+        partial = folder / 'power.pftrace.partial'
+        with partial.open('xb') as output:
+            start = time.monotonic()
+            with ready_process(device, config_path, command, name, start, output) as process:
+                yield
+                earliest_expiry = start + duration_seconds
+                if not query_started(device, name, earliest_expiry):
+                    raise RuntimeError('original Perfetto session stopped before replay completion')
+                finish_trace(process, output, earliest_expiry + READY_SECONDS + FLUSH_GRACE_SECONDS)
+        os.link(partial, folder / 'power.pftrace')
+        partial.unlink()

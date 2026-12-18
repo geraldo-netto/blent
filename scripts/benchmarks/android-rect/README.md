@@ -147,7 +147,11 @@ Perfetto holds its 4 MiB buffer on the tablet and streams stdout through the
 original ADB command at the configured end, 90 seconds beyond the replay
 duration. The driver accepts up to 8 MiB of trace output per case. Only the
 original command's successful exit after stdout EOF publishes `power.pftrace`;
-incomplete output stays in `power.pftrace.partial`. No shared tablet trace file
+incomplete bytes from the original command stay in `power.pftrace.partial`
+and an observed failure is recorded in `trace-failure.json`. The driver reaps
+its own ADB client on cancellation or loss of transport. The remote session's
+configured duration bounds its lifetime if its exit cannot be confirmed.
+No shared tablet trace file
 is created or removed. The isolated API 36 check used Perfetto v49.0 with
 process statistics. Battery counters need confirmation in an available
 physical-tablet test window (T2708).
