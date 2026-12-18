@@ -36,6 +36,26 @@ static void t2296_mapping_alignment(int socket)
     mock_page_size = 0;
 }
 
+static _Atomic uint32_t *fixture_slot_state(raw_ring_t *ring, uint32_t slot)
+{
+    return (_Atomic uint32_t *)(ring->memory + slot * RAW_SLOT_CONTROL_BYTES);
+}
+
+static void t2566_first_available_and_late_release(raw_ring_t *ring)
+{
+    uint32_t slot;
+    assert(ring->slots >= 3);
+    atomic_store_explicit(fixture_slot_state(ring, 0), RAW_READING, memory_order_relaxed);
+    atomic_store_explicit(fixture_slot_state(ring, 1), RAW_WRITING, memory_order_relaxed);
+    assert(!raw_ring_acquire(ring, &slot));
+    atomic_store_explicit(fixture_slot_state(ring, 2), RAW_FREE, memory_order_release);
+    assert(raw_ring_acquire(ring, &slot) == ring->memory + RAW_CONTROL_BYTES + 2 * ring->slot_bytes);
+    assert(slot == 2);
+    assert(atomic_load_explicit(fixture_slot_state(ring, 0), memory_order_relaxed) == RAW_READING);
+    assert(atomic_load_explicit(fixture_slot_state(ring, 1), memory_order_relaxed) == RAW_WRITING);
+    assert(raw_ring_publish(ring, slot, 0) == 1);
+}
+
 static void test_t418_ring(void)
 {
     raw_ring_t ring = RAW_RING_INITIALIZER;
@@ -64,6 +84,7 @@ static void test_t418_ring(void)
     t418_control(&ring, pair[1], 3);
     assert(raw_ring_service(&ring));
     assert(!raw_ring_acquire(&ring, &slot)); /* Message alone cannot release a slot. */
+    t2566_first_available_and_late_release(&ring);
     atomic_store_explicit((_Atomic uint32_t *)ring.memory, RAW_FREE, memory_order_release);
     assert(raw_ring_acquire(&ring, &slot));
     assert(raw_ring_publish(&ring, slot, 0) == 1);

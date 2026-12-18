@@ -220,10 +220,16 @@ int raw_ring_service(raw_ring_t *ring) {
     return 1;
 }
 
-unsigned char *raw_ring_acquire(raw_ring_t *ring, uint32_t *slot) {
+unsigned char *raw_ring_acquire(raw_ring_t *ring, uint32_t *slot)
+{
     if (!ring->memory) return NULL;
-    for (*slot = 0; *slot < ring->slots; (*slot)++) {
+    for (*slot = 0; *slot < ring->slots; (*slot)++)
+    {
         _Atomic uint32_t *state = (_Atomic uint32_t *)(ring->memory + *slot * RAW_SLOT_CONTROL_BYTES);
+        /* A busy observation only skips a slot. The acquire CAS still owns
+         * the transition from a released slot to writable pixels. */
+        if (atomic_load_explicit(state, memory_order_relaxed) != RAW_FREE)
+            continue;
         uint32_t expected = RAW_FREE;
         if (atomic_compare_exchange_strong_explicit(state, &expected, RAW_WRITING,
                 memory_order_acquire, memory_order_relaxed))

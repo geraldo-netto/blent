@@ -742,6 +742,19 @@ single-session CPU time across three runs changed from 2.73 to 2.61
 
 ### Native encoder output reads
 
+T2566 skips visibly busy raw-ring slots before attempting to acquire
+one. The successful acquire still uses compare-exchange with acquire
+ordering. A hosted GCC 13.3 fixture measured nine paired 500,000-scan
+batches at 2, 4, 6 and 8 slots. With all eight slots busy, failed
+compare-exchanges fell from four million to zero per batch and median
+thread CPU from 13.24 to 7.16 ns per scan. With only the last slot
+available, attempts fell from four million to 500,000 and time from
+12.49 to 6.69 ns. An immediately free first slot took one successful
+attempt and about 2 ns with either path. This measures fixed occupancy
+on local memory. The hosted shared-capture fixture checks that a
+consumer release makes the original slot eligible without touching
+adjacent busy slots.
+
 T2616 allows up to 8 KiB of read-ahead per native encoder worker.
 After a large packet has drained that buffer, the next packet's header
 and payload read directly from the child pipe. The reader accounts
