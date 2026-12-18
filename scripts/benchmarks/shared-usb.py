@@ -28,6 +28,7 @@ def run(args):
     device = Device(args.serial, timeout=15)
     args.output.mkdir()
     device.require_foreground()
+    # Each replay verifies its own route. Retain the inventories for evidence.
     before = device.capture('reverse', '--list')
     (args.output / 'routes-before.txt').write_text(before)
     try:
@@ -38,8 +39,6 @@ def run(args):
         # No force-stop of Blent, power key, lock action, ADB reset or display detach.
         after = device.capture('reverse', '--list')
         (args.output / 'routes-after.txt').write_text(after)
-        if after != before:
-            raise RuntimeError('ADB routes changed during replay')
 
 
 if __name__ == '__main__':

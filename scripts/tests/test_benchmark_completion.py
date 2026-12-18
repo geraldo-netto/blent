@@ -87,5 +87,43 @@ class CompletionTests(unittest.TestCase):
             self.assertIn(call('reverse', '--remove', 'tcp:45678'), capture.call_args_list)
 
 
+    def assert_route_evidence(self, driver, args):
+        before = 'UsbFfs tcp:21 tcp:22\n'
+        after = 'UsbFfs tcp:25 tcp:26\n'
+        with patch.object(driver.Device, 'require_foreground'), \
+                patch.object(driver.Device, 'capture', side_effect=[before, after]) as capture:
+            driver.run(args)
+        self.assertEqual((args.output / 'routes-before.txt').read_text(), before)
+        self.assertEqual((args.output / 'routes-after.txt').read_text(), after)
+        self.assertEqual(capture.call_args_list, [call('reverse', '--list'), call('reverse', '--list')])
+
+    def test_t2441_shared_usb_keeps_changed_inventory_as_evidence(self):
+        driver = module('shared-usb')
+        with tempfile.TemporaryDirectory() as directory:
+            args = SimpleNamespace(output=Path(directory) / 'output', serial='fixture', repeats=2)
+            with patch.object(driver, 'one', side_effect=['f0', 's0', 's1', 'f1']) as replay, \
+                    patch.object(driver.workers, 'verify_pair') as verify:
+                self.assert_route_evidence(driver, args)
+            self.assertEqual([entry.args[-2:] for entry in replay.call_args_list],
+                             [(0, 'fifo'), (0, 'shared'), (1, 'shared'), (1, 'fifo')])
+            self.assertEqual(verify.call_args_list, [call(['f0', 's0']), call(['s1', 'f1'])])
+
+    def test_t2441_thread_ramp_keeps_changed_inventory_as_evidence(self):
+        driver = module('thread-ramp-encoder')
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / 'source.raw'
+            source.write_bytes(bytes(6))
+            args = SimpleNamespace(output=root / 'output', serial='fixture', source=source,
+                                   ffmpeg=root / 'ffmpeg', policies=root / 'policies.json')
+            with patch.object(driver, 'META', dict(width=2, height=2, fps=1, frames=1)), \
+                    patch.object(driver.C, 'order', return_value=[(0, 4)]), \
+                    patch.object(driver.C, 'metadata', return_value={}), \
+                    patch.object(driver.owned, 'output', return_value=b'fixture'), \
+                    patch.object(driver, 'trial') as replay:
+                self.assert_route_evidence(driver, args)
+            self.assertEqual([entry.args[-2:] for entry in replay.call_args_list], [(0, 4)])
+
+
 if __name__ == '__main__':
     unittest.main()

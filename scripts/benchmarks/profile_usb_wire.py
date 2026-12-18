@@ -174,8 +174,9 @@ def replay_route(device, port):
         if targets != [route]:
             raise RuntimeError('benchmark route changed before cleanup')
         device.capture('reverse', '--remove', route)
-        if reverse_routes(device) != before:
-            raise RuntimeError('ADB routes changed during replay')
+        remaining = [local for _, remote, local in reverse_routes(device) if remote == route]
+        if remaining:
+            raise RuntimeError(f'benchmark route still present after cleanup: {route} -> {remaining!r}')
 
 
 @contextmanager

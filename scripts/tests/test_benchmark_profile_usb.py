@@ -41,19 +41,29 @@ class ProfileUsbTests(unittest.TestCase):
                         pass
                 self.assertNotIn(call('reverse', '--remove', 'tcp:52'), device.capture.call_args_list)
 
-    def test_t2263_completed_route_rechecks_original_inventory(self):
+    def test_t2441_completed_route_accepts_unrelated_inventory_changes(self):
         other = 'UsbFfs tcp:21 tcp:22'
-        for after in [other, '', 'UsbFfs tcp:20 tcp:21']:
-            device = Mock()
-            device.capture.side_effect = [other, '', other + '\nUsbFfs tcp:52 tcp:52', '', after]
-            if after == other:
+        for after in [other, '', 'UsbFfs tcp:20 tcp:21', 'UsbFfs tcp:20 tcp:52']:
+            with self.subTest(after=after):
+                device = Mock()
+                device.capture.side_effect = [other, '', other + '\nUsbFfs tcp:52 tcp:52', '', after]
                 with WIRE.replay_route(device, 52):
                     pass
-            else:
-                with self.assertRaisesRegex(RuntimeError, 'routes changed'):
+                self.assertEqual([args for args in device.capture.call_args_list if '--remove' in args.args],
+                                 [call('reverse', '--remove', 'tcp:52')])
+
+    def test_t2441_owned_remote_route_must_be_absent_after_original_remove(self):
+        original = 'UsbFfs tcp:52 tcp:52'
+        for remaining in [original, 'UsbFfs tcp:52 tcp:53']:
+            with self.subTest(remaining=remaining):
+                device = Mock()
+                device.capture.side_effect = ['', '', original, '', remaining]
+                with self.assertRaisesRegex(RuntimeError, 'benchmark route still present after cleanup') as failure:
                     with WIRE.replay_route(device, 52):
                         pass
-            self.assertIn(call('reverse', '--remove', 'tcp:52'), device.capture.call_args_list)
+                self.assertIn(f'tcp:52 -> {[remaining.split()[2]]!r}', str(failure.exception))
+                self.assertEqual([args for args in device.capture.call_args_list if '--remove' in args.args],
+                                 [call('reverse', '--remove', 'tcp:52')])
 
     def test_t2263_session_joins_blocked_reader_before_retiring_route(self):
         import socket
