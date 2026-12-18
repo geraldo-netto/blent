@@ -38,6 +38,48 @@ async fn t497_ivf_configuration_is_absent_until_validated_and_survives_frames() 
 fn header() -> Vec<u8> {
     b"DKIF\0\0\x20\0VP90\x40\0\x40\0\x1e\0\0\0\x01\0\0\0\x02\0\0\0\0\0\0\0".to_vec()
 }
+
+#[test]
+fn t2608_ivf_configuration_owns_exact_payload_without_growth() {
+    let mut header: [u8; 32] = header().try_into().unwrap();
+    header[12..16].copy_from_slice(b"\x02\x00\x00\x10");
+    for (codec, fourcc, expected) in [
+        (Codec::Vp9, b"VP90", b"BLN1\x03\0\0\0\x02\0\0\x10\0"),
+        (Codec::Av1, b"AV01", b"BLN1\x04\0\0\0\x02\0\0\x10\0"),
+    ] {
+        header[8..12].copy_from_slice(fourcc);
+        let (config, counts) = crate::allocation_probe::measure(|| configuration(&header, codec));
+        let config = config.unwrap();
+        assert_eq!(config.as_ref(), expected);
+        assert_eq!((counts.allocations, counts.reallocations), (2, 0));
+        let budget = crate::media_storage::Budget::new(expected.len());
+        let slice = config.slice(0..1);
+        assert!(config.charge(&budget));
+        assert!(slice.charge(&budget));
+        drop(config);
+        assert_eq!(budget.usage(), (13, 13));
+        drop(slice);
+        assert_eq!(budget.usage(), (0, 13));
+    }
+}
+
+#[test]
+fn t2608_ivf_configuration_rejects_each_invalid_dimension() {
+    for offset in [12, 14] {
+        for value in [0u16, 1, 4097, u16::MAX] {
+            let mut header: [u8; 32] = header().try_into().unwrap();
+            header[offset..offset + 2].copy_from_slice(&value.to_le_bytes());
+            let error = configuration(&header, Codec::Vp9).unwrap_err();
+            assert_eq!(error.to_string(), "Unsupported IVF dimensions");
+        }
+    }
+    let header = header().try_into().unwrap();
+    assert_eq!(
+        configuration(&header, Codec::H264).unwrap_err().to_string(),
+        "Unsupported IVF codec"
+    );
+}
+
 fn fixture() -> Vec<u8> {
     let mut data = header();
     append_packet(&mut data, &[0x82, 0x49, 0x83, 0x42, 1, 2], 0);
