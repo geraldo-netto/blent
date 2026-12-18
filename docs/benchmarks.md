@@ -930,6 +930,41 @@ are process-wide traffic measurements. They include the test's frame
 and socket activity, so they cannot identify fills on an individual
 slot-control address. [Linux perf Zen 4 counter definitions](https://github.com/torvalds/linux/blob/v7.0/tools/perf/pmu-events/arch/x86/amdzen4/cache.json)
 
+T2655 keeps ordered row measurement. Both alternative measurements
+used the conversion code at `4c509ba3` with its per-pool cumulative
+weights and final job boundary. One prototype visited set bits in
+nonzero 64-bit words. The other only bypassed empty masks. Both
+matched the baseline row count, width, split flag, and every cumulative
+entry in 131,670 clipped-range checks each, including a partial final
+word with set padding bits. The final job retains the exact trailing
+rows. The candidates added no persistent scratch.
+
+With a 540-row mask and four configured workers, median caller CPU
+for measurement alone was 244 versus 75 ns on empty masks, 292 versus
+92 ns on sparse masks, and 605 versus 497 ns on dense masks with word
+iteration. At one-in-three row density it rose from 319 to 348 ns.
+The empty-only candidate measured 256 versus 43 ns on empty masks and
+619 versus 709 ns on dense masks. These figures are medians of seven
+paired 40,000-measurement trials.
+
+The complete 1920×1080 scale-one conversion used nine pairs per
+shape and configured worker count. All output hashes and job counts
+matched. Elapsed and process CPU below include worker coordination.
+
+| Shape and worker limit | Baseline elapsed / CPU | Word iteration elapsed / CPU |
+|---|---:|---:|
+| Empty, 1 | 0.231 / 0.231 µs | 0.029 / 0.029 µs |
+| Empty, 4 | 0.270 / 0.270 µs | 0.069 / 0.069 µs |
+| Sparse, 1 | 8.29 / 8.28 µs | 7.79 / 7.79 µs |
+| Sparse, 4 | 8.26 / 8.27 µs | 8.26 / 8.23 µs |
+| Dense, 1 | 531.22 / 530.98 µs | 520.39 / 520.25 µs |
+| Dense, 4 | 236.66 / 543.08 µs | 246.75 / 536.34 µs |
+
+The full replay also included one-in-three masks and the original
+null-mask path. The sparse gains were concentrated in work
+measurement, with mixed results during full conversion. The
+existing scheduling implementation stays in use.
+
 T2566 skips visibly busy raw-ring slots before attempting to acquire
 one. The successful acquire still uses compare-exchange with acquire
 ordering. A hosted GCC 13.3 fixture measured nine paired 500,000-scan
