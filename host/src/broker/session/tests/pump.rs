@@ -91,13 +91,16 @@ async fn t1606_display_pump_transfers_both_directions_across_repeated_window_tur
         io.lock().unwrap().input.extend(&local);
         let mut endpoint = rig.host.endpoint(&lease, Channel::Display);
         let mut cx = Context::from_waker(std::task::Waker::noop());
-        for _ in 0..2 {
-            assert!(matches!(
-                pump.poll(&mut cx, &mut endpoint),
-                Poll::Ready(Ok(()))
-            ));
-        }
+        assert!(
+            matches!(pump.poll(&mut cx, &mut endpoint), Poll::Ready(Ok(()))),
+            "T2721 the complete write and flush settle in the first ready poll"
+        );
         assert_eq!(std::mem::take(&mut io.lock().unwrap().output), remote);
+        assert!(
+            pump.poll(&mut cx, &mut endpoint).is_pending(),
+            "T2721 the idle follow-up has no work to report"
+        );
+        assert!(io.lock().unwrap().output.is_empty());
         rig.pump(3).unwrap();
         let mut decoded = Vec::new();
         for (channel, frame) in rig.received.drain(..) {
