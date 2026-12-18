@@ -636,6 +636,30 @@ nine paired median times changed from 12.34 to 11.87 µs per read. A
 reads took 6.89 versus 6.71 µs. Aligned reads stayed near 12.3 µs
 per read. These are local bridge measurements.
 
+T2478 keeps compact copies for short host producer reads. Directly
+transferring a short read retained and charged all 65,536 bytes of
+its backing. Shrinking before transfer fit the existing queue
+budget and added a reallocation request. The fixture used the actual
+short-read pump and mux queue with 256 KiB retained capacity and
+4 KiB send quanta.
+
+| Producer read | Compact copy | Transfer backing | Shrink and transfer | Queued records, compact / transfer |
+|---|---:|---:|---:|---:|
+| 256 bytes | 73 ns | 82 ns | 94 ns | 1,024 / 4 |
+| 4,096 bytes | 152 ns | 109 ns | 123 ns | 64 / 4 |
+| 32,768 bytes | 836 ns | 399 ns | 409 ns | 8 / 4 |
+| 65,536 bytes | 706 ns | 707 ns | 706 ns | 4 / 4 |
+
+CPU values are medians from seven alternating 20,000-read batches,
+including settlement of each sent fragment. For 4 KiB reads, compact
+copies requested 4 KiB per read and retained one 64 KiB scratch buffer
+in the pump. Transfer requested 64 KiB per read. Shrink requested
+both 64 KiB and a 4 KiB reallocation per read. The original, transfer,
+and shrink paths each returned the same rejected allocation, stopped
+reading while it was pending and sent it after queue progress. Native
+bridge tests cover short reads, retained credit, partial writes and
+flush completion.
+
 ### Corrected audio queue rendering
 
 T2626 resolves interleaved channel offsets once per contributing frame.
@@ -1766,7 +1790,7 @@ can be cheaper than pinning a large backing for a slow reader.
 | EVDI → native encoder | Shared raw input already lends a read-only slot. Automatic selection is restricted to eligible libx264. | Compare other supported pairs with FIFO (T2617). Release the worker reference promptly (T2524). Only the final codec reference returns the slot. |
 | Encoder worker → parent | The worker borrows one compressed packet through vectored writes. The parent reads a fresh allocation. The retained native allocator is test-only. | Test immutable shared encoded storage (T2612) before direct codec allocation (T2613). Account for the entire backing until both native and viewer use end. |
 | Host and Android USB receive | Both stage a complete payload and then copy it to a channel ring. | Reserve unpublished spans (T2479, T2491). Recheck the generation after complete input. Return credit after consumption and flush. |
-| Local USB send | Full buffers transfer ownership. Short reads copy into compact payloads. | Compare charged subranges (T2478, T2465) and recycling full buffers (T2632, T2633). Wait for the last native write and final queue fragment. |
+| Local USB send | Full buffers transfer ownership. Short reads copy into compact payloads. | Compare Android charged subranges (T2465) and recycling full buffers (T2632, T2633). Wait for the last native write and final queue fragment. |
 | Android decoder | Production stages compressed bytes. Direct synchronous input is replay-only and previously showed little latency benefit. | Measure CPU and slot hold on large IDRs (T2665). Close the channel on retirement and wait for native fill to return. |
 | Camera | The tablet sends segments from a borrowed codec view. The host can copy the rest of a packet after a changed SPS and a whole frame for quarter turns. | Test gathering writes (T2622, T2618) and direct rotation into an unpublished slot (T2424). Retain views through complete writes. |
 | Speaker and microphone | The host speaker bridge decodes then serializes unchanged PCM. Android already hands off aligned uncorrected speaker samples. | Read into final wire storage (T2477), keep correction storage separate (T2464), and compare direct identity-rate microphone output (T2627). Retire native loans before reuse. |
