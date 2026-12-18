@@ -82,19 +82,27 @@ impl Capture {
         while !bytes.is_empty() {
             if self.filled == 0 {
                 self.staged_at = observed;
+                if let Some((whole, rest)) = bytes.split_at_checked(BYTES) {
+                    let block = PcmBlock::from_le_bytes(Direction::Speakers, whole).unwrap();
+                    self.publish(block);
+                    bytes = rest;
+                    continue;
+                }
             }
             let count = bytes.len().min(BYTES - self.filled);
             self.bytes[self.filled..self.filled + count].copy_from_slice(&bytes[..count]);
+            #[cfg(test)]
+            tests::STAGED_BYTES.set(tests::STAGED_BYTES.get() + count);
             self.filled += count;
             bytes = &bytes[count..];
             if self.filled == BYTES {
-                self.publish();
+                let block = PcmBlock::from_le_bytes(Direction::Speakers, &self.bytes).unwrap();
+                self.publish(block);
                 self.filled = 0;
             }
         }
     }
-    fn publish(&mut self) {
-        let mut block = PcmBlock::from_le_bytes(Direction::Speakers, &self.bytes).unwrap();
+    fn publish(&mut self, mut block: PcmBlock) {
         block.discontinuity = std::mem::take(&mut self.discontinuity) || self.pending.is_some();
         block.clock = self.clock.sample();
         let captured_ms = self.staged_at.duration_since(self.epoch).as_millis() as u64;
@@ -165,6 +173,41 @@ fn output(
 mod tests {
     use super::*;
     use blent_config::audio::AudioProfile;
+    thread_local! {
+        pub(super) static STAGED_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn t2555_only_split_blocks_cross_staging_and_keep_exact_pcm_order() {
+        let queue = Arc::new(Mutex::new(
+            PcmQueue::new(AudioProfile::new(Direction::Speakers)).unwrap(),
+        ));
+        let epoch = Instant::now();
+        let mut capture = Capture::new(queue.clone(), epoch);
+        let chunk = BYTES + BYTES / 2;
+        STAGED_BYTES.set(0);
+        for value in [1, 2] {
+            capture.chunk(&vec![value; chunk], 0, chunk as u32, 4);
+        }
+        let mut queue = queue.lock().unwrap();
+        for (left, right) in [(0x0101, 0x0101), (0x0101, 0x0202), (0x0202, 0x0202)] {
+            let block = queue
+                .pop(epoch.elapsed().as_millis() as u64)
+                .unwrap()
+                .unwrap();
+            let samples = block.samples();
+            let (start, end) = samples.split_at(samples.len() / 2);
+            assert!(start.iter().all(|sample| *sample == left));
+            assert!(end.iter().all(|sample| *sample == right));
+            assert!(!block.discontinuity);
+        }
+        assert!(queue
+            .pop(epoch.elapsed().as_millis() as u64)
+            .unwrap()
+            .is_none());
+        assert_eq!(STAGED_BYTES.get(), BYTES);
+    }
+
     struct FirstPacket<'a> {
         running: &'a AtomicBool,
         received: Vec<u8>,

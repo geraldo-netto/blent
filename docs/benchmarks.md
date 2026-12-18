@@ -479,6 +479,18 @@ A late subscriber still reads Streaming. Original-frame expiry
 clears the preview and publishes Waiting. A revoked attempt leaves
 the Stopping state and preview intact.
 
+### Speaker capture callbacks
+
+T2555 decodes a complete PCM block from the borrowed callback bytes and
+uses its private 1920 B staging array for split blocks. Two 2880 B
+callbacks produced three ordered blocks with 1920 staging bytes copied
+instead of 5760. With 11 paired hosted release batches per size and
+an empty graph-clock receipt, median capture-and-drain time changed
+from 311 to 298 ns for 1920 B callbacks, 430 to 418 ns for 2880 B, and
+3.57 to 3.29 µs for 38,400 B. Fully split 960 B callbacks staged the
+same bytes and took 199 versus 198 ns. The timings exclude PipeWire
+dispatch and physical audio I/O.
+
 ### Camera packet receipt reads
 
 T2549 reads the complete nine-byte frame receipt before validating its
