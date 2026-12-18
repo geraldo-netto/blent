@@ -270,12 +270,6 @@ impl PcmQueue {
         }
     }
 
-    fn sample(&self, frame: usize, channel: usize) -> i16 {
-        let frame = self.offset + frame;
-        self.blocks[frame / BLOCK_FRAMES].1.samples
-            [(frame % BLOCK_FRAMES) * self.channels + channel]
-    }
-
     fn interpolate(&self, output: &mut [i16], step: u64) {
         if self.phase == 0 && step == SCALE {
             self.copy_identity(output);
@@ -285,9 +279,24 @@ impl PcmQueue {
             let position = self.phase + frame as u64 * step;
             let index = (position / SCALE) as usize;
             let fraction = (position % SCALE) as i64;
-            for (channel, value) in channels.iter_mut().enumerate() {
-                let first = self.sample(index, channel) as i64;
-                let next = self.sample(index + usize::from(fraction != 0), channel) as i64;
+            let source = self.offset + index;
+            let block = source / BLOCK_FRAMES;
+            let start = (source % BLOCK_FRAMES) * self.channels;
+            let end = start + self.channels;
+            let samples = &self.blocks[block].1.samples;
+            let first = &samples[start..end];
+            if fraction == 0 {
+                channels.copy_from_slice(first);
+                continue;
+            }
+            let next = if end < BLOCK_FRAMES * self.channels {
+                &samples[end..end + self.channels]
+            } else {
+                &self.blocks[block + 1].1.samples[..self.channels]
+            };
+            for ((value, &first), &next) in channels.iter_mut().zip(first).zip(next) {
+                let first = i64::from(first);
+                let next = i64::from(next);
                 *value = (first + (next - first) * fraction / SCALE as i64) as i16;
             }
         }
@@ -366,14 +375,21 @@ mod identity_tests {
         queue
     }
     fn scalar(queue: &PcmQueue, step: u64) -> Vec<i16> {
+        let input: Vec<_> = queue
+            .blocks
+            .iter()
+            .flat_map(|(_, block)| block.samples())
+            .copied()
+            .collect();
         let mut output = Vec::new();
         for frame in 0..BLOCK_FRAMES {
             let position = queue.phase + frame as u64 * step;
-            let index = (position / SCALE) as usize;
+            let index = queue.offset + (position / SCALE) as usize;
             let fraction = (position % SCALE) as i64;
             for channel in 0..queue.channels {
-                let first = queue.sample(index, channel) as i64;
-                let next = queue.sample(index + usize::from(fraction != 0), channel) as i64;
+                let first = i64::from(input[index * queue.channels + channel]);
+                let next_index = index + usize::from(fraction != 0);
+                let next = i64::from(input[next_index * queue.channels + channel]);
                 output.push((first + (next - first) * fraction / SCALE as i64) as i16);
             }
         }
@@ -426,6 +442,29 @@ mod identity_tests {
                 assert!(!result.silence);
                 assert_eq!(output, expected);
                 assert_eq!(queue.phase, (phase + BLOCK_FRAMES as u64 * step) % SCALE);
+            }
+        }
+    }
+
+    #[test]
+    fn t2626_integral_frames_on_block_edges_preserve_signed_stereo_and_phase() {
+        for channels in [1, 2] {
+            for ppm in [-1000, 1000] {
+                let offset = BLOCK_FRAMES - 1;
+                let mut queue = fixture(channels, offset, 0);
+                queue.primed = true;
+                queue.ppm = ppm;
+                let step = (SCALE as i64 + i64::from(ppm)) as u64;
+                let expected = scalar(&queue, step);
+                let expected_position = BLOCK_FRAMES as u64 * step;
+                let mut output = vec![32767; BLOCK_FRAMES * channels];
+                assert!(!queue.render(0, &mut output).unwrap().silence);
+                assert_eq!(output, expected);
+                assert_eq!(queue.phase, expected_position % SCALE);
+                assert_eq!(
+                    queue.offset,
+                    (offset + (expected_position / SCALE) as usize) % BLOCK_FRAMES
+                );
             }
         }
     }

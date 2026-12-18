@@ -479,6 +479,19 @@ A late subscriber still reads Streaming. Original-frame expiry
 clears the preview and publishes Waiting. A revoked attempt leaves
 the Stopping state and preview intact.
 
+### Corrected audio queue rendering
+
+T2626 resolves interleaved channel offsets once per contributing frame.
+It reads across queue blocks only when a fractional sample actually
+straddles the boundary. Integral samples copy one channel span.
+For a 480-frame render at +1000 ppm with an initial offset of 479 and
+phase 689,347, hosted Linux perf counted median user cycles per block
+of 13,264 versus 9,488 for mono and 16,672 versus 13,988 for stereo
+across nine paired 100,000-block runs. Queue interpolation was isolated
+from callback I/O. The first candidate still addressed a second block
+on every fractional frame and was slower in both channel widths. The
+identity-rate bulk copy retained its original path.
+
 ### Speaker capture callbacks
 
 T2555 decodes a complete PCM block from the borrowed callback bytes and
