@@ -57,18 +57,22 @@ impl Snapshot {
             self.assignments.len() <= 4,
             "display snapshot capacity exceeded"
         );
-        let mut slots = std::collections::BTreeSet::new();
-        let mut identities = Vec::new();
-        for assignment in &self.assignments {
+        for (index, assignment) in self.assignments.iter().enumerate() {
             assignment.lease.validate()?;
             assignment.target.validate()?;
-            let identity = &assignment.target;
-            ensure!(!identities.contains(&identity), "duplicate display target");
+            let previous = &self.assignments[..index];
             ensure!(
-                slots.insert(assignment.lease.slot),
+                !previous
+                    .iter()
+                    .any(|entry| entry.target == assignment.target),
+                "duplicate display target"
+            );
+            ensure!(
+                !previous
+                    .iter()
+                    .any(|entry| entry.lease.slot == assignment.lease.slot),
                 "duplicate display slot"
             );
-            identities.push(identity);
         }
         Ok(())
     }

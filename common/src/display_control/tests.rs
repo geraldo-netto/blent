@@ -120,3 +120,35 @@ fn t1272_display_snapshots_reject_ambiguous_targets_and_unbounded_inputs() {
         .is_err());
     }
 }
+
+#[test]
+fn t2589_snapshot_validation_keeps_the_first_error() {
+    for (serial, slot, generation, expected) in [
+        ("tablet", 0, 0, "invalid display lease"),
+        ("\n", 0, 1, "invalid ADB identity"),
+        ("tablet", 0, 1, "duplicate display target"),
+        ("tablet", 1, 1, "duplicate display target"),
+        ("other", 0, 1, "duplicate display slot"),
+    ] {
+        let mut candidate = snapshot();
+        candidate.assignments.push(Assignment {
+            target: Identity::Adb(serial.into()),
+            lease: Lease { slot, generation },
+            phase: Phase::Starting,
+        });
+        assert_eq!(candidate.validate().unwrap_err().to_string(), expected);
+    }
+    let mut candidate = snapshot();
+    let mut invalid = candidate.assignments[0].clone();
+    invalid.lease.generation = 0;
+    candidate.assignments = vec![invalid; 5];
+    assert_eq!(
+        candidate.validate().unwrap_err().to_string(),
+        "display snapshot capacity exceeded"
+    );
+    candidate.owner.clear();
+    assert_eq!(
+        candidate.validate().unwrap_err().to_string(),
+        "invalid display owner"
+    );
+}
