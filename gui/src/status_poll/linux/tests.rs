@@ -6,6 +6,15 @@ use blent_config::{
     workspace::{Device, Presence},
 };
 
+fn checked_inventory(text: &str) -> Result<Vec<Device>, String> {
+    let mut issue = None;
+    let devices = inventory(text, &mut issue);
+    match issue {
+        Some(error) => Err(error),
+        None => Ok(devices),
+    }
+}
+
 fn t1299_isolated_dynamic() {
     use std::os::unix::fs::PermissionsExt;
     let directory = tempfile::Builder::new()
@@ -62,7 +71,7 @@ fn t1299_dynamic_preserves_union_errors_and_recovers() {
     };
     let mut source = Platform::default();
     for count in [1022, 1023, 1024] {
-        source.inventory = inventory(
+        source.inventory = checked_inventory(
             &(0..count)
                 .map(|n| format!("tablet-{n} device\n"))
                 .collect::<String>(),
@@ -92,18 +101,23 @@ fn t1299_dynamic_preserves_union_errors_and_recovers() {
 #[test]
 fn t1273_inventory_keeps_exact_identity_and_rejects_invalid_or_exhausted_inputs() {
     let text = "List of devices attached\nfirst device model:Same_Name\nsecond device model:Same_Name\noffline offline\nunauthorized unauthorized\n\n";
-    let devices = inventory(text).unwrap();
+    let devices = checked_inventory(text).unwrap();
     assert_eq!(devices.len(), 2);
     assert_ne!(devices[0].identity(), devices[1].identity());
     assert_eq!(devices[0].name(), devices[1].name());
     assert_eq!(devices[0].presence(), Presence::Unknown);
-    assert_eq!(inventory("first device\nfirst device\n").unwrap().len(), 1);
-    assert!(inventory(&format!("{} device", "a".repeat(1025))).is_err());
-    assert!(inventory("bad\0serial device").is_err());
+    assert_eq!(
+        checked_inventory("first device\nfirst device\n")
+            .unwrap()
+            .len(),
+        1
+    );
+    assert!(checked_inventory(&format!("{} device", "a".repeat(1025))).is_err());
+    assert!(checked_inventory("bad\0serial device").is_err());
     let oversized = (0..1025)
         .map(|index| format!("tablet-{index} device\n"))
         .collect::<String>();
-    assert!(inventory(&oversized).is_err());
+    assert!(checked_inventory(&oversized).is_err());
     let mut status = Status {
         tablets: devices.clone(),
         ..Default::default()
@@ -319,7 +333,7 @@ fn t2135_only_fields_after_state_supply_the_model() {
     };
     let listing =
         "model:serial_name offline model:Offline\nmodel:serial_name device model:Live_Name\n";
-    let discovered = inventory(listing).unwrap();
+    let discovered = checked_inventory(listing).unwrap();
     let mut status = Status::default();
     Platform::default().query_tablets(&mut status, vec![session], true, || Ok(listing.into()));
     assert_eq!(discovered[0].identity(), &identity);
@@ -357,4 +371,74 @@ fn t2388_missing_adb_preserves_assignment_until_confirmed_absent() {
     let mut idle = Status::default();
     Platform::default().query_tablets(&mut idle, vec![], false, || panic!("idle ADB query"));
     assert!(idle.inventory_error.is_none());
+}
+
+fn t2389_sample(serial: &str, listing: &str, force: bool) -> Status {
+    let mut platform = Platform::default();
+    if force {
+        platform.refresh_devices();
+    }
+    let mut status = Status::default();
+    let session = runtime::TabletSession {
+        identity: Identity::Adb(serial.into()),
+        instance: 0,
+        video_port: 8890,
+        input_port: 8891,
+    };
+    platform.query_tablets(&mut status, vec![session], true, || Ok(listing.into()));
+    status
+}
+
+#[test]
+fn t2389_malformed_models_preserve_live_identity_and_other_rows_in_any_position() {
+    for model in [
+        "".into(),
+        "bad\0name".into(),
+        "unsafe\u{202e}".into(),
+        "a".repeat(1025),
+        "é".repeat(513),
+    ] {
+        for position in 0..3 {
+            let mut rows = vec![
+                "B device model:Two".to_owned(),
+                "C device model:Three".to_owned(),
+            ];
+            rows.insert(position, format!("A_1 device model:{model}"));
+            for force in [true, false] {
+                let status = t2389_sample("A_1", &rows.join("\n"), force);
+                let names: Vec<_> = status.tablets.iter().map(Device::name).collect();
+                assert_eq!(
+                    names,
+                    if force {
+                        vec!["A_1", "Two", "Three"]
+                    } else {
+                        vec!["A_1"]
+                    }
+                );
+                assert_eq!(status.tablets[0].identity().adb_serial(), Some("A_1"));
+                assert_eq!(status.tablets[0].presence(), Presence::Connected);
+                assert!(status.tablets[0].display_assigned());
+                assert!(status.inventory_error.unwrap().contains("incomplete"));
+            }
+        }
+    }
+}
+
+#[test]
+fn t2389_valid_model_boundaries_and_partial_discovery() {
+    for model in ["a".repeat(1023), "a".repeat(1024), "é".repeat(512)] {
+        let status = t2389_sample("A", &format!("A device model:{model}"), true);
+        assert!(status.inventory_error.is_none());
+        assert_eq!(status.tablets[0].name(), model);
+    }
+    let status = t2389_sample(
+        "A",
+        "A device\nbad\0serial device\nB device model:bad\0name\nC device",
+        true,
+    );
+    assert_eq!(
+        status.tablets.iter().map(Device::name).collect::<Vec<_>>(),
+        ["A", "B", "C"]
+    );
+    assert!(status.inventory_error.unwrap().contains("incomplete"));
 }

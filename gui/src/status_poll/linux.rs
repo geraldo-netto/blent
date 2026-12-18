@@ -113,8 +113,13 @@ struct ListedTablet<'a> {
 }
 
 impl ListedTablet<'_> {
-    fn name(&self) -> String {
-        self.model.replace('_', " ")
+    fn name(&self, issue: &mut Option<String>) -> String {
+        if blent_config::connection::control::names::valid_identity(self.model) {
+            self.model.replace('_', " ")
+        } else {
+            issue.get_or_insert_with(|| "ADB inventory incomplete (invalid model)".into());
+            self.serial.to_owned()
+        }
     }
 }
 
@@ -132,23 +137,28 @@ fn listed_tablets(text: &str) -> impl Iterator<Item = ListedTablet<'_>> {
     })
 }
 
-fn inventory(text: &str) -> Result<Vec<blent_config::workspace::Device>, String> {
+fn inventory(text: &str, issue: &mut Option<String>) -> Vec<blent_config::workspace::Device> {
     use blent_config::{
         tablets::Identity,
         workspace::{Catalog, Device, Presence},
     };
-    let devices = listed_tablets(text).map(|tablet| {
-        Device::new(
+    let devices = listed_tablets(text).filter_map(|tablet| {
+        if blent_config::tablets::validate_adb_serial(tablet.serial).is_err() {
+            issue.get_or_insert_with(|| "ADB inventory incomplete (invalid serial)".into());
+            return None;
+        }
+        Some(Device::new(
             Identity::Adb(tablet.serial.to_owned()),
-            tablet.name(),
+            tablet.name(issue),
             Presence::Unknown,
             false,
-        )
+        ))
     });
     let (catalog, result) = Catalog::from_devices(devices);
-    result
-        .map(|()| catalog.into_devices())
-        .map_err(|error| error.to_string())
+    if let Err(error) = result {
+        *issue = Some(format!("ADB inventory incomplete ({error})"));
+    }
+    catalog.into_devices()
 }
 
 #[cfg(test)]
@@ -172,7 +182,8 @@ pub(crate) fn apply_tablet_sessions(
     s.tablets = sessions
         .iter()
         .filter_map(|session| {
-            let (name, presence) = assigned_tablet(&session.identity, text)?;
+            let (name, presence) =
+                assigned_tablet(&session.identity, text, &mut s.inventory_error)?;
             blent_config::workspace::Device::new(session.identity.clone(), name, presence, true)
                 .ok()
         })
@@ -182,6 +193,7 @@ pub(crate) fn apply_tablet_sessions(
 fn assigned_tablet(
     identity: &blent_config::tablets::Identity,
     text: Option<&str>,
+    issue: &mut Option<String>,
 ) -> Option<(String, blent_config::workspace::Presence)> {
     use blent_config::workspace::Presence;
     let Some(serial) = identity.adb_serial() else {
@@ -192,7 +204,7 @@ fn assigned_tablet(
     };
     listed_tablets(text)
         .find(|tablet| tablet.serial == serial)
-        .map(|tablet| (tablet.name(), Presence::Connected))
+        .map(|tablet| (tablet.name(issue), Presence::Connected))
 }
 
 fn merge_inventory(status: &mut Status, inventory: &[blent_config::workspace::Device]) {
@@ -222,18 +234,12 @@ fn adb_devices() -> std::io::Result<String> {
 
 impl Platform {
     fn cache_inventory(&mut self, sample: &std::io::Result<String>) {
-        match sample
-            .as_ref()
-            .map_err(ToString::to_string)
-            .and_then(|text| inventory(text))
-        {
-            Ok(devices) => {
-                self.inventory = devices;
-                self.inventory_error = None;
-            }
+        self.inventory_error = None;
+        match sample {
+            Ok(text) => self.inventory = inventory(text, &mut self.inventory_error),
             Err(error) => {
                 self.inventory.clear();
-                self.inventory_error = Some(error);
+                self.inventory_error = Some(error.to_string());
             }
         }
     }
