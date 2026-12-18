@@ -31,10 +31,12 @@ def cache_dir():
 
 def artifact(cache, coordinate, digest):
     path = cache / coordinate.rsplit('/', 1)[-1]
-    if not path.exists():
+    if path.exists():
+        with path.open('rb') as cached:
+            if artifact_digest(cached) != digest:
+                raise ValueError(f'Kotlin cache checksum mismatch: {path}')
+    else:
         fetch_artifact(cache, coordinate, digest, path)
-    if hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-        raise ValueError(f'Kotlin cache checksum mismatch: {path}')
     return str(path)
 
 
@@ -44,22 +46,25 @@ def fetch_artifact(cache, coordinate, digest, path):
         with tempfile.NamedTemporaryFile(dir=cache, delete=False) as temporary:
             temporary_path = Path(temporary.name)
             with urllib.request.urlopen('https://repo.maven.apache.org/maven2/' + coordinate, timeout=60) as response:
-                transfer(response, temporary)
-        if hashlib.sha256(temporary_path.read_bytes()).hexdigest() != digest:
-            raise ValueError(f'Kotlin dependency checksum mismatch: {coordinate}')
+                if artifact_digest(response, temporary) != digest:
+                    raise ValueError(f'Kotlin dependency checksum mismatch: {coordinate}')
         temporary_path.replace(path)
     finally:
         if temporary_path is not None:
             temporary_path.unlink(missing_ok=True)
 
 
-def transfer(source, target):
+def artifact_digest(source, copy_to=None):
+    digest = hashlib.sha256()
     size = 0
     while block := source.read(65536):
         size += len(block)
         if size > MAX_ARTIFACT_BYTES:
-            raise ValueError('Kotlin dependency download exceeds limit')
-        target.write(block)
+            raise ValueError('Kotlin dependency exceeds byte limit')
+        digest.update(block)
+        if copy_to is not None:
+            copy_to.write(block)
+    return digest.hexdigest()
 
 
 def complete_analyzer(jar, main_class):
