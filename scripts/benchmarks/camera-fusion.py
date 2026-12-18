@@ -5,6 +5,7 @@ latest-value fanout can retain one bounded sink frame while preview keeps moving
 No real V4L2 node is opened. This is a pipe-stall replay, not V4L2 acceptance.
 """
 import camera_decode
+import profile_process as owned
 import json
 import os
 from pathlib import Path
@@ -14,43 +15,67 @@ import tempfile
 import time
 
 
-def trial(path, fused):
-    read_fd, write_fd = os.pipe()
-    base = camera_decode.command(160, 120, 'software', False)
-    base[base.index('pipe:0')] = str(path)
-    if fused:
-        at = base.index('-vf')
-        filters = base[at + 1]
-        base = base[:at] + ['-filter_complex_threads', '1', '-filter_complex', '[0:v]'+filters+',split=2[p][s]', '-map', '[p]', '-threads', '1', '-c:v', 'rawvideo', '-f', 'rawvideo', 'pipe:1', '-map', '[s]', '-threads', '1', '-c:v', 'rawvideo', '-f', 'rawvideo', f'pipe:{write_fd}']
-    started = time.monotonic()
-    child = subprocess.Popen(base, stdout=subprocess.PIPE, stderr=subprocess.PIPE, pass_fds=(write_fd,))
-    os.close(write_fd)
+def trial_command(path, fused, sink):
+    command = camera_decode.command(160, 120, 'software', False)
+    command[command.index('pipe:0')] = str(path)
+    if not fused:
+        return command
+    at = command.index('-vf')
+    filters = command[at + 1]
+    return command[:at] + [
+        '-filter_complex_threads', '1', '-filter_complex', '[0:v]' + filters + ',split=2[p][s]',
+        '-map', '[p]', '-threads', '1', '-c:v', 'rawvideo', '-f', 'rawvideo', 'pipe:1',
+        '-map', '[s]', '-threads', '1', '-c:v', 'rawvideo', '-f', 'rawvideo', f'pipe:{sink}',
+    ]
+
+
+def start_trial(path, fused, write_fd):
+    try:
+        command = trial_command(path, fused, write_fd)
+        started = time.monotonic()
+        child = owned.start(command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, pass_fds=(write_fd,))
+        return child, command, started
+    finally:
+        os.close(write_fd)
+
+
+def observe_preview(child, started, fused):
     received = 0
     first = None
     # Model one bounded retained sink value; independent fanout does not wait.
     latest = None
+    os.set_blocking(child.stdout.fileno(), False)
+    deadline = started + 2.0
+    while time.monotonic() < deadline:
+        ready, _, _ = select.select([child.stdout], [], [], min(.05, max(0, deadline - time.monotonic())))
+        if not ready:
+            continue
+        data = os.read(child.stdout.fileno(), 65536)
+        if not data:
+            break
+        received += len(data)
+        if first is None:
+            first = (time.monotonic() - started) * 1000
+        if not fused:
+            latest = data
+    return dict(fused=fused, complete_preview_frames=received // (160 * 120 * 3 // 2),
+                first_byte_ms=first, observation_ms=(time.monotonic() - started) * 1000)
+
+
+def trial(path, fused):
+    read_fd, write_fd = os.pipe()
     try:
-        os.set_blocking(child.stdout.fileno(), False)
-        deadline = started + 2.0
-        while time.monotonic() < deadline:
-            ready, _, _ = select.select([child.stdout], [], [], min(.05, max(0, deadline-time.monotonic())))
-            if not ready:
-                continue
-            data = os.read(child.stdout.fileno(), 65536)
-            if not data:
-                break
-            received += len(data)
-            first = first or (time.monotonic()-started)*1000
-            if not fused:
-                latest = data  # one bounded current chunk, independent slow sink
-        outcome = dict(fused=fused, complete_preview_frames=received//(160*120*3//2), first_byte_ms=first, observation_ms=(time.monotonic()-started)*1000, command=base)
+        child, command, started = start_trial(path, fused, write_fd)
+        with child.stdout, child.stderr:
+            try:
+                outcome = observe_preview(child, started, fused)
+            finally:
+                owned.stop(child)
+            outcome['stderr'] = child.stderr.read().decode(errors='replace')
+        outcome['command'] = command
+        return outcome
     finally:
-        if child.poll() is None:
-            child.kill()
-        child.wait(timeout=2)
-        outcome['stderr'] = child.stderr.read().decode()
-        child.stdout.close(); child.stderr.close(); os.close(read_fd)
-    return outcome
+        os.close(read_fd)
 
 
 def main():
