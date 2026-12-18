@@ -521,6 +521,18 @@ channels per scan. Android uses the same scheduling condition. The
 hosted Rust and Android mux tests cover the original reservation,
 terminal precedence, credit and round-robin data order.
 
+T2564 submits two borrowed ring spans when a local bridge read wraps
+and the writer supports vectored I/O. It borrows the same read until
+flush succeeds. The hosted loopback TCP fixture used a 256 KiB ring
+and 64 KiB maximum read. Default-sized aligned reads wrapped zero
+times, an initial seven-byte head offset wrapped 256 of 1024 reads,
+and seeded variable reads wrapped 135 of 1024. In the offset case,
+nine paired median times changed from 12.34 to 11.87 µs per read. A
+257-read trace with 64 wraps cut successful submissions from 361 to
+298, with nine additional would-block vectored attempts. Variable
+reads took 6.89 versus 6.71 µs. Aligned reads stayed near 12.3 µs
+per read. These are local bridge measurements.
+
 ### Corrected audio queue rendering
 
 T2626 resolves interleaved channel offsets once per contributing frame.

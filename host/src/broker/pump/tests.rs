@@ -110,6 +110,8 @@ impl Endpoint for Channel {
 #[derive(Default)]
 struct Io {
     first_write: Option<usize>,
+    vector_capable: bool,
+    vector_writes: Vec<(usize, usize, usize, usize)>,
     input: VecDeque<u8>,
     output: Vec<u8>,
     flush_blocked: bool,
@@ -159,6 +161,38 @@ impl AsyncWrite for Script {
         io.output.extend_from_slice(&bytes[..count]);
         Poll::Ready(Ok(count))
     }
+    fn poll_write_vectored(
+        self: Pin<&mut Self>,
+        _: &mut Context<'_>,
+        spans: &[io::IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        let mut io = self.0.lock().unwrap();
+        io.vector_writes.push((
+            spans[0].as_ptr() as usize,
+            spans[0].len(),
+            spans[1].as_ptr() as usize,
+            spans[1].len(),
+        ));
+        if io.failure {
+            return Poll::Ready(Err(io::Error::other("fixture failure")));
+        }
+        if io.write_blocked {
+            return Poll::Pending;
+        }
+        let budget = if io.write_zero { 0 } else { 3 };
+        let mut left = budget;
+        for span in spans {
+            let count = left.min(span.len());
+            io.output.extend_from_slice(&span[..count]);
+            left -= count;
+        }
+        Poll::Ready(Ok(budget - left))
+    }
+
+    fn is_write_vectored(&self) -> bool {
+        self.0.lock().unwrap().vector_capable
+    }
+
     fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
         let mut io = self.0.lock().unwrap();
         io.flushes += 1;
@@ -248,6 +282,64 @@ async fn t2563_final_flush_failure_never_credits_or_repeats_a_write() {
     assert!(channel.borrowed.is_some());
     assert!(matches!(poll(&mut pump, &mut channel), Poll::Ready(Err(_))));
     assert_eq!(io.lock().unwrap().flushes, 1);
+}
+
+fn wrapped_channel(channel: &mut Channel) {
+    channel.incoming = VecDeque::with_capacity(8);
+    channel.incoming.extend(b"123456a");
+    channel.incoming.drain(..6);
+    channel.incoming.extend(b"bcde");
+    assert_eq!(channel.incoming.as_slices(), (&b"ab"[..], &b"cde"[..]));
+}
+
+#[tokio::test]
+async fn t2564_wrapped_lease_borrows_both_spans_until_flush_and_never_rewrites() {
+    let (mut pump, io, mut channel) = rig();
+    wrapped_channel(&mut channel);
+    let spans = channel.incoming.as_slices();
+    let addresses = (spans.0.as_ptr() as usize, 2, spans.1.as_ptr() as usize, 3);
+    {
+        let mut io = io.lock().unwrap();
+        io.vector_capable = true;
+        io.flush_blocked = true;
+    }
+    assert!(matches!(poll(&mut pump, &mut channel), Poll::Ready(Ok(()))));
+    let read = channel.borrowed.unwrap();
+    assert_eq!(io.lock().unwrap().vector_writes, [addresses]);
+    assert_eq!(io.lock().unwrap().output, b"abc");
+    assert!(matches!(poll(&mut pump, &mut channel), Poll::Ready(Ok(()))));
+    assert_eq!(io.lock().unwrap().output, b"abcde");
+    assert_eq!(channel.borrowed, Some(read));
+    assert_eq!(channel.completed, 0);
+    assert!(poll(&mut pump, &mut channel).is_pending());
+    io.lock().unwrap().flush_blocked = false;
+    assert!(matches!(poll(&mut pump, &mut channel), Poll::Ready(Ok(()))));
+    assert_eq!(channel.completed, 5);
+    assert_eq!(io.lock().unwrap().output, b"abcde");
+}
+
+#[tokio::test]
+async fn t2564_vectored_refusal_leaves_the_same_read_uncredited() {
+    let (mut pump, io, mut channel) = rig();
+    wrapped_channel(&mut channel);
+    {
+        let mut io = io.lock().unwrap();
+        io.vector_capable = true;
+        io.write_blocked = true;
+    }
+    assert!(poll(&mut pump, &mut channel).is_pending());
+    let read = channel.borrowed.unwrap();
+    assert_eq!(io.lock().unwrap().vector_writes.len(), 1);
+    {
+        let mut io = io.lock().unwrap();
+        io.write_blocked = false;
+        io.failure = true;
+    }
+    assert!(matches!(poll(&mut pump, &mut channel), Poll::Ready(Err(_))));
+    assert_eq!(io.lock().unwrap().vector_writes.len(), 2);
+    assert_eq!(channel.borrowed, Some(read));
+    assert_eq!(channel.completed, 0);
+    assert!(io.lock().unwrap().output.is_empty());
 }
 
 #[tokio::test]

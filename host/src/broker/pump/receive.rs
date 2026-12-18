@@ -51,16 +51,7 @@ impl Receive {
         if self.written == read.count {
             return self.flush(cx, stream, endpoint, read);
         }
-        let segment = endpoint.segment(read, self.written)?;
-        require(
-            !segment.is_empty() && segment.len() <= read.count - self.written,
-            "invalid consumer segment",
-        )?;
-        let count = std::task::ready!(Pin::new(&mut *stream).poll_write(cx, segment))?;
-        require(
-            count > 0 && count <= segment.len(),
-            "invalid local write progress",
-        )?;
+        let count = std::task::ready!(self.submit(cx, stream, endpoint, read))?;
         self.written += count;
         if self.written == read.count {
             // A blocked flush keeps the read leased. The write still made
@@ -68,6 +59,41 @@ impl Receive {
             let _ = self.flush(cx, stream, endpoint, read)?;
         }
         Poll::Ready(Ok(()))
+    }
+
+    fn submit<S: AsyncWrite + Unpin>(
+        &self,
+        cx: &mut Context<'_>,
+        stream: &mut S,
+        endpoint: &dyn Endpoint,
+        read: Read,
+    ) -> Poll<Result<usize>> {
+        let remaining = read.count - self.written;
+        let first = endpoint.segment(read, self.written)?;
+        require(
+            !first.is_empty() && first.len() <= remaining,
+            "invalid consumer segment",
+        )?;
+        let (submitted, progress) = if first.len() < remaining && stream.is_write_vectored() {
+            let second = endpoint.segment(read, self.written + first.len())?;
+            require(
+                !second.is_empty() && second.len() <= remaining - first.len(),
+                "invalid consumer segment",
+            )?;
+            let slices = [std::io::IoSlice::new(first), std::io::IoSlice::new(second)];
+            (
+                first.len() + second.len(),
+                Pin::new(stream).poll_write_vectored(cx, &slices),
+            )
+        } else {
+            (first.len(), Pin::new(stream).poll_write(cx, first))
+        };
+        let count = std::task::ready!(progress)?;
+        require(
+            count > 0 && count <= submitted,
+            "invalid local write progress",
+        )?;
+        Poll::Ready(Ok(count))
     }
 
     fn flush<S: AsyncWrite + Unpin>(
