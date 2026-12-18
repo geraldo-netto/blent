@@ -88,14 +88,13 @@ fn t1299_dynamic_preserves_union_errors_and_recovers() {
     );
     let mut ledger =
         runtime::SessionLedger::new(runtime::runtime_dir().unwrap().join("sessions.json")).unwrap();
-    ledger
-        .update(vec![runtime::TabletSession {
-            identity: identity.clone(),
-            instance: 0,
-            video_port: 19000,
-            input_port: 20000,
-        }])
-        .unwrap();
+    let session = runtime::TabletSession {
+        identity: identity.clone(),
+        instance: 0,
+        video_port: 19000,
+        input_port: 20000,
+    };
+    ledger.update_views([session.view()]).unwrap();
     let capabilities = Capabilities {
         adb: false,
         daemon_binary: false,

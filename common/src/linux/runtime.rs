@@ -444,7 +444,7 @@ mod tests {
         };
         {
             let mut ledger = SessionLedger::new(path.clone()).unwrap();
-            ledger.update(vec![session.clone()]).unwrap();
+            ledger.update_views([session.view()]).unwrap();
             assert_eq!(
                 std::fs::metadata(&path).unwrap().permissions().mode() & 0o777,
                 0o600

@@ -83,11 +83,14 @@ fn t923_publisher_rejects_invalid_batches_without_changing_file_or_state() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("sessions.json");
     let mut ledger = SessionLedger::new(path.clone()).unwrap();
-    ledger.update(vec![session(0)]).unwrap();
+    let duplicate = session(0);
+    ledger.update_views([duplicate.view()]).unwrap();
     let previous = std::fs::read(&path).unwrap();
     for count in 2..=8 {
         assert!(
-            ledger.update(vec![session(0); count]).is_err(),
+            ledger
+                .update_views(std::iter::repeat_n(duplicate.view(), count))
+                .is_err(),
             "T923 count {count}"
         );
         assert_eq!(std::fs::read(&path).unwrap(), previous);
@@ -100,13 +103,13 @@ fn t923_failed_publication_preserves_original_state_and_allows_retry() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("sessions.json");
     let mut ledger = SessionLedger::new(path.clone()).unwrap();
-    ledger.update(vec![session(0)]).unwrap();
+    ledger.update_views([session(0).view()]).unwrap();
     std::fs::remove_file(&path).unwrap();
     std::fs::create_dir(&path).unwrap();
-    assert!(ledger.update(vec![session(1)]).is_err());
+    assert!(ledger.update_views([session(1).view()]).is_err());
     assert_eq!(ledger.record.value.sessions, vec![session(0)]);
     std::fs::remove_dir(&path).unwrap();
-    ledger.update(vec![session(1)]).unwrap();
+    ledger.update_views([session(1).view()]).unwrap();
     let snapshot: SessionSnapshot = serde_json::from_slice(&std::fs::read(&path).unwrap()).unwrap();
     assert_eq!(snapshot.value.sessions, vec![session(1)]);
 }
@@ -181,7 +184,9 @@ fn t923_unique_sparse_and_full_batches_round_trip_in_slot_order() {
             .map(session)
             .collect();
         sessions.reverse();
-        ledger.update(sessions.clone()).unwrap();
+        ledger
+            .update_views(sessions.iter().map(TabletSession::view))
+            .unwrap();
         sessions.reverse();
         assert_eq!(ledger.record.value.sessions, sessions);
         // The publisher belongs to this test process; load only after assigning
@@ -199,13 +204,13 @@ fn t923_reader_and_publisher_reject_invalid_slots_and_ports() {
     let fixture = LiveSnapshot::new();
     let mut ledger = SessionLedger::new(fixture.path()).unwrap();
     for instance in [4, 5, 255, u32::MAX] {
-        assert!(ledger.update(vec![session(instance)]).is_err());
+        assert!(ledger.update_views([session(instance).view()]).is_err());
     }
     for (video, input) in [(0, 19100), (19000, 0), (19000, 19000)] {
         let mut invalid = session(0);
         invalid.video_port = video;
         invalid.input_port = input;
-        assert!(ledger.update(vec![invalid]).is_err());
+        assert!(ledger.update_views([invalid.view()]).is_err());
         let value = serde_json::json!({"pid": fixture.snapshot.owner.pid,
             "start_ticks": fixture.snapshot.owner.start_ticks,
             "sessions": [{"serial": "tablet", "instance": 0,

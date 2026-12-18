@@ -73,10 +73,10 @@ impl SessionLedger {
         if same_sessions(&self.record.value.sessions, observed.clone()) {
             return Ok(());
         }
-        self.update(observed.map(TabletSessionView::into_owned).collect())
+        self.commit(observed.map(TabletSessionView::into_owned).collect())
     }
 
-    pub fn update(&mut self, mut sessions: Vec<TabletSession>) -> Result<()> {
+    fn commit(&mut self, mut sessions: Vec<TabletSession>) -> Result<()> {
         crate::tablets::batch::validate(&sessions)?;
         sessions.sort_by_key(|session| session.instance);
         if self.record.value.sessions != sessions {

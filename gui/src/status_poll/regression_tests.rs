@@ -48,14 +48,13 @@ fn t516_dynamic_inventory_requires_success_and_recovers() {
     .unwrap();
     let path = runtime_dir().unwrap().join("sessions.json");
     let mut ledger = SessionLedger::new(path.clone()).unwrap();
-    ledger
-        .update(vec![TabletSession {
-            identity: blent_config::tablets::Identity::Adb("TABLET".into()),
-            instance: 0,
-            video_port: 19000,
-            input_port: 20000,
-        }])
-        .unwrap();
+    let session = TabletSession {
+        identity: blent_config::tablets::Identity::Adb("TABLET".into()),
+        instance: 0,
+        video_port: 19000,
+        input_port: 20000,
+    };
+    ledger.update_views([session.view()]).unwrap();
     let saved = std::fs::read(&path).unwrap();
     let capabilities = Capabilities {
         diagnostics: None,
