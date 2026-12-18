@@ -1,4 +1,5 @@
 """T469: benchmark provenance follows the bytes, not copied hash strings."""
+import ctypes
 import hashlib
 import importlib.util
 import io
@@ -67,6 +68,32 @@ class RectCodecValidationTests(unittest.TestCase):
             with self.subTest(codec=codec), patch.object(library, symbol, return_value=size):
                 with self.assertRaisesRegex(ValueError, 'compress'):
                     codecs.encode(codec, b'good')
+
+    def test_t2404_encoding_does_not_read_unused_native_capacity(self):
+        codecs = load('rect-fixtures').RectCodecs()
+        raw = bytes(8192)
+        for codec, capacity in [(1, codecs.lz4.LZ4_compressBound(len(raw))),
+                                (2, codecs.zstd.ZSTD_compressBound(len(raw)))]:
+            with self.subTest(codec=codec):
+                self.assert_exact_native_prefix(codecs, codec, raw, capacity)
+
+    def assert_exact_native_prefix(self, codecs, codec, raw, capacity):
+        class CompressionScratch(ctypes.Array):
+            _type_ = ctypes.c_char
+            _length_ = capacity
+
+        def reject_whole_buffer(_scratch):
+            raise AssertionError('must not copy unused native compression capacity')
+
+        CompressionScratch.raw = property(reject_whole_buffer)
+        expected = codecs.encode(codec, raw)
+        output = CompressionScratch()
+        decoded = ctypes.create_string_buffer(len(raw))
+        self.assertLess(len(expected), capacity)
+        with patch.object(ctypes, 'create_string_buffer', side_effect=[output, decoded]):
+            encoded = codecs.encode(codec, raw)
+        self.assertEqual(encoded, expected)
+        self.assertEqual(codecs.decode(codec, encoded, len(raw)), raw)
 
     def test_t2405_wrong_native_decoded_length_is_rejected(self):
         rect = load('rect-fixtures')

@@ -35,7 +35,9 @@ class RectCodecs:
                 raise ValueError(f'Zstandard rectangle compression failed: {size}')
         if not 0 < size <= bound:
             raise ValueError(f'invalid rectangle compressed length: {size}, capacity {bound}')
-        encoded = output.raw[:size]
+        encoded = output[:size]
+        # The slice owns its bytes before reconstruction allocates decoded storage.
+        del output
         if self.decode(codec, encoded, len(raw)) != raw:
             raise ValueError('compressed rectangle did not reconstruct its source')
         return encoded
