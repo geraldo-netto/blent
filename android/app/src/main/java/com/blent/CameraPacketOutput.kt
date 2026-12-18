@@ -12,15 +12,16 @@ internal class CameraPacketOutput(private val sink: BufferedSink, channel: Socke
     private val gathered = channel?.let(::GatheredCameraPackets)
 
     fun send(revision: Long, status: Int, source: ByteBuffer, offset: Int, size: Int, deadline: Long) {
+        val payload = CameraWire.packetView(source, offset, size)
         val direct = gathered
         if (direct != null && source.isDirect) {
-            direct.send(revision, status, CameraWire.packetView(source, offset, size), deadline)
+            direct.send(revision, status, payload, deadline)
             return
         }
         val timeout = sink.timeout().deadlineNanoTime(deadline)
         try {
             sink.writeLong(revision).writeByte(status)
-            CameraWire.packet(sink, source, offset, size)
+            CameraWire.writePacket(sink, payload)
         } finally { timeout.clearDeadline() }
     }
 }

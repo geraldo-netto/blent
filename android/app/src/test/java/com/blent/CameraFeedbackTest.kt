@@ -16,6 +16,26 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [27, 34])
 class CameraFeedbackTest {
+    @Test fun t2724_rejectedHeapRangeLeavesNextPacketAndBorrowExact() {
+        val output = Buffer()
+        val target = output.buffer()
+        val source = ByteBuffer.wrap(byteArrayOf(13, 27, 44)).apply { position(2); mark() }
+        var released = 0
+        var retired = 0
+        val link = CameraLink(CameraPacketOutput(target), CameraTuningFixture.ack(1), close = { retired++ })
+
+        assertThrows(IllegalArgumentException::class.java) { link.send(source, -1, 1, 0) { released++ } }
+        assertThrows(IllegalArgumentException::class.java) { link.send(source, 1, 3, 0) { released++ } }
+        assertEquals(0, released)
+        link.send(source, 1, 2, 0) { released++ }
+
+        val expected = Buffer().writeLong(0).writeByte(0).writeInt(2).writeByte(27).writeByte(44)
+        assertArrayEquals(expected.readByteArray(), output.readByteArray())
+        assertEquals(1, released)
+        assertEquals(0, retired)
+        assertEquals(2, source.reset().position())
+    }
+
     @Test fun t614_feedbackRequiresExactConnectionLocalSequence() {
         val output = Buffer()
         val acks = Buffer().apply { for (i in 1L..31L) { writeLong(i); write(CameraTuningFixture.command) } }.readByteArray()
