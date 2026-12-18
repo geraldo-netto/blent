@@ -42,7 +42,7 @@ class ConnectionCameraIpcTest {
         val event = Endpoint(true)
         for (value in listOf(ConnectionWorkerEvent.MediaOffered(MediaOffer(cameraLease(), cameraProfile(), true)),
             ConnectionWorkerEvent.MediaRouteReady(cameraRoute()), ConnectionWorkerEvent.MediaClosed(cameraLease()))) {
-            ConnectionWorkerIpc.event(event, 20, value)
+            ConnectionWorkerIpc.EncodedEvent(value).send(event, 20)
             assertWorkerMetadata(value, event.value as ConnectionWorkerEvent); assertEquals(20L, event.generation)
         }
     }

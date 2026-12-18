@@ -35,10 +35,15 @@ internal object ConnectionWorkerIpc {
         }
     }
 
-    fun event(remote: IBinder, generation: Long, event: ConnectionWorkerEvent) {
-        require(generation > 0)
-        envelope.send(remote, 1, EVENT, generation, "Connection IPC rejected") {
-            it.writeByteArray(ConnectionWorkerCodec.event(event))
+    /** Owns the bounded encoding from admission through the original delivery. */
+    class EncodedEvent(event: ConnectionWorkerEvent) {
+        private val bytes = ConnectionWorkerCodec.event(event)
+
+        fun send(remote: IBinder, generation: Long) {
+            require(generation > 0)
+            envelope.send(remote, 1, EVENT, generation, "Connection IPC rejected") {
+                it.writeByteArray(bytes)
+            }
         }
     }
 }

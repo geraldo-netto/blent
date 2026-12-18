@@ -50,7 +50,8 @@ internal class ConnectionWorkerEndpoint : Binder() {
         return true
     }
     fun die() { alive = false; deaths.toList().forEach { it.binderDied() } }
-    fun emit(event: ConnectionWorkerEvent) = ConnectionWorkerIpc.event(checkNotNull(callback), generation, event)
+    fun emit(event: ConnectionWorkerEvent) =
+        ConnectionWorkerIpc.EncodedEvent(event).send(checkNotNull(callback), generation)
     fun raw(bytes: ByteArray, revision: Long = generation, trailing: Boolean = false): Boolean {
         val data = Parcel.obtain()
         try {

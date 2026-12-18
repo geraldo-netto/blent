@@ -27,7 +27,7 @@ class ConnectionProbeService : ConnectionWorkerService() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [27, 34])
 class ConnectionWorkerServiceTest {
-    private class Events : Binder() {
+    private class Events(private val wire: ((ByteArray) -> Unit)? = null) : Binder() {
         val values = CopyOnWriteArrayList<ConnectionWorkerEvent>()
         var death: IBinder.DeathRecipient? = null
         var failLink = false
@@ -45,7 +45,10 @@ class ConnectionWorkerServiceTest {
         override fun onTransact(code: Int, data: Parcel, reply: Parcel?, flags: Int): Boolean {
             ConnectionWorkerIpc.validate(data, ConnectionWorkerIpc.EVENT, flags)
             assertEquals(7L, ConnectionWorkerIpc.generation(data))
-            values.add(ConnectionWorkerCodec.event(ConnectionWorkerIpc.bytes(data))); ConnectionWorkerIpc.end(data)
+            val encoded = ConnectionWorkerIpc.bytes(data)
+            ConnectionWorkerIpc.end(data)
+            wire?.invoke(encoded)
+            values.add(ConnectionWorkerCodec.event(encoded))
             gate?.let { check(it.await(3, TimeUnit.SECONDS)) }
             return !reject
         }
@@ -202,6 +205,42 @@ class ConnectionWorkerServiceTest {
             start(bind(service), events); until { service.exits.get() > 0 }
             release.countDown(); until { events.values.any { it is ConnectionWorkerEvent.State } }
         } finally { release.countDown(); controller.destroy() }
+    }
+
+    @Test fun t2416QueuedEventsKeepExactWireOrderAndCapacity() = runBlocking<Unit> {
+        val controller = Robolectric.buildService(ConnectionProbeService::class.java).create()
+        val service = controller.get()
+        val releaseWorker = CompletableDeferred<Unit>()
+        val releaseDelivery = CountDownLatch(1)
+        val publisher = CompletableDeferred<(ConnectionWorkerEvent) -> Unit>()
+        val encoded = CopyOnWriteArrayList<ByteArray>()
+        val events = Events({ encoded.add(it) }).apply { gate = releaseDelivery }
+        val phases = listOf(ConnectionWorkerPhase.OPENING, ConnectionWorkerPhase.WAITING_APPROVAL,
+            ConnectionWorkerPhase.AUTHENTICATED, ConnectionWorkerPhase.CLOSING)
+        service.factory = { _, report ->
+            publisher.complete(report)
+            Worker(release = releaseWorker)
+        }
+        try {
+            start(bind(service), events)
+            val report = withTimeout(2000) { publisher.await() }
+            report(ConnectionWorkerEvent.State(phases[0]))
+            until { encoded.size == 1 }
+            repeat(32) { index -> report(ConnectionWorkerEvent.State(phases[(index + 1) % 4])) }
+            assertEquals(1, encoded.size)
+            assertEquals(0, service.exits.get())
+            report(ConnectionWorkerEvent.Ended(null))
+            assertEquals(1, service.exits.get())
+            releaseDelivery.countDown()
+            until { encoded.size == 33 }
+            encoded.forEachIndexed { index, bytes ->
+                assertArrayEquals(byteArrayOf(1, 2, (index % 4).toByte()), bytes)
+            }
+        } finally {
+            releaseDelivery.countDown()
+            releaseWorker.complete(Unit)
+            controller.destroy()
+        }
     }
     @Test fun t884StopCancellationFailureExitsEvenWhileExecuteCannotUnwind() = runBlocking<Unit> {
         val controller = Robolectric.buildService(ConnectionProbeService::class.java).create()

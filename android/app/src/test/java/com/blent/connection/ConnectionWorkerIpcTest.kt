@@ -42,14 +42,16 @@ class ConnectionWorkerIpcTest {
         ConnectionWorkerIpc.command(endpoint, 3, 7); ConnectionWorkerIpc.command(endpoint, 4, 7)
         assertEquals(4, endpoint.calls)
         val event = ConnectionWorkerEvent.Ended(null); endpoint.event = event
-        ConnectionWorkerIpc.event(endpoint, 7, event); assertEquals(event, endpoint.event)
-        endpoint.reject = true; rejected { ConnectionWorkerIpc.event(endpoint, 7, event) }
+        val encoded = ConnectionWorkerIpc.EncodedEvent(event)
+        encoded.send(endpoint, 7); assertEquals(event, endpoint.event)
+        endpoint.reject = true; rejected { encoded.send(endpoint, 7) }
     }
     @Test fun t884InvalidSendParametersNeverReachRemote() {
         val endpoint = Endpoint()
+        val encoded = ConnectionWorkerIpc.EncodedEvent(ConnectionWorkerEvent.Ended(null))
         for (generation in listOf(Long.MIN_VALUE, -1, 0)) {
             rejected { ConnectionWorkerIpc.command(endpoint, 3, generation) }
-            rejected { ConnectionWorkerIpc.event(endpoint, generation, ConnectionWorkerEvent.Ended(null)) }
+            rejected { encoded.send(endpoint, generation) }
         }
         for (code in listOf(Int.MIN_VALUE, 0, 5, Int.MAX_VALUE)) rejected { ConnectionWorkerIpc.command(endpoint, code, 7) }
         for (size in listOf(0, 1, ConnectionWorkerCodec.LIMIT + 1)) rejected { ConnectionWorkerIpc.command(endpoint, 2, 7, ByteArray(size)) }

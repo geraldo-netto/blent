@@ -15,7 +15,7 @@ import kotlinx.coroutines.channels.Channel
  * that lifetime. The production factory leaves native setup on retained workers. */
 open class ConnectionWorkerService : Service() {
     private val commands = Channel<ConnectionWorkerCommand>(32)
-    private val events = Channel<ConnectionWorkerEvent>(32)
+    private val events = Channel<ConnectionWorkerIpc.EncodedEvent>(32)
     private var maintenance = false
     private var controls: Job? = null
     private val lifetime = WorkerServiceLifetime(
@@ -103,13 +103,13 @@ open class ConnectionWorkerService : Service() {
         } catch (error: Exception) { if (error !is CancellationException) terminate() }
     }
     private suspend fun deliver(remote: IBinder) {
-        for (event in events) ConnectionWorkerIpc.event(remote, lifetime.generation, event)
+        for (event in events) event.send(remote, lifetime.generation)
     }
 
     private fun publish(event: ConnectionWorkerEvent) {
         try {
-            ConnectionWorkerCodec.event(event)
-            check(events.trySend(event).isSuccess) { "Connection event backlog exceeded" }
+            val encoded = ConnectionWorkerIpc.EncodedEvent(event)
+            check(events.trySend(encoded).isSuccess) { "Connection event backlog exceeded" }
         } catch (_: Exception) { terminate() }
     }
     private fun ended(completion: com.blent.WorkerCompletion) {
