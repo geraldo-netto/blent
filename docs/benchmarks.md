@@ -817,6 +817,27 @@ work, with no socket call reduction over gathering and 40 extra
 retained bytes per reserved backing until its last user released it.
 The fixture covers transport mechanics on emulated loopback.
 
+### Android microphone recording-health polling (T2561)
+
+The API 29 recorder-specific lookup and the current `AudioManager`
+lookup both request the full active configuration list in AOSP
+Android 16. The recorder-specific method selects its recorder's
+port from that result. Each call therefore uses one audio-service
+request in the reviewed implementation.
+[Recorder monitor](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-16.0.0_r1/media/java/android/media/AudioRecordingMonitorImpl.java#L115-L124)
+[Audio manager](https://github.com/aosp-mirror/platform_frameworks_base/blob/android-16.0.0_r1/media/java/android/media/AudioManager.java#L5646-L5661).
+
+Two private API 36 app launches compared 14 paired 1,000-query
+batches per state. Both methods selected the same active recording
+and silencing state with one or two owned recordings. Both returned
+an unavailable result after the original recorder stopped with the
+other still active. Median query-thread CPU for manager and recorder
+lookups was 8.45 and 8.86 ms with one recording, 8.37 and 8.44 ms with
+two, and 6.95 and 7.51 ms after stopping the target. The queries
+used the emulator's recording service without reading audio samples.
+The current session lookup remains in use. Hosted checks cover
+permission loss, route observation, silencing and the stall deadline.
+
 ### Speaker PCM discard on focus loss
 
 T2463 validates the complete frame and drains its PCM into the reader's
