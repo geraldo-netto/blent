@@ -1,8 +1,11 @@
 """T419: battery-current sign, clocks and observation coverage are evidence contracts."""
+from contextlib import closing
 import importlib.util
 from pathlib import Path
+import sqlite3
 import sys
 import unittest
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1] / 'benchmarks'
 sys.path.insert(0, str(ROOT))
@@ -26,6 +29,50 @@ class RectanglePowerTests(unittest.TestCase):
         return [dict(ts=i * 5_000_000_000, **{'batt.current_ua': current,
                      'batt.charge_uah': 100_000 - i * 500, 'batt.voltage_uv': 4_000_000,
                      'batt.capacity_pct': 50}) for i in range(4)]
+
+    def query_samples(self, samples, extra=()):
+        names = [name for name in self.samples()[0] if name != 'ts']
+        identifiers = dict(zip(names, range(len(names))))
+        tracks = [(index, name) for name, index in identifiers.items()]
+        rows = [(row['ts'] + 1000, identifiers[name], value)
+                for row in samples for name, value in row.items() if name != 'ts']
+        for index, (timestamp, name, value) in enumerate(extra, len(names)):
+            tracks.append((index, name))
+            rows.append((timestamp + 1000, index, value))
+        with closing(sqlite3.connect(':memory:')) as trace:
+            trace.row_factory = sqlite3.Row
+            trace.executescript("""
+                CREATE TABLE stats(name, severity, value);
+                CREATE TABLE clock_snapshot(ts, clock_value, clock_name);
+                INSERT INTO clock_snapshot VALUES(1000, 0, 'MONOTONIC');
+                CREATE TABLE counter_track(id, name);
+                CREATE TABLE counter(ts, track_id, value);
+                """)
+            trace.executemany('INSERT INTO counter_track VALUES(?, ?)', tracks)
+            trace.executemany('INSERT INTO counter VALUES(?, ?, ?)', rows)
+            query = lambda _processor, _trace, sql: [dict(row) for row in trace.execute(sql)]
+            with patch.object(POWER, 'query', side_effect=query):
+                return POWER.counters('fixture', 'trace')
+
+    def test_t2454_unrelated_tracks_never_enter_battery_sample_grouping(self):
+        samples = self.samples()
+        mixed = self.query_samples(samples, [(1_000_000_000, 'gpu.load', 88), (0, 'gpu.clock', 1000)])
+        self.assertEqual(mixed, samples)
+        self.assertEqual(POWER.battery_summary(mixed, 0, 15_000_000_000),
+                         POWER.battery_summary(samples, 0, 15_000_000_000))
+
+    def test_t2454_duplicate_counter_tracks_must_agree_at_each_timestamp(self):
+        samples = self.samples()
+        name = 'batt.current_ua'
+        self.assertEqual(self.query_samples(samples, [(0, name, samples[0][name])]), samples)
+        with self.assertRaisesRegex(ValueError, 'conflicting battery property batt.current_ua'):
+            self.query_samples(samples, [(0, name, 12)])
+
+    def test_t2454_incomplete_battery_timestamp_still_rejects_the_trace(self):
+        samples = self.samples()
+        samples[0].pop('batt.voltage_uv')
+        with self.assertRaisesRegex(ValueError, 'missing battery property'):
+            self.query_samples(samples, [(0, 'unrelated voltage', 4_000_000)])
 
     def test_t419_signed_flow_keeps_discharge_negative(self):
         row = POWER.battery_summary(self.samples(), 0, 15_000_000_000)

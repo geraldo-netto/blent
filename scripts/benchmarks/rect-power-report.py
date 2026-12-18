@@ -9,6 +9,9 @@ import statistics
 from rect_trace import clock_offset, query
 
 
+BATTERY_COUNTERS = frozenset({'batt.current_ua', 'batt.charge_uah', 'batt.voltage_uv', 'batt.capacity_pct'})
+
+
 def integrate(times, values):
     if len(times) != len(values) or len(times) < 2:
         raise ValueError('at least two paired battery samples are required')
@@ -47,15 +50,20 @@ def counters(processor, trace):
     if errors:
         raise ValueError('trace contains errors or data loss: ' + str(errors))
     offset = clock_offset(query(processor, trace, "SELECT ts,clock_value FROM clock_snapshot WHERE clock_name='MONOTONIC'"))
-    rows = query(processor, trace, 'SELECT c.ts,t.name,c.value FROM counter c JOIN counter_track t ON c.track_id=t.id ORDER BY c.ts')
+    names = ', '.join(f"'{name}'" for name in sorted(BATTERY_COUNTERS))
+    rows = query(processor, trace, 'SELECT c.ts,t.name,c.value FROM counter c '
+                 f'JOIN counter_track t ON c.track_id=t.id WHERE t.name IN ({names}) ORDER BY c.ts')
     combined = defaultdict(dict)
     for row in rows:
         timestamp = int(row['ts']) - offset
-        combined[timestamp][row['name']] = float(row['value'])
-    required = {'batt.current_ua', 'batt.charge_uah', 'batt.voltage_uv', 'batt.capacity_pct'}
+        name, value = row['name'], float(row['value'])
+        sample = combined[timestamp]
+        if name in sample and sample[name] != value:
+            raise ValueError(f'conflicting battery property {name} at {timestamp} ns')
+        sample[name] = value
     result = []
     for timestamp, row in sorted(combined.items()):
-        validate_counters(row, required)
+        validate_counters(row, BATTERY_COUNTERS)
         result.append(dict(ts=timestamp, **row))
     return result
 
