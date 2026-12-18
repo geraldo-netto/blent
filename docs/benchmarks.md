@@ -621,6 +621,17 @@ and 2.28 versus 2.24 million at 1080p. These measurements include
 sampling and frame exchange. The table change reduces retained bytes
 and repeated offset generation across the tested geometries.
 
+T2553 samples rotated planes in 32×32 tiles with a 256 B stack array
+on x86-64. The frame exchange and exact inverse coordinates follow the
+existing placement contract. Nine paired release batches with luma
+correction measured median 720p quarter turns at 209 versus 159 µs
+and 1080p at 464 versus 354 µs. A copy-back probe representing fixed
+destination storage took 229 versus 178 µs at 720p and 509 versus
+406 µs at 1080p. Five paired pinned Linux perf samples of the current
+exchange path at 1080p counted 2.44 versus 1.86 million user cycles
+and 35,794 versus 19,121 cache-miss events per frame. The tested
+8×16 and 16×32 tiles were slower than 32×32 at both larger sizes.
+
 ### Native encoder output reads
 
 T2616 allows up to 8 KiB of read-ahead per native encoder worker.

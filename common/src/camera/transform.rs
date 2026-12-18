@@ -207,19 +207,30 @@ fn sample_rows(
     offsets: &[u32],
     map: impl Fn(u8) -> u8,
 ) {
-    for y in 0..rect.height {
-        let scaled = y * width / rect.height;
-        let source_x = if rotation == 90 {
-            scaled
-        } else {
-            width - 1 - scaled
-        };
-        let start = (rect.top + y) * width + rect.left;
-        for (to, offset) in output[start..start + rect.width]
-            .iter_mut()
-            .zip(offsets.iter())
-        {
-            *to = map(source[source_x + *offset as usize]);
+    const ROWS: usize = 32;
+    const COLUMNS: usize = 32;
+    // Work on a small source rectangle while its rows are still hot.
+    let mut x_coordinates = [0; ROWS];
+    for y0 in (0..rect.height).step_by(ROWS) {
+        let height = ROWS.min(rect.height - y0);
+        let x_coordinates = &mut x_coordinates[..height];
+        for (dy, source_x) in x_coordinates.iter_mut().enumerate() {
+            let scaled = (y0 + dy) * width / rect.height;
+            *source_x = if rotation == 90 {
+                scaled
+            } else {
+                width - 1 - scaled
+            };
+        }
+        let start = (rect.top + y0) * width + rect.left;
+        for (tile, offsets) in offsets.chunks(COLUMNS).enumerate() {
+            let column = start + tile * COLUMNS;
+            for (dy, &x) in x_coordinates.iter().enumerate() {
+                let row = column + dy * width;
+                for (to, offset) in output[row..row + offsets.len()].iter_mut().zip(offsets) {
+                    *to = map(source[x + *offset as usize]);
+                }
+            }
         }
     }
 }

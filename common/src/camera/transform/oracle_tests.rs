@@ -130,6 +130,25 @@ fn t1678_every_plane_matches_forward_rotation_oracle_across_live_changes() {
 }
 
 #[test]
+fn t2553_partial_tiles_at_720p_and_1080p_match_all_planes() {
+    for (width, height, left, active_width) in [(1280, 720, 438, 404), (1920, 1080, 656, 606)] {
+        verify(
+            CameraProfile {
+                width,
+                height,
+                ..Default::default()
+            },
+            Rect {
+                left,
+                top: 0,
+                width: active_width,
+                height: height as usize,
+            },
+        );
+    }
+}
+
+#[test]
 fn t1678_invalid_frame_bounds_reject_without_modifying_pixels() {
     let profile = CameraProfile::default();
     let mut transform = Transform::new(&profile).unwrap();
