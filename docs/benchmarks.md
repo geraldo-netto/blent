@@ -479,6 +479,18 @@ A late subscriber still reads Streaming. Original-frame expiry
 clears the preview and publishes Waiting. A revoked attempt leaves
 the Stopping state and preview intact.
 
+### Broker readiness scans
+
+T2513 walks disjoint owner ranges when the broker wraps a readiness
+round. The bounded regression visits each key once at both supported
+limits. Before the change the 64-owner case visited 127 keys to poll
+64 owners. Nine paired hosted release batches with synthetic owners
+measured idle turns at 129 versus 75 ns for 64 owners and 1.95 versus
+0.88 µs for 1024. With one owner replaced per idle turn, 1024-owner
+time changed from 2.10 to 1.04 µs. A ready owner every ninth entry
+kept steady turns near 20 ns at 64 owners and 24 ns at 1024. These
+timings include the map scan and synthetic readiness checks.
+
 ### Corrected audio queue rendering
 
 T2626 resolves interleaved channel offsets once per contributing frame.

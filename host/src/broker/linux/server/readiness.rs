@@ -3,7 +3,7 @@
 use super::{Client, Input, Link};
 use std::{
     collections::BTreeMap,
-    ops::Bound::{Excluded, Included},
+    ops::Bound::{Excluded, Included, Unbounded},
     task::{Context, Poll},
 };
 
@@ -30,16 +30,18 @@ impl Cursor {
         let previous = (self.after, self.ceiling);
         self.ceiling = records.last_key_value().map_or(0, |(&id, _)| id);
         self.after = 0;
-        // Earlier IDs and new arrivals were not polled above. Poll each owner
-        // at most once this call; new arrivals join this newly bounded round.
-        entries(
-            records
-                .iter_mut()
-                .filter(|(id, _)| **id <= previous.0 || **id > previous.1),
-            poll,
-            cx,
-        )
-        .map(|(id, value)| {
+        // The middle range has already been polled. Earlier owners still go
+        // first, then new arrivals join the newly bounded round.
+        let earlier = entries(records.range_mut(..=previous.0), poll, cx);
+        let selected = match earlier {
+            Poll::Ready(_) => earlier,
+            Poll::Pending => entries(
+                records.range_mut((Excluded(previous.1), Unbounded)),
+                poll,
+                cx,
+            ),
+        };
+        selected.map(|(id, value)| {
             self.after = id;
             value
         })
@@ -51,6 +53,8 @@ fn entries<'a, T: 'a, R>(
     cx: &mut Context<'_>,
 ) -> Poll<(u64, R)> {
     for (&id, record) in records {
+        #[cfg(test)]
+        tests::KEY_VISITS.set(tests::KEY_VISITS.get() + 1);
         if let Poll::Ready(value) = poll(id, record, cx) {
             return Poll::Ready((id, value));
         }
