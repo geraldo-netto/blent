@@ -1,4 +1,4 @@
-use super::super::source_color::{Normalized, Normalizer};
+use super::super::source_color::{AccessBytes, Normalized, Normalizer};
 use super::*;
 use blent_config::commands::AsyncCommandExt;
 use tokio::io::AsyncReadExt;
@@ -15,7 +15,7 @@ async fn t1585_only_complete_valid_picture_headers_receive_a_delimiter() {
             let unit = if header & 31 == 7 {
                 assert!(normalizer.normalize(&packet).is_err());
                 Normalized {
-                    bytes: std::borrow::Cow::Borrowed(&packet),
+                    bytes: AccessBytes::Whole(std::borrow::Cow::Borrowed(&packet)),
                     picture: crate::annex_scan::valid_h264_picture_header(header),
                 }
             } else {
@@ -269,4 +269,34 @@ async fn single_frame_decodes(ffmpeg: &Path, filter_threads: u8) {
         "T1585 single frame remained buffered until another access unit"
     );
     assert!(frame.iter().any(|byte| *byte != 0));
+}
+
+#[tokio::test]
+async fn t2618_picture_sps_runs_and_delimiter_keep_short_write_order() {
+    let sps = include_bytes!("../../../../testdata/camera-color-sps.h264")
+        .strip_suffix(&[0])
+        .unwrap();
+    let body = [0, 0, 0, 1, 0x65, 0x80];
+    let packet = [sps, &body].concat();
+    let mut normalizer = Normalizer::default();
+    let rewritten = normalizer.normalize(sps).unwrap().bytes.segments().concat();
+    let aud = [0, 0, 0, 1, 9, 0xf0];
+    let expected = [&rewritten[..], &body, &aud].concat();
+    for vectored in [false, true] {
+        let mut pipe = ShortPipe {
+            bytes: Vec::new(),
+            calls: Vec::new(),
+            limit: 3,
+            vectored,
+            interrupt: None,
+        };
+        let unit = normalizer.normalize(&packet).unwrap();
+        let AccessBytes::Runs { suffix, .. } = &unit.bytes else {
+            panic!("a single rewritten SPS should borrow its picture suffix");
+        };
+        assert_eq!(suffix.as_ptr(), packet[sps.len()..].as_ptr());
+        write_access_unit(&mut pipe, unit).await.unwrap();
+        assert_eq!(pipe.calls[0], if vectored { 4 } else { 1 });
+        assert_eq!(pipe.bytes, expected);
+    }
 }

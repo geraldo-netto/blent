@@ -824,6 +824,24 @@ with three exact repeats. Normalization took 54.8 versus 34.6 ns per
 packet on that stream and produced byte-identical output. Android encoder
 repeat frequency varies with the source codec.
 
+T2618 sends one changed camera SPS with borrowed packet spans on
+either side. The normalized packet owns the replacement header
+until its final write. It assembles a bounded contiguous packet
+when several headers change, retaining the original order and
+packet cap. The 64 KiB regression fixture requested 65,540 bytes
+before the change and 29 bytes with the new path.
+
+In seven paired hosted runs of a real Tokio pipe, one changed SPS
+in a 64 KiB packet reduced median normalization CPU from 1.95 to
+0.82 µs and complete write elapsed from 14.60 to 13.62 µs. At 1 MiB,
+normalization changed from 31.16 to 13.00 µs and complete write elapsed
+from 246.60 to 219.89 µs. The 64 KiB pairs had 300 successful submissions
+and 150 partial submissions per 150 packets. The 1 MiB pairs had 680
+successful and 640 partial submissions per 40 packets. Allocation,
+copy and write results apply to the synthetic feed. The permanent
+tests also check mixed start codes, multiple SPS records and exact
+AUD order through partial vectored and scalar writes.
+
 T2628 keeps one correction table per camera decoder, keyed on exact
 gamma bits and strength. Full input metering and smoothing still run
 as applicable on each frame. On x86-64 the decoder's inline brightness
@@ -1916,7 +1934,7 @@ can be cheaper than pinning a large backing for a slow reader.
 | Host and Android USB receive | Both stage a complete payload and then copy it to a channel ring. | Reserve unpublished spans (T2479, T2491). Recheck the generation after complete input. Return credit after consumption and flush. |
 | Local USB send | Full buffers transfer ownership. Short reads copy into compact payloads. | Compare recycling full buffers (T2632, T2633). Wait for the last native write and final queue fragment. |
 | Android decoder | Production stages compressed bytes. Direct synchronous input is replay-only and previously showed little latency benefit. | Measure CPU and slot hold on large IDRs (T2665). Close the channel on retirement and wait for native fill to return. |
-| Camera | The tablet sends segments from a borrowed codec view. The host can copy the rest of a packet after a changed SPS and a whole frame for quarter turns. | Test gathering writes (T2622, T2618) and direct rotation into an unpublished slot (T2424). Retain views through complete writes. |
+| Camera | The tablet sends segments from a borrowed codec view. The host borrows packet spans around one changed SPS and copies into a contiguous packet when several SPS headers change. | Test gathering writes (T2622) and direct rotation into an unpublished slot (T2424). Retain views through complete writes. |
 | Speaker and microphone | The host speaker bridge decodes then serializes unchanged PCM. Android already hands off aligned uncorrected speaker samples. | Read into final wire storage (T2477), keep correction storage separate (T2464), and compare direct identity-rate microphone output (T2627). Retire native loans before reuse. |
 
 ### DMA feasibility

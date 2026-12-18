@@ -1,15 +1,120 @@
 //! Fill only unspecified H.264 color fields before FFmpeg decodes them.
-//! One borrowed packet and optional rewritten packet <= MAX_PACKET. Each decoder
-//! retains the last validated SPS and its replacement, each at most 4096 bytes.
+//! One changed header borrows the surrounding packet and owns only its SPS.
+//! Multiple changes assemble one bounded packet while preserving all start codes.
+//! The decoder caches the last validated SPS and replacement, each up to 4096 bytes.
 use anyhow::{ensure, Result};
 use h264_reader::nal::{sps::SeqParameterSet, Nal, RefNal, WritableNal};
 use std::borrow::Cow;
 
 const MAX_SPS: usize = 4096;
 
+pub(super) enum AccessBytes<'a> {
+    Whole(Cow<'a, [u8]>),
+    Runs {
+        prefix: &'a [u8],
+        rewritten: Vec<u8>,
+        suffix: &'a [u8],
+    },
+}
+
+impl AccessBytes<'_> {
+    pub(super) fn segments(&self) -> [&[u8]; 3] {
+        match self {
+            Self::Whole(bytes) => [bytes.as_ref(), &[], &[]],
+            Self::Runs {
+                prefix,
+                rewritten,
+                suffix,
+            } => [prefix, rewritten, suffix],
+        }
+    }
+}
+
 pub(super) struct Normalized<'a> {
-    pub bytes: Cow<'a, [u8]>,
+    pub bytes: AccessBytes<'a>,
     pub picture: bool,
+}
+
+struct Replacement {
+    start: usize,
+    end: usize,
+    bytes: Vec<u8>,
+}
+
+#[derive(Default)]
+enum Rewrite {
+    #[default]
+    Original,
+    One(Replacement),
+    Packed {
+        output: Vec<u8>,
+        copied: usize,
+    },
+}
+
+impl Rewrite {
+    fn record(&mut self, packet: &[u8], start: usize, end: usize, header: &[u8]) -> Result<()> {
+        let next = match std::mem::take(self) {
+            Self::Original => {
+                let mut bytes = Vec::new();
+                append(&mut bytes, header)?;
+                Self::One(Replacement { start, end, bytes })
+            }
+            Self::One(first) => Self::pack(packet, first, start, end, header)?,
+            Self::Packed { mut output, copied } => {
+                append(&mut output, &packet[copied..start])?;
+                append(&mut output, header)?;
+                Self::Packed {
+                    output,
+                    copied: end,
+                }
+            }
+        };
+        *self = next;
+        Ok(())
+    }
+
+    fn pack(
+        packet: &[u8],
+        first: Replacement,
+        start: usize,
+        end: usize,
+        header: &[u8],
+    ) -> Result<Self> {
+        let mut output = Vec::new();
+        let projected = packet.len() - (first.end - first.start) + first.bytes.len();
+        output.try_reserve_exact(projected.min(super::protocol::MAX_PACKET))?;
+        append(&mut output, &packet[..first.start])?;
+        append(&mut output, &first.bytes)?;
+        append(&mut output, &packet[first.end..start])?;
+        append(&mut output, header)?;
+        Ok(Self::Packed {
+            output,
+            copied: end,
+        })
+    }
+
+    fn complete(self, packet: &[u8]) -> Result<AccessBytes<'_>> {
+        match self {
+            Self::Original => Ok(AccessBytes::Whole(Cow::Borrowed(packet))),
+            Self::One(first) => {
+                let (prefix, suffix) = (&packet[..first.start], &packet[first.end..]);
+                ensure!(
+                    prefix.len() + first.bytes.len() + suffix.len() <= super::protocol::MAX_PACKET,
+                    "Normalized camera packet exceeds budget"
+                );
+                Ok(AccessBytes::Runs {
+                    prefix,
+                    rewritten: first.bytes,
+                    suffix,
+                })
+            }
+            Self::Packed { mut output, copied } => {
+                append(&mut output, &packet[copied..])?;
+                Ok(AccessBytes::Whole(Cow::Owned(output)))
+            }
+        }
+    }
 }
 
 #[derive(Default)]
@@ -107,8 +212,7 @@ impl Normalizer {
         ensure!(packet.len() <= MAX_PACKET, "Camera packet exceeds budget");
         let mut starts = annex_b_offsets(packet).peekable();
         let mut picture = false;
-        let mut output = Vec::new();
-        let mut copied = 0;
+        let mut plan = Rewrite::default();
         while let Some((_, start)) = starts.next() {
             let end = starts.peek().map_or(packet.len(), |&(next, _)| next);
             let nal = &packet[start..end];
@@ -121,20 +225,9 @@ impl Normalizer {
             if rewritten == nal {
                 continue;
             }
-            if copied == 0 {
-                let projected = packet.len() - nal.len() + rewritten.len();
-                output.try_reserve_exact(projected.min(MAX_PACKET))?;
-            }
-            append(&mut output, &packet[copied..start])?;
-            append(&mut output, rewritten)?;
-            copied = end;
+            plan.record(packet, start, end, rewritten)?;
         }
-        let bytes = if copied == 0 {
-            Cow::Borrowed(packet)
-        } else {
-            append(&mut output, &packet[copied..])?;
-            Cow::Owned(output)
-        };
+        let bytes = plan.complete(packet)?;
         Ok(Normalized { bytes, picture })
     }
 }

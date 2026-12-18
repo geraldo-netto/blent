@@ -180,27 +180,46 @@ async fn receive_packets(
     }
 }
 
-/// Borrow one normalized packet (<= MAX_PACKET); the fixed six-byte delimiter
-/// closes its picture for the raw H.264 parser without waiting for a successor.
-/// Configuration-only packets do not introduce empty access units.
+/// Keep the normalized backing alive through the final access-unit write.
 async fn write_access_unit(
     input: &mut (impl tokio::io::AsyncWrite + Unpin),
     packet: super::source_color::Normalized<'_>,
 ) -> std::io::Result<()> {
+    use super::source_color::AccessBytes;
+
     // AUD with primary_pic_type=7 (all slice types), then rbsp_stop_one_bit.
     const AUD: [u8; 6] = [0, 0, 0, 1, crate::annex_scan::NAL_TYPE_AUD, 0xf0];
-    if !packet.picture {
-        return input.write_all(&packet.bytes).await;
+    if let AccessBytes::Whole(bytes) = &packet.bytes {
+        if !packet.picture {
+            return input.write_all(bytes).await;
+        }
     }
+    let delimiter = if packet.picture { &AUD[..] } else { &[] };
+    let segments = packet
+        .bytes
+        .segments()
+        .into_iter()
+        .chain([delimiter])
+        .filter(|part| !part.is_empty());
     if !input.is_write_vectored() {
-        input.write_all(&packet.bytes).await?;
-        return input.write_all(&AUD).await;
+        for part in segments {
+            input.write_all(part).await?;
+        }
+        return Ok(());
     }
-    let mut parts = [
-        std::io::IoSlice::new(&packet.bytes),
-        std::io::IoSlice::new(&AUD),
-    ];
-    let mut pending = &mut parts[..];
+    let mut parts = [std::io::IoSlice::new(&[]); 4];
+    let mut count = 0;
+    for part in segments {
+        parts[count] = std::io::IoSlice::new(part);
+        count += 1;
+    }
+    write_segments(input, &mut parts[..count]).await
+}
+
+async fn write_segments(
+    input: &mut (impl tokio::io::AsyncWrite + Unpin),
+    mut pending: &mut [std::io::IoSlice<'_>],
+) -> std::io::Result<()> {
     while !pending.is_empty() {
         let written = input.write_vectored(pending).await?;
         if written == 0 {
