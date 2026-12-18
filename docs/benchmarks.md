@@ -824,6 +824,24 @@ with three exact repeats. Normalization took 54.8 versus 34.6 ns per
 packet on that stream and produced byte-identical output. Android encoder
 repeat frequency varies with the source codec.
 
+T2599 validates a video packet's length and type in the four-byte
+header buffer before allocating frame storage. The reader retains
+one connection-owned backing array. Consumers borrow its admitted
+payload synchronously until the next read. An input over the protocol
+cap or an invalid packet type cannot trigger frame growth.
+
+In a private API 36 ART replay, the idle backing went from 512 KiB to
+zero. A 33-byte configuration left 49 B and a startup sequence up to
+32 KiB left 48 KiB, compared with 512 KiB before in both cases. The
+small sequence made three growth allocations instead of zero. The
+1 MiB startup and large-then-small controls both retained 1.5 MiB
+and went from one to two growth allocations. In 14 paired batches
+per profile, median process-wide ART allocated bytes per large
+startup fell from 2.11 to 1.58 MB and median elapsed per startup
+changed from 532 to 487 µs. The replay compares exact admitted packet
+bytes. Allocation counters include the probe and emulator run timing
+does not measure physical transport or decoder latency.
+
 T2417 resolves the Android camera transform uniform once when the
 scaler links its EGL program. A new scaler resolves its own uniform.
 A missing transform fails initialization and retires the program.

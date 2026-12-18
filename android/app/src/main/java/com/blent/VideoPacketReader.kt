@@ -19,17 +19,16 @@ internal interface VideoPacketSink {
  * Storage belongs to this connection and is reused without per-frame allocation. */
 internal class VideoPacketReader(private val input: InputStream, private val diagnostic: (String) -> Unit = {}) {
     private val header = ByteArray(4)
-    private var data = ByteArray(512 * 1024)
+    private var data = ByteArray(0)
     var size = 0; private set
 
     fun read(): Boolean {
         if (!readHeader()) return false
         // T587: retain growth headroom only where a future legal packet can use it.
         if (data.size < size) {
-            val type = data[0]
             data = ByteArray(minOf(size + size / 2, MAX_FRAME_SIZE + 1))
-            data[0] = type
         }
+        data[0] = header[0]
         readExact(data, size, 1)
         return true
     }
@@ -39,8 +38,8 @@ internal class VideoPacketReader(private val input: InputStream, private val dia
         size = bigEndianInt(header, 0)
         if (!validate(size > 1 && size <= MAX_FRAME_SIZE + 1, "Invalid packet size")) return false
         // T1040: consume only the type before admitting payload I/O or growth.
-        readExact(data, 1)
-        return when (val type = data[0].toInt() and 0xff) {
+        readExact(header, 1)
+        return when (val type = header[0].toInt() and 0xff) {
             PACKET_TYPE_CONFIG -> true
             PACKET_TYPE_FRAME -> validate(size > FRAME_HEADER_SIZE, "Truncated frame packet")
             PACKET_TYPE_LIVENESS -> validate(size == 2, "Invalid liveness packet")

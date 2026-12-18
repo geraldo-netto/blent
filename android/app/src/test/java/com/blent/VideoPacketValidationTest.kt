@@ -35,7 +35,7 @@ class VideoPacketValidationTest {
         assertFalse("T1040 size=$size type=$type", reader.read())
         assertEquals("T1040 payload consumed after invalid header", consumed, input.consumed)
         assertSame("T1040 invalid header replaced backing", original, backing(reader))
-        assertTrue("T1040 invalid header requested oversized storage", input.largestBuffer <= original.size)
+        assertTrue("T1040 invalid header requested oversized storage", input.largestBuffer <= 4)
         assertTrue("T1040 invalid header requested payload", input.largestRead <= 4)
         assertEquals(1, diagnostics.size)
     }
@@ -60,6 +60,16 @@ class VideoPacketValidationTest {
         for (size in listOf(Int.MIN_VALUE, -1, 0, 1, VideoWire.MAX_FRAME_SIZE + 2, Int.MAX_VALUE)) {
             rejectedHeader(size, 0, 4)
         }
+    }
+
+    @Test fun t2599SmallAcceptedPacketDoesNotReserveAnInitialFrameBuffer() {
+        val size = 33
+        val packet = ByteBuffer.allocate(4 + size).putInt(size).put(0).array()
+        val reader = VideoPacketReader(packet.inputStream())
+        assertTrue("T2599 reader reserves no frame storage before admission", backing(reader).size <= 4)
+        assertTrue(reader.read())
+        assertEquals(size, reader.size)
+        assertEquals(size + size / 2, backing(reader).size)
     }
 
     @Test fun t1040_validHeadersStillRequireCompletePayload() {
