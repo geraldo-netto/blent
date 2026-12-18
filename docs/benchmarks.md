@@ -404,6 +404,20 @@ output allocation. The regression checks every RGBA byte on seven
 source shapes, including single-row, single-column and odd-sized
 destinations.
 
+### Camera output initialization
+
+T2546 fills the luma and chroma planes of the session's shared black
+frame directly. The original two memset calls initialized the entire
+frame and then overwrote its luma. Release disassembly showed two memset
+calls in the candidate with disjoint ranges. At 1920×1080 the bytes
+covered by those calls fell from 5,184,000 to 3,110,400. The single
+backing is still shared by the two output workers. Across 25 paired
+fresh-process Rust 1.100.1 runs, median first-frame construction went
+from 810 to 786 µs at 1920×1080 and 354 to 347 µs at 1280×720. In
+150-frame repeated-allocation batches it went from 48.9 to 33.7 µs and
+22.7 to 15.5 µs per frame respectively. The probe includes one Arc
+allocation per frame and excludes webcam startup and device I/O.
+
 ### Shared encoder input
 
 T2523 skips the worker's initial private planes for shared input. Across

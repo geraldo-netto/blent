@@ -67,8 +67,9 @@ pub fn open_device(path: &Path, label: &str) -> Result<File> {
 pub fn blank(options: &CameraProfile) -> Result<Vec<u8>> {
     let bytes = options.frame_bytes()?;
     let pixels = bytes / 3 * 2;
-    let mut frame = vec![128; bytes];
-    frame[..pixels].fill(16);
+    let mut frame = Vec::with_capacity(bytes);
+    frame.resize(pixels, 16);
+    frame.resize(bytes, 128);
     Ok(frame)
 }
 
@@ -88,6 +89,40 @@ pub(super) fn current_frame<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn t2546_blank_initializes_each_yuv_plane_in_one_exact_backing() {
+        for (width, height) in [(160, 120), (1280, 720), (1920, 1080), (1920, 120)] {
+            let profile = CameraProfile {
+                width,
+                height,
+                ..Default::default()
+            };
+            let pixels = (width * height) as usize;
+            let bytes = pixels * 3 / 2;
+            let (frame, costs) = crate::allocation_probe::measure(|| blank(&profile).unwrap());
+            assert_eq!(frame.len(), bytes);
+            assert_eq!(frame.capacity(), bytes);
+            assert_eq!(costs.allocations, 1);
+            assert_eq!(costs.reallocations, 0);
+            assert!(frame[..pixels].iter().all(|&sample| sample == 16));
+            assert!(frame[pixels..].iter().all(|&sample| sample == 128));
+        }
+        for (width, height) in [
+            (159, 120),
+            (160, 119),
+            (161, 120),
+            (1920, 1081),
+            (u32::MAX, u32::MAX),
+        ] {
+            let profile = CameraProfile {
+                width,
+                height,
+                ..Default::default()
+            };
+            assert!(blank(&profile).is_err());
+        }
+    }
+
     #[test]
     fn t539_inactive_and_stale_outputs_never_replay_camera_frames() {
         let black = [16, 128, 128];
