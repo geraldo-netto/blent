@@ -49,6 +49,73 @@ fn t1273_only_current_authenticated_links_supply_workspace_tablets() {
     assert!(panel.tablets().is_empty());
 }
 
+#[test]
+fn t2436_projection_keeps_order_and_missing_descriptors_at_capacity() {
+    let (mut panel, handle) = fixture();
+    projection_view(&handle, 512, 64, 32);
+    let view = panel.tablets();
+    assert_eq!(view.len(), 64);
+    for (index, device) in view.iter().enumerate() {
+        let connection = index as u64 + 1;
+        let identity = blent_config::tablets::Identity::UsbPeer(peer(connection + 2));
+        let name = if connection <= 32 {
+            format!("Model {} (Maker)", 480 + connection)
+        } else {
+            identity.label()
+        };
+        assert_eq!(device.name(), name);
+        assert_eq!(device.identity(), &identity);
+    }
+    assert!(Arc::ptr_eq(&view, &panel.tablets()));
+}
+
+fn projection_view(handle: &Handle, devices: u64, links: u64, described: u64) {
+    use blent_config::connection::control::{Availability, DeviceNames};
+    let mut assembler = Assembler::new(Limits::default()).unwrap();
+    let revision = 2;
+    assembler
+        .push(Notice::Begin {
+            revision,
+            inventory_available: true,
+            local: peer(1),
+        })
+        .unwrap();
+    for connection in (1..=links).rev() {
+        assembler
+            .push(Notice::Link {
+                revision,
+                connection,
+                state: State::Authenticated,
+                trusted: true,
+                ticket: Some(Ticket {
+                    epoch: connection,
+                    peer: peer(connection + 2),
+                }),
+            })
+            .unwrap();
+    }
+    for target in (1..=devices).rev() {
+        let connection = target
+            .checked_sub(devices - described)
+            .filter(|id| *id != 0);
+        assembler
+            .push(Notice::Device {
+                revision,
+                target,
+                vendor: 0x18d1,
+                product: 0x2d00,
+                accessory: true,
+                names: DeviceNames::new("Maker".into(), format!("Model {target}")).unwrap(),
+                availability: Availability::Available,
+                connection,
+            })
+            .unwrap();
+    }
+    let snapshot = assembler.push(Notice::End { revision }).unwrap().unwrap();
+    let mut fake = handle.0.lock().unwrap();
+    fake.status.view = Some(fake.model.publish(snapshot).unwrap());
+}
+
 struct Fake {
     wake: Option<std::sync::Weak<ViewWake>>,
     status: Status,

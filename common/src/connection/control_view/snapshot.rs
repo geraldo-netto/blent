@@ -10,19 +10,21 @@ impl Default for Limits {
     fn default() -> Self {
         Self {
             devices: 512,
-            links: 64,
+            links: Self::MAX_LINKS,
             saved: 1024,
         }
     }
 }
 impl Limits {
+    pub const MAX_LINKS: usize = 64;
+
     fn validate(self) -> Result<()> {
         ensure!(
             (1..=512).contains(&self.devices),
             "invalid displayed device capacity"
         );
         ensure!(
-            (1..=64).contains(&self.links),
+            (1..=Self::MAX_LINKS).contains(&self.links),
             "invalid displayed link capacity"
         );
         ensure!(

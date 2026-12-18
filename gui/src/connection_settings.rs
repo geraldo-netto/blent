@@ -54,14 +54,9 @@ impl Panel {
             .filter(|status| matches!(status.phase, Phase::Ready | Phase::Busy))
             .and_then(|status| status.view);
         if !same_snapshot(self.tablet_view.as_ref(), view.as_ref()) {
-            self.projected = view.as_ref().map_or_else(Arc::default, |current| {
-                let snapshot = current.snapshot();
-                snapshot
-                    .links()
-                    .iter()
-                    .filter_map(|(id, link)| tablets::project(snapshot, *id, link))
-                    .collect()
-            });
+            self.projected = view
+                .as_ref()
+                .map_or_else(Arc::default, |current| tablets::project(current.snapshot()));
             self.tablet_view = view;
         }
         self.projected.clone()
