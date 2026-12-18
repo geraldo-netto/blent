@@ -112,6 +112,38 @@ async fn t448_fragmented_packets_keep_configuration_sequence_and_generation() {
     }
 }
 
+#[tokio::test]
+async fn t2615_fragmented_checksum_and_truncation_keep_the_packet_unpublished() {
+    for chunk in [1, 3, 7, 16, 512] {
+        let packets = pictures(Codec::H264);
+        let valid = stream(Codec::H264, &packets[..1]);
+        for corrupt in [false, true] {
+            let mut input = valid.clone();
+            if corrupt {
+                *input.last_mut().unwrap() ^= 1;
+            } else {
+                input.pop();
+            }
+            let mut input = BufReader::with_capacity(chunk, input.as_slice());
+            let tracker = crate::latency::LatencyTracker::new();
+            let mut parser = FramedAnnexB::new(Codec::H264, tracker.clone());
+            let error = parser
+                .read_from(&mut input)
+                .await
+                .err()
+                .expect("invalid packet was published");
+            let expected = if corrupt {
+                "Encoded packet checksum mismatch"
+            } else {
+                "Truncated encoded packet"
+            };
+            assert_eq!(error.to_string(), expected);
+            assert!(parser.codec_config().is_none());
+            assert_eq!(tracker.next_sequence(), 0);
+        }
+    }
+}
+
 async fn rejected(bytes: &[u8]) {
     let mut input = BufReader::with_capacity(3, bytes);
     let mut parser = FramedAnnexB::new(Codec::H264, Default::default());

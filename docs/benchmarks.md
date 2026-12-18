@@ -373,6 +373,22 @@ refill outside the timed interval. The test checks signed bytes,
 multi-block and short quanta, silence and zero callback allocations.
 The timing excludes PipeWire server and device scheduling.
 
+### FFmpeg tee packet checksums
+
+T2615 compared the whole-buffer zero-seed Adler pass with checksum
+updates after each read and after each 64 KiB of newly read bytes.
+The Rust 1.100.1 probe used nine alternating batches per shape with
+128 B to 8 MiB payloads and synthetic Tokio short reads. Per-read
+updates were slower for 4 KiB received one byte at a time, with median
+time rising from 16.6 to 29.9 µs. At 8 MiB with 64 KiB reads they
+improved time from 289.8 to 281.9 µs. Batching measured 281.5 µs in that
+shape and raised time from 278.2 to 304.1 µs for 64 KiB received a byte
+at a time. Both alternatives preserved checksums and read counts. Stock
+tee retains the whole-buffer pass. Regressions check that corruption and
+truncation across fragmented reads publish neither a sequence nor codec
+configuration. The timing covers the read and checksum, excluding FFmpeg
+and encoder process scheduling.
+
 ### Shared encoder input
 
 T2523 skips the worker's initial private planes for shared input. Across
