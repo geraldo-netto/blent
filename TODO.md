@@ -113,7 +113,6 @@ their supporting artifacts there while the corresponding items still require the
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
 | T2598 | open | low | small | android/app/src/main/java/com/blent/ControlSession.kt:350,391 builds a JSON object per render ACK and serializes under the shared lock. Compare pre-encoding the fixed schema before ordered admission. Count allocations and lock time. Preserve escaping, optional fields, unsigned sequence, byte budget, handshake order, final receipt and epoch checks and refusal cleanup. |
-| T2601 | open | low | small | android/app/src/main/java/com/blent/VideoPacketReader.kt:37 and VideoTransport.kt:30 use distinct length and type reads on the socket. Measure small reads and compare a bounded transport buffer with large-body bypass. Require unchanged logical rejection boundaries, limits, liveness, backpressure and deadlines. Reject extra read-ahead if the transport contract forbids it or payload copies dominate. |
 | T2665 | open | low | small | android/app/src/main/java/com/blent/DecoderInput.kt:17 copies from VideoPacketReader into a synchronous codec slot. Reuse the T403 ChannelPacketReader replay to measure CPU, heap peak and input-slot hold under large IDRs and slow sockets. Historical latency showed no useful gain (docs/architecture.md). Keep staging unless the new resource measurements justify direct read. Preserve validated prefix, complete-only queue, arrival timing, absolute deadline, channel close and final codec retirement. |
 
 ## Tablet NFC sharing

@@ -895,6 +895,24 @@ changed from 532 to 487 µs. The replay compares exact admitted packet
 bytes. Allocation counters include the probe and emulator run timing
 does not measure physical transport or decoder latency.
 
+T2601 retains direct socket reads for the video length and type.
+A private API 36 loopback replay compared a 4 KiB input buffer
+with direct large-body reads. In 14 paired batches, median calls
+to the underlying socket input changed from 720 to one for 240
+liveness packets, 290 to 192 for 96 8 KiB frames, and 253 to 265
+for twelve 1 MiB frames. Median elapsed per batch changed from
+8.39 to 4.59 ms, 3.77 to 4.98 ms and 16.55 to 13.97 ms,
+respectively. The large-frame elapsed ranges overlapped and
+both included runs above 400 ms.
+
+In both app launches, invalid lengths and unknown types stopped
+the direct socket path after four and five bytes, respectively.
+The buffered path fetched all 4096 queued bytes before either
+rejection. This violates T1040's requirement to reject headers
+before reading their payload. These are Java socket input calls
+on emulator loopback. The hosted reader suite also retained its
+partial input, liveness and packet-boundary checks.
+
 T2718 keeps peak backing storage until the video reader closes.
 The measured candidate waited for 240 complete frames at most
 one-quarter of the current capacity. The next admitted frame could
