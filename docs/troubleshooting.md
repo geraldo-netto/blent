@@ -47,6 +47,16 @@ library scans processes between its 50 sleeps of 100 ms. That scan time is
 additional. The five-second stream configuration warning can therefore precede
 a successful first frame. Extending that timeout would not shorten acquisition.
 
+In libevdi 1.15.1, the attached open entry points delegate to `evdi_open`.
+All released open entry points therefore use the same Xorg master wait and
+process-descriptor scan. [Public API](https://github.com/DisplayLink/evdi/blob/v1.15.1/library/evdi_lib.h#L97-L102)
+· [Attached opens](https://github.com/DisplayLink/evdi/blob/v1.15.1/library/evdi_lib.c#L604-L625)
+· [Xorg master wait](https://github.com/DisplayLink/evdi/blob/v1.15.1/library/evdi_lib.c#L230-L395)
+
+T2691 requires a released open path that verifies readiness with the access
+the helper already has. A candidate still needs repeated isolated Xorg starts
+through the first tablet ACK, with lease and connector checks.
+
 Look for `[evdi-helper] startup` in the service journal. Compare `discovery_us`,
 `open_us`, `lease_us` and `connect_us` for the same card. The lease includes a
 second connector check. A returned connect call alone does not establish that
