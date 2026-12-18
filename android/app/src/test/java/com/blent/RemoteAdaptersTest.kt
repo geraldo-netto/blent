@@ -206,4 +206,28 @@ class RemoteAdaptersTest {
             assertEquals(0, missing.getJSONArray("hardware").length())
         } finally { ReflectionHelpers.setStaticField(RemoteMetadata::class.java, "owner", null) }
     }
+
+    @Test fun t2482LocalAndRemoteDecoderFailuresReportTheSameEmptyInventory() = runBlocking {
+        val app = RuntimeEnvironment.getApplication()
+        val original = ReflectionHelpers.getStaticField<WorkerQueries?>(RemoteMetadata::class.java, "owner")
+        ReflectionHelpers.setStaticField(RemoteMetadata::class.java, "owner", WorkerQueries({ _, _ -> error("remote unavailable") }))
+        try {
+            for ((width, height, fps) in listOf(Triple(640, 480, 30), Triple(1280, 720, 60), Triple(1920, 1080, 120))) {
+                val local = DecoderCapabilities.report(width, height, fps, { error("local unavailable") }) { _, _ ->
+                    error("Failed inventory must not query an individual decoder")
+                }
+                val remote = RemoteMetadata.report(app, width, height, fps)
+                for (report in listOf(local, remote)) {
+                    assertEquals(setOf("protocol", "width", "height", "fps", "codecs", "hardware", "details", "status"),
+                        report.keys().asSequence().toSet())
+                    assertEquals(2, report.getInt("protocol"))
+                    assertEquals(width, report.getInt("width"))
+                    assertEquals(height, report.getInt("height"))
+                    assertEquals(fps, report.getInt("fps"))
+                    assertEquals("unavailable", report.getString("status"))
+                    for (field in listOf("codecs", "hardware", "details")) assertEquals(0, report.getJSONArray(field).length())
+                }
+            }
+        } finally { ReflectionHelpers.setStaticField(RemoteMetadata::class.java, "owner", original) }
+    }
 }

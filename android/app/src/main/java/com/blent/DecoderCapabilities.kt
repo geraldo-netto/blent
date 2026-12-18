@@ -23,7 +23,7 @@ internal object DecoderCapabilities {
         snapshotReport(width, height, fps, readInventory, readCapabilities)
     } ?: unavailable(width, height, fps)
 
-    private fun unavailable(width: Int, height: Int, fps: Int): JSONObject =
+    internal fun unavailable(width: Int, height: Int, fps: Int): JSONObject =
         describe(width, height, fps) { _, _, _, _ -> false }
             .put("hardware", JSONArray()).put("details", JSONArray()).put("status", "unavailable")
 

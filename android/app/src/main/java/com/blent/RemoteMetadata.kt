@@ -1,7 +1,6 @@
 package com.blent
 
 import android.content.Context
-import org.json.JSONArray
 import org.json.JSONObject
 
 internal object RemoteMetadata {
@@ -12,8 +11,8 @@ internal object RemoteMetadata {
 
     suspend fun report(context: Context, width: Int, height: Int, fps: Int): JSONObject {
         val text = owner(context).query(MediaTask.Metadata(width, height, fps))
-        return text?.let { WorkerJsonBoundary.parse(it, WorkerEventJson.LIMIT) } ?: DecoderCapabilities.describe(width, height, fps) { _, _, _, _ -> false }
-            .put("hardware", JSONArray()).put("details", JSONArray()).put("status", "unavailable")
+        return text?.let { WorkerJsonBoundary.parse(it, WorkerEventJson.LIMIT) }
+            ?: DecoderCapabilities.unavailable(width, height, fps)
     }
     suspend fun shell(context: Context, version: Int): String {
         require(version == 2)
