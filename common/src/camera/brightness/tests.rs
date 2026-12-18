@@ -339,3 +339,75 @@ fn t2628_rounded_identity_is_an_exact_reusable_result() {
     assert!(adjustment.correction().is_some());
     assert_eq!(CURVES.get() - before, 2);
 }
+
+#[test]
+fn t2669_center_samples_and_smoothing_match_fixed_coordinate_oracle() {
+    for (width, height) in [
+        (160, 120),
+        (162, 122),
+        (640, 480),
+        (1918, 1078),
+        (1920, 1080),
+    ] {
+        let profile = CameraProfile {
+            width,
+            height,
+            ..profile()
+        };
+        let mut meter = AutoBrightness::new(&profile).unwrap();
+        let mut expected = 1.0_f32;
+        for seed in [2, 13, 27] {
+            let mut input = frame(&profile, 235);
+            let luma = &mut input[..(width * height) as usize];
+            for (index, value) in luma.iter_mut().enumerate() {
+                let x = index % width as usize;
+                let y = index / width as usize;
+                let shadow = (x + 2 * y) % 29 < seed;
+                *value = ((if shadow { 2 } else { 205 }) + index * 129 % 51) as u8;
+            }
+            let level = t2669_reference_level(luma, width as usize, height as usize);
+            assert_eq!(meter.center_luma(luma).to_bits(), level.to_bits());
+            let goal = (0.5_f32.ln() / level.clamp(1.0 / 219.0, 0.5).ln()).clamp(0.45, 1.0);
+            let alpha = 1.0 - (-1.0 / (profile.fps as f32 * 0.3)).exp();
+            expected += (goal - expected) * alpha;
+            meter.meter(&input).unwrap();
+            assert_eq!(meter.gamma.to_bits(), expected.to_bits());
+        }
+    }
+}
+
+fn t2669_reference_level(luma: &[u8], width: usize, height: usize) -> f32 {
+    let rows = t2669_reference_axis(height);
+    let columns = t2669_reference_axis(width);
+    let mut total = 0u32;
+    let mut dark = 0u32;
+    let mut dark_count = 0;
+    for y in &rows {
+        for x in &columns {
+            let code = u32::from(luma[*y * width + *x]).saturating_sub(16).min(219);
+            total += code;
+            if code <= 61 {
+                dark += code;
+                dark_count += 1;
+            }
+        }
+    }
+    let count = rows.len() * columns.len();
+    let (sum, samples) = if dark_count >= count.div_ceil(4) {
+        (dark, dark_count)
+    } else {
+        (total, count)
+    };
+    sum as f32 / (samples * 219) as f32
+}
+
+fn t2669_reference_axis(length: usize) -> Vec<usize> {
+    let start = length / 4;
+    let end = length * 3 / 4;
+    let spacing = length.div_ceil(128);
+    (0..length)
+        .filter(|position| {
+            *position >= start && *position < end && (*position - start) % spacing == 0
+        })
+        .collect()
+}

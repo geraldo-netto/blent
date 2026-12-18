@@ -702,6 +702,17 @@ metering at 1.80 µs versus 31.3 ns per frame with 50,000 cache hits.
 Varying Auto metering took 5.14 versus 5.13 µs with one hit in 50,000
 frames. Off remained near 21 ns. These timings exclude pixel writes.
 
+T2669 retains direct center-grid sampling. A hosted Rust 1.100.1
+fixture compared stored row and column offsets and a bounded row-slice
+iterator across six geometries, including 160×120 and 1920×1080 with
+nonuniform shadows. Both candidates returned identical meter values
+and were slower in all six configurations across nine paired
+20,000-frame batches. At 160×120, direct sampling took 2.09 µs versus
+2.22 µs with offsets and 2.65 µs with row slices. At 1920×1080, the
+corresponding medians were 3.51, 3.58 and 4.19 µs. Offsets added 400 B
+of retained state per decoder on x86-64. The fixture measures metering
+alone. The hosted oracle separately checks exact samples and smoothing.
+
 T2629 retains the camera frame pool's first-fit scan. Rotating after
 each success eliminated 80 failed uniqueness checks in 160 rolling
 720p frames at 16 slots, but median elapsed copy and selection time
