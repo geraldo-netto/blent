@@ -860,6 +860,23 @@ ten and 255 to 245 µs for 11. The full gestural timings include
 Android event reads and JSON. The isolated HotSpot allocation
 measurement excludes those shared operations.
 
+T2597 reads each tool type once per Android MOVE pointer and
+keeps the result through palm release, historical samples and
+current samples. The regression counts 16 tool reads before
+and three after for a finger, an eraser with history and a palm.
+Releasing a palm still precedes every contact event, and a
+callback can immediately disable later pen events. Synthetic
+events wider than the packed representation retain the same
+classification and ordering through direct per-pointer reads.
+[Android input dispatcher pointer-count validation](https://android.googlesource.com/platform/frameworks/native/%2B/android-17.0.0_r1/services/inputflinger/dispatcher/InputDispatcher.cpp).
+
+Two private API 36 app launches compared exact wire messages
+and timestamps. In 14 paired batches of 300 synthetic gestures,
+median elapsed was 657 to 605 µs for one finger, 323 to 309 µs
+for ten fingers, 266 to 253 µs for three mixed contacts with pen
+history, and 686 to 662 µs for ten mixed contacts with palm
+rejection. The timings include JSON and the hosted callback.
+
 T2599 validates a video packet's length and type in the four-byte
 header buffer before allocating frame storage. The reader retains
 one connection-owned backing array. Consumers borrow its admitted

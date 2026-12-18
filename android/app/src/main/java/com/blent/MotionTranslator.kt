@@ -9,7 +9,14 @@ import org.json.JSONObject
 /** Translates Android samples into ordered wire events; owns pointer-to-slot assignments. */
 internal class MotionTranslator(private val send: (JSONObject, Long?) -> Unit) : ControlInputState {
     val direct = DirectMotion(send)
-    private companion object { const val TOOL_TYPE_PALM = 5 }
+    private companion object {
+        const val TOOL_TYPE_PALM = 5
+        const val MOVE_FINGER = 0
+        const val MOVE_STYLUS = 1
+        const val MOVE_ERASER = 2
+        const val MOVE_PALM = 3
+        const val PACKED_MOVE_POINTERS = Long.SIZE_BITS / 2
+    }
     private val touchSlots = TouchSlots()
     @Volatile private var touchEnabled = true
     @Volatile private var penEnabled = true
@@ -92,12 +99,15 @@ internal class MotionTranslator(private val send: (JSONObject, Long?) -> Unit) :
         if (!touchEnabled && !penEnabled) return false
         val vw = width.coerceAtLeast(1).toFloat()
         val vh = height.coerceAtLeast(1).toFloat()
+        if (event.actionMasked == MotionEvent.ACTION_MOVE) {
+            sendMotionSamples(event, vw, vh)
+            return true
+        }
         releasePalmContacts(event)
         if (event.actionMasked == MotionEvent.ACTION_DOWN) releaseTouches()
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN,
             MotionEvent.ACTION_POINTER_DOWN -> sendContact(event, event.actionIndex, 0, vw, vh)
-            MotionEvent.ACTION_MOVE -> sendMotionSamples(event, vw, vh)
             MotionEvent.ACTION_UP,
             MotionEvent.ACTION_POINTER_UP -> sendContact(event, event.actionIndex, 1, vw, vh)
             MotionEvent.ACTION_CANCEL -> cancelContacts(event)
@@ -108,9 +118,7 @@ internal class MotionTranslator(private val send: (JSONObject, Long?) -> Unit) :
     private fun releasePalmContacts(event: MotionEvent) {
         for (index in 0 until event.pointerCount) {
             if (!isPalm(event, index)) continue
-            val slot = touchSlots.remove(event.getPointerId(index))
-            if (slot < 0) continue
-            sendTouch(0f, 0f, 0.0, 3, slot)
+            releasePalmContact(event, index)
         }
     }
 
@@ -130,14 +138,50 @@ internal class MotionTranslator(private val send: (JSONObject, Long?) -> Unit) :
     }
 
     private fun sendMotionSamples(event: MotionEvent, vw: Float, vh: Float) {
-        for (i in 0 until event.pointerCount) {
-            if (!canForwardPointer(event, i)) continue
-            if (isPenLike(event, i)) sendPenHistory(event, i, vw, vh)
-            sendContact(event, i, 2, vw, vh)
+        val count = event.pointerCount
+        val packed = count <= PACKED_MOVE_POINTERS
+        val tools = if (packed) classifyMove(event, count) else {
+            // A synthetic MotionEvent can exceed the platform dispatch limit.
+            releasePalmContacts(event)
+            0L
+        }
+        for (index in 0 until count) {
+            val type = if (packed) ((tools ushr (index * 2)) and 3L).toInt() else moveTool(event, index)
+            when (type) {
+                MOVE_FINGER -> sendFinger(event, index, 2, vw, vh)
+                MOVE_STYLUS, MOVE_ERASER -> {
+                    if (!penEnabled) continue
+                    val eraser = type == MOVE_ERASER
+                    sendPenHistory(event, index, vw, vh, eraser)
+                    sendPenEvent(event, index, 2, vw, vh, eraser)
+                }
+            }
         }
     }
 
-    private fun sendPenHistory(event: MotionEvent, index: Int, vw: Float, vh: Float) {
+    private fun classifyMove(event: MotionEvent, count: Int): Long {
+        var tools = 0L
+        for (index in 0 until count) {
+            val type = moveTool(event, index)
+            if (type == MOVE_PALM) releasePalmContact(event, index)
+            tools = tools or (type.toLong() shl (2 * index))
+        }
+        return tools
+    }
+
+    private fun moveTool(event: MotionEvent, index: Int): Int = when (event.getToolType(index)) {
+        MotionEvent.TOOL_TYPE_STYLUS -> MOVE_STYLUS
+        MotionEvent.TOOL_TYPE_ERASER -> MOVE_ERASER
+        TOOL_TYPE_PALM -> MOVE_PALM
+        else -> MOVE_FINGER
+    }
+
+    private fun releasePalmContact(event: MotionEvent, index: Int) {
+        val slot = touchSlots.remove(event.getPointerId(index))
+        if (slot >= 0) sendTouch(0f, 0f, 0.0, 3, slot)
+    }
+
+    private fun sendPenHistory(event: MotionEvent, index: Int, vw: Float, vh: Float, eraser: Boolean) {
         // Android batches samples between frames. Forward history too so fast
         // pen strokes retain their shape in drawing applications.
         for (h in 0 until event.historySize) {
@@ -148,7 +192,7 @@ internal class MotionTranslator(private val send: (JSONObject, Long?) -> Unit) :
                 getHistoricalAxis(event, MotionEvent.AXIS_TILT, index, h),
                 getHistoricalAxis(event, MotionEvent.AXIS_ORIENTATION, index, h))
             emitPen(hx.toDouble(), hy.toDouble(), hp, htx, hty,
-                isEraser(event, index), 2, event.getHistoricalEventTime(h), primaryButtonDown(event))
+                eraser, 2, event.getHistoricalEventTime(h), primaryButtonDown(event))
         }
     }
 
@@ -253,7 +297,7 @@ internal class MotionTranslator(private val send: (JSONObject, Long?) -> Unit) :
     }
 
     private fun sendPenEvent(event: MotionEvent, index: Int, action: Int,
-                              vw: Float, vh: Float) {
+                              vw: Float, vh: Float, eraser: Boolean? = null) {
         if (!penEnabled) return
         val x = event.getX(index) / vw
         val y = event.getY(index) / vh
@@ -262,7 +306,7 @@ internal class MotionTranslator(private val send: (JSONObject, Long?) -> Unit) :
             getAxis(event, MotionEvent.AXIS_TILT, index),
             getAxis(event, MotionEvent.AXIS_ORIENTATION, index))
         emitPen(x.toDouble(), y.toDouble(), pressure, tiltX, tiltY,
-            isEraser(event, index), action, event.eventTime, primaryButtonDown(event))
+            eraser ?: isEraser(event, index), action, event.eventTime, primaryButtonDown(event))
     }
 
     private fun emitPen(x: Double, y: Double, pressure: Double,
