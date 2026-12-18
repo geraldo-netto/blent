@@ -764,6 +764,20 @@ fell from 15.830 to 11.984 ms for 2 MiB packets. The existing reader remains
 the benchmark path because the candidate changes measured receiver cost in
 both directions without lowering peak memory.
 
+### Camera latency clip mapping (T2651)
+
+The Linux camera latency replay maps its completed private clip read-only.
+It closes the mapping after the original decoder has finished or been
+retired. The 64 MiB input cap and access-unit offsets still apply.
+
+Ten alternating pairs on CPython 3.12.3 used a synthetic clip at the cap.
+Median startup including the access-unit scan fell from 51.89 to 43.93 ms.
+Median peak RSS was 89,104 KiB for both paths. At the end of the scan, median
+anonymous proportional memory fell from 78,320 to 12,780 KiB as the input
+pages moved to file-backed storage. Six pairs using stock FFmpeg 6.1.1 at
+640×480 produced the same hashes for 30 decoded frames in each run, with
+median paced wall times of 980 ms for copied input and 977 ms for mapped input.
+
 ### Camera processing
 
 At 1920×1080 with bright luma cycling through 160–235, Auto started at

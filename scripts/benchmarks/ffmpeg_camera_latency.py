@@ -4,23 +4,35 @@ One original subprocess and pipe pair per observation. Each picture is followed
 by the production AUD delimiter, then awaited before admitting its successor.
 Three seconds is the picture-output protocol deadline, not a benchmark runtime
 cap. Failure closes admission, kills and waits for the original child. No
-reader/writer task outlives that wait. Encoded input is capped at 64 MiB. Only one
-picture is admitted at a time; readexactly can temporarily copy its staging frame
+reader/writer task outlives that wait. The completed private clip is mapped
+read-only and capped at 64 MiB. Only one picture is admitted at a time.
+`readexactly` can temporarily copy its staging frame
 into the returned frame (each <=1920*1080*3/2 bytes). Asyncio input staging may
 copy the one admitted packet. Completed frames are discarded after hashing.
 """
 import asyncio
+from contextlib import contextmanager
 import hashlib
+import mmap
+import os
 import resource
 import tempfile
 import time
 
 
+@contextmanager
 def access_units(clip):
     with clip.open('rb') as source:
-        data = source.read(64 * 1024 * 1024 + 1)
-    if len(data) > 64 * 1024 * 1024:
-        raise ValueError('encoded sample exceeds 64 MiB')
+        size = os.fstat(source.fileno()).st_size
+        if size > 64 * 1024 * 1024:
+            raise ValueError('encoded sample exceeds 64 MiB')
+        if size == 0:
+            raise ValueError('generated sample lacks initial AUD')
+        with mmap.mmap(source.fileno(), size, access=mmap.ACCESS_READ) as data:
+            yield data, access_offsets(data)
+
+
+def access_offsets(data):
     # libx264 aud=1 emits the same four-byte start code for each AUD.
     starts = []
     offset = data.find(b'\0\0\0\1\x09')
@@ -30,7 +42,7 @@ def access_units(clip):
     if not starts or starts[0] != 0:
         raise ValueError('generated sample lacks initial AUD')
     starts.append(len(data))
-    return data, starts
+    return starts
 
 
 async def picture(child, packet, frame_bytes):
@@ -48,11 +60,11 @@ async def pictures(child, data, starts, frame_bytes):
     epoch = time.perf_counter()
     for index in range(len(starts) - 1):
         await asyncio.sleep(max(0, epoch + index / 30 - time.perf_counter()))
-        packet = memoryview(data)[starts[index]:starts[index + 1]]
-        frame, elapsed = await asyncio.wait_for(picture(child, packet, frame_bytes), 3)
+        with memoryview(data)[starts[index]:starts[index + 1]] as packet:
+            frame, elapsed = await asyncio.wait_for(picture(child, packet, frame_bytes), 3)
         digest.update(frame)
         timings.append(elapsed)
-        del frame, packet
+        del frame
     child.stdin.close()
     await child.stdin.wait_closed()
     if await child.stdout.read(1):
@@ -83,13 +95,14 @@ async def run(command, data, starts, frame_bytes, errors):
 def observe(command, clip, frame_bytes, pipe_bytes):
     if pipe_bytes != 65536:
         raise ValueError('latency probe uses the unmodified pipe capacity')
-    data, starts = access_units(clip)
-    before = resource.getrusage(resource.RUSAGE_CHILDREN)
-    started = time.perf_counter()
-    with tempfile.TemporaryFile() as errors:
-        result = asyncio.run(run(command, data, starts, frame_bytes, errors))
-    after = resource.getrusage(resource.RUSAGE_CHILDREN)
-    result.update(wall_ms=(time.perf_counter() - started) * 1000,
+    with access_units(clip) as (data, starts):
+        before = resource.getrusage(resource.RUSAGE_CHILDREN)
+        started = time.perf_counter()
+        with tempfile.TemporaryFile() as errors:
+            result = asyncio.run(run(command, data, starts, frame_bytes, errors))
+        after = resource.getrusage(resource.RUSAGE_CHILDREN)
+        elapsed = time.perf_counter() - started
+    result.update(wall_ms=elapsed * 1000,
                   child_user_ms=(after.ru_utime - before.ru_utime) * 1000,
                   child_system_ms=(after.ru_stime - before.ru_stime) * 1000,
                   requested_bytes=None, effective_bytes=None,
