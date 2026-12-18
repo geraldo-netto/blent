@@ -39,6 +39,48 @@ fn t433_av1_split_frame_headers_and_still_picture() {
 }
 
 #[test]
+fn t2605_exact_repeated_sequences_reuse_the_validated_owned_bytes() {
+    let mut maximum = vec![0x0a, 0xfc, 0xff, 3];
+    maximum.resize(65536, 0);
+    let observed = [(obu(1, &[0x18]), true), (maximum, false)].map(|(mut data, reduced)| {
+        let mut parser = Av1State::default();
+        assert_eq!(parser.prepare(&mut data).unwrap(), None);
+        assert_eq!(parser.reduced, reduced);
+        let previous = parser.sequence.as_ptr();
+        let (result, counts) = crate::allocation_probe::measure(|| parser.prepare(&mut data));
+        assert_eq!(result.unwrap(), None);
+        assert_eq!(parser.reduced, reduced);
+        assert_eq!(parser.sequence, data);
+        (
+            counts.allocations,
+            counts.reallocations,
+            counts.requested_bytes,
+            parser.sequence.as_ptr() == previous,
+        )
+    });
+    assert_eq!(observed, [(0, 0, 0, true); 2]);
+}
+
+#[test]
+fn t2605_rejected_sequence_does_not_replace_the_current_still_header() {
+    let mut parser = Av1State::default();
+    let mut still = obu(1, &[0x18]);
+    parser.prepare(&mut still).unwrap();
+    let mut oversized = vec![0x0a, 0xfd, 0xff, 3];
+    oversized.resize(65537, 0);
+    for mut rejected in [obu(1, &[8]), obu(1, &[0x20]), oversized] {
+        assert!(parser.prepare(&mut rejected).is_err());
+        assert!(parser.reduced);
+        assert_eq!(parser.sequence, still);
+    }
+    let delimiter = obu(2, &[]);
+    let payload = obu(6, &[0]);
+    let mut later = [delimiter.clone(), payload.clone()].concat();
+    assert_eq!(parser.prepare(&mut later).unwrap(), Some(true));
+    assert_eq!(later, [delimiter, still, payload].concat());
+}
+
+#[test]
 fn t433_av1_rejects_invalid_bounds_profiles_and_ambiguous_units() {
     let bad = [
         vec![0x80],

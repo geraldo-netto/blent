@@ -66,7 +66,9 @@ impl Av1State {
             !reduced || prefix & 16 != 0,
             "Invalid AV1 still-picture header"
         );
-        self.sequence = obu.bytes.to_vec();
+        if self.sequence.as_slice() != obu.bytes {
+            self.sequence = obu.bytes.to_vec();
+        }
         self.reduced = reduced;
         Ok(())
     }
