@@ -476,6 +476,34 @@ idle backing after readers drained, up to 1,638,400 bytes for the square
 thumbnail. The allocation savings did not lower conversion time in these
 batches, and the worker would hold storage while previews were idle.
 
+### Camera decoder output transport (T2620)
+
+A forked FFmpeg 6.1.1 fixture ran the same H.264 decode and scale,
+colorspace and pad filters through a raw pipe and through three shared CPU
+slots. For each of 13 alternating pairs per size, all 90 filtered frames
+matched the stock command byte for byte before the host made its exclusive
+pre-publication edit. The lower 640×360 output transferred 31,104,000 raw
+pipe bytes per trial. The 1280×720 output transferred 124,416,000. Shared
+output transferred no raw pipe bytes and used 2,160 bytes of exact slot
+receipts and returns per healthy trial. The frame-transport grant was
+1,036,800 or 4,147,200 bytes. The worker used one decoder and filter thread,
+geometry-specific decode pixel limits and a 64 MiB per-allocation limit.
+
+Median trial p95 from filter output to verified host frame was 251 to 88 µs
+at 640×360 and 1,255 to 366 µs at 1280×720. Median worker CPU for the 90
+frames was 110.14 to 102.88 ms and 448.32 to 416.54 ms respectively.
+With three readers held, the child discarded new frames until the exact
+original slot return. Two held edited frames survived all 86 discards and
+the child exit intact. In a separate Stop case the original child exited
+after control EOF, while its last delivered frame stayed readable in the
+original mapping. ASan and UBSan also passed the 640×360 fixture.
+
+The fixture synchronized each reference receipt with a control return and
+included byte comparison in the timed age. Blent's current camera path
+continues to use the stock raw pipe. Applying shared output in production
+would require integrating the job-scoped lease and exact reader retirement
+with the live decoder and camera frame pool.
+
 ### Camera output initialization
 
 T2546 fills the luma and chroma planes of the session's shared black
