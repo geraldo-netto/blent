@@ -9,14 +9,9 @@ fn manager_settings(manager: &CaptureManager) -> EncoderSettings {
     let c = &manager.config;
     EncoderSettings {
         encoder: c.encoder.clone(),
-        fps: c.fps,
+        geometry: c.geometry,
         bitrate: c.bitrate,
-        width: c.width,
-        height: c.height,
         quality: c.quality,
-        width_mm: c.width_mm,
-        height_mm: c.height_mm,
-        stream_scale: c.stream_scale,
         geometry_ready: true,
         decoders: None,
         decoder_epoch: 0,
@@ -127,10 +122,10 @@ async fn t223_initial_attach() {
     assert_initial_geometry_gate(
         test_manager(),
         |s| {
-            s.width = 1280;
-            s.height = 800;
-            s.width_mm = 220;
-            s.height_mm = 138;
+            s.geometry.width = 1280;
+            s.geometry.height = 800;
+            s.geometry.width_mm = 220;
+            s.geometry.height_mm = 138;
             s.geometry_ready = true;
         },
         (1280, 800, 220, 138),
@@ -140,8 +135,8 @@ async fn t223_initial_attach() {
 #[tokio::test]
 async fn t275_manual_geometry_opens_capture_gate_for_a_larger_native_panel() {
     let mut manager = test_manager();
-    manager.config.width = 1920;
-    manager.config.height = 1080;
+    manager.config.geometry.width = 1920;
+    manager.config.geometry.height = 1080;
     assert_initial_geometry_gate(
         manager,
         |current| {
@@ -179,10 +174,10 @@ async fn t281_replacement_cannot_start_helper_with_old_geometry() {
             tablet.send(true).unwrap();
         },
         |s| {
-            s.width = 1280;
-            s.height = 800;
-            s.width_mm = 240;
-            s.height_mm = 150;
+            s.geometry.width = 1280;
+            s.geometry.height = 800;
+            s.geometry.width_mm = 240;
+            s.geometry.height_mm = 150;
             s.geometry_ready = true;
         },
         (1280, 800, 240, 150),
@@ -229,10 +224,10 @@ async fn assert_geometry_gate(
     );
     assert_eq!(
         (
-            config.width,
-            config.height,
-            config.width_mm,
-            config.height_mm
+            config.geometry.width,
+            config.geometry.height,
+            config.geometry.width_mm,
+            config.geometry.height_mm
         ),
         expected
     );
@@ -272,7 +267,7 @@ async fn t223_setup_observes_settings_without_hotplug_for_encoder_only_changes()
     settings.borrow_and_update();
     let update = async {
         tokio::time::sleep(std::time::Duration::from_millis(10)).await;
-        tx.send_modify(|s| s.width = 1280);
+        tx.send_modify(|s| s.geometry.width = 1280);
     };
     let (result, _) = tokio::join!(
         CaptureManager::while_settings_current(
@@ -384,9 +379,9 @@ async fn t116_idle_stream_provides_regular_decodable_join_points() {
     use tokio::io::AsyncWriteExt;
     for fps in [60, 90] {
         let mut manager = test_manager();
-        manager.config.width = 32;
-        manager.config.height = 32;
-        manager.config.fps = fps;
+        manager.config.geometry.width = 32;
+        manager.config.geometry.height = 32;
+        manager.config.geometry.fps = fps;
         let scope = manager.encoder.begin_generation().unwrap();
         manager
             .encoder
@@ -543,14 +538,16 @@ async fn drive_session(manager: &mut CaptureManager, display: bool, change_mode:
     let c = &manager.config;
     let settings = EncoderSettings {
         encoder: c.encoder.clone(),
-        fps: c.fps + u32::from(change_mode),
+        geometry: crate::media::CaptureGeometry {
+            fps: c.geometry.fps + u32::from(change_mode),
+            width: c.geometry.width,
+            height: c.geometry.height,
+            width_mm: c.geometry.width_mm,
+            height_mm: c.geometry.height_mm,
+            stream_scale: c.geometry.stream_scale,
+        },
         bitrate: c.bitrate,
-        width: c.width,
-        height: c.height,
         quality: c.quality,
-        width_mm: c.width_mm,
-        height_mm: c.height_mm,
-        stream_scale: c.stream_scale,
         geometry_ready: true,
         decoders: None,
         decoder_epoch: 0,
@@ -749,9 +746,9 @@ fn t432_capability_metadata_restarts_only_when_effective_stream_changes() {
     settings.decoders = Some(crate::media::DecoderCapabilities {
         protocol: 2,
         scope: settings.decoder_scope(),
-        width: settings.width,
-        height: settings.height,
-        fps: settings.fps,
+        width: settings.geometry.width,
+        height: settings.geometry.height,
+        fps: settings.geometry.fps,
         codecs: vec!["h264".into()],
         hardware: vec![],
         ..Default::default()
@@ -807,7 +804,7 @@ fn t612_budget_restarts_only_encoder_and_expires_with_geometry_or_peer() {
     assert!(!manager.helper_settings_changed(&manager.projected_stream(&selected)));
     assert!(manager.stream_settings_changed(&selected));
     let mut resized = selected.clone();
-    resized.width += 2;
+    resized.geometry.width += 2;
     assert_eq!(resized.selected_workers(), 0);
     selected.clear_decoders();
     assert_eq!(selected.selected_workers(), 0);
@@ -847,7 +844,7 @@ async fn t2180_geometry_change_settles_the_original_helper_before_applying_the_n
     let mut manager = test_manager();
     let mut run = super::ownership_tests::restart_run(&manager);
     let mut settings = manager_settings(&manager);
-    settings.width += 2;
+    settings.geometry.width += 2;
     settings.quality += 1;
     let (_settings, receiver) = watch::channel(settings.clone());
     run.settings_rx = receiver;
@@ -860,7 +857,7 @@ async fn t2180_geometry_change_settles_the_original_helper_before_applying_the_n
     assert_eq!(stopped, "stopped\n");
     assert!(!manager.helper.is_running());
     assert!(crate::test_logging::text().contains("Capture helper configuration change"));
-    assert_eq!(manager.config.width, settings.width);
+    assert_eq!(manager.config.geometry.width, settings.geometry.width);
     assert_eq!(manager.config.quality, settings.quality);
     assert!(!manager.stream_settings_changed(&settings));
     manager.shutdown().await;

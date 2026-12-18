@@ -44,7 +44,7 @@ pub(super) async fn run_with(
     scope: &blent::native_scope::Scope,
     spawn: impl FnOnce(&mut Command) -> std::io::Result<blent_config::commands::OwnedChild>,
 ) -> Result<Measurement> {
-    let (w, h) = (config.width, config.height);
+    let (w, h) = (config.geometry.width, config.geometry.height);
     ensure!(
         (2..=4096).contains(&w) && (2..=4096).contains(&h),
         "Invalid probe dimensions"
@@ -107,8 +107,8 @@ fn command(config: &CaptureConfig, depth: bool) -> Result<Command> {
         std::ffi::OsStr::new("pipe:0"),
         adapter.output_kind(),
         depth,
-        config.width,
-        config.height,
+        config.geometry.width,
+        config.geometry.height,
     )?;
     // T447: production already bounds raw probing and retains the probe frame.
     // Startup is not measured: steady packet cadence is the ranking evidence.
@@ -156,8 +156,11 @@ mod tests {
         for encoder in ["libx264", "libvpx-vp9", "libaom-av1"] {
             let config = CaptureConfig {
                 encoder: encoder.into(),
-                width: 64,
-                height: 64,
+                geometry: crate::media::CaptureGeometry {
+                    width: 64,
+                    height: 64,
+                    ..Default::default()
+                },
                 instance: u32::MAX,
                 ..Default::default()
             };
@@ -187,8 +190,11 @@ mod tests {
     async fn t434_absent_encoder_and_missing_gpu_are_rejected() {
         let mut config = CaptureConfig {
             encoder: "absent-t434-encoder".into(),
-            width: 64,
-            height: 64,
+            geometry: crate::media::CaptureGeometry {
+                width: 64,
+                height: 64,
+                ..Default::default()
+            },
             instance: u32::MAX,
             ..Default::default()
         };
@@ -221,8 +227,11 @@ mod tests {
     async fn t434_cancelling_probe_reaps_its_isolated_ffmpeg() {
         let config = CaptureConfig {
             encoder: "libx264".into(),
-            width: 64,
-            height: 64,
+            geometry: crate::media::CaptureGeometry {
+                width: 64,
+                height: 64,
+                ..Default::default()
+            },
             instance: u32::MAX,
             ..Default::default()
         };

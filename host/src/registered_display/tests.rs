@@ -83,14 +83,16 @@ impl Fixture {
     fn new() -> Self {
         let (settings, _) = watch::channel(EncoderSettings {
             encoder: "libx264".into(),
-            fps: 30,
+            geometry: crate::media::CaptureGeometry {
+                fps: 30,
+                width: 640,
+                height: 480,
+                width_mm: 310,
+                height_mm: 194,
+                stream_scale: 1,
+            },
             bitrate: 20000,
-            width: 640,
-            height: 480,
             quality: 18,
-            width_mm: 310,
-            height_mm: 194,
-            stream_scale: 1,
             geometry_ready: false,
             decoders: None,
             decoder_epoch: 0,
@@ -143,7 +145,7 @@ fn t920_renewal_waits_for_native_and_remote_retirement_and_preserves_geometry() 
     fixture.display.poll(now).unwrap();
     assert!(*presence.borrow());
     fixture.settings.send_modify(|settings| {
-        settings.width = 1920;
+        settings.geometry.width = 1920;
         settings.geometry_ready = true;
     });
     let accepted = fixture.attachment.lease();
@@ -171,7 +173,7 @@ fn t920_renewal_waits_for_native_and_remote_retirement_and_preserves_geometry() 
     assert_eq!(calls.requests[1].resource, Resource::DisplaySession);
     assert_eq!(calls.requests[1].profile, Profile::Display);
     drop(calls);
-    assert_eq!(fixture.settings.borrow().width, 1920);
+    assert_eq!(fixture.settings.borrow().geometry.width, 1920);
     assert!(fixture.settings.borrow().geometry_ready);
     fixture.display.close();
     assert!(!*presence.borrow());
@@ -446,7 +448,7 @@ fn t1049_pause_retains_configuration_and_waits_for_original_registration() {
     let mut fixture = Fixture::new();
     let client = fixture.active(now);
     fixture.settings.send_modify(|settings| {
-        settings.width = 1920;
+        settings.geometry.width = 1920;
         settings.geometry_ready = true;
     });
     let original = fixture.attachment.lease();
@@ -475,7 +477,7 @@ fn t1049_pause_retains_configuration_and_waits_for_original_registration() {
     let calls = fixture.calls.lock().unwrap();
     assert_eq!(calls.requests.len(), 2);
     assert!(calls.requests[0].credential != calls.requests[1].credential);
-    assert_eq!(fixture.settings.borrow().width, 1920);
+    assert_eq!(fixture.settings.borrow().geometry.width, 1920);
     assert!(fixture.settings.borrow().geometry_ready);
 }
 

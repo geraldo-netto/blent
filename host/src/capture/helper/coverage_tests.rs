@@ -25,11 +25,14 @@ fn t497_helper_command_prepares_private_edid_and_respects_card_priority() {
     helper.card = Some(17);
     let mut config = CaptureConfig {
         helper_path: "/never/execute/helper".into(),
-        width: 640,
-        height: 480,
-        fps: 90,
+        geometry: crate::media::CaptureGeometry {
+            width: 640,
+            height: 480,
+            fps: 90,
+            stream_scale: 2,
+            ..Default::default()
+        },
         conversion_threads: 128,
-        stream_scale: 2,
         ..Default::default()
     };
     let fifo = Path::new(&root).join("unused.fifo");
@@ -61,7 +64,10 @@ fn t497_helper_command_prepares_private_edid_and_respects_card_priority() {
     // T1703: generated modes reject invalid product rates instead of clamping.
     for fps in [0, 9, 91, 120, u32::MAX] {
         let invalid = CaptureConfig {
-            fps,
+            geometry: crate::media::CaptureGeometry {
+                fps,
+                ..config.geometry
+            },
             ..config.clone()
         };
         assert!(
@@ -151,9 +157,12 @@ fn t1496_equal_geometry_displays_get_distinct_stable_edids() {
     for instance in [0, 1, 0] {
         let config = CaptureConfig {
             instance,
-            width: 1280,
-            height: 800,
-            fps: 60,
+            geometry: crate::media::CaptureGeometry {
+                width: 1280,
+                height: 800,
+                fps: 60,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let command = helper

@@ -118,7 +118,7 @@ async fn t1051_primary_native_pause_retains_capacity_and_configuration_through_f
     assert_eq!(count.load(Ordering::SeqCst), 1);
     fixture
         .settings
-        .send_modify(|settings| settings.width = 1920);
+        .send_modify(|settings| settings.geometry.width = 1920);
     let old = fixture.runtime.tablet_tx.lease();
     published.send_replace(observation(true, 2, &mut feed));
     fixture.state.usb_progress();
@@ -141,7 +141,7 @@ async fn t1051_primary_native_pause_retains_capacity_and_configuration_through_f
         fixture.state.slots.ticket(&DisplayOwner::UsbPeer(peer(2))),
         Some(ticket)
     );
-    assert_eq!(fixture.settings.borrow().width, 1920);
+    assert_eq!(fixture.settings.borrow().geometry.width, 1920);
     fixture.links(&[]);
     fixture.state.usb_progress();
     assert!(fixture

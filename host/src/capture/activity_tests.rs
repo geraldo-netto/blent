@@ -9,8 +9,8 @@ pub(super) fn manager() -> CaptureManager {
     std::env::remove_var("WAYLAND_DISPLAY");
     std::env::set_var("XDG_CURRENT_DESKTOP", "T1015-fixture");
     let mut config = helper::activity_tests::configuration();
-    config.width = 64;
-    config.height = 64;
+    config.geometry.width = 64;
+    config.geometry.height = 64;
     // Absolute Python interpreter remains available; no compositor/FFmpeg tool
     // can be invoked by these native fixtures through the private executable path.
     std::env::set_var("PATH", config.helper_path.parent().unwrap());
@@ -19,14 +19,9 @@ pub(super) fn manager() -> CaptureManager {
 pub(super) fn settings(config: &CaptureConfig) -> EncoderSettings {
     EncoderSettings {
         encoder: config.encoder.clone(),
-        fps: config.fps,
+        geometry: config.geometry,
         bitrate: config.bitrate,
-        width: config.width,
-        height: config.height,
         quality: config.quality,
-        width_mm: config.width_mm,
-        height_mm: config.height_mm,
-        stream_scale: config.stream_scale,
         geometry_ready: true,
         decoders: None,
         decoder_epoch: 0,
@@ -76,7 +71,7 @@ async fn t1015_pending_source_cannot_create_native_helper_or_fifo() {
 fn streaming_manager() -> CaptureManager {
     use std::os::unix::fs::PermissionsExt;
     let mut manager = manager();
-    manager.config.height = 32;
+    manager.config.geometry.height = 32;
     let path = manager.config.helper_path.clone();
     std::fs::write(
         &path,

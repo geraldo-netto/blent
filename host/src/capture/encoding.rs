@@ -166,7 +166,7 @@ impl EncoderProcess {
         let (w, h) = mode.unwrap_or((0, 0));
         let evidence = output.latency.encoder_started_with_budget(
             &config.encoder,
-            (w, h, config.fps, config.bitrate, config.quality),
+            (w, h, config.geometry.fps, config.bitrate, config.quality),
             config.decoder.clone(),
             config.requested_workers(),
             self.child.as_ref().and_then(|child| child.id()),
@@ -212,7 +212,7 @@ impl EncoderProcess {
             encoder: config.encoder.clone(),
             width: w,
             height: h,
-            fps: config.fps,
+            fps: config.geometry.fps,
             bitrate: config.bitrate,
             quality: config.quality,
             slots: config.raw_slots,

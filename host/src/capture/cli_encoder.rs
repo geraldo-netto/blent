@@ -41,11 +41,11 @@ impl CliEncoder<'_> {
     }
 
     pub(super) fn log_encoder_dimensions(&self, w: u32, h: u32) {
-        let scale = self.config.stream_scale.max(1);
+        let scale = self.config.geometry.stream_scale.max(1);
         let expected = blent_config::display::scaled_dimensions(
-            self.config.width,
-            self.config.height,
-            self.config.stream_scale,
+            self.config.geometry.width,
+            self.config.geometry.height,
+            self.config.geometry.stream_scale,
         );
         if (w, h) != expected {
             warn!(
@@ -53,10 +53,10 @@ impl CliEncoder<'_> {
                      the requested mode",
                 w, h, expected.0, expected.1
             );
-        } else if self.config.stream_scale > 1 {
+        } else if self.config.geometry.stream_scale > 1 {
             info!(
                 "Encoding at {}x{} (desktop {}x{}, stream scale {})",
-                w, h, self.config.width, self.config.height, scale
+                w, h, self.config.geometry.width, self.config.geometry.height, scale
             );
         }
     }
@@ -102,7 +102,7 @@ impl CliEncoder<'_> {
         blent::ffmpeg_args::Settings {
             encoder: self.config.encoder.clone(),
             vaapi_device: self.config.vaapi_device.clone(),
-            fps: self.config.fps,
+            fps: self.config.geometry.fps,
             bitrate: self.config.bitrate,
             quality: self.config.quality,
             workers: self.config.worker_count(),
@@ -322,7 +322,7 @@ impl CliEncoder<'_> {
     ) -> Result<()> {
         let profile = blent_config::encoding::Profile::new(
             encoder,
-            self.config.fps,
+            self.config.geometry.fps,
             self.config.bitrate,
             self.config.quality,
         )?
@@ -347,9 +347,12 @@ mod tests {
             return;
         }
         let config = CaptureConfig {
-            width: 1280,
-            height: 720,
-            stream_scale: 2,
+            geometry: crate::media::CaptureGeometry {
+                width: 1280,
+                height: 720,
+                stream_scale: 2,
+                ..Default::default()
+            },
             ..Default::default()
         };
         let encoder = CliEncoder { config: &config };
@@ -618,7 +621,10 @@ mod encoder_policy_tests {
                 "libx264",
             ] {
                 let config = CaptureConfig {
-                    fps,
+                    geometry: crate::media::CaptureGeometry {
+                        fps,
+                        ..Default::default()
+                    },
                     bitrate,
                     quality,
                     instance: u32::MAX,
@@ -774,7 +780,10 @@ mod framed_tests {
     async fn sparse_frames(encoder: &str) {
         let config = CaptureConfig {
             encoder: encoder.into(),
-            fps: 60,
+            geometry: crate::media::CaptureGeometry {
+                fps: 60,
+                ..Default::default()
+            },
             instance: u32::MAX,
             ..Default::default()
         };

@@ -1,4 +1,4 @@
-use crate::media::{HelperKey, StreamKey};
+use crate::media::{CaptureGeometry, StreamKey};
 use std::path::PathBuf;
 
 #[derive(Clone)]
@@ -19,14 +19,9 @@ pub struct CaptureConfig {
     // The experimental in-process encoder does not create VAAPI contexts.
     #[cfg_attr(feature = "inproc-encoder", allow(dead_code))]
     pub vaapi_device: String,
-    pub fps: u32,
+    pub geometry: CaptureGeometry,
     pub bitrate: u32,
-    pub width: u32,
-    pub height: u32,
     pub quality: u32,
-    pub width_mm: u32,
-    pub height_mm: u32,
-    pub stream_scale: u32,
     /// Maximum Linux conversion participants including the caller; 0 = Auto.
     pub conversion_threads: u32,
     pub encoder_workers: u32,
@@ -63,15 +58,17 @@ impl CaptureConfig {
             gpu_policy: Default::default(),
             decoder: None,
             vaapi_device: effective.vaapi_device.clone(),
-            fps: effective.fps,
             bitrate: effective.bitrate,
-            width: effective.width,
-            height: effective.height,
             quality: effective.quality,
-            // Replaced as soon as the tablet reports its real panel size.
-            width_mm: crate::edid::DEFAULT_WIDTH_MM,
-            height_mm: crate::edid::DEFAULT_HEIGHT_MM,
-            stream_scale: effective.stream_scale,
+            geometry: CaptureGeometry {
+                fps: effective.fps,
+                width: effective.width,
+                height: effective.height,
+                // Replaced as soon as the tablet reports its real panel size.
+                width_mm: crate::edid::DEFAULT_WIDTH_MM,
+                height_mm: crate::edid::DEFAULT_HEIGHT_MM,
+                stream_scale: effective.stream_scale,
+            },
             conversion_threads: effective.conversion_threads,
             encoder_workers: effective.encoder_workers,
             selected_workers: 0,
@@ -84,20 +81,9 @@ impl CaptureConfig {
         }
     }
 
-    pub(crate) fn helper_key(&self) -> HelperKey {
-        HelperKey {
-            width: self.width,
-            height: self.height,
-            width_mm: self.width_mm,
-            height_mm: self.height_mm,
-            fps: self.fps,
-            stream_scale: self.stream_scale,
-        }
-    }
-
     pub(crate) fn stream_key(&self) -> StreamKey<'_> {
         StreamKey {
-            helper: self.helper_key(),
+            geometry: self.geometry,
             encoder: &self.encoder,
             selected_workers: self.selected_workers,
             decoder: self.decoder.as_ref(),
@@ -111,14 +97,9 @@ impl CaptureConfig {
         stream.encoder.clone_into(&mut self.encoder);
         self.selected_workers = stream.selected_workers;
         self.decoder = stream.decoder.cloned();
-        self.fps = stream.helper.fps;
+        self.geometry = stream.geometry;
         self.bitrate = stream.bitrate;
-        self.width = stream.helper.width;
-        self.height = stream.helper.height;
         self.quality = stream.quality;
-        self.width_mm = stream.helper.width_mm;
-        self.height_mm = stream.helper.height_mm;
-        self.stream_scale = stream.helper.stream_scale;
     }
 
     pub(crate) fn worker_count(&self) -> u32 {
@@ -173,14 +154,9 @@ impl Default for CaptureConfig {
             raw_slots: 4,
             decoder: None,
             vaapi_device: "/dev/dri/renderD128".into(),
-            fps: 60,
+            geometry: CaptureGeometry::default(),
             bitrate: 20000,
-            width: 2960,
-            height: 1848,
             quality: crate::config::DEFAULT_QUALITY,
-            width_mm: crate::edid::DEFAULT_WIDTH_MM,
-            height_mm: crate::edid::DEFAULT_HEIGHT_MM,
-            stream_scale: 1,
             conversion_threads: 0,
             encoder_workers: 0,
             selected_workers: 0,

@@ -163,14 +163,16 @@ pub(crate) fn entropy(bytes: &mut [u8]) -> Result<()> {
 pub(crate) fn settings() -> EncoderSettings {
     EncoderSettings {
         encoder: "libx264".into(),
-        fps: 30,
+        geometry: crate::media::CaptureGeometry {
+            fps: 30,
+            width: 640,
+            height: 480,
+            width_mm: 310,
+            height_mm: 194,
+            stream_scale: 1,
+        },
         bitrate: 20000,
-        width: 640,
-        height: 480,
         quality: 18,
-        width_mm: 310,
-        height_mm: 194,
-        stream_scale: 1,
         geometry_ready: false,
         decoders: None,
         decoder_epoch: 0,

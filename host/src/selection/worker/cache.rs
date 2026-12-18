@@ -280,7 +280,9 @@ fn compatible(record: &Record, snapshot: &EncoderSettings) -> Option<Candidate> 
         return None;
     }
     let caps = snapshot.decoders.as_ref()?;
-    if !supports_choice(caps, &record.decoder) || record.measurement.fps < f64::from(snapshot.fps) {
+    if !supports_choice(caps, &record.decoder)
+        || record.measurement.fps < f64::from(snapshot.geometry.fps)
+    {
         return None;
     }
     Some(Candidate {

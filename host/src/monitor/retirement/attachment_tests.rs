@@ -22,14 +22,16 @@ fn pending(state: &mut Monitor, serial: &str) -> watch::Receiver<bool> {
 fn settings() -> blent::media::EncoderSettings {
     blent::media::EncoderSettings {
         encoder: "libx264".into(),
-        fps: 30,
+        geometry: crate::media::CaptureGeometry {
+            fps: 30,
+            width: 1280,
+            height: 720,
+            width_mm: 310,
+            height_mm: 194,
+            stream_scale: 1,
+        },
         bitrate: 3000,
-        width: 1280,
-        height: 720,
         quality: 18,
-        width_mm: 310,
-        height_mm: 194,
-        stream_scale: 1,
         geometry_ready: false,
         decoders: None,
         decoder_epoch: 0,

@@ -24,14 +24,9 @@ impl Spec {
         let cfg = &self.capture;
         media::EncoderSettings {
             encoder: cfg.encoder.clone(),
-            fps: cfg.fps,
+            geometry: cfg.geometry,
             bitrate: cfg.bitrate,
-            width: cfg.width,
-            height: cfg.height,
             quality: cfg.quality,
-            width_mm: cfg.width_mm,
-            height_mm: cfg.height_mm,
-            stream_scale: cfg.stream_scale,
             geometry_ready: false,
             decoders: None,
             decoder_epoch: 0,
@@ -338,10 +333,10 @@ mod tests {
         let current = tablet.lease();
         current.apply(|| {
             settings.send_modify(|s| {
-                s.width = 1280;
-                s.height = 800;
-                s.width_mm = 240;
-                s.height_mm = 150;
+                s.geometry.width = 1280;
+                s.geometry.height = 800;
+                s.geometry.width_mm = 240;
+                s.geometry.height_mm = 150;
                 s.geometry_ready = true;
             })
         });
@@ -353,11 +348,17 @@ mod tests {
             "T281: gate cleared current metadata"
         );
         assert_eq!(
-            (settings.borrow().width, settings.borrow().height),
+            (
+                settings.borrow().geometry.width,
+                settings.borrow().geometry.height
+            ),
             (1280, 800)
         );
         assert_eq!(
-            (settings.borrow().width_mm, settings.borrow().height_mm),
+            (
+                settings.borrow().geometry.width_mm,
+                settings.borrow().geometry.height_mm
+            ),
             (240, 150)
         );
         // Same physical tablet, new transport: preserve geometry but retire its
@@ -406,7 +407,7 @@ mod tests {
         let (_shutdown, shutdown_rx) = watch::channel(false);
         let prepared = spec(ports).prepare(mode).unwrap();
         let mut settings = prepared.settings.borrow().clone();
-        settings.fps = 30;
+        settings.geometry.fps = 30;
         prepared.settings.send(settings).unwrap();
         assert!(prepared.settings_rx.has_changed().unwrap());
         let runtime = prepared.start(shutdown_rx).await.unwrap();

@@ -72,7 +72,7 @@ pub(super) fn fingerprint(
             &base.vaapi_device,
             base.gpu_policy,
             base.ten_bit,
-            base.stream_scale,
+            base.geometry.stream_scale,
             base.conversion_threads,
             base.encoder_workers,
             base.calibration_generation,

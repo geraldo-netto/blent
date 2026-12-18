@@ -38,8 +38,8 @@ impl Spec {
             codec: media::Codec::from_encoder(&self.settings.encoder)
                 .wire_name()
                 .into(),
-            virtual_width: self.settings.width,
-            virtual_height: self.settings.height,
+            virtual_width: self.settings.geometry.width,
+            virtual_height: self.settings.geometry.height,
             devices: self.devices,
         }
     }

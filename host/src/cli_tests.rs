@@ -305,14 +305,16 @@ async fn t385_settings_persistence_does_not_block_runtime() {
     }
     let initial = media::EncoderSettings {
         encoder: "h264_nvenc".into(),
-        fps: 60,
+        geometry: crate::media::CaptureGeometry {
+            fps: 60,
+            width: 1920,
+            height: 1080,
+            width_mm: 310,
+            height_mm: 194,
+            stream_scale: 1,
+        },
         bitrate: 20000,
-        width: 1920,
-        height: 1080,
         quality: 20,
-        width_mm: 310,
-        height_mm: 194,
-        stream_scale: 1,
         geometry_ready: false,
         decoders: None,
         decoder_epoch: 0,
@@ -322,7 +324,13 @@ async fn t385_settings_persistence_does_not_block_runtime() {
     let cli = Cli::try_parse_from(["blent"]).unwrap();
     let writer = persist_settings(receiver, CliOverrides::new(&cli));
     sender
-        .send(media::EncoderSettings { fps: 30, ..initial })
+        .send(media::EncoderSettings {
+            geometry: crate::media::CaptureGeometry {
+                fps: 30,
+                ..initial.geometry
+            },
+            ..initial
+        })
         .unwrap();
     drop(sender);
     assert_persistence_keeps_runtime_responsive(writer).await;
@@ -332,14 +340,16 @@ async fn t385_settings_persistence_does_not_block_runtime() {
 fn persistence_settings(saved: &config::FileConfig) -> media::EncoderSettings {
     media::EncoderSettings {
         encoder: saved.encoder.clone(),
-        fps: saved.fps,
+        geometry: crate::media::CaptureGeometry {
+            fps: saved.fps,
+            width: saved.width,
+            height: saved.height,
+            width_mm: 310,
+            height_mm: 194,
+            stream_scale: saved.stream_scale,
+        },
         bitrate: saved.bitrate,
-        width: saved.width,
-        height: saved.height,
         quality: saved.quality,
-        width_mm: 310,
-        height_mm: 194,
-        stream_scale: saved.stream_scale,
         geometry_ready: false,
         decoders: None,
         decoder_epoch: 0,
@@ -377,7 +387,7 @@ async fn t2489_only_unpublished_user_edits_reach_storage() {
     for (epoch, count) in [0, 0, 1, 2, 2].into_iter().enumerate() {
         tx.send_modify(|s| {
             s.decoder_epoch = epoch as u64;
-            s.fps = 30;
+            s.geometry.fps = 30;
             if epoch == 2 {
                 s.bitrate = saved.bitrate + 1;
             }
@@ -450,7 +460,7 @@ async fn t2490_unconfirmed_sync_does_not_replay_a_published_setting() {
             Ok(())
         })
         .unwrap();
-    settings.fps = 30;
+    settings.geometry.fps = 30;
     tx.send(settings).unwrap();
     drop(tx);
     writer.await;
@@ -510,7 +520,13 @@ async fn t297_failed_settings_save_is_retried_on_next_update() {
     )
     .unwrap();
     sender
-        .send(media::EncoderSettings { fps: 30, ..unsaved })
+        .send(media::EncoderSettings {
+            geometry: crate::media::CaptureGeometry {
+                fps: 30,
+                ..unsaved.geometry
+            },
+            ..unsaved
+        })
         .unwrap();
     drop(sender);
     writer.await;
@@ -581,14 +597,16 @@ async fn t292_queued_first_settings_update_is_persisted() {
         .unwrap();
     let initial = media::EncoderSettings {
         encoder: "h264_vaapi".into(),
-        fps: 60,
+        geometry: crate::media::CaptureGeometry {
+            fps: 60,
+            width: 1920,
+            height: 1080,
+            width_mm: 310,
+            height_mm: 194,
+            stream_scale: 1,
+        },
         bitrate: 20000,
-        width: 1920,
-        height: 1080,
         quality: 20,
-        width_mm: 310,
-        height_mm: 194,
-        stream_scale: 1,
         geometry_ready: false,
         decoders: None,
         decoder_epoch: 0,
@@ -606,12 +624,15 @@ async fn t292_queued_first_settings_update_is_persisted() {
         .unwrap();
     tx.send(media::EncoderSettings {
         encoder: "h264_nvenc".into(),
-        fps: 30,
+        geometry: crate::media::CaptureGeometry {
+            fps: 30,
+            width: 2560,
+            height: 1600,
+            stream_scale: 2,
+            ..initial.geometry
+        },
         bitrate: 12000,
-        width: 2560,
-        height: 1600,
         quality: 25,
-        stream_scale: 2,
         geometry_ready: true,
         decoders: None,
         decoder_epoch: 0,
@@ -644,14 +665,16 @@ fn t200_runtime_persistence_preserves_cli_and_unchanged_fields() {
     let overrides = CliOverrides::new(&cli);
     let previous = media::EncoderSettings {
         encoder: "h264_vaapi".into(),
-        fps: 90,
+        geometry: crate::media::CaptureGeometry {
+            fps: 90,
+            width: 1280,
+            height: 1080,
+            width_mm: 310,
+            height_mm: 194,
+            stream_scale: 1,
+        },
         bitrate: 10000,
-        width: 1280,
-        height: 1080,
         quality: 20,
-        width_mm: 310,
-        height_mm: 194,
-        stream_scale: 1,
         geometry_ready: true,
         decoders: None,
         decoder_epoch: 0,
@@ -660,10 +683,13 @@ fn t200_runtime_persistence_preserves_cli_and_unchanged_fields() {
     let changed = media::EncoderSettings {
         encoder: "h264_nvenc".into(),
         bitrate: 12000,
-        width: 2560,
-        height: 1200,
+        geometry: crate::media::CaptureGeometry {
+            width: 2560,
+            height: 1200,
+            stream_scale: 2,
+            ..previous.geometry
+        },
         quality: 25,
-        stream_scale: 2,
         ..previous.clone()
     };
     let saved = config::FileConfig {
@@ -708,7 +734,10 @@ fn t200_runtime_persistence_preserves_cli_and_unchanged_fields() {
 fn t108_t330_extra_slots_do_not_inherit_card_pins() {
     let template = capture::CaptureConfig {
         card: Some(0),
-        width: 1280,
+        geometry: crate::media::CaptureGeometry {
+            width: 1280,
+            ..Default::default()
+        },
         ..capture::CaptureConfig::default()
     };
     for instance in 0..4 {
@@ -718,7 +747,7 @@ fn t108_t330_extra_slots_do_not_inherit_card_pins() {
             config.card, None,
             "automatic allocation uses exclusive helper leases"
         );
-        assert_eq!(config.width, template.width);
+        assert_eq!(config.geometry.width, template.geometry.width);
     }
     // T108's distinct-card and strict-pin guarantees remain exercised by
     // the C lease tests and the integrated T330 concurrent-helper fixture.
@@ -1459,14 +1488,16 @@ async fn t031_server_bind_failure_prevents_successful_startup() {
         );
         let (settings_tx, _settings_rx) = watch::channel(media::EncoderSettings {
             encoder: "libx264".into(),
-            fps: 60,
+            geometry: crate::media::CaptureGeometry {
+                fps: 60,
+                width: 1920,
+                height: 1080,
+                width_mm: 310,
+                height_mm: 194,
+                stream_scale: 1,
+            },
             bitrate: 20000,
-            width: 1920,
-            height: 1080,
             quality: 18,
-            width_mm: 310,
-            height_mm: 194,
-            stream_scale: 1,
             geometry_ready: true,
             decoders: None,
             decoder_epoch: 0,

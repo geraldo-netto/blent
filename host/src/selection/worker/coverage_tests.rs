@@ -49,9 +49,9 @@ fn isolated() {
 
 fn snapshot() -> EncoderSettings {
     let mut settings = tests::settings();
-    settings.width = 128;
-    settings.height = 128;
-    settings.stream_scale = 2;
+    settings.geometry.width = 128;
+    settings.geometry.height = 128;
+    settings.geometry.stream_scale = 2;
     let caps = settings.decoders.as_mut().unwrap();
     caps.width = 64;
     caps.height = 64;
@@ -69,10 +69,14 @@ fn snapshot() -> EncoderSettings {
 async fn calibration_contract(root: &Path, base: &CaptureConfig, snapshot: &EncoderSettings) {
     let configured = probe_config(base, snapshot, "libx264");
     assert_eq!(
-        (configured.width, configured.height, configured.stream_scale),
+        (
+            configured.geometry.width,
+            configured.geometry.height,
+            configured.geometry.stream_scale
+        ),
         (64, 64, 1)
     );
-    assert_eq!(configured.fps, snapshot.fps);
+    assert_eq!(configured.geometry.fps, snapshot.geometry.fps);
     assert_eq!(configured.quality, snapshot.quality);
     assert_eq!(configured.bitrate, snapshot.bitrate);
     assert_eq!(configured.instance, u32::MAX);
@@ -145,7 +149,7 @@ async fn cancellation_contract(mut base: CaptureConfig, snapshot: EncoderSetting
     wait_reason(&mut updates, "Preserved fallback").await;
     assert!(!settings.borrow().selection.as_ref().unwrap().verified);
     display.send(true).unwrap();
-    settings.send_modify(|state| state.width_mm += 1);
+    settings.send_modify(|state| state.geometry.width_mm += 1);
     tokio::task::yield_now().await;
     stop.send(true).unwrap();
     tokio::time::timeout(Duration::from_secs(2), task)

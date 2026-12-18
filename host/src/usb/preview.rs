@@ -18,14 +18,16 @@ pub(super) fn prepare(
 ) -> anyhow::Result<Prepared> {
     let settings = EncoderSettings {
         encoder: "libx264".into(),
-        fps: config.fps,
+        geometry: crate::media::CaptureGeometry {
+            fps: config.fps,
+            width: config.width,
+            height: config.height,
+            width_mm: 310,
+            height_mm: 194,
+            stream_scale: config.stream_scale,
+        },
         bitrate: config.bitrate,
-        width: config.width,
-        height: config.height,
         quality: config.quality,
-        width_mm: 310,
-        height_mm: 194,
-        stream_scale: config.stream_scale,
         geometry_ready: false,
         decoders: None,
         decoder_epoch: 0,

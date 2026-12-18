@@ -176,14 +176,9 @@ pub(super) fn restart_run(manager: &CaptureManager) -> CaptureRun {
     let config = &manager.config;
     let settings = EncoderSettings {
         encoder: config.encoder.clone(),
-        fps: config.fps,
+        geometry: config.geometry,
         bitrate: config.bitrate,
-        width: config.width,
-        height: config.height,
         quality: config.quality,
-        width_mm: config.width_mm,
-        height_mm: config.height_mm,
-        stream_scale: config.stream_scale,
         geometry_ready: true,
         decoders: None,
         decoder_epoch: 0,

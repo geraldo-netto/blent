@@ -48,7 +48,7 @@ impl InputConfig {
             decoder_fields(settings.as_deref());
         let (width, height) = settings
             .as_ref()
-            .map(|s| (s.width, s.height))
+            .map(|s| (s.geometry.width, s.geometry.height))
             .unwrap_or((self.virtual_width, self.virtual_height));
         InputResponse {
             display_activity: None,
@@ -56,7 +56,7 @@ impl InputConfig {
             status: status.into(),
             transport: None,
             bitrate: settings.as_ref().map(|current| current.bitrate),
-            fps: settings.as_ref().map(|current| current.fps),
+            fps: settings.as_ref().map(|current| current.geometry.fps),
             video_width: settings
                 .as_ref()
                 .map(|s| s.video_dimensions().0)

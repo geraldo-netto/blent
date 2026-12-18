@@ -117,7 +117,7 @@ async fn benchmark_with<F: Future<Output = Option<Observation>>>(
     let key = snapshot.selection_key();
     let deadline = tokio::time::Instant::now() + Duration::from_secs(36);
     let mut measured = Vec::new();
-    for candidate in shortlist(candidates, snapshot.fps, requested) {
+    for candidate in shortlist(candidates, snapshot.geometry.fps, requested) {
         record_trial(
             settings,
             &key,

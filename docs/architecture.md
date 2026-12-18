@@ -179,6 +179,11 @@ counts.
 
 ## Processes and settings
 
+Requested stream settings and applied helper configuration own separate copies
+of the same capture geometry value. It includes pixel dimensions, physical
+dimensions, frame rate and stream scale. A change to any of these fields causes
+the Linux capture manager to retire a running helper before it applies the new
+configuration.
 
 ### Host retirement bounds
 

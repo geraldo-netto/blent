@@ -1335,14 +1335,16 @@ fi
     fn settings(encoder: &str) -> EncoderSettings {
         EncoderSettings {
             encoder: encoder.into(),
-            fps: 60,
+            geometry: crate::media::CaptureGeometry {
+                fps: 60,
+                width: 1920,
+                height: 1080,
+                width_mm: 310,
+                height_mm: 194,
+                stream_scale: 1,
+            },
             bitrate: 20_000,
-            width: 1920,
-            height: 1080,
             quality: 18,
-            width_mm: 310,
-            height_mm: 194,
-            stream_scale: 1,
             geometry_ready: true,
             decoders: None,
             decoder_epoch: 0,
@@ -1438,7 +1440,11 @@ fi
         settings::apply_tablet_resolution(&source, (1280, 800), (220, 138), true);
         let updated = rx.borrow_and_update().clone();
         assert_eq!(
-            (updated.width, updated.height, updated.bitrate),
+            (
+                updated.geometry.width,
+                updated.geometry.height,
+                updated.bitrate
+            ),
             (1280, 800, 25_000)
         );
         // T478: actual format changes retire scope; bitrate-only updates and
@@ -1452,8 +1458,8 @@ fi
     #[test]
     fn t332_invalid_fps_or_geometry_never_retires_working_settings() {
         let mut initial = settings("libx264");
-        initial.width = 3840;
-        initial.height = 2160;
+        initial.geometry.width = 3840;
+        initial.geometry.height = 2160;
         let (tx, rx) = watch::channel(initial.clone());
         let source = Some(tx.clone());
         settings::apply_tablet_config(&source, Some(25_000), Some(90), None);
@@ -1499,12 +1505,15 @@ fi
     #[test]
     fn t332_manual_geometry_validates_selected_dimensions_at_current_fps() {
         let mut current = settings("libx264");
-        current.fps = 90;
+        current.geometry.fps = 90;
         assert!(negotiated_geometry(&current, (3840, 2160), (300, 190), true).is_none());
         let manual = negotiated_geometry(&current, (3840, 2160), (300, 190), false).unwrap();
-        assert_eq!((manual.width, manual.height), (1920, 1080));
-        current.width = 3840;
-        current.height = 2160;
+        assert_eq!(
+            (manual.geometry.width, manual.geometry.height),
+            (1920, 1080)
+        );
+        current.geometry.width = 3840;
+        current.geometry.height = 2160;
         assert!(negotiated_geometry(&current, (1920, 1080), (300, 190), false).is_none());
     }
 
@@ -1519,9 +1528,9 @@ fi
             (2560, 1600, 4, true),
         ] {
             tx.send_modify(|s| {
-                s.width = width;
-                s.height = height;
-                s.stream_scale = scale;
+                s.geometry.width = width;
+                s.geometry.height = height;
+                s.geometry.stream_scale = scale;
                 s.geometry_ready = ready;
             });
             for status in ["mode", "connected"] {
@@ -1546,10 +1555,10 @@ fi
     fn t276_scaled_greeting_matches_android_fixture() {
         let cfg = InputConfig::default();
         let mut current = settings("h264_nvenc");
-        current.width = 1280;
-        current.height = 800;
-        current.stream_scale = 2;
-        current.fps = 30;
+        current.geometry.width = 1280;
+        current.geometry.height = 800;
+        current.geometry.stream_scale = 2;
+        current.geometry.fps = 30;
         let (tx, _rx) = watch::channel(current);
         let actual = serde_json::to_value(cfg.response("connected", false, &Some(tx))).unwrap();
         let fixture: serde_json::Value =
@@ -1577,7 +1586,7 @@ fi
                             ("h264_nvenc", 60)
                         };
                         s.encoder = encoder.into();
-                        s.fps = fps;
+                        s.geometry.fps = fps;
                     });
                 }
             });
@@ -1712,7 +1721,7 @@ fi
     async fn t1705_settings_and_mode_changes_publish_the_same_current_snapshot() {
         let (mut client, settings, mode, task) = connection_with_controls("libx264", None).await;
         assert_eq!(response(&mut client).await["status"], "connected");
-        settings.send_modify(|s| s.fps = 33);
+        settings.send_modify(|s| s.geometry.fps = 33);
         let first = response(&mut client).await;
         assert_eq!(first["status"], "mode");
         assert_eq!(first["fps"], 33);
@@ -1743,9 +1752,12 @@ fi
         for auto in [false, true] {
             let next = negotiated_geometry(&initial, (1280, 800), (220, 138), auto).unwrap();
             assert!(next.geometry_ready);
-            assert_eq!((next.width_mm, next.height_mm), (220, 138));
             assert_eq!(
-                (next.width, next.height),
+                (next.geometry.width_mm, next.geometry.height_mm),
+                (220, 138)
+            );
+            assert_eq!(
+                (next.geometry.width, next.geometry.height),
                 if auto { (1280, 800) } else { (1920, 1080) }
             );
         }
@@ -1761,12 +1773,18 @@ fi
                     panic!("T275: rejected valid manual mode for native {native:?}")
                 });
             assert!(selected.geometry_ready);
-            assert_eq!((selected.width, selected.height), (1920, 1080));
-            assert_eq!((selected.width_mm, selected.height_mm), (300, 190));
+            assert_eq!(
+                (selected.geometry.width, selected.geometry.height),
+                (1920, 1080)
+            );
+            assert_eq!(
+                (selected.geometry.width_mm, selected.geometry.height_mm),
+                (300, 190)
+            );
         }
         let fallback = negotiated_geometry(&initial, (5120, 3200), (0, 10), false).unwrap();
         assert_eq!(
-            (fallback.width_mm, fallback.height_mm),
+            (fallback.geometry.width_mm, fallback.geometry.height_mm),
             (
                 blent_config::display::DEFAULT_WIDTH_MM,
                 blent_config::display::DEFAULT_HEIGHT_MM
@@ -1780,10 +1798,14 @@ fi
     #[test]
     fn t321_negotiated_small_panel_uses_supported_refresh() {
         let mut current = settings("libx264");
-        current.fps = 10;
+        current.geometry.fps = 10;
         let negotiated = negotiated_geometry(&current, (640, 480), (200, 150), true).unwrap();
         assert_eq!(
-            (negotiated.width, negotiated.height, negotiated.fps),
+            (
+                negotiated.geometry.width,
+                negotiated.geometry.height,
+                negotiated.geometry.fps
+            ),
             (640, 480, 25)
         );
         assert!(negotiated.geometry_ready);
@@ -1792,7 +1814,7 @@ fi
         let reason = apply_tablet_config(&source, None, Some(10), None)
             .expect("T321: explicit low refresh request accepted");
         assert!(reason.contains("10 MHz") && reason.contains("25 Hz"));
-        assert_eq!(tx.borrow().fps, 25);
+        assert_eq!(tx.borrow().geometry.fps, 25);
     }
 
     #[test]
@@ -1800,13 +1822,16 @@ fi
         let initial = settings("libx264");
         for pixels in [(1920, 1080), (640, 480)] {
             let next = negotiated_geometry(&initial, pixels, (300, 190), true).unwrap();
-            assert_eq!((next.width, next.height), pixels);
+            assert_eq!((next.geometry.width, next.geometry.height), pixels);
         }
         for pixels in [(4096, 2160), (5120, 3200), (320, 240)] {
             assert!(negotiated_geometry(&initial, pixels, (300, 190), true).is_none());
             let invalid = EncoderSettings {
-                width: pixels.0,
-                height: pixels.1,
+                geometry: crate::media::CaptureGeometry {
+                    width: pixels.0,
+                    height: pixels.1,
+                    ..initial.geometry
+                },
                 ..initial.clone()
             };
             assert!(
@@ -1821,7 +1846,7 @@ fi
         let (mut client, tx, task) = connection("libx264").await;
         assert_eq!(response(&mut client).await["fps"], 60);
         let mut next = settings("libx264");
-        next.fps = 30;
+        next.geometry.fps = 30;
         tx.send_replace(next);
         assert_eq!(response(&mut client).await["fps"], 30);
         client
@@ -1842,7 +1867,7 @@ fi
             scope: Some(initial.decoder_epoch.to_string()),
             width,
             height,
-            fps: initial.fps,
+            fps: initial.geometry.fps,
             codecs: vec!["vp9".into()],
             hardware: vec![],
             ..Default::default()
@@ -1891,7 +1916,7 @@ fi
             scope.spawn(|| {
                 for turn in 0..1000 {
                     sender.send_modify(|value| {
-                        (value.bitrate, value.fps) = if turn % 2 == 0 {
+                        (value.bitrate, value.geometry.fps) = if turn % 2 == 0 {
                             (12000, 30)
                         } else {
                             (25000, 90)
@@ -2047,7 +2072,7 @@ fi
             encoder,
             "T432/T433: do not persist fallback over preference"
         );
-        tx.send_modify(|settings| settings.fps = 30);
+        tx.send_modify(|settings| settings.geometry.fps = 30);
         assert_eq!(
             response(&mut client).await["codec"],
             "h264",
@@ -2062,8 +2087,8 @@ fi
         let (mut client, tx, task) = connection("libx264").await;
         response(&mut client).await;
         tx.send_modify(|s| {
-            s.width = 3840;
-            s.height = 2160;
+            s.geometry.width = 3840;
+            s.geometry.height = 2160;
         });
         response(&mut client).await;
         let mut unchanged = tx.subscribe();
@@ -2117,7 +2142,7 @@ fi
                 "libx264",
                 "T284: unsupported live encoder accepted"
             );
-            assert_eq!((rx.borrow().bitrate, rx.borrow().fps), (2000, 45));
+            assert_eq!((rx.borrow().bitrate, rx.borrow().geometry.fps), (2000, 45));
         }
     }
 
@@ -2132,7 +2157,7 @@ fi
             Some("h264_vaapi_baseline".into()),
         );
         assert_eq!(rx.borrow().encoder, "h264_vaapi_baseline");
-        assert_eq!((rx.borrow().bitrate, rx.borrow().fps), (2000, 45));
+        assert_eq!((rx.borrow().bitrate, rx.borrow().geometry.fps), (2000, 45));
     }
 
     #[test]

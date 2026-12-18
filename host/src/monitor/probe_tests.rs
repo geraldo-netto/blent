@@ -93,8 +93,8 @@ async fn t413_unknown_package_probe_preserves_assignment_and_geometry() {
     state.config.tablet.begin(Some("OLD-identity".into()));
     refresh(&mut state).await;
     prepared.settings.send_modify(|s| {
-        s.width = 1280;
-        s.height = 800;
+        s.geometry.width = 1280;
+        s.geometry.height = 800;
         s.geometry_ready = true;
     });
     let accepted = state.config.tablet.lease();

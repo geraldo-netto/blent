@@ -130,7 +130,7 @@ fn t1051_resume_waits_for_broker_and_every_original_native_receipt() {
     let mut fixture = ActivityFixture::new(false);
     let old = fixture.active(now);
     fixture.host.settings.send_modify(|settings| {
-        settings.width = 1920;
+        settings.geometry.width = 1920;
         settings.geometry_ready = true;
     });
     let lease = fixture.host.attachment.lease();
@@ -162,7 +162,7 @@ fn t1051_resume_waits_for_broker_and_every_original_native_receipt() {
     fixture.poll(now + Duration::from_secs(21));
     assert!(fixture.participants[0].source().begin().is_some());
     assert_eq!(fixture.host.session.ticket(), ticket);
-    assert_eq!(fixture.host.settings.borrow().width, 1920);
+    assert_eq!(fixture.host.settings.borrow().geometry.width, 1920);
     assert!(fixture.host.settings.borrow().geometry_ready);
     let calls = fixture.host.calls.lock().unwrap();
     assert!(calls.requests[0].credential != calls.requests[1].credential);

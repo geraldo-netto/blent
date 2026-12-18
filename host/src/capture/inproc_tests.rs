@@ -103,8 +103,11 @@ async fn wait_for_fifo(path: &std::path::Path, open: bool) -> bool {
 async fn cancel_waiting_encoder() -> (bool, bool) {
     let mut manager = CaptureManager::new(CaptureConfig {
         encoder: "libx264".into(),
-        width: 64,
-        height: 64,
+        geometry: crate::media::CaptureGeometry {
+            width: 64,
+            height: 64,
+            ..Default::default()
+        },
         ..Default::default()
     });
     let fifo = fifo_path_for(manager.config.instance).unwrap();
@@ -113,14 +116,16 @@ async fn cancel_waiting_encoder() -> (bool, bool) {
     assert_eq!(unsafe { libc::mkfifo(cpath.as_ptr(), 0o600) }, 0);
     let (_settings, settings_rx) = watch::channel(EncoderSettings {
         encoder: "libx264".into(),
-        fps: 60,
+        geometry: crate::media::CaptureGeometry {
+            fps: 60,
+            width: 64,
+            height: 64,
+            width_mm: 310,
+            height_mm: 194,
+            stream_scale: 1,
+        },
         bitrate: 1000,
-        width: 64,
-        height: 64,
         quality: 20,
-        width_mm: 310,
-        height_mm: 194,
-        stream_scale: 1,
         geometry_ready: true,
         decoders: None,
         decoder_epoch: 0,

@@ -109,14 +109,16 @@ async fn t820_real_queue_and_attachment_adapters_obey_capture_contracts() {
     );
     let settings = blent::media::EncoderSettings {
         encoder: "libx264".into(),
-        fps: 30,
+        geometry: blent::media::CaptureGeometry {
+            fps: 30,
+            width: 640,
+            height: 480,
+            width_mm: 310,
+            height_mm: 194,
+            stream_scale: 1,
+        },
         bitrate: 20000,
-        width: 640,
-        height: 480,
         quality: 18,
-        width_mm: 310,
-        height_mm: 194,
-        stream_scale: 1,
         geometry_ready: false,
         decoders: None,
         decoder_epoch: 0,

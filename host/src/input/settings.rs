@@ -54,7 +54,7 @@ impl SessionSettings<'_> {
         let current = self.settings.as_ref()?.borrow();
         let mut reply = serde_json::json!({
             "status": "settings_rejected", "operation": rejected.operation, "error": rejected.reason,
-            "fps": current.fps, "bitrate": current.bitrate,
+            "fps": current.geometry.fps, "bitrate": current.bitrate,
         });
         if let Some(requested) = rejected.requested {
             reply["requested"] = requested;
@@ -111,7 +111,7 @@ impl SettingsSink for SessionSettings<'_> {
                 return false;
             };
             let (width, height) = settings.video_dimensions();
-            if !capabilities.matches(&scope, width, height, settings.fps) {
+            if !capabilities.matches(&scope, width, height, settings.geometry.fps) {
                 return false;
             }
             if settings.decoders.as_ref() == Some(&capabilities) {
@@ -183,7 +183,7 @@ pub fn negotiated_geometry(
     let selected = if auto_resolution {
         pixels
     } else {
-        (current.width, current.height)
+        (current.geometry.width, current.geometry.height)
     };
     if !(crate::config::MIN_DISPLAY_WIDTH..=crate::config::MAX_DIMENSION).contains(&selected.0)
         || !(crate::config::MIN_DISPLAY_HEIGHT..=crate::config::MAX_DIMENSION).contains(&selected.1)
@@ -194,18 +194,22 @@ pub fn negotiated_geometry(
         );
         return None;
     }
-    let refresh =
-        match blent_config::display::compatible_refresh(selected.0, selected.1, current.fps) {
-            Ok(refresh) => refresh,
-            Err(error) => {
-                warn!("Ignoring unsupported display mode: {error}");
-                return None;
-            }
-        };
+    let refresh = match blent_config::display::compatible_refresh(
+        selected.0,
+        selected.1,
+        current.geometry.fps,
+    ) {
+        Ok(refresh) => refresh,
+        Err(error) => {
+            warn!("Ignoring unsupported display mode: {error}");
+            return None;
+        }
+    };
     let mut settings = current.clone();
-    settings.fps = refresh;
-    (settings.width, settings.height) = selected;
-    (settings.width_mm, settings.height_mm) = physical_dimensions(millimetres.0, millimetres.1);
+    settings.geometry.fps = refresh;
+    (settings.geometry.width, settings.geometry.height) = selected;
+    (settings.geometry.width_mm, settings.geometry.height_mm) =
+        physical_dimensions(millimetres.0, millimetres.1);
     settings.geometry_ready = true;
     Some(settings)
 }
@@ -234,10 +238,13 @@ pub(super) fn apply_tablet_config(
     let changed = tx.send_if_modified(|current| {
         let mut new = current.clone();
         new.bitrate = bitrate.unwrap_or(current.bitrate);
-        new.fps = fps.unwrap_or(current.fps);
+        new.geometry.fps = fps.unwrap_or(current.geometry.fps);
         new.encoder = encoder.unwrap_or_else(|| current.encoder.clone());
-        if let Err(error) = blent_config::display::pixel_clock_10khz(new.width, new.height, new.fps)
-        {
+        if let Err(error) = blent_config::display::pixel_clock_10khz(
+            new.geometry.width,
+            new.geometry.height,
+            new.geometry.fps,
+        ) {
             rejection = Some(error.to_string());
             return false;
         }
@@ -253,7 +260,7 @@ fn log_settings(tx: &watch::Sender<EncoderSettings>) {
     let current = tx.borrow().clone();
     info!(
         "Live settings after tablet update: encoder={} {}kbps @{}fps",
-        current.encoder, current.bitrate, current.fps
+        current.encoder, current.bitrate, current.geometry.fps
     );
 }
 
@@ -275,7 +282,9 @@ fn replace_if_changed(current: &mut EncoderSettings, mut new: EncoderSettings) -
     if *current == new {
         return false;
     }
-    if current.video_dimensions() != new.video_dimensions() || current.fps != new.fps {
+    if current.video_dimensions() != new.video_dimensions()
+        || current.geometry.fps != new.geometry.fps
+    {
         new.clear_decoders();
     }
     *current = new;
@@ -345,14 +354,16 @@ mod coverage_tests {
     fn t497_resolution_adapter_reports_rejection_and_clears_it_after_valid_input() {
         let initial = EncoderSettings {
             encoder: "libx264".into(),
-            fps: 60,
+            geometry: crate::media::CaptureGeometry {
+                fps: 60,
+                width: 1280,
+                height: 800,
+                width_mm: 310,
+                height_mm: 194,
+                stream_scale: 1,
+            },
             bitrate: 20_000,
-            width: 1280,
-            height: 800,
             quality: 18,
-            width_mm: 310,
-            height_mm: 194,
-            stream_scale: 1,
             geometry_ready: true,
             decoders: None,
             decoder_epoch: 0,
@@ -381,8 +392,14 @@ mod coverage_tests {
         adapter.resolution((640, 480), (220, 138), true);
         assert!(adapter.rejection_reply().is_none());
         let current = updates.borrow_and_update().clone();
-        assert_eq!((current.width, current.height), (640, 480));
-        assert_eq!((current.width_mm, current.height_mm), (220, 138));
+        assert_eq!(
+            (current.geometry.width, current.geometry.height),
+            (640, 480)
+        );
+        assert_eq!(
+            (current.geometry.width_mm, current.geometry.height_mm),
+            (220, 138)
+        );
         adapter.resolution((640, 480), (220, 138), true);
         assert!(!updates.has_changed().unwrap());
     }

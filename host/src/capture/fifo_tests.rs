@@ -47,14 +47,16 @@ async fn wait_for_marker(root: &Path, marker: &str) {
 fn settings() -> EncoderSettings {
     EncoderSettings {
         encoder: "libx264".into(),
-        fps: 20,
+        geometry: crate::media::CaptureGeometry {
+            fps: 20,
+            width: 1024,
+            height: 1024,
+            width_mm: 200,
+            height_mm: 200,
+            stream_scale: 1,
+        },
         bitrate: 20000,
-        width: 1024,
-        height: 1024,
         quality: 20,
-        width_mm: 200,
-        height_mm: 200,
-        stream_scale: 1,
         geometry_ready: true,
         decoders: None,
         decoder_epoch: 0,
@@ -181,13 +183,16 @@ fn manager(root: &Path) -> CaptureManager {
         helper_path: root.join("evdi_helper"),
         edid_path: Some(root.join("unused.edid")),
         encoder: "libx264".into(),
-        width: 1024,
+        geometry: crate::media::CaptureGeometry {
+            width: 1024,
+            height: 1024,
+            fps: 20,
+            width_mm: 200,
+            height_mm: 200,
+            ..Default::default()
+        },
         // T418: these regressions specifically exercise partial FIFO writes.
         raw_transport: blent_config::raw_frame::RawTransport::Fifo,
-        height: 1024,
-        fps: 20,
-        width_mm: 200,
-        height_mm: 200,
         quality: 20,
         ..Default::default()
     })

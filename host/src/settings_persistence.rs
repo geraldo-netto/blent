@@ -103,12 +103,12 @@ impl CliOverrides {
     pub(crate) fn preferences(self, s: &media::EncoderSettings) -> Preferences {
         Preferences {
             encoder: (!self.encoder).then(|| s.encoder.clone()),
-            fps: (!self.fps).then_some(s.fps),
+            fps: (!self.fps).then_some(s.geometry.fps),
             bitrate: (!self.bitrate).then_some(s.bitrate),
             quality: (!self.quality).then_some(s.quality),
-            width: (!self.width).then_some(s.width),
-            height: (!self.height).then_some(s.height),
-            stream_scale: (!self.stream_scale).then_some(s.stream_scale),
+            width: (!self.width).then_some(s.geometry.width),
+            height: (!self.height).then_some(s.geometry.height),
+            stream_scale: (!self.stream_scale).then_some(s.geometry.stream_scale),
         }
     }
 }

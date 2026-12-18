@@ -240,9 +240,9 @@ impl HelperProcess {
         }
         let (w, h) = match *self.mode_rx.borrow() {
             Some(m) if m.width > 0 && m.height > 0 => (m.width, m.height),
-            _ => (config.width, config.height),
+            _ => (config.geometry.width, config.geometry.height),
         };
-        blent_config::display::scaled_dimensions(w, h, config.stream_scale)
+        blent_config::display::scaled_dimensions(w, h, config.geometry.stream_scale)
     }
 
     pub(super) async fn wait_stream_size(&self, config: &CaptureConfig) {
@@ -257,7 +257,7 @@ impl HelperProcess {
             {
                 warn!(
                     "Compositor reported no mode within 3s — encoding at the requested {}x{}",
-                    config.width, config.height
+                    config.geometry.width, config.geometry.height
                 );
             }
         }
@@ -354,24 +354,24 @@ impl HelperProcess {
         let edid_path = match &config.edid_path {
             Some(p) => p.clone(),
             None => crate::edid::ensure_edid_sized(
-                config.width,
-                config.height,
-                config.fps,
-                config.width_mm,
-                config.height_mm,
+                config.geometry.width,
+                config.geometry.height,
+                config.geometry.fps,
+                config.geometry.width_mm,
+                config.geometry.height_mm,
                 config.instance,
             )?,
         };
 
         let mut cmd = Command::new(&config.helper_path);
         cmd.arg("--edid").arg(edid_path);
-        cmd.args(["--fps", &config.fps.to_string()]);
+        cmd.args(["--fps", &config.geometry.fps.to_string()]);
         cmd.args([
             "--conversion-threads",
             &config.conversion_threads.to_string(),
         ]);
-        if config.stream_scale > 1 {
-            cmd.args(["--scale", &config.stream_scale.to_string()]);
+        if config.geometry.stream_scale > 1 {
+            cmd.args(["--scale", &config.geometry.stream_scale.to_string()]);
         }
 
         cmd.arg("--capture-fifo").arg(fifo);

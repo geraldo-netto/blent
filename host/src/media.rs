@@ -80,22 +80,14 @@ impl Drop for EncoderGeneration {
 }
 
 /// Settings that can change at runtime (from the GUI or the tablet app).
-/// A change restarts the encoder; an fps or resolution change also restarts
-/// the helper (the EDID is regenerated for the new mode).
+/// A stream change restarts the encoder. Geometry changes also restart the helper.
 #[derive(Clone, Debug, PartialEq)]
 pub struct EncoderSettings {
     pub encoder: String,
-    pub fps: u32,
+    pub geometry: CaptureGeometry,
     pub bitrate: u32,
-    pub width: u32,
-    pub height: u32,
     /// Constant-quality target; see `config::DEFAULT_QUALITY`.
     pub quality: u32,
-    /// Physical panel size for the generated EDID, in millimetres.
-    pub width_mm: u32,
-    pub height_mm: u32,
-    /// Integer downscale for the stream; see `config::FileConfig::stream_scale`.
-    pub stream_scale: u32,
     /// Authenticated tablet metadata has supplied pixel and physical geometry.
     pub geometry_ready: bool,
     pub decoders: Option<DecoderCapabilities>,
@@ -105,21 +97,36 @@ pub struct EncoderSettings {
     pub selection: Option<crate::selection::Selected>,
 }
 
-/// Settings that require regenerating or restarting the capture helper.
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub struct HelperKey {
+/// Geometry that determines the capture helper's mode and frame pacing.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CaptureGeometry {
     pub width: u32,
     pub height: u32,
+    /// Physical panel size for the generated EDID, in millimetres.
     pub width_mm: u32,
     pub height_mm: u32,
     pub fps: u32,
+    /// Integer downscale for the stream.
     pub stream_scale: u32,
+}
+
+impl Default for CaptureGeometry {
+    fn default() -> Self {
+        Self {
+            width: 2960,
+            height: 1848,
+            width_mm: blent_config::display::DEFAULT_WIDTH_MM,
+            height_mm: blent_config::display::DEFAULT_HEIGHT_MM,
+            fps: 60,
+            stream_scale: 1,
+        }
+    }
 }
 
 /// Complete desired stream settings after encoder policy resolution.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StreamKey<'a> {
-    pub helper: HelperKey,
+    pub geometry: CaptureGeometry,
     pub encoder: &'a str,
     pub selected_workers: u32,
     pub decoder: Option<&'a blent_config::negotiation::DecoderChoice>,
@@ -153,7 +160,7 @@ impl EncoderSettings {
 
     fn selection_format(&self) -> (u32, u32, u32, u32, u32) {
         let (width, height) = self.video_dimensions();
-        (width, height, self.fps, self.bitrate, self.quality)
+        (width, height, self.geometry.fps, self.bitrate, self.quality)
     }
 
     pub fn selection_matches(&self, key: &crate::selection::Key) -> bool {
@@ -191,17 +198,6 @@ impl EncoderSettings {
     pub fn same_stream(&self, other: &Self) -> bool {
         self.stream_key() == other.stream_key()
     }
-    /// Project settings that determine the helper's generated display mode.
-    pub fn helper_key(&self) -> HelperKey {
-        HelperKey {
-            width: self.width,
-            height: self.height,
-            width_mm: self.width_mm,
-            height_mm: self.height_mm,
-            fps: self.fps,
-            stream_scale: self.stream_scale,
-        }
-    }
     /// Project the selected encoder and stream restart identity.
     pub fn stream_key(&self) -> StreamKey<'_> {
         self.stream_key_for_encoder(self.effective_encoder())
@@ -209,7 +205,7 @@ impl EncoderSettings {
     /// Project settings after the platform policy has selected the encoder.
     pub fn stream_key_for_encoder<'a>(&'a self, encoder: &'a str) -> StreamKey<'a> {
         StreamKey {
-            helper: self.helper_key(),
+            geometry: self.geometry,
             encoder,
             selected_workers: self.selected_workers(),
             decoder: self.decoder_choice(),
@@ -219,7 +215,11 @@ impl EncoderSettings {
         }
     }
     pub fn video_dimensions(&self) -> (u32, u32) {
-        blent_config::display::scaled_dimensions(self.width, self.height, self.stream_scale)
+        blent_config::display::scaled_dimensions(
+            self.geometry.width,
+            self.geometry.height,
+            self.geometry.stream_scale,
+        )
     }
     pub fn clear_decoders(&mut self) {
         self.decoders = None;
@@ -277,7 +277,7 @@ impl EncoderSettings {
             return false;
         };
         let (width, height) = self.video_dimensions();
-        caps.matches(&scope, width, height, self.fps)
+        caps.matches(&scope, width, height, self.geometry.fps)
             && caps.codecs.iter().any(|name| name == codec.wire_name())
     }
 }
@@ -293,14 +293,16 @@ mod tests {
     pub(super) fn selection_fixture() -> EncoderSettings {
         EncoderSettings {
             encoder: "auto".into(),
-            fps: 60,
+            geometry: crate::media::CaptureGeometry {
+                fps: 60,
+                width: 1280,
+                height: 800,
+                width_mm: 310,
+                height_mm: 194,
+                stream_scale: 1,
+            },
             bitrate: 20_000,
-            width: 1280,
-            height: 800,
             quality: 18,
-            width_mm: 310,
-            height_mm: 194,
-            stream_scale: 1,
             geometry_ready: true,
             decoders: None,
             decoder_epoch: 1,
@@ -349,10 +351,10 @@ mod tests {
         for width in [0, 1, 2, 4095, 4096, u32::MAX] {
             for scale in [0, 1, 2, 4096, u32::MAX] {
                 let mut settings = selection_fixture();
-                settings.width = width;
-                settings.height = width;
-                settings.stream_scale = scale;
-                settings.fps = width;
+                settings.geometry.width = width;
+                settings.geometry.height = width;
+                settings.geometry.stream_scale = scale;
+                settings.geometry.fps = width;
                 settings.bitrate = width;
                 settings.quality = width;
                 settings.decoder_epoch = u64::MAX - 1;
@@ -371,14 +373,16 @@ mod tests {
     fn t497_restart_identity_tracks_stream_changes_but_not_inventory_metadata() {
         let base = EncoderSettings {
             encoder: "libx264".into(),
-            fps: 60,
+            geometry: crate::media::CaptureGeometry {
+                fps: 60,
+                width: 1280,
+                height: 800,
+                width_mm: 310,
+                height_mm: 194,
+                stream_scale: 1,
+            },
             bitrate: 20_000,
-            width: 1280,
-            height: 800,
             quality: 18,
-            width_mm: 310,
-            height_mm: 194,
-            stream_scale: 1,
             geometry_ready: true,
             decoders: None,
             decoder_epoch: 0,
@@ -397,7 +401,7 @@ mod tests {
     fn profile_mutations() -> [fn(&mut EncoderSettings); 4] {
         [
             |s| s.encoder = "h264_vaapi".into(),
-            |s| s.fps = 30,
+            |s| s.geometry.fps = 30,
             |s| s.bitrate += 1,
             |s| s.quality += 1,
         ]
@@ -405,11 +409,11 @@ mod tests {
 
     fn geometry_mutations() -> [fn(&mut EncoderSettings); 6] {
         [
-            |s| s.width += 2,
-            |s| s.height += 2,
-            |s| s.width_mm += 1,
-            |s| s.height_mm += 1,
-            |s| s.stream_scale += 1,
+            |s| s.geometry.width += 2,
+            |s| s.geometry.height += 2,
+            |s| s.geometry.width_mm += 1,
+            |s| s.geometry.height_mm += 1,
+            |s| s.geometry.stream_scale += 1,
             |s| s.geometry_ready = false,
         ]
     }
@@ -417,22 +421,22 @@ mod tests {
     #[test]
     fn t2180_projection_keeps_helper_and_stream_keys_cohesive() {
         let base = selection_fixture();
-        let helper = base.helper_key();
+        let helper = base.geometry;
         let stream = base.stream_key();
 
         let mut bitrate = base.clone();
         bitrate.bitrate += 1;
-        assert_eq!(helper, bitrate.helper_key());
+        assert_eq!(helper, bitrate.geometry);
         assert_ne!(stream, bitrate.stream_key());
 
         let mut geometry = base.clone();
-        geometry.stream_scale = 2;
-        assert_ne!(helper, geometry.helper_key());
+        geometry.geometry.stream_scale = 2;
+        assert_ne!(helper, geometry.geometry);
         assert_ne!(stream, geometry.stream_key());
 
         let mut unavailable = base.clone();
         unavailable.geometry_ready = false;
-        assert_eq!(helper, unavailable.helper_key());
+        assert_eq!(helper, unavailable.geometry);
         assert_ne!(stream, unavailable.stream_key());
     }
 

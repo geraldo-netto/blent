@@ -5,7 +5,10 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 fn command(encoder: &str) -> Command {
     let config = CaptureConfig {
         encoder: encoder.into(),
-        fps: 60,
+        geometry: crate::media::CaptureGeometry {
+            fps: 60,
+            ..Default::default()
+        },
         instance: u32::MAX,
         ..Default::default()
     };

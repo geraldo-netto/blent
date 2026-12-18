@@ -17,18 +17,45 @@ fn t418_encoder_change_reconfigures_automatic_raw_transport() {
         "T418: Auto must change input adapters when leaving the measured software backend"
     );
 }
+#[test]
+fn t2413_each_helper_geometry_field_restarts_before_the_new_settings_are_applied() {
+    let changes: [(&str, fn(&mut EncoderSettings)); 6] = [
+        ("width", |settings| settings.geometry.width += 2),
+        ("height", |settings| settings.geometry.height += 2),
+        ("physical width", |settings| settings.geometry.width_mm += 1),
+        ("physical height", |settings| {
+            settings.geometry.height_mm += 1
+        }),
+        ("frame rate", |settings| settings.geometry.fps += 1),
+        ("stream scale", |settings| {
+            settings.geometry.stream_scale += 1
+        }),
+    ];
+    for (field, change) in changes {
+        let mut manager = CaptureManager::new(CaptureConfig {
+            encoder: "libx264".into(),
+            helper_path: "/missing-t2413-helper".into(),
+            ..Default::default()
+        });
+        let mut requested = manager_settings(&manager);
+        let original = manager.config.geometry;
+        change(&mut requested);
+        let projected = manager.projected_stream(&requested);
+        assert_eq!(manager.config.geometry, original);
+        assert!(manager.helper_settings_changed(&projected), "{field}");
+        manager.config.apply_stream_key(&projected);
+        assert_eq!(manager.config.geometry, projected.geometry, "{field}");
+        assert!(!manager.helper_settings_changed(&projected), "{field}");
+    }
+}
+
 fn manager_settings(manager: &CaptureManager) -> EncoderSettings {
     let c = &manager.config;
     EncoderSettings {
         encoder: c.encoder.clone(),
-        fps: c.fps,
+        geometry: c.geometry,
         bitrate: c.bitrate,
-        width: c.width,
-        height: c.height,
         quality: c.quality,
-        width_mm: c.width_mm,
-        height_mm: c.height_mm,
-        stream_scale: c.stream_scale,
         geometry_ready: true,
         decoders: None,
         decoder_epoch: 0,

@@ -7,9 +7,12 @@ use tokio::io::{AsyncWriteExt, BufReader};
 fn command(encoder: &str, depth: bool) -> Command {
     let config = CaptureConfig {
         encoder: encoder.into(),
-        width: 640,
-        height: 400,
-        fps: 60,
+        geometry: crate::media::CaptureGeometry {
+            width: 640,
+            height: 400,
+            fps: 60,
+            ..Default::default()
+        },
         instance: u32::MAX,
         ..Default::default()
     };

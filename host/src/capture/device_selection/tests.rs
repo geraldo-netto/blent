@@ -103,8 +103,11 @@ async fn t727_native_adapters_use_resolved_device_for_isolated_encoder_probe() {
     {
         let mut config = CaptureConfig {
             encoder: "h264_vaapi_baseline".into(),
-            width: 128,
-            height: 128,
+            geometry: crate::media::CaptureGeometry {
+                width: 128,
+                height: 128,
+                ..Default::default()
+            },
             ..Default::default()
         };
         select_gpu(&mut config, &device.adapter.id).await;

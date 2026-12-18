@@ -128,7 +128,7 @@ fn t925_registration_renewal_preserves_runtime_geometry_and_fresh_credentials() 
     let mut fixture = Fixture::new();
     let client = fixture.active(now);
     fixture.settings.send_modify(|settings| {
-        settings.width = 1920;
+        settings.geometry.width = 1920;
         settings.geometry_ready = true;
     });
     client.set(Phase::Retired);
@@ -143,7 +143,7 @@ fn t925_registration_renewal_preserves_runtime_geometry_and_fresh_credentials() 
     assert_eq!(calls.requests.len(), 2);
     assert!(calls.requests[0].credential != calls.requests[1].credential);
     drop(calls);
-    assert_eq!(fixture.settings.borrow().width, 1920);
+    assert_eq!(fixture.settings.borrow().geometry.width, 1920);
     assert!(fixture.settings.borrow().geometry_ready);
     assert_eq!(fixture.native.closes.load(Ordering::SeqCst), 0);
 }

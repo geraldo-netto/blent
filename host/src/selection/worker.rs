@@ -461,7 +461,7 @@ async fn calibrate(
             }
         }
     }
-    candidates.sort_by(|a, b| rank(a, b, snapshot.fps));
+    candidates.sort_by(|a, b| rank(a, b, snapshot.geometry.fps));
     candidates
 }
 
@@ -524,10 +524,13 @@ fn probe_config(base: &CaptureConfig, settings: &EncoderSettings, encoder: &str)
     let (width, height) = settings.video_dimensions();
     CaptureConfig {
         encoder: encoder.into(),
-        width,
-        height,
-        stream_scale: 1,
-        fps: settings.fps,
+        geometry: crate::media::CaptureGeometry {
+            width,
+            height,
+            stream_scale: 1,
+            fps: settings.geometry.fps,
+            ..base.geometry
+        },
         bitrate: settings.bitrate,
         quality: settings.quality,
         ..base.clone()

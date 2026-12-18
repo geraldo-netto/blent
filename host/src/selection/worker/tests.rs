@@ -4,14 +4,16 @@ use crate::media::DecoderCapabilities;
 pub(super) fn settings() -> EncoderSettings {
     EncoderSettings {
         encoder: "auto".into(),
-        fps: 60,
+        geometry: crate::media::CaptureGeometry {
+            fps: 60,
+            width: 640,
+            height: 480,
+            width_mm: 220,
+            height_mm: 138,
+            stream_scale: 1,
+        },
         bitrate: 20000,
         quality: 18,
-        width: 640,
-        height: 480,
-        width_mm: 220,
-        height_mm: 138,
-        stream_scale: 1,
         geometry_ready: true,
         decoder_epoch: 1,
         selection: None,
@@ -156,7 +158,10 @@ fn t434_old_peers_stale_formats_and_explicit_choices_do_not_select_candidates() 
             ..good.clone()
         },
         EncoderSettings {
-            fps: 30,
+            geometry: crate::media::CaptureGeometry {
+                fps: 30,
+                ..good.geometry
+            },
             ..good.clone()
         },
         EncoderSettings {

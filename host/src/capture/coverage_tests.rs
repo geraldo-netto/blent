@@ -53,8 +53,11 @@ impl Fixture {
     fn new() -> Self {
         let manager = CaptureManager::new(CaptureConfig {
             encoder: "libx264".into(),
-            width: 64,
-            height: 64,
+            geometry: crate::media::CaptureGeometry {
+                width: 64,
+                height: 64,
+                ..Default::default()
+            },
             instance: u32::MAX,
             adaptive_idle: false,
             helper_path: "/never/execute/an/evdi/helper".into(),
@@ -62,14 +65,16 @@ impl Fixture {
         });
         let settings = EncoderSettings {
             encoder: "libx264".into(),
-            fps: 60,
+            geometry: crate::media::CaptureGeometry {
+                fps: 60,
+                width: 64,
+                height: 64,
+                width_mm: manager.config.geometry.width_mm,
+                height_mm: manager.config.geometry.height_mm,
+                stream_scale: 1,
+            },
             bitrate: 20_000,
-            width: 64,
-            height: 64,
             quality: crate::config::DEFAULT_QUALITY,
-            width_mm: manager.config.width_mm,
-            height_mm: manager.config.height_mm,
-            stream_scale: 1,
             geometry_ready: true,
             decoders: None,
             decoder_epoch: 0,

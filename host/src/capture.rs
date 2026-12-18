@@ -181,7 +181,7 @@ impl CaptureManager {
                     updated = true;
                     let current = settings.borrow();
                     let different = if helper_only {
-                        current.helper_key() != initial.helper_key() || !current.geometry_ready
+                        current.geometry != initial.geometry || !current.geometry_ready
                     } else {
                         !current.same_stream(&initial)
                     };
@@ -223,7 +223,7 @@ impl CaptureManager {
     }
 
     fn helper_settings_changed(&self, stream: &StreamKey<'_>) -> bool {
-        stream.helper != self.config.helper_key()
+        stream.geometry != self.config.geometry
             || self.config.shared_raw() != self.config.shared_raw_for(stream.encoder)
     }
 
@@ -244,12 +244,12 @@ impl CaptureManager {
             info!(
                 shared_memory = self.config.shared_raw_for(projection.encoder),
                 "Capture helper configuration change: {}x{}@{} → {}x{}@{}",
-                self.config.width,
-                self.config.height,
-                self.config.fps,
-                projection.helper.width,
-                projection.helper.height,
-                projection.helper.fps
+                self.config.geometry.width,
+                self.config.geometry.height,
+                self.config.geometry.fps,
+                projection.geometry.width,
+                projection.geometry.height,
+                projection.geometry.fps
             );
             self.helper.terminate().await;
             // Give the compositor a moment to process the unplug

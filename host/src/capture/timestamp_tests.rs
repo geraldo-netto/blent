@@ -13,7 +13,10 @@ async fn encode(
     let config = CaptureConfig {
         encoder: encoder.into(),
         adaptive_idle,
-        fps: 60,
+        geometry: crate::media::CaptureGeometry {
+            fps: 60,
+            ..Default::default()
+        },
         instance: u32::MAX,
         ..Default::default()
     };
