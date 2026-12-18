@@ -479,6 +479,19 @@ A late subscriber still reads Streaming. Original-frame expiry
 clears the preview and publishes Waiting. A revoked attempt leaves
 the Stopping state and preview intact.
 
+### Camera packet receipt reads
+
+T2549 reads the complete nine-byte frame receipt before validating its
+revision and status. Invalid receipts leave the packet length unread.
+The five-second frame deadline still covers incomplete receipts. On
+private loopback TCP, 11 paired release batches of 50,000 receipts
+reduced the median successful read count from 100,003 to 50,003.
+Median elapsed receipt-read time fell from 691 to 354 ns. In a separate
+in-memory fixture, forced three-byte fragments changed four reads to
+three and 10.0 to 9.4 ns, while one-byte fragments kept nine reads and
+changed 19.3 to 20.2 ns. The comparisons exclude packet-body I/O and
+receipt validation.
+
 ### Shared encoder input
 
 T2523 skips the worker's initial private planes for shared input. Across

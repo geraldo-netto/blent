@@ -71,9 +71,10 @@ impl PacketBuffer {
         reader: &mut (impl AsyncRead + Unpin),
         live: &crate::camera_live::Session,
     ) -> Result<&[u8]> {
-        let revision = reader.read_u64().await?;
-        let status = reader.read_u8().await?;
-        live.receipt(revision, status)?;
+        let mut receipt = [0; 9];
+        reader.read_exact(&mut receipt).await?;
+        let [revision @ .., status] = receipt;
+        live.receipt(u64::from_be_bytes(revision), status)?;
         self.packet(reader).await
     }
 
@@ -208,6 +209,84 @@ pub(crate) mod tests {
             .received(&mut invalid.as_slice(), &live)
             .await
             .is_err());
+    }
+
+    struct ReceiptReads<'a> {
+        remaining: &'a [u8],
+        maximum: usize,
+        reads: usize,
+    }
+
+    impl AsyncRead for ReceiptReads<'_> {
+        fn poll_read(
+            mut self: std::pin::Pin<&mut Self>,
+            _: &mut std::task::Context<'_>,
+            output: &mut tokio::io::ReadBuf<'_>,
+        ) -> std::task::Poll<std::io::Result<()>> {
+            let count = self
+                .maximum
+                .min(self.remaining.len())
+                .min(output.remaining());
+            output.put_slice(&self.remaining[..count]);
+            self.remaining = &self.remaining[count..];
+            self.reads += 1;
+            std::task::Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn t2549_complete_and_fragmented_receipts_keep_body_reads_separate() {
+        let live = crate::camera_live::Session::new(Default::default());
+        let bytes = [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 3, 0x11, 0xFE, 0x99];
+        for maximum in [1, 3, 64] {
+            let mut reader = ReceiptReads {
+                remaining: &bytes,
+                maximum,
+                reads: 0,
+            };
+            let mut storage = PacketBuffer::default();
+            let payload = storage.received(&mut reader, &live).await.unwrap();
+            assert_eq!(payload, &[0x11, 0xFE, 0x99]);
+            assert_eq!(
+                reader.reads,
+                9usize.div_ceil(maximum) + 4usize.div_ceil(maximum) + 3usize.div_ceil(maximum)
+            );
+        }
+
+        let mut bad = bytes;
+        bad[7] = 50;
+        let mut reader = ReceiptReads {
+            remaining: &bad,
+            maximum: 64,
+            reads: 0,
+        };
+        let mut storage = PacketBuffer::default();
+        assert_eq!(
+            storage
+                .received(&mut reader, &live)
+                .await
+                .unwrap_err()
+                .to_string(),
+            "Unknown camera control revision"
+        );
+        assert_eq!(reader.remaining, &bad[9..]);
+        assert_eq!(reader.reads, 1);
+        assert_eq!(storage.bytes.capacity(), 0);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn t2549_partial_receipt_stays_bound_to_the_frame_deadline() {
+        use tokio::io::AsyncWriteExt;
+        let live = crate::camera_live::Session::new(Default::default());
+        let (mut peer, mut receiver) = tokio::io::duplex(16);
+        let mut storage = PacketBuffer::default();
+        peer.write_all(&[0; 8]).await.unwrap();
+        let start = tokio::time::Instant::now();
+        let deadline = std::time::Duration::from_secs(5);
+        let result = tokio::time::timeout(deadline, storage.received(&mut receiver, &live)).await;
+        assert!(result.is_err());
+        assert_eq!(start.elapsed(), deadline);
+        assert_eq!(storage.bytes.capacity(), 0);
     }
 
     #[tokio::test]
