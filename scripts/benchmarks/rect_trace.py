@@ -1,4 +1,5 @@
 """T419: validate frame identity before diagnosing absent presentations."""
+from bisect import bisect_left
 from collections import defaultdict
 import csv
 import io
@@ -26,14 +27,24 @@ def events_by_frame(rows):
     return events
 
 
+def unique_presentation(presentations, timestamp):
+    first = bisect_left(presentations, (timestamp - 2_000,))
+    end = timestamp + 2_000
+    if first == len(presentations) or presentations[first][0] > end:
+        return None
+    if first + 1 < len(presentations) and presentations[first + 1][0] <= end:
+        return None
+    return presentations[first][1]
+
+
 def identity(events, surface, offset):
+    presentations = sorted((value - offset, number) for number, event in events.items()
+                           for value in event.get('PresentFenceSignaled', []))
     candidates = []
-    presentations = [(number, value - offset) for number, event in events.items()
-                     for value in event.get('PresentFenceSignaled', [])]
     for sequence, presented in surface.items():
-        matches = [number for number, at in presentations if abs(at - presented) <= 2_000]
-        if len(matches) == 1:
-            candidates.append(matches[0] - sequence)
+        number = unique_presentation(presentations, presented)
+        if number is not None:
+            candidates.append(number - sequence)
     if len(candidates) < 10 or len(set(candidates)) != 1:
         raise ValueError('sequence/frame-number identity is absent or inconsistent')
     return dict(frame_offset=candidates[0], validated_pairs=len(candidates))

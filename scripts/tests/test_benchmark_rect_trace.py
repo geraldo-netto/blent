@@ -23,6 +23,19 @@ class RectangleTraceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             trace.identity(frames, surface, 1000)
 
+    def test_t2453_exact_boundaries_preserve_ambiguity_and_ten_pair_minimum(self):
+        surface = {sequence: 10_000 * sequence for sequence in range(1, 14)}
+        frames = {sequence + 7: {'PresentFenceSignaled': {at + (2_000 if sequence % 2 else -2_000) + 1_000}}
+                  for sequence, at in reversed(tuple(surface.items()))}
+        frames[99] = {'PresentFenceSignaled': {13_000}}
+        frames[9]['PresentFenceSignaled'].add(22_000)
+        del frames[10]
+        frames[100] = {'PresentFenceSignaled': {surface[4] + 3_001}}
+        self.assertEqual(trace.identity(frames, surface, 1_000), dict(frame_offset=7, validated_pairs=10))
+        del frames[11]
+        with self.assertRaisesRegex(ValueError, 'absent or inconsistent'):
+            trace.identity(frames, surface, 1_000)
+
     def test_t419_missing_queue_is_unknown_not_a_dropped_frame(self):
         mapping = dict(frame_offset=3)
         frames = {4: {'Queue': {10}}, 5: {'Queue': {20}, 'Latch': {30}},
