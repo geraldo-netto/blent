@@ -23,6 +23,12 @@ pub(super) fn routes(
     ui.label("Direct USB and USB debugging (ADB) are separate connection modes. Blent does not switch modes here.");
     ui.heading("USB debugging (ADB)");
     if adb {
+        #[cfg(target_os = "linux")]
+        {
+            ui.label("For USB, enable USB debugging and authorize this computer on the tablet.");
+            ui.small("To find unassigned ADB tablets, open Tablets and select Refresh tablets.");
+        }
+        #[cfg(not(target_os = "linux"))]
         ui.label("ADB tablets appear automatically in Tablets. For USB, enable USB debugging and authorize this computer on the tablet.");
         ui.small("An ADB identity can also use an already configured network connection; it does not by itself identify the cable route.");
     } else {

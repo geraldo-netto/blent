@@ -169,6 +169,9 @@ stylus input is unavailable. It does not select ADB versus direct USB transport.
   measured traffic and a calling application's upload settings remain separate.
 ## Connections and input devices
 
+On Linux, open **Tablets** and select **Refresh tablets** to find unassigned
+ADB devices. For USB debugging, authorize this computer on the tablet first.
+
 In **Connections → USB devices**, each row shows the USB product/model name
 and manufacturer reported by the device. Cards reflow into columns as the window
 widens and return to one column in narrow windows. For example, a tablet can appear as

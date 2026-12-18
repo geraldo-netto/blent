@@ -130,6 +130,18 @@ fn t1790_connections_distinguishes_adb_from_direct_usb() {
     assert!(app.camera.backend.is_none());
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn t2435_adb_route_guidance_explains_manual_unassigned_inventory_refresh() {
+    let (_root, mut app) = settings_test_app(Tab::Connections);
+    let labels = rendered(&mut app, |_, ui| {
+        crate::connection_guidance::routes(ui, true, &[]);
+    });
+    assert!(labels.contains("Refresh tablets"), "{labels}");
+    assert!(labels.contains("authorize this computer"), "{labels}");
+    assert!(!labels.contains("appear automatically"), "{labels}");
+}
+
 #[test]
 fn t1790_unavailable_adb_and_usb_identity_are_not_reported_as_adb() {
     let (_root, mut app) = settings_test_app(Tab::Connections);
