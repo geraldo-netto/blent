@@ -270,6 +270,37 @@ class ControlBackpressureTest {
         } finally { capture.control.disconnect() }
     }
 
+    @Test fun t2598_renderAckUsesExactUtf8BudgetAndKeepsOptionalWireFields() {
+        val connection = Connection()
+        val control = connection.capture.control
+        val decoder = "decoder \"α/ 🧪\t\u0003"
+        val expected = JSONObject().put("type", "rendered").put("decoder", decoder)
+            .put("seq", 4_294_967_295L).put("decode_us", 0)
+        val bytes = expected.toString().toByteArray(Charsets.UTF_8).size
+        control.setQueueBudget(ControlCapacity.MIN)
+        try {
+            val socket = connection.recover()
+            control.sendRendered(RenderAcknowledgement(Int.MIN_VALUE, -1) { true })
+            val plain = socket.accepted.last()
+            assertEquals(2_147_483_648L, plain.getLong("seq"))
+            assertFalse(plain.has("decoder"))
+            assertFalse(plain.has("decode_us"))
+
+            socket.queued = ControlCapacity.MIN.toLong() - bytes
+            control.sendRendered(RenderAcknowledgement(-1, 0, decoder) { true })
+            val encoded = socket.accepted.last()
+            assertEquals(listOf("auth", "resolution", "rendered", "rendered"), socket.types())
+            assertEquals(expected.toString(), encoded.toString())
+            assertEquals(ControlCapacity.MIN.toLong(), socket.queued)
+
+            socket.queued = ControlCapacity.MIN.toLong() - bytes + 1
+            control.sendRendered(RenderAcknowledgement(-1, 0, decoder) { true })
+            assertEquals(4, socket.attempted.size)
+            assertTrue(socket.cancelled)
+            assertFalse(control.isControlConnected())
+        } finally { control.disconnect() }
+    }
+
     @Test fun t387_rejectedRenderAckRetiresSocketAndOldCallbacksStayStale() {
         val connection = Connection()
         val capture = connection.capture

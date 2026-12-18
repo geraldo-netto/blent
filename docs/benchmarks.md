@@ -877,6 +877,27 @@ for ten fingers, 266 to 253 µs for three mixed contacts with pen
 history, and 686 to 662 µs for ten mixed contacts with palm
 rejection. The timings include JSON and the hosted callback.
 
+T2598 prepares render acknowledgement text and its UTF-8 byte
+count before acquiring the control lock. The current connection
+and render receipt still gate ordered admission under that lock.
+The hosted tests check escaped decoder text, omitted fields,
+unsigned sequences, byte-exact capacity and refusal retirement.
+
+Two private API 36 app launches compared 96 exact before-and-after
+wire records. Across 18 paired batches of 12,000 acknowledgements
+for each shape, median measured serialization and sizing inside the
+lock went from 13.91, 4.43 and 6.98 µs to about 44, 42 and 44 ns for
+no decoder, a plain decoder name and an escaped Unicode name.
+The probe retains a minimal admission callback inside the lock.
+It excludes a WebSocket send and any competing input.
+
+An isolated HotSpot 21 replay using Android's JSON classes and
+Okio 3.6.0 measured 787 to 199 B, 1009 to 658 B and 2143 to
+2042 B allocated per acknowledgement for the same three shapes.
+These are thread-local allocations across 12 paired batches
+of 150,000 acknowledgements. The ART allocation counter also
+includes process activity and is retained as supporting evidence.
+
 T2599 validates a video packet's length and type in the four-byte
 header buffer before allocating frame storage. The reader retains
 one connection-owned backing array. Consumers borrow its admitted

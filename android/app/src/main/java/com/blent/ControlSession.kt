@@ -347,14 +347,12 @@ internal class ControlSession(
     fun sendRendered(receipt: RenderAcknowledgement) {
         val original = connectionEpoch.snapshot()
         if (!isConnected) return
-        val msg = JSONObject().apply {
-            put("type", "rendered")
-            receipt.decoder?.let { put("decoder", it) }
-            put("seq", receipt.sequence.toLong() and 0xFFFFFFFFL)
-            if (receipt.decodeMicros >= 0) put("decode_us", receipt.decodeMicros)
-        }
+        val text = renderAckText(receipt.sequence, receipt.decodeMicros, receipt.decoder)
+        val bytes = text.utf8Size()
         synchronized(lock) {
-            if (connectionEpoch.current(original) && receipt.current() && connectionEpoch.current(original)) enqueue(msg)
+            if (connectionEpoch.current(original) && receipt.current() && connectionEpoch.current(original)) {
+                currentSendSocket()?.let { sendPrepared(it, text, null, bytes) }
+            }
         }
     }
 
@@ -386,12 +384,20 @@ internal class ControlSession(
 
     // Caller holds the same lock as handshake, input translation and settings.
     private fun enqueue(message: JSONObject, sampleTimeMs: Long? = null): Boolean {
-        if (!isConnected) return false
-        val socket = webSocket ?: return false
+        val socket = currentSendSocket() ?: return false
         val text = message.toString()
+        return sendPrepared(socket, text, sampleTimeMs)
+    }
+
+    private fun currentSendSocket(): WebSocket? = if (isConnected) webSocket else null
+
+    private fun sendPrepared(
+        socket: WebSocket, text: String, sampleTimeMs: Long?, encodedBytes: Long = 0,
+    ): Boolean {
         val age = sampleTimeMs?.let { SystemClock.uptimeMillis() - it }
         val before = socket.queueSize()
-        val accepted = ControlCapacity.allows(before, text.utf8Size(), queueBudget) && socket.send(text)
+        val bytes = if (encodedBytes == 0L) text.utf8Size() else encodedBytes
+        val accepted = ControlCapacity.allows(before, bytes, queueBudget) && socket.send(text)
         statistics.record(accepted, before, socket.queueSize(), age)
         if (accepted) return true
         // A refused ordered event makes the whole gesture uncertain. Stop using
