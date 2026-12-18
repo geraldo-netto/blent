@@ -1526,6 +1526,35 @@ run with leak detection reported no errors. The timings cover allocation,
 detach and overwrite. FIFO reads, codec retention frequency, failure paths
 and end-to-end latency require separate measurements.
 
+### Padded FIFO reads (T2525)
+
+The native worker keeps packed staging for padded widths. A prototype
+read directly into visible row ranges, using up to 256 iovecs for one plane
+at a time. Every timed comparison used the synthetic FIFO producer, a
+4 MiB FIFO, two conversion threads, one libx264 thread and affinity to
+CPUs 4, 6, 8 and 10. Five alternating pairs per size each timed 60 frames
+after 60 warmup frames and before 60 cooldown frames. All ten complete
+streams per size matched byte for byte.
+
+| Size | Staging p50 / p95 | Row vectors p50 / p95 | FIFO read calls, staging / rows | Staging copy bytes/frame |
+|---|---:|---:|---:|---:|
+| 66×50 | 16 / 29 µs | 27 / 47 µs | 127 / 245 | 4,950 |
+| 318×240 | 48 / 106 µs | 58 / 199 µs | 123 / 248 | 114,480 |
+| 1278×800 | 706 / 1,216 µs | 686 / 1,265 µs | 127 / 732 | 1,533,600 |
+| 1918×1080 | 1,412 / 2,770 µs | 1,207 / 2,062 µs | 129 / 974 | 3,107,160 |
+
+Timings are medians of the five trial nearest-rank percentiles from
+conversion complete to input ready. The call counts are from separate
+strace runs on the original FIFO descriptor over 121 complete input
+frames per mode, including unsuccessful reads. Row vectors copied zero
+bytes in userspace and used up to 4,096 bytes of temporary x86-64 iovec
+storage on the reader's stack. Packed staging retains one frame of
+scratch per worker at its fixed dimensions until worker drop. The
+prototype reduced the median and tail at 1918×1080. The measured tail
+increased at the other three sizes. The permanent FIFO tests cover
+aligned and padded input through partial reads, writer loss, cancellation
+and a retained codec reference.
+
 ### EVDI conversion and worker scaling
 
 The GCC 13.3.0 `-O3` replay used `scripts/benchmarks/c-review-conversion.c`

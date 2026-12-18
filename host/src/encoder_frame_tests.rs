@@ -88,52 +88,61 @@ fn t389_aligned_reads_target_writable_planes_without_staging() {
     assert_pixels(&frame, 51);
 }
 
+// T2525 preserves reconnect, cancellation and retention for both input layouts.
 #[test]
 fn t389_eof_between_planes_restarts_the_entire_frame() {
-    let mut frame = frame(64, 64);
-    let mut source = source(
-        &frame,
-        vec![
-            Some(vec![11; 64 * 64 + 17]),
-            None,
-            Some(vec![77; 9]),
-            Some(vec![77; 64 * 64 * 3 / 2 - 9]),
-        ],
-    );
-    assert!(RawInput::default()
-        .read(&mut frame, &mut source, &StopSignal::new().unwrap())
-        .unwrap());
-    assert_pixels(&frame, 77);
+    for width in [64, 66] {
+        let mut frame = frame(width, 64);
+        let y_size = width as usize * 64;
+        let mut source = source(
+            &frame,
+            vec![
+                Some(vec![11; y_size + 17]),
+                None,
+                Some(vec![77; 9]),
+                Some(vec![77; y_size * 3 / 2 - 9]),
+            ],
+        );
+        assert!(RawInput::default()
+            .read(&mut frame, &mut source, &StopSignal::new().unwrap())
+            .unwrap());
+        assert_pixels(&frame, 77);
+    }
 }
 
 #[test]
 fn t389_cancelled_partial_chroma_does_not_submit_a_frame() {
-    let mut frame = frame(64, 64);
-    let mut source = source(&frame, vec![Some(vec![11; 64 * 64 + 17]), None]);
-    source.stop_at_wait = true;
-    assert!(!RawInput::default()
-        .read(&mut frame, &mut source, &StopSignal::new().unwrap())
-        .unwrap());
+    for width in [64, 66] {
+        let mut frame = frame(width, 64);
+        let mut source = source(&frame, vec![Some(vec![11; width as usize * 64 + 17]), None]);
+        source.stop_at_wait = true;
+        assert!(!RawInput::default()
+            .read(&mut frame, &mut source, &StopSignal::new().unwrap())
+            .unwrap());
+    }
 }
 
 #[test]
-fn t389_direct_read_detaches_retained_encoder_planes() {
-    let mut frame = frame(64, 64);
-    copy_nv12(&mut frame, &vec![31; 64 * 64 * 3 / 2]);
-    let mut retained = Video::empty();
-    unsafe {
-        assert_eq!(
-            ffmpeg_next::ffi::av_frame_ref(retained.as_mut_ptr(), frame.as_ptr()),
-            0
-        );
+fn t389_fifo_input_detaches_retained_encoder_planes() {
+    for width in [64, 66] {
+        let mut frame = frame(width, 64);
+        let size = width as usize * 96;
+        copy_nv12(&mut frame, &vec![31; size]);
+        let mut retained = Video::empty();
+        unsafe {
+            assert_eq!(
+                ffmpeg_next::ffi::av_frame_ref(retained.as_mut_ptr(), frame.as_ptr()),
+                0
+            );
+        }
+        let mut source = source(&frame, vec![Some(vec![99; size])]);
+        assert!(RawInput::default()
+            .read(&mut frame, &mut source, &StopSignal::new().unwrap())
+            .unwrap());
+        assert_pixels(&retained, 31);
+        assert_pixels(&frame, 99);
+        assert_ne!(retained.data(0).as_ptr(), frame.data(0).as_ptr());
     }
-    let mut source = source(&frame, vec![Some(vec![99; 64 * 64 * 3 / 2])]);
-    assert!(RawInput::default()
-        .read(&mut frame, &mut source, &StopSignal::new().unwrap())
-        .unwrap());
-    assert_pixels(&retained, 31);
-    assert_pixels(&frame, 99);
-    assert_ne!(retained.data(0).as_ptr(), frame.data(0).as_ptr());
 }
 
 #[test]
