@@ -706,6 +706,18 @@ A traced 257-packet 64 B trial used 514 successful scalar writes before
 and 257 vectored writes after. A two-packet 2 MiB trial used 66 successful
 submissions on both paths. The benchmark excludes decoding.
 
+T2668 retains the current camera feedback lock scope. A hosted
+prototype sampled each due frame outside the lock and revalidated
+peer, revision, receipt, close and cadence before commit. Five forced
+interleavings rejected stale samples. In nine paired batches on
+separate pinned cores, median batch control p95 stayed at 40 ns over
+2500 competing reads, while uncontended due observations increased
+from 244.5 to 250.4 ns over 120,000 observations per batch. With
+unpinned threads the median batch control p95 changed from 180 to
+50 ns, but outside-lock p95 was higher in three of nine pairs. The
+fixture uses the actual sampler and artificial control contention.
+Production keeps its 750 ms sample interval and two-sample hysteresis.
+
 T2551 keeps one exact SPS and its validated rewrite per decoder
 connection. The fixture retains 55 heap bytes at the cache's high-water
 mark. Both SPS spans together are capped at 8192 B, and the connection
