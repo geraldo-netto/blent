@@ -9,6 +9,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -20,6 +21,15 @@ SPEC = importlib.util.spec_from_file_location('replay', ROOT / 'scripts/benchmar
 REPLAY = importlib.util.module_from_spec(SPEC)
 with patch.object(sys, 'path', [str(ROOT / 'scripts/benchmarks'), *sys.path]):
     SPEC.loader.exec_module(REPLAY)
+
+
+def worker_counts_in_sei(stream):
+    nals = re.split(rb'\x00\x00\x00?\x01', stream[:65536])
+    return {
+        int(match.group(1))
+        for nal in nals if nal and nal[0] & 31 == 6 and b'x264 - core ' in nal
+        if (match := re.search(rb' threads=([0-9]+)(?: |\x00)', nal))
+    }
 
 
 class GeneratedReplayTests(unittest.TestCase):
@@ -37,14 +47,18 @@ class GeneratedReplayTests(unittest.TestCase):
                         stream = folder / f'{width}-{mode}.h264'
                         result = subprocess.run(
                             [str(binary), str(folder / 'producer'), mode, str(width),
-                             str(height), '3', '1', str(stream)], check=False,
+                             str(height), '3', '2', '1', str(stream)], check=False,
                             capture_output=True, text=True, timeout=30)
                         self.assertEqual(result.returncode, 0, result.stderr)
                         report = json.loads(result.stdout)
                         self.assertEqual(report['mode'], mode)
+                        self.assertEqual(report['conversion_workers_requested'], 2)
+                        self.assertEqual(report['encoder_workers_requested'], 1)
+                        self.assertEqual(report['encoder_workers_effective'], 1)
                         self.assertEqual(len(report['frames']), 3)
                         self.assertEqual([row['sequence'] for row in report['frames']], [60, 61, 62])
                         encoded.append(stream.read_bytes())
+                        self.assertEqual(worker_counts_in_sei(encoded[-1]), {1})
                         decoded.append(subprocess.check_output(
                             ['ffmpeg', '-v', 'error', '-i', str(stream), '-f', 'rawvideo',
                              '-pix_fmt', 'yuv420p', 'pipe:1'], timeout=30))

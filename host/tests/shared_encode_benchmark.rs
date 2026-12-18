@@ -12,7 +12,16 @@ fn t2260_shared_encode_replays_owned_fifo_and_shared_frames() {
         .arg(output.path().join("build"))
         .arg("--output")
         .arg(&report)
-        .args(["--frames", "1", "--workers", "1", "--repeats", "1"])
+        .args([
+            "--frames",
+            "1",
+            "--conversion-workers",
+            "1",
+            "--encoder-workers",
+            "2",
+            "--repeats",
+            "1",
+        ])
         .output()
         .unwrap();
     assert!(
@@ -27,6 +36,9 @@ fn t2260_shared_encode_replays_owned_fifo_and_shared_frames() {
     assert_eq!(rows.len(), 2);
     for (row, mode) in rows.iter().zip(["fifo", "shared"]) {
         assert_eq!(row["mode"], mode);
+        assert_eq!(row["conversion_workers_requested"], 1);
+        assert_eq!(row["encoder_workers_requested"], 2);
+        assert_eq!(row["encoder_workers_effective"], 2);
         let frames = row["frames"].as_array().unwrap();
         assert_eq!(frames.len(), 1);
         assert_eq!(frames[0]["sequence"], 60);

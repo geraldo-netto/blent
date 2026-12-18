@@ -4,6 +4,7 @@ import argparse
 from pathlib import Path
 from android_device import Device
 from shared_usb import PACKAGE, one, validate_bounds
+import shared_worker_settings as workers
 
 
 def main():
@@ -13,7 +14,7 @@ def main():
     parser.add_argument('--directory', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--frames', type=int, default=240)
-    parser.add_argument('--workers', type=int, default=30)
+    workers.add_options(parser)
     parser.add_argument('--repeats', type=int, default=5)
     parser.add_argument('--apk', type=Path, required=True)
     args = parser.parse_args()
@@ -31,8 +32,8 @@ def run(args):
     (args.output / 'routes-before.txt').write_text(before)
     try:
         for repeat in range(args.repeats):
-            for mode in (['fifo', 'shared'] if repeat % 2 == 0 else ['shared', 'fifo']):
-                one(device, args, repeat, mode)
+            modes = ['fifo', 'shared'] if repeat % 2 == 0 else ['shared', 'fifo']
+            workers.verify_pair([one(device, args, repeat, mode) for mode in modes])
     finally:
         # No force-stop of Blent, power key, lock action, ADB reset or display detach.
         after = device.capture('reverse', '--list')

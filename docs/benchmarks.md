@@ -917,10 +917,10 @@ stays limited to the existing eligible libx264 configuration.
 
 ### Native libx264 worker comparison
 
-A separate Linux replay used the release adapters at `067dbfcd`. The external
-benchmark copy varied only the encoder worker argument, fixed at one in
-`scripts/benchmarks/shared-encode.rs`. Its existing `workers` field counts
-conversion threads. The producer used two conversion threads throughout.
+The December 17 Linux replay used the release adapters at `067dbfcd`. Its
+external benchmark copy changed the encoder worker argument, which the
+standalone benchmark then fixed at one. Its historical `workers` field
+counted the two conversion threads.
 Each requested encoder count matched the H.264 user-data thread count in
 all six runs for that setting. The six repetitions used all permutations
 of 1, 2 and 4. Each process used CPUs 4, 6, 8 and 10, shared input,
@@ -949,6 +949,33 @@ criteria in [Software encoder worker capacity](video-codecs.md#software-encoder-
 The external runs are in `worker-sweep.WkmVf2FI` under the local evidence
 directory below, with analysis scripts `worker-summary.py`,
 `worker-allplanes.py` and `worker-psnr.py` in its parent.
+
+The native and USB replay commands now accept independent
+`--conversion-workers` and `--encoder-workers` values from 1 to 128.
+Their defaults are 30 and 1, respectively. Each report records both
+requests and an effective encoder count from H.264 user data, or
+`null` when the prefix does not provide it. A FIFO/shared pair must report
+the same requests and effective count. T793 checks x264's SEI independently
+alongside encoded and decoded equality. T2260 exercises an encoder request
+of two with a conversion request of one through the native wrapper.
+
+The generated native replay repeated the six permutations without editing
+its generated source. It used the same geometry, rate, affinity and
+60-frame timing window with both shared input and a 4 MiB FIFO. All 36 trials
+reported the requested encoder count, also seen in their SEI. For each
+setting, the 12 complete streams were byte-identical across both modes.
+Measured sizes and pooled PSNR reproduced the historical values above.
+The table shows median trial latency and process-tree CPU in milliseconds.
+
+| libx264 workers | Shared p50 | Shared p95 | Shared CPU/frame | FIFO p50 | FIFO p95 | FIFO CPU/frame |
+|---:|---:|---:|---:|---:|---:|---:|
+| 1 | 3.632 | 5.282 | 5.000 | 4.540 | 6.148 | 6.111 |
+| 2 | 2.685 | 4.406 | 4.861 | 3.429 | 6.115 | 6.194 |
+| 4 | 2.921 | 4.672 | 5.833 | 3.460 | 5.022 | 6.083 |
+
+Two workers had the lowest median latency in both modes in this run.
+These results apply to the synthetic Linux path. Physical USB measurements
+require a separate run.
 
 ### Display and camera DMA checks
 

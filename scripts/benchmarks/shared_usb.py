@@ -3,6 +3,7 @@ import json
 import subprocess
 import time
 from profile_usb_wire import replay_session
+import shared_worker_settings as workers
 
 PACKAGE = 'com.blent.decoderbench.candidate'
 CHOICE = dict(name='c2.unisoc.avc.decoder', stream=dict(codec='h264', profile='baseline', level=50, depth=8),
@@ -18,7 +19,8 @@ def one(device, args, repeat, mode):
         acks.wait_ready(1)
         command = [str(args.directory / 'target/release/blent-shared-encode-bench'),
             str(args.directory / 'producer'), mode, '1280', '800', str(args.frames),
-            str(args.workers), str(prefix.with_suffix('.h264')), str(connection.fileno())]
+            str(args.conversion_workers), str(args.encoder_workers),
+            str(prefix.with_suffix('.h264')), str(connection.fileno())]
         with prefix.with_suffix('.log').open('w') as log:
             output = subprocess.check_output(command, pass_fds=(connection.fileno(),),
                 stderr=log, text=True, timeout=25)
@@ -35,7 +37,8 @@ def one(device, args, repeat, mode):
         if not android.get('completed') or acks.failure:
             raise RuntimeError(f'Incomplete replay: {android.get("error", acks.failure)}')
     print(repeat, mode, len(acks.rows), 'ACKs', flush=True)
+    return workers.receipt(args, host)
 
 
 def validate_bounds(args):
-    return 1 <= args.frames <= 600 and 1 <= args.workers <= 128 and 1 <= args.repeats <= 10
+    return 1 <= args.frames <= 600 and 1 <= args.repeats <= 10 and workers.valid(args)

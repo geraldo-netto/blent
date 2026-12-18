@@ -14,6 +14,7 @@ fn benchmark_encoder(
     width: u32,
     height: u32,
     fps: u32,
+    workers: u32,
 ) -> anyhow::Result<Encoder> {
     let backing = match input {
         shared::Input::Fifo { .. } => Backing::Private,
@@ -26,7 +27,7 @@ fn benchmark_encoder(
         fps,
         60000,
         18,
-        1,
+        workers,
         "/dev/dri/renderD128",
     )
 }
@@ -55,12 +56,18 @@ pub fn benchmark(args: &[String]) -> anyhow::Result<()> {
     use std::io::{BufRead, BufReader};
     use std::os::fd::FromRawFd;
     use std::process::Stdio;
-    let (width, height, frames, threads): (u32, u32, usize, u32) = (
+    anyhow::ensure!(
+        (8..=9).contains(&args.len()),
+        "invalid shared encoder replay arguments"
+    );
+    let (width, height, frames, conversion_workers, encoder_workers): (u32, u32, usize, u32, u32) = (
         args[2].parse()?,
         args[3].parse()?,
         args[4].parse()?,
         args[5].parse()?,
+        args[6].parse()?,
     );
+    validate_replay_workers(conversion_workers, encoder_workers)?;
     let fps = 60;
     let warmup = 60;
     let cooldown = 60;
@@ -75,7 +82,7 @@ pub fn benchmark(args: &[String]) -> anyhow::Result<()> {
         height.to_string(),
         (frames + warmup + cooldown).to_string(),
         fps.to_string(),
-        threads.to_string(),
+        conversion_workers.to_string(),
     ]);
     child.attach(&mut command)?;
     command.stdout(Stdio::piped()).stderr(Stdio::inherit());
@@ -87,11 +94,11 @@ pub fn benchmark(args: &[String]) -> anyhow::Result<()> {
     // Each replay creates a private socket pair and a single producer.
     let mut input = shared::Input::open_with_nonce(&path, socket, (width, height), 4, 1)?;
     let stop = StopSignal::new()?;
-    let mut encoder = benchmark_encoder(&input, width, height, fps)?;
+    let mut encoder = benchmark_encoder(&input, width, height, fps, encoder_workers)?;
     let mut rows = Vec::new();
     let mut encoded = Vec::new();
     let mut usb = args
-        .get(7)
+        .get(8)
         .map(|fd| unsafe { std::net::TcpStream::from_raw_fd(fd.parse().unwrap()) });
     for line in BufReader::new(producer.0.stdout.take().unwrap()).lines() {
         let line = line?;
@@ -126,13 +133,29 @@ pub fn benchmark(args: &[String]) -> anyhow::Result<()> {
     if let Some(connection) = usb.as_mut() {
         connection.write_all(&2u32.to_be_bytes())?;
     }
-    std::fs::write(&args[6], encoded)?;
+    let prefix = &encoded[..encoded.len().min(64 * 1024)];
+    let effective = blent_config::encoder_workers::effective_x264(prefix);
+    std::fs::write(&args[7], encoded)?;
     println!(
         "{}",
         serde_json::json!({"frames": rows, "codec_version": ffmpeg_next::codec::version(),
         "configuration": ffmpeg_next::codec::configuration(), "mode":args[1], "width":width,
-        "height":height,"fps":fps,"workers":threads})
+        "height":height,"fps":fps,"conversion_workers_requested":conversion_workers,
+        "encoder_workers_requested":encoder_workers,"encoder_workers_effective":effective})
     );
+    Ok(())
+}
+
+fn validate_replay_workers(conversion: u32, encoder: u32) -> anyhow::Result<()> {
+    anyhow::ensure!(
+        (1..=128).contains(&conversion),
+        "invalid conversion worker count"
+    );
+    anyhow::ensure!(
+        encoder > 0,
+        "replay requires an explicit positive encoder worker count"
+    );
+    blent_config::encoder_workers::validate(encoder)?;
     Ok(())
 }
 

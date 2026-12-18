@@ -11,6 +11,7 @@ import shutil
 import subprocess
 
 from native_benchmark import alternating_order, build_c, build_crate, compiler_version, host_provenance, persist_report, prepare_crate, sha256
+import shared_worker_settings as workers
 
 ROOT = Path(__file__).resolve().parents[2]
 # Copy the native release adapters verbatim. The production library supplies
@@ -71,11 +72,13 @@ def run(args):
     rows = []
     compiler = compiler_version('rustc').strip() if shutil.which('rustc') else None
     for repeat in range(args.repeats):
+        receipts = []
         for mode in alternating_order(['fifo', 'shared'], repeat, forward_on_even=True):
             prefix = args.directory / f'{repeat}-{mode}'
             with prefix.with_suffix('.log').open('w') as log:
                 output = subprocess.check_output([str(binary), str(args.directory / 'producer'), mode,
-                    '1280', '800', str(args.frames), str(args.workers), str(prefix.with_suffix('.h264'))],
+                    '1280', '800', str(args.frames), str(args.conversion_workers),
+                    str(args.encoder_workers), str(prefix.with_suffix('.h264'))],
                     stderr=log, text=True, timeout=60)
             row = json.loads(output)
             row['repeat'] = repeat
@@ -83,6 +86,8 @@ def run(args):
             rows.append(row)
             persist_report(args.output, dict(**host_provenance(), compiler=compiler, trials=rows))
             print(repeat, mode, len(row['frames']), 'frames', flush=True)
+            receipts.append(workers.receipt(args, row))
+        workers.verify_pair(receipts)
 
 
 def main():
@@ -91,11 +96,12 @@ def main():
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--frames', type=int, default=300)
     parser.add_argument('--repeats', type=int, default=5)
-    parser.add_argument('--workers', type=int, default=30)
+    workers.add_options(parser)
     parser.add_argument('--reuse', action='store_true')
     parser.add_argument('--build-only', action='store_true')
     args = parser.parse_args()
-    if not (1 <= args.frames <= 600 and 1 <= args.repeats <= 10 and 1 <= args.workers <= 128):
+    if not (1 <= args.frames <= 600 and 1 <= args.repeats <= 10
+            and workers.valid(args)):
         parser.error('bounded positive frame, repeat and worker counts required')
     if not args.reuse:
         build(args.directory)
