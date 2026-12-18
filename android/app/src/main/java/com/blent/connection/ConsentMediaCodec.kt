@@ -31,8 +31,10 @@ internal object ConsentMediaCodec {
         ConnectionControlFields.bool(input), ConnectionControlFields.bool(input),
     )
     private fun profile(out: DataOutputStream, key: ConnectionManagement.Key, value: ConnectionManagement.MediaProfile) {
-        val body = ManagementProfiles.encode(ConnectionManagement.Offer(key, ConnectionManagement.Credential(ByteArray(32)), value))
-        out.write(body, 32, body.size - 32)
+        val target = ByteBuffer.allocate(ManagementProfiles.profileBytes(key.resource))
+        ManagementProfiles.writeProfile(target, key.resource, value)
+        check(target.position() == target.capacity())
+        out.write(target.array())
     }
     private fun profile(input: DataInputStream, key: ConnectionManagement.Key): ConnectionManagement.MediaProfile {
         val length = if (key.resource == ConnectionManagement.Resource.CAMERA) 13 else 4

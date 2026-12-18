@@ -2,7 +2,6 @@ package com.blent.connection
 
 import com.blent.NfcWire
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import com.blent.connection.ConnectionManagement.Audio
 import com.blent.connection.ConnectionManagement.Camera
 import com.blent.connection.ConnectionManagement.Capabilities
@@ -14,38 +13,55 @@ import com.blent.connection.ConnectionManagement.Message
 import com.blent.connection.ConnectionManagement.Nfc
 import com.blent.connection.ConnectionManagement.Offer
 import com.blent.connection.ConnectionManagement.Prepared
+import com.blent.connection.ConnectionManagement.Profile
 import com.blent.connection.ConnectionManagement.Resource
 import com.blent.connection.ConnectionManagement.ResultMessage
 import com.blent.connection.ConnectionManagement.Revoke
 
 /** Canonical profile bodies; no local transport address or implementation types. */
 internal object ManagementProfiles {
-    fun encode(message: Message): ByteArray = when (message) {
-        is Capabilities -> {
-            require(message.mask in 0..ConnectionManagement.CAPABILITY_MASK)
-            byteArrayOf(message.mask.toByte())
-        }
-        is Offer -> offer(message)
-        is Prepared, is Commit -> ByteArray(0)
-        is ResultMessage -> byteArrayOf(message.outcome.ordinal.toByte())
-        is Revoke -> byteArrayOf(message.reason.ordinal.toByte())
+    fun profileBytes(resource: Resource): Int = when (resource) {
+        Resource.DISPLAY -> 0
+        Resource.CAMERA -> 13
+        Resource.MICROPHONE, Resource.SPEAKERS -> 4
+        Resource.NFC -> 2
     }
-    private fun offer(message: Offer): ByteArray {
-        val profile = when (val value = message.profile) {
-            Display -> { require(message.key.resource == Resource.DISPLAY); ByteArray(0) }
-            is Nfc -> { require(message.key.resource == Resource.NFC); nfc(value) }
-            is Camera -> { require(message.key.resource == Resource.CAMERA); camera(value) }
+
+    fun writeBody(target: ByteBuffer, message: Message) {
+        when (message) {
+            is Capabilities -> {
+                require(message.mask in 0..ConnectionManagement.CAPABILITY_MASK)
+                target.put(message.mask.toByte())
+            }
+            is Offer -> {
+                message.credential.writeTo(target)
+                writeProfile(target, message.key.resource, message.profile)
+            }
+            is Prepared, is Commit -> Unit
+            is ResultMessage -> target.put(message.outcome.ordinal.toByte())
+            is Revoke -> target.put(message.reason.ordinal.toByte())
+        }
+    }
+
+    fun writeProfile(target: ByteBuffer, resource: Resource, profile: Profile) {
+        when (profile) {
+            Display -> require(resource == Resource.DISPLAY)
+            is Nfc -> {
+                require(resource == Resource.NFC)
+                validateNfc(profile)
+                target.putShort(profile.waitSeconds.toShort())
+            }
+            is Camera -> {
+                require(resource == Resource.CAMERA)
+                writeCamera(target, profile)
+            }
             is Audio -> {
-                require(message.key.resource == Resource.MICROPHONE || message.key.resource == Resource.SPEAKERS)
-                audio(value)
+                require(resource == Resource.MICROPHONE || resource == Resource.SPEAKERS)
+                writeAudio(target, profile)
             }
         }
-        return message.credential.bytes() + profile
     }
-    private fun nfc(value: Nfc): ByteArray {
-        validateNfc(value)
-        return ByteBuffer.allocate(2).putShort(value.waitSeconds.toShort()).array()
-    }
+
     private fun validateNfc(value: Nfc) {
         require(value.waitSeconds in NfcWire.MIN_WAIT_SECONDS..NfcWire.MAX_WAIT_SECONDS)
     }
@@ -56,24 +72,27 @@ internal object ManagementProfiles {
         require(value.bitrate in 256..20000 && value.minBitrate in 256..20000)
         require(value.freshnessMs in 50..2000)
     }
-    private fun camera(value: Camera): ByteArray {
+    private fun writeCamera(target: ByteBuffer, value: Camera) {
         validateCamera(value)
         val flags = (if (value.background) 1 else 0) or (if (value.adaptive) 2 else 0)
-        return ByteBuffer.allocate(13).order(ByteOrder.BIG_ENDIAN).apply {
-            putShort(value.width.toShort()); putShort(value.height.toShort()); put(value.fps.toByte())
-            putShort(value.bitrate.toShort()); putShort(value.minBitrate.toShort()); putShort(value.freshnessMs.toShort())
-            put(value.lens.toByte()); put(flags.toByte())
-        }.array()
+        target.putShort(value.width.toShort())
+        target.putShort(value.height.toShort())
+        target.put(value.fps.toByte())
+        target.putShort(value.bitrate.toShort())
+        target.putShort(value.minBitrate.toShort())
+        target.putShort(value.freshnessMs.toShort())
+        target.put(value.lens.toByte())
+        target.put(flags.toByte())
     }
     private fun validateAudio(value: Audio) {
         require(value.processing in 1..2)
         require(value.bufferMs in 20..200 && value.bufferMs % 10 == 0)
     }
-    private fun audio(value: Audio): ByteArray {
+    private fun writeAudio(target: ByteBuffer, value: Audio) {
         validateAudio(value)
-        return ByteBuffer.allocate(4).order(ByteOrder.BIG_ENDIAN).apply {
-            put(value.processing.toByte()); putShort(value.bufferMs.toShort()); put(if (value.background) 1.toByte() else 0.toByte())
-        }.array()
+        target.put(value.processing.toByte())
+        target.putShort(value.bufferMs.toShort())
+        target.put(if (value.background) 1.toByte() else 0.toByte())
     }
     fun decode(key: Key, buffer: ByteBuffer): Offer {
         val credential = Credential(buffer)

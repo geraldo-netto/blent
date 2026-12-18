@@ -1,12 +1,12 @@
 package com.blent.connection
 
 import java.nio.ByteBuffer
-import java.nio.ByteOrder
 
 /** T850 portable management schema. Parsing never supplies identity or permission.
  * Local endpoint addresses/ports and OS handles cannot appear in this contract. */
 internal object ConnectionManagement {
     const val HEADER_BYTES = 28
+    const val CREDENTIAL_BYTES = 32
     const val MAX_RECORD_BYTES = HEADER_BYTES + 256
     enum class Resource(val wire: Int) { DISPLAY(1), CAMERA(2), MICROPHONE(3), SPEAKERS(4), NFC(5) }
     val CAPABILITY_MASK = (1 shl Resource.entries.size) - 1
@@ -17,13 +17,17 @@ internal object ConnectionManagement {
     class Credential {
         private val owned: ByteArray
         constructor(bytes: ByteArray) {
-            require(bytes.size == 32)
+            require(bytes.size == CREDENTIAL_BYTES)
             owned = bytes.copyOf()
         }
         constructor(buffer: ByteBuffer) {
-            owned = ByteArray(32).also { buffer.get(it) }
+            owned = ByteArray(CREDENTIAL_BYTES).also { buffer.get(it) }
         }
         fun bytes(): ByteArray = owned.copyOf()
+
+        internal fun writeTo(target: ByteBuffer) {
+            target.put(owned)
+        }
     }
     sealed interface Profile
     sealed interface MediaProfile : Profile { val background: Boolean }
@@ -62,16 +66,9 @@ internal object ConnectionManagement {
         is ResultMessage -> 4
         is Revoke -> 5
     }
-    private fun offerBytes(resource: Int): Int = when (resource) {
-        1 -> 32
-        2 -> 45
-        3, 4 -> 36
-        5 -> 34
-        else -> throw IllegalArgumentException("Unknown management resource")
-    }
     private fun bodyBytes(operation: Int, resource: Int): Int = when (operation) {
         0, 4, 5 -> 1
-        1 -> offerBytes(resource)
+        1 -> CREDENTIAL_BYTES + ManagementProfiles.profileBytes(resource(resource))
         2, 3 -> 0
         else -> throw IllegalArgumentException("Unknown management operation")
     }
@@ -93,14 +90,28 @@ internal object ConnectionManagement {
         return Header(operation, resource, buffer.long, buffer.long, buffer.int).also(::validate)
     }
     fun encode(message: Message): ByteArray {
-        val body = ManagementProfiles.encode(message)
         val key = key(message)
-        val header = Header(operation(message), key?.resource?.wire ?: 0,
-            key?.request ?: 0, key?.generation ?: 0, body.size).also(::validate)
-        return ByteBuffer.allocate(HEADER_BYTES + body.size).order(ByteOrder.BIG_ENDIAN).apply {
-            putInt(0x424c4d47); put(1); put(header.operation.toByte()); put(header.resource.toByte()); put(0)
-            putLong(header.request); putLong(header.generation); putInt(body.size); put(body)
-        }.array()
+        val operation = operation(message)
+        val resource = key?.resource?.wire ?: 0
+        val length = bodyBytes(operation, resource)
+        val header = Header(operation, resource, key?.request ?: 0, key?.generation ?: 0, length)
+        validate(header)
+        val record = ByteBuffer.allocate(HEADER_BYTES + length)
+        writeHeader(record, header)
+        ManagementProfiles.writeBody(record, message)
+        check(record.position() == record.capacity())
+        return record.array()
+    }
+
+    private fun writeHeader(target: ByteBuffer, header: Header) {
+        target.putInt(0x424c4d47)
+        target.put(1)
+        target.put(header.operation.toByte())
+        target.put(header.resource.toByte())
+        target.put(0)
+        target.putLong(header.request)
+        target.putLong(header.generation)
+        target.putInt(header.length)
     }
     fun decode(bytes: ByteArray): Message {
         require(bytes.size in HEADER_BYTES..MAX_RECORD_BYTES)

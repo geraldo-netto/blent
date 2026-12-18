@@ -60,6 +60,28 @@ class ConnectionWorkerCodecTest {
         assertEquals(ConnectionWorkerSpec(text), ConnectionWorkerCodec.spec(ConnectionWorkerCodec.spec(ConnectionWorkerSpec(text))))
         assertEquals(ConnectionWorkerEvent.Ended(text), ConnectionWorkerCodec.event(ConnectionWorkerCodec.event(ConnectionWorkerEvent.Ended(text))))
     }
+    @Test fun t2631ConsentOffersKeepExactProfileBytes() {
+        val camera = ConnectionManagement.Camera(640, 480, 15, 800, 400, 200, 1, true, true)
+        val audio = ConnectionManagement.Audio(1, 50, true)
+        val cameraBytes = byteArrayOf(
+            2, 0x80.toByte(), 1, 0xe0.toByte(), 15, 3, 32, 1, 0x90.toByte(), 0, 0xc8.toByte(), 1, 3,
+        )
+        checkOfferProfile(ConnectionManagement.Resource.CAMERA, camera, cameraBytes)
+        checkOfferProfile(ConnectionManagement.Resource.SPEAKERS, audio, byteArrayOf(1, 0, 50, 1))
+    }
+
+    private fun checkOfferProfile(
+        resource: ConnectionManagement.Resource,
+        profile: ConnectionManagement.MediaProfile,
+        expected: ByteArray,
+    ) {
+        val lease = ConnectionResourceLease(ticket, ConnectionManagement.Key(resource, 7, 9), 11)
+        val offer = ConnectionWorkerEvent.MediaOffered(MediaOffer(lease, profile))
+        val encoded = ConnectionWorkerCodec.event(offer)
+        assertArrayEquals(expected + 0.toByte(), encoded.copyOfRange(encoded.size - expected.size - 1, encoded.size))
+        assertEquals(offer, ConnectionWorkerCodec.event(encoded))
+    }
+
     @Test fun t884MalformedTruncatedAndTrailingRecordsNeverReachControl() {
         val records = listOf(
             ConnectionWorkerCodec.spec(ConnectionWorkerSpec("usb")) to { b: ByteArray -> ConnectionWorkerCodec.spec(b) },

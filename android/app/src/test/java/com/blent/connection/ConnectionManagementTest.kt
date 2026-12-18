@@ -108,6 +108,19 @@ class ConnectionManagementTest {
         exported.fill(99); assertEquals(0, credential.bytes()[0].toInt())
         for (mask in listOf(Int.MIN_VALUE, -1, 32, Int.MAX_VALUE)) rejected { ConnectionManagement.encode(Capabilities(mask)) }
     }
+    @Test fun t2631EncodedRecordsOwnExactBytesIndependently() {
+        for (wire in vectors("valid")) {
+            val value = ConnectionManagement.decode(wire)
+            val first = ConnectionManagement.encode(value)
+            val second = ConnectionManagement.encode(value)
+            assertNotSame(first, second)
+            assertArrayEquals(wire, first)
+            first.fill(99)
+            assertArrayEquals(wire, second)
+            assertArrayEquals(wire, ConnectionManagement.encode(value))
+        }
+    }
+
     @Test fun t850BoundedWireMutationRoundTripsOrRejects() {
         val random = Random(850); val originals = vectors("valid")
         repeat(4096) {

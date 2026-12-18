@@ -576,6 +576,24 @@ channels per scan. Android uses the same scheduling condition. The
 hosted Rust and Android mux tests cover the original reservation,
 terminal precedence, credit and round-robin data order.
 
+T2631 writes Android management records into one exact-sized output
+array. Each encoder checks the final write position. Camera, display and
+audio offers previously requested three temporary byte arrays in
+addition to the record. Capability and prepared records requested one
+temporary body array each. The new path requests only the final array
+for these five record types. The local consent event writer reuses the
+profile writer with its own exact-sized destination. The existing
+independent vectors and the new IPC checks verify the same bytes,
+including invalid input rejection and independently owned output.
+
+The private API 36 ART replay timed 18 paired batches of 40,000 records
+per type across two launches. In pooled medians, display offers went
+from 479 to 428 ns and camera offers from 687 to 591 ns. The process-wide
+allocation counter reported 272.8 to 159.7 bytes per display offer in
+both launches. It also reported zero for some allocating batches, so
+the byte-array counts above come from the encoder source and the timing
+observations are limited to this emulator.
+
 T2636 keeps the seven-channel scheduler's ordered scan. A prototype
 tracked nonempty channels in a byte and examined only those queues
 while still validating every external credit. Nine paired batches of
