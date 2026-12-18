@@ -86,7 +86,11 @@ def main():
             result['selections'].append(selected)
             with codec_artifacts.fixture_output(args.output / 'selection.progress.json', exclusive=False) as progress:
                 progress.write(json.dumps(result).encode())
-            print('SELECTED', scene['scene'], encoder, selected['selected_quantizer'], flush=True)
+            quantizer = selected['selected_quantizer']
+            if quantizer is None:
+                print('NO QUALITY MATCH', scene['scene'], encoder, '(no tested quantizer met the quality floor)', flush=True)
+            else:
+                print('SELECTED', scene['scene'], encoder, quantizer, flush=True)
 
     result['completed'] = True
     with codec_artifacts.fixture_output(args.output / 'selection.json', exclusive=True) as output:

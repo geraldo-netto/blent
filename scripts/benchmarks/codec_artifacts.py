@@ -21,6 +21,13 @@ def completed_selections(document):
     return document['selections']
 
 
+def require_quality_match(selected):
+    if selected['selected_quantizer'] is None:
+        scene, encoder = selected['scene'], selected['encoder']
+        raise ValueError(f'No eligible quality match for {scene} / {encoder}: '
+                         'no tested quantizer met the quality floor')
+
+
 def digest(path):
     with Path(path).open('rb') as source:
         return hashlib.file_digest(source, 'sha256').hexdigest()
@@ -126,6 +133,7 @@ def identity(row, scene, encoder, quantizer):
 
 
 def selection(selected, corpus, meta):
+    require_quality_match(selected)
     chosen = selected['selection']
     result = Path(chosen['path'])
     row = json.loads(result.read_text())

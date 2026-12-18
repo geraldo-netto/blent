@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""T400: preserve selected encoded access units in versioned decoder fixtures."""
+"""T400: export a completed codec search when every selected encoder and scene has a quality match."""
 import codec_artifacts as ARTIFACTS
 import argparse
 import json
@@ -20,10 +20,15 @@ def main():
     parser.add_argument('--corpus', type=Path, required=True)
     parser.add_argument('--output', type=Path, required=True)
     args = parser.parse_args()
-    args.output.mkdir()
+    selections = ARTIFACTS.completed_selections(json.loads(args.selection.read_text()))
+    if not selections:
+        raise ValueError('No eligible quality matches in codec selection')
+    for selected in selections:
+        ARTIFACTS.require_quality_match(selected)
     meta = json.loads((args.corpus / 'metadata.json').read_text())
+    args.output.mkdir()
     results = []
-    for selected in ARTIFACTS.completed_selections(json.loads(args.selection.read_text())):
+    for selected in selections:
         row, source, _ = ARTIFACTS.selection(selected, args.corpus, meta)
         codec = row['stream']['codec_name']
         base = args.output / f'{row["scene"]}-{row["encoder"]}'

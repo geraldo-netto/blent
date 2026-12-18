@@ -2,7 +2,7 @@
 """T400: paced raw-input admission to stock FFmpeg framecrc packet delivery."""
 import codec_host as HOST
 import argparse
-from codec_artifacts import completed_selections, document
+from codec_artifacts import completed_selections, document, require_quality_match
 import json
 from pathlib import Path
 import profile_process as owned
@@ -16,8 +16,9 @@ def planned(selections, trials, encoders, scenes):
     if not rows:
         raise ValueError('no matching encoders in selection')
     for item in rows:
-        if item['selected_quantizer'] is None or item['scene'] not in scenes:
-            raise ValueError(f'No eligible quality match for {item["encoder"]}')
+        require_quality_match(item)
+        if item['scene'] not in scenes:
+            raise ValueError(f'Unknown corpus scene {item["scene"]} for {item["encoder"]}')
     return rows
 
 

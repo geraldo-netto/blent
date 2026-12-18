@@ -1,6 +1,7 @@
 """Codec fixture and measurement regressions."""
 import hashlib
-from contextlib import nullcontext
+from contextlib import nullcontext, redirect_stdout
+import io
 import json
 from pathlib import Path
 import struct
@@ -165,6 +166,49 @@ class CodecDeliveryTests(unittest.TestCase):
                 with patch.object(sys, 'argv', argv), self.subTest(count=count), self.assertRaises(ValueError):
                     cli.main()
                 self.assertFalse((root/'output').exists())
+
+    def test_t2409_fixture_export_preflights_every_requested_match(self):
+        cli = load('codec-fixtures')
+        good = dict(encoder='libx264', scene='text', selected_quantizer=8, selection={'result': {}})
+        exhausted = dict(good, encoder='libx265', selected_quantizer=None, selection=None)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root/'metadata.json').write_text('{}')
+            cases = [([], 'No eligible quality matches in codec selection'),
+                     ([exhausted], 'No eligible quality match for text / libx265'),
+                     ([good, exhausted], 'No eligible quality match for text / libx265')]
+            for selections, diagnostic in cases:
+                output = root / f'output-{len(selections)}'
+                args = ['fixtures', '--corpus', str(root), '--selection', str(root/'selection.json'),
+                        '--output', str(output)]
+                document = dict(completed=True, selections=selections)
+                (root/'selection.json').write_text(json.dumps(document))
+                with self.subTest(count=len(selections)), patch.object(sys, 'argv', args), \
+                        patch.object(ARTIFACTS, 'selection', wraps=ARTIFACTS.selection) as verify:
+                    with self.assertRaisesRegex(ValueError, diagnostic):
+                        cli.main()
+                    self.assertFalse(output.exists())
+                    verify.assert_not_called()
+
+    def test_t2409_search_reports_exhaustion_without_claiming_a_selection(self):
+        good = dict(encoder='libx264', scene='text', selected_quantizer=8, selection={'result': {}})
+        exhausted = dict(good, encoder='libx265', selected_quantizer=None, selection=None)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root/'metadata.json').write_text(json.dumps(dict(scenes=[dict(scene='text')])))
+            output = root/'output'
+            args = ['match', '--corpus', str(root), '--sweep', str(root), '--output', str(output)]
+            stdout = io.StringIO()
+            with patch.object(sys, 'argv', args), patch.object(HOST, 'ENCODERS', ('libx264', 'libx265')), \
+                    patch.object(MATCH, 'measure', return_value=({}, 'reference')), \
+                    patch.object(MATCH, 'select', side_effect=[good, exhausted]), redirect_stdout(stdout):
+                MATCH.main()
+            report = json.loads((output/'selection.json').read_text())
+            self.assertTrue(report['completed'])
+            self.assertEqual(report['selections'], [good, exhausted])
+            self.assertIn('SELECTED text libx264 8', stdout.getvalue())
+            self.assertIn('NO QUALITY MATCH text libx265', stdout.getvalue())
+            self.assertNotIn('SELECTED text libx265', stdout.getvalue())
 
     def test_t2350_oversized_completed_line_and_surplus_records_rejected(self):
         import codec_latency
