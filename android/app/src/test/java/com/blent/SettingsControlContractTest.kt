@@ -1,5 +1,6 @@
 package com.blent
 
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
@@ -18,6 +19,24 @@ import org.robolectric.annotation.LooperMode
 @LooperMode(LooperMode.Mode.PAUSED)
 class SettingsControlContractTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test fun t2425NonPresetFrameRateIsVisibleWithoutAnOverride() {
+        val hostRate = mutableIntStateOf(10)
+        val events = mutableListOf<SettingsEvent>()
+        compose.setContent { BlentTheme {
+            SettingsSheet(SettingsValues(fps = hostRate.intValue), null, {}, false, {}, onSettingsEvent = events::add)
+        } }
+        for (rate in listOf(10, 45, 89)) {
+            compose.runOnIdle { hostRate.intValue = rate }
+            compose.onNodeWithText("Frame rate ($rate fps)").performScrollTo().assertIsDisplayed()
+            compose.onNodeWithText("Apply video changes").performScrollTo().performClick()
+            compose.runOnIdle { assertTrue("Viewing $rate fps created a stream override", events.isEmpty()) }
+        }
+        compose.runOnIdle { hostRate.intValue = 60 }
+        compose.onNodeWithText("Frame rate").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("60 fps").assertIsSelected()
+        compose.onNodeWithText("Frame rate (89 fps)").assertDoesNotExist()
+    }
 
     @Test fun t2121VideoPacingSwitchPersistsAndRestoresTheReceiverChoice() {
         val prefs = Prefs(RuntimeEnvironment.getApplication())

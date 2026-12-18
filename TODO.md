@@ -216,7 +216,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2425 | open | low | small | android/app/src/main/java/com/blent/SettingsSheet.kt:243 offers only 30, 60 and 90 FPS and omits the current value for other supported rates. Show the effective host or draft rate without creating an override. Cover 10, 45, 89 and a preset. |
 | T2427 | open | low | small | android/app/src/main/java/com/blent/ActivityWindowPolicy.kt:93 assigns a tilt listener after its initialization block cleared it as unavailable. Future start attempts can return early with a disabled listener. Retain only an enabled listener and cover unavailable-then-available and stop/restart. |
 | T2430 | open | low | small | android/app/src/main/java/com/blent/AudioPreferencesStore.kt:24 exposes a forwarding AudioPreferences.save extension with no production caller. Use the authoritative preferences store directly and preserve its persistence checks. |
 | T2472 | open | low | small | android/app/src/main/java/com/blent/ControlSession.kt:347 retains a rendered-frame overload without the current-receipt predicate. The production SessionCoordinator uses the receipt-bound path. Remove the obsolete overload and preserve stale acknowledgement rejection on the live API. |

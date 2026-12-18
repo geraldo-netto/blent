@@ -242,12 +242,14 @@ private fun BitrateControls(bitrateMbps: Float, onBitrateChange: (Float) -> Unit
 
 @Composable
 private fun FrameRateControls(fpsChoice: Int, onFpsChange: (Int) -> Unit) {
-    Text("Frame rate", fontSize = 14.sp, color = Color(0xFFB0B0C0))
+    val presets = listOf(30, 60, 90)
+    val label = if (fpsChoice in presets) "Frame rate" else "Frame rate ($fpsChoice fps)"
+    Text(label, fontSize = 14.sp, color = Color(0xFFB0B0C0))
     Spacer(Modifier.height(8.dp))
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         // Blent supports at most 90 FPS. The host also validates the
         // selected resolution/FPS against the generated EDID clock limit.
-        listOf(30, 60, 90).forEach { f ->
+        presets.forEach { f ->
             FilterChip(
                 selected = fpsChoice == f,
                 onClick = { onFpsChange(f) },
