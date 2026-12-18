@@ -12,6 +12,9 @@ internal class AudioPlaybackQueue(targetMs: Int, private val clock: () -> Long) 
     private var phase = 0L
     private var ppm = 0
     private var measured: Int? = null
+    // The sole renderer borrows this array until its native write settles.
+    // Offers, resets and pauses never mutate renderer scratch.
+    private var correctionSamples: ShortArray? = null
     // One socket reader may be inside receive while the renderer clears the
     // queue. Its earlier read cannot reintroduce PCM from before focus loss.
     class FocusEpoch
@@ -44,6 +47,7 @@ internal class AudioPlaybackQueue(targetMs: Int, private val clock: () -> Long) 
     }
     @Synchronized fun driftDescription(): String = measured?.let { "Native drift correction: $it ppm" }
         ?: "Native clock drift unmeasured (warming, reset or unavailable)"
+    /** The sole renderer settles the returned write before polling for fresh samples. */
     @Synchronized fun poll(): PlaybackChunk? {
         advance()
         trimSurplus()
@@ -69,7 +73,7 @@ internal class AudioPlaybackQueue(targetMs: Int, private val clock: () -> Long) 
         if (ppm == 0 && phase == 0L && offset == 0) blocks.first().samples else interpolate(step)
 
     private fun interpolate(step: Long): ShortArray {
-        val samples = ShortArray(960)
+        val samples = correctionSamples ?: ShortArray(960).also { correctionSamples = it }
         for (frame in 0 until 480) {
             val position = phase + frame * step
             val index = position / 1_000_000

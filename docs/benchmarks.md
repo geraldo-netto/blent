@@ -807,6 +807,25 @@ short reads, invalid counters and focus epoch changes during a read.
 
 ### Corrected audio queue rendering
 
+T2464 lets the sole Android renderer reuse one 960-sample array for
+interpolated output, including a nonzero integer offset when drift
+returns to zero. The first corrected block allocates 1,920 payload
+bytes for that playback session. A partial write borrows the same
+array until it finishes or the writer retires, and queue resets leave
+the borrowed samples untouched. Aligned playback transfers the
+original fully consumed PCM block.
+
+Two private API 36 app launches generated 14 paired 2,400-tick trials
+per rate. At +1,000 ppm the 2,397 outputs included 2,200 corrected
+blocks. The median process allocation delta went from 5.05 MB to
+0.66 MB, and median thread CPU was 77.61 and 77.26 ms per batch. At
+−1,000 ppm the results were 5.01 to 0.66 MB and 78.03 to 77.36 ms.
+The zero-rate control transferred all 2,397 original arrays and
+reported the same 0.59 MB allocation delta in both runs. The fixture
+verified every rendered sample and metadata through three synthetic
+write slices. A hosted playback regression drives real partial and
+zero-progress branches before checking retirement and array reuse.
+
 T2626 resolves interleaved channel offsets once per contributing frame.
 It reads across queue blocks only when a fractional sample actually
 straddles the boundary. Integral samples copy one channel span.

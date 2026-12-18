@@ -116,6 +116,48 @@ class AudioOutputTest {
         assertEquals(1, focus.closes)
     }
 
+    private fun seedCorrected(queue: AudioPlaybackQueue, base: Int) {
+        repeat(3) { block -> queue.offer(AudioBlock(ShortArray(960) { (base + block * 960 + it).toShort() })) }
+        // An integer offset remains when drift returns to zero.
+        AudioPlaybackQueue::class.java.getDeclaredField("offset").apply { isAccessible = true }.setInt(queue, 1)
+    }
+
+    @Test fun t2464_correctedSamplesReuseOnlyAfterTheOriginalPartialWriteRetires() = runBlocking {
+        val track = Track()
+        val queue = AudioPlaybackQueue(20) { 0 }
+        seedCorrected(queue, 100)
+        val first = queue.poll()!!
+        val original = first.samples.clone()
+        assertEquals(102.toShort(), original[0])
+        AudioOutput(AudioBufferBudget(20), { track }, Focus()) { 0 }.use { output ->
+            assertEquals(SpeakerWrite.Written, output.write(first.samples, first.at, first.discontinuity))
+            val received = ShortArray(960)
+            java.nio.ByteBuffer.wrap(track.data.toByteArray()).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(received)
+            assertArrayEquals(original, received)
+
+            val second = queue.poll()!!
+            val snapshot = second.samples.clone()
+            assertEquals(1062.toShort(), snapshot[0])
+            var calls = 0
+            track.result = { OutputWrite(if (calls++ == 0) 2 else 0) }
+            val writer = launch(start = CoroutineStart.UNDISPATCHED) {
+                output.write(second.samples, second.at, second.discontinuity)
+            }
+            assertEquals(2, calls)
+            assertSame(second.samples, track.borrowed)
+            queue.pause()
+            assertArrayEquals(snapshot, second.samples)
+            writer.cancelAndJoin()
+            assertEquals(1924, track.data.size())
+
+            seedCorrected(queue, 400)
+            val replacement = queue.poll()!!
+            assertEquals(402.toShort(), replacement.samples[0])
+            assertSame("T2464 successful write did not return corrected scratch", first.samples, second.samples)
+            assertSame("T2464 cancelled write did not retire before reuse", second.samples, replacement.samples)
+        }
+    }
+
     @Test fun t720_nativeEpochChangesOnFlushPauseAndRecreation() = runBlocking {
         val focus = Focus(); val first = Track(); val second = Track(); var opens = 0
         first.stamp = AudioClockSample(8, 480, 10_000_001); second.stamp = first.stamp
