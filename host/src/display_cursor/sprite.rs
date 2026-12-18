@@ -166,19 +166,14 @@ fn valid(img: &xfixes::GetCursorImageReply) -> bool {
         && img.cursor_image.len() == usize::from(img.width) * usize::from(img.height)
 }
 fn upload(c: &X, pix: u32, gc: u32, img: &xfixes::GetCursorImageReply) -> Result<()> {
+    const ROWS_PER_UPLOAD: usize = 8;
     let little = c.setup().image_byte_order == ImageOrder::LSB_FIRST;
     let width = usize::from(img.width);
-    for (index, rows) in img.cursor_image.chunks(width * 8).enumerate() {
-        let bytes: Vec<_> = rows
-            .iter()
-            .flat_map(|pixel| {
-                if little {
-                    pixel.to_le_bytes()
-                } else {
-                    pixel.to_be_bytes()
-                }
-            })
-            .collect();
+    let pixels_per_upload = width * ROWS_PER_UPLOAD;
+    let capacity = pixels_per_upload.min(img.cursor_image.len()) * size_of::<u32>();
+    let mut bytes = Vec::with_capacity(capacity);
+    for (index, rows) in img.cursor_image.chunks(pixels_per_upload).enumerate() {
+        encode_pixels(&mut bytes, rows, little);
         c.put_image(
             ImageFormat::Z_PIXMAP,
             pix,
@@ -186,7 +181,7 @@ fn upload(c: &X, pix: u32, gc: u32, img: &xfixes::GetCursorImageReply) -> Result
             img.width,
             (rows.len() / width) as u16,
             0,
-            (index * 8) as i16,
+            (index * ROWS_PER_UPLOAD) as i16,
             0,
             32,
             &bytes,
@@ -194,4 +189,114 @@ fn upload(c: &X, pix: u32, gc: u32, img: &xfixes::GetCursorImageReply) -> Result
         .check()?;
     }
     Ok(())
+}
+
+fn encode_pixels(bytes: &mut Vec<u8>, pixels: &[u32], little: bool) {
+    bytes.clear();
+    if little {
+        bytes.extend(pixels.iter().copied().flat_map(u32::to_le_bytes));
+    } else {
+        bytes.extend(pixels.iter().copied().flat_map(u32::to_be_bytes));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn t2580_scratch_reuses_capacity_and_emits_both_image_byte_orders() {
+        let mut bytes = Vec::with_capacity(16);
+        let pixels = [0xA1B2_C3D4, 0x1122_3344];
+        encode_pixels(&mut bytes, &pixels, true);
+        assert_eq!(bytes, [0xD4, 0xC3, 0xB2, 0xA1, 0x44, 0x33, 0x22, 0x11]);
+        encode_pixels(&mut bytes, &pixels[..1], false);
+        assert_eq!(bytes, [0xA1, 0xB2, 0xC3, 0xD4]);
+        assert_eq!(bytes.capacity(), 16);
+    }
+
+    #[test]
+    fn t2580_native_upload_preserves_full_and_partial_chunks() {
+        const CHILD: &str = "BLENT_CURSOR_UPLOAD_FIXTURE";
+        if std::env::var_os(CHILD).is_none() {
+            let status = std::process::Command::new("xvfb-run")
+                .arg("-a")
+                .arg(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    std::thread::current().name().unwrap(),
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
+        let (c, screen) = X::connect(None).unwrap();
+        let sprite = Sprite::new(&c, screen).unwrap();
+        for height in [511, 512] {
+            check_native_upload(&c, &sprite, height);
+        }
+    }
+
+    fn check_native_upload(c: &X, sprite: &Sprite, height: u16) {
+        let image = xfixes::GetCursorImageReply {
+            sequence: 0,
+            length: 0,
+            x: 0,
+            y: 0,
+            width: 512,
+            height,
+            xhot: 0,
+            yhot: 0,
+            cursor_serial: 0,
+            cursor_image: (0..512 * u32::from(height))
+                .map(|index| index.wrapping_mul(0x0102_0304) ^ 0xA1B2_C3D4)
+                .collect(),
+        };
+        assert!(valid(&image));
+        let pixmap = c.generate_id().unwrap();
+        c.create_pixmap(32, pixmap, sprite.win, image.width, height)
+            .unwrap()
+            .check()
+            .unwrap();
+        let (result, counts) =
+            crate::allocation_probe::measure(|| upload(c, pixmap, sprite.gc, &image));
+        result.unwrap();
+        println!(
+            "512x{height}: {} allocations, {} reallocations, {} requested bytes",
+            counts.allocations, counts.reallocations, counts.requested_bytes
+        );
+        let invalid_gc = c.generate_id().unwrap();
+        assert!(upload(c, pixmap, invalid_gc, &image).is_err());
+        check_native_pixels(c, pixmap, &image);
+        c.free_pixmap(pixmap).unwrap().check().unwrap();
+    }
+
+    fn check_native_pixels(c: &X, pixmap: u32, image: &xfixes::GetCursorImageReply) {
+        let reply = c
+            .get_image(
+                ImageFormat::Z_PIXMAP,
+                pixmap,
+                0,
+                0,
+                image.width,
+                image.height,
+                u32::MAX,
+            )
+            .unwrap()
+            .reply()
+            .unwrap();
+        assert_eq!(reply.data.len(), image.cursor_image.len() * 4);
+        let little = c.setup().image_byte_order == ImageOrder::LSB_FIRST;
+        for (bytes, &pixel) in reply.data.chunks_exact(4).zip(&image.cursor_image) {
+            let expected = if little {
+                pixel.to_le_bytes()
+            } else {
+                pixel.to_be_bytes()
+            };
+            assert_eq!(bytes, expected);
+        }
+    }
 }
