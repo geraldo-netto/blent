@@ -2167,6 +2167,33 @@ needed a splice, and the synthetic joined units saved no socket calls.
 The current join behavior remains exercised by the stock decode hash,
 available-sequence fallback and fragmented stream checks.
 
+### Synchronous decoder slot input (T2665)
+
+The tablet keeps reusable heap staging for synchronous codec input.
+A private API 36 app replayed H.264 IDRs of 538,799 and 1,794,317
+bytes through the production heap reader and the benchmark-only
+`ChannelPacketReader`. Both filled actual `c2.goldfish.h264.decoder`
+slots through the production queue boundary. Across two launches,
+six frames per run and 14 pairs per case, both paths matched the
+expected output timestamps and sampled decoded bytes for 672 output
+frames. Every original codec completed its own drain and release.
+
+| IDR size and link | Receiver CPU per batch, heap / direct | Sampled peak managed heap increase, heap / direct | Median slot hold, heap / direct |
+|---|---:|---:|---:|
+| 538,799 B, bulk | 2.47 / 1.57 ms | 1.38 / 0.57 MB | 1.02 / 2.05 ms |
+| 538,799 B, paced | 3.82 / 3.54 ms | 0.88 / 0.09 MB | 1.01 / 37.61 ms |
+| 1,794,317 B, bulk | 4.81 / 3.26 ms | 4.53 / 1.83 MB | 1.05 / 2.26 ms |
+| 1,794,317 B, paced | 7.13 / 5.01 ms | 2.84 / 0.15 MB | 2.06 / 45.83 ms |
+
+Paced trials delayed each of 16 payload chunks by 2 ms. Heap values
+are sampled process deltas after submissions. Reusable payload
+staging reached 808,206 and 2,691,483 bytes for the two sizes. Direct
+input saved receiver CPU and staging, and kept the native slot
+borrowed while the paced socket finished. The owned loopback fixture
+measures transport and codec input, with separate hosted checks for
+prefix admission, incomplete payloads, deadlines, cancellation and
+reader retirement.
+
 ### Encoded storage charge admission (T2528)
 
 The host retains the mutex that guards each backing's storage charge. On a

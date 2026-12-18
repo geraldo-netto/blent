@@ -101,7 +101,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2665 | open | low | small | After replay prefix fix T2723, android/app/src/main/java/com/blent/DecoderInput.kt:17 copies from VideoPacketReader into a synchronous codec slot. Reuse the T403 ChannelPacketReader replay to measure CPU, heap peak and input-slot hold under large IDRs and slow sockets. Historical latency showed no useful gain (docs/architecture.md). Keep staging unless the new resource measurements justify direct read. Preserve validated prefix, complete-only queue, arrival timing, absolute deadline, channel close and final codec retirement. |
 
 ## Tablet NFC sharing
 
