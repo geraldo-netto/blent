@@ -309,6 +309,8 @@ fn rejected_publish(name: &str, notes: bool, expected: &str) {
         "#!/bin/sh\ntouch build-called\nexit 42\n",
     );
     sandbox.script("bin/git", "#!/bin/sh\n[ \"$1\" != rev-parse ]\n");
+    let lock = "scripts/release-lock.sh";
+    sandbox.write(lock, &std::fs::read_to_string(repo().join(lock)).unwrap());
     let script = std::fs::read_to_string(repo().join("scripts/publish-release.sh")).unwrap();
     let script = sandbox.script("scripts/publish-release.sh", &script);
     let mut cmd = Command::new(script);
@@ -579,14 +581,16 @@ fn system_setup_fixture(name: &str) -> Sandbox {
         .replace("/etc/", &format!("{}/etc/", sandbox.0.display()))
         .replace("/sys/", &format!("{}/sys/", sandbox.0.display()));
     sandbox.write("Makefile", &makefile);
-    sandbox.write(
+    for script in [
+        "scripts/config-file.sh",
         "scripts/gpu-boot-order.sh",
-        &std::fs::read_to_string(repo().join("scripts/gpu-boot-order.sh")).unwrap(),
-    );
-    sandbox.write(
         "scripts/setup-evdi.sh",
-        &std::fs::read_to_string(repo().join("scripts/setup-evdi.sh")).unwrap(),
-    );
+    ] {
+        sandbox.write(
+            script,
+            &std::fs::read_to_string(repo().join(script)).unwrap(),
+        );
+    }
     // T2016: `make setup-system` runs the unified privileged transaction.
     let root = sandbox.0.display().to_string();
     sandbox.write(
