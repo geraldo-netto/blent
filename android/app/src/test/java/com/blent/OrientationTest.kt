@@ -21,6 +21,38 @@ import org.robolectric.util.ReflectionHelpers
 // Compose dispatcher from rule.setContent tests after Robolectric resets loopers.
 @Config(sdk = [27, 34], instrumentedPackages = ["androidx.compose.ui.platform"])
 class OrientationTest {
+    @Test fun t2427MissingTiltSensorCanBeRetriedAndRestarted() {
+        val controller = Robolectric.buildActivity(android.app.Activity::class.java).setup()
+        val activity = controller.get()
+        val prefs = Prefs(activity).apply { orientation = Prefs.ORIENTATION_AUTO }
+        val manager = activity.getSystemService(Context.SENSOR_SERVICE) as SensorManager
+        val sensors = shadowOf(manager)
+        manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let(sensors::removeSensor)
+        val originalRegistrations = sensors.listeners.toSet()
+        val policy = ActivityWindowPolicy(activity, prefs)
+        try {
+            policy.start()
+            assertNull("T2427 unavailable tilt listener prevented retry", tiltListener(policy))
+            assertEquals(originalRegistrations, sensors.listeners.toSet())
+            sensors.addSensor(org.robolectric.shadows.ShadowSensor.newInstance(Sensor.TYPE_ACCELEROMETER))
+            policy.applyOrientation()
+            val first = checkNotNull(tiltListener(policy))
+            assertEquals(1, (sensors.listeners.toSet() - originalRegistrations).size)
+            policy.applyOrientation()
+            assertSame(first, tiltListener(policy))
+            assertEquals(1, (sensors.listeners.toSet() - originalRegistrations).size)
+            policy.stop()
+            assertNull(tiltListener(policy))
+            assertEquals(originalRegistrations, sensors.listeners.toSet())
+            policy.start()
+            assertNotSame(first, checkNotNull(tiltListener(policy)))
+            assertEquals(1, (sensors.listeners.toSet() - originalRegistrations).size)
+        } finally { policy.stop(); controller.pause().stop().destroy() }
+    }
+
+    private fun tiltListener(policy: ActivityWindowPolicy): OrientationEventListener? =
+        ReflectionHelpers.getField(policy, "tiltListener")
+
     @Test fun t497_manualOrientationReplacesSensorPolicyAndSurvivesStop() {
         val app = RuntimeEnvironment.getApplication()
         val prefs = Prefs(app).apply { checkUpdates = false }

@@ -95,12 +95,15 @@ internal class ActivityWindowPolicy(private val activity: Activity, private val 
         val display = activity.windowManager.defaultDisplay
         val size = android.graphics.Point().also { display.getRealSize(it) }
         val naturalLandscape = OrientationPolicy.naturallyLandscape(size.x, size.y, display.rotation)
-        tiltListener = object : android.view.OrientationEventListener(activity) {
+        val listener = object : android.view.OrientationEventListener(activity) {
             override fun onOrientationChanged(orientation: Int) {
                 val want = OrientationPolicy.landscapeForSensor(orientation, naturalLandscape) ?: return
                 if (activity.requestedOrientation != want) activity.requestedOrientation = want
             }
-        }.also { if (it.canDetectOrientation()) it.enable() else tiltListener = null }
+        }
+        if (!listener.canDetectOrientation()) return
+        listener.enable()
+        tiltListener = listener
     }
 
     fun stopTiltListener() {
