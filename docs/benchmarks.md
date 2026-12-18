@@ -824,6 +824,18 @@ with three exact repeats. Normalization took 54.8 versus 34.6 ns per
 packet on that stream and produced byte-identical output. Android encoder
 repeat frequency varies with the source codec.
 
+T2417 resolves the Android camera transform uniform once when the
+scaler links its EGL program. A new scaler resolves its own uniform.
+A missing transform fails initialization and retires the program.
+Uniform locations are fixed through one successful program link.
+[OpenGL ES 2.0 specification, section 2.10](https://registry.khronos.org/OpenGL/specs/es/2.0/es_full_spec_2.0.pdf#page=45).
+
+The private API 36 EGL replay drew 12 synthetic frames on each of
+three freshly opened contexts in two app launches. Each of the 72
+before-and-after frame pairs had identical RGB bytes. Transform
+lookups went from 12 to one per program. The replay measured lookup
+counts, with actual camera capture timing outside this scope.
+
 T2618 sends one changed camera SPS with borrowed packet spans on
 either side. The normalized packet owns the replacement header
 until its final write. It assembles a bounded contiguous packet

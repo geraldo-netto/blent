@@ -20,6 +20,7 @@ public final class CameraScale implements AutoCloseable {
     private EGLContext context = EGL_NO_CONTEXT;
     private EGLSurface window = EGL_NO_SURFACE;
     private int texture, program;
+    private int matrixLocation;
     private SurfaceTexture image;
     private Surface surface;
 
@@ -118,6 +119,8 @@ public final class CameraScale implements AutoCloseable {
         int[] ok = new int[1];
         glGetProgramiv(program, GL_LINK_STATUS, ok, 0);
         if (ok[0] == 0) throw new IllegalStateException(glGetProgramInfoLog(program));
+        matrixLocation = glGetUniformLocation(program, "m");
+        if (matrixLocation < 0) throw new IllegalStateException("Missing camera transform uniform");
         glUseProgram(program);
         points.put(new float[]{-1,-1,1,-1,-1,1,1,1}).position(0);
         int attribute = glGetAttribLocation(program, "p");
@@ -137,7 +140,7 @@ public final class CameraScale implements AutoCloseable {
         if (!frames.tryAcquire(100, TimeUnit.MILLISECONDS)) return;
         image.updateTexImage();
         image.getTransformMatrix(transform);
-        glUniformMatrix4fv(glGetUniformLocation(program, "m"), 1, false, transform, 0);
+        glUniformMatrix4fv(matrixLocation, 1, false, transform, 0);
         glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
         check(EGLExt.eglPresentationTimeANDROID(display, window, image.getTimestamp()));
         check(eglSwapBuffers(display, window));
