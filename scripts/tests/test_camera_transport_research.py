@@ -1,5 +1,6 @@
 """T608: validate research measurements' authentication, bounds and recovery policy."""
 import importlib.util
+import hmac
 import io
 import socket
 import struct
@@ -24,6 +25,17 @@ CAPABILITIES = bytes(15) + bytes([1, 0, 1, 1, 0])
 
 
 class DatagramResearchTests(unittest.TestCase):
+    def test_t2648_delayed_datagrams_keep_their_own_exact_wire_bytes(self):
+        key = bytes(32)
+        packet = b'a' * 1152 + b'b' * 1152 + b'c'
+        datagrams = list(WIRE.fragments(key, 17, packet))
+        self.assertEqual(len(datagrams), 3)
+        for index in reversed(range(3)):
+            payload = packet[index * 1152:(index + 1) * 1152]
+            body = struct.pack('!IHHI', 17, index, 3, 2305) + payload
+            self.assertEqual(datagrams[index], body + hmac.digest(key, body, 'sha256')[:16])
+        self.assertEqual(len({id(datagram) for datagram in datagrams}), 3)
+
     def test_t2475_insertion_does_not_scan_the_reassembly_window(self):
         class NoWindowScan(dict):
             def values(self):

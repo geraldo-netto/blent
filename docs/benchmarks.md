@@ -717,6 +717,22 @@ favor skipping unused previews (T2540), proving an identity luma map
 (T2609). For encoded display data, test T2411 and T2602 together. A faster
 scanner alone leaves the multi-slice copy in place.
 
+### Camera datagram sender allocation experiment (T2648)
+
+The research camera replay still emits one immutable `bytes` object per
+datagram. A candidate packed the header, payload and unchanged authentication
+tag into one owned `bytearray`. The emitted bytes matched at all four tested
+picture sizes, and independently retained datagrams kept their contents after
+the generator finished.
+
+On Linux with CPython 3.12.3, 24 interleaved pairs per size measured generation
+and Python allocation peak in separate passes. For the 2 MiB picture with
+1,821 fragments, the candidate lowered streaming peak from 5,285 to 4,254 B,
+raised median generation time from 3.472 to 4.117 ms, and added 43,704 B when
+every datagram was retained. At 576 B it increased both streaming peak and
+generation time. The measured allocation savings did not justify using the
+candidate in the replay sender.
+
 ### Camera processing
 
 At 1920×1080 with bright luma cycling through 160–235, Auto started at
