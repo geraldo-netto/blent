@@ -492,6 +492,21 @@ three and 10.0 to 9.4 ns, while one-byte fragments kept nine reads and
 changed 19.3 to 20.2 ns. The comparisons exclude packet-body I/O and
 receipt validation.
 
+### Native encoder output reads
+
+T2616 allows up to 8 KiB of read-ahead per native encoder worker.
+After a large packet has drained that buffer, the next packet's header
+and payload read directly from the child pipe. The reader accounts
+each processed packet against Tokio's cooperative budget so buffered
+delivery still yields to control work. Nine paired release trials per
+size used an owned Linux pipe. At 64 B the median read-and-copy time
+fell from 800 to 342 ns per packet. At 64 KiB it changed from 11.46 to
+11.61 µs, while the always-buffered candidate took 13.13 µs. A traced
+257-packet 64 B trial used 514 reads before and four after. At the
+protocol's 8 MiB minus four byte limit, a traced two-packet trial used
+260 versus 259 reads. The read-ahead buffer adds at most 8 KiB of
+retained staging. Each delivered packet still holds its own backing.
+
 ### Shared encoder input
 
 T2523 skips the worker's initial private planes for shared input. Across

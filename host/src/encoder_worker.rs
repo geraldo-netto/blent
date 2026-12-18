@@ -125,9 +125,12 @@ async fn write_controls(
 
 async fn packets(
     job: &Job,
-    mut input: impl tokio::io::AsyncRead + Unpin,
+    input: impl tokio::io::AsyncRead + Unpin,
     output: Output,
 ) -> Result<()> {
+    const READ_AHEAD: usize = 8 * 1024;
+    let mut input = tokio::io::BufReader::with_capacity(READ_AHEAD, input);
+    let mut previous_size = 0;
     let generation = crate::media::EncoderGeneration::new();
     let evidence = output.latency.encoder_started_with_budget(
         &job.encoder,
@@ -143,18 +146,32 @@ async fn packets(
     };
     let codec = crate::media::Codec::from_encoder(&job.encoder);
     loop {
-        let mut header = [0; 5];
-        input
-            .read_exact(&mut header)
-            .await
-            .context("Encoder worker ended before packet")?;
-        let (size, is_idr) = wire::packet_size(header)?;
-        let data = blent::encoded_read::payload(&mut input, size)
-            .await
-            .context("Truncated encoder worker packet")?;
+        // Buffered packets can complete without another cooperative I/O poll.
+        tokio::task::consume_budget().await;
+        // A run of large packets uses their destination storage directly
+        // once any original prefetched bytes have been consumed.
+        let (data, is_idr) = if previous_size >= READ_AHEAD && input.buffer().is_empty() {
+            read_packet(input.get_mut()).await?
+        } else {
+            read_packet(&mut input).await?
+        };
+        previous_size = data.len();
         publisher.encoded(codec, &output.headers, &generation, data.into(), is_idr);
     }
 }
+async fn read_packet(mut input: impl tokio::io::AsyncRead + Unpin) -> Result<(Vec<u8>, bool)> {
+    let mut header = [0; 5];
+    input
+        .read_exact(&mut header)
+        .await
+        .context("Encoder worker ended before packet")?;
+    let (size, is_idr) = wire::packet_size(header)?;
+    let data = blent::encoded_read::payload(&mut input, size)
+        .await
+        .context("Truncated encoder worker packet")?;
+    Ok((data, is_idr))
+}
+
 pub(crate) fn dispatch(mut args: impl Iterator<Item = OsString>) -> Option<Result<()>> {
     if args.next()?.as_os_str() != wire::ARGUMENT {
         return None;

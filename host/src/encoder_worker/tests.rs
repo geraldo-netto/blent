@@ -128,6 +128,108 @@ async fn t819_reader_rejects_truncated_and_oversized_output_before_publication()
     assert!(!packet.generation.load(Ordering::Acquire));
     assert!(config.current().is_some());
 }
+struct PacketReads<'a> {
+    remaining: &'a [u8],
+    reads: &'a std::sync::atomic::AtomicUsize,
+    largest: Option<&'a std::sync::atomic::AtomicUsize>,
+}
+
+impl tokio::io::AsyncRead for PacketReads<'_> {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+        buf: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        if let Some(largest) = self.largest {
+            largest.fetch_max(buf.remaining(), Ordering::Relaxed);
+        }
+        let count = buf.remaining().min(self.remaining.len());
+        buf.put_slice(&self.remaining[..count]);
+        self.remaining = &self.remaining[count..];
+        if count > 0 {
+            self.reads.fetch_add(1, Ordering::Relaxed);
+        }
+        std::task::Poll::Ready(Ok(()))
+    }
+}
+
+#[tokio::test]
+async fn t2616_coalesced_worker_read_keeps_order_and_original_packet_backings() {
+    let (output, mut receiver) = output();
+    let messages = [b"first".as_slice(), b"second", b"third"];
+    let mut bytes = Vec::new();
+    for message in messages {
+        write_packet(&mut bytes, message, false).unwrap();
+    }
+    let reads = std::sync::atomic::AtomicUsize::new(0);
+    let input = PacketReads {
+        remaining: &bytes,
+        reads: &reads,
+        largest: None,
+    };
+    let closed = packets(&job(), input, output).await;
+    assert_eq!(
+        closed.unwrap_err().to_string(),
+        "Encoder worker ended before packet"
+    );
+    assert_eq!(reads.load(Ordering::Relaxed), 1);
+    let mut held = Vec::new();
+    for (sequence, expected) in messages.into_iter().enumerate() {
+        let packet = receiver.recv().await.unwrap();
+        assert_eq!(packet.seq as usize, sequence);
+        assert_eq!(packet.data.as_ref(), expected);
+        held.push(packet);
+    }
+    assert_eq!(held[0].data.as_ref(), b"first");
+}
+
+#[tokio::test]
+async fn t2616_buffered_packets_yield_to_worker_control() {
+    tokio::spawn(async {
+        let (output, _receiver) = output();
+        let mut bytes = Vec::new();
+        for _ in 0..256 {
+            write_packet(&mut bytes, b"p", false).unwrap();
+        }
+        let reads = std::sync::atomic::AtomicUsize::new(0);
+        let input = PacketReads {
+            remaining: &bytes,
+            reads: &reads,
+            largest: None,
+        };
+        let request = job();
+        let mut work = Box::pin(packets(&request, input, output));
+        assert!(futures_util::poll!(work.as_mut()).is_pending());
+        assert_eq!(reads.load(Ordering::Relaxed), 1);
+    })
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn t2616_consecutive_large_worker_packets_bypass_read_ahead() {
+    let (output, mut receiver) = output();
+    let size = 16 * 1024;
+    let messages = [vec![17; size], vec![22; size], vec![33; 5], vec![44; 6]];
+    let mut bytes = Vec::new();
+    for message in &messages {
+        write_packet(&mut bytes, message, false).unwrap();
+    }
+    let reads = std::sync::atomic::AtomicUsize::new(0);
+    let largest = std::sync::atomic::AtomicUsize::new(0);
+    let input = PacketReads {
+        remaining: &bytes,
+        reads: &reads,
+        largest: Some(&largest),
+    };
+    assert!(packets(&job(), input, output).await.is_err());
+    assert_eq!(largest.load(Ordering::Relaxed), size);
+    for expected in messages {
+        let packet = receiver.recv().await.unwrap();
+        assert_eq!(packet.data.as_ref(), expected);
+    }
+}
+
 #[tokio::test]
 async fn t819_shared_worker_death_hang_restart_and_final_lease_retirement() {
     let mut producer = crate::encoder::raw_tests::Producer::new();
