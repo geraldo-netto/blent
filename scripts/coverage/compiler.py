@@ -3,74 +3,75 @@
 import json
 import os
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import tempfile
 
 
+def c_sources(arguments):
+    return [Path(arg).resolve() for arg in arguments if arg.endswith('.c') and Path(arg).is_file()]
+
+
 def compilation(arguments):
-    sources = [Path(arg) for arg in arguments if arg.endswith('.c') and Path(arg).is_file()]
+    sources = c_sources(arguments)
     if not sources or '-o' not in arguments:
         return None
     index = arguments.index('-o') + 1
     if index >= len(arguments):
         return None
-    return Path(arguments[index]).absolute()
+    return Path(arguments[index]).absolute(), sources
 
 
-def capture_notes(output, destination):
-    prefix = output.name.removesuffix('.o')
-    notes = list(output.parent.glob(prefix + '*.gcno'))
-    if not notes:
-        raise ValueError(f'compiler produced no coverage notes for {output}')
-    for note in notes:
-        shutil.copy2(note, destination / note.name)
+def capture_notes(destination, sources):
+    notes = sorted(destination.glob('*.gcno'))
+    if len(notes) != len(sources):
+        raise ValueError(f'compiler produced {len(notes)} coverage notes for {len(sources)} C inputs')
     return [note.name for note in notes]
 
 
-def owned_compilation(arguments, root):
+def owned_compilation(sources, root):
     directories = [root / name for name in ['host/evdi', 'host/accessory', 'host/tests', 'scripts/benchmarks']]
-    sources = [Path(arg).resolve() for arg in arguments if arg.endswith('.c') and Path(arg).is_file()]
     return any(source.is_relative_to(directory) for source in sources for directory in directories)
 
 
 def compile_with_profile(compiler, arguments, report, root=None):
-    output = compilation(arguments)
-    if output is None or (root is not None and not owned_compilation(arguments, root)):
+    invocation = compilation(arguments)
+    if invocation is None:
+        return subprocess.run([compiler, *arguments], check=False).returncode
+    output, sources = invocation
+    if root is not None and not owned_compilation(sources, root):
         return subprocess.run([compiler, *arguments], check=False).returncode
     report.mkdir(parents=True, exist_ok=True)
-    destination = Path(tempfile.mkdtemp(prefix='c-', dir=report))
-    command = [compiler, *arguments, '--coverage', '-fprofile-update=atomic',
-               '-fprofile-dir=' + str(destination / 'counters')]
+    destination = Path(tempfile.mkdtemp(prefix='c-', dir=report.resolve()))
+    command = [compiler, *arguments, '--coverage', '-fprofile-update=atomic', '-dumpdir', str(destination) + os.sep]
     result = subprocess.run(command, check=False)
     if result.returncode:
         return result.returncode
-    notes = capture_notes(output, destination)
-    (destination / 'compile.json').write_text(json.dumps(dict(command=command, notes=notes)) + '\n')
+    notes = capture_notes(destination, sources)
+    (destination / 'compile.json').write_text(json.dumps(dict(command=command, output=str(output), notes=notes)) + '\n')
     return 0
 
 
-def pair_counter(note, counters):
-    suffix = note.with_suffix('.gcda').name
-    matches = [path for path in counters.rglob('*.gcda') if path.name.endswith(suffix)]
-    if len(matches) > 1:
-        raise ValueError(f'ambiguous counter match: {note}')
-    if matches:
-        shutil.copy2(matches[0], note.with_suffix('.gcda'))
+def invocation_notes(directory, manifest):
+    expected = json.loads(manifest.read_text())['notes']
+    notes = sorted(directory.glob('*.gcno'))
+    if not notes or [note.name for note in notes] != expected:
+        raise ValueError(f'coverage notes differ from original compiler invocation: {directory}')
+    counters = {note.with_suffix('.gcda') for note in notes}
+    unexpected = set(directory.rglob('*.gcda')) - counters
+    if unexpected:
+        raise ValueError(f'unexpected or ambiguous coverage counter: {min(unexpected)}')
+    return notes
 
 
 def export_reports(report):
     outputs = []
-    for directory in sorted(report.glob('c-*')):
-        notes = list(directory.glob('*.gcno'))
-        if not notes:
-            continue
-        for note in notes:
-            pair_counter(note, directory / 'counters')
+    for manifest in sorted(report.resolve().glob('c-*/compile.json')):
+        directory = manifest.parent
+        notes = invocation_notes(directory, manifest)
         subprocess.run(['gcov', '--json-format', *map(str, notes)], cwd=directory, check=True,
                        stdout=subprocess.DEVNULL)
-        outputs.extend(directory.glob('*.gcov.json.gz'))
+        outputs.extend(note.with_suffix('.gcov.json.gz') for note in notes)
     return sorted(outputs)
 
 

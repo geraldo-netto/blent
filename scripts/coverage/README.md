@@ -192,8 +192,13 @@ Before measuring, create a source snapshot:
 Keep sources unchanged until the measurements and report are complete. Collect
 Rust with the fresh-target collector below, once with `--all-features` and once
 without it; preserve both reports to cover the CLI-only build.
-GCC records use `compiler.py`, as demonstrated by the capture gate. Android uses
-the regular Robolectric suite with a separate JaCoCo init script:
+GCC records use `compiler.py`, as demonstrated by the capture gate. Each
+successful GCC invocation owns a directory for its notes and their exact
+same-stem runtime counters. The gate clears ambient gcov relocation variables
+so GCC can write those counters back into the invocation's directory.
+[GCC auxiliary output names](https://gcc.gnu.org/onlinedocs/gcc-13.3.0/gcc/Overall-Options.html)
+
+Android uses the regular Robolectric suite with a separate JaCoCo init script:
 
 ```sh
 ./android/gradlew -p android -I "$PWD/scripts/coverage/android.init.gradle" profileCoverage

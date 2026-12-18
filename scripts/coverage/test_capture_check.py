@@ -28,6 +28,13 @@ class CaptureGateTest(unittest.TestCase):
             'scripts/tests/test_accessory_availability.py',
         })
 
+    def test_t2457_capture_uses_invocation_counter_locations(self):
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict(os.environ, {'GCOV_PREFIX': '/unrelated', 'GCOV_PREFIX_STRIP': '2'}):
+            capture = capture_check.environment(Path(directory))
+            self.assertNotIn('GCOV_PREFIX', capture)
+            self.assertNotIn('GCOV_PREFIX_STRIP', capture)
+
     def test_t2250_capture_rejects_a_header_added_during_collection(self):
         with tempfile.TemporaryDirectory() as name:
             base = Path(name)

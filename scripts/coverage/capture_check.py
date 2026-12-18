@@ -40,8 +40,11 @@ def environment(directory):
     command = [sys.executable, str(Path(__file__).with_name('compiler.py'))]
     wrapper.write_text('#!/bin/sh\nexec ' + shlex.join(command) + ' "$@"\n')
     wrapper.chmod(0o700)
-    return dict(os.environ, BLENT_C_COVERAGE=str(directory/'native'), BLENT_REAL_CC=compiler,
-                PATH=str(wrappers) + os.pathsep + os.environ.get('PATH', ''))
+    variables = dict(os.environ, BLENT_C_COVERAGE=str(directory/'native'), BLENT_REAL_CC=compiler,
+                     PATH=str(wrappers) + os.pathsep + os.environ.get('PATH', ''))
+    for redirect in ('GCOV_PREFIX', 'GCOV_PREFIX_STRIP'):
+        variables.pop(redirect, None)
+    return variables
 
 
 def suite(scope):

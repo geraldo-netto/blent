@@ -42,6 +42,59 @@ class CompilerTest(unittest.TestCase):
         self.assertGreater(data['source.c'][1], 0)
         self.assertEqual(data['source.c'][2], 0)
 
+    def executable_source(self, name):
+        source = self.root / (name + '.c')
+        source.write_text('int main(void) { return 0; }\n')
+        return source
+
+    def test_t2457_stale_and_neighbor_notes_do_not_belong_to_current_invocation(self):
+        stale = self.executable_source('stale')
+        fresh = self.executable_source('fresh')
+        build = self.root / 'build'
+        build.mkdir()
+        binary = build / 'fixture'
+        for target in (binary, build / 'fixture-neighbor'):
+            subprocess.run(['cc', '--coverage', str(stale), '-o', str(target)], check=True)
+        self.assertEqual(compiler.compile_with_profile('cc', [str(fresh), '-o', str(binary)], self.report), 0)
+        subprocess.run([binary], check=True)
+        paths = compiler.export_reports(self.report)
+        self.assertEqual(len(paths), 1)
+        data = {}
+        readers.gcov_json(paths[0], self.root, data)
+        self.assertEqual(list(data), ['fresh.c'])
+        self.assertGreater(data['fresh.c'][1], 0)
+
+    def test_t2457_counter_name_suffix_cannot_replace_the_exact_peer(self):
+        source = self.executable_source('source')
+        binary = self.root / 'fixture'
+        self.assertEqual(compiler.compile_with_profile('cc', [str(source), '-o', str(binary)], self.report), 0)
+        subprocess.run([binary], check=True)
+        counter, = self.report.rglob('*.gcda')
+        counter.rename(counter.with_name('neighbor-' + counter.name))
+        with self.assertRaisesRegex(ValueError, 'counter'):
+            compiler.export_reports(self.report)
+
+    def test_t2457_object_compiles_stay_separate_across_link_and_runtime_directories(self):
+        library = self.root / 'library.c'
+        library.write_text('int test_value(void) { return 7; }\n')
+        program = self.root / 'program.c'
+        program.write_text('int test_value(void); int main(void) { return test_value() != 7; }\n')
+        build = self.root / 'build'
+        build.mkdir()
+        obj = build / 'fixture.o'
+        binary = build / 'fixture'
+        self.assertEqual(compiler.compile_with_profile('cc', [str(library), '-c', '-o', str(obj)], self.report), 0)
+        self.assertEqual(compiler.compile_with_profile('cc', [str(program), str(obj), '-o', str(binary)], self.report), 0)
+        subprocess.run([binary], cwd=self.root, check=True)
+        counters = sorted(path.name for path in self.report.rglob('*.gcda'))
+        self.assertEqual(counters, ['fixture.gcda', 'program.gcda'])
+        data = {}
+        for path in compiler.export_reports(self.report):
+            readers.gcov_json(path, self.root, data)
+        self.assertEqual(set(data), {'library.c', 'program.c'})
+        for lines in data.values():
+            self.assertGreater(lines[1], 0)
+
     def test_t497_noncompilations_and_failures_preserve_compiler_results(self):
         self.assertIsNone(compiler.compilation(['--version']))
         source = self.root / 'bad.c'
@@ -51,14 +104,18 @@ class CompilerTest(unittest.TestCase):
             run.return_value.returncode = 7
             self.assertEqual(compiler.compile_with_profile('/usr/bin/cc', ['--version'], self.report), 7)
             self.assertEqual(compiler.compile_with_profile('/usr/bin/cc', [str(source), '-o', str(self.root/'binary')], self.report), 7)
-        with self.assertRaises(ValueError): compiler.capture_notes(self.root/'missing', self.root)
+        with self.assertRaises(ValueError): compiler.capture_notes(self.root/'missing', [source])
 
     def test_t497_ambiguous_profile_names_are_rejected(self):
-        note = self.root / 'file.gcno'
-        note.touch()
-        for name in ['one-file.gcda', 'two-file.gcda']:
-            (self.root / name).touch()
-        with self.assertRaises(ValueError): compiler.pair_counter(note, self.root)
+        source = self.executable_source('file')
+        binary = self.root / 'fixture'
+        self.assertEqual(compiler.compile_with_profile('cc', [str(source), '-o', str(binary)], self.report), 0)
+        subprocess.run([binary], check=True)
+        counter, = self.report.rglob('*.gcda')
+        for prefix in ('one-', 'two-'):
+            shutil.copyfile(counter, counter.with_name(prefix + counter.name))
+        with self.assertRaisesRegex(ValueError, 'ambiguous coverage counter'):
+            compiler.export_reports(self.report)
         self.assertEqual(compiler.export_reports(self.root), [])
 
     def test_t497_dependency_builds_never_receive_gcov_link_requirements(self):
@@ -67,8 +124,8 @@ class CompilerTest(unittest.TestCase):
         owned = self.root/'host/evdi/source.c'
         owned.parent.mkdir(parents=True)
         owned.write_bytes(dependency.read_bytes())
-        self.assertTrue(compiler.owned_compilation([str(owned)], self.root))
-        self.assertFalse(compiler.owned_compilation([str(dependency)], self.root))
+        self.assertTrue(compiler.owned_compilation([owned], self.root))
+        self.assertFalse(compiler.owned_compilation([dependency], self.root))
         with patch.object(compiler.subprocess, 'run') as run:
             run.return_value.returncode = 0
             compiler.compile_with_profile('cc', [str(dependency), '-o', 'foreign'], self.report, self.root)
