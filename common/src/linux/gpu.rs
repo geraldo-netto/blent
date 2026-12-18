@@ -126,17 +126,27 @@ fn observe(
 }
 
 fn effective_device(process: &Path, backend: Backend, devices: &[Device]) -> String {
+    effective_device_from(backend, devices, || {
+        std::fs::read_dir(process.join("fd"))
+            .into_iter()
+            .flatten()
+            .take(256)
+            .flatten()
+            .filter_map(|entry| std::fs::read_link(entry.path()).ok())
+            .collect()
+    })
+}
+
+fn effective_device_from(
+    backend: Backend,
+    devices: &[Device],
+    opened: impl FnOnce() -> Vec<PathBuf>,
+) -> String {
     if matches!(backend, Backend::X264 | Backend::Vpx | Backend::Aom) {
         return "CPU / software".into();
     }
-    let opened: Vec<_> = std::fs::read_dir(process.join("fd"))
-        .into_iter()
-        .flatten()
-        .take(256)
-        .flatten()
-        .filter_map(|entry| std::fs::read_link(entry.path()).ok())
-        .collect();
-    if backend == Backend::Vaapi {
+    if backend == Backend::Vaapi && !devices.is_empty() {
+        let opened = opened();
         if let Some(device) = devices.iter().find(|device| opened.contains(&device.node)) {
             return format!("opened GPU: {}", device.adapter.label);
         }

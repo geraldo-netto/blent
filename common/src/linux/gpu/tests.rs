@@ -145,6 +145,41 @@ fn t2584_process_lookup_waits_for_a_daemon_and_resolved_fifo() {
 }
 
 #[test]
+fn t2585_descriptor_reads_require_a_backend_and_catalog_that_can_match() {
+    let (_root, dri, sys) = fixture();
+    let devices = discover_in(&dri, &sys, |_| true);
+    let reads = std::cell::Cell::new(0);
+    let descriptors = || {
+        [
+            PathBuf::from("/dev/null"),
+            devices[0].node.clone(),
+            PathBuf::from("/dev/zero"),
+        ]
+        .into_iter()
+        .inspect(|_| reads.set(reads.get() + 1))
+        .collect()
+    };
+    for (backend, catalog, label) in [
+        (Backend::X264, devices.as_slice(), "CPU / software"),
+        (Backend::Vpx, devices.as_slice(), "CPU / software"),
+        (Backend::Aom, devices.as_slice(), "CPU / software"),
+        (
+            Backend::Nvenc,
+            devices.as_slice(),
+            "effective GPU unreported",
+        ),
+        (Backend::Vaapi, &[], "effective GPU unreported"),
+    ] {
+        let detail = effective_device_from(backend, catalog, descriptors);
+        assert!(detail.starts_with(label), "{backend:?}: {detail}");
+        assert_eq!(reads.get(), 0, "{backend:?}");
+    }
+    let matched = effective_device_from(Backend::Vaapi, &devices, descriptors);
+    assert!(matched.starts_with("opened GPU: AMD"));
+    assert_eq!(reads.get(), 3);
+}
+
+#[test]
 fn t727_pci_names_are_optional_bounded_and_do_not_cross_vendor_sections() {
     let data = "1002  AMD\n\t73ff  Radeon RX 6600 XT\n\t\t1002 0001  Variant\n\n8086  Intel\n\t73ff  Other product\n";
     assert_eq!(pci_product(data, "1002:73FF"), Some("Radeon RX 6600 XT"));
