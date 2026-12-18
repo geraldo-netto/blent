@@ -7,7 +7,10 @@ import kotlin.math.sin
 import org.json.JSONObject
 
 /** Translates Android samples into ordered wire events; owns pointer-to-slot assignments. */
-internal class MotionTranslator(private val send: (JSONObject, Long?) -> Unit) : ControlInputState {
+internal class MotionTranslator(
+    private val send: (JSONObject, Long?) -> Unit,
+    private val emitTouch: (TouchMessage, Long?) -> Unit,
+) : ControlInputState {
     val direct = DirectMotion(send)
     private companion object {
         const val TOOL_TYPE_PALM = 5
@@ -327,7 +330,7 @@ internal class MotionTranslator(private val send: (JSONObject, Long?) -> Unit) :
     }
 
     private fun sendTouch(x: Float, y: Float, pressure: Double, action: Int, slot: Int, sampleTimeMs: Long? = null) {
-        if (touchEnabled) send(TouchMessage(action, slot, x.toDouble(), y.toDouble(), pressure).toJson(), sampleTimeMs)
+        if (touchEnabled) emitTouch(TouchMessage(action, slot, x.toDouble(), y.toDouble(), pressure), sampleTimeMs)
     }
 
     /**

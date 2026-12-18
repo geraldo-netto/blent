@@ -13,7 +13,7 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 @Config(sdk = [27, 34])
 class InputAccessorBoundsTest {
     @Test fun t497_missingPointerAndHistoryAxesFallBackWithoutInvalidValues() {
-        val motion = MotionTranslator { _, _ -> error("T497 accessor must not send") }
+        val motion = observedMotion { _, _ -> error("T497 accessor must not send") }
         val event = MotionEvent.obtain(0, 1, MotionEvent.ACTION_MOVE, 5f, 6f, 0)
         val random = java.util.Random(497)
         val bounds = listOf(Int.MIN_VALUE, -1, 1, Int.MAX_VALUE) + List(128) { random.nextInt(Int.MAX_VALUE - 1) + 1 }

@@ -1,5 +1,7 @@
 package com.blent
 
+import android.os.SystemClock
+import android.view.MotionEvent
 import okhttp3.*
 import okio.ByteString
 import org.json.JSONObject
@@ -21,9 +23,11 @@ class ControlCapacityTest {
         var bytes = 0L
         var peak = 0L
         var cancelled = false
+        var lastText: String? = null
         override fun request() = Request.Builder().url(AdbDisplayRoutes.controlUrl).build()
         override fun queueSize() = bytes
         override fun send(text: String): Boolean {
+            lastText = text
             val count = text.toByteArray(Charsets.UTF_8).size
             messages.add(Queued(count, now, JSONObject(text).getString("type")))
             bytes += count; peak = maxOf(peak, bytes)
@@ -64,6 +68,38 @@ class ControlCapacityTest {
             assertTrue(capture.control.isControlConnected())
             capture.control.sendWhenConnected(message)
             assertTrue(socket.cancelled)
+        } finally { capture.control.disconnect() }
+    }
+
+    private fun finger(capture: TabletControl, action: Int, at: Long): Boolean {
+        val event = MotionEvent.obtain(at, at, action, 25f, 75f, 0.5f, 1f, 0, 1f, 1f, 0, 0)
+        return try { capture.input.handleMotionEvent(event, 100, 100) } finally { event.recycle() }
+    }
+
+    @Test fun t2726_fingerWireBytesMeetTheActualQueueBoundaryAndRetireOnRefusal() {
+        lateinit var socket: SlowSocket
+        val capture = TabletControl(WebSocket.Factory { _, listener -> SlowSocket(listener).also { socket = it } })
+        val expected = """{"type":"touch","x":0.25,"y":0.75,"pressure":0.5,"action":0,"slot":0}"""
+        capture.control.setQueueBudget(8192)
+        capture.control.token = "a".repeat(64)
+        try {
+            capture.control.sendTouchWhenConnected(TouchMessage(0, 0, 0.0, 0.0, 0.0), null)
+            assertEquals(0, capture.control.statistics().accepted)
+            capture.control.connect()
+            socket.open()
+            socket.bytes = 8192L - expected.toByteArray(Charsets.UTF_8).size
+            val at = SystemClock.uptimeMillis() - 20
+            assertTrue(finger(capture, MotionEvent.ACTION_DOWN, at))
+            assertEquals(expected, socket.lastText)
+            assertEquals(8192, socket.bytes)
+            assertTrue(finger(capture, MotionEvent.ACTION_MOVE, at))
+            assertTrue(socket.cancelled)
+            assertFalse(finger(capture, MotionEvent.ACTION_UP, at))
+            assertEquals(expected, socket.lastText)
+            val result = capture.control.statistics()
+            assertEquals(1, result.rejected)
+            assertEquals(2, result.sampledEvents)
+            assertTrue(result.oldestSampleMs >= 20)
         } finally { capture.control.disconnect() }
     }
 

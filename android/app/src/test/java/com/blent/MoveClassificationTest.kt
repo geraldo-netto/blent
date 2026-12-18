@@ -63,7 +63,7 @@ class MoveClassificationTest {
 
     @Test fun t2597_eachMovePointerIsClassifiedOnceAndPalmsRetireBeforeSamples() {
         val rows = mutableListOf<Pair<JSONObject, Long?>>()
-        val motion = MotionTranslator { row, at -> rows.add(row to at) }
+        val motion = observedMotion { row, at -> rows.add(row to at) }
         twoContacts(motion)
         rows.clear()
         val move = event(MotionEvent.ACTION_MOVE, 3 to MotionEvent.TOOL_TYPE_FINGER, 28 to MotionEvent.TOOL_TYPE_ERASER,
@@ -84,7 +84,7 @@ class MoveClassificationTest {
     @Test fun t2597_palmReleaseImmediatelyAppliesLivePenDisable() {
         val rows = mutableListOf<JSONObject>()
         lateinit var motion: MotionTranslator
-        motion = MotionTranslator { row, _ ->
+        motion = observedMotion { row, _ ->
             rows.add(row)
             if (row.getInt("action") == 3) motion.setPenEnabled(false)
         }
@@ -101,7 +101,7 @@ class MoveClassificationTest {
 
     @Test fun t2597_oversizedSyntheticMotionKeepsOriginalPointerClassification() {
         val rows = mutableListOf<JSONObject>()
-        val motion = MotionTranslator { row, _ -> rows.add(row) }
+        val motion = observedMotion { row, _ -> rows.add(row) }
         val filler = Array(33) { it to MotionEvent.TOOL_TYPE_FINGER }
         filler[0] = 50 to 5
         filler[32] = 49 to MotionEvent.TOOL_TYPE_ERASER

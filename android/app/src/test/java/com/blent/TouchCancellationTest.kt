@@ -14,7 +14,7 @@ class TouchCancellationTest {
     private class Fixture(direct: Boolean = false) {
         val messages = mutableListOf<JSONObject>()
         var onSend: (JSONObject) -> Unit = {}
-        val motion = MotionTranslator { value, _ ->
+        val motion = observedMotion { value, _ ->
             messages.add(value)
             onSend(value)
         }

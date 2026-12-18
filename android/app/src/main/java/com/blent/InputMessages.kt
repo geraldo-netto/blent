@@ -38,12 +38,13 @@ internal data class TouchMessage(
     val y: Double,
     val pressure: Double,
 ) {
-    fun toJson() = JSONObject().apply {
-        put("type", "touch")
-        put("x", normalizedSample(x))
-        put("y", normalizedSample(y))
-        put("pressure", normalizedSample(pressure))
-        put("action", action)
-        put("slot", slot)
+    fun wireText() = buildString(128) {
+        append("{\"type\":\"touch\",\"x\":").append(touchNumber(x))
+        append(",\"y\":").append(touchNumber(y))
+        append(",\"pressure\":").append(touchNumber(pressure))
+        append(",\"action\":").append(action)
+        append(",\"slot\":").append(slot).append('}')
     }
 }
+
+private fun touchNumber(value: Double): String = JSONObject.numberToString(normalizedSample(value))

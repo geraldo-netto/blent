@@ -9,8 +9,9 @@ import org.json.JSONObject
 internal class TouchCapture(
     private val connected: () -> Boolean,
     send: (JSONObject, Long?) -> Unit,
+    sendTouch: (TouchMessage, Long?) -> Unit,
 ) {
-    internal val motion = MotionTranslator(send)
+    internal val motion = MotionTranslator(send, sendTouch)
     val directInput: StateFlow<DirectControlsState?> get() = motion.direct.state
 
     @Synchronized fun selectDirect(mode: String) {

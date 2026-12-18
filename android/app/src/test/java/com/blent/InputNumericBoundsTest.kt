@@ -37,7 +37,7 @@ class InputNumericBoundsTest {
             List(2048) { java.lang.Double.longBitsToDouble(random.nextLong()) }
         for (value in values) {
             val pen = PenMessage(1, value, value, value, value, -value, true, false).toJson()
-            val touch = TouchMessage(1, 3, value, value, value).toJson()
+            val touch = JSONObject(TouchMessage(1, 3, value, value, value).wireText())
             finite(pen); finite(touch)
             assertEquals(1, pen.getInt("action"))
             assertTrue(pen.getBoolean("eraser"))
@@ -48,7 +48,28 @@ class InputNumericBoundsTest {
         val missing = PenMessage(3, Double.NaN, Double.NaN, Double.NaN,
             Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY).toJson()
         for (field in listOf("x", "y", "pressure", "tilt_x", "tilt_y")) assertEquals(0.0, missing.getDouble(field), 0.0)
-        assertEquals(1.0, TouchMessage(0, 0, Double.POSITIVE_INFINITY, 0.0, 0.0).toJson().getDouble("x"), 0.0)
+        assertEquals(1.0, JSONObject(TouchMessage(0, 0, Double.POSITIVE_INFINITY, 0.0, 0.0).wireText()).getDouble("x"), 0.0)
+    }
+
+    @Test fun t2726_touchNumericSpellingMatchesTheIndependentJsonEncoding() {
+        val random = java.util.Random(2726)
+        val readings = listOf(-0.0, 0.0, 1.0, Double.MIN_VALUE, Double.NaN,
+            Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, -2.0, 4.0) +
+            List(2048) { Double.fromBits(random.nextLong()) }
+        for (reading in readings) {
+            val value = referenceNormalized(reading)
+            val expected = JSONObject().put("type", "touch").put("x", value)
+                .put("y", value).put("pressure", value).put("action", 2).put("slot", 7).toString()
+            val text = TouchMessage(2, 7, reading, reading, reading).wireText()
+            assertEquals(expected, text)
+            assertEquals(text.length, text.toByteArray(Charsets.UTF_8).size)
+        }
+    }
+
+    private fun referenceNormalized(reading: Double): Double = when {
+        reading.isNaN() || reading < 0.0 -> 0.0
+        reading > 1.0 -> 1.0
+        else -> reading
     }
 
     private fun event(tool: Int, action: Int): MotionEvent = MotionEvent.obtain(0, 10, action, 1,
@@ -62,7 +83,7 @@ class InputNumericBoundsTest {
     @Test fun t510_malformedPlatformSamplesCannotThrowOrLoseTheContactRelease() {
         for (tool in listOf(MotionEvent.TOOL_TYPE_FINGER, MotionEvent.TOOL_TYPE_STYLUS, MotionEvent.TOOL_TYPE_ERASER)) {
             val messages = mutableListOf<JSONObject>()
-            val translator = MotionTranslator { message, _ -> messages.add(message) }
+            val translator = observedMotion { message, _ -> messages.add(message) }
             for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
                 val sample = event(tool, action)
                 try { assertTrue(translator.handleMotionEvent(sample, Int.MIN_VALUE, 0)) }
@@ -72,4 +93,9 @@ class InputNumericBoundsTest {
             messages.forEach(::finite)
         }
     }
+}
+
+
+internal fun observedMotion(receive: (JSONObject, Long?) -> Unit) = MotionTranslator(receive) { message, time ->
+    receive(JSONObject(message.wireText()), time)
 }

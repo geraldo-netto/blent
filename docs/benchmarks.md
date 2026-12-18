@@ -1219,6 +1219,23 @@ for ten fingers, 266 to 253 µs for three mixed contacts with pen
 history, and 686 to 662 µs for ten mixed contacts with palm
 rejection. The timings include JSON and the hosted callback.
 
+T2726 encodes typed touch samples directly as the existing JSON text. The
+control lock still orders admission, queue accounting and synchronous refusal.
+The touch record uses only ASCII field names and JSON numbers, so its UTF-8
+size equals its character count. Android's numeric formatting preserves
+signed zero and the prior handling of nonfinite readings.
+
+Two private API 36 app launches compared 14 paired 1,200-turn batches for
+one, three and ten synthetic contacts with a competing monitor user. The
+immediate-drain workload sent 1,200, 3,600 and 12,000 ordered records per run.
+Median monitor-entry-to-return p95 was 83.60 to 25.24 µs, 32.68 to 16.10 µs,
+and 118.46 to 40.93 µs respectively. Process allocation deltas were 1.54 to
+0.59 MB, 4.78 to 1.87 MB, and 15.96 to 6.28 MB, using 14, 13 and 14 pairs
+with usable allocation-counter deltas. An 8 KiB stalled queue refused at
+the same boundary and the two paths had identical admitted text digests.
+These timings include the synthetic monitor and admission callback. Hosted
+control tests separately exercise actual queue accounting and cancellation.
+
 T2598 prepares render acknowledgement text and its UTF-8 byte
 count before acquiring the control lock. The current connection
 and render receipt still gate ordered admission under that lock.

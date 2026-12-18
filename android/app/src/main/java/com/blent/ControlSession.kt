@@ -380,6 +380,14 @@ internal class ControlSession(
         enqueue(message, sampleTimeMs)
     }
 
+    fun sendTouchWhenConnected(message: TouchMessage, sampleTimeMs: Long?): Unit = synchronized(lock) {
+        currentSendSocket()?.let { socket ->
+            // Fixed keys and JSON numbers use one UTF-8 byte per character.
+            val text = message.wireText()
+            sendPrepared(socket, text, sampleTimeMs, text.length.toLong())
+        }
+    }
+
     private fun enqueueGreeting(message: JSONObject): Boolean = enqueue(message)
 
     // Caller holds the same lock as handshake, input translation and settings.
