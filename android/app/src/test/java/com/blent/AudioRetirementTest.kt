@@ -6,7 +6,6 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -24,12 +23,16 @@ class AudioRetirementTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val retire = CompletableDeferred<Unit>()
         var opens = 0; var closes = 0
-        val binding = AudioBinding(RuntimeEnvironment.getApplication(), {}, { true },
-            { _, _, _, _ ->
-                opens++
-                try { awaitCancellation() }
-                finally { withContext(NonCancellable) { retire.await(); closes++ } }
-            }, commands, scope, direction = direction)
+        val binding = AudioBinding(AudioPreferences(), {}, { true },
+            { _, _, _ -> object : LifecycleRun {
+                override suspend fun execute() {
+                    opens++
+                    try { awaitCancellation() }
+                    finally { withContext(NonCancellable) { retire.await(); closes++ } }
+                }
+                override fun cancel() {}
+                override suspend fun retire() {}
+            } }, commands, scope, {}, direction, {})
         val endpoint = AudioEndpoint("a".repeat(64), 12345, direction, 1, 40, false)
         try {
             binding.start(); commands.value = endpoint

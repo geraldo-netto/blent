@@ -28,8 +28,13 @@ class AudioControlsTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val invitations = MutableStateFlow<AudioEndpoint?>(null)
         var opened = 0; var permission = false
-        val binding = AudioBinding(RuntimeEnvironment.getApplication(), {}, { permission },
-            { _, _, _, _ -> opened++; awaitCancellation() }, invitations, scope, direction = direction)
+        val context = RuntimeEnvironment.getApplication()
+        val binding = AudioBinding(AudioPreferencesStore.load(context, direction), {}, { permission },
+            { _, _, _ -> object : LifecycleRun {
+                override suspend fun execute() { opened++; awaitCancellation() }
+                override fun cancel() {}
+                override suspend fun retire() {}
+            } }, invitations, scope, {}, direction, { AudioPreferencesStore.save(it, context, direction) })
         val label = binding.label
         val gain = if (direction == 1) 150 else 75
         binding.start()

@@ -26,7 +26,8 @@ class AudioServiceTest {
         val invitations = MutableStateFlow<AudioEndpoint?>(null)
         val runs = mutableListOf<String?>()
         AudioOwner.reset()
-        val binding = AudioBinding(app, {}, { true }, { _, _, _, _ -> awaitCancellation() }, invitations, scope, { runs.add(it) }, direction)
+        val binding = AudioBinding(AudioPreferences(), {}, { true },
+            { _, _, _ -> WaitingAudioRun() }, invitations, scope, { runs.add(it) }, direction, {})
         val field = if (direction == 1) "microphone" else "speakers"
         ReflectionHelpers.setStaticField(AudioOwner::class.java, field, binding)
         binding.configure(AudioPreferences(background = true)); binding.start()

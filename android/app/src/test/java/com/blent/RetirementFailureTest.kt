@@ -34,8 +34,12 @@ class RetirementFailureTest {
         val finish = CompletableDeferred<Unit>()
         val commands = MutableStateFlow<AudioEndpoint?>(null)
         var runId: String? = null
-        val binding = AudioBinding(RuntimeEnvironment.getApplication(), {}, { true }, { _, _, _, _ -> finish.await() },
-            commands, scope, { run -> if (run == null) error("service stop failed") else runId = run })
+        val binding = AudioBinding(AudioPreferences(), {}, { true },
+            { _, _, _ -> object : LifecycleRun {
+                override suspend fun execute() = finish.await()
+                override fun cancel() {}
+                override suspend fun retire() {}
+            } }, commands, scope, { run -> if (run == null) error("service stop failed") else runId = run }, 1, {})
         try {
             binding.configure(AudioPreferences(background = true))
             binding.start()

@@ -18,11 +18,10 @@ class AudioSpeakerOwnerTest {
         AudioOwner.reset()
         try {
             Shadows.shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO)
-            val defaultBinding = AudioBinding(app, {})
-            val defaultPermission = ReflectionHelpers.getField<() -> Boolean>(defaultBinding, "permission")
-            assertFalse(defaultPermission())
+            val defaultBinding = RemoteMediaBindings.audio(app, 1, {}, {})
+            assertFalse(defaultBinding.hasPermission())
             Shadows.shadowOf(app).grantPermissions(Manifest.permission.RECORD_AUDIO)
-            assertTrue(defaultPermission()); defaultBinding.shutdown()
+            assertTrue(defaultBinding.hasPermission()); defaultBinding.shutdown()
             Shadows.shadowOf(app).denyPermissions(Manifest.permission.RECORD_AUDIO)
             val microphone = AudioOwner.get(app)
             val speakers = AudioOwner.get(app, 2)
@@ -42,12 +41,13 @@ class AudioSpeakerOwnerTest {
         } finally { AudioOwner.reset() }
     }
     @Test fun t719_speakerStopAndActivityHidingPreserveMicrophoneOwner() {
-        val app = RuntimeEnvironment.getApplication()
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val microphoneRequests = MutableStateFlow<AudioEndpoint?>(null)
         val speakerRequests = MutableStateFlow<AudioEndpoint?>(null)
-        val mic = AudioBinding(app, {}, { true }, { _, _, _, _ -> awaitCancellation() }, microphoneRequests, scope)
-        val speaker = AudioBinding(app, {}, { true }, { _, _, _, _ -> awaitCancellation() }, speakerRequests, scope, direction = 2)
+        val mic = AudioBinding(AudioPreferences(), {}, { true },
+            { _, _, _ -> WaitingAudioRun() }, microphoneRequests, scope, {}, 1, {})
+        val speaker = AudioBinding(AudioPreferences(), {}, { true },
+            { _, _, _ -> WaitingAudioRun() }, speakerRequests, scope, {}, 2, {})
         AudioOwner.reset(); ReflectionHelpers.setStaticField(AudioOwner::class.java, "microphone", mic)
         ReflectionHelpers.setStaticField(AudioOwner::class.java, "speakers", speaker)
         try {

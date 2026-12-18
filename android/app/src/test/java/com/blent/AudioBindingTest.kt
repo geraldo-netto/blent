@@ -6,9 +6,14 @@ import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
-import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.net.Socket
+
+internal class WaitingAudioRun : LifecycleRun {
+    override suspend fun execute() = awaitCancellation()
+    override fun cancel() {}
+    override suspend fun retire() {}
+}
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [27, 34])
@@ -18,8 +23,16 @@ class AudioBindingTest {
         val commands = MutableStateFlow<AudioEndpoint?>(null)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         var permission = false; var prompts = 0; var opens = 0; var closes = 0
-        val binding = AudioBinding(RuntimeEnvironment.getApplication(), { prompts++ }, { permission },
-            { _, _, resources, status -> opens++; resources.attach(Socket()); status("Ready"); try { awaitCancellation() } finally { closes++ } }, commands, scope)
+        val binding = AudioBinding(AudioPreferences(), { prompts++ }, { permission },
+            { _, _, status -> object : LifecycleRun {
+                private val owned = AudioResources()
+                override suspend fun execute() {
+                    opens++; owned.attach(Socket()); status("Ready")
+                    try { awaitCancellation() } finally { closes++ }
+                }
+                override fun cancel() = owned.cancel()
+                override suspend fun retire() = owned.cancel()
+            } }, commands, scope, {}, 1, {})
         binding.start(); binding.start(); assertEquals(0, opens)
         commands.value = endpoint(); assertEquals(1, prompts)
         binding.permissionResult(false, binding.permissionPending); assertNull(binding.pending); assertEquals(0, opens)
@@ -38,7 +51,8 @@ class AudioBindingTest {
         val commands = MutableStateFlow<AudioEndpoint?>(null)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val runs = mutableListOf<String?>()
-        val binding = AudioBinding(RuntimeEnvironment.getApplication(), {}, { true }, { _, _, _, _ -> awaitCancellation() }, commands, scope, { runs.add(it) })
+        val binding = AudioBinding(AudioPreferences(), {}, { true },
+            { _, _, _ -> WaitingAudioRun() }, commands, scope, { runs.add(it) }, 1, {})
         binding.start(); commands.value = endpoint().copy(background = true)
         assertFalse(binding.sharing); assertTrue(binding.status.contains("Allow background"))
         binding.configure(binding.preferences.copy(background = true))
@@ -54,9 +68,12 @@ class AudioBindingTest {
         val commands = MutableStateFlow<AudioEndpoint?>(null)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val retirement = CompletableDeferred<Unit>(); var opens = 0
-        val binding = AudioBinding(RuntimeEnvironment.getApplication(), {}, { true }, { _, _, _, _ ->
-            opens++; try { awaitCancellation() } finally { withContext(NonCancellable) { retirement.await() } }
-        }, commands, scope)
+        val binding = AudioBinding(AudioPreferences(), {}, { true },
+            { _, _, _ -> object : LifecycleRun {
+                override suspend fun execute() { opens++; awaitCancellation() }
+                override fun cancel() {}
+                override suspend fun retire() = retirement.await()
+            } }, commands, scope, {}, 1, {})
         binding.start(); commands.value = endpoint(); assertEquals(1, opens)
         commands.value = endpoint().copy(port = 12346); assertEquals(1, opens)
         retirement.complete(Unit); yield(); assertEquals(2, opens)
@@ -93,7 +110,12 @@ class AudioBindingTest {
         val commands = MutableStateFlow<AudioEndpoint?>(null)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         var opens = 0; var failedRun: String? = null
-        val binding = AudioBinding(RuntimeEnvironment.getApplication(), {}, { true }, { _, _, _, _ -> opens++ }, commands, scope, { if (it != null) { failedRun = it; error("foreground denied") } })
+        val binding = AudioBinding(AudioPreferences(), {}, { true },
+            { _, _, _ -> object : LifecycleRun {
+                override suspend fun execute() { opens++ }
+                override fun cancel() {}
+                override suspend fun retire() {}
+            } }, commands, scope, { if (it != null) { failedRun = it; error("foreground denied") } }, 1, {})
         binding.configure(binding.preferences.copy(background = true)); binding.start()
         commands.value = endpoint().copy(background = true)
         assertEquals(0, opens); assertEquals("foreground denied", binding.status)
@@ -104,7 +126,8 @@ class AudioBindingTest {
     @Test fun t718_optionalServiceCallbackCanRetireConsentedBackgroundSession() {
         val invitations = MutableStateFlow<AudioEndpoint?>(null)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val binding = AudioBinding(RuntimeEnvironment.getApplication(), {}, { true }, { _, _, _, _ -> awaitCancellation() }, invitations, scope)
+        val binding = AudioBinding(AudioPreferences(), {}, { true },
+            { _, _, _ -> WaitingAudioRun() }, invitations, scope, {}, 1, {})
         binding.configure(AudioPreferences(background = true)); binding.start()
         invitations.value = endpoint().copy(background = true); assertTrue(binding.sharing)
         binding.stopSharing(); assertFalse(binding.sharing); binding.shutdown()
