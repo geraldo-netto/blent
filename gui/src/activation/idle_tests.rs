@@ -35,8 +35,8 @@ fn measured_window(mode: &str) {
     app.draft.edited = app.draft.saved.clone();
     app.selected = Some(blent_config::tablets::Identity::Adb("T1551-tablet".into()));
     std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).daemon_running = true;
-    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).display =
-        Some(blent_config::display_control::Snapshot {
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).display = Some(std::sync::Arc::new(
+        blent_config::display_control::Snapshot {
             owner: "ab".repeat(32),
             assignments: vec![blent_config::display_control::Assignment {
                 target: blent_config::tablets::Identity::Adb("T1551-tablet".into()),
@@ -46,7 +46,8 @@ fn measured_window(mode: &str) {
                 },
                 phase: blent_config::display_control::Phase::Assigned,
             }],
-        });
+        },
+    ));
     let timer = match mode {
         "old-wrapper" => Some(Duration::from_millis(250)),
         "old-overview" => Some(Duration::from_millis(100)),

@@ -258,7 +258,7 @@ fn exercise_display_actions() {
     let (_root, mut app) = crate::tests::settings_test_app(crate::Tab::Overview);
     let mut status = Status {
         daemon_pid: std::process::id(),
-        display: Some(Snapshot {
+        display: Some(Arc::new(Snapshot {
             owner: "a".repeat(64),
             assignments: vec![Assignment {
                 target: blent_config::tablets::Identity::Adb("first".into()),
@@ -268,7 +268,7 @@ fn exercise_display_actions() {
                 },
                 phase: Phase::Assigned,
             }],
-        }),
+        })),
         ..Default::default()
     };
     let target = Identity::Adb("first".into());
@@ -285,7 +285,9 @@ fn exercise_display_actions() {
                 if enabled { "Start" } else { "Stop" }
             )
         );
-        status.display.as_mut().unwrap().assignments.clear();
+        Arc::make_mut(status.display.as_mut().unwrap())
+            .assignments
+            .clear();
     }
     status.display = None;
     app.display_action(&status, &target, true);

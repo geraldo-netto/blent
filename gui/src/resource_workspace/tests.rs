@@ -124,7 +124,7 @@ fn display() -> Snapshot {
 fn t1273_display_owner_stays_visible_without_adb_inventory() {
     let (_root, mut app) = settings_test_app(Tab::Overview);
     let status = Status {
-        display: Some(display()),
+        display: Some(Arc::new(display())),
         ..Default::default()
     };
     let devices = app.workspace_devices(&Arc::new(status.clone()));
@@ -144,7 +144,7 @@ fn t1273_display_owner_stays_visible_without_adb_inventory() {
     assert!(add_display_devices(&mut full, &other).is_err());
     assert_eq!(full.devices().len(), 1);
     let status = Status {
-        display: Some(invalid),
+        display: Some(Arc::new(invalid)),
         ..Default::default()
     };
     assert!(app.workspace_devices(&Arc::new(status.clone())).is_empty());
@@ -164,7 +164,7 @@ fn t1273_tablet_workspace_retains_drafts_and_stops_only_selected_resource() {
         let mut guard = app.status.lock().unwrap();
         let status = std::sync::Arc::make_mut(&mut guard);
         status.tablets = devices().into();
-        status.display = Some(display());
+        status.display = Some(Arc::new(display()));
     }
     let draft = app.draft.edited.clone();
     let context = egui::Context::default();
@@ -323,7 +323,7 @@ fn t1273_display_projection_is_per_target_and_requires_current_owner_evidence() 
     ] {
         let mut snapshot = display();
         snapshot.assignments[0].phase = phase;
-        status.display = Some(snapshot);
+        status.display = Some(Arc::new(snapshot));
         assert_eq!(display_view(&status, &first), ResourceView::Here(activity));
         assert_eq!(display_view(&status, &second), ResourceView::NotStarted);
     }
@@ -334,7 +334,7 @@ fn t1273_workspace_selection_and_configuration_preserve_unrelated_settings() {
     let (_root, mut app) = settings_test_app(Tab::Overview);
     let status = Status {
         tablets: devices().into(),
-        display: Some(display()),
+        display: Some(Arc::new(display())),
         daemon_running: true,
         ..Default::default()
     };
@@ -524,7 +524,7 @@ fn t1551_assigned_display_waits_for_status_notification_without_timed_repaint() 
     let (_root, mut app) = settings_test_app(Tab::Overview);
     let context = egui::Context::default();
     let selected = Identity::Adb("first".into());
-    for display in [Some(display()), None] {
+    for display in [Some(Arc::new(display())), None] {
         let status = Status {
             display,
             daemon_running: true,
@@ -555,7 +555,7 @@ fn t1551_idle_display_keeps_its_stop_button() {
     let (_root, mut app) = settings_test_app(Tab::Overview);
     let context = egui::Context::default();
     let status = Status {
-        display: Some(display()),
+        display: Some(Arc::new(display())),
         daemon_running: true,
         ..Default::default()
     };
@@ -768,6 +768,27 @@ fn t2300_unchanged_sources_reuse_projection_and_selection_invalidates_it() {
 }
 
 #[test]
+fn t2592_workspace_keeps_only_the_views_it_projects() {
+    let (_root, mut app) = settings_test_app(Tab::Overview);
+    let status = Arc::new(Status {
+        tablets: devices().into(),
+        display: Some(Arc::new(display())),
+        config: Some(crate::config_refresh::Snapshot {
+            started: std::time::Instant::now(),
+            config: Arc::new(app.draft.saved.clone()),
+        }),
+        ..Default::default()
+    });
+    let original = Arc::downgrade(&status);
+    let config = Arc::downgrade(&status.config.as_ref().unwrap().config);
+    let projection = app.workspace_devices(&status);
+    assert!(!projection.is_empty());
+    drop(status);
+    assert!(original.upgrade().is_none());
+    assert!(config.upgrade().is_none());
+}
+
+#[test]
 fn t2323_overflow_keeps_the_merged_display_and_stop_target() {
     let (_root, mut app) = settings_test_app(Tab::Overview);
     let status = Status {
@@ -782,7 +803,7 @@ fn t2323_overflow_keeps_the_merged_display_and_stop_target() {
                 .unwrap()
             })
             .collect(),
-        display: Some(display()),
+        display: Some(Arc::new(display())),
         daemon_running: true,
         ..Default::default()
     };

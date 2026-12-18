@@ -108,7 +108,7 @@ impl Platform {
         let result = self.display_query(status.daemon_pid);
         match result {
             Ok(reply) => {
-                status.display = Some(reply.snapshot);
+                status.display = Some(Arc::new(reply.snapshot));
                 status.display_error = reply.error;
             }
             Err(error) => {

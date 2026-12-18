@@ -22,16 +22,16 @@ fn resource_columns(width: f32) -> usize {
 
 // Keep one immutable projection. All inputs are bounded by their source contracts.
 pub(super) struct Projection {
-    status: Arc<Status>,
+    tablets: Arc<[Device]>,
+    display: Option<Arc<blent_config::display_control::Snapshot>>,
     connected: Arc<[Device]>,
     targets: [Option<Identity>; 5],
     devices: Arc<[Device]>,
 }
 
 impl Projection {
-    fn same_inventory(&self, status: &Arc<Status>) -> bool {
-        Arc::ptr_eq(status, &self.status)
-            || (status.tablets == self.status.tablets && status.display == self.status.display)
+    fn same_inventory(&self, status: &Status) -> bool {
+        status.tablets == self.tablets && status.display == self.display
     }
 }
 
@@ -45,12 +45,11 @@ impl App {
             self.nfc.target(),
             self.selected.as_ref(),
         ];
-        if let Some(cache) = &mut self.workspace {
+        if let Some(cache) = &self.workspace {
             if cache.same_inventory(status)
                 && Arc::ptr_eq(&connected, &cache.connected)
                 && cache.targets.each_ref().map(Option::as_ref) == targets
             {
-                cache.status = status.clone();
                 return cache.devices.clone();
             }
         }
@@ -62,7 +61,8 @@ impl App {
             self.feedback_area = crate::FeedbackArea::Display;
         } else {
             self.workspace = Some(Projection {
-                status: status.clone(),
+                tablets: status.tablets.clone(),
+                display: status.display.clone(),
                 connected,
                 targets: targets.map(|id| id.cloned()),
                 devices: devices.clone(),

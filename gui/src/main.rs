@@ -76,7 +76,7 @@ struct Status {
     daemon_pid: u32,
     /// One authoritative collection of observed display-assignment names.
     tablets: Arc<[blent_config::workspace::Device]>,
-    display: Option<blent_config::display_control::Snapshot>,
+    display: Option<Arc<blent_config::display_control::Snapshot>>,
     display_error: Option<String>,
     inventory_error: Option<String>,
     /// T2112: display devices observed by the platform adapter.
@@ -117,8 +117,7 @@ fn start_status_worker(
             let mut current = poll(force);
             current.config = config_refresh::Snapshot::read(&observed_store);
             if let Ok(mut guard) = status.lock() {
-                let changed = **guard != current;
-                *guard = Arc::new(current);
+                let changed = publish_status(&mut guard, current);
                 if changed || force {
                     repaint.request_repaint();
                 }
@@ -126,6 +125,22 @@ fn start_status_worker(
         },
         Duration::from_secs(2),
     )
+}
+
+fn publish_status(previous: &mut Arc<Status>, mut current: Status) -> bool {
+    let same_tablets = share_equal_view(&previous.tablets, &mut current.tablets);
+    let same_display = share_equal_view(&previous.display, &mut current.display);
+    let changed = !same_tablets || !same_display || **previous != current;
+    *previous = Arc::new(current);
+    changed
+}
+
+fn share_equal_view<T: Eq + Clone>(previous: &T, current: &mut T) -> bool {
+    if previous != current {
+        return false;
+    }
+    current.clone_from(previous);
+    true
 }
 
 struct App {
