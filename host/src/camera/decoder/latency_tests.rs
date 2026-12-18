@@ -1,10 +1,11 @@
-use super::super::source_color::{normalize, Normalized};
+use super::super::source_color::{Normalized, Normalizer};
 use super::*;
 use blent_config::commands::AsyncCommandExt;
 use tokio::io::AsyncReadExt;
 
 #[tokio::test]
 async fn t1585_only_complete_valid_picture_headers_receive_a_delimiter() {
+    let mut normalizer = Normalizer::default();
     for prefix in [&[0, 0, 1][..], &[0, 0, 0, 1][..]] {
         for header in 0..=255u8 {
             let packet = [prefix, &[header, 0x80]].concat();
@@ -12,13 +13,13 @@ async fn t1585_only_complete_valid_picture_headers_receive_a_delimiter() {
             // Exercise the writer for every possible header, including the
             // malformed two-byte SPS that the color parser would reject.
             let unit = if header & 31 == 7 {
-                assert!(normalize(&packet).is_err());
+                assert!(normalizer.normalize(&packet).is_err());
                 Normalized {
                     bytes: std::borrow::Cow::Borrowed(&packet),
                     picture: crate::annex_scan::valid_h264_picture_header(header),
                 }
             } else {
-                normalize(&packet).unwrap()
+                normalizer.normalize(&packet).unwrap()
             };
             write_access_unit(&mut output, unit).await.unwrap();
             let picture = header < 128 && (1..=5).contains(&(header % 32));
@@ -28,7 +29,7 @@ async fn t1585_only_complete_valid_picture_headers_receive_a_delimiter() {
         for end in 0..=prefix.len() {
             let packet = &prefix[..end];
             let mut output = Vec::new();
-            write_access_unit(&mut output, normalize(packet).unwrap())
+            write_access_unit(&mut output, normalizer.normalize(packet).unwrap())
                 .await
                 .unwrap();
             assert_eq!(output, packet);
@@ -38,10 +39,11 @@ async fn t1585_only_complete_valid_picture_headers_receive_a_delimiter() {
 
 #[tokio::test]
 async fn t1585_pipe_failure_is_returned_without_retrying_the_packet() {
+    let mut normalizer = Normalizer::default();
     let (mut input, output) = tokio::io::duplex(16);
     drop(output);
     assert_eq!(
-        write_access_unit(&mut input, normalize(&[0, 0, 1, 0x65]).unwrap())
+        write_access_unit(&mut input, normalizer.normalize(&[0, 0, 1, 0x65]).unwrap())
             .await
             .unwrap_err()
             .kind(),
@@ -111,6 +113,7 @@ impl tokio::io::AsyncWrite for ShortPipe {
 
 #[tokio::test]
 async fn t2550_picture_and_delimiter_share_the_first_submission_and_keep_partial_offsets() {
+    let mut normalizer = Normalizer::default();
     let packet = [0, 0, 1, 0x65, 0x80];
     let delimiter = [0, 0, 0, 1, 9, 0xf0];
     let expected = [packet.as_slice(), delimiter.as_slice()].concat();
@@ -122,7 +125,7 @@ async fn t2550_picture_and_delimiter_share_the_first_submission_and_keep_partial
             vectored: true,
             interrupt: None,
         };
-        write_access_unit(&mut pipe, normalize(&packet).unwrap())
+        write_access_unit(&mut pipe, normalizer.normalize(&packet).unwrap())
             .await
             .unwrap();
         assert_eq!(pipe.calls[0], 2);
@@ -136,7 +139,7 @@ async fn t2550_picture_and_delimiter_share_the_first_submission_and_keep_partial
         vectored: true,
         interrupt: Some(2),
     };
-    let error = write_access_unit(&mut pipe, normalize(&packet).unwrap())
+    let error = write_access_unit(&mut pipe, normalizer.normalize(&packet).unwrap())
         .await
         .unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::Interrupted);
@@ -146,6 +149,7 @@ async fn t2550_picture_and_delimiter_share_the_first_submission_and_keep_partial
 
 #[tokio::test]
 async fn t2550_zero_progress_does_not_retry_the_picture() {
+    let mut normalizer = Normalizer::default();
     let packet = [0, 0, 1, 0x65, 0x80];
     let mut pipe = ShortPipe {
         bytes: Vec::new(),
@@ -154,7 +158,7 @@ async fn t2550_zero_progress_does_not_retry_the_picture() {
         vectored: true,
         interrupt: None,
     };
-    let error = write_access_unit(&mut pipe, normalize(&packet).unwrap())
+    let error = write_access_unit(&mut pipe, normalizer.normalize(&packet).unwrap())
         .await
         .unwrap_err();
     assert_eq!(error.kind(), std::io::ErrorKind::WriteZero);
@@ -164,6 +168,7 @@ async fn t2550_zero_progress_does_not_retry_the_picture() {
 
 #[tokio::test]
 async fn t2550_scalar_writer_preserves_the_picture_and_delimiter() {
+    let mut normalizer = Normalizer::default();
     let packet = [0, 0, 1, 0x65, 0x80];
     let mut pipe = ShortPipe {
         bytes: Vec::new(),
@@ -172,7 +177,7 @@ async fn t2550_scalar_writer_preserves_the_picture_and_delimiter() {
         vectored: false,
         interrupt: None,
     };
-    write_access_unit(&mut pipe, normalize(&packet).unwrap())
+    write_access_unit(&mut pipe, normalizer.normalize(&packet).unwrap())
         .await
         .unwrap();
     assert_eq!(pipe.bytes, [0, 0, 1, 0x65, 0x80, 0, 0, 0, 1, 9, 0xf0]);

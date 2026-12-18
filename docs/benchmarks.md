@@ -510,6 +510,18 @@ A traced 257-packet 64 B trial used 514 successful scalar writes before
 and 257 vectored writes after. A two-packet 2 MiB trial used 66 successful
 submissions on both paths. The benchmark excludes decoding.
 
+T2551 keeps one exact SPS and its validated rewrite per decoder
+connection. The fixture retains 55 heap bytes at the cache's high-water
+mark. Both SPS spans together are capped at 8192 B, and the connection
+drops them at retirement. Only a cache miss needs the 4096 B rewrite
+scratch. Eleven paired hosted release batches measured 604 versus
+33 ns per packet for one repeated SPS, 606 versus 599 ns for alternating
+SPS headers, and 13.0 versus 13.5 ns for packets without SPS. An isolated
+FFmpeg 6.1.1 libx264 stream with a 30-frame GOP had four SPS in 120 packets,
+with three exact repeats. Normalization took 54.8 versus 34.6 ns per
+packet on that stream and produced byte-identical output. Android encoder
+repeat frequency varies with the source codec.
+
 ### Native encoder output reads
 
 T2616 allows up to 8 KiB of read-ahead per native encoder worker.

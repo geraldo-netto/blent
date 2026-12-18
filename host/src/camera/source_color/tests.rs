@@ -7,6 +7,7 @@ fn parse(packet: &[u8]) -> SeqParameterSet {
 
 #[test]
 fn t1461_unspecified_fields_get_defaults_and_signalled_fields_survive() {
+    let mut normalizer = Normalizer::default();
     let input = parse(SPS);
     for primaries in [1, 2, 5, 6, 9] {
         for transfer in [1, 2, 6, 13] {
@@ -29,7 +30,7 @@ fn t1461_unspecified_fields_get_defaults_and_signalled_fields_survive() {
                     &mut packet,
                 )
                 .unwrap();
-            let normalized = normalize(&packet).unwrap().bytes;
+            let normalized = normalizer.normalize(&packet).unwrap().bytes;
             let output = parse(&normalized);
             let signal = output.vui_parameters.unwrap().video_signal_type.unwrap();
             let color = signal.colour_description.unwrap();
@@ -49,17 +50,18 @@ fn t1461_unspecified_fields_get_defaults_and_signalled_fields_survive() {
 
 #[test]
 fn t1461_packet_rewrite_preserves_other_nals_and_is_idempotent() {
+    let mut normalizer = Normalizer::default();
     let mut packet = SPS.to_vec();
     let suffix = [0, 0, 0, 1, 0x68, 1, 2, 3, 0, 0, 1, 0x65, 4, 5];
     packet.extend_from_slice(&suffix);
-    let output = normalize(&packet).unwrap().bytes;
+    let output = normalizer.normalize(&packet).unwrap().bytes;
     assert!(output.ends_with(&suffix));
-    assert_eq!(normalize(&output).unwrap().bytes, output);
+    assert_eq!(normalizer.normalize(&output).unwrap().bytes, output);
     assert!(matches!(
-        normalize(&suffix).unwrap().bytes,
+        normalizer.normalize(&suffix).unwrap().bytes,
         Cow::Borrowed(_)
     ));
-    let defaults = parse(&normalize(SPS).unwrap().bytes)
+    let defaults = parse(&normalizer.normalize(SPS).unwrap().bytes)
         .vui_parameters
         .unwrap()
         .video_signal_type
@@ -78,15 +80,18 @@ fn t1461_packet_rewrite_preserves_other_nals_and_is_idempotent() {
 
 #[test]
 fn t1461_malformed_and_oversized_metadata_stays_bounded() {
-    assert!(normalize(&vec![0; super::super::protocol::MAX_PACKET + 1]).is_err());
+    let mut normalizer = Normalizer::default();
+    assert!(normalizer
+        .normalize(&vec![0; super::super::protocol::MAX_PACKET + 1])
+        .is_err());
     assert!(sps(&vec![0x67; MAX_SPS + 1], &mut [0; MAX_SPS]).is_err());
     for length in 4..SPS.len() - 1 {
-        assert!(normalize(&SPS[..length]).is_err());
+        assert!(normalizer.normalize(&SPS[..length]).is_err());
     }
     for bit in 0..(SPS.len() * 8) {
         let mut packet = SPS.to_vec();
         packet[bit / 8] ^= 1 << (bit % 8);
-        if let Ok(output) = normalize(&packet) {
+        if let Ok(output) = normalizer.normalize(&packet) {
             assert!(output.bytes.len() <= super::super::protocol::MAX_PACKET);
         }
     }
@@ -97,6 +102,7 @@ fn t1461_malformed_and_oversized_metadata_stays_bounded() {
 
 #[test]
 fn t2338_sps_budget_and_rewrite_preserve_mixed_prefixes() {
+    let mut normalizer = Normalizer::default();
     for prefix in [&[0, 0, 1][..], &[0, 0, 0, 1][..]] {
         let before = [0, 0, 1, 0x68, 0x80];
         let after = [prefix, &[0x65, 0x80, 0, 0, 1, 0x06, 0x80]].concat();
@@ -104,13 +110,18 @@ fn t2338_sps_budget_and_rewrite_preserve_mixed_prefixes() {
         // independently chosen prefix has an unambiguous length.
         let sps = SPS.strip_suffix(&[0]).unwrap();
         let packet = [&before[..], sps, &after].concat();
-        let expected = [&before[..], &normalize(SPS).unwrap().bytes, &after].concat();
-        assert_eq!(&*normalize(&packet).unwrap().bytes, expected);
+        let expected = [
+            &before[..],
+            &normalizer.normalize(SPS).unwrap().bytes,
+            &after,
+        ]
+        .concat();
+        assert_eq!(&*normalizer.normalize(&packet).unwrap().bytes, expected);
         for size in [4095, 4096, 4097] {
             let mut packet = SPS.to_vec();
             packet.resize(3 + size, 0x7f);
             packet.extend_from_slice(&after);
-            let result = normalize(&packet);
+            let result = normalizer.normalize(&packet);
             let over = result
                 .as_ref()
                 .is_err_and(|e| e.to_string().contains("exceeds metadata budget"));
@@ -121,12 +132,18 @@ fn t2338_sps_budget_and_rewrite_preserve_mixed_prefixes() {
 
 #[test]
 fn t2339_normalized_packets_borrow_unchanged_bytes_without_sps_staging() {
+    let mut normalizer = Normalizer::default();
     let source = [SPS, &[0, 0, 0, 1, 0x65, 0x80]].concat();
-    let (changed, rewrite) = crate::allocation_probe::measure(|| normalize(&source).unwrap());
+    let normalized = normalizer.normalize(&source).unwrap();
+    let (changed, rewrite) =
+        crate::allocation_probe::measure(|| normalizer.normalize(&source).unwrap());
+    assert_eq!(changed.bytes, normalized.bytes);
+    normalizer.normalize(&changed.bytes).unwrap();
     let (unchanged, reuse) =
-        crate::allocation_probe::measure(|| normalize(&changed.bytes).unwrap());
+        crate::allocation_probe::measure(|| normalizer.normalize(&changed.bytes).unwrap());
     let picture = [0, 0, 0, 1, 0x65, 0x80];
-    let (plain, borrowed) = crate::allocation_probe::measure(|| normalize(&picture).unwrap());
+    let (plain, borrowed) =
+        crate::allocation_probe::measure(|| normalizer.normalize(&picture).unwrap());
     eprintln!(
         "T2339 allocations/reallocations rewrite={}/{} reuse={}/{} picture={}/{}",
         rewrite.allocations,
@@ -137,7 +154,7 @@ fn t2339_normalized_packets_borrow_unchanged_bytes_without_sps_staging() {
         borrowed.reallocations
     );
     assert!(changed.picture && unchanged.picture && plain.picture);
-    assert!(!normalize(SPS).unwrap().picture);
+    assert!(!normalizer.normalize(SPS).unwrap().picture);
     assert_eq!(changed.bytes, unchanged.bytes);
     assert_eq!(changed.bytes.as_ptr(), unchanged.bytes.as_ptr());
     assert_eq!(picture.as_ptr(), plain.bytes.as_ptr());
@@ -149,15 +166,66 @@ fn t2339_normalized_packets_borrow_unchanged_bytes_without_sps_staging() {
 
 #[test]
 fn t2339_normalization_rejects_growth_past_packet_capacity() {
+    let mut normalizer = Normalizer::default();
     let source = SPS.strip_suffix(&[0]).unwrap();
-    let growth = normalize(source).unwrap().bytes.len() - source.len();
+    let growth = normalizer.normalize(source).unwrap().bytes.len() - source.len();
     assert!(growth > 0);
     let mut packet = [source, &[0, 0, 0, 1, 0x65]].concat();
     let limit = super::super::protocol::MAX_PACKET;
     packet.resize(limit - growth, 0x80);
-    let output = normalize(&packet).unwrap();
+    let output = normalizer.normalize(&packet).unwrap();
     assert_eq!(output.bytes.len(), limit);
     assert!(output.picture);
     packet.push(0x80);
-    assert!(normalize(&packet).is_err());
+    assert!(normalizer.normalize(&packet).is_err());
+}
+
+thread_local! {
+    pub(super) static SPS_REWRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[test]
+fn t2551_repeated_exact_sps_uses_one_validated_rewrite() {
+    let mut normalizer = Normalizer::default();
+    SPS_REWRITES.set(0);
+    assert_eq!(normalizer.sps.bytes.capacity(), 0);
+    let first = normalizer.normalize(SPS).unwrap().bytes;
+    let capacity = normalizer.sps.bytes.capacity();
+    assert_eq!(capacity, SPS.len() + first.len() - 6);
+    let repeated = normalizer.normalize(SPS).unwrap().bytes;
+    assert_eq!(first, repeated);
+    assert_eq!(normalizer.sps.bytes.capacity(), capacity);
+    assert_eq!(SPS_REWRITES.get(), 1);
+    eprintln!("T2551 retained {capacity} SPS bytes");
+}
+
+#[test]
+fn t2551_cache_validates_exact_headers_and_trailing_bytes_per_connection() {
+    SPS_REWRITES.set(0);
+    let mut normalizer = Normalizer::default();
+    let original = normalizer.normalize(SPS).unwrap().bytes;
+    let mut changed = SPS.to_vec();
+    changed[3] = 0x27;
+    let changed_output = normalizer.normalize(&changed).unwrap().bytes;
+    assert_eq!(changed_output[3], 0x27);
+    assert_eq!(
+        normalizer.normalize(&changed).unwrap().bytes,
+        changed_output
+    );
+    let without_trailing = changed.strip_suffix(&[0]).unwrap();
+    assert_eq!(
+        normalizer.normalize(without_trailing).unwrap().bytes,
+        changed_output
+    );
+    assert_eq!(SPS_REWRITES.get(), 3);
+    assert!(normalizer.normalize(&[0, 0, 1, 0xa7]).is_err());
+    assert_eq!(SPS_REWRITES.get(), 4);
+    assert_eq!(
+        normalizer.normalize(without_trailing).unwrap().bytes,
+        changed_output
+    );
+    assert_eq!(SPS_REWRITES.get(), 4);
+    let mut next = Normalizer::default();
+    assert_eq!(next.normalize(SPS).unwrap().bytes, original);
+    assert_eq!(SPS_REWRITES.get(), 5);
 }
