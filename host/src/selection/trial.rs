@@ -370,6 +370,34 @@ mod tests {
         assert!(Observation::from_samples(&samples(12_000, 200, 16), started).is_some());
     }
     #[test]
+    fn t2659_render_trial_keeps_ceiling_ranks_for_ties_and_extremes() {
+        let started = tokio::time::Instant::now();
+        for count in 12..=blent_config::encoding::RENDER_TRIAL_SAMPLE_LIMIT {
+            let mut observed = samples(0, 200, count as u64);
+            for (index, sample) in observed.iter_mut().enumerate() {
+                sample.micros = match index % 7 {
+                    0 => u32::MAX,
+                    1 => 0,
+                    2..=4 => 10_000,
+                    _ => (index as u32).wrapping_mul(2_654_435_761),
+                };
+            }
+            let mut sorted: Vec<_> = observed.iter().map(|sample| sample.micros).collect();
+            sorted.sort();
+            let expected = [50, 95, 99].map(|percent| {
+                let rank = ((count - 1) as f64 * f64::from(percent) / 100.0).ceil() as usize;
+                sorted[rank]
+            });
+            let receipt = Observation::from_samples(&observed, started).unwrap();
+            assert_eq!(
+                [receipt.p50_us, receipt.p95_us, receipt.p99_us],
+                expected,
+                "count {count}"
+            );
+        }
+    }
+
+    #[test]
     fn t479_noise_unmatched_rates_and_worse_tail_do_not_displace_incumbent() {
         let started = tokio::time::Instant::now();
         let previous = Observation::from_samples(&samples(12_000, 50, 41), started).unwrap();

@@ -1269,6 +1269,19 @@ from 12,800,000 to 90,000 and mean time under lock per check fell from
 91.5 to 7.3 ns in the median paired batches. The measurement includes
 the timer probes and treats a skipped lock as zero held time.
 
+T2659 compared the trial's sorted percentile calculation with a fixed
+256-entry stack array and with a reused vector on Rust 1.100.1.
+Each shape had nine alternating 50,000-call batches against synthetic
+64-byte records. Repeated partitioning took more time in 19 of the
+20 shapes. For 256 ascending values, fresh-vector sorting took 91.5 ns
+versus 696.7 ns with reused-vector partitioning. Reused-vector sorting
+measured 85.3 ns in that shape and 949.8 versus 961.2 ns on mixed values.
+It was slower by 3.4 ns for 64 duplicate-heavy values. Stack sorting
+also gave mixed results. Selection retains the single bounded sort
+allocation on each completed eligible observation. An independent
+regression checks all 245 window sizes from 12 to 256 samples,
+including ties, zero and the maximum 32-bit latency.
+
 Active EVDI dirty reads follow an absolute nanosecond schedule. The native poll
 wait rounds up to milliseconds without changing that schedule; late wakeups
 skip missed reads. Static content backs off to one read per second. Read cadence is distinct
