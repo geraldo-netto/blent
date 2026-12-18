@@ -10,6 +10,7 @@
 //! their percentiles cannot be summed into total display latency.
 
 use blent_config::encoding::RENDER_TRIAL_SAMPLE_LIMIT;
+use std::cell::LazyCell;
 use std::collections::VecDeque;
 use std::sync::{
     atomic::{AtomicU32, Ordering},
@@ -419,7 +420,8 @@ struct Report {
 }
 impl Report {
     fn log(&mut self) {
-        let Some([p50, p95, max]) = summary::percentiles(&mut self.samples) else {
+        let count = self.samples.len();
+        if count == 0 {
             if self.lost > 0 {
                 info!(
                     "Latency: no frames acknowledged by the tablet ({} aged out)",
@@ -427,22 +429,26 @@ impl Report {
                 );
             }
             return;
-        };
-        info!(
-            "Latency packet-ready→render-ACK (host clock): p50 {:.1}ms  p95 {:.1}ms  max {:.1}ms  ({} samples, {} in flight, {} aged out)",
-            p50, p95, max,
-            self.samples.len(), self.inflight, self.lost
-        );
+        }
+        {
+            // The real event callsite decides whether to evaluate its arguments.
+            let ranks = LazyCell::new(|| summary::percentiles(&mut self.samples).unwrap());
+            info!(
+                "Latency packet-ready→render-ACK (host clock): p50 {:.1}ms  p95 {:.1}ms  max {:.1}ms  ({} samples, {} in flight, {} aged out)",
+                ranks[0], ranks[1], ranks[2], count, self.inflight, self.lost
+            );
+        }
         self.log_decode();
     }
     fn log_decode(&mut self) {
-        let Some([p50, p95, _]) = summary::percentiles(&mut self.decode_samples) else {
+        let count = self.decode_samples.len();
+        if count == 0 {
             return;
-        };
+        }
+        let ranks = LazyCell::new(|| summary::percentiles(&mut self.decode_samples).unwrap());
         info!(
             "Latency tablet arrival→render-callback (tablet clock): p50 {:.1}ms  p95 {:.1}ms  ({} samples)",
-            p50, p95,
-            self.decode_samples.len()
+            ranks[0], ranks[1], count
         );
     }
 }
@@ -509,6 +515,24 @@ mod tests {
         assert!(log
             .contains("packet-ready→render-ACK (host clock): p50 20.0ms  p95 90.0ms  max 90.0ms"));
         assert!(log.contains("3 samples, 1 in flight, 2 aged out"));
+    }
+
+    #[test]
+    fn t2661_disabled_reporting_skips_both_percentile_calculations() {
+        let host = [90_000, 10_000, 20_000];
+        let tablet = [30_000, 5_000, 20_000];
+        let mut report = Report {
+            samples: host.to_vec(),
+            decode_samples: tablet.to_vec(),
+            lost: 2,
+            inflight: 1,
+        };
+        tracing::subscriber::with_default(tracing::subscriber::NoSubscriber::default(), || {
+            report.log();
+        });
+        assert_eq!(report.samples, host);
+        assert_eq!(report.decode_samples, tablet);
+        assert_eq!(report.lost, 2);
     }
 
     #[test]
