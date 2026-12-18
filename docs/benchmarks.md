@@ -15,6 +15,23 @@ When extending a benchmark, import the module that owns the operation.
 For example, `codec_latency` owns paced replay, `codec_artifacts` owns packet
 and fixture framing, and `decoder_device` drives individual decoder trials.
 
+## EVDI scheduling, December 18, 2026
+
+GCC 13.3 at `-O3` retained the last weighted scan in d28ab0ec.
+T2568 lets the final job inherit the frame end. On a Ryzen 9 7945HX,
+Linux CPU 20, median of nine alternating 50,000-schedule runs per build,
+the cost of measuring and partitioning a 1920×1080 frame changed as follows.
+Separate counters include both measurement and partition calls to `row_work`.
+Each pattern leaves five empty rows at the end and allows four participants.
+
+| Damage | Jobs | Row evaluations before / after | ns per schedule before / after |
+|---|---:|---:|---:|
+| Dense | 4 | 1075 / 942 | 1041.4 / 887.7 |
+| Every fourth row | 2 | 668 / 400 | 707.2 / 507.5 |
+| Two gaps on two of every three rows | 4 | 1075 / 942 | 1403.5 / 1222.2 |
+
+All boundaries matched. Timings exclude conversion, worker wakeups and display I/O.
+
 ## Optimization checks, December 17, 2026
 
 The CPU microbenchmarks used Linux release builds on CPU 4 unless stated

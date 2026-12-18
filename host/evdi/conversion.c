@@ -327,19 +327,24 @@ static int weighted_end(const conv_job_t *frame, int begin, size_t target, size_
     return begin;
 }
 
-static void prepare_jobs(conv_pool_t *pool, const conv_job_t *frame, int count, conv_work_t work) {
+static void prepare_jobs(conv_pool_t *pool, const conv_job_t *frame, int count, conv_work_t work)
+{
     int begin = frame->cy0;
     size_t accumulated = 0;
-    for (int i = 0; i < count; i++) {
-        int end = frame->cy0 + (frame->cy1 - frame->cy0) * (i + 1) / count;
-        if (frame->dirty) {
-            size_t target = (work.width * (i + 1) + count - 1) / count;
-            end = weighted_end(frame, begin, target, &accumulated);
-        }
+    for (int i = 0; i < count; i++)
+    {
         pool->jobs[i] = *frame;
         pool->jobs[i].cy0 = begin;
-        pool->jobs[i].cy1 = i == count - 1 ? frame->cy1 : end;
-        begin = end;
+        /* The last job inherits cy1, including trailing empty rows. */
+        if (i == count - 1) break;
+        if (frame->dirty)
+        {
+            size_t target = (work.width * (i + 1) + count - 1) / count;
+            begin = weighted_end(frame, begin, target, &accumulated);
+        }
+        else
+            begin = frame->cy0 + (frame->cy1 - frame->cy0) * (i + 1) / count;
+        pool->jobs[i].cy1 = begin;
     }
 }
 
