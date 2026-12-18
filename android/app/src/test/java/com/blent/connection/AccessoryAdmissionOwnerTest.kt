@@ -173,18 +173,53 @@ class AccessoryAdmissionOwnerTest {
             assertNull("T889: one worker admission per USB selection", owner.takeReady())
         } finally { end(owner) }
     }
-    @Test fun t889NativeCloseFailureAndUnretiredBackendRetainOwnership() {
-        val entered = CountDownLatch(1); val release = CountDownLatch(1); val clock = AtomicLong()
+    @Test fun t889UnretiredBackendRequiresTerminationAfterTheDeadline() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val clock = AtomicLong()
         val backend = backend().apply { closing = { entered.countDown(); latch(release) }; ended = false }
         val owner = owner(backend, clock)
         try {
-            granted(backend, owner); owner.stop(); latch(entered); assertFalse(owner.retired())
-            clock.set(20); owner.advance(); assertTrue(owner.terminationRequired())
+            granted(backend, owner)
+            owner.stop()
+            latch(entered)
+            assertFalse(owner.retired())
+            clock.set(20)
+            owner.advance()
+            assertTrue(owner.terminationRequired())
         } finally { release.countDown() }
-        await { backend.closed }; assertFalse(owner.retired()); backend.ended = true; end(owner)
-        val failed = backend().apply { closing = { error("close failed") } }; val broken = owner(failed)
-        broken.stop(); await { broken.failure() != null }; assertTrue(broken.terminationRequired()); assertFalse(broken.retired())
+        await { backend.closed }
+        assertFalse(owner.retired())
+        backend.ended = true
+        end(owner)
     }
+
+    @Test fun t2496OriginalNativeCloseFailureRequiresTerminationAndRetainsOwnership() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val closeError = IllegalStateException("close failed")
+        val backend = backend().apply {
+            permitted = true
+            closing = {
+                entered.countDown()
+                latch(release)
+                throw closeError
+            }
+        }
+        val owner = owner(backend)
+        try {
+            // Complete the already-permitted path without an outstanding permission callback.
+            await { owner.takeReady() != null }
+            owner.stop()
+            latch(entered)
+            assertFalse(owner.terminationRequired())
+            assertFalse(owner.retired())
+        } finally { release.countDown() }
+        await { owner.failure() === closeError }
+        assertTrue(owner.terminationRequired())
+        assertFalse(owner.retired())
+    }
+
     @Test fun t889CallbackBacklogAndCallbackExceptionStopAdmission() {
         val entered = CountDownLatch(1); val release = CountDownLatch(1)
         val backend = backend().apply { requesting = { entered.countDown(); latch(release) } }; val owner = owner(backend)
