@@ -440,6 +440,18 @@ The complete recording contained six writes and 691,200 B. Separate
 native-writer fixture tests still cover progress deadlines and original
 file retention through blocked writes.
 
+### X11 output inventory parsing
+
+T2593 scans the RandR report as borrowed text. The parser reads connected
+headers without building field lists and follows each candidate's
+original property boundary when looking for its EDID. A fixture with
+three active outputs and one extra property row used 32 allocation
+calls before the change. With 4,096 extra rows it used 4,127 calls.
+Afterward both reports made five allocations and six reallocation calls,
+requesting 1,408 B altogether. Both fixtures preserve the active output
+order and select the same EVDI and primary physical output. This
+measurement covers parsing an in-memory report.
+
 ### Shared encoder input
 
 T2523 skips the worker's initial private planes for shared input. Across

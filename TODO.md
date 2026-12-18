@@ -154,7 +154,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2593 | open | low | small | host/src/input/mapping/x11.rs:35 collects a lines vector and fields per line, including property rows. Compare streaming header and property groups. Measure allocations on long bounded xrandr output and verify connected state, geometry, primary selection and block boundaries. |
 | T2594 | open | low | small | host/src/input/mapping/x11.rs:13 concatenates EDID hex into a String before decoding. Compare direct row decoding into bounded bytes. Measure temporary storage. Keep the extra-row overflow check, missing property, malformed hex, checksum and property boundary behavior. |
 | T2595 | open | low | small | host/src/input/mapping/x11.rs:58,80 collects connectors and candidates just to decide uniqueness. Compare stopping at the second match. Count allocations and comparisons. Require ambiguity rejection before card filtering, exact EDID and unchanged existing routing oracles. |
 | T2596 | open | low | small | android/app/src/main/java/com/blent/MotionTranslator.kt:166 searches boxed slot values and snapshots releases with toList. Compare ordered primitive storage for ten slots and sparse IDs. Measure gesture allocations. Test exhaustion, ID reuse, cancellation, palm removal and reentrant refusal clearing touches during release. |

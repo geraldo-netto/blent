@@ -44,6 +44,52 @@ fn connector(card: u32, name: &str, width: u32) -> EvdiConnector {
 }
 
 #[test]
+fn t2593_randr_property_rows_do_not_allocate_field_lists() {
+    let identity = edid(1280);
+    let connectors = [connector(1, "DVI-I-1", 1280)];
+    let fixture = |rows| {
+        "Screen 0: minimum 8 x 8, current 1280 x 800
+"
+        .to_owned()
+            + "DP-8 disconnected primary 1280x800+0+0
+" + "DP-3 connected (normal left inverted right x axis y axis)
+" + &output("DVI-I-2-1", false, &identity)
+            + &"	link-status: Good
+"
+            .repeat(rows)
+            + "DP-2 connected 1280x800-1280+0
+END unknown
+" + &output("HDMI-A-1", true, &edid(1920))
+    };
+    let small = fixture(1);
+    let large = fixture(4096);
+    let (a, low) = crate::allocation_probe::measure(|| x11_active_outputs(&small));
+    let (b, high) = crate::allocation_probe::measure(|| x11_active_outputs(&large));
+    for active in [&a, &b] {
+        let names: Vec<_> = active.iter().map(|output| output.name).collect();
+        assert_eq!(names, ["DVI-I-2-1", "DP-2", "HDMI-A-1"]);
+        assert_eq!(
+            x11_target_output(false, active, &connectors, None),
+            Some("DVI-I-2-1")
+        );
+        assert_eq!(
+            x11_target_output(true, active, &connectors, None),
+            Some("HDMI-A-1")
+        );
+    }
+    assert_eq!(
+        high.allocations, low.allocations,
+        "property rows allocated fields"
+    );
+    assert_eq!(high.reallocations, low.reallocations);
+    assert_eq!(high.requested_bytes, low.requested_bytes);
+    println!(
+        "T2593 property rows 1/4096: {} allocations, {} reallocations, {} requested bytes each",
+        high.allocations, high.reallocations, high.requested_bytes
+    );
+}
+
+#[test]
 fn t577_provider_renaming_cannot_assign_another_tablets_output() {
     let connectors = [connector(1, "DVI-I-1", 1280), connector(2, "DVI-I-2", 1200)];
     let text = output("DVI-I-2-1", false, &connectors[0].edid)

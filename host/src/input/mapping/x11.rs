@@ -10,11 +10,11 @@ pub(super) struct Output<'a> {
     edid: Vec<u8>,
 }
 
-fn property_edid(lines: &[&str]) -> Vec<u8> {
-    let mut rows = lines.iter().skip_while(|line| line.trim() != "EDID:");
+fn property_edid<'a>(lines: impl Iterator<Item = &'a str>) -> Vec<u8> {
+    let mut rows = lines.skip_while(|line| line.trim() != "EDID:");
     rows.next();
     let text: String = rows
-        .map(|line| line.trim())
+        .map(str::trim)
         .take_while(|line| line.len() == 32 && line.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .take(MAX_EDID_BYTES / 16 + 1)
         .collect();
@@ -32,24 +32,35 @@ fn property_edid(lines: &[&str]) -> Vec<u8> {
     }
 }
 
+fn connected_fields(line: &str) -> Option<(&str, bool)> {
+    let mut fields = line.split_whitespace();
+    let name = fields.next()?;
+    if fields.next()? != "connected" {
+        return None;
+    }
+    let mut geometry = x11_has_geometry(name);
+    let mut primary = name == "primary";
+    for field in fields {
+        geometry = geometry || x11_has_geometry(field);
+        primary |= field == "primary";
+    }
+    geometry.then_some((name, primary))
+}
+
 pub(super) fn x11_active_outputs(text: &str) -> Vec<Output<'_>> {
-    let lines: Vec<_> = text.lines().collect();
+    let mut lines = text.lines();
     let mut outputs = Vec::new();
-    for (index, line) in lines.iter().enumerate() {
-        let fields: Vec<_> = line.split_whitespace().collect();
-        if fields.get(1) != Some(&"connected")
-            || !fields.iter().any(|field| x11_has_geometry(field))
-        {
+    while let Some(line) = lines.next() {
+        let Some((name, primary)) = connected_fields(line) else {
             continue;
-        }
-        let end = lines[index + 1..]
-            .iter()
-            .position(|line| !line.starts_with(char::is_whitespace))
-            .map_or(lines.len(), |offset| index + 1 + offset);
+        };
+        let properties = lines
+            .clone()
+            .take_while(|line| line.starts_with(char::is_whitespace));
         outputs.push(Output {
-            name: fields[0],
-            primary: fields.contains(&"primary"),
-            edid: property_edid(&lines[index + 1..end]),
+            name,
+            primary,
+            edid: property_edid(properties),
         });
     }
     outputs
