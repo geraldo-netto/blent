@@ -1501,6 +1501,17 @@ presentation or evaluate a different sampling policy. The fixture, configured mo
 measurements and binary fingerprint are in
 `/backups/disk2/blent-work/batch7-oOy0Io/evidence/root/t2285/`.
 
+T2582 pairs geometry and EDID requests for each connected output in the
+cursor topology read. A private single-output Xvfb fixture using x11rb
+0.13.2 returned the same CRTC geometry and EDID. The traced snapshot
+used three request/reply exchanges instead of four, including one
+combined socket write and read for the CRTC and EDID. Across 11 paired
+20,000-snapshot release batches, median elapsed time was 35.6 µs versus
+45.6 µs with serial queries. The worker has at most two cookies in
+flight, and it discards the original pending EDID response and any
+error if its paired CRTC query invalidates the snapshot. These timings
+cover a local synthetic display server and one active output.
+
 ## Running tablet probes
 
 Build the probe APK on the host. Pass it to the device driver with `--apk`.
