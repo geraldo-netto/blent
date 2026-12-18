@@ -86,11 +86,19 @@ class Device:
                 raise
             return None
 
-    def wait_json(self, package, path, *, seconds, interval, message, accepts=None, **options):
+    def wait_json(self, package, path, *, seconds, interval, message, accepts=None, timeout=10, **options):
+        read_timeout = self.timeout if timeout is None else timeout
         deadline = time.monotonic() + seconds
-        while time.monotonic() < deadline:
-            result = self.read_json(package, path, **options)
-            if result is not None and (accepts is None or accepts(result)):
+        while (remaining := deadline - time.monotonic()) > 0:
+            budget = remaining if read_timeout is None else min(read_timeout, remaining)
+            result = self.read_json(package, path, timeout=budget, **options)
+            if time.monotonic() >= deadline:
+                break
+            accepted = result is not None and (accepts is None or accepts(result))
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            if accepted:
                 return result
-            time.sleep(interval)
+            time.sleep(min(interval, remaining))
         raise TimeoutError(message)
