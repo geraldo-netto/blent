@@ -5,6 +5,8 @@ from pathlib import Path
 import subprocess
 import tempfile
 import urllib.request
+import zlib
+from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parent
 MAX_ARTIFACT_BYTES = 64 * 1024 * 1024
@@ -60,13 +62,32 @@ def transfer(source, target):
         target.write(block)
 
 
+def complete_analyzer(jar, main_class):
+    try:
+        with ZipFile(jar) as archive:
+            archive.getinfo(main_class.replace('.', '/') + '.class')
+            return archive.testzip() is None
+    except (FileNotFoundError, BadZipFile, KeyError, zlib.error):
+        return False
+
+
+def compile_analyzer(jar, classpath, sources, main_class):
+    # Concurrent compilers own separate output directories beneath the cache.
+    with tempfile.TemporaryDirectory(prefix='.compile-', dir=jar.parent) as directory:
+        candidate = Path(directory) / jar.name
+        subprocess.run(['java', '-cp', classpath, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
+                        '-no-stdlib', '-no-reflect', '-cp', classpath, '-d', str(candidate),
+                        *map(str, sources)], check=True)
+        if not complete_analyzer(candidate, main_class):
+            raise RuntimeError(f'Kotlin compiler did not produce a complete analyzer JAR: {main_class}')
+        candidate.replace(jar)
+
+
 def run_tool(cache, classpath, sources, jar_name, main_class, paths):
     digest = hashlib.sha256(b''.join(source.read_bytes() for source in sources)).hexdigest()
     jar = cache / f'{jar_name}-{digest}.jar'
-    if not jar.exists():
-        subprocess.run(['java', '-cp', classpath, 'org.jetbrains.kotlin.cli.jvm.K2JVMCompiler',
-                        '-no-stdlib', '-no-reflect', '-cp', classpath, '-d', str(jar),
-                        *map(str, sources)], check=True)
+    if not complete_analyzer(jar, main_class):
+        compile_analyzer(jar, classpath, sources, main_class)
     output = subprocess.check_output(['java', '-Djava.awt.headless=true', '-cp',
                                       f'{jar}{os.pathsep}{classpath}', main_class,
                                       *map(str, paths)], text=True)

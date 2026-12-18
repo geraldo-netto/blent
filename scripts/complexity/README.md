@@ -31,7 +31,9 @@ them. Rust source, manifest and lock hashes key the executable cache. See the
 1.9.20 compiler's PSI parser, with pinned SHA-256 checksums for its Maven jars
 in `kotlin.py`. The first run downloads those jars from Maven Central into
 `$XDG_CACHE_HOME/blent-complexity` (default `~/.cache/blent-complexity`).
-Subsequent runs reuse verified jars and a checker jar keyed by source hash.
+Subsequent runs reuse verified dependencies and a checker JAR keyed by source
+hash. Each compiler invocation writes into a private directory and publishes a
+complete analyzer JAR atomically. An incomplete cached JAR is rebuilt.
 No Sonar implementation is vendored or required at runtime.
 
 Owner clarification 2026-10-21 accepts local cyclomatic tools as sufficient gate
