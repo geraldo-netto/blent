@@ -694,6 +694,12 @@ pub(crate) fn with_usb(
     config
 }
 
+fn usb_poll_interval() -> tokio::time::Interval {
+    let mut interval = tokio::time::interval(Duration::from_millis(100));
+    interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    interval
+}
+
 pub(crate) async fn run(
     config: Config,
     failure: watch::Sender<Option<blent::session_state::Failure>>,
@@ -707,7 +713,7 @@ pub(crate) async fn run(
     let mut ledger = session_ledger();
     let mut interval = tokio::time::interval(Duration::from_secs(2));
     interval.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
-    let mut usb_interval = tokio::time::interval(Duration::from_millis(100));
+    let mut usb_interval = usb_poll_interval();
     while !*shutdown.borrow() {
         if state.report_failure(&failure) {
             break;
@@ -725,6 +731,48 @@ pub(crate) async fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test(start_paused = true)]
+    async fn t2466_usb_poll_coalesces_overdue_ticks_and_keeps_cadence() {
+        use tokio::time::{advance, Instant};
+
+        let started = Instant::now();
+        let mut polls = usb_poll_interval();
+        assert_eq!(polls.tick().await, started);
+
+        advance(Duration::from_millis(350)).await;
+        assert_eq!(polls.tick().await, started + Duration::from_millis(100));
+        assert_eq!(Instant::now(), started + Duration::from_millis(350));
+        assert_eq!(polls.tick().await, started + Duration::from_millis(400));
+        assert_eq!(Instant::now(), started + Duration::from_millis(400));
+        assert_eq!(polls.tick().await, started + Duration::from_millis(500));
+    }
+
+    #[tokio::test]
+    async fn t2466_monitor_drops_private_publication_after_shutdown() {
+        if isolated("monitor::tests::t2466_monitor_drops_private_publication_after_shutdown") {
+            return;
+        }
+        let mut config = fixture().config;
+        let (stop, shutdown) = watch::channel(false);
+        config.extra.shutdown_rx = shutdown;
+        let (failure, _failed) = watch::channel(None);
+        let ledger = runtime::sessions_path().unwrap();
+        let monitor = tokio::spawn(run(config, failure));
+        tokio::time::timeout(Duration::from_secs(3), async {
+            while !ledger.exists() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+        stop.send(true).unwrap();
+        tokio::time::timeout(Duration::from_secs(3), monitor)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(!ledger.exists());
+    }
 
     #[tokio::test]
     async fn t388_route_follows_adb_transport_not_physical_identity() {
