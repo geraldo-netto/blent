@@ -181,6 +181,29 @@ class ConnectionFramesTest {
         rejects { writer.begin(valid, 0) }
         assertNotNull(writer.write(0))
     }
+    @Test fun t2662FailedBeginPreservesTheIdleDeadlineAndHeaderStorage() {
+        val writer = ConnectionFrameWriter(10, ConnectionWritePolicy(0))
+        val first = data(3)
+        writer.begin(first, 0)
+        val issued = checkNotNull(writer.write(0))
+        assertSame(first, writer.writeComplete(issued, issued.length, 0))
+        val field = ConnectionFrameWriter::class.java.getDeclaredField("headerBytes").apply { isAccessible = true }
+        val original = (field.get(writer) as ByteArray).copyOf()
+        val second = data(5)
+        for ((invalid, now) in listOf(
+            second.copy(offset = -1) to 1L,
+            second.copy(length = 4) to 2L,
+            second.copy(header = second.header.copy(session = 0)) to 3L,
+            second to Long.MAX_VALUE,
+        )) {
+            rejects { writer.begin(invalid, now) }
+            assertEquals(ConnectionDeadline.IDLE, writer.nextDeadline())
+            assertFalse(writer.nativePending())
+            assertNull(writer.write(now))
+            assertArrayEquals(original, field.get(writer) as ByteArray)
+        }
+    }
+
     @Test fun t881MalformedHeaderAndInvalidClocksFailClosed() {
         val reader = ConnectionFrameReader(1000)
         val loan = checkNotNull(reader.read(0))

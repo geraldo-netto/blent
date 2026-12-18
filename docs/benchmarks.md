@@ -504,6 +504,14 @@ heap allocation of exactly the encoded length. Across 11 paired
 45.1 ns for a Camera Offer. The queue fixture confirms exact charge
 and unchanged queued records after refusing an invalid request.
 
+T2662 keeps one header validation per Android frame submission.
+Kotlin bytecode shows the writer previously validated explicitly
+and again during encoding. It now checks the span and deadline
+admission, encodes the validated header, then starts the frame
+deadline. The hosted rejection fixture checks the original header
+bytes and idle deadline after invalid spans, invalid headers, and
+deadline overflow.
+
 ### Broker readiness scans
 
 T2513 walks disjoint owner ranges when the broker wraps a readiness

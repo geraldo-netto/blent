@@ -40,10 +40,11 @@ internal class ConnectionFrameClock(private val timeoutMs: Long) : ConnectionDea
             check(deadline?.let { now < it } != false) { "Frame I/O deadline expired" }
         } catch (error: Exception) { failed = true; throw error }
     }
-    fun start(now: Long) {
+    inline fun start(now: Long, prepare: () -> Unit = {}) {
         check(now)
         require(now <= Long.MAX_VALUE - timeoutMs)
         check(deadline == null)
+        prepare()
         deadline = now + timeoutMs
     }
     fun clear() { deadline = null }

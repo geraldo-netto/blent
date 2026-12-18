@@ -19,11 +19,9 @@ internal class ConnectionFrameWriter(
     fun begin(frame: ConnectionFrame, now: Long) {
         clock.check(now)
         check(active == null && native == null)
-        ConnectionWire.validate(frame.header)
         require(frame.offset in 0..frame.bytes.size)
         require(frame.length == frame.header.length && frame.length <= frame.bytes.size - frame.offset)
-        clock.start(now)
-        ConnectionWire.encode(frame.header, headerBytes)
+        clock.start(now) { ConnectionWire.encode(frame.header, headerBytes) }
         gather(frame)
         active = frame
         position = 0
