@@ -201,8 +201,9 @@ for cancellation and cleanup behavior. The host repair adapter is Linux-only.
 
 The tablet can stop answering ADB over USB while the cable stays attached. The
 display stops, `adb devices` lists the tablet as `offline`, and `blent doctor`
-reports `ADB connection offline: <serial>`. Blent logs the change once in the
-service journal.
+reports `ADB connection offline: <serial>`. The Linux desktop Tablet view
+marks the connection **ADB offline** and shows recovery guidance for its
+transport. Blent logs the change once in the service journal.
 
 On Linux the service then resets the tablet's USB link after
 `adb_offline_reset_seconds` (default 30 seconds), as if the cable were replugged,

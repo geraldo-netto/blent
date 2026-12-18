@@ -102,7 +102,8 @@ fn t1299_dynamic_preserves_union_errors_and_recovers() {
 fn t1273_inventory_keeps_exact_identity_and_rejects_invalid_or_exhausted_inputs() {
     let text = "List of devices attached\nfirst device model:Same_Name\nsecond device model:Same_Name\noffline offline\nunauthorized unauthorized\n\n";
     let devices = checked_inventory(text).unwrap();
-    assert_eq!(devices.len(), 2);
+    assert_eq!(devices.len(), 3);
+    assert_eq!(devices[2].presence(), Presence::Offline);
     assert_ne!(devices[0].identity(), devices[1].identity());
     assert_eq!(devices[0].name(), devices[1].name());
     assert_eq!(devices[0].presence(), Presence::Unknown);
@@ -123,7 +124,7 @@ fn t1273_inventory_keeps_exact_identity_and_rejects_invalid_or_exhausted_inputs(
         ..Default::default()
     };
     merge_inventory(&mut status, &devices);
-    assert_eq!(status.tablets.len(), 2);
+    assert_eq!(status.tablets.len(), 3);
     let capacity: Vec<_> = (0..1024)
         .map(|index| {
             Device::new(
@@ -387,6 +388,132 @@ fn t2389_sample(serial: &str, listing: &str, force: bool) -> Status {
     };
     platform.query_tablets(&mut status, vec![session], true, || Ok(listing.into()));
     status
+}
+
+#[test]
+fn t2502_assigned_offline_tablet_stays_visible_on_ordinary_and_forced_samples() {
+    let listing = "A offline model:Offline_Tablet\nB device model:Online_Tablet\nC unauthorized";
+    for force in [false, true] {
+        let status = t2389_sample("A", listing, force);
+        assert!(status.inventory_error.is_none());
+        assert_eq!(status.tablets.len(), if force { 2 } else { 1 });
+        let tablet = &status.tablets[0];
+        assert_eq!(tablet.identity().adb_serial(), Some("A"));
+        assert_eq!(tablet.name(), "Offline Tablet");
+        assert!(tablet.display_assigned());
+        assert_eq!(tablet.presence(), Presence::Offline);
+    }
+}
+
+#[test]
+fn t2502_live_assignment_overrides_stale_unconfirmed_discovery_after_recovery() {
+    let identity = Identity::Adb("A".into());
+    let session = runtime::TabletSession {
+        identity: identity.clone(),
+        instance: 0,
+        video_port: 8890,
+        input_port: 8891,
+    };
+    let mut platform = Platform::default();
+    platform.refresh_devices();
+    platform.query_tablets(&mut Status::default(), vec![], true, || {
+        Ok("A device model:Tablet".into())
+    });
+    assert_eq!(platform.inventory[0].presence(), Presence::Unknown);
+    let mut status = Status::default();
+    for (state, expected) in [
+        ("offline", Presence::Offline),
+        ("device", Presence::Connected),
+    ] {
+        platform.query_tablets(&mut status, vec![session.clone()], true, || {
+            Ok(format!("A {state} model:Tablet"))
+        });
+        assert_eq!(status.tablets.len(), 1);
+        assert_eq!(status.tablets[0].identity(), &identity);
+        assert_eq!(status.tablets[0].presence(), expected);
+        assert!(status.tablets[0].display_assigned());
+    }
+}
+
+fn cached_offline_assignment() -> (Platform, runtime::TabletSession) {
+    let identity = Identity::Adb("A".into());
+    let session = runtime::TabletSession {
+        identity,
+        instance: 0,
+        video_port: 8890,
+        input_port: 8891,
+    };
+    let mut platform = Platform::default();
+    platform.refresh_devices();
+    platform.query_tablets(&mut Status::default(), vec![session.clone()], true, || {
+        Ok("A offline model:Assigned\nB offline model:Unassigned".into())
+    });
+    assert_eq!(platform.inventory.len(), 2);
+    assert!(platform
+        .inventory
+        .iter()
+        .all(|device| device.presence() == Presence::Offline));
+    (platform, session)
+}
+
+fn assert_idle_offline_inventory_preserved(status: &Status) {
+    assert!(status.tablets.iter().any(|device| {
+        device.identity().adb_serial() == Some("B")
+            && device.presence() == Presence::Offline
+            && !device.display_assigned()
+    }));
+}
+
+#[test]
+fn t2502_cached_offline_assignment_does_not_override_current_absence() {
+    let (mut platform, session) = cached_offline_assignment();
+    let mut status = Status::default();
+    platform.query_tablets(&mut status, vec![session], true, || Ok(String::new()));
+    assert!(status.inventory_error.is_none());
+    assert_eq!(status.tablets.len(), 1);
+    assert_idle_offline_inventory_preserved(&status);
+}
+
+#[test]
+fn t2502_cached_offline_assignment_does_not_override_a_failed_current_probe() {
+    let (mut platform, session) = cached_offline_assignment();
+    let mut status = Status::default();
+    platform.query_tablets(&mut status, vec![session.clone()], true, || {
+        Err(std::io::Error::other("temporary transport probe failure"))
+    });
+    assert!(status
+        .inventory_error
+        .as_deref()
+        .unwrap()
+        .contains("transport probe failure"));
+    assert_eq!(status.tablets.len(), 2);
+    assert_eq!(status.tablets[0].identity(), &session.identity);
+    assert_eq!(status.tablets[0].presence(), Presence::Unknown);
+    assert!(status.tablets[0].display_assigned());
+    assert_idle_offline_inventory_preserved(&status);
+
+    platform.query_tablets(&mut status, vec![], true, || {
+        panic!("idle poll must not query ADB")
+    });
+    assert_eq!(status.tablets.len(), 1);
+    assert_idle_offline_inventory_preserved(&status);
+}
+
+#[test]
+fn t2502_a_confirmed_current_row_takes_precedence_over_duplicate_offline_rows() {
+    for listing in [
+        "A device model:Current\nA offline model:Stale",
+        "A offline model:Stale\nA device model:Current",
+    ] {
+        let discovery = checked_inventory(listing).unwrap();
+        assert_eq!(discovery.len(), 1);
+        assert_eq!(discovery[0].name(), "Current");
+        assert_eq!(discovery[0].presence(), Presence::Unknown);
+        let status = t2389_sample("A", listing, true);
+        assert_eq!(status.tablets.len(), 1);
+        assert_eq!(status.tablets[0].name(), "Current");
+        assert_eq!(status.tablets[0].presence(), Presence::Connected);
+    }
 }
 
 #[test]

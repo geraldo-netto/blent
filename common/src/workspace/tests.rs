@@ -2,8 +2,18 @@ use super::*;
 
 #[test]
 fn t1375_generic_labels_never_displace_available_descriptive_names() {
-    for named_presence in [Presence::Unknown, Presence::Available, Presence::Connected] {
-        for generic_presence in [Presence::Unknown, Presence::Available, Presence::Connected] {
+    for named_presence in [
+        Presence::Unknown,
+        Presence::Offline,
+        Presence::Available,
+        Presence::Connected,
+    ] {
+        for generic_presence in [
+            Presence::Unknown,
+            Presence::Offline,
+            Presence::Available,
+            Presence::Connected,
+        ] {
             assert_named_merge(named_presence, generic_presence);
         }
     }

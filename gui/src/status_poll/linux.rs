@@ -1,7 +1,9 @@
 //! Linux dynamic status and assigned-tablet probes.
 use super::{Capabilities, Source};
 use crate::{autostart_enabled, command_exists, Status};
-use blent_config::{commands::SyncCommandExt, linux::daemon, runtime, tablets::MAX_SESSIONS};
+use blent_config::{
+    commands::SyncCommandExt, linux::daemon, runtime, tablets::MAX_SESSIONS, workspace::Presence,
+};
 use std::process::Command;
 #[derive(Default)]
 pub(super) struct Platform {
@@ -109,6 +111,7 @@ impl Platform {
 
 struct ListedTablet<'a> {
     serial: &'a str,
+    online: bool,
     fields: std::str::SplitWhitespace<'a>,
 }
 
@@ -134,10 +137,16 @@ fn listed_tablets(text: &str) -> impl Iterator<Item = ListedTablet<'_>> {
     text.lines().filter_map(|line| {
         let mut fields = line.split_whitespace();
         let serial = fields.next()?;
-        if fields.next() != Some("device") {
-            return None;
-        }
-        Some(ListedTablet { serial, fields })
+        let online = match fields.next()? {
+            "device" => true,
+            "offline" => false,
+            _ => return None,
+        };
+        Some(ListedTablet {
+            serial,
+            online,
+            fields,
+        })
     })
 }
 
@@ -147,7 +156,7 @@ fn inventory<'a>(
 ) -> Vec<blent_config::workspace::Device> {
     use blent_config::{
         tablets::Identity,
-        workspace::{Catalog, Device, Presence},
+        workspace::{Catalog, Device},
     };
     let devices = rows.filter_map(|tablet| {
         if blent_config::tablets::validate_adb_serial(tablet.serial).is_err() {
@@ -157,7 +166,11 @@ fn inventory<'a>(
         Some(Device::new(
             Identity::Adb(tablet.serial.to_owned()),
             tablet_name(tablet.serial, tablet.model(), issue),
-            Presence::Unknown,
+            if tablet.online {
+                Presence::Available
+            } else {
+                Presence::Offline
+            },
             false,
         ))
     });
@@ -165,14 +178,33 @@ fn inventory<'a>(
     if let Err(error) = result {
         *issue = Some(format!("ADB inventory incomplete ({error})"));
     }
-    catalog.into_devices()
+    // Give an online listing row precedence over offline duplicates, then
+    // preserve unconfirmed display connectivity for unassigned discovery rows.
+    catalog
+        .into_devices()
+        .into_iter()
+        .map(|device| {
+            if device.presence() == Presence::Available {
+                device.with_presence(Presence::Unknown)
+            } else {
+                device
+            }
+        })
+        .collect()
 }
 
-// The session ledger admits at most four slots. Borrow the first matching
-// model for each slot until this poll has copied its device names.
+#[derive(Clone, Copy)]
+enum AssignedObservation<'a> {
+    Offline(&'a str),
+    Online(&'a str),
+}
+
+// The session ledger admits at most four slots. Keep a borrowed model and
+// presence per slot. An online row settles the slot even if an offline
+// row for the same serial appeared earlier.
 #[derive(Default)]
 struct AssignmentIndex<'a> {
-    matches: [Option<&'a str>; MAX_SESSIONS],
+    matches: [Option<AssignedObservation<'a>>; MAX_SESSIONS],
     remaining: usize,
 }
 
@@ -182,9 +214,16 @@ impl<'a> AssignmentIndex<'a> {
             return;
         }
         for (slot, session) in self.matches.iter_mut().zip(sessions) {
-            if slot.is_none() && session.identity.adb_serial() == Some(tablet.serial) {
-                *slot = Some(tablet.model());
+            if session.identity.adb_serial() != Some(tablet.serial)
+                || matches!(slot, Some(AssignedObservation::Online(_)))
+            {
+                continue;
+            }
+            if tablet.online {
+                *slot = Some(AssignedObservation::Online(tablet.model()));
                 self.remaining -= 1;
+            } else if slot.is_none() {
+                *slot = Some(AssignedObservation::Offline(tablet.model()));
             }
         }
     }
@@ -259,16 +298,18 @@ fn assigned_tablet(
     observed: Option<&AssignmentIndex>,
     slot: usize,
     issue: &mut Option<String>,
-) -> Option<(String, blent_config::workspace::Presence)> {
-    use blent_config::workspace::Presence;
+) -> Option<(String, Presence)> {
     let Some(serial) = identity.adb_serial() else {
         return Some((identity.label(), Presence::Connected));
     };
     let Some(index) = observed else {
         return Some((identity.label(), Presence::Unknown));
     };
-    let model = index.matches.get(slot)?.as_ref()?;
-    Some((tablet_name(serial, model, issue), Presence::Connected))
+    let (model, presence) = match index.matches.get(slot)?.as_ref()? {
+        AssignedObservation::Online(model) => (*model, Presence::Connected),
+        AssignedObservation::Offline(model) => (*model, Presence::Offline),
+    };
+    Some((tablet_name(serial, model, issue), presence))
 }
 
 fn merge_inventory(status: &mut Status, inventory: &[blent_config::workspace::Device]) {
@@ -315,6 +356,15 @@ impl Platform {
         })
     }
 
+    fn discard_cached_offline_assignments(&mut self, sessions: &[runtime::TabletSession]) {
+        self.inventory.retain(|device| {
+            device.presence() != Presence::Offline
+                || !sessions
+                    .iter()
+                    .any(|session| &session.identity == device.identity())
+        });
+    }
+
     pub(super) fn query_tablets(
         &mut self,
         status: &mut Status,
@@ -324,6 +374,11 @@ impl Platform {
     ) {
         let refresh = std::mem::take(&mut self.refresh_inventory);
         let sample = Self::sample(refresh, &sessions, adb_available, devices);
+        if !refresh && sample.is_some() {
+            // Only the current assigned-device sample can diagnose offline.
+            // Keep the separately refreshed inventory for unrelated devices.
+            self.discard_cached_offline_assignments(&sessions);
+        }
         status.inventory_error = if refresh {
             None
         } else {

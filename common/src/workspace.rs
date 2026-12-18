@@ -6,6 +6,7 @@ use anyhow::{ensure, Result};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Presence {
     Unknown,
+    Offline,
     Available,
     Connected,
 }
@@ -52,6 +53,12 @@ impl Device {
     pub fn presence(&self) -> Presence {
         self.presence
     }
+    /// Reuse descriptive metadata when projecting it with a different evidence level.
+    pub fn with_presence(mut self, presence: Presence) -> Self {
+        self.presence = presence;
+        self
+    }
+
     pub fn display_assigned(&self) -> bool {
         self.display_assigned
     }

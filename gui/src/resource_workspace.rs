@@ -78,7 +78,8 @@ impl App {
     }
 
     pub(super) fn tablet_selector(&mut self, ui: &mut egui::Ui, devices: &[Device]) {
-        if ui.ctx().screen_rect().width() < 860.0 {
+        let compact = ui.ctx().screen_rect().width() < 860.0;
+        if compact {
             let selected = devices
                 .iter()
                 .find(|device| Some(device.identity()) == self.selected.as_ref())
@@ -88,14 +89,19 @@ impl App {
                 .width((ui.available_width() - 40.0).max(0.0))
                 .wrap_mode(egui::TextWrapMode::Truncate)
                 .show_ui(ui, |ui| self.tablet_choices(ui, devices));
-            if let Some(device) = devices
-                .iter()
-                .find(|device| Some(device.identity()) == self.selected.as_ref())
-            {
-                ui.small(presence(device.presence()));
-            }
         } else {
             self.tablet_choices(ui, devices);
+        }
+        if let Some(device) = devices
+            .iter()
+            .find(|device| Some(device.identity()) == self.selected.as_ref())
+        {
+            if compact {
+                ui.small(presence(device.presence()));
+            }
+            if let Some(hint) = offline_recovery(device) {
+                ui.small(hint);
+            }
         }
         self.tablet_tools(ui);
     }
@@ -346,8 +352,23 @@ fn presence(presence: Presence) -> &'static str {
     match presence {
         Presence::Connected => "Connected",
         Presence::Available => "Available to connect",
+        Presence::Offline => "ADB offline",
         Presence::Unknown => "Connection unconfirmed",
     }
+}
+
+fn offline_recovery(device: &Device) -> Option<&'static str> {
+    use blent_config::adb::{transport_of, Transport};
+    if device.presence() != Presence::Offline {
+        return None;
+    }
+    let serial = device.identity().adb_serial()?;
+    Some(match transport_of(serial) {
+        Transport::Usb => "Reconnect the USB cable or toggle USB debugging on the tablet.",
+        Transport::Network => {
+            "Check the tablet's network connection, then reconnect in Connections."
+        }
+    })
 }
 
 fn collect_workspace_devices(

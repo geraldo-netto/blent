@@ -55,6 +55,51 @@ fn t1268_assignments_have_individual_rows_even_with_commas_in_names() {
     );
 }
 
+#[cfg(target_os = "linux")]
+#[test]
+fn t2502_offline_tablet_hint_uses_the_observed_adb_transport() {
+    use blent_config::tablets::{Identity, TabletSession};
+    let cases = [
+        (
+            "USB-TABLET",
+            "Reconnect the USB cable or toggle USB debugging on the tablet.",
+        ),
+        (
+            "10.0.0.2:5555",
+            "Check the tablet's network connection, then reconnect in Connections.",
+        ),
+    ];
+    for (serial, expected_hint) in cases {
+        let (_root, mut app) = settings_test_app(Tab::default());
+        let target = Identity::Adb(serial.into());
+        app.selected = Some(target.clone());
+        status_poll::apply_tablet_sessions(
+            std::sync::Arc::make_mut(&mut app.status.lock().unwrap()),
+            Some(&format!("{serial} offline model:Offline_Tablet")),
+            vec![TabletSession {
+                identity: target,
+                instance: 0,
+                video_port: 8890,
+                input_port: 8891,
+            }],
+            None,
+        );
+        let context = egui::Context::default();
+        for size in [egui::vec2(640.0, 740.0), egui::vec2(1040.0, 740.0)] {
+            sized_window_frame(&mut app, &context, vec![], size);
+            let labels = sized_window_frame(&mut app, &context, vec![], size);
+            assert!(
+                labels.iter().any(|(line, _)| line == "ADB offline"),
+                "{labels:?}"
+            );
+            assert!(
+                labels.iter().any(|(line, _)| line == expected_hint),
+                "{labels:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn t1268_navigation_retains_drafts_without_starting_media() {
     let (_root, mut app) = settings_test_app(Tab::default());
