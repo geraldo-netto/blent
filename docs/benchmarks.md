@@ -682,6 +682,17 @@ protocol's 8 MiB minus four byte limit, a traced two-packet trial used
 260 versus 259 reads. The read-ahead buffer adds at most 8 KiB of
 retained staging. Each delivered packet still holds its own backing.
 
+T2570 attempts a nonblocking capture receive before waiting for
+readiness. Inherited capture sockets must explicitly be nonblocking.
+The stop signal is checked before each receive and before handing
+off its packet. On an owned Linux packet pair, nine paired 50,000
+packet batches at depth 32 took a median of 1.58 versus 1.27 µs per
+send and receive. The queued 128-packet trace removed 128 readiness
+polls and kept 128 successful receives. For 128 deliberately idle
+arrivals, both paths used 128 blocking polls and 128 successful receives.
+The new path also issued 128 immediate receives that found no data.
+These measurements isolate the packet transport from capture.
+
 ### Shared encoder input
 
 T2523 skips the worker's initial private planes for shared input. Across

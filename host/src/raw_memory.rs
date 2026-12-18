@@ -215,10 +215,7 @@ impl Reader {
     }
 
     pub fn next(&mut self, stop: &crate::encoder_io::StopSignal) -> Result<Option<Lease>> {
-        while self.socket.wait(stop)? {
-            let Some((message, mut fds)) = self.socket.receive()? else {
-                continue;
-            };
+        while let Some((message, mut fds)) = self.socket.receive_or_stop(stop)? {
             if message.nonce != self.nonce {
                 continue;
             }

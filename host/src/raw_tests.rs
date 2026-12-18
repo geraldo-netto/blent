@@ -241,6 +241,30 @@ fn isolated_descriptors() -> bool {
 }
 
 #[test]
+fn t2570_queued_descriptor_and_frame_do_not_poll_and_stop_keeps_queued_owner() {
+    let (socket, producer) = Socket::pair().unwrap();
+    let pending = socket.clone();
+    let mut reader = Reader::with_nonce(socket, (64, 64), 4, 1).unwrap();
+    let _observation = t2410_offer(&producer, descriptor());
+    let stop = StopSignal::new().unwrap();
+    crate::raw_socket::WAIT_CALLS.set(0);
+    let lease = reader.next(&stop).unwrap().unwrap();
+    assert_eq!(lease.bytes()[0], 1);
+    assert_eq!(crate::raw_socket::WAIT_CALLS.get(), 0);
+    let next = Message {
+        generation: 2,
+        ..descriptor()
+    };
+    let _observation = t2410_offer(&producer, next);
+    stop.request();
+    assert!(reader.next(&stop).unwrap().is_none());
+    let (queued, descriptors) = pending.receive().unwrap().unwrap();
+    assert_eq!(queued, next);
+    assert_eq!(descriptors.len(), 1);
+    assert_eq!(lease.bytes()[0], 1);
+}
+
+#[test]
 fn t2410_descriptor_count_cannot_change_with_matching_nonce() {
     if isolated_descriptors() {
         return;

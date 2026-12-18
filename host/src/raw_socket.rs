@@ -5,6 +5,11 @@ use blent_config::raw_frame::{Message, MESSAGE_BYTES};
 use std::os::fd::{AsFd, AsRawFd, OwnedFd, RawFd};
 use std::sync::Arc;
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static WAIT_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 #[derive(Clone)]
 pub(crate) struct Socket(Arc<OwnedFd>);
 
@@ -30,6 +35,11 @@ impl Socket {
             } == 0
                 && kind == libc::SOCK_SEQPACKET,
             "Inherited raw descriptor is not a packet socket"
+        );
+        let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+        ensure!(
+            flags >= 0 && flags & libc::O_NONBLOCK != 0,
+            "Inherited raw packet socket is not nonblocking"
         );
         Ok(Self(Arc::new(descriptor)))
     }
@@ -66,7 +76,31 @@ impl Socket {
         Ok(Some((message, packet.descriptors)))
     }
 
-    pub fn wait(&self, stop: &crate::encoder_io::StopSignal) -> Result<bool> {
+    pub fn receive_or_stop(
+        &self,
+        stop: &crate::encoder_io::StopSignal,
+    ) -> Result<Option<(Message, Vec<OwnedFd>)>> {
+        while !stop.requested() {
+            let received = self.receive();
+            if stop.requested() {
+                return Ok(None);
+            }
+            if let Some(packet) = received? {
+                return Ok(Some(packet));
+            }
+            if !self.wait(stop)? {
+                return Ok(None);
+            }
+        }
+        Ok(None)
+    }
+
+    fn wait(&self, stop: &crate::encoder_io::StopSignal) -> Result<bool> {
+        #[cfg(test)]
+        {
+            WAIT_CALLS.set(WAIT_CALLS.get() + 1);
+            tests::announce_wait();
+        }
         Ok(stop
             .poll(self.as_raw_fd(), -1)
             .context("poll raw capture")?
@@ -122,6 +156,69 @@ mod tests {
             command.as_std_mut().status().unwrap().success(),
             "T418: inherited descriptor was overwritten"
         );
+    }
+
+    thread_local! {
+        static WAIT_STARTED: std::cell::RefCell<Option<std::sync::mpsc::Sender<()>>> =
+            const { std::cell::RefCell::new(None) };
+    }
+
+    pub(super) fn announce_wait() {
+        if let Some(entered) = WAIT_STARTED.with(|slot| slot.borrow_mut().take()) {
+            let _ = entered.send(());
+        }
+    }
+
+    #[test]
+    fn t2570_empty_socket_wait_wakes_for_packet_or_stop() {
+        use blent_config::raw_frame::{Layout, RELEASE};
+        let packet = Message {
+            kind: RELEASE,
+            generation: 1,
+            nonce: 1,
+            layout: Layout::new(64, 64, 4).unwrap(),
+            sequence: 1,
+            slot: 0,
+            captured_us: 0,
+        };
+        for cancel in [false, true] {
+            let (socket, peer) = Socket::pair().unwrap();
+            let stop = crate::encoder_io::StopSignal::new().unwrap();
+            let observer = stop.clone();
+            let (entered, waiting) = std::sync::mpsc::channel();
+            let reader = std::thread::spawn(move || {
+                WAIT_STARTED.with(|slot| *slot.borrow_mut() = Some(entered));
+                socket
+                    .receive_or_stop(&stop)
+                    .unwrap()
+                    .map(|message| message.0)
+            });
+            let pending = waiting.recv_timeout(std::time::Duration::from_secs(2));
+            if pending.is_err() || cancel {
+                observer.request();
+            } else {
+                peer.send(packet, None).unwrap();
+            }
+            assert_eq!(reader.join().unwrap(), (!cancel).then_some(packet));
+            pending.expect("reader did not reach the native wait");
+        }
+    }
+
+    #[test]
+    fn t2570_blocking_inherited_socket_is_rejected_and_closes_its_owned_fd() {
+        use std::os::fd::IntoRawFd;
+        let (endpoint, peer) = Socket::pair().unwrap();
+        let fd = Arc::try_unwrap(endpoint.0).unwrap();
+        let status = unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_GETFL) };
+        assert!(status >= 0);
+        let cleared =
+            unsafe { libc::fcntl(fd.as_raw_fd(), libc::F_SETFL, status & !libc::O_NONBLOCK) };
+        assert_eq!(cleared, 0);
+        let error = Socket::from_inherited(fd.into_raw_fd())
+            .err()
+            .expect("blocking fd");
+        assert!(error.to_string().contains("nonblocking"));
+        assert!(peer.receive().is_err());
     }
 
     #[test]
