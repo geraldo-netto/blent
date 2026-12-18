@@ -40,3 +40,14 @@ class RectQualityTests(unittest.TestCase):
                     invalid.write_bytes(bytes(length))
                     with self.assertRaisesRegex(ValueError, message):
                         QUALITY.compare(self.reference, self.candidate, 1)
+
+    def test_t2645_largest_signed_differences_include_the_partial_final_block(self):
+        black = bytes(FRAME_BYTES)
+        white = bytes([255]) * FRAME_BYTES
+        self.reference.write_bytes(black + white)
+        self.candidate.write_bytes(white + black)
+        result = QUALITY.compare(self.reference, self.candidate, 2)
+        self.assertEqual(result['rgb_samples'], 2 * FRAME_BYTES)
+        self.assertEqual(result['rgb_mse'], 255 * 255)
+        self.assertEqual(result['rgb_psnr_db'], 0.0)
+        self.assertEqual(result['maximum_channel_error'], 255)

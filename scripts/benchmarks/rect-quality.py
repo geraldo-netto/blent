@@ -9,19 +9,41 @@ import subprocess
 import numpy as np
 from codec_artifacts import verify_file
 
+ROW_SAMPLES = 1280 * 3
+FRAME_BYTES = ROW_SAMPLES * 800
+BLOCK_ROWS = 64
+
+
+def frame_error(left_rgb, right_rgb, difference, square):
+    left = np.frombuffer(left_rgb, np.uint8)
+    right = np.frombuffer(right_rgb, np.uint8)
+    squared, maximum = 0, 0
+    for start in range(0, FRAME_BYTES, difference.size):
+        end = min(start + difference.size, FRAME_BYTES)
+        delta = difference[:end - start]
+        block_square = square[:delta.size]
+        np.subtract(left[start:end], right[start:end], dtype=np.int16, out=delta)
+        np.abs(delta, out=delta)
+        np.square(delta, dtype=np.int32, out=block_square)
+        squared += int(block_square.sum(dtype=np.uint64))
+        maximum = max(maximum, int(delta.max()))
+    return squared, maximum
+
 
 def compare(reference, candidate, frames):
-    count, squared, maximum = 0, 0., 0
+    count, squared, maximum = 0, 0, 0
+    difference = np.empty(BLOCK_ROWS * ROW_SAMPLES, dtype=np.int16)
+    square = np.empty(difference.size, dtype=np.int32)
     with reference.open('rb') as original, candidate.open('rb') as decoded:
         for _ in range(frames):
-            left = original.read(1280 * 800 * 3)
-            right = decoded.read(1280 * 800 * 3)
-            if len(left) != 1280 * 800 * 3 or len(right) != len(left):
+            left = original.read(FRAME_BYTES)
+            right = decoded.read(FRAME_BYTES)
+            if len(left) != FRAME_BYTES or len(right) != len(left):
                 raise ValueError('truncated RGB quality input')
-            difference = np.frombuffer(left, np.uint8).astype(np.int16) - np.frombuffer(right, np.uint8)
-            squared += np.square(difference, dtype=np.float64).sum()
-            maximum = max(maximum, int(np.abs(difference).max()))
-            count += difference.size
+            frame_squared, frame_maximum = frame_error(left, right, difference, square)
+            squared += frame_squared
+            maximum = max(maximum, frame_maximum)
+            count += FRAME_BYTES
         if original.read(1) or decoded.read(1):
             raise ValueError('unexpected RGB frame count')
     mse = squared / count
@@ -37,7 +59,7 @@ def main():
     rows = []
     for scene in metadata['scenes']:
         stem = f'{scene["scene"]}-{scene["rate"]}'
-        verify_file(args.folder / (stem + '.rgb'), scene['rgb_sha256'], scene['count'] * 1280 * 800 * 3)
+        verify_file(args.folder / (stem + '.rgb'), scene['rgb_sha256'], scene['count'] * FRAME_BYTES)
         verify_file(args.folder / (stem + '.h264'), scene['h264_sha256'], scene['h264_bytes'])
         output = args.folder / (stem + '-decoded.rgb')
         command = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-i', str(args.folder / (stem + '.h264')),

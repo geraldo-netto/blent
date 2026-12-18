@@ -787,6 +787,16 @@ peak RSS from 79,240 to 76,158 KiB while raising median CPU time from 165 to
 184 ms. The Python-traced allocation peak stayed near 36.9 MB. The benchmark
 retains exact `read` calls for the lower measured multi-frame CPU cost.
 
+### RGB quality error reduction (T2645)
+
+RGB comparisons now subtract and square channel differences in reusable
+64-row blocks. The reduction counts every sample, including the last partial
+block, and preserves exact integer squared errors before calculating MSE and
+PSNR. In ten matched pairs of 24 frames on Linux with CPython 3.12.3 and NumPy,
+the 64-row candidate kept the same quality report and reduced median CPU time
+from 154 to 101 ms. Median Python-traced allocation peak fell from 36.9 to
+10.7 MB. The 8-, 32- and 128-row candidates also matched the original report.
+
 ### Camera processing
 
 At 1920×1080 with bright luma cycling through 160–235, Auto started at
