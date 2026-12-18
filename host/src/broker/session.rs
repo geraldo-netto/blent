@@ -88,6 +88,7 @@ pub struct Session<S> {
     capabilities: Option<u8>,
     readable: [Option<Key>; CHANNELS as usize],
     readable_cursor: usize,
+    bridge_activity: u8,
 }
 impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
     /// `ticket` must come from the current stock-TLS authenticated Pairing lease.
@@ -119,6 +120,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
             capabilities: None,
             readable: [None; CHANNELS as usize],
             readable_cursor: 0,
+            bridge_activity: 0,
         })
     }
     fn transport(&mut self) -> Result<&mut Transport<S>> {
@@ -257,13 +259,37 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
             }
             Poll::Ready(result) => result?,
         };
-        match event {
-            FrameEvent::Written(header) => self.written(header, now)?,
-            FrameEvent::Received { header, deliver } => self.received(header, deliver, now)?,
-        }
+        self.apply_frame(event, now)?;
         self.settle()?;
         Poll::Ready(Ok(self.next_notice().unwrap_or(Event::Progress)))
     }
+    pub(super) fn take_bridge_activity(&mut self) -> u8 {
+        std::mem::take(&mut self.bridge_activity)
+    }
+
+    fn apply_frame(&mut self, event: FrameEvent, now: i64) -> Result<()> {
+        let header = match event {
+            FrameEvent::Written(header) => {
+                self.written(header, now)?;
+                if header.kind != Kind::Data {
+                    return Ok(());
+                }
+                header
+            }
+            FrameEvent::Received { header, deliver } => {
+                self.received(header, deliver, now)?;
+                if !(header.kind == Kind::Credit || (header.kind == Kind::Data && deliver)) {
+                    return Ok(());
+                }
+                header
+            }
+        };
+        if header.channel != Channel::Management {
+            self.bridge_activity |= 1 << (header.channel as u8 - 1);
+        }
+        Ok(())
+    }
+
     fn received(&mut self, header: Header, deliver: bool, now: i64) -> Result<()> {
         if header.channel == Channel::Management {
             self.management_frame(header, deliver, now)?;

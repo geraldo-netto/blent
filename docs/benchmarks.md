@@ -562,6 +562,23 @@ time changed from 2.10 to 1.04 µs. A ready owner every ninth entry
 kept steady turns near 20 ns at 64 owners and 24 ns at 1024. These
 timings include the map scan and synthetic readiness checks.
 
+T2514 revisits local pumps on their own I/O wakes or completed
+wire activity on their channel. Active pumps get one turn per
+media poll. The link still checks original leases and pending
+connectors each turn. The hosted checks cover a native Unix
+socket wake, the original consumer deadline, released outbound
+queue space, and an idle sibling receiving new ring data.
+
+In 11 paired hosted release batches with five admitted media
+channels and 50,000 turns each, one hot source reduced local
+source polls from 250,005 to 50,005. The median local phase
+changed from 222 to 139 ns per turn and complete scripted
+wire work from 2.53 to 2.44 µs. A rotating hot channel changed
+the local phase from 219 to 160 ns and complete work from 2.52
+to 2.46 µs. Idle local work changed from 157 to 46 ns. The
+paired fixture checks every byte delivered through the original
+session and uses synthetic local streams and wire traffic.
+
 T2563 polls the local stream flush after the final successful write
 of a leased read. The hosted duplex fixture credits six bytes after
 two three-byte writes in two turns, down from three when flush was

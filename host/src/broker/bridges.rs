@@ -13,10 +13,14 @@ use blent_config::connection::{
 use std::{
     future::Future,
     pin::Pin,
+    sync::Arc,
     task::{Context, Poll},
     time::Duration,
 };
 use tokio::io::{AsyncRead, AsyncWrite};
+
+mod activity;
+use activity::{BridgeWake, ChannelPump};
 
 /// Adapter connects only descriptor-validated local endpoints. Cancellation must
 /// synchronously drop ALL native I/O owned by this future; no detached workers.
@@ -28,7 +32,8 @@ struct Entry {
     connect: Option<Connect>,
     admitted: bool,
     closing: bool,
-    pumps: Vec<(Channel, Pump<Box<dyn Stream>>)>,
+    pumps: Vec<ChannelPump>,
+    wake: BridgeWake,
 }
 pub struct Offer {
     pub resource: Resource,
@@ -39,6 +44,7 @@ pub struct Offer {
 }
 pub struct Bridges {
     entries: [Option<Entry>; Resource::COUNT],
+    wake: BridgeWake,
     block: usize,
     timeout: Duration,
 }
@@ -54,6 +60,7 @@ impl Bridges {
         );
         Ok(Self {
             entries: std::array::from_fn(|_| None),
+            wake: BridgeWake::default(),
             block,
             timeout,
         })
@@ -81,6 +88,7 @@ impl Bridges {
             admitted: false,
             closing: false,
             pumps: Vec::new(),
+            wake: self.wake.clone(),
         });
         Ok(lease)
     }
@@ -125,19 +133,21 @@ impl Bridges {
         }
         Ok(())
     }
-    /// Poll after local readiness AND every wire progress event. Each invocation
-    /// gives each resource a bounded turn, even when a sibling is pending.
+    /// Poll connectors and current leases on every turn. A settled pump's
+    /// next turn needs its original I/O wake or activity on its own channel.
     pub fn poll<S: AsyncRead + AsyncWrite + Unpin>(
         &mut self,
         session: &mut Session<S>,
         cx: &mut Context<'_>,
     ) -> Poll<Result<()>> {
+        self.wake.register(cx.waker());
+        let changed = session.take_bridge_activity();
         let mut progressed = false;
         for entry in self.entries.iter_mut().flatten() {
             if !entry.admitted || entry.closing {
                 continue;
             }
-            match entry.poll(session, cx, self.block, self.timeout) {
+            match entry.poll(session, cx, self.block, self.timeout, changed) {
                 Poll::Pending => (),
                 Poll::Ready(Ok(())) => progressed = true,
                 Poll::Ready(Err(_)) => {
@@ -157,6 +167,7 @@ impl Bridges {
         &mut self,
         session: &mut Session<S>,
     ) -> Result<()> {
+        self.wake.clear();
         session.disconnect()?;
         for entry in self.entries.iter_mut().flatten() {
             retire(session, entry)?;
@@ -164,6 +175,12 @@ impl Bridges {
         Ok(())
     }
 }
+impl Drop for Bridges {
+    fn drop(&mut self) {
+        self.wake.clear();
+    }
+}
+
 impl Entry {
     fn poll<S: AsyncRead + AsyncWrite + Unpin>(
         &mut self,
@@ -171,6 +188,7 @@ impl Entry {
         cx: &mut Context<'_>,
         block: usize,
         timeout: Duration,
+        changed: u8,
     ) -> Poll<Result<()>> {
         if !session.current(&self.lease) {
             retire(session, self)?;
@@ -182,9 +200,8 @@ impl Entry {
             self.install(streams, block, timeout)?;
         }
         let mut progressed = false;
-        for (channel, pump) in &mut self.pumps {
-            let mut endpoint = session.endpoint(&self.lease, *channel);
-            progressed |= pump.poll(cx, &mut endpoint)?.is_ready();
+        for pump in &mut self.pumps {
+            progressed |= pump.poll(session, &self.lease, changed)?.is_ready();
         }
         if progressed {
             Poll::Ready(Ok(()))
@@ -204,10 +221,8 @@ impl Entry {
             .into_iter()
             .zip(channels)
             .map(|(stream, channel)| {
-                Ok((
-                    *channel,
-                    Pump::new(stream, self.lease.clone(), *channel, block, timeout)?,
-                ))
+                let pump = Pump::new(stream, self.lease.clone(), *channel, block, timeout)?;
+                Ok(ChannelPump::new(*channel, pump, self.wake.clone()))
             })
             .collect::<Result<_>>()?;
         Ok(())

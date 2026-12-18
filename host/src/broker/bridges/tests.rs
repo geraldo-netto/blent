@@ -15,6 +15,8 @@ use tokio::io::ReadBuf;
 struct Io {
     input: VecDeque<u8>,
     output: Vec<u8>,
+    read_polls: usize,
+    read_waiter: Option<std::task::Waker>,
     fail: bool,
     blocked: bool,
 }
@@ -25,11 +27,13 @@ struct Socket {
 impl AsyncRead for Socket {
     fn poll_read(
         self: Pin<&mut Self>,
-        _: &mut Context<'_>,
+        cx: &mut Context<'_>,
         out: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
         let mut io = self.io.lock().unwrap();
+        io.read_polls += 1;
         if io.input.is_empty() {
+            io.read_waiter = Some(cx.waker().clone());
             return Poll::Pending;
         }
         let count = io.input.len().min(out.remaining()).min(3);
@@ -251,13 +255,64 @@ async fn t853_all_resource_streams_route_in_descriptor_order_after_admission() {
 fn queue_channel_data(rig: &mut Rig, resource: Resource, probe: &Probe) {
     for (index, channel) in resource.channels().iter().enumerate() {
         rig.peer.offer(*channel, vec![*channel as u8; 11]).unwrap();
-        probe.sockets[index]
-            .lock()
-            .unwrap()
-            .input
-            .extend(vec![*channel as u8 + 10; 13]);
+        supply(&probe.sockets[index], vec![*channel as u8 + 10; 13]);
     }
 }
+fn supply(socket: &Mutex<Io>, data: impl IntoIterator<Item = u8>) {
+    let waiter = {
+        let mut io = socket.lock().unwrap();
+        io.input.extend(data);
+        io.read_waiter.take()
+    };
+    if let Some(waiter) = waiter {
+        waiter.wake();
+    }
+}
+
+#[tokio::test]
+async fn t2514_hot_bridge_does_not_poll_idle_siblings() {
+    let mut rig = Rig::new();
+    let mut bridges = Bridges::new(16, Duration::from_secs(1)).unwrap();
+    let (connect, idle) = connector(2, false, false);
+    let display = register(&mut bridges, &mut rig, Resource::DisplaySession, connect);
+    admit(&mut bridges, &mut rig, &display);
+    let (connect, hot) = connector(1, false, false);
+    let camera = register(&mut bridges, &mut rig, Resource::Camera, connect);
+    admit(&mut bridges, &mut rig, &camera);
+    assert!(poll(&mut bridges, &mut rig).is_pending());
+
+    for value in 0..12 {
+        supply(&hot.sockets[0], [value]);
+        assert!(poll(&mut bridges, &mut rig).is_ready());
+        dispatch(&mut bridges, &mut rig, 3);
+    }
+    let sent: Vec<_> = rig
+        .received
+        .iter()
+        .filter(|(channel, _)| *channel == Channel::Camera)
+        .flat_map(|(_, data)| data.iter().copied())
+        .collect();
+    assert_eq!(sent, (0..12).collect::<Vec<_>>());
+    assert_eq!(
+        idle.sockets[0].lock().unwrap().read_polls,
+        1,
+        "T2514 entered idle display I/O"
+    );
+    assert_eq!(
+        idle.sockets[1].lock().unwrap().read_polls,
+        1,
+        "T2514 entered idle control I/O"
+    );
+
+    rig.peer.offer(Channel::Display, vec![61, 62, 63]).unwrap();
+    dispatch(&mut bridges, &mut rig, 4);
+    for _ in 0..4 {
+        let _ = poll(&mut bridges, &mut rig);
+    }
+    assert_eq!(idle.sockets[0].lock().unwrap().output, [61, 62, 63]);
+    assert_eq!(idle.sockets[1].lock().unwrap().read_polls, 1);
+}
+
 fn assert_channel_data(rig: &Rig, resource: Resource, probe: &Probe) {
     for (index, channel) in resource.channels().iter().enumerate() {
         assert_eq!(
@@ -552,3 +607,5 @@ async fn t1660_cutoff_drops_pending_and_open_local_owners_before_further_io() {
         assert!(bridges.entries[1].is_none());
     }
 }
+
+mod readiness;
