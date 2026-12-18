@@ -3,6 +3,7 @@ import importlib.util
 import io
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -12,6 +13,7 @@ WIRE = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = WIRE
 SPEC.loader.exec_module(WIRE)
 sys.path.insert(0, str(ROOT))
+import camera_socket
 TRANSPORT_SPEC = importlib.util.spec_from_file_location('camera_transport', ROOT / 'camera-transport.py')
 TRANSPORT = importlib.util.module_from_spec(TRANSPORT_SPEC)
 TRANSPORT_SPEC.loader.exec_module(TRANSPORT)
@@ -74,6 +76,26 @@ class DatagramResearchTests(unittest.TestCase):
             receiver.insert(next(WIRE.fragments(key, sequence, packets[sequence])))
         self.assertEqual(len(receiver.pending), WIRE.WINDOW)
         self.assertEqual(receiver.peak, WIRE.WINDOW)
+
+
+class SocketReplayFixtureTests(unittest.TestCase):
+    def test_t2637_fixture_rejects_malformed_records(self):
+        count = b'\0\0\0\1'
+        size = b'\0\0\0\1'
+        cases = [
+            (count + bytes(4), ValueError),
+            (count + (2 * 1024 * 1024 + 1).to_bytes(4, 'big'), ValueError),
+            (count + size, EOFError),
+            (count + size + b'ab', ValueError),
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'fixture'
+            for record, error in cases:
+                with self.subTest(record=record), self.assertRaises(error):
+                    path.write_bytes(record)
+                    camera_socket.fixture(path)
+            path.write_bytes(count + size + b'a')
+            self.assertEqual(camera_socket.fixture(path), [b'a'])
 
 
 class CurrentCameraStreamTests(unittest.TestCase):

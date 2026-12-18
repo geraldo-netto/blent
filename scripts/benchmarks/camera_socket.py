@@ -16,9 +16,11 @@ def fixture(path):
         packets = []
         for _ in range(count):
             size, = struct.unpack('!I', exact(source, 4))
-            assert 0 < size <= 2 * 1024 * 1024
+            if not 0 < size <= 2 * 1024 * 1024:
+                raise ValueError(f'invalid replay fixture packet size: {size}')
             packets.append(exact(source, size))
-        assert not source.read(1)
+        if source.read(1):
+            raise ValueError('trailing bytes in replay fixture')
     return packets
 
 
