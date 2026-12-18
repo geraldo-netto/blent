@@ -1229,6 +1229,43 @@ including native encode and retained-surface readback. The encoder
 may retain frame data after submission, independently of the caller's
 wrapper. [FFmpeg encoder submission contract](https://ffmpeg.org/doxygen/6.1/group__lavc__decoding.html).
 
+### VAAPI upload pool depth (T2611)
+
+The current VAAPI encoder retains its four-surface upload pool.
+Private Mesa 26.3.2 probes on both render nodes tested configured
+pools of two, four and eight surfaces. Each admitted exactly that
+many simultaneous frames and refused further acquisition before the
+oldest surface was released. Releasing it made that same surface
+available for a new frame. All other held frames remained readable
+with their original pixels after dropping the pool owner. The
+original render descriptors closed after the final frame dropped.
+
+For 1280×800 uploads, cold DRM-client residency was 7,648 KiB GTT
+and 6,168 KiB VRAM for each pool in this snapshot. The table shows
+each client's residency with the pool filled. Duplicate descriptors
+for a single DRM client are counted once. These observations cover
+the client, including driver scratch.
+
+| Render node | Pool size | Held GTT | Held VRAM |
+|---|---:|---:|---:|
+| renderD128 | 2 | 12,696 KiB | 14,372 KiB |
+| renderD128 | 4 | 14,196 KiB | 18,472 KiB |
+| renderD128 | 8 | 17,196 KiB | 26,672 KiB |
+| renderD129 | 2 | 14,744 KiB | 12,324 KiB |
+| renderD129 | 4 | 20,744 KiB | 16,436 KiB |
+| renderD129 | 8 | 29,744 KiB | 24,652 KiB |
+
+Five 70-upload batches per combination exercised controlled depths
+1, 2, 4 and 8. Requests above capacity refused predictably. With
+four held frames and four or eight slots, median upload p95 was
+191 or 195 µs on renderD128 and 950 or 1,084 µs on renderD129.
+Thirty-six separate 180-frame encodes at the current H.264 settings
+matched one exact complete H.264 digest per adapter across all three
+pool sizes and FIFO/shared input. This separates the actual current
+codec profile from synthetic deeper retention. Device-loss acceptance
+requires a dedicated render node and an authorized loss-and-restart
+fixture. [FFmpeg hardware pool contract](https://ffmpeg.org/doxygen/6.1/structAVHWFramesContext.html).
+
 ### Display and camera DMA checks
 
 The connected EVDI output was on the platform device `evdi.0`. The two
