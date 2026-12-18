@@ -1,17 +1,59 @@
 """T1719: finite progress, explicit stalls and original native owner cleanup."""
 from pathlib import Path
 import os
+import signal
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))
+import native_supervision
 from native_supervision import Progress, supervise
 
 
 class NativeProgressTest(unittest.TestCase):
+    def test_t2711_log_failure_after_observed_exit_does_not_retire_reaped_pid(self):
+        def wait_for_exit(child, _delay, _cancel):
+            self.assertEqual(child.wait(), 17)
+            return child.returncode
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.object(native_supervision, 'wait_for_checkpoint', side_effect=wait_for_exit), \
+                    patch.object(Progress, 'read', side_effect=OSError('checkpoint read failed')), \
+                    patch.object(native_supervision, 'terminate') as retire:
+                with self.assertRaisesRegex(OSError, 'checkpoint read failed'):
+                    supervise([sys.executable, '-c', 'raise SystemExit(17)'],
+                              root, os.environ, root / 'worker.log', .01)
+                retire.assert_not_called()
+
+    @unittest.skipUnless(sys.platform == 'linux', 'Linux native ownership fixture')
+    def test_t2711_log_failure_still_retires_original_live_child(self):
+        wait_for_checkpoint = native_supervision.wait_for_checkpoint
+
+        def finish_owned_child(child):
+            if child.returncode is None:
+                child.kill()
+                child.wait()
+
+        def keep_owned_child(child, delay, cancel):
+            self.addCleanup(finish_owned_child, child)
+            return wait_for_checkpoint(child, delay, cancel)
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            with patch.object(native_supervision, 'wait_for_checkpoint', side_effect=keep_owned_child), \
+                    patch.object(Progress, 'read', side_effect=OSError('checkpoint read failed')), \
+                    patch.object(native_supervision, 'terminate', wraps=native_supervision.terminate) as retire:
+                with self.assertRaisesRegex(OSError, 'checkpoint read failed'):
+                    supervise([sys.executable, '-c', 'import threading; threading.Event().wait()'],
+                              root, os.environ, root / 'worker.log', .01)
+                retire.assert_called_once()
+                self.assertEqual(retire.call_args.args[0].returncode, -signal.SIGKILL)
+
     def test_t2419_packaging_and_benchmarks_use_shared_supervision(self):
         driver = '''
 from importlib import import_module

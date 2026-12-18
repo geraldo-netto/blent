@@ -130,6 +130,8 @@ def supervise(command, directory, environment, log, interval, stdout=None, cance
             with cancellation():
                 outcome = observe(child, reader, interval, cancel)
         except BaseException:
-            terminate(child)
+            # A completed wait has released the PID even if the final log read fails.
+            if child.returncode is None:
+                terminate(child)
             raise
     return dict(outcome, command=command, seconds=time.monotonic()-started)
