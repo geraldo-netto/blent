@@ -240,7 +240,6 @@ their supporting artifacts there while the corresponding items still require the
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
 | T2460 | open | low | small | common/src/release.rs:5 requests release metadata with curl but only checks process exit. host/src/update.rs:43 and gui/src/project_links.rs:46 can accept a tag in an HTTP error response, and their handling of invalid UTF-8 differs. Require successful HTTP status and consistent decoding before reporting an update. Cover success, error status with plausible JSON, and invalid bytes. |
-| T2486 | open | low | small | host/src/capture/process.rs:18 reports a helper exited cleanly after SIGTERM even if it exited nonzero or by signal. common/src/commands/owned.rs:108 records exit observation regardless of status. Report the observed retirement outcome accurately. Cover nonzero exit, signal, forced stop and missing completion. |
 
 ## Installation and distribution
 

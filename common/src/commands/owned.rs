@@ -25,6 +25,9 @@ pub struct Retirement {
     pub phase: RetirementPhase,
     pub completion: Completion,
     pub error: Option<RetirementError>,
+    /// Direct child status from the original wait. Retained leases can still
+    /// leave overall retirement incomplete after the exit has been observed.
+    pub exit_status: Option<ExitStatus>,
 }
 pub struct OwnedChild {
     child: Option<Child>,
@@ -101,24 +104,26 @@ impl OwnedChild {
                 phase: RetirementPhase::Incomplete,
                 completion,
                 error: Some(RetirementError::InvalidGrace),
+                exit_status: None,
             };
         };
         drop(self.stdin.take());
         let mut error = None;
-        let mut phase = if matches!(tokio::time::timeout(grace, self.wait()).await, Ok(Ok(_))) {
-            RetirementPhase::Exited
-        } else {
-            error = self
-                .signal()
-                .err()
-                .map(|error| RetirementError::Signal(error.to_string()));
-            let budget = self.reap_budget;
-            if matches!(tokio::time::timeout(budget, self.wait()).await, Ok(Ok(_))) {
-                RetirementPhase::ReapedAfterSignal
+        let (mut phase, exit_status) =
+            if let Ok(Ok(status)) = tokio::time::timeout(grace, self.wait()).await {
+                (RetirementPhase::Exited, Some(status))
             } else {
-                RetirementPhase::Incomplete
-            }
-        };
+                error = self
+                    .signal()
+                    .err()
+                    .map(|error| RetirementError::Signal(error.to_string()));
+                let budget = self.reap_budget;
+                if let Ok(Ok(status)) = tokio::time::timeout(budget, self.wait()).await {
+                    (RetirementPhase::ReapedAfterSignal, Some(status))
+                } else {
+                    (RetirementPhase::Incomplete, None)
+                }
+            };
         drop(self);
         let _ = tokio::time::timeout_at(deadline, async {
             while !completion.is_complete() {
@@ -133,6 +138,7 @@ impl OwnedChild {
             phase,
             completion,
             error,
+            exit_status,
         }
     }
 }

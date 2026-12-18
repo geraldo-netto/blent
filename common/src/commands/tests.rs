@@ -568,6 +568,7 @@ fn t836_extreme_retirement_grace_never_panics_or_loses_ownership() {
         let report = result.unwrap();
         assert_eq!(report.phase, RetirementPhase::Incomplete);
         assert_eq!(report.error, Some(RetirementError::InvalidGrace));
+        assert_eq!(report.exit_status, None);
     }
 }
 
@@ -616,6 +617,36 @@ async fn t836_representable_grace_and_cancelled_retirement_preserve_ownership() 
         .unwrap();
         assert_exited(pid);
     }
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn t2486_exit_status_survives_pending_lease_retirement() {
+    struct HeldLease(std::sync::Mutex<std::sync::mpsc::Receiver<()>>);
+    impl Drop for HeldLease {
+        fn drop(&mut self) {
+            let _ = self.0.get_mut().unwrap().recv();
+        }
+    }
+
+    let (release, held) = std::sync::mpsc::channel();
+    let mut child =
+        OwnedChild::spawn(tokio::process::Command::new("/bin/sh").args(["-c", "exit 17"])).unwrap();
+    child.keep_alive(HeldLease(std::sync::Mutex::new(held)));
+    let observed = child.wait().await.unwrap();
+    let report = child.retire(Duration::ZERO).await;
+    assert_eq!(report.phase, RetirementPhase::Incomplete);
+    assert_eq!(report.exit_status, Some(observed));
+    assert_eq!(observed.code(), Some(17));
+    assert!(!report.completion.is_complete());
+    drop(release);
+    tokio::time::timeout(Duration::from_secs(2), async {
+        while !report.completion.is_complete() {
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+    })
+    .await
+    .unwrap();
 }
 
 fn t836_fixture_ready(path: &std::path::Path) {

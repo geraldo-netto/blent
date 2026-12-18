@@ -622,6 +622,8 @@ FIFO creation, preferred-card identity and geometry announcements;
 independent private protocol to native execution and compressed packet delivery. `capture::cli_encoder` translates policy to FFmpeg arguments and drains its
 encoded output. `capture::placement` handles desktop placement, while
 `capture::process` provides bounded termination and validated orphan retirement.
+Its shutdown diagnostics report the direct child's observed exit status and
+retain the capacity warning when native retirement is still unconfirmed.
 Capture crash recovery first verifies original helper/encoder retirement, then
 waits at the current retry delay: 2, 4, 8, 16 and at most 30 seconds. A pipeline
 that has run for at least 30 seconds resets the next delay to 2 seconds; clean
