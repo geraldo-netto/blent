@@ -8,15 +8,45 @@ import org.junit.Test
 class AudioClockTest {
     private fun stamp(frames: Long = 0, nanos: Long = 1, epoch: Long = 1) = AudioClockSample(epoch, frames, nanos)
     private fun reject(action: () -> Unit) { assertThrows(IllegalArgumentException::class.java, action) }
-    @Test fun t720_counterCodecRejectsInvalidAndBoundedTruncations() {
-        assertNull(AudioClockSample.read(ByteArray(24)))
-        for (sample in listOf(stamp(), stamp(Long.MAX_VALUE, Long.MAX_VALUE, Long.MAX_VALUE))) {
-            assertEquals(sample, AudioClockSample.read(sample.bytes()))
+    @Test fun t2431_clockCountersRoundTripThroughCurrentAudioPackets() {
+        val samples = ShortArray(960)
+        for (clock in listOf(null, stamp(), stamp(Long.MAX_VALUE, Long.MAX_VALUE, Long.MAX_VALUE))) {
+            val bytes = Buffer()
+            counterWire().send(bytes, samples, 1, 100, clock)
+            assertEquals(clock, AudioPackets(1, 2).read(bytes).clock)
         }
-        for (size in 0..64) if (size != 24) reject { AudioClockSample.read(ByteArray(size)) }
-        for (sample in listOf(stamp(-1), stamp(nanos = 0), stamp(nanos = -1), stamp(epoch = 0), stamp(epoch = -1))) {
-            assertFalse(sample.valid()); reject { sample.bytes() }
-            reject { AudioClockSample.read(ByteBuffer.allocate(24).putLong(sample.epoch).putLong(sample.frames).putLong(sample.nanos).array()) }
+        val complete = Buffer().also { counterWire().send(it, samples, 1, 100, stamp()) }.readByteArray()
+        for (size in 28 until 52) {
+            assertThrows(java.io.EOFException::class.java) {
+                AudioPackets(1, 2).read(Buffer().write(complete, 0, size))
+            }
+        }
+    }
+
+    @Test fun t2431_invalidCountersLeaveSenderAndReceiverSequenceUnchanged() {
+        val writer = counterWire()
+        val sent = Buffer()
+        val samples = ShortArray(960)
+        val complete = Buffer().also { counterWire().send(it, samples, 1, 100, stamp()) }.readByteArray()
+        val invalid = listOf(stamp(-1), stamp(nanos = 0), stamp(nanos = -1), stamp(epoch = 0), stamp(epoch = -1))
+        val reader = AudioPackets(1, 2)
+        for (clock in invalid) {
+            assertFalse(clock.valid())
+            reject { writer.send(sent, samples, 1, 100, clock) }
+            assertEquals(0L, sent.size)
+            val packet = complete.clone()
+            ByteBuffer.wrap(packet, 28, 24).putLong(clock.epoch).putLong(clock.frames).putLong(clock.nanos)
+            reject { reader.read(Buffer().write(packet)) }
+        }
+        writer.send(sent, samples, 1, 100, stamp())
+        assertArrayEquals(complete, sent.clone().readByteArray())
+        assertEquals(stamp(), reader.read(sent).clock)
+    }
+
+    private fun counterWire(): AudioWire {
+        val endpoint = AudioEndpoint("a".repeat(64), 12345, 2, 1, 40, false)
+        return AudioWire(endpoint).also { wire ->
+            wire.negotiate(Buffer().writeUtf8(endpoint.token).write(grant(endpoint, "BLAUD002")))
         }
     }
     @Test fun t720_windowsNeedNativeProgressAndExpireDespiteRepeatedOrTinyUpdates() {

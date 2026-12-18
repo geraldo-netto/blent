@@ -1,24 +1,14 @@
 package com.blent
 
 import java.math.BigInteger
-import java.nio.ByteBuffer
 
-/** Native frame position and native monotonic time; zero bytes mean unavailable. */
+/** Native frame position and monotonic time. Three zero wire counters mean unavailable. */
 internal data class AudioClockSample(val epoch: Long, val frames: Long, val nanos: Long) {
     fun valid() = epoch > 0 && frames >= 0 && nanos > 0
-    fun bytes(): ByteArray {
-        require(valid())
-        return ByteBuffer.allocate(24).putLong(epoch).putLong(frames).putLong(nanos).array()
-    }
     companion object {
         fun fromCounters(epoch: Long, frames: Long, nanos: Long): AudioClockSample? {
             if (epoch == 0L && frames == 0L && nanos == 0L) return null
             return AudioClockSample(epoch, frames, nanos).also { require(it.valid()) }
-        }
-        fun read(bytes: ByteArray): AudioClockSample? {
-            require(bytes.size == 24)
-            val input = ByteBuffer.wrap(bytes)
-            return fromCounters(input.long, input.long, input.long)
         }
     }
 }
