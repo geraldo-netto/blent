@@ -50,7 +50,9 @@ private class FlowEndpoint : ConnectionEndpoints {
     var refused = 0; private set
     var acceptedBytes = 0L; private set
 
-    override fun offer(lease: ConnectionResourceLease, channel: Int, bytes: ByteArray): Boolean {
+    override fun offer(
+        lease: ConnectionResourceLease, channel: Int, bytes: ByteArray, returnTo: ConnectionProducerReturn?,
+    ): Boolean {
         check(lease === this.lease && channel == ConnectionWire.CONTROL)
         check(denied == null || denied === bytes)
         if (!accepting) {

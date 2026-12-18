@@ -80,4 +80,27 @@ class ConnectionQueueTest {
     private fun verify(expected: java.util.ArrayDeque<Byte>, slice: ConnectionQueue.Slice) {
         assertEquals(expected.take(slice.length), slice.bytes.slice(slice.offset until slice.offset + slice.length))
     }
+
+    @Test fun t2633UnsentAndRetiredProducerArraysCannotBeReused() {
+        val channel = ConnectionWire.DISPLAY
+        val credit = IntArray(ConnectionWire.CHANNELS) { 16 }
+        val scratch = ConnectionProducerScratch()
+        val queue = ConnectionQueue(16, 2, 4)
+        val original = ByteArray(8) { 7 }
+        assertTrue(queue.offer(channel, original, scratch.receipt))
+        assertSame(original, queue.next(credit)?.bytes)
+        queue.finish(false)
+        assertNull(scratch.take())
+        assertSame(original, queue.next(credit)?.bytes)
+        queue.finish(true)
+        assertNull("an unsent suffix still owns the original array", scratch.take())
+
+        scratch.stop()
+        val replacement = ConnectionProducerScratch()
+        assertSame(original, queue.next(credit)?.bytes)
+        queue.finish(true)
+        assertNull(scratch.take())
+        assertNull(replacement.take())
+    }
+
 }

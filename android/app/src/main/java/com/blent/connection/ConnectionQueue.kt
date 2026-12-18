@@ -3,10 +3,10 @@ package com.blent.connection
 import java.util.ArrayDeque
 
 /** Owns admitted arrays until their last slice is written. Callers transfer array
- * ownership on successful offer, must not mutate retained slices, and serialize
- * all operations through the connection owner. No native work occurs here. */
+ * ownership on successful offer and serialize operations through the connection
+ * owner. Retained slices stay immutable until the final native completion. */
 internal class ConnectionQueue(private val capacity: Int, private val messages: Int, private val quantum: Int) {
-    private class Pending(val bytes: ByteArray, var offset: Int = 0)
+    private class Pending(val bytes: ByteArray, val returnTo: ConnectionProducerReturn?, var offset: Int = 0)
     data class Slice(val channel: Int, val bytes: ByteArray, val offset: Int, val length: Int)
     private val queues = Array(ConnectionWire.CHANNELS) { ArrayDeque<Pending>() }
     private val retained = IntArray(ConnectionWire.CHANNELS)
@@ -20,12 +20,12 @@ internal class ConnectionQueue(private val capacity: Int, private val messages: 
     }
 
     /** False returns ownership unchanged; admission never copies payload bytes. */
-    fun offer(channel: Int, bytes: ByteArray): Boolean {
+    fun offer(channel: Int, bytes: ByteArray, returnTo: ConnectionProducerReturn? = null): Boolean {
         require(channel in 1..ConnectionWire.CHANNELS)
         val index = channel - 1
         if (bytes.isEmpty() || bytes.size > ConnectionWire.MAX_PAYLOAD ||
             bytes.size > capacity - retained[index] || queues[index].size >= messages) return false
-        queues[index].addLast(Pending(bytes))
+        queues[index].addLast(Pending(bytes, returnTo))
         retained[index] += bytes.size
         return true
     }
@@ -54,8 +54,8 @@ internal class ConnectionQueue(private val capacity: Int, private val messages: 
     /** Unsent cancellation preserves data; partial native writes retire stream. */
     fun finish(sent: Boolean) {
         val selected = checkNotNull(active) { "No reserved write" }
-        if (sent) advance(selected)
         active = null
+        if (sent) advance(selected)
     }
 
     private fun advance(selected: Slice) {
@@ -65,6 +65,7 @@ internal class ConnectionQueue(private val capacity: Int, private val messages: 
         if (item.offset == item.bytes.size) {
             retained[index] -= item.bytes.size
             queues[index].removeFirst()
+            item.returnTo?.complete(item.bytes)
         }
     }
 

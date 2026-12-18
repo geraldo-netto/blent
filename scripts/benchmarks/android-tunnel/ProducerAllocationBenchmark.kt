@@ -31,7 +31,9 @@ private class ProducerMeasurementEndpoint(private val base: LocalMeasurementEndp
     ConnectionEndpoints by base {
     val lease = base.lease
     var owned: ByteArray? = null; private set
-    override fun offer(lease: ConnectionResourceLease, channel: Int, bytes: ByteArray): Boolean {
+    override fun offer(
+        lease: ConnectionResourceLease, channel: Int, bytes: ByteArray, returnTo: ConnectionProducerReturn?,
+    ): Boolean {
         check(lease === this.lease && channel == ConnectionWire.CONTROL)
         check(owned == null)
         owned = bytes

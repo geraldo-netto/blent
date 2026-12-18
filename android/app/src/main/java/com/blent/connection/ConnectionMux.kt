@@ -33,10 +33,10 @@ internal class ConnectionMux(private val session: Long, generation: Long, privat
         credit[index] = capacity
     }
 
-    fun offer(channel: Int, bytes: ByteArray): Boolean {
+    fun offer(channel: Int, bytes: ByteArray, returnTo: ConnectionProducerReturn? = null): Boolean {
         require(channel in 1..ConnectionWire.CHANNELS)
         if (failed || closing[channel - 1] || !enabled[channel - 1]) return false
-        return queue.offer(channel, bytes)
+        return queue.offer(channel, bytes, returnTo)
     }
 
     /** Closing one member of a resource must not close its terminal twice. */

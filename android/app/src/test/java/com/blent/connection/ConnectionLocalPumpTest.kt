@@ -13,7 +13,9 @@ internal class LocalEndpoints : ConnectionEndpoints by RunnerSession() {
     val consumed = ArrayList<ConnectionChannelRead>()
     var borrowed: ConnectionChannelRead? = null
     override fun current(lease: ConnectionResourceLease) = active
-    override fun offer(lease: ConnectionResourceLease, channel: Int, bytes: ByteArray): Boolean {
+    override fun offer(
+        lease: ConnectionResourceLease, channel: Int, bytes: ByteArray, returnTo: ConnectionProducerReturn?,
+    ): Boolean {
         if (!accepting) return false
         sent.add(bytes)
         return true

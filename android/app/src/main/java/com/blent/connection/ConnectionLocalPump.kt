@@ -64,6 +64,7 @@ internal class ConnectionLocalPump(
         time(now)
         if (stoppedAt != null) return
         stoppedAt = now
+        producer.stop()
         try { io.stop() } catch (failure: Exception) { fail(failure) }
     }
     private fun fail(failure: Exception) { if (error == null) error = failure }
@@ -93,7 +94,7 @@ internal class LocalChannelProducer(private val block: Int, timeoutMs: Long) : C
     private val clock = ConnectionFrameClock(timeoutMs)
     private var native: ConnectionIoRequest.Read? = null
     private var pending: ByteArray? = null
-    private var reusable: ByteArray? = null
+    private val scratch = ConnectionProducerScratch()
     init { require(block in 1..ConnectionWire.MAX_PAYLOAD) }
 
     fun tick(now: Long) = clock.check(now)
@@ -101,13 +102,13 @@ internal class LocalChannelProducer(private val block: Int, timeoutMs: Long) : C
     fun advance(endpoint: ConnectionEndpoints, lease: ConnectionResourceLease, channel: Int, io: ConnectionIo, now: Long) {
         clock.check(now)
         pending?.let {
-            if (!endpoint.offer(lease, channel, it)) return
+            val returnTo = if (it.size == block) scratch.receipt else null
+            if (!endpoint.offer(lease, channel, it, returnTo)) return
             pending = null
             clock.clear()
         }
         if (native != null) return
-        val bytes = reusable ?: ByteArray(block)
-        reusable = null
+        val bytes = scratch.take() ?: ByteArray(block)
         val request = ConnectionIoRequest.Read(ConnectionBuffer(bytes, 0, block))
         native = request
         check(io.submit(request)) { "Local read admission lost" }
@@ -119,13 +120,18 @@ internal class LocalChannelProducer(private val block: Int, timeoutMs: Long) : C
         if (stopped) return
         result.failure?.let { throw it }
         require(result.count in 0..request.loan.length) { "Local producer EOF or invalid read extent" }
-        // Partial payloads own a copy; only their completed scratch can return.
-        // Full blocks transfer permanently through pending and endpoint.offer.
-        reusable = if (result.count < block) request.loan.bytes else null
+        // A short payload keeps its compact copy. A full buffer can return
+        // through its original receipt only after the final mux transaction.
+        if (result.count < block) scratch.recycle(request.loan.bytes)
         if (result.count == 0) return
         clock.start(now)
         pending = if (result.count == block) request.loan.bytes else request.loan.bytes.copyOf(result.count)
     }
+    fun stop() {
+        pending = null
+        scratch.stop()
+    }
+
     override fun nextDeadline(): ConnectionDeadline = clock.nextDeadline()
 }
 

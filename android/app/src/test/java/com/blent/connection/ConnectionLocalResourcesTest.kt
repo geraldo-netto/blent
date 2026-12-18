@@ -14,7 +14,9 @@ internal class ResourceEndpoints : ConnectionEndpoints by RunnerSession() {
     val active = HashSet<ConnectionResourceLease>()
     override fun nextEvent() = events.pollFirst()
     override fun read(lease: ConnectionResourceLease, channel: Int, maxBytes: Int): ConnectionChannelRead? = null
-    override fun offer(lease: ConnectionResourceLease, channel: Int, bytes: ByteArray) = lease in active
+    override fun offer(
+        lease: ConnectionResourceLease, channel: Int, bytes: ByteArray, returnTo: ConnectionProducerReturn?,
+    ) = lease in active
     override fun prepared(lease: ConnectionResourceLease, now: Long) { prepared.add(lease) }
     override fun current(lease: ConnectionResourceLease) = lease in active
     override fun cancel(lease: ConnectionResourceLease, reason: ConnectionManagement.Reason) {

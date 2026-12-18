@@ -222,9 +222,11 @@ internal class TabletSession(
             settle(now)
         } catch (error: Exception) { disconnect(); throw error }
     }
-    override fun offer(lease: ConnectionResourceLease, channel: Int, bytes: ByteArray): Boolean {
+    override fun offer(
+        lease: ConnectionResourceLease, channel: Int, bytes: ByteArray, returnTo: ConnectionProducerReturn?,
+    ): Boolean {
         if (!current(lease) || !ConnectionChannels.belongs(lease.key.resource, channel)) return false
-        return mux.offer(channel, bytes)
+        return mux.offer(channel, bytes, returnTo)
     }
     override fun read(lease: ConnectionResourceLease, channel: Int, maxBytes: Int): ConnectionChannelRead? {
         require(current(lease) && ConnectionChannels.belongs(lease.key.resource, channel))

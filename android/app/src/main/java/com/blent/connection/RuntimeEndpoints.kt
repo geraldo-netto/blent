@@ -20,8 +20,9 @@ internal class RuntimeEndpoints(private val owner: ConnectionRuntimeOwner) : Con
     override fun reject(lease: ConnectionResourceLease, outcome: ConnectionManagement.Outcome) = admitted(lease).reject(lease, outcome)
     override fun cancel(lease: ConnectionResourceLease, reason: ConnectionManagement.Reason) = owner.retained(lease).cancel(lease, reason)
     override fun current(lease: ConnectionResourceLease): Boolean = owner.admission(lease) && owner.retained(lease).current(lease)
-    override fun offer(lease: ConnectionResourceLease, channel: Int, bytes: ByteArray): Boolean =
-        owner.admission(lease) && owner.retained(lease).offer(lease, channel, bytes)
+    override fun offer(
+        lease: ConnectionResourceLease, channel: Int, bytes: ByteArray, returnTo: ConnectionProducerReturn?,
+    ): Boolean = owner.admission(lease) && owner.retained(lease).offer(lease, channel, bytes, returnTo)
     override fun read(lease: ConnectionResourceLease, channel: Int, maxBytes: Int): ConnectionChannelRead? =
         if (owner.admission(lease)) owner.retained(lease).read(lease, channel, maxBytes) else null
     override fun consumed(lease: ConnectionResourceLease, channel: Int, receipt: ConnectionChannelRead) = owner.retained(lease).consumed(lease, channel, receipt)

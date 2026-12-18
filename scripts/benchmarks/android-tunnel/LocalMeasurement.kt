@@ -86,6 +86,8 @@ internal class LocalMeasurementEndpoint : ConnectionEndpoints {
     override fun reject(lease: ConnectionResourceLease, outcome: ConnectionManagement.Outcome) = error("Unexpected rejection")
     override fun cancel(lease: ConnectionResourceLease, reason: ConnectionManagement.Reason) = error("Unexpected cancellation")
     override fun current(lease: ConnectionResourceLease): Boolean = error("Unexpected admission query")
-    override fun offer(lease: ConnectionResourceLease, channel: Int, bytes: ByteArray): Boolean = error("Unexpected producer")
+    override fun offer(
+        lease: ConnectionResourceLease, channel: Int, bytes: ByteArray, returnTo: ConnectionProducerReturn?,
+    ): Boolean = error("Unexpected producer")
     override fun nativeRetired(lease: ConnectionResourceLease) = error("Whole-resource retirement belongs to outer owner")
 }

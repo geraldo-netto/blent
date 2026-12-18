@@ -106,9 +106,54 @@ class ConnectionProducerAllocationTest {
         }
     }
 
+    @Test fun t2633FinalNativeFlushReturnsTheOriginalFullReadToItsProducer() {
+        val rig = TabletSessionRig(quantum = 4)
+        val lease = rig.admit()
+        val producer = LocalChannelProducer(8, 1000)
+        val io = Io()
+        val channel = ConnectionWire.DISPLAY
+        producer.advance(rig.tablet, lease, channel, io, 0)
+        val original = io.read.loan.bytes
+        val payload = ByteArray(8) { (it + 1).toByte() }
+        payload.copyInto(original)
+        producer.complete(ConnectionIoCompletion(io.read, 8), false, 1)
+        producer.advance(rig.tablet, lease, channel, io, 1)
+        val inFlight = io.read
+        assertNotSame(original, inFlight.loan.bytes)
+
+        val first = checkNotNull(rig.tablet.nextFrame(2))
+        assertSame(original, first.bytes)
+        assertEquals(4, first.length)
+        finishProducerFragment(rig, first, 2)
+
+        val last = checkNotNull(rig.tablet.nextFrame(3))
+        assertSame(original, last.bytes)
+        assertEquals(4, last.offset)
+        assertNotSame(last.bytes, inFlight.loan.bytes)
+        finishProducerFragment(rig, last, 3)
+        assertArrayEquals(payload, rig.payloads.flatMap { it.second.toList() }.toByteArray())
+
+        producer.complete(ConnectionIoCompletion(inFlight, 0), false, 4)
+        producer.advance(rig.tablet, lease, channel, io, 4)
+        assertSame("T2633 only the completed original buffer can return", original, io.read.loan.bytes)
+    }
+
+    private fun finishProducerFragment(rig: TabletSessionRig, frame: ConnectionFrame, now: Long) {
+        val writer = ConnectionFrameWriter(1000, ConnectionWritePolicy())
+        writer.begin(frame, now)
+        val original = checkNotNull(writer.write(now))
+        assertNull(writer.writeComplete(original, original.length - 1, now))
+        val tail = checkNotNull(writer.write(now))
+        assertSame(frame, writer.writeComplete(tail, tail.length, now))
+        rig.receive(frame)
+        rig.tablet.written(frame, now)
+    }
+
     private class Sink : ConnectionEndpoints by RunnerSession() {
         var retained: ByteArray? = null
-        override fun offer(lease: ConnectionResourceLease, channel: Int, bytes: ByteArray): Boolean {
+        override fun offer(
+            lease: ConnectionResourceLease, channel: Int, bytes: ByteArray, returnTo: ConnectionProducerReturn?,
+        ): Boolean {
             retained = bytes
             return true
         }

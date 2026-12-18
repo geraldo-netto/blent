@@ -719,6 +719,27 @@ producer writes and queue transitions. The bridge regression
 separately verifies that the next full read allocates zero after
 the original wire flush.
 
+T2633 returns full Android producer arrays after the original
+final mux fragment and its native write and flush complete.
+The return receipt holds a weak reference to the original
+producer. It allows one idle array of the configured block
+size, up to 64 KiB per active producer, independently of
+an outstanding native read. A stopped producer clears its
+idle slot and rejects later returns. Short reads retain
+their compact copies.
+
+Two private API 36 app launches compared 14 paired batches
+of 512 full 64 KiB blocks. With one block in the mux, array
+creations including the next native read fell from 513 to two.
+With four queued blocks they fell from 513 to 386. One returned
+array remained idle after each drained candidate batch. At
+4 KiB fragments, median elapsed was 55.94 to 25.23 ms at
+depth one and 19.58 to 17.97 ms at depth four. At 64 KiB
+fragments, it was 22.86 to 9.72 ms and 17.97 to 14.62 ms,
+respectively. These timings use synthetic producer reads
+and the actual mux queue. The hosted regression also exercises
+the exact native write transaction across partial completion.
+
 T2634 retains the accessory loopback relay. Each socket pair
 uses two 64 KiB relay buffers and adds a loopback socket write
 and read in each direction. The private API 36 replay verified

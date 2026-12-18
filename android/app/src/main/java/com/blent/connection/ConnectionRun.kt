@@ -9,8 +9,14 @@ internal interface ConnectionEndpoints {
     fun reject(lease: ConnectionResourceLease, outcome: ConnectionManagement.Outcome)
     fun cancel(lease: ConnectionResourceLease, reason: ConnectionManagement.Reason)
     fun current(lease: ConnectionResourceLease): Boolean
-    /** True transfers this array; the caller must never mutate/reuse it. */
-    fun offer(lease: ConnectionResourceLease, channel: Int, bytes: ByteArray): Boolean
+    /** True transfers the array until the final native mux write has retired.
+     * False leaves the original bytes and return receipt with the caller. */
+    fun offer(
+        lease: ConnectionResourceLease,
+        channel: Int,
+        bytes: ByteArray,
+        returnTo: ConnectionProducerReturn? = null,
+    ): Boolean
     fun read(lease: ConnectionResourceLease, channel: Int, maxBytes: Int): ConnectionChannelRead?
     fun consumed(lease: ConnectionResourceLease, channel: Int, receipt: ConnectionChannelRead)
     /** Actual local endpoint exit, never a cancellation/timeout notification. */
