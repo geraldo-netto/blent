@@ -348,6 +348,19 @@ writes with the original path. These counts depend on receiver pacing.
 A stalled private socket produced only the exact packet prefix and
 timed out at 50 ms. The local measurements do not measure USB latency.
 
+### Host PCM rendering
+
+T2533 clears a render buffer on silence or rejection. Successful rendering
+overwrites the whole buffer with a copy or resampled PCM. Thirteen paired
+release trials per shape used 100,000 calls to the Rust playback queue
+renderer. Median wall time per call at identity rate fell from 38.6 to
+34.1 ns for mono and from 58.1 to 41.2 ns for stereo. At +1,000 ppm it
+changed from 2.615 to 2.578 µs for mono and from 3.387 to 3.440 µs for
+stereo. The removed clear covered 960 or 1,920 B per successful render.
+A separate allocation probe observed zero allocations across 10,000
+renders per shape. These measurements include clock probes but exclude
+queue refill and native audio I/O.
+
 ### Shared encoder input
 
 T2523 skips the worker's initial private planes for shared input. Across

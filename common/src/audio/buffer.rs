@@ -227,11 +227,14 @@ impl PcmQueue {
     /// Exactly one output block, including stereo channel-aligned interpolation.
     /// No allocations, waits or IO. Partial underflow emits a whole silent block.
     pub fn render(&mut self, now_ms: u64, output: &mut [i16]) -> Result<RenderResult, QueueError> {
-        output.fill(0);
         if output.len() != BLOCK_FRAMES * self.channels {
+            output.fill(0);
             return Err(QueueError("invalid audio output buffer"));
         }
-        self.advance_clock(now_ms)?;
+        if let Err(error) = self.advance_clock(now_ms) {
+            output.fill(0);
+            return Err(error);
+        }
         self.trim_surplus();
         if !self.primed {
             self.primed = self.blocks.len() >= self.target;
@@ -242,6 +245,7 @@ impl PcmQueue {
         let needed = last.div_ceil(SCALE) as usize + 1;
         let silence = !self.primed || self.queued_frames() < needed.max((end / SCALE) as usize);
         let valid_through_ms = if silence {
+            output.fill(0);
             self.underflow();
             None
         } else {
@@ -375,6 +379,57 @@ mod identity_tests {
         }
         output
     }
+    #[test]
+    fn t2533_rejected_and_underflow_renders_clear_prefilled_output() {
+        for channels in [1, 2] {
+            let mut queue = fixture(channels, 0, 0);
+            let width = BLOCK_FRAMES * channels;
+            for size in [0, 1, width - 1, width + 1, 2 * width] {
+                let mut invalid = vec![32767; size];
+                assert_eq!(
+                    queue.render(0, &mut invalid),
+                    Err(QueueError("invalid audio output buffer"))
+                );
+                assert!(invalid.iter().all(|&sample| sample == 0));
+            }
+            let mut output = vec![32767; width];
+            queue.last_time = 1;
+            assert_eq!(
+                queue.render(0, &mut output),
+                Err(QueueError("audio clock moved backwards"))
+            );
+            assert!(output.iter().all(|&sample| sample == 0));
+            output.fill(-32768);
+            let result = queue.render(1, &mut output).unwrap();
+            assert!(result.silence);
+            assert!(output.iter().all(|&sample| sample == 0));
+            assert_eq!(queue.queued_frames(), 3 * BLOCK_FRAMES);
+        }
+    }
+
+    #[test]
+    fn t2533_completed_block_replaces_every_prefilled_sample() {
+        for channels in [1, 2] {
+            for (offset, phase, ppm) in [
+                (0, 0, 0),
+                (1, 0, 0),
+                (0, 317_489, -1000),
+                (479, 689_347, 1000),
+            ] {
+                let mut queue = fixture(channels, offset, phase);
+                queue.primed = true;
+                queue.ppm = ppm;
+                let step = (SCALE as i64 + i64::from(ppm)) as u64;
+                let expected = scalar(&queue, step);
+                let mut output = vec![-22222; BLOCK_FRAMES * channels];
+                let result = queue.render(0, &mut output).unwrap();
+                assert!(!result.silence);
+                assert_eq!(output, expected);
+                assert_eq!(queue.phase, (phase + BLOCK_FRAMES as u64 * step) % SCALE);
+            }
+        }
+    }
+
     #[test]
     fn t818_identity_and_fractional_paths_match_signed_scalar_oracle() {
         for channels in [1, 2] {
