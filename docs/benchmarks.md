@@ -452,6 +452,16 @@ requesting 1,408 B altogether. Both fixtures preserve the active output
 order and select the same EVDI and primary physical output. This
 measurement covers parsing an in-memory report.
 
+T2594 sizes an EDID from its contiguous bounded property rows and then
+decodes straight into the final byte vector. A single-output fixture
+fell from three allocations to two, including its output vector. It
+requested 320 B for a 128 B EDID and 32,960 B for a 32,768 B EDID,
+with no reallocation. An additional valid-looking row beyond the
+maximum is rejected. Nine alternating Rust 1.100.1 release batches per
+size put median decoding of one block at 804 versus 480 ns and 256
+blocks at 183.5 versus 116.7 µs. The probe includes checksum validation
+of the decoded bytes and excludes the native RandR query.
+
 ### Shared encoder input
 
 T2523 skips the worker's initial private planes for shared input. Across

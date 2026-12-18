@@ -187,6 +187,43 @@ fn t577_edid_parser_rejects_bounded_invalid_lengths_and_checksums() {
     }
 }
 
+#[test]
+fn t2594_randr_decodes_bounded_edid_without_a_text_staging_allocation() {
+    for identity in [edid(1280), extended_edid(255)] {
+        let text = output("DVI-I-2-1", false, &identity);
+        let (active, costs) = crate::allocation_probe::measure(|| x11_active_outputs(&text));
+        let owners = [EvdiConnector {
+            card: 1,
+            name: "DVI-I-1".into(),
+            connected: true,
+            edid: identity,
+        }];
+        assert_eq!(
+            x11_target_output(false, &active, &owners, None),
+            Some("DVI-I-2-1")
+        );
+        assert_eq!(
+            costs.allocations, 2,
+            "one output vector and one decoded EDID"
+        );
+        assert_eq!(costs.reallocations, 0);
+        println!(
+            "T2594 {} EDID bytes: {} requested bytes",
+            owners[0].edid.len(),
+            costs.requested_bytes
+        );
+    }
+    let bytes = extended_edid(255);
+    let oversize = output("DVI-I-2-1", false, &bytes) + "\t\t00000000000000000000000000000000\n";
+    let owners = [EvdiConnector {
+        card: 1,
+        name: "DVI-I-1".into(),
+        connected: true,
+        edid: bytes,
+    }];
+    assert!(x11_target_output(false, &x11_active_outputs(&oversize), &owners, None).is_none());
+}
+
 fn extended_edid(blocks: u8) -> Vec<u8> {
     let mut bytes = edid(1280);
     bytes[126] = blocks;
