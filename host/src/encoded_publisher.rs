@@ -53,14 +53,84 @@ impl Publisher<'_> {
     }
 }
 
-#[cfg(all(test, feature = "inproc-encoder"))]
+#[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "inproc-encoder")]
+    use crate::media::{Codec, CodecConfig};
     use crate::{
-        media::{Codec, CodecConfig, EncoderGeneration},
+        media::{EncoderGeneration, KeyframeRequests},
         media_storage::MediaBytes,
+        video_queue::{VideoReceiver, VideoSender},
     };
+    use blent::capture_contract::{PacketOutput, ViewerActivity};
+    use std::sync::Mutex;
 
+    struct RetireAfterSample {
+        sender: VideoSender,
+        original: Mutex<Option<VideoReceiver>>,
+    }
+
+    impl PacketOutput for RetireAfterSample {
+        fn send(&self, packet: VideoPacket) -> Result<usize, VideoPacket> {
+            PacketOutput::send(&self.sender, packet)
+        }
+
+        fn receiver_count(&self) -> usize {
+            let count = self.sender.receiver_count();
+            drop(self.original.lock().unwrap().take());
+            count
+        }
+
+        fn viewers(&self) -> Arc<dyn ViewerActivity> {
+            self.sender.viewer_activity()
+        }
+    }
+
+    #[test]
+    fn t2578_last_receiver_can_retire_between_ack_intent_and_admission() {
+        for payload in [&[37u8, 41][..], &[]] {
+            let requests = Arc::new(KeyframeRequests::default());
+            let (sender, original) =
+                crate::video_queue::channel(8, requests.clone(), Default::default());
+            let output = VideoOutput::new(RetireAfterSample {
+                sender: sender.clone(),
+                original: Mutex::new(Some(original)),
+            });
+            let latency = LatencyTracker::new();
+            let evidence = latency.encoder_started("test", (640, 480, 60, 20000, 18));
+            let publisher = Publisher {
+                output: &output,
+                latency: &latency,
+                evidence: &evidence,
+            };
+            let data = MediaBytes::from(payload.to_vec());
+            let config = MediaBytes::from(vec![31]);
+            publisher.publish(
+                VideoPacket {
+                    seq: 0,
+                    data: data.clone(),
+                    is_idr: false,
+                    codec_config: Some(config.clone()),
+                    generation: EncoderGeneration::new().active.clone(),
+                },
+                None,
+            );
+            assert_eq!(sender.receiver_count(), 0);
+            assert_eq!(
+                sender.budget().usage(),
+                (0, 0),
+                "retired viewer consumed byte budget"
+            );
+            assert!(!requests.take(), "retired viewer requested an IDR");
+            // A matching receipt proves the publisher recorded its initial ACK intent.
+            latency.on_rendered(0, 5);
+            assert_eq!(evidence.rendered(), 1);
+            drop((data, config));
+        }
+    }
+
+    #[cfg(feature = "inproc-encoder")]
     #[test]
     fn t2604_repeated_idrs_keep_cached_headers_without_allocating() {
         let cases: [(Codec, &'static [u8], &'static [u8]); 2] = [
@@ -87,6 +157,7 @@ mod tests {
         assert_eq!(counts, [(0, 0, 0); 2]);
     }
 
+    #[cfg(feature = "inproc-encoder")]
     fn repeated_idr_cost(codec: Codec, frame: &'static [u8], expected: &[u8]) -> (u64, u64, u64) {
         let (sender, receiver) =
             crate::video_queue::channel(8, Default::default(), Default::default());

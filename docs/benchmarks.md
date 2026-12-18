@@ -1552,6 +1552,29 @@ run with leak detection reported no errors. The timings cover allocation,
 detach and overwrite. FIFO reads, codec retention frequency, failure paths
 and end-to-end latency require separate measurements.
 
+### Encoder packet receiver admission (T2578)
+
+Packet publication still samples the receiver count before recording ACK
+intent, then rechecks it before charging the video budget and changing IDR
+state. The permanent churn test retires the original last receiver
+between those steps. The first observation still records ACK intent.
+The queue consumes no bytes and raises no IDR demand for the retired
+viewer.
+
+| Hosted replay | Current two count reads | One count read | One read under the membership lock |
+|---|---:|---:|---:|
+| No receiver | 114.85 ns | 114.60 ns | 118.25 ns |
+| One receiver | 158.55 ns | 150.93 ns | 154.81 ns |
+
+These are median caller CPU times per packet from nine 200,000-packet
+batches per configuration on CPU 16. The replay used the actual
+publisher, latency tracker and Tokio-backed queue. Removing only the
+second count allowed a spurious IDR after the last receiver retired.
+The synchronized prototype held the membership lock through ACK
+recording, budget admission and publication. It traded a second count
+read for a longer lock shared with subscriber lifecycle and liveness
+observations. The timed batches measured steady receiver counts.
+
 ### Encoder packet output locking (T2573)
 
 The native encoder keeps its packet output mutex and exclusive completion
