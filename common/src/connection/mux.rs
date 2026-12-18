@@ -151,6 +151,8 @@ impl Multiplexer {
     }
     fn metadata(&mut self) -> Result<Option<Header>> {
         for distance in 0..CHANNELS as usize {
+            #[cfg(test)]
+            metadata_tests::VISITS.set(metadata_tests::VISITS.get() + 1);
             let index = (self.metadata_cursor + distance) % CHANNELS as usize;
             let header = if let Some(header) = self.terminal[index].take() {
                 header
@@ -191,6 +193,10 @@ impl Multiplexer {
                 header,
                 bytes: self.queue.reserved().expect("reserved slice").bytes,
             }));
+        }
+        if self.metadata_first {
+            // The first pass missed, and selecting data did not change metadata.
+            return Ok(None);
         }
         Ok(self.metadata()?.map(|header| Frame { header, bytes: &[] }))
     }
@@ -258,5 +264,50 @@ impl Multiplexer {
             && self.flows[index].retired()
             && self.terminal[index].is_none()
             && self.active.is_none_or(|header| header.channel != channel)
+    }
+}
+
+#[cfg(test)]
+mod metadata_tests {
+    use super::*;
+
+    thread_local! {
+        pub(super) static VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    #[test]
+    fn t2562_idle_after_data_scans_metadata_once_and_keeps_terminal_precedence() {
+        let mut owner = Multiplexer::new(7, 9, 64, 16, 4).unwrap();
+        owner.activate(Channel::Display, 9).unwrap();
+        for channel in [Channel::Display, Channel::Management] {
+            let credit = owner.next_frame().unwrap().unwrap().header;
+            assert_eq!((credit.kind, credit.channel), (Kind::Credit, channel));
+            owner.finish(true).unwrap();
+            assert!(!owner.receive(credit).unwrap());
+        }
+        owner.offer(Channel::Display, vec![7; 4]).unwrap();
+        let data = owner.next_frame().unwrap().unwrap();
+        assert_eq!((data.header.kind, data.bytes), (Kind::Data, &[7; 4][..]));
+        assert!(owner.next_frame().unwrap().is_none());
+        owner.finish(true).unwrap();
+        VISITS.set(0);
+        for _ in 0..16 {
+            assert!(owner.next_frame().unwrap().is_none());
+        }
+        assert_eq!(VISITS.get(), 16 * CHANNELS as usize);
+        owner.close(Channel::Display, Kind::Reset).unwrap();
+        owner.offer(Channel::Management, vec![13]).unwrap();
+        let terminal = owner.next_frame().unwrap().unwrap().header;
+        assert_eq!(
+            (terminal.kind, terminal.channel, terminal.sequence),
+            (Kind::Reset, Channel::Display, 2)
+        );
+        assert!(owner.next_frame().unwrap().is_none());
+        owner.finish(true).unwrap();
+        let management = owner.next_frame().unwrap().unwrap();
+        assert_eq!(
+            (management.header.channel, management.bytes),
+            (Channel::Management, &[13][..])
+        );
     }
 }

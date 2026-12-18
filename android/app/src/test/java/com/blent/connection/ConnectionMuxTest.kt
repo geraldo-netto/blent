@@ -23,6 +23,40 @@ class ConnectionMuxTest {
         }
         assertNull(frame(left)); assertNull(frame(right))
     }
+    @Test fun t2562IdleAfterDataKeepsTerminalPrecedenceAndTheActiveReservation() {
+        val owner = ConnectionMux(7, 9, 64, 16, 4)
+        owner.activate(ConnectionWire.DISPLAY, 9)
+        for (channel in listOf(ConnectionWire.DISPLAY, ConnectionWire.MANAGEMENT)) {
+            val credit = checkNotNull(frame(owner)).first
+            assertEquals(channel, credit.channel)
+            assertEquals(ConnectionWire.CREDIT, credit.kind)
+            assertFalse(owner.receive(credit))
+        }
+        val payload = byteArrayOf(7, 7, 7, 7)
+        assertTrue(owner.offer(ConnectionWire.DISPLAY, payload))
+        val data = checkNotNull(owner.next())
+        assertEquals(ConnectionWire.DATA, data.header.kind)
+        assertSame(payload, data.bytes)
+        assertNull(owner.next())
+        owner.finish(true)
+        repeat(16) { assertNull(owner.next()) }
+        owner.close(ConnectionWire.DISPLAY, ConnectionWire.RESET)
+        assertTrue(owner.offer(ConnectionWire.MANAGEMENT, byteArrayOf(13)))
+        assertTerminalThenManagement(owner)
+    }
+
+    private fun assertTerminalThenManagement(owner: ConnectionMux) {
+        val terminal = checkNotNull(owner.next()).header
+        assertEquals(ConnectionWire.RESET, terminal.kind)
+        assertEquals(ConnectionWire.DISPLAY, terminal.channel)
+        assertEquals(2L, terminal.sequence)
+        assertNull(owner.next())
+        owner.finish(true)
+        val (management, payload) = checkNotNull(frame(owner))
+        assertEquals(ConnectionWire.MANAGEMENT, management.channel)
+        assertArrayEquals(byteArrayOf(13), payload)
+    }
+
     @Test fun t1526DisplayStreamReturnsEveryByteInBatchedCreditFrames() {
         val host = mux(262144, 4096)
         val tablet = mux(262144, 4096)

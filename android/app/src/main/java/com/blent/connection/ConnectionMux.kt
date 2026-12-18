@@ -112,6 +112,7 @@ internal class ConnectionMux(private val session: Long, generation: Long, privat
             metadataFirst = true
             return Frame(header, slice.bytes, slice.offset, slice.length)
         }
+        if (metadataFirst) return null
         return metadata()?.let { Frame(it, empty, 0, 0) }
     }
 

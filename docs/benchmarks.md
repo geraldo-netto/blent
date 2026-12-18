@@ -498,6 +498,13 @@ ready. A pending flush preserves the original read, grants no credit,
 and lets the other direction progress. Flush failure ends the pump
 without repeating the write or confirming consumption. The fixture measures pump turns on a scripted local stream.
 
+T2562 skips a second metadata scan when the first scan missed and
+there is no sendable mux data. The Rust fixture counts 112 visits
+instead of 224 across 16 idle calls after sending data, with seven
+channels per scan. Android uses the same scheduling condition. The
+hosted Rust and Android mux tests cover the original reservation,
+terminal precedence, credit and round-robin data order.
+
 ### Corrected audio queue rendering
 
 T2626 resolves interleaved channel offsets once per contributing frame.
