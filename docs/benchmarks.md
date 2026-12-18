@@ -1552,6 +1552,37 @@ run with leak detection reported no errors. The timings cover allocation,
 detach and overwrite. FIFO reads, codec retention frequency, failure paths
 and end-to-end latency require separate measurements.
 
+### Shared encoder callback storage (T2572)
+
+The shared input still gives each FFmpeg buffer its own boxed lease. A
+prototype stored that lease in a reserved slot of the original mapping.
+Its final callback took the lease out before publishing the slot as free.
+Both versions retired exact sequences when two generations' buffers were
+released from different threads. Returning an allocation error from
+`av_buffer_create` unwound the rejected lease and left the header's previous
+buffer intact. These checks used real FFmpeg references and private sealed
+memfds. [FFmpeg buffer ownership contract](https://ffmpeg.org/doxygen/6.1/group__lavu__buffer.html).
+
+| Measure | Boxed lease | Reserved callback slots |
+|---|---:|---:|
+| Rust allocations per 100,000 callback lifecycles | 100,000 | 0 |
+| Rust allocation bytes per 100,000 callback lifecycles | 8,000,000 | 0 |
+| Median caller CPU per lifecycle | 1.538 µs | 1.536 µs |
+| Median process CPU per frame in shared encode replay | 4.556 ms | 4.500 ms |
+
+The callback probe ran nine alternating pairs on CPU 16. The replay ran
+five alternating pairs at 1280×800 and 60 fps, with two conversion threads
+and one x264 worker. All ten complete encoded streams matched. The
+allocator counts cover Rust requests after setup. FFmpeg still allocates
+native buffer references.
+
+On x86-64 the box costs 80 bytes per active slot and is freed by its
+callback. The prototype adds 16 bytes to the mapping owner and reserves
+88 bytes per slot until the mapping retires. At four slots that is 368
+retained bytes versus up to 320 bytes in active boxes. The caller CPU
+difference was small across the callback runs. The production box keeps
+the native callback as the direct owner of each lease.
+
 ### Encoder packet receiver admission (T2578)
 
 Packet publication still samples the receiver count before recording ACK
