@@ -189,12 +189,27 @@ fn quarter(
     (black, curve): (u8, Option<&[u8; 256]>),
     offsets: &[u32],
 ) {
-    output.fill(black);
+    fill_borders(output, width, rect, black);
     match curve {
         Some(table) => sample_rows(source, output, width, rect, image.rotation, offsets, |y| {
             table[y as usize]
         }),
         None => sample_rows(source, output, width, rect, image.rotation, offsets, |v| v),
+    }
+}
+
+fn fill_borders(output: &mut [u8], width: usize, rect: Rect, black: u8) {
+    let (top, rest) = output.split_at_mut(rect.top * width);
+    let (rows, bottom) = rest.split_at_mut(rect.height * width);
+    top.fill(black);
+    bottom.fill(black);
+    if rect.width == width {
+        return;
+    }
+    let right = rect.left + rect.width;
+    for row in rows.chunks_exact_mut(width) {
+        row[..rect.left].fill(black);
+        row[right..].fill(black);
     }
 }
 

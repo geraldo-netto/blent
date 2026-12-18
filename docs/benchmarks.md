@@ -239,6 +239,20 @@ matched the earlier run. Median unmirrored 1080p 90° time fell from 500.6
 to 437.1 µs/frame over five 60-frame trials. Held reader leases remain
 outside the exchange.
 
+T2530 fills only the quarter-turn borders before sampling the active
+rectangle. At 1920×1080 this avoids 981,720 bytes of overwritten
+initialization across Y, U and V without a new allocation. An isolated
+Rust release fixture compared the same sampler and column tables
+with both the current swap and a copy-back control for the earlier
+handoff. Across nine paired 350-frame batches the current 1080p swap
+path changed from 444.8 to 338.6 µs for 90° and 449.2 to 340.0 µs for
+270°. The copy-back control changed from 487.1 to 383.9 µs and 496.7
+to 381.6 µs, respectively. All 20 measured shape, rotation and handoff
+combinations improved. The hosted oracle checks active and border
+bytes across mirror and live orientation changes. A bounded fixture
+also checks luma and chroma placement at all 423,761 admitted even
+dimension pairs.
+
 T2545 removes a second 3,110,400-byte black image from a 1080p camera
 session. Two file-backed workers wrote identical limited-range YUV black.
 The regression observed one shared allocation held through the last

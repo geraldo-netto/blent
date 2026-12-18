@@ -140,3 +140,54 @@ fn t2554_stable_quarter_turn_uses_one_luma_and_one_shared_chroma_table() {
     }
     assert_eq!(COLUMN_TABLES.get(), 2);
 }
+
+#[test]
+fn t2530_border_fill_preserves_the_active_rectangle() {
+    const WIDTH: usize = 8;
+    const HEIGHT: usize = 6;
+    for left in 0..WIDTH {
+        for top in 0..HEIGHT {
+            for width in 1..=WIDTH - left {
+                for height in 1..=HEIGHT - top {
+                    let rect = Rect {
+                        left,
+                        top,
+                        width,
+                        height,
+                    };
+                    let mut plane = [177; WIDTH * HEIGHT];
+                    fill_borders(&mut plane, WIDTH, rect, 16);
+                    t2530_verify_border_plane(&plane, WIDTH, rect);
+                }
+            }
+        }
+    }
+}
+
+fn t2530_verify_border_plane(plane: &[u8], width: usize, rect: Rect) {
+    for (pos, &value) in plane.iter().enumerate() {
+        let (x, y) = (pos % width, pos / width);
+        let active = (rect.left..rect.left + rect.width).contains(&x)
+            && (rect.top..rect.top + rect.height).contains(&y);
+        assert_eq!(value, if active { 177 } else { 16 });
+    }
+}
+
+#[test]
+fn t2530_placement_keeps_luma_and_chroma_borders_bounded_for_all_profiles() {
+    for width in (160..=1920).step_by(2) {
+        for height in (120..=1080).step_by(2) {
+            let rect = placement(width, height);
+            t2530_verify_bounded_rect(rect, width, height);
+            t2530_verify_bounded_rect(rect.chroma(), width / 2, height / 2);
+        }
+    }
+}
+
+fn t2530_verify_bounded_rect(rect: Rect, width: usize, height: usize) {
+    assert!(rect.width > 0);
+    assert!(rect.height > 0);
+    assert!(rect.left + rect.width <= width);
+    assert!(rect.top + rect.height <= height);
+    assert!(rect.width == width || rect.height == height);
+}
