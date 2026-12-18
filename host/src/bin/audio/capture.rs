@@ -1,8 +1,10 @@
 //! Sink graph callback and worker transfer. Only the worker performs pipe IO.
-use anyhow::Result;
+use anyhow::{Context, Result};
 use blent_config::audio::{Direction, PcmBlock, PcmQueue};
 use std::{
+    fs::File,
     io::{Read, Write},
+    os::fd::{AsFd, BorrowedFd},
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc, Mutex,
@@ -127,20 +129,39 @@ pub(super) fn workers(
     epoch: Instant,
     stop: Arc<super::stop::Signal>,
     ready: Arc<AtomicBool>,
-) {
+) -> Result<()> {
+    let writer = binary_output(std::io::stdout().as_fd())?;
     let stdin_stop = stop.clone();
     std::thread::spawn(move || {
         let _ = std::io::stdin().read_exact(&mut [0; 1]);
         stdin_stop.request();
     });
     std::thread::spawn(move || {
-        while stop.running.load(Ordering::Acquire) && !ready.load(Ordering::Acquire) {
-            std::thread::sleep(Duration::from_millis(2));
-        }
-        // READY is written before this worker may lock stdout.
-        let _ = output(&mut std::io::stdout().lock(), &queue, epoch, &stop.running);
+        let _ = output_when_ready(writer, &queue, epoch, &stop.running, &ready);
         stop.request();
     });
+    Ok(())
+}
+
+fn binary_output(stdout: BorrowedFd<'_>) -> Result<File> {
+    let writer = stdout
+        .try_clone_to_owned()
+        .context("Duplicate speaker audio output")?;
+    Ok(File::from(writer))
+}
+
+fn output_when_ready(
+    mut writer: File,
+    queue: &Mutex<PcmQueue>,
+    epoch: Instant,
+    running: &AtomicBool,
+    ready: &AtomicBool,
+) -> Result<()> {
+    while running.load(Ordering::Acquire) && !ready.load(Ordering::Acquire) {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    // READY has been flushed by the native stream before binary output is admitted.
+    output(&mut writer, queue, epoch, running)
 }
 
 fn output(

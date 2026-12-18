@@ -68,7 +68,7 @@ pub fn run() -> Result<()> {
         }
         Direction::Speakers => {
             let queue = Arc::new(Mutex::new(queue));
-            capture::workers(queue.clone(), epoch, stop.clone(), ready.clone());
+            capture::workers(queue.clone(), epoch, stop.clone(), ready.clone())?;
             DeviceIo::Speakers(Box::new(Capture::new(queue.clone(), epoch)))
         }
     };

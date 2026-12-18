@@ -445,6 +445,23 @@ depths, with expiry, reset, drift and skipped callback windows. Forced
 pool exhaustion emitted a gap. An original reader stayed byte-exact while
 another slot was recycled and all grants returned after final drop.
 
+T2729 writes speaker PCM through an owned binary file descriptor after the
+original READY line has flushed. Seven alternating pairs per workload used
+Blent's native helper with a private PipeWire server, synthetic exact PCM
+and a 4 KiB output pipe. In the normal reader workload, 616 complete PCM
+records used 1,198 versus 616 write calls. With repeated read stalls, 630
+records used 1,225 versus 630 calls. Each workload read 560 measured records.
+Read fragments fell from 1,039 to 560 and 1,025 to 560 respectively. In the
+traced processes median helper CPU was 10.94 to 9.94 ms per 80 normal reads
+and 10.59 to 9.57 ms per 80 stalled reads. Median read-interval p95 stayed
+near the 10 ms output cadence in both cases.
+
+Every trial retained complete records and exact nonzero fixture PCM.
+An original full pipe stopped on stdin EOF with only its two already
+written records available to drain. Separate tests exercised broken pipe,
+child death, final descriptor closure, and refusal to duplicate the file
+descriptor. The source and sink were private synthetic PipeWire nodes.
+
 ### FFmpeg tee packet checksums
 
 T2615 compared the whole-buffer zero-seed Adler pass with checksum
