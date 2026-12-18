@@ -68,17 +68,21 @@ pub(super) async fn check_kwin_input(r: &mut Report) {
 
     // The live value, not the one in kwinrc: KWin does not re-read that file,
     // so the two disagree routinely and only this one reflects what happens.
-    let Some(raw) =
-        crate::kwin::get_property("/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard", "mode").await
-    else {
-        return;
-    };
-    match raw.trim() {
-        "1" | "2" => {
+    let mode =
+        crate::kwin::get_property("/VirtualKeyboard", "org.kde.kwin.VirtualKeyboard", "mode").await;
+    let unavailable = match mode.as_deref().map(str::trim) {
+        Some("1" | "2") => {
             r.line(Level::Warn, "on-screen keyboard", "pops up on touch input");
             r.hint("the daemon suppresses this while its touch devices exist, then restores the saved setting");
+            return;
         }
-        "0" => r.line(Level::Ok, "on-screen keyboard", "only when asked for"),
-        _ => {}
-    }
+        Some("0") => {
+            r.line(Level::Ok, "on-screen keyboard", "only when asked for");
+            return;
+        }
+        Some(_) => "unrecognized mode from KWin",
+        None => "mode unavailable from KWin",
+    };
+    r.line(Level::Warn, "on-screen keyboard", unavailable);
+    r.hint("check System Settings → Virtual Keyboard");
 }
