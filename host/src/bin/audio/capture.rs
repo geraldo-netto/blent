@@ -152,11 +152,13 @@ fn output(
     let mut due = Instant::now();
     while running.load(Ordering::Acquire) {
         let mut packet = [0; Direction::Speakers.pipe_record_bytes()];
-        if let Some(block) = queue
+        let block = queue
             .lock()
             .map_err(|_| anyhow::anyhow!("audio queue poisoned"))?
-            .pop(epoch.elapsed().as_millis() as u64)?
-        {
+            .pop(epoch.elapsed().as_millis() as u64)?;
+        if let Some(block) = block {
+            #[cfg(test)]
+            tests::observe_encoding_queue(queue);
             block.encode_pipe(&mut packet)?;
         }
         writer.write_all(&packet)?;
@@ -175,6 +177,72 @@ mod tests {
     use blent_config::audio::AudioProfile;
     thread_local! {
         pub(super) static STAGED_BYTES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    }
+
+    thread_local! {
+        static ENCODING_QUEUE_AVAILABLE: std::cell::Cell<Option<bool>> =
+            const { std::cell::Cell::new(None) };
+    }
+
+    pub(super) fn observe_encoding_queue(queue: &Mutex<PcmQueue>) {
+        if ENCODING_QUEUE_AVAILABLE.get().is_some() {
+            ENCODING_QUEUE_AVAILABLE.set(Some(queue.try_lock().is_ok()));
+        }
+    }
+
+    #[test]
+    fn t2556_pipe_encoding_starts_after_releasing_the_capture_queue() {
+        let queue = Mutex::new(PcmQueue::new(AudioProfile::new(Direction::Speakers)).unwrap());
+        let block = PcmBlock::from_le_bytes(Direction::Speakers, &[7; BYTES]).unwrap();
+        queue.lock().unwrap().push(block, 0).unwrap();
+        let running = AtomicBool::new(true);
+        let mut writer = FirstPacket {
+            running: &running,
+            received: Vec::new(),
+        };
+        ENCODING_QUEUE_AVAILABLE.set(Some(false));
+        output(&mut writer, &queue, Instant::now(), &running).unwrap();
+        assert_eq!(ENCODING_QUEUE_AVAILABLE.replace(None), Some(true));
+        assert_eq!(
+            &writer.received[writer.received.len() - BYTES..],
+            &[7; BYTES]
+        );
+    }
+
+    #[test]
+    fn t2556_poisoned_queue_reports_failure_only_while_running() {
+        let queue = Mutex::new(PcmQueue::new(AudioProfile::new(Direction::Speakers)).unwrap());
+        let poisoned = std::panic::catch_unwind(|| {
+            let _guard = queue.lock().unwrap();
+            panic!("owned queue poison fixture");
+        });
+        assert!(poisoned.is_err());
+        let running = AtomicBool::new(true);
+        let mut writer = Vec::new();
+        let epoch = Instant::now();
+        let error = output(&mut writer, &queue, epoch, &running).unwrap_err();
+        assert_eq!(error.to_string(), "audio queue poisoned");
+        running.store(false, Ordering::Release);
+        output(&mut writer, &queue, epoch, &running).unwrap();
+        assert!(writer.is_empty());
+    }
+
+    #[test]
+    fn t2556_expired_queue_block_produces_an_empty_wire_record() {
+        let queue = Mutex::new(PcmQueue::new(AudioProfile::new(Direction::Speakers)).unwrap());
+        let block = PcmBlock::from_le_bytes(Direction::Speakers, &[7; BYTES]).unwrap();
+        queue.lock().unwrap().push(block, 0).unwrap();
+        let running = AtomicBool::new(true);
+        let mut writer = FirstPacket {
+            running: &running,
+            received: Vec::new(),
+        };
+        let epoch = Instant::now() - Duration::from_secs(1);
+        output(&mut writer, &queue, epoch, &running).unwrap();
+        assert_eq!(
+            writer.received,
+            vec![0; Direction::Speakers.pipe_record_bytes()]
+        );
     }
 
     #[test]

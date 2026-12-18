@@ -491,6 +491,15 @@ from 311 to 298 ns for 1920 B callbacks, 430 to 418 ns for 2880 B, and
 same bytes and took 199 versus 198 ns. The timings exclude PipeWire
 dispatch and physical audio I/O.
 
+T2556 releases the speaker capture queue after the pop and before
+encoding the block. The hosted release probe measured median mean
+queue holds of 122 versus 100 ns across 11 paired batches of 100,000
+blocks. A separate forced two-callback overlap observed two lock
+misses and one displaced pending block before the change, then zero
+misses and both blocks delivered in order. The overlap fixes both
+arrival points at the encoder boundary to assess the ownership
+difference. It gives no production miss-rate estimate.
+
 ### Camera packet receipt reads
 
 T2549 reads the complete nine-byte frame receipt before validating its
