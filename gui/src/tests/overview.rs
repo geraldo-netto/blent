@@ -33,7 +33,6 @@ fn t1268_assignments_have_individual_rows_even_with_commas_in_names() {
         std::sync::Arc::make_mut(&mut app.status.lock().unwrap()),
         Some("TABLET0 device model:First,_Tablet\nTABLET1 device model:Second\n"),
         sessions,
-        None,
     );
     let labels = sized_window_frame(
         &mut app,
@@ -82,7 +81,6 @@ fn t2502_offline_tablet_hint_uses_the_observed_adb_transport() {
                 video_port: 8890,
                 input_port: 8891,
             }],
-            None,
         );
         let context = egui::Context::default();
         for size in [egui::vec2(640.0, 740.0), egui::vec2(1040.0, 740.0)] {

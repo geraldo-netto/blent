@@ -163,7 +163,7 @@ fn t1273_tablet_workspace_retains_drafts_and_stops_only_selected_resource() {
     {
         let mut guard = app.status.lock().unwrap();
         let status = std::sync::Arc::make_mut(&mut guard);
-        status.tablets = devices();
+        status.tablets = devices().into();
         status.display = Some(display());
     }
     let draft = app.draft.edited.clone();
@@ -215,7 +215,7 @@ fn t1273_pointer_gesture_cannot_cross_tablet_selection() {
     let (_root, mut app) = settings_test_app(Tab::Overview);
     let starts = Arc::new(Mutex::new(Vec::new()));
     app.camera.backend = Some(Box::new(Camera(starts.clone(), Mutex::new(None))));
-    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).tablets = devices();
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).tablets = devices().into();
     let context = egui::Context::default();
     window_test_frame(&mut app, &context, vec![]);
     let labels = window_test_frame(&mut app, &context, vec![]);
@@ -333,7 +333,7 @@ fn t1273_display_projection_is_per_target_and_requires_current_owner_evidence() 
 fn t1273_workspace_selection_and_configuration_preserve_unrelated_settings() {
     let (_root, mut app) = settings_test_app(Tab::Overview);
     let status = Status {
-        tablets: devices(),
+        tablets: devices().into(),
         display: Some(display()),
         daemon_running: true,
         ..Default::default()
@@ -368,7 +368,7 @@ fn t1273_workspace_is_adaptive_without_save_controls_on_home() {
     ] {
         let (_root, mut app) = settings_test_app(Tab::Overview);
         app.draft.edited = app.draft.saved.clone();
-        std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).tablets = devices();
+        std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).tablets = devices().into();
         let context = egui::Context::default();
         sized_window_frame(&mut app, &context, vec![], size);
         let labels = sized_window_frame(&mut app, &context, vec![], size);
@@ -385,7 +385,7 @@ fn t1273_workspace_is_adaptive_without_save_controls_on_home() {
 #[test]
 fn t1273_resource_controls_expose_named_keyboard_actions() {
     let (_root, mut app) = settings_test_app(Tab::Overview);
-    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).tablets = devices();
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).tablets = devices().into();
     let context = egui::Context::default();
     context.enable_accesskit();
     let output = context.run(
@@ -427,7 +427,7 @@ fn t1273_resource_controls_expose_named_keyboard_actions() {
 #[test]
 fn t1273_connect_and_refresh_are_explicit_passive_workspace_actions() {
     let (_root, mut app) = settings_test_app(Tab::Overview);
-    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).tablets = devices();
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).tablets = devices().into();
     let (observed, probes) = std::sync::mpsc::sync_channel(2);
     app._status_worker = Some(crate::status_worker::StatusWorker::start(
         move |force| {
@@ -455,7 +455,7 @@ fn t1273_connect_and_refresh_are_explicit_passive_workspace_actions() {
 #[test]
 fn t1289_resource_grid_reflows_without_unbounded_card_widths() {
     let (_root, mut app) = settings_test_app(Tab::Overview);
-    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).tablets = devices();
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).tablets = devices().into();
     let context = egui::Context::default();
     for (width, columns) in [
         (1040.0, 2),
@@ -502,14 +502,14 @@ fn t1295_invalid_projection_keeps_existing_owner_stoppable() {
     let original = Identity::Adb("original".into());
     app.camera.start_for(&original, &CameraProfile::default());
     let status = Status {
-        tablets: devices(),
+        tablets: devices().into(),
         ..Default::default()
     };
     for serial in [String::new(), "bad\nserial".into(), "a".repeat(1025)] {
         app.selected = Some(Identity::Adb(serial));
         let visible = app.workspace_devices(&Arc::new(status.clone()));
         assert_eq!(visible.len(), status.tablets.len() + 1);
-        assert_eq!(visible[..status.tablets.len()], status.tablets);
+        assert_eq!(&visible[..status.tablets.len()], status.tablets.as_ref());
         assert_eq!(visible.last().unwrap().identity(), &original);
         assert!(app.message.contains("invalid"));
         assert_eq!(app.camera.target(), Some(&original));
@@ -749,7 +749,7 @@ fn t1952_stoppable_resources_show_red_only_when_the_action_is_enabled() {
 fn t2300_unchanged_sources_reuse_projection_and_selection_invalidates_it() {
     let (_root, mut app) = settings_test_app(Tab::Overview);
     let status = Arc::new(Status {
-        tablets: devices(),
+        tablets: devices().into(),
         ..Default::default()
     });
     let first = app.workspace_devices(&status);

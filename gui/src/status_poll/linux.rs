@@ -7,13 +7,14 @@ use blent_config::{
 use std::{
     path::{Path, PathBuf},
     process::Command,
+    sync::Arc,
 };
 #[derive(Default)]
 pub(super) struct Platform {
     daemon: daemon::StatusProbe,
     gpus: Vec<blent_config::linux::gpu::Device>,
     gpu_discovery: blent_config::linux::gpu::Discovery,
-    inventory: Vec<blent_config::workspace::Device>,
+    inventory: Arc<[blent_config::workspace::Device]>,
     inventory_error: Option<String>,
     refresh_inventory: bool,
     display: Option<blent_config::linux::display_control::Client>,
@@ -253,7 +254,7 @@ impl<'a> AssignmentIndex<'a> {
     fn observe(
         text: &'a str,
         sessions: &[runtime::TabletSession],
-        discovery: Option<&mut Vec<blent_config::workspace::Device>>,
+        discovery: Option<&mut Arc<[blent_config::workspace::Device]>>,
         issue: &mut Option<String>,
     ) -> Self {
         let mut index = Self {
@@ -268,7 +269,8 @@ impl<'a> AssignmentIndex<'a> {
             *devices = inventory(
                 rows.by_ref().inspect(|row| index.record(row, sessions)),
                 issue,
-            );
+            )
+            .into();
         }
         // A full discovery catalog cannot establish absence beyond its limit.
         while index.remaining != 0 {
@@ -288,31 +290,35 @@ pub(crate) fn apply_tablet_status(
     let sessions = sessions_path
         .and_then(blent_config::runtime::load_sessions)
         .unwrap_or_default();
-    apply_tablet_sessions(s, Some(text), sessions, None);
+    apply_tablet_sessions(s, Some(text), sessions);
 }
 
+#[cfg(test)]
 pub(crate) fn apply_tablet_sessions(
     s: &mut Status,
     text: Option<&str>,
-    mut sessions: Vec<runtime::TabletSession>,
-    discovery: Option<&mut Vec<blent_config::workspace::Device>>,
+    sessions: Vec<runtime::TabletSession>,
 ) {
+    s.tablets = assigned_tablets(text, sessions, None, &mut s.inventory_error).into();
+}
+
+fn assigned_tablets(
+    text: Option<&str>,
+    mut sessions: Vec<runtime::TabletSession>,
+    discovery: Option<&mut Arc<[blent_config::workspace::Device]>>,
+    issue: &mut Option<String>,
+) -> Vec<blent_config::workspace::Device> {
     sessions.sort_by_key(|session| session.instance);
-    let observed = text
-        .map(|text| AssignmentIndex::observe(text, &sessions, discovery, &mut s.inventory_error));
-    s.tablets = sessions
+    let observed = text.map(|text| AssignmentIndex::observe(text, &sessions, discovery, issue));
+    sessions
         .into_iter()
         .enumerate()
         .filter_map(|(slot, session)| {
-            let (name, presence) = assigned_tablet(
-                &session.identity,
-                observed.as_ref(),
-                slot,
-                &mut s.inventory_error,
-            )?;
+            let (name, presence) =
+                assigned_tablet(&session.identity, observed.as_ref(), slot, issue)?;
             blent_config::workspace::Device::new(session.identity, name, presence, true).ok()
         })
-        .collect();
+        .collect()
 }
 
 fn assigned_tablet(
@@ -334,16 +340,23 @@ fn assigned_tablet(
     Some((tablet_name(serial, model, issue), presence))
 }
 
-fn merge_inventory(status: &mut Status, inventory: &[blent_config::workspace::Device]) {
-    let devices = status.tablets.drain(..).chain(inventory.iter().cloned());
+fn merge_inventory(
+    assigned: Vec<blent_config::workspace::Device>,
+    inventory: &Arc<[blent_config::workspace::Device]>,
+    issue: &mut Option<String>,
+) -> Arc<[blent_config::workspace::Device]> {
+    if assigned.is_empty() {
+        return inventory.clone();
+    }
+    let devices = assigned.into_iter().chain(inventory.iter().cloned());
     let (catalog, result) = blent_config::workspace::Catalog::from_devices(devices.map(Ok));
     if let Err(error) = result {
-        status.inventory_error = Some(match status.inventory_error.take() {
+        *issue = Some(match issue.take() {
             Some(discovery) => format!("{discovery}; {error}"),
             None => error.to_string(),
         });
     }
-    status.tablets = catalog.into_devices();
+    catalog.into_devices().into()
 }
 
 #[cfg(test)]
@@ -379,12 +392,20 @@ impl Platform {
     }
 
     fn discard_cached_offline_assignments(&mut self, sessions: &[runtime::TabletSession]) {
-        self.inventory.retain(|device| {
-            device.presence() != Presence::Offline
-                || !sessions
+        let is_stale = |device: &blent_config::workspace::Device| {
+            device.presence() == Presence::Offline
+                && sessions
                     .iter()
                     .any(|session| &session.identity == device.identity())
-        });
+        };
+        if self.inventory.iter().any(is_stale) {
+            self.inventory = self
+                .inventory
+                .iter()
+                .filter(|device| !is_stale(device))
+                .cloned()
+                .collect();
+        }
     }
 
     pub(super) fn query_tablets(
@@ -409,19 +430,19 @@ impl Platform {
         if let Some(Err(error)) = &sample {
             status.inventory_error = Some(format!("Cannot refresh tablets: {error}"));
             if refresh {
-                self.inventory.clear();
+                self.inventory = Arc::default();
             }
         }
         let text = sample.as_ref().and_then(|result| result.as_deref().ok());
-        apply_tablet_sessions(
-            status,
+        let assigned = assigned_tablets(
             text,
             sessions,
             refresh.then_some(&mut self.inventory),
+            &mut status.inventory_error,
         );
         if refresh {
             self.inventory_error = status.inventory_error.clone();
         }
-        merge_inventory(status, &self.inventory);
+        status.tablets = merge_inventory(assigned, &self.inventory, &mut status.inventory_error);
     }
 }

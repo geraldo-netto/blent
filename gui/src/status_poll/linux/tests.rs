@@ -7,6 +7,35 @@ use blent_config::{
 };
 
 #[test]
+fn t2591_idle_polls_share_inventory_until_forced_refresh() {
+    let mut platform = Platform::default();
+    platform.refresh_devices();
+    let mut admitted = Status::default();
+    platform.query_tablets(&mut admitted, vec![], true, || {
+        Ok("row offline\nrow device model:Current\n".into())
+    });
+    assert_eq!(admitted.tablets.len(), 1);
+    assert_eq!(admitted.tablets[0].name(), "Current");
+    let mut idle = Status::default();
+    platform.query_tablets(&mut idle, vec![], true, || panic!("idle ADB read"));
+    assert_eq!(idle.tablets, admitted.tablets);
+    assert_eq!(idle.tablets.as_ptr(), admitted.tablets.as_ptr());
+
+    platform.refresh_devices();
+    platform.query_tablets(&mut idle, vec![], true, || {
+        Err(std::io::Error::other("refresh failed"))
+    });
+    assert!(idle.tablets.is_empty());
+    assert_eq!(
+        idle.inventory_error.as_deref(),
+        Some("Cannot refresh tablets: refresh failed")
+    );
+    platform.query_tablets(&mut idle, vec![], true, || panic!("idle ADB read"));
+    assert!(idle.tablets.is_empty());
+    assert_eq!(admitted.tablets[0].name(), "Current");
+}
+
+#[test]
 fn t2583_pipe_status_resolves_each_path_once_in_each_poll() {
     let sessions = [3, 2, 1].map(|instance| runtime::TabletSession {
         identity: Identity::Adb(format!("tablet-{instance}")),
@@ -110,7 +139,8 @@ fn t1299_dynamic_preserves_union_errors_and_recovers() {
                 .map(|n| format!("tablet-{n} device\n"))
                 .collect::<String>(),
         )
-        .unwrap();
+        .unwrap()
+        .into();
         let status = source.dynamic(&capabilities);
         assert_eq!(status.tablets.len(), (count + 1).min(1024));
         assert_eq!(status.inventory_error.is_some(), count == 1024);
@@ -121,10 +151,8 @@ fn t1299_dynamic_preserves_union_errors_and_recovers() {
         status.inventory_error.as_deref(),
         Some("discovery failed; workspace capacity exhausted")
     );
-    source.inventory.pop();
-    source
-        .inventory
-        .push(Device::new(identity.clone(), identity.label(), Presence::Unknown, false).unwrap());
+    *Arc::make_mut(&mut source.inventory).last_mut().unwrap() =
+        Device::new(identity.clone(), identity.label(), Presence::Unknown, false).unwrap();
     source.inventory_error = None;
     let recovered = source.dynamic(&capabilities);
     assert_eq!(recovered.tablets.len(), 1024);
@@ -153,13 +181,10 @@ fn t1273_inventory_keeps_exact_identity_and_rejects_invalid_or_exhausted_inputs(
         .map(|index| format!("tablet-{index} device\n"))
         .collect::<String>();
     assert!(checked_inventory(&oversized).is_err());
-    let mut status = Status {
-        tablets: devices.clone(),
-        ..Default::default()
-    };
-    merge_inventory(&mut status, &devices);
-    assert_eq!(status.tablets.len(), 3);
-    let capacity: Vec<_> = (0..1024)
+    let mut issue = None;
+    let merged = merge_inventory(devices.clone(), &devices.into(), &mut issue);
+    assert_eq!(merged.len(), 3);
+    let capacity: Arc<[_]> = (0..1024)
         .map(|index| {
             Device::new(
                 Identity::Adb(format!("tablet-{index}")),
@@ -170,9 +195,9 @@ fn t1273_inventory_keeps_exact_identity_and_rejects_invalid_or_exhausted_inputs(
             .unwrap()
         })
         .collect();
-    merge_inventory(&mut status, &capacity);
-    assert_eq!(status.tablets.len(), 1024);
-    assert!(status.inventory_error.is_some());
+    let full = merge_inventory(merged.to_vec(), &capacity, &mut issue);
+    assert_eq!(full.len(), 1024);
+    assert!(issue.is_some());
 }
 
 #[test]

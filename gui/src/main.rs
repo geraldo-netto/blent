@@ -75,7 +75,7 @@ struct Status {
     daemon_binary: bool,
     daemon_pid: u32,
     /// One authoritative collection of observed display-assignment names.
-    tablets: Vec<blent_config::workspace::Device>,
+    tablets: Arc<[blent_config::workspace::Device]>,
     display: Option<blent_config::display_control::Snapshot>,
     display_error: Option<String>,
     inventory_error: Option<String>,

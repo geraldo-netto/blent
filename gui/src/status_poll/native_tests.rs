@@ -74,7 +74,8 @@ fn t922_empty_and_adb_only_status_keep_inventory_rules() {
             blent_config::workspace::Presence::Unknown,
             false,
         )
-        .unwrap()],
+        .unwrap()]
+        .into(),
         ..Default::default()
     };
     Platform::default().query_tablets(&mut status, vec![], true, || {

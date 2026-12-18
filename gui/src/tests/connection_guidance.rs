@@ -112,7 +112,8 @@ fn t1790_connections_distinguishes_adb_from_direct_usb() {
             blent_config::workspace::Presence::Connected,
             false,
         )
-        .unwrap()];
+        .unwrap()]
+        .into();
     let context = egui::Context::default();
     window_test_frame(&mut app, &context, vec![]);
     let labels = window_test_frame(&mut app, &context, vec![]);
