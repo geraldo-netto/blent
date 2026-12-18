@@ -361,6 +361,18 @@ A separate allocation probe observed zero allocations across 10,000
 renders per shape. These measurements include clock probes but exclude
 queue refill and native audio I/O.
 
+T2532 fills each PipeWire microphone playback quantum in contiguous
+little-endian runs. The callback still advances one original PCM block
+at each boundary and clears an odd trailing byte. Eleven paired
+20,000-call release batches used the real playback renderer and an
+isolated in-process PCM source. The median of trial p95s fell from
+181 to 161 ns at 127 B, 371 to 181 ns at 960 B, and 1,513 to 691 ns at
+4,096 B. Zero-byte and one-byte controls kept their measured times.
+The benchmark includes time sampling and queue-to-render handoff, with
+refill outside the timed interval. The test checks signed bytes,
+multi-block and short quanta, silence and zero callback allocations.
+The timing excludes PipeWire server and device scheduling.
+
 ### Shared encoder input
 
 T2523 skips the worker's initial private planes for shared input. Across

@@ -40,16 +40,23 @@ impl Render {
         self.fill_at(output, self.epoch.elapsed().as_millis() as u64);
     }
     fn fill_at(&mut self, output: &mut [u8], now: u64) {
-        output.fill(0);
+        let (mut samples, trailing) = output.as_chunks_mut::<2>();
+        trailing.fill(0);
         if self.valid_through_ms.is_some_and(|deadline| now > deadline) {
             self.cursor = BLOCK_FRAMES;
         }
-        for bytes in output.as_chunks_mut::<2>().0 {
+        while !samples.is_empty() {
             if self.cursor == BLOCK_FRAMES {
                 self.next();
             }
-            bytes.copy_from_slice(&self.block[self.cursor].to_le_bytes());
-            self.cursor += 1;
+            let count = (BLOCK_FRAMES - self.cursor).min(samples.len());
+            let (target, remaining) = samples.split_at_mut(count);
+            let source = &self.block[self.cursor..self.cursor + count];
+            for (bytes, sample) in target.iter_mut().zip(source) {
+                *bytes = sample.to_le_bytes();
+            }
+            self.cursor += count;
+            samples = remaining;
         }
     }
     fn next(&mut self) {
@@ -127,6 +134,40 @@ mod tests {
         let _worker = producer.hold_next();
         render.fill(&mut bytes);
         assert_eq!(bytes, [2; 960]);
+    }
+
+    fn verify_pcm_quantum_boundaries() {
+        let (mut producer, mut render) = fixture(Instant::now());
+        let signed = [-32768i16, -1001, 257, 32767];
+        for sample in signed {
+            let bytes: Vec<_> = (0..BLOCK_FRAMES)
+                .flat_map(|_| sample.to_le_bytes())
+                .collect();
+            producer
+                .push(
+                    PcmBlock::from_le_bytes(Direction::Microphone, &bytes).unwrap(),
+                    0,
+                )
+                .unwrap();
+        }
+        let mut frame = 0;
+        for length in [1, 127, 829, 7, 1921, 981, 1, 17] {
+            let mut output = vec![0xAAu8; length];
+            let allocations = crate::allocations(|| render.fill_at(&mut output, 0));
+            assert_eq!(allocations, 0);
+            let (pairs, trailing) = output.as_chunks::<2>();
+            for bytes in pairs {
+                let expected = signed.get(frame / BLOCK_FRAMES).copied().unwrap_or(0);
+                assert_eq!(*bytes, expected.to_le_bytes());
+                frame += 1;
+            }
+            assert!(trailing.iter().all(|&byte| byte == 0));
+        }
+    }
+
+    #[test]
+    fn t2532_pcm_quantum_preserves_signed_bytes_and_exact_block_boundaries() {
+        crate::isolated(verify_pcm_quantum_boundaries);
     }
 
     #[test]
