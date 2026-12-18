@@ -801,8 +801,11 @@ fn t727_gpu_controls_preserve_save_apply_and_report_fallback() {
     click_settings_text(&mut app, &ctx, "CPU (software encoders)", gpu_test_frame);
     assert_eq!(app.draft.edited.encoding_gpu, "software");
     app.draft.edited.encoder = "h264_nvenc".into();
-    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).active_gpus =
-        vec!["Active encoder: libx264 · CPU / software".into()];
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).active_encoders =
+        vec![blent_config::gpu::ActiveEncoder {
+            name: "libx264",
+            description: "Active encoder: libx264 · CPU / software".into(),
+        }];
     let labels = gpu_test_frame(&mut app, &ctx, vec![]);
     assert!(labels
         .iter()

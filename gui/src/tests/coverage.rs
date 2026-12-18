@@ -102,7 +102,8 @@ fn links_frame(
         |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
                 app.show_header(ui);
-                app.show_project_links(ui, &Status::default());
+                let status = app.status.lock().unwrap().clone();
+                app.show_project_links(ui, &status);
             });
         },
     );
@@ -136,6 +137,51 @@ fn t497_header_links_only_request_the_expected_fork_pages() {
             .data(|data| data.get_temp::<String>(egui::Id::new("T497 url")))
             .unwrap();
         assert!(url.starts_with(expected), "T497 unexpected link: {url}");
+    }
+}
+
+#[test]
+fn t2384_compatibility_form_uses_observed_or_saved_encoder_evidence() {
+    let (_settings_directory, mut app) = settings_test_app(Tab::About);
+    let ctx = egui::Context::default();
+    app.draft.edited.encoder = "hevc_nvenc".into();
+    for (saved, observed, expected) in [
+        (
+            "auto",
+            &["h264_vaapi"][..],
+            "Observed%20encoder%3A%20h264_vaapi",
+        ),
+        (
+            "libx264",
+            &[],
+            "Configured%20encoder%3A%20libx264%20%28active%20encoder%20unknown%29",
+        ),
+        (
+            "auto",
+            &[],
+            "Encoder%20unknown%20%28automatic%20selection%29",
+        ),
+        (
+            "auto",
+            &["libx264", "h264_vaapi", "libx264"],
+            "Observed%20encoders%3A%20h264_vaapi%2C%20libx264",
+        ),
+        ("not-a-known-encoder", &[], "Encoder%20unknown"),
+    ] {
+        app.draft.saved.encoder = saved.into();
+        std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).active_encoders = observed
+            .iter().map(|&name| blent_config::gpu::ActiveEncoder {
+                name,
+                description: format!("Active encoder: {name}"),
+            })
+            .collect();
+        click_settings_text(&mut app, &ctx, "Report compatibility", links_frame);
+        let url = ctx
+            .data(|data| data.get_temp::<String>(egui::Id::new("T497 url")))
+            .unwrap();
+        let (_, fields) = url.split_once("&gpu=").unwrap();
+        assert_eq!(fields.split('&').next().unwrap(), expected);
+        assert!(!url.contains("hevc_nvenc"));
     }
 }
 

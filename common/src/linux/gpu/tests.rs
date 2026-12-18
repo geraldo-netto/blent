@@ -84,18 +84,21 @@ fn t727_effective_reports_require_owned_process_and_open_device_evidence() {
     assert!(observe(&proc, &process, 55, &[], &devices).is_none());
     assert!(observe(&proc, &process, 55, &fifos, &devices)
         .unwrap()
+        .description
         .contains("unreported"));
     symlink(dri.join("renderD128"), process_dir.join("fd/1")).unwrap();
-    assert!(observe(&proc, &process, 55, &fifos, &devices)
-        .unwrap()
-        .contains("opened GPU: AMD"));
+    let observed = observe(&proc, &process, 55, &fifos, &devices).unwrap();
+    assert_eq!(observed.name, "h264_vaapi");
+    assert!(observed.description.contains("opened GPU: AMD"));
     process.arguments[4] = "libx264".into();
     assert!(observe(&proc, &process, 55, &fifos, &devices)
         .unwrap()
+        .description
         .contains("CPU / software"));
     process.arguments[4] = "h264_nvenc".into();
     assert!(observe(&proc, &process, 55, &fifos, &devices)
         .unwrap()
+        .description
         .contains("unreported"));
     process.arguments[4] = "unknown".into();
     assert!(observe(&proc, &process, 55, &fifos, &devices).is_none());

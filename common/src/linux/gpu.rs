@@ -1,7 +1,7 @@
 //! Linux VAAPI discovery. Stable by-path identities never become user-supplied paths.
 use crate::{
     encoding::Backend,
-    gpu::{Adapter, Catalog},
+    gpu::{ActiveEncoder, Adapter, Catalog},
 };
 use std::path::{Path, PathBuf};
 
@@ -71,7 +71,7 @@ fn pci_product<'a>(database: &'a str, pci: &str) -> Option<&'a str> {
 
 /// Observations are current owned FFmpeg arguments plus opened render descriptors.
 /// No presentation/throughput claim is derived from a process being alive.
-pub fn active(daemon: u32, fifos: &[PathBuf], devices: &[Device]) -> Vec<String> {
+pub fn active(daemon: u32, fifos: &[PathBuf], devices: &[Device]) -> Vec<ActiveEncoder> {
     if daemon == 0 {
         return Vec::new();
     }
@@ -88,7 +88,7 @@ fn observe(
     daemon: u32,
     fifos: &[PathBuf],
     devices: &[Device],
-) -> Option<String> {
+) -> Option<ActiveEncoder> {
     let root = proc.join(process.pid.to_string());
     let parent = super::processes::Stat::read_from(&root)?.parent?;
     if parent != daemon
@@ -103,11 +103,15 @@ fn observe(
         .windows(2)
         .find(|pair| pair[0] == "-c:v")?[1]
         .to_str()?;
-    let backend = crate::encoding::find(encoder)?.backend;
-    let detail = effective_device(&root, backend, devices);
-    Some(format!(
-        "Active encoder: {encoder} · {detail} (presentation not measured here)"
-    ))
+    let encoder = crate::encoding::find(encoder)?;
+    let detail = effective_device(&root, encoder.backend, devices);
+    Some(ActiveEncoder {
+        name: encoder.name,
+        description: format!(
+            "Active encoder: {} · {detail} (presentation not measured here)",
+            encoder.name
+        ),
+    })
 }
 
 fn effective_device(process: &Path, backend: Backend, devices: &[Device]) -> String {

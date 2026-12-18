@@ -54,10 +54,10 @@ fn choices(
 }
 
 fn active(ui: &mut egui::Ui, status: &Status) {
-    if status.active_gpus.is_empty() {
+    if status.active_encoders.is_empty() {
         ui.small("Effective GPU: not observed (stopped, starting, or backend unreported).");
     }
-    for description in &status.active_gpus {
-        ui.small(description);
+    for encoder in &status.active_encoders {
+        ui.small(&encoder.description);
     }
 }

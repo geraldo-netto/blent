@@ -40,6 +40,35 @@ pub(super) fn compatibility_url(
     format!("https://github.com/geraldo-netto/blent/issues/new?{query}")
 }
 
+fn encoder_evidence(saved: &str, status: &Status) -> String {
+    let names: std::collections::BTreeSet<_> = status
+        .active_encoders
+        .iter()
+        .map(|encoder| encoder.name)
+        .collect();
+    if !names.is_empty() {
+        let label = if names.len() == 1 {
+            "Observed encoder"
+        } else {
+            "Observed encoders"
+        };
+        return format!(
+            "{label}: {}",
+            names.into_iter().collect::<Vec<_>>().join(", ")
+        );
+    }
+    if let Some(encoder) = blent_config::encoding::find(saved) {
+        return format!(
+            "Configured encoder: {} (active encoder unknown)",
+            encoder.name
+        );
+    }
+    if saved == "auto" {
+        return "Encoder unknown (automatic selection)".into();
+    }
+    "Encoder unknown".into()
+}
+
 use blent_config::release::newer_from_json as release_from_response;
 
 /// One request when the window opens. Reports; never installs.
@@ -72,7 +101,7 @@ impl App {
             if ui.button("Report compatibility").on_hover_text(
                 "Opens a GitHub issue pre-filled with your setup. Nothing is sent until you submit it.").clicked()
             {
-                let url = compatibility_url(&os_release_name(), &self.draft.edited.encoder,
+                let url = compatibility_url(&os_release_name(), &encoder_evidence(&self.draft.saved.encoder, status),
                     &status.tablets.iter().map(|device| device.name()).collect::<Vec<_>>().join(", "), env!("CARGO_PKG_VERSION"));
                 ui.ctx().open_url(egui::OpenUrl::new_tab(url));
             }

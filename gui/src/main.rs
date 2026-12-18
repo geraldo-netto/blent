@@ -70,7 +70,7 @@ use std::time::Duration;
 struct Status {
     config: Option<config_refresh::Snapshot>,
     gpus: blent_config::gpu::Catalog,
-    active_gpus: Vec<String>,
+    active_encoders: Vec<blent_config::gpu::ActiveEncoder>,
     daemon_running: bool,
     daemon_binary: bool,
     daemon_pid: u32,

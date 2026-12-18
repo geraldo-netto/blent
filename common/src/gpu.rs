@@ -11,6 +11,13 @@ pub struct Adapter {
     pub accessible: bool,
 }
 
+/// Current adapter evidence for an owned encoder, with a display-safe description.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActiveEncoder {
+    pub name: &'static str,
+    pub description: String,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Catalog {
     pub supported: bool,

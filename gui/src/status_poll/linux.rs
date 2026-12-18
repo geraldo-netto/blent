@@ -73,7 +73,7 @@ impl Source for Platform {
             .iter()
             .filter_map(|session| runtime::fifo_path_for(session.instance).ok())
             .collect();
-        status.active_gpus =
+        status.active_encoders =
             blent_config::linux::gpu::active(status.daemon_pid, &fifos, &self.gpus);
         self.query_tablets(&mut status, sessions, capabilities.adb, adb_devices);
         if status.daemon_running {
