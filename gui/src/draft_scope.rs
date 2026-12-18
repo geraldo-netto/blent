@@ -55,6 +55,7 @@ fn page(path: &str) -> Tab {
 const DISPLAY_FIELDS: &[&str] = &[
     "pen_only",
     "position",
+    "cursor_scope",
     "max_tablets",
     "input_touch",
     "input_pen",
@@ -176,6 +177,32 @@ fn details(ui: &mut egui::Ui, changes: &[Change]) -> Option<Tab> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn t2385_pointer_scope_draft_reviews_each_mode_in_display_settings() {
+        use blent_config::cursor::Scope as Cursor;
+        for (before, after) in [
+            (Cursor::Native, Cursor::Continuous),
+            (Cursor::Continuous, Cursor::Surface),
+            (Cursor::Surface, Cursor::Native),
+        ] {
+            let saved = FileConfig {
+                cursor_scope: before,
+                ..FileConfig::default()
+            };
+            let edited = FileConfig {
+                cursor_scope: after,
+                ..saved.clone()
+            };
+            let changes = changes(&edited, &saved).unwrap();
+            let [change] = changes.as_slice() else {
+                panic!("expected exactly one pointer edit")
+            };
+            assert_eq!(change.path, "cursor_scope");
+            assert_eq!(label(change), "Display & input · cursor scope");
+            assert!(page(&change.path) == Tab::Display);
+        }
+    }
 
     #[test]
     fn t2693_adb_recovery_draft_navigates_to_settings_and_requires_restart() {
