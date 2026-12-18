@@ -118,10 +118,10 @@ fn sources_in(
     sys: &Path,
     canonicalize: impl Fn(&Path) -> io::Result<PathBuf>,
 ) -> Vec<Source> {
-    let Ok(entries) = std::fs::read_dir(dri.join("by-path")) else {
+    let Ok(canonical_dri) = canonicalize(dri) else {
         return Vec::new();
     };
-    let Ok(canonical_dri) = canonicalize(dri) else {
+    let Ok(entries) = std::fs::read_dir(dri.join("by-path")) else {
         return Vec::new();
     };
     let mut sources: Vec<_> = entries
@@ -262,5 +262,29 @@ mod tests {
         let next = sources(&dri, directory.path());
         assert_eq!(next.len(), 1);
         assert_eq!(next[0].node, after.join("renderD128"));
+    }
+
+    #[test]
+    fn t2714_canonical_root_and_alias_listing_share_the_same_generation() {
+        let directory = tempfile::tempdir().unwrap();
+        let before = directory.path().join("before");
+        let after = directory.path().join("after");
+        for (root, alias) in [(&before, "first-render"), (&after, "second-render")] {
+            std::fs::create_dir_all(root.join("by-path")).unwrap();
+            std::fs::write(root.join("renderD128"), "").unwrap();
+            symlink("../renderD128", root.join("by-path").join(alias)).unwrap();
+        }
+        let dri = directory.path().join("dri");
+        symlink(&before, &dri).unwrap();
+        let observed = sources_in(&dri, directory.path(), |path| {
+            if path == dri {
+                std::fs::remove_file(&dri).unwrap();
+                symlink(&after, &dri).unwrap();
+            }
+            std::fs::canonicalize(path)
+        });
+        assert_eq!(observed.len(), 1);
+        assert_eq!(observed[0].identity, "second-render");
+        assert_eq!(observed[0].node, after.join("renderD128"));
     }
 }
