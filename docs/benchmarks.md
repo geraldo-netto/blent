@@ -576,6 +576,18 @@ metering at 1.80 µs versus 31.3 ns per frame with 50,000 cache hits.
 Varying Auto metering took 5.14 versus 5.13 µs with one hit in 50,000
 frames. Off remained near 21 ns. These timings exclude pixel writes.
 
+T2629 retains the camera frame pool's first-fit scan. Rotating after
+each success eliminated 80 failed uniqueness checks in 160 rolling
+720p frames at 16 slots, but median elapsed copy and selection time
+rose from 23.5 to 65.7 µs per frame. Starting at the last successful
+slot took 64.7 µs. With no held reader the rotating scan took 68.8
+versus 21.5 µs. The separate pinned Linux perf comparison counted a
+median of 1047, 2743, and 2903 user cache-miss events per rolling frame
+for first-fit, rotating, and last-success respectively. All candidates
+dropped zero frames while a slot remained free and drained every frame
+when saturated. The hosted lease test exercises all 15 admitted slot
+counts and confirms exact frame consumption and immutable held frames.
+
 ### Native encoder output reads
 
 T2616 allows up to 8 KiB of read-ahead per native encoder worker.

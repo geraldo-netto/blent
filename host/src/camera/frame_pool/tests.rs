@@ -60,7 +60,8 @@ fn t816_invalid_capacities_and_lengths_are_bounded() {
 #[tokio::test]
 async fn t816_bounded_lease_schedule_property() {
     let mut seed = 17u32;
-    for slots in 2..=4 {
+    // T2629 covers every admitted pool size and consumes exactly one frame.
+    for slots in 2..=16 {
         let mut pool = Pool::new(32, slots).unwrap();
         let mut held: Vec<(Arc<Vec<u8>>, u8)> = Vec::new();
         for step in 0..128u8 {
@@ -69,8 +70,10 @@ async fn t816_bounded_lease_schedule_property() {
                 held.remove(seed as usize % held.len());
             }
             let full = held.len() == slots;
-            let source = [step; 32];
-            let frame = pool.read(&mut source.as_slice()).await.unwrap();
+            let source = [step; 64];
+            let mut input = source.as_slice();
+            let frame = pool.read(&mut input).await.unwrap();
+            assert_eq!(input, &source[32..]);
             assert_eq!(frame.is_none(), full);
             if let Some(frame) = frame {
                 held.push((frame, step));
