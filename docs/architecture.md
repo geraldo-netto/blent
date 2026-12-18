@@ -1197,7 +1197,9 @@ native cleanup continues to block new allocation through the retirement registry
 
 Codec invalidation interrupts the transport so reconnect obtains fresh
 configuration and a keyframe. Feeds check run generation and codec identity;
-output workers revalidate ownership before updating the watchdog. Render
+the input adapter is published with the codec owner, consumer and timing epoch
+and detached with that decoder.
+Output workers revalidate ownership before updating the watchdog. Render
 callbacks revalidate ownership before acknowledgement. `FrameTiming` owns
 arrival/release measurements per epoch; `ReceiverStatistics` retains separate
 counters for each run.

@@ -2,8 +2,8 @@ package com.blent
 
 import java.nio.ByteBuffer
 
-/** One input admission borrows its original native owner. No buffer is retained
- * here; native release waits for queue's complete dequeue/fill/submit operation. */
+/** Input access is bound to the published codec owner and consumer. Queue
+ * borrows a native buffer only for its complete dequeue/fill/submit operation. */
 internal class CodecInputAccess(
     private val owner: DecoderCodecAccess,
     private val consumer: DecoderInputConsumer?,

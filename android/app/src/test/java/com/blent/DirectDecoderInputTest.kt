@@ -100,6 +100,29 @@ class DirectDecoderInputTest {
         }
     }
 
+    @Test fun t2600InputAdapterTracksOnlyItsPublishedDecoder() {
+        val (originalCodec, originalAccess) = DirectInputFixture().use { fixture ->
+            val access = inputAccess(fixture)
+            assertFalse(access.asynchronous)
+            assertSame("One decoder should reuse its input adapter", access, inputAccess(fixture))
+            fixture.codec to access
+        }
+        DirectInputFixture(callbacks = true).use { fixture ->
+            val replacement = inputAccess(fixture)
+            assertNotSame(originalAccess, replacement)
+            assertSame(replacement, inputAccess(fixture))
+            assertTrue(originalAccess.retired)
+            assertTrue(replacement.asynchronous)
+            assertFalse(fixture.decoder.useInput(originalCodec) { error("Input admitted on a retired codec") })
+        }
+    }
+
+    private fun inputAccess(fixture: DirectInputFixture): DecoderInputAccess {
+        var observed: DecoderInputAccess? = null
+        assertTrue(fixture.decoder.useInput(fixture.codec) { access -> observed = access; true })
+        return checkNotNull(observed)
+    }
+
     @Test fun t497_inputLengthFuzzRejectsBoundsBeforeReadingOrQueueing() {
         val random = java.util.Random(497)
         val sizes = listOf(Int.MIN_VALUE, Int.MAX_VALUE, -1, 0, 1, 63, 64, 65) +

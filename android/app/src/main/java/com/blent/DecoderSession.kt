@@ -42,6 +42,7 @@ internal class DecoderSession(
     private var lifetime: CodecLifetime? = null
     private var retiring: CodecLifetime? = null
     private var callbackDecoder: DecoderInputConsumer? = null
+    private var inputAccess: CodecInputAccess? = null // published and detached under monitor
     var callbackFactory: DecoderCallbackFactory? = null
     var outputDriver = defaultDecoderOutputDriver()
     var smoothVideo = false
@@ -122,6 +123,7 @@ internal class DecoderSession(
         mediaCodec = owner.codec
         lifetime = owner
         callbackDecoder = attempt.callbacks
+        inputAccess = bindInput(owner, attempt.callbacks, attempt.epoch)
         frameCallbackThread = attempt.thread
         codecAlive = true
         if (attempt.callbacks == null) startOutputThread(owner.codec, attempt.epoch, attempt.output)
@@ -140,6 +142,7 @@ internal class DecoderSession(
                 mediaCodec = null
                 lifetime = null
                 callbackDecoder = null
+                inputAccess = null
                 frameCallbackThread = null
             }
         }
@@ -270,14 +273,8 @@ internal class DecoderSession(
      * outside it. Late failures can retire only the original admitted decoder. */
     fun useInput(codec: MediaCodec, operation: (DecoderInputAccess) -> Boolean): Boolean {
         val access = synchronized(monitor) {
-            val owner = ownerFor(codec) ?: return false
-            val epoch = timingEpoch
-            CodecInputAccess(owner, callbackDecoder,
-                { sequence, nanos -> timing.noteArrival(sequence, epoch, nanos) },
-                {
-                    owner.pictureQueued()
-                    synchronized(monitor) { if (mediaCodec === codec) checkOutputProgress() }
-                })
+            if (ownerFor(codec) == null) return false
+            inputAccess ?: return false
         }
         return try { operation(access) }
         catch (error: Exception) {
@@ -285,6 +282,14 @@ internal class DecoderSession(
             false
         }
     }
+
+    private fun bindInput(owner: CodecLifetime, consumer: DecoderInputConsumer?, epoch: FrameTiming.Epoch): CodecInputAccess =
+        CodecInputAccess(owner, consumer,
+            { sequence, nanos -> timing.noteArrival(sequence, epoch, nanos) },
+            {
+                owner.pictureQueued()
+                synchronized(monitor) { if (mediaCodec === owner.codec) checkOutputProgress() }
+            })
 
     // Caller holds the receiver monitor. Only startup publishes a codec owner.
     private fun ownerFor(codec: MediaCodec): CodecLifetime? =
@@ -324,6 +329,7 @@ internal class DecoderSession(
             mediaCodec = null
             diagnosticState.value = DecoderDiagnostics(watchdogFallback = !outputWatchdog.lowLatencyHints)
             lifetime = null
+            inputAccess = null
             callbackDecoder?.close()
             callbackDecoder = null
             outputThread = null
