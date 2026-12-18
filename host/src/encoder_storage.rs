@@ -329,7 +329,8 @@ mod tests {
     async fn t402_slow_broadcast_consumer_cancellation_releases_after_encoder_retirement() {
         let storage = PacketStorage::default();
         let releases = storage.registry.releases.clone();
-        let (sender, mut fast) = crate::video_queue::channel(8, Default::default(), Default::default());
+        let (sender, mut fast) =
+            crate::video_queue::channel(8, Default::default(), Default::default());
         let mut slow = sender.subscribe(None).unwrap();
         let budget = sender.budget();
         sender

@@ -370,14 +370,20 @@ async fn t2149_direct_usb_connection_keeps_the_original_observation() {
             .env("XDG_STATE_HOME", root.path().join("state"))
             .env("PATH", root.path())
             .output().unwrap();
-        assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stdout));
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stdout)
+        );
         return;
     }
     let report = Report::new(watch::channel(Default::default()).0);
     let mut options = AudioOptions::new(Direction::Speakers);
     options.usb_peer = Some("ab".repeat(32));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let bridge = connection(&options, &listener, &"ab".repeat(32), &report).await.unwrap();
+    let bridge = connection(&options, &listener, &"ab".repeat(32), &report)
+        .await
+        .unwrap();
     assert!(!report.native_retired());
     bridge.close().await.unwrap();
     drop(bridge);

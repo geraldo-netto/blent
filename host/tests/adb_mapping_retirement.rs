@@ -13,8 +13,8 @@ mod cleanup_retry;
 #[path = "adb_mapping/polling.rs"]
 mod polling;
 
-use blent_config::connection::media::Invitation;
 use blent::{adb_inventory, usb};
+use blent_config::connection::media::Invitation;
 use blent_config::retirement::observations::{Observations, Reservation};
 use std::{os::unix::fs::PermissionsExt, path::Path, sync::Mutex, time::Duration};
 
@@ -157,7 +157,8 @@ async fn t1090_cancelled_creation_retains_its_late_creator_and_mapping() {
     let destination = listener.local_addr().unwrap();
     let task = tokio::spawn(async move {
         let _original_listener = listener;
-        crate::adb_mapping::Lease::create(adb, Some("original"), &_original_listener, original).await
+        crate::adb_mapping::Lease::create(adb, Some("original"), &_original_listener, original)
+            .await
     });
     until(|| root.path().join("created").exists()).await;
     task.abort();

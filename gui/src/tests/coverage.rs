@@ -170,7 +170,8 @@ fn t2384_compatibility_form_uses_observed_or_saved_encoder_evidence() {
     ] {
         app.draft.saved.encoder = saved.into();
         std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).active_encoders = observed
-            .iter().map(|&name| blent_config::gpu::ActiveEncoder {
+            .iter()
+            .map(|&name| blent_config::gpu::ActiveEncoder {
                 name,
                 description: format!("Active encoder: {name}"),
             })
@@ -203,7 +204,9 @@ fn t497_display_dropdowns_change_only_the_requested_preference() {
     for value in [0, 3, u32::MAX] {
         app.draft.edited.stream_scale = value;
         let labels = detail_frame(&mut app, &ctx, vec![]);
-        assert!(labels.iter().any(|(label, _)| label == crate::video_settings::scale_label(value)));
+        assert!(labels
+            .iter()
+            .any(|(label, _)| label == crate::video_settings::scale_label(value)));
     }
 }
 
@@ -219,15 +222,30 @@ fn t1230_lower_stream_presets_save_exact_output_without_starting_display() {
     ] {
         click_settings_text(&mut app, &ctx, label, detail_frame);
         assert!(!app.draft.edited.auto_resolution);
-        assert_eq!((app.draft.edited.width, app.draft.edited.height), (1280, 720));
+        assert_eq!(
+            (app.draft.edited.width, app.draft.edited.height),
+            (1280, 720)
+        );
         assert_eq!(app.draft.edited.stream_scale, scale);
-        assert_eq!((app.draft.edited.width / scale, app.draft.edited.height / scale), expected);
+        assert_eq!(
+            (
+                app.draft.edited.width / scale,
+                app.draft.edited.height / scale
+            ),
+            expected
+        );
         assert_eq!(
             (app.draft.edited.fps, app.draft.edited.bitrate),
             (original.fps, original.bitrate)
         );
         app.draft.edited.sanitize();
-        assert_eq!((app.draft.edited.width / scale, app.draft.edited.height / scale), expected);
+        assert_eq!(
+            (
+                app.draft.edited.width / scale,
+                app.draft.edited.height / scale
+            ),
+            expected
+        );
         app.apply(false);
         wait_for_work(&mut app);
         assert_eq!(app.store.load(), app.draft.edited);

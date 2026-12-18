@@ -226,7 +226,16 @@ else:
     drop(outputs::open_device(&options.rear_device, "Blent Rear").unwrap());
     let error = result.expect_err("T1088 camera reported success after original cleanup failed");
     let detail = format!("{error:#}");
-    assert!(detail.contains("ADB command failed (exit Some(7))"), "{detail}");
-    assert!(detail.contains("original ADB mapping cleanup remains retained"), "{detail}");
-    assert!(!detail.contains("T1088 original cleanup unavailable"), "{detail}");
+    assert!(
+        detail.contains("ADB command failed (exit Some(7))"),
+        "{detail}"
+    );
+    assert!(
+        detail.contains("original ADB mapping cleanup remains retained"),
+        "{detail}"
+    );
+    assert!(
+        !detail.contains("T1088 original cleanup unavailable"),
+        "{detail}"
+    );
 }

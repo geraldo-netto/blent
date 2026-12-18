@@ -1,8 +1,8 @@
 //! Opt-in native benchmark: real tablet → production decoder, no V4L2 required.
 //! Outputs timing/counts only; never stores camera pictures. Requests scoped capture stop after measurement.
 #![allow(dead_code)]
-use blent_config::connection::media::Invitation;
 use blent::camera::probe;
+use blent_config::connection::media::Invitation;
 mod feedback;
 #[path = "options.rs"]
 mod options;
@@ -23,11 +23,7 @@ use blent::camera_control::{self as control, Report};
 use blent_config::camera::CameraProfile;
 use blent_config::retirement::{observations::Observations, wait_for_settlement};
 use clap::Parser;
-use std::{
-    path::Path,
-    sync::Arc,
-    time::Duration,
-};
+use std::{path::Path, sync::Arc, time::Duration};
 use tokio::{net::TcpListener, sync::watch, time::Instant};
 
 #[tokio::main]

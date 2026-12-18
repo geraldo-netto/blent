@@ -121,12 +121,11 @@ async fn relaunch_contract() {
     requests[127].1.notify_one();
     assert_eq!(listeners.next().await, "127");
     listeners.update(std::iter::empty());
-    assert!(tokio::time::timeout(
-        std::time::Duration::from_millis(1),
-        listeners.next()
-    )
-    .await
-    .is_err());
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(1), listeners.next())
+            .await
+            .is_err()
+    );
 }
 
 async fn wifi_contract(root: &Path) {

@@ -325,7 +325,10 @@ async fn t444_auth_retry_uses_current_key_with_bounded_background_delivery() {
     state.mutation_ready(serial, result);
     state.tokens.reset_primary();
     assert_eq!(state.tokens.primary.attempts, 0);
-    assert_eq!(state.tokens.primary.delays.current(), Duration::from_secs(5));
+    assert_eq!(
+        state.tokens.primary.delays.current(),
+        Duration::from_secs(5)
+    );
     assert!(!state.tokens.primary.allow(now + Duration::from_secs(4)));
     assert!(state.tokens.primary.allow(now + Duration::from_secs(5)));
     state.current = None;

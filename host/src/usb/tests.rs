@@ -495,7 +495,9 @@ async fn t525_monitor_reconnect_uses_shared_authenticated_protocol_and_retires_o
         let state = adb.0 .0.lock().unwrap();
         let mutations: Vec<_> = state.calls[reconnect..]
             .iter()
-            .filter_map(|(args, _)| args.strip_prefix(&["-s".into(), "USB".into(), "reverse".into()]))
+            .filter_map(|(args, _)| {
+                args.strip_prefix(&["-s".into(), "USB".into(), "reverse".into()])
+            })
             .filter(|args| args[0] != "--list")
             .map(|args| args.join(" "))
             .collect();
@@ -576,8 +578,13 @@ async fn t702_offline_route_failure_releases_slot_and_preserves_cleanup_ownershi
     monitor.poll().await;
     {
         let mut state = adb.0 .0.lock().unwrap();
-        assert!(state.calls[retry..].iter().any(|(args, _)| args == &["-s", "USB", "reverse", "--list"]));
-        assert_eq!(state.routes, BTreeMap::from([(8890, ports.0), (8891, ports.1)]));
+        assert!(state.calls[retry..]
+            .iter()
+            .any(|(args, _)| args == &["-s", "USB", "reverse", "--list"]));
+        assert_eq!(
+            state.routes,
+            BTreeMap::from([(8890, ports.0), (8891, ports.1)])
+        );
         state.fail = None;
         // A foreign owner replaced one old mapping while USB was unavailable.
         state.routes.insert(8890, 12345);

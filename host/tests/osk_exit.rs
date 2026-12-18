@@ -1,9 +1,9 @@
 #![cfg(target_os = "linux")]
 //! T1441: direct restoration retains its original command through process exit.
-#[path = "support/input_bus.rs"]
-mod input_bus;
 #[path = "input_commands/fixture.rs"]
 mod fixture;
+#[path = "support/input_bus.rs"]
+mod input_bus;
 use std::{path::PathBuf, sync::mpsc, time::Duration};
 
 fn prepared_restore() -> impl std::future::Future<Output = ()> + Send {

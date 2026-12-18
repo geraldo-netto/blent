@@ -1,10 +1,10 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod general_settings;
 #[cfg(any(windows, test))]
 mod monitor_inventory;
-mod overview;
-mod general_settings;
 mod navigation;
+mod overview;
 mod project_links;
 mod service_control;
 mod system_setup;
@@ -28,8 +28,8 @@ mod conversion_settings;
 mod cursor_settings;
 #[cfg(any(windows, test))]
 mod direct_input_settings;
-mod draft;
 mod display_settings;
+mod draft;
 mod draft_scope;
 mod gpu_settings;
 mod media_owner;
@@ -44,10 +44,10 @@ mod platform_diagnostics;
 mod resource_workspace;
 mod settings;
 mod stream_settings;
+mod video_settings;
 mod window_lifecycle;
 #[cfg(target_os = "linux")]
 mod window_placement;
-mod video_settings;
 mod workspace_style;
 use platform::*;
 mod config_refresh;

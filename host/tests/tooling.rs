@@ -30,7 +30,10 @@ impl Sandbox {
         Self(root)
     }
     fn install_inputs(&self) {
-        for name in ["packaging/linux-payload.conf", "scripts/user-registration.sh"] {
+        for name in [
+            "packaging/linux-payload.conf",
+            "scripts/user-registration.sh",
+        ] {
             self.write(name, &std::fs::read_to_string(repo().join(name)).unwrap());
         }
     }

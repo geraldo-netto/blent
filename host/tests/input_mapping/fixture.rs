@@ -66,10 +66,7 @@ fn run_with_options(test: &str, status: &str, delayed: bool, reassignment: Optio
     }
     compile(
         root,
-        &[
-            "uinput_mock.c",
-            "input_mapping/sysfs.c",
-        ],
+        &["uinput_mock.c", "input_mapping/sysfs.c"],
         "shim.so",
         true,
     );

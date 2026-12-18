@@ -214,7 +214,10 @@ async fn t714_normal_retirement_preserves_tuned_profile_for_reconnect() {
     );
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("cache");
-    let cache = Arc::new(super::super::cache::tests::attached_store(path.clone(), attachment.lease()));
+    let cache = Arc::new(super::super::cache::tests::attached_store(
+        path.clone(),
+        attachment.lease(),
+    ));
     cache.save(cache::now(), &row).unwrap();
     attachment.begin_with_transport(
         Some("device:T714-tablet".into()),
@@ -394,7 +397,13 @@ impl blent::capture_contract::ProfileLease for DelayedLease {
     }
     fn active(&self) -> bool {
         self.0.entered.notify_one();
-        let progressed = self.0.release.lock().unwrap().recv_timeout(Duration::from_secs(2)).is_ok();
+        let progressed = self
+            .0
+            .release
+            .lock()
+            .unwrap()
+            .recv_timeout(Duration::from_secs(2))
+            .is_ok();
         self.0.progressed.store(progressed, Ordering::Release);
         false
     }
@@ -412,7 +421,10 @@ async fn t2337_slow_cache_admission_does_not_block_retirement_and_settings() {
         release: std::sync::Mutex::new(held),
         progressed: Default::default(),
     });
-    let cache = Arc::new(super::super::cache::tests::attached_store(dir.path().join("cache"), DelayedLease(delayed.clone())));
+    let cache = Arc::new(super::super::cache::tests::attached_store(
+        dir.path().join("cache"),
+        DelayedLease(delayed.clone()),
+    ));
     let (snapshot, _) = setup();
     let (tx, _) = watch::channel(snapshot.clone());
     let attachment = Attachment::new(tx.clone());

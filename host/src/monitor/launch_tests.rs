@@ -314,7 +314,8 @@ async fn t2346_idle_notifications_reuse_listeners_and_retire_replaced_members() 
         for _ in 0..128 {
             idle(&mut state).await;
         }
-    }).await;
+    })
+    .await;
     let session = state.extras.get_mut("extra").unwrap();
     session.relaunch = Default::default();
     let replacement = session.relaunch.clone();

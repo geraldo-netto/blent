@@ -327,39 +327,66 @@ async fn t2343_stop_follows_proven_aliases_and_start_restores_only_that_tablet()
     let mut state = crate::monitor::tests::fixture();
     state.config.adb = adb.to_str().unwrap().into();
     let network = "192.0.2.8:5555";
-    state.discovery.refresh(vec!["USB".into(), network.into()], &state.config.adb);
+    state
+        .discovery
+        .refresh(vec!["USB".into(), network.into()], &state.config.adb);
     for _ in 0..2 {
         let (serial, identity) = state.discovery.next().await.unwrap();
         state.probe_ready(serial, identity);
     }
     state.change_primary(&Some("USB".into()));
-    let ticket = state.slots.reserve(DisplayOwner::Adb("USB".into()),0).unwrap();
+    let ticket = state
+        .slots
+        .reserve(DisplayOwner::Adb("USB".into()), 0)
+        .unwrap();
     state.ready.insert("USB".into());
     let owner = "e".repeat(64);
-    apply(&mut state, &owner, &Command::Set {
-        owner: owner.clone(), target: DisplayOwner::Adb("USB".into()), enabled: false, expected: Some(ticket.lease())
-    }).unwrap();
+    apply(
+        &mut state,
+        &owner,
+        &Command::Set {
+            owner: owner.clone(),
+            target: DisplayOwner::Adb("USB".into()),
+            enabled: false,
+            expected: Some(ticket.lease()),
+        },
+    )
+    .unwrap();
     let retired = state.retiring.join_next().await.unwrap().unwrap();
     state.retired(retired);
     state.reconcile().await;
     assert!(state.current.is_none());
     state.discovery.refresh(vec![], &state.config.adb);
     state.identities.clear();
-    state.discovery.refresh(vec![network.into()], &state.config.adb);
+    state
+        .discovery
+        .refresh(vec![network.into()], &state.config.adb);
     let (serial, identity) = state.discovery.next().await.unwrap();
     state.probe_ready(serial, identity);
     state.reconcile().await;
     assert!(state.current.is_none());
     state.probe_ready(network.into(), Some("replacement".into()));
-    state.forwarding.entry(network.into()).or_default().allow(Instant::now());
+    state
+        .forwarding
+        .entry(network.into())
+        .or_default()
+        .allow(Instant::now());
     state.reconcile().await;
     assert_eq!(state.current.as_deref(), Some(network));
     state.probe_ready(network.into(), Some("same".into()));
     state.reconcile().await;
     assert!(state.current.is_none());
-    apply(&mut state, &owner, &Command::Set {
-        owner: owner.clone(), target: DisplayOwner::Adb(network.into()), enabled: true, expected: None
-    }).unwrap();
+    apply(
+        &mut state,
+        &owner,
+        &Command::Set {
+            owner: owner.clone(),
+            target: DisplayOwner::Adb(network.into()),
+            enabled: true,
+            expected: None,
+        },
+    )
+    .unwrap();
     state.reconcile().await;
     assert_eq!(state.current.as_deref(), Some(network));
     state.stop().await;

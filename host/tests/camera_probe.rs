@@ -65,7 +65,9 @@ async fn t1090_probe_mapping_creator_seals_without_claiming_native_retirement() 
     let original = pool.reserve().unwrap();
     let mut observations = blent_config::retirement::observations::Observations::<1>::default();
     observations.reserve().unwrap().bind(original.completion());
-    let mut waiting = Box::pin(blent_config::retirement::wait_for_settlement(|| observations.complete()));
+    let mut waiting = Box::pin(blent_config::retirement::wait_for_settlement(|| {
+        observations.complete()
+    }));
     assert!(waiting.as_mut().now_or_never().is_none());
     assert!(pool.reserve().is_err());
     drop(original);

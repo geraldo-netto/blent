@@ -1,6 +1,6 @@
 //! Cheap GUI status only. Destructive actions still call full daemon discovery.
-use super::{matches, processes, Process};
 use super::PidFile;
+use super::{matches, processes, Process};
 
 trait Source {
     fn inspect(&self, pid: u32) -> Option<Process>;

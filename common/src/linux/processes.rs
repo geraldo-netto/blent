@@ -14,7 +14,9 @@ pub use stat::Stat;
 /// Arm the calling worker before it checks its original parent or owner pipe.
 pub fn kill_on_parent_exit() -> io::Result<()> {
     let result = unsafe { libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) };
-    (result == 0).then_some(()).ok_or_else(io::Error::last_os_error)
+    (result == 0)
+        .then_some(())
+        .ok_or_else(io::Error::last_os_error)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

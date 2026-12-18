@@ -114,7 +114,8 @@ impl Fixture {
         let helper = self.manager.helper.child.as_ref().unwrap().completion();
         let proofs = Arc::new(ReaderProofs::default());
         self.manager.encoder.retirement = Some(proofs.clone());
-        let (video, _receiver) = crate::video_queue::channel(8, Default::default(), Default::default());
+        let (video, _receiver) =
+            crate::video_queue::channel(8, Default::default(), Default::default());
         let stream_tx = self.manager.helper.stream_tx.clone();
         let mode_tx = self.manager.helper.mode_tx.clone();
         let video = video.into();
@@ -162,7 +163,8 @@ impl Fixture {
 
     async fn display_notifications(&mut self) {
         self.children();
-        let (video, _receiver) = crate::video_queue::channel(8, Default::default(), Default::default());
+        let (video, _receiver) =
+            crate::video_queue::channel(8, Default::default(), Default::default());
         let video = video.into();
         let sources = super::activity::Sources::new(None, None);
         let authority = sources
@@ -272,7 +274,8 @@ async fn t1683_authority_loss_preempts_inner_session_teardown() {
         let authority = sources
             .begin(&fixture.run.display_rx, &fixture.run.shutdown_rx)
             .unwrap();
-        let (video, _received) = crate::video_queue::channel(8, Default::default(), Default::default());
+        let (video, _received) =
+            crate::video_queue::channel(8, Default::default(), Default::default());
         let video = video.into();
         let mut session = Box::pin(
             authority.guarded(

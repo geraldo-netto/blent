@@ -440,7 +440,8 @@ async fn t1045_selector_uses_original_viewer_demand_and_saved_preference() {
         return;
     }
     for pause in [true, false] {
-        let (video, initial) = blent::video_queue::channel(8, Default::default(), Default::default());
+        let (video, initial) =
+            blent::video_queue::channel(8, Default::default(), Default::default());
         drop(initial);
         let (settings, mut updates) = watch::channel(super::super::tests::settings());
         let attachment = crate::attachment::Attachment::new(settings.clone());

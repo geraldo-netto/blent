@@ -845,7 +845,9 @@ fn t2336_invalidation_never_removes_another_publication() {
     failed.invalidate();
     assert!(path.exists(), "invalidation bypassed a publishing writer");
     let bytes = std::fs::read(&path).unwrap();
-    transaction.publish(path.file_name().unwrap(), &bytes, 4).unwrap();
+    transaction
+        .publish(path.file_name().unwrap(), &bytes, 4)
+        .unwrap();
     drop(transaction);
     failed.invalidate();
     assert!(path.exists());

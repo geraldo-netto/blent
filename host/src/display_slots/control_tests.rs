@@ -139,7 +139,9 @@ fn t1274_stop_is_scoped_and_capacity_waits_for_exact_retirement() {
 fn t1274_display_intent_is_bounded_and_validated() {
     let mut slots = Slots::new(1).unwrap();
     for serial in ["", "\n", &"a".repeat(1025)] {
-        assert!(slots.set_enabled(Identity::Adb(serial.into()), false).is_err());
+        assert!(slots
+            .set_enabled(Identity::Adb(serial.into()), false)
+            .is_err());
     }
     for number in 0..1024 {
         slots

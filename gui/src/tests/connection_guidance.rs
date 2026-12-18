@@ -105,13 +105,14 @@ fn t1270_connection_help_matches_each_capability_combination() {
 #[test]
 fn t1790_connections_distinguishes_adb_from_direct_usb() {
     let (_root, mut app) = settings_test_app(Tab::Connections);
-    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).tablets = vec![blent_config::workspace::Device::new(
-        blent_config::tablets::Identity::Adb("known-adb".into()),
-        "Known tablet".into(),
-        blent_config::workspace::Presence::Connected,
-        false,
-    )
-    .unwrap()];
+    std::sync::Arc::make_mut(&mut app.status.lock().unwrap()).tablets =
+        vec![blent_config::workspace::Device::new(
+            blent_config::tablets::Identity::Adb("known-adb".into()),
+            "Known tablet".into(),
+            blent_config::workspace::Presence::Connected,
+            false,
+        )
+        .unwrap()];
     let context = egui::Context::default();
     window_test_frame(&mut app, &context, vec![]);
     let labels = window_test_frame(&mut app, &context, vec![]);

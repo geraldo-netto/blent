@@ -1,5 +1,4 @@
 use super::*;
-use blent_config::retirement::Pool;
 use crate::broker::linux::{
     async_io::{AsyncListener, AsyncSocket},
     owner::Owner,
@@ -10,6 +9,7 @@ use blent_config::connection::{
     registration::{Message, Rejection, State as RouteState},
     routes::RouteId,
 };
+use blent_config::retirement::Pool;
 use std::os::unix::fs::PermissionsExt;
 
 pub(super) fn request() -> Request {

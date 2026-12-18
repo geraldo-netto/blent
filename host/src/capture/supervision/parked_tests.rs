@@ -65,7 +65,8 @@ while True:
         }
     }
     async fn step(&mut self) -> anyhow::Result<bool> {
-        let (video, _received) = crate::video_queue::channel(8, Default::default(), Default::default());
+        let (video, _received) =
+            crate::video_queue::channel(8, Default::default(), Default::default());
         self.manager
             .capture_step(&video.into(), &mut self.run, &self.sources, &mut true)
             .await

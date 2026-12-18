@@ -17,7 +17,9 @@ use tokio::sync::watch;
 fn t1274_disabled_usb_target_does_not_block_or_stop_its_sibling() {
     let mut f = Fixture::new(2);
     f.links(&[(1, 2, 1), (2, 3, 1)]);
-    f.slots.set_enabled(Identity::UsbPeer(peer(2)), false).unwrap();
+    f.slots
+        .set_enabled(Identity::UsbPeer(peer(2)), false)
+        .unwrap();
     let admission = f.start();
     assert_eq!(
         f.slots.owner(admission.ticket),
@@ -26,9 +28,14 @@ fn t1274_disabled_usb_target_does_not_block_or_stop_its_sibling() {
     let ticket = admission.ticket;
     let _live = f.bind(admission);
     assert_eq!(f.slots.closing(ticket), Some(false));
-    f.slots.set_enabled(Identity::UsbPeer(peer(2)), true).unwrap();
+    f.slots
+        .set_enabled(Identity::UsbPeer(peer(2)), true)
+        .unwrap();
     let next = f.start();
-    assert_eq!(f.slots.owner(next.ticket), Some(&Identity::UsbPeer(peer(2))));
+    assert_eq!(
+        f.slots.owner(next.ticket),
+        Some(&Identity::UsbPeer(peer(2)))
+    );
     assert_eq!(f.slots.closing(ticket), Some(false));
     f.connections.failed(&mut f.slots, next, f.now);
 }
