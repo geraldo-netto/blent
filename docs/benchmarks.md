@@ -525,6 +525,17 @@ and output arrays fixed and measures the header codec without transport.
 The hosted suite checks shared Rust vectors, every nonnegative counter
 bit, malformed headers, and frame loan ownership.
 
+### Pinned USB media discovery
+
+T2480 advances the original discovery source without building fresh
+candidates after a media route is pinned. Each poll still validates
+that exact original link. A hosted fixture with four authenticated
+locations and one ambiguous peer measured zero heap allocations and
+zero requested bytes across 64 pinned polls. The previous path made
+256 allocations and requested 38,400 B in the same fixture. Tests also
+cover unbound ambiguity, original source replacement, rollback and
+independent route retirement.
+
 ### Broker readiness scans
 
 T2513 walks disjoint owner ranges when the broker wraps a readiness

@@ -130,3 +130,29 @@ fn t976_invalid_or_mismatched_media_profiles_fail_before_any_native_exposure() {
     assert_eq!(rig.source.starts.load(Ordering::SeqCst), 0);
     assert!(rig.calls.lock().unwrap().requests.is_empty());
 }
+
+#[test]
+fn t2480_pinned_media_poll_never_allocates_discovery_candidates() {
+    let rig = crate::media_request::test_support::Rig::new(&[
+        (1, 2, LinkState::Authenticated),
+        (2, 3, LinkState::Authenticated),
+        (3, 3, LinkState::Authenticated),
+        (4, 4, LinkState::Authenticated),
+    ]);
+    let mut owner = rig.media(request(Resource::Speakers)).unwrap();
+    owner.poll(rig.now).unwrap();
+    rig.client().set(Phase::Active);
+    owner.poll(rig.now).unwrap();
+    let (_, measured) = crate::allocation_probe::measure(|| {
+        for _ in 0..64 {
+            owner.poll(rig.now).unwrap();
+        }
+    });
+    eprintln!(
+        "T2480 pinned polls=64 allocations={} bytes={}",
+        measured.allocations, measured.requested_bytes
+    );
+    assert_eq!(owner.state(), State::Active);
+    assert_eq!(rig.calls.lock().unwrap().requests.len(), 1);
+    assert_eq!(measured.allocations, 0);
+}

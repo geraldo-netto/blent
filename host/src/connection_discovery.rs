@@ -98,8 +98,14 @@ impl Discovery {
         })
     }
     pub fn poll(&mut self, now: Instant) -> Result<Vec<Candidate>> {
+        let view = self.advance(now)?;
+        Ok(view.as_ref().map(candidates).unwrap_or_default())
+    }
+
+    /// Supervise the original control source without constructing candidates.
+    pub(crate) fn advance(&mut self, now: Instant) -> Result<Option<View>> {
         if self.closed {
-            return Ok(Vec::new());
+            return Ok(None);
         }
         if self.client.is_none() && self.next.is_some_and(|deadline| now >= deadline) {
             self.next = None;
@@ -119,10 +125,8 @@ impl Discovery {
         }
         Ok(self.observe(now))
     }
-    fn observe(&mut self, now: Instant) -> Vec<Candidate> {
-        let Some(client) = &self.client else {
-            return Vec::new();
-        };
+    fn observe(&mut self, now: Instant) -> Option<View> {
+        let client = self.client.as_ref()?;
         let status = client.status();
         if matches!(status.phase, Phase::Closing | Phase::Closed | Phase::Failed)
             || client.retired()
@@ -133,12 +137,12 @@ impl Discovery {
                 self.client = None;
                 self.next = now.checked_add(self.retry);
             }
-            return Vec::new();
+            return None;
         }
         if !matches!(status.phase, Phase::Ready | Phase::Busy) {
-            return Vec::new();
+            return None;
         }
-        status.view.as_ref().map(candidates).unwrap_or_default()
+        status.view
     }
     pub fn status(&self) -> Option<Status> {
         self.client

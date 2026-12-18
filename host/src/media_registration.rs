@@ -57,16 +57,18 @@ impl MediaRegistration {
     }
 
     fn advance(&mut self, now: Instant) -> Result<()> {
-        let candidates = self.source.poll(now)?;
         if self.closing {
             return Ok(());
         }
         if let Some(candidate) = &self.candidate {
+            self.source.advance(now)?;
             ensure!(
                 self.source.current(candidate),
                 "original USB media connection unavailable"
             );
-        } else if let Some(candidate) = candidates
+        } else if let Some(candidate) = self
+            .source
+            .poll(now)?
             .into_iter()
             .find(|candidate| candidate.peer() == &self.request.peer)
         {
