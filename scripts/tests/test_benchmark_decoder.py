@@ -1,5 +1,6 @@
 """T386: benchmark provenance must describe the trials actually requested."""
 import base64
+import hashlib
 import json
 from pathlib import Path
 import tempfile
@@ -139,6 +140,18 @@ class DecoderBenchmarkTests(unittest.TestCase):
             self.assertTrue(probe.exists())
             self.assertIn('MediaInventory.kt', project.SHARED)
             self.assertIn('object VideoWire', (output / 'app/src/main/java/VideoContract.kt').read_text())
+
+    def test_t2407_apk_provenance_hashes_the_file_without_reading_it_whole(self):
+        for size in (0, 7, 3 * 1024 * 1024 + 17):
+            with self.subTest(bytes=size), tempfile.TemporaryDirectory() as name:
+                directory = Path(name)
+                content = (bytes(range(256)) * (size // 256 + 1))[:size]
+                apk = directory / 'probe.apk'
+                apk.write_bytes(content)
+                with patch.object(Path, 'read_bytes', side_effect=AssertionError('whole APK read')):
+                    self.assertEqual(project.provenance(directory, 'provenance.json', {}, apk), apk)
+                metadata = json.loads((directory / 'provenance.json').read_text())
+                self.assertEqual(metadata['apk_sha256'], hashlib.sha256(content).hexdigest())
 
     def test_t2476_required_decoder_measurement_hooks_are_exactly_once(self):
         hooks = [

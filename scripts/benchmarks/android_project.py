@@ -215,7 +215,8 @@ def assemble(directory, offline=False, no_daemon=False, tasks=(':app:assembleDeb
 
 def provenance(directory, filename, metadata, apk_path=None):
     apk = apk_path or directory / 'app/build/outputs/apk/debug/app-debug.apk'
-    metadata['apk_sha256'] = hashlib.sha256(apk.read_bytes()).hexdigest()
+    with apk.open('rb') as data:
+        metadata['apk_sha256'] = hashlib.file_digest(data, 'sha256').hexdigest()
     write_provenance(directory, filename, metadata)
     return apk
 
