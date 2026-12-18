@@ -842,6 +842,31 @@ changed from 532 to 487 µs. The replay compares exact admitted packet
 bytes. Allocation counters include the probe and emulator run timing
 does not measure physical transport or decoder latency.
 
+T2718 keeps peak backing storage until the video reader closes.
+The measured candidate waited for 240 complete frames at most
+one-quarter of the current capacity. The next admitted frame could
+reduce the backing to 64 KiB or 1.5 times the observed small-frame
+peak, whichever was larger. Configuration and liveness packets did
+not advance the window. A frame larger than the shrink target canceled
+the shrink at the original synchronous borrow boundary.
+
+Two private API 36 app launches checked all admitted bytes for each
+960-frame stream. The candidate reduced final backing from 1.5 MiB
+to 64 KiB after a single 1 MiB frame, with one shrink and no regrowth.
+Large frames every 120 or 240 frames and 512 KiB frames every 129
+produced no shrink. A 600-frame interval added one 1.5 MiB regrowth
+and two 64 KiB shrink allocations while lowering average backing from
+1.5 MiB to about 803 KiB. In the warmed candidate with reduced
+per-frame dispatch, median elapsed over 14 batches went from 0.66
+to 1.40 ms per 960-frame stream at that interval. The median large
+read increased from 47 to 286 µs. With only 4 or 8 KiB frames,
+backing and growth matched, while median elapsed increased from
+0.64 to 1.16 ms and median batch read p95 from 0.49 to 1.36 µs.
+A 120-frame window also repeatedly shrank and regrew at 240-frame
+intervals. A 480-frame window kept more storage after one large
+frame. The replay covers synthetic inputs in ART without physical
+transport or decoder timing.
+
 T2417 resolves the Android camera transform uniform once when the
 scaler links its EGL program. A new scaler resolves its own uniform.
 A missing transform fails initialization and retires the program.
@@ -2328,201 +2353,4 @@ about 15 ms from frame arrival to render callback. These independent summaries
 do not establish a remaining 5–7 ms transport/queueing component. Encoding time
 was outside the host measurement.
 On this hardware, `stream_scale = 2` (a quarter of the pixels) brought the
-reported p50 from 22 ms to 16 ms at the cost of softer text.
-
-### USB vs Wi-Fi (H.264, quiet link)
-
-| | USB | Wi-Fi, no radio lock | Wi-Fi, with lock (1.0.0+) |
-| --- | --- | --- | --- |
-| p50 (median of 5-second windows) | 22.0 ms | 32.0 ms | 22.8 ms |
-| p95 (median of windows) | 25.3 ms | 113.7 ms | 78.6 ms |
-| windows with p95 < 60 ms | 7/7 | 14/73 | 10/31 |
-| worst single frame | 32 ms | 5775 ms | 2546 ms |
-
-With the radio lock, this test's median approached USB, while long delays
-remained. These observations are consistent with a benefit from reducing
-radio power saving; they do not isolate the cause of every delay or establish
-that signal strength/router changes cannot help. Other networks and tablets
-can behave differently.
-
-### Host CPU
-
-| encoder path | pipeline CPU (helper + encoder) |
-| --- | --- |
-| ffmpeg child process (default) | ~190 % of a core |
-| in-process libavcodec (`--features inproc-encoder`) | ~97 % |
-
-The reported packet-to-acknowledgement latency was similar; this metric does
-not establish encoder latency, because its timer begins after encoding.
-
-Historical helper measurement: 96 % of a core before 0.4.0 while the output
-was disabled (a poll-loop deadline bug), 1.6 % afterward. Current daemon
-lifecycle stops the helper when no display session is needed; the historical
-number is not a measurement of current unplugged-daemon CPU usage.
-
-The upstream 1.2.0 follow-up reports FFmpeg 8 encoder-process CPU changing
-from ~280 % to ~12 % of a core at a 90 fps target after moving BT.709 tags to
-the input to avoid a CPU colour conversion. This is a different version and
-measurement from the helper-plus-encoder table; do not compare their totals
-as if they were the same workload.
-
-### Frame rate ceiling of the EVDI capture cycle
-
-The helper requests an update, waits for the driver's event, then grabs the
-frame into its own buffer. The recorded request wait includes compositor and
-driver work; these timers do not prove that every compositor serializes its
-next render behind the helper's copy. Upstream measurements at 2960×1848
-under continuous motion (the helper reports these stages every 5 seconds):
-
-| half of the cycle | 1.1.0 | 1.2.0 |
-| --- | --- | --- |
-| compositor answers a request | 9–11 ms | 9–11 ms |
-| helper copies the frame (`evdi_grab_pixels`) | 6.3–6.7 ms | 4.0–5.0 ms (huge pages) |
-| frames delivered at a 90 fps target | 52–57 /s | 58–63 /s |
-
-At the reported 90 fps target, this setup delivered roughly 60 frames/s.
-That does not establish an invariant ceiling for other workloads, drivers or
-future changes. `stream_scale` scales after the grab, so it does not reduce
-the framebuffer being copied; lowering the virtual resolution does. A
-PipeWire/dmabuf path is a proposal whose copy count and performance would
-need implementation and measurement.
-
-## Limitations
-
-- One host, one tablet model. Decode/render is a substantial part of the
-  measured packet-to-ack interval; total display latency was not measured.
-- The historical 90 fps/quality-12 setup is not the fork default: host FPS is
-  60, quality is 18, and the app now requests a 60 Hz display mode by default.
-- The legacy wire estimate is an invalid decomposition: subtracting independent
-  percentiles cannot isolate transport, host queueing or any other stage.
-- "Windows with p95 < 60 ms" is a coarse stutter indicator, not a standard.
-- This inherited upstream series contains no AMD/Intel VAAPI or libx264 measurement.
-  Fork reports above are separate experiments, including AMD VAAPI.
-
-Reports with other hardware are welcome as
-[compatibility issues](https://github.com/geraldo-netto/blent/issues/new?template=compatibility.yml);
-include the exact commit, hardware, encoder/settings, workload and several
-`Latency packet-ready→render-ACK` log lines. The log label alone does not describe a
-reproducible benchmark.
-
-
-## Android control replay
-
-This developer test checks how input messages queue and recover under load.
-It uses fake sockets; its numbers are not physical tablet latency.
-
-<details>
-<summary>Commands, recorded counts and measurement limits</summary>
-
-
-T387 adds `ControlLoadTest`, a normal automated test with a repeatable synthetic
-input workload. Run it with:
-
-```sh
-./android/gradlew -p android testDebugUnitTest --tests com.blent.ControlLoadTest --rerun-tasks
-```
-
-The test replays up to 4,800 stylus MotionEvents, each with three historical
-samples plus its current sample, and one rendered-frame acknowledgement every
-four events. One fake socket drains immediately; another stops at an intentionally
-small 8 KiB queue to exercise refusal and whole-connection recovery. The test
-asserts ordering-related counts, queue bounds and recovery, without elapsed-time
-or allocation thresholds. Per-message JSON remains unchanged.
-
-`T387_RESULT` JSON lines appear in the test XML's `system-out` under
-`android/app/build/test-results/testDebugUnitTest/`. The
-2026-09-17 raw result recorded the source
-hashes, JDK, host and method. In that replay the draining case accepted 20,401
-messages; the stalled case accepted 80, refused one and retired the connection
-at a peak measured queue of 8,112 bytes. This fake limit is not a production
-queue policy: Blent retains OkHttp's existing queue bound.
-
-The artifact's allocation count is the test thread's JVM allocation during the
-replay, including synthetic MotionEvents and fake transport encoding. Its GC
-count/time applies to the entire test JVM. The sample-age distribution was
-constructed at 12, 8, 4 and 0 ms; it validates measurement plumbing and is not an
-observed tablet-input latency distribution. These single-run figures establish
-neither an Android ART baseline nor a performance improvement. Physical device,
-network and thermal validation remains scoped to T388. The broader T382
-campaign is closed as `wont_fix`; maintainer multi-tablet testing is outside
-the current scope.
-
-Runtime `ControlStatisticsSnapshot` summaries in `BlentTouch` logcat provide
-accepted/refused counts, current/peak queue bytes and sample-age count/sum/max.
-The counters use scalar storage and exclude tokens and input coordinates.
-Measure ART allocation/GC with Perfetto or the Android profiler alongside these
-counters when collecting a device baseline. Queue size cannot show delivery or
-remote application of a message; use the host response for authoritative mode.
-
-</details>
-
-## Annex B packetizer replay
-
-The packetizer groups encoded video data into complete pictures for transmission.
-The current replay feeds synthetic packets through the production framecrc reader and Annex B assembler.
-
-<details>
-<summary>Commands, before/after table and exact measurement method</summary>
-
-
-The 2026-09-17 T384 replay profiles Annex B access-unit assembly independently
-of FFmpeg, EVDI, networking and Android. It predates the current framecrc
-wrapper and does not measure that wrapper. The raw results
-recorded the source hashes, parent commit, Rust 1.90 toolchain, CPU, container
-image and all three samples per workload. These are instrumented synthetic
-microbenchmarks, not measured changes in tablet FPS or end-to-end latency.
-
-The workloads use deterministic H.264/HEVC syntax with parameter sets,
-first/continuation slices and periodic IDR/IRAP markers. Payloads are markers,
-not decodable pictures. `fragmented` feeds 40 pictures in seven-byte chunks
-three times; `dense` feeds 400 pictures in 16 KiB chunks four times;
-`large_nal` feeds two pictures with 1 MiB primary-slice payloads in 4 KiB chunks
-twice. Each workload has an unmeasured warmup. Setup and result formatting are
-outside the measured region; parser/packet allocation and destruction are inside.
-
-| Codec / workload | Allocations, before → after | Median replay time (ms), before → after |
-|---|---:|---:|
-| h264 / fragmented | 19,191 → 390 | 2.762 → 0.125 |
-| hevc / fragmented | 19,296 → 396 | 2.710 → 0.121 |
-| h264 / dense | 8,224 → 3,300 | 1.182 → 0.761 |
-| hevc / dense | 8,236 → 3,308 | 1.172 → 0.798 |
-| h264 / large_nal | 2,102 → 32 | 519.052 → 4.787 |
-| hevc / large_nal | 2,108 → 36 | 518.341 → 5.160 |
-
-Allocations exclude reallocations, which were reported separately in the raw results.
-Requested bytes sum allocation sizes; they are not peak retained memory.
-Explicit-copy counters cover packetizer payload/header copies and buffer-front
-shifts, excluding allocator-internal relocation and metadata copies. Scan
-counters sum the spans passed to the scanner, not memory-bus traffic. For
-H.264 `large_nal`, about 4.19 MB of input previously supplied about 1.09 GB to
-repeated scans; the cursor reduces that to about 4.20 MB. Its explicit copies
-fall from about 14.71 MB to 10.50 MB. Input buffering and access-unit assembly
-still copy payload bytes; this is not a zero-copy pipeline.
-
-The historical T384 packetizer retained an incremental scan cursor and rechecked
-possible split-prefix bytes. It borrowed complete NALs from an input buffer and
-shared immutable codec configuration through `Bytes`. The current reader receives
-complete AVPackets from FFmpeg, checks their size and checksum, and delivers
-each packet to the Annex B assembler. Queued packets retain their original
-headers across parameter-set changes.
-
-The normal test suite compares chunk sizes 1–129, mixed three/four-byte prefixes,
-incomplete tails and large payloads. Complete framed packets preserve payloads across fragmentation. A packet ending in an empty NAL is rejected. The software encode/decode regressions run against stock FFmpeg. Timing has no pass/fail threshold.
-The allocator and copy/scan counters are compiled only into the default host's
-test binary, and measurement is enabled only on the calling test thread.
-
-Run the current replay safely without opening a display or input device:
-
-```sh
-cargo test --locked --release -p blent --bin blent t384_ -- --nocapture
-```
-
-The instrumented-baseline patch for parent `5bbeb5b` belonged to the untracked
-historical evidence, so reproducing that baseline needs a maintainer's local copy.
-
-Use the recorded toolchain and compare source hashes before comparing results.
-`T384_PROFILE` lines contain the raw JSON. Three samples on a shared workstation
-support this local comparison; broader hardware, power and multi-tablet claims
-are not established. The broader T382 campaign is closed as `wont_fix` for now.
-
-</details>
+reported p50 from 22 ms to 16 ms at the cost of softer te
