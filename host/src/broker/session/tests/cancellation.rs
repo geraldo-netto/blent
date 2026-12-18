@@ -17,7 +17,7 @@ async fn t994_late_local_cancel_preserves_sibling_and_replacement_authority() {
         .expect("T994 late original cancellation terminated shared connection");
     assert!(rig.host.current(&sibling));
     rig.host
-        .offer(&sibling, Channel::Camera, b"unaffected".to_vec())
+        .offer(&sibling, Channel::Camera, b"unaffected".to_vec().into())
         .unwrap();
     rig.pump(5).unwrap();
     assert!(rig

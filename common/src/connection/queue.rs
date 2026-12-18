@@ -1,10 +1,11 @@
 //! Bounded, fair payload scheduling. Queue owns buffers; writes borrow slices.
+use super::producer::ProducerBlock;
 use super::wire::{Channel, CHANNELS, MAX_CREDIT, MAX_PAYLOAD};
 use anyhow::{ensure, Result};
 use std::collections::VecDeque;
 
 struct Pending {
-    bytes: Vec<u8>,
+    bytes: ProducerBlock,
     offset: usize,
 }
 #[derive(Default)]
@@ -49,6 +50,15 @@ impl Scheduler {
     }
     /// On rejection ownership is returned, with neither copy nor queue mutation.
     pub fn offer(&mut self, channel: Channel, bytes: Vec<u8>) -> std::result::Result<(), Vec<u8>> {
+        self.offer_producer(channel, bytes.into())
+            .map_err(ProducerBlock::into_bytes)
+    }
+
+    pub(super) fn offer_producer(
+        &mut self,
+        channel: Channel,
+        bytes: ProducerBlock,
+    ) -> std::result::Result<(), ProducerBlock> {
         let queue = &mut self.queues[channel as usize - 1];
         if bytes.is_empty()
             || bytes.len() > MAX_PAYLOAD as usize
@@ -125,8 +135,12 @@ impl Scheduler {
                 .expect("reserved queue remains owned");
             item.offset += length;
             if item.offset == item.bytes.len() {
-                queue.retained -= item.bytes.capacity();
-                queue.items.pop_front();
+                let complete = queue
+                    .items
+                    .pop_front()
+                    .expect("final reserved fragment owns packet");
+                queue.retained -= complete.bytes.capacity();
+                complete.bytes.recycle();
             }
         }
         Ok(())
@@ -141,3 +155,6 @@ impl Scheduler {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod recycle_tests;

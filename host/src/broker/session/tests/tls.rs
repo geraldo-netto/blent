@@ -135,7 +135,7 @@ async fn t872_stock_mutual_tls_carries_admitted_duplex_control() {
                 result = &mut completion, if received => { result.unwrap(); break; },
                 event = std::future::poll_fn(|cx| crate::broker::link::poll_session(&mut session, cx, origin)) => {
                     match event.unwrap() {
-                        Event::State(_,State::Admitted) => { admitted = true; session.offer(&lease,Channel::Control,b"host control".to_vec()).unwrap(); },
+                        Event::State(_,State::Admitted) => { admitted = true; session.offer(&lease,Channel::Control,b"host control".to_vec().into()).unwrap(); },
                         Event::Readable(_,Channel::Control) => {
                             let read = session.read(&lease,Channel::Control,32).unwrap().unwrap();
                             assert!(admitted); assert_eq!(session.segment(&lease,Channel::Control,read,0).unwrap(),b"tablet control");

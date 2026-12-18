@@ -6,6 +6,7 @@ pub mod hello;
 pub mod mux;
 pub mod pairing;
 mod prefix;
+pub mod producer;
 pub mod queue;
 mod reader;
 pub mod ready;

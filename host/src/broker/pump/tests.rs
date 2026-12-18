@@ -3,6 +3,7 @@ use blent_config::connection::{
     endpoint::Read,
     management::{Key, Resource},
     pairing::{PeerId, Ticket},
+    producer::ProducerBlock,
 };
 use std::{
     collections::VecDeque,
@@ -64,11 +65,11 @@ impl Endpoint for Channel {
     fn active(&self) -> bool {
         self.active
     }
-    fn offer(&mut self, bytes: Vec<u8>) -> std::result::Result<(), Vec<u8>> {
+    fn offer(&mut self, bytes: ProducerBlock) -> std::result::Result<(), ProducerBlock> {
         if self.blocked || bytes.capacity() > self.capacity {
             Err(bytes)
         } else {
-            self.outgoing.push(bytes);
+            self.outgoing.push(bytes.into_bytes());
             Ok(())
         }
     }

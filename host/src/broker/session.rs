@@ -7,6 +7,7 @@ use blent_config::connection::{
     management::{Credential, Decoder, Key, Message, Outcome, Profile, Reason, Resource},
     mux::Multiplexer,
     pairing::Ticket,
+    producer::ProducerBlock,
     resources::{Install, Lease, Resources},
     wire::{
         Channel, Header, Kind, AUTHENTICATED_SESSION, CHANNELS, MAX_COUNTER, MAX_CREDIT,
@@ -179,13 +180,13 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Session<S> {
         &mut self,
         lease: &Lease,
         channel: Channel,
-        bytes: Vec<u8>,
-    ) -> std::result::Result<(), Vec<u8>> {
+        bytes: ProducerBlock,
+    ) -> std::result::Result<(), ProducerBlock> {
         if !self.current(lease) || !channels::belongs(lease.key.resource, channel) {
             return Err(bytes);
         }
         match self.transport.as_mut() {
-            Some(transport) => transport.multiplexer().offer(channel, bytes),
+            Some(transport) => transport.multiplexer().offer_producer(channel, bytes),
             None => Err(bytes),
         }
     }

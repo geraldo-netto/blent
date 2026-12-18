@@ -1,6 +1,7 @@
 //! Single-owner bounded multiplexer. Authentication and native I/O are adapters.
 use super::{
     flow::Flow,
+    producer::ProducerBlock,
     queue::Scheduler,
     wire::{Channel, Header, Kind, CHANNELS},
 };
@@ -97,11 +98,21 @@ impl Multiplexer {
             && self.generations[index] == generation
     }
     pub fn offer(&mut self, channel: Channel, bytes: Vec<u8>) -> std::result::Result<(), Vec<u8>> {
+        self.offer_producer(channel, bytes.into())
+            .map_err(ProducerBlock::into_bytes)
+    }
+
+    /// Media producers can attach the original scratch return identity.
+    pub fn offer_producer(
+        &mut self,
+        channel: Channel,
+        bytes: ProducerBlock,
+    ) -> std::result::Result<(), ProducerBlock> {
         if self.failed || self.closing[channel as usize - 1] || !self.enabled[channel as usize - 1]
         {
             return Err(bytes);
         }
-        self.queue.offer(channel, bytes)
+        self.queue.offer_producer(channel, bytes)
     }
     /// Returns whether DATA belongs to a live consumer. False DATA must be
     /// drained, never delivered. Closure cannot grant authority to a new owner.

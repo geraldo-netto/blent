@@ -25,7 +25,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Contract for Endpoint<'_, S> {
     fn active(&self) -> bool {
         self.session.current(self.lease) && channels::belongs(self.lease.key.resource, self.channel)
     }
-    fn offer(&mut self, bytes: Vec<u8>) -> std::result::Result<(), Vec<u8>> {
+    fn offer(&mut self, bytes: ProducerBlock) -> std::result::Result<(), ProducerBlock> {
         self.session.offer(self.lease, self.channel, bytes)
     }
     fn read(&mut self, limit: usize) -> Result<Option<Read>> {

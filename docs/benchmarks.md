@@ -699,6 +699,26 @@ zero payload bytes. Full-sized control reads transfer the array in both
 paths. The hosted pump and mux checks cover refusal, stale completions,
 partial credit and the complete native write lifecycle.
 
+T2632 returns a full host producer allocation after the original
+final mux fragment completes its write and flush. Its weak return
+identity belongs to the original scratch slot. Each slot can keep
+one configured block, up to 64 KiB, under the existing producer
+scratch grant. A slot already holding scratch, a retired owner,
+and an unsent or discarded fragment cannot acquire a returned
+buffer. Partial producer reads keep their compact copies.
+
+Eleven paired hosted release batches used 3,600 synthetic 64 KiB
+blocks and the same scheduler bytes and order. With one block
+in flight, requested allocation went from 236 MB in 3,601 calls
+to 65.7 kB in two calls, including the queue's first allocation.
+With four queued blocks, one return slot reduced requested
+allocation to 177 MB in 2,702 calls. For 4 KiB fragments, median
+scheduler batch elapsed was 2.23 to 2.12 ms with one block and
+38.22 to 21.90 ms with four. These timings include synthetic
+producer writes and queue transitions. The bridge regression
+separately verifies that the next full read allocates zero after
+the original wire flush.
+
 ### Corrected audio queue rendering
 
 T2626 resolves interleaved channel offsets once per contributing frame.

@@ -1,5 +1,6 @@
 //! Nonblocking media-channel boundary for local byte-stream adapters.
 //! A single owner serializes these calls with connection/resource revocation.
+use super::producer::ProducerBlock;
 use anyhow::Result;
 
 /// Exact outstanding consumer borrow; equal byte counts are not interchangeable.
@@ -20,7 +21,7 @@ pub trait Endpoint {
     /// Full current connection/resource/channel authority, not cached readiness.
     fn active(&self) -> bool;
     /// On backpressure return the same allocation, without consuming bytes.
-    fn offer(&mut self, bytes: Vec<u8>) -> std::result::Result<(), Vec<u8>>;
+    fn offer(&mut self, block: ProducerBlock) -> std::result::Result<(), ProducerBlock>;
     /// At most one outstanding borrow. Credit remains charged until consumed.
     fn read(&mut self, limit: usize) -> Result<Option<Read>>;
     /// Contiguous original bytes starting at offset within this exact borrow.

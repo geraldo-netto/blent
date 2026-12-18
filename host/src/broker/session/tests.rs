@@ -280,7 +280,7 @@ async fn t872_display_and_camera_have_independent_bounded_consumers() {
         .is_err());
     rig.host.consumed(&camera, Channel::Camera, borrow).unwrap();
     rig.host
-        .offer(&camera, Channel::Camera, b"uplink reply".to_vec())
+        .offer(&camera, Channel::Camera, b"uplink reply".to_vec().into())
         .unwrap();
     rig.pump(4).unwrap();
     assert_eq!(
@@ -292,10 +292,13 @@ async fn t872_display_and_camera_have_independent_bounded_consumers() {
         128
     );
     assert!(rig.host.read(&display, Channel::Camera, 128).is_err());
-    assert!(rig.host.offer(&display, Channel::Camera, vec![1]).is_err());
     assert!(rig
         .host
-        .offer(&display, Channel::Display, Vec::new())
+        .offer(&display, Channel::Camera, vec![1].into())
+        .is_err());
+    assert!(rig
+        .host
+        .offer(&display, Channel::Display, Vec::new().into())
         .is_err());
 }
 #[tokio::test]
@@ -326,7 +329,10 @@ async fn t872_disconnect_retains_resource_until_native_callback() {
     rig.host.disconnect().unwrap();
     assert!(rig.host.slots[1].is_some());
     assert!(!rig.host.current(&lease));
-    assert!(rig.host.offer(&lease, Channel::Camera, vec![1]).is_err());
+    assert!(rig
+        .host
+        .offer(&lease, Channel::Camera, vec![1].into())
+        .is_err());
     rig.host.native_retired(&lease).unwrap();
     assert!(rig.host.slots[1].is_none());
 }

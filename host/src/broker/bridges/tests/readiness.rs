@@ -83,7 +83,7 @@ async fn t2514_original_pending_source_is_retried_after_queue_retirement() {
     let lease = register(&mut bridges, &mut rig, Resource::Camera, connect);
     admit(&mut bridges, &mut rig, &lease);
     rig.host
-        .offer(&lease, Channel::Camera, vec![7; 4096])
+        .offer(&lease, Channel::Camera, vec![7; 4096].into())
         .unwrap();
     supply(&probe.sockets[0], [31, 32]);
 
@@ -103,4 +103,34 @@ async fn t2514_original_pending_source_is_retried_after_queue_retirement() {
         })
         .collect();
     assert_eq!(bytes, [vec![7; 4096], vec![31, 32]].concat());
+}
+
+#[tokio::test]
+async fn t2632_full_producer_read_reuses_allocation_after_final_wire_flush() {
+    let (connect, probe) = connector(1, false, false);
+    let mut rig = Rig::new();
+    let mut bridges = Bridges::new(3, Duration::from_secs(1)).unwrap();
+    let lease = register(&mut bridges, &mut rig, Resource::Camera, connect);
+    admit(&mut bridges, &mut rig, &lease);
+
+    supply(&probe.sockets[0], [1, 2, 3]);
+    assert!(matches!(poll(&mut bridges, &mut rig), Poll::Ready(Ok(()))));
+    dispatch(&mut bridges, &mut rig, 3);
+    assert_eq!(rig.received, vec![(Channel::Camera, vec![1, 2, 3])]);
+
+    supply(&probe.sockets[0], [4, 5, 6]);
+    let (result, observed) = crate::allocation_probe::measure(|| poll(&mut bridges, &mut rig));
+    assert!(matches!(result, Poll::Ready(Ok(()))));
+    assert_eq!(
+        observed.allocations, 0,
+        "T2632 full scratch should return after final flush"
+    );
+    dispatch(&mut bridges, &mut rig, 4);
+    assert_eq!(
+        rig.received,
+        vec![
+            (Channel::Camera, vec![1, 2, 3]),
+            (Channel::Camera, vec![4, 5, 6])
+        ]
+    );
 }

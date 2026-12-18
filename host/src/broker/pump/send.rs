@@ -1,12 +1,13 @@
 use super::super::transport::deadline::Deadline;
 use super::*;
+use blent_config::connection::producer::{ProducerBlock, ProducerScratch};
 use bytes::BufMut;
 use std::pin::Pin;
 use tokio_util::io::poll_read_buf;
 
 pub(super) struct Send {
-    scratch: Vec<u8>,
-    pending: Option<Vec<u8>>,
+    scratch: ProducerScratch,
+    pending: Option<ProducerBlock>,
     block: usize,
     deadline: Deadline,
     timeout: Duration,
@@ -14,7 +15,7 @@ pub(super) struct Send {
 impl Send {
     pub fn new(block: usize, timeout: Duration) -> Self {
         Self {
-            scratch: Vec::new(),
+            scratch: ProducerScratch::default(),
             pending: None,
             block,
             deadline: Deadline::default(),
@@ -55,19 +56,21 @@ impl Send {
         cx: &mut Context<'_>,
         stream: &mut S,
         limit: usize,
-    ) -> Poll<Result<Vec<u8>>> {
-        self.scratch.reserve_exact(limit);
-        let count = std::task::ready!(poll_read_buf(
-            Pin::new(stream),
-            cx,
-            &mut (&mut self.scratch).limit(limit)
-        ))?;
-        require(count > 0, "local producer closed")?;
-        if count == self.scratch.capacity() {
-            return Poll::Ready(Ok(std::mem::take(&mut self.scratch)));
-        }
-        let payload = self.scratch.to_vec();
-        self.scratch.clear();
-        Poll::Ready(Ok(payload))
+    ) -> Poll<Result<ProducerBlock>> {
+        self.scratch.with_bytes(|scratch| {
+            scratch.reserve_exact(limit);
+            let count = std::task::ready!(poll_read_buf(
+                Pin::new(stream),
+                cx,
+                &mut (&mut *scratch).limit(limit)
+            ))?;
+            require(count > 0, "local producer closed")?;
+            if count == scratch.capacity() {
+                return Poll::Ready(Ok(self.scratch.loan(std::mem::take(scratch))));
+            }
+            let payload = scratch.to_vec();
+            scratch.clear();
+            Poll::Ready(Ok(payload.into()))
+        })
     }
 }
