@@ -12,10 +12,7 @@ use crate::{
 use anyhow::Result;
 use blent_config::{camera::CameraProfile, retirement::Completion};
 use std::{fs::File, sync::Arc, time::Duration};
-use tokio::{
-    sync::watch,
-    time::{Instant, Interval},
-};
+use tokio::{sync::watch, time::Instant};
 
 mod progress;
 
@@ -123,22 +120,15 @@ impl Job {
 }
 
 enum Event {
-    Frame,
-    Tick,
+    Render,
     Stop,
 }
-async fn next(
-    frames: &mut Frames,
-    stop: &mut watch::Receiver<bool>,
-    tick: &mut Interval,
-    expires: Option<Instant>,
-) -> Event {
+async fn next(frames: &mut Frames, stop: &mut watch::Receiver<bool>, deadline: Instant) -> Event {
     tokio::select! {
         biased;
         _ = crate::camera_control::cancelled(stop) => Event::Stop,
-        change = frames.changed() => if change.is_ok() { Event::Frame } else { Event::Stop },
-        _ = tick.tick() => Event::Tick,
-        _ = async { tokio::time::sleep_until(expires.unwrap()).await }, if expires.is_some() => Event::Tick,
+        change = frames.changed() => if change.is_ok() { Event::Render } else { Event::Stop },
+        _ = tokio::time::sleep_until(deadline) => Event::Render,
     }
 }
 async fn feed(
@@ -148,26 +138,27 @@ async fn feed(
     black: Arc<Vec<u8>>,
     mut operation: progress::Sender,
 ) -> Result<()> {
-    let mut tick = tokio::time::interval(Duration::from_secs(1));
-    let mut expires = None;
+    let mut deadline = Instant::now();
     loop {
-        match next(&mut frames, &mut stop, &mut tick, expires).await {
-            Event::Stop => return write_frame(&mut writer, &black, &mut operation),
-            Event::Frame | Event::Tick => {}
+        if matches!(next(&mut frames, &mut stop, deadline).await, Event::Stop) {
+            return write_frame(&mut writer, &black, &mut operation);
         }
         let newest = frames.borrow_and_update().clone();
-        expires = newest
+        let observed_at = Instant::now();
+        let expires = newest
             .as_ref()
             .map(|frame| frame.published + outputs::FRESH_FRAME_AGE)
-            .filter(|deadline| *deadline > Instant::now());
+            .filter(|deadline| *deadline > observed_at);
         let bytes = outputs::current_frame(
             newest.as_ref().map(|frame| frame.pixels.as_slice()),
             &black,
-            newest
-                .as_ref()
-                .map_or(outputs::FRESH_FRAME_AGE, |frame| frame.published.elapsed()),
+            newest.as_ref().map_or(outputs::FRESH_FRAME_AGE, |frame| {
+                observed_at.saturating_duration_since(frame.published)
+            }),
         );
         write_frame(&mut writer, bytes, &mut operation)?;
+        let refresh = Instant::now() + Duration::from_secs(1);
+        deadline = expires.map_or(refresh, |expiry| expiry.min(refresh));
     }
 }
 

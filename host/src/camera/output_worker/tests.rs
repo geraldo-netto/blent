@@ -495,6 +495,54 @@ async fn t1457_delayed_output_observation_cannot_renew_frame_age() {
     work.await.unwrap();
 }
 
+#[tokio::test(start_paused = true)]
+async fn t2547_refresh_is_measured_from_the_last_completed_write() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("output");
+    let configured = output_device::configure_fixture(
+        File::create(&path).unwrap(),
+        Spec::from_profile(&profile()).unwrap(),
+    )
+    .unwrap();
+    let (frames, input) = watch::channel(None);
+    let (stop, stopped) = watch::channel(false);
+    let black = Arc::new(outputs::blank(&profile()).unwrap());
+    let live = Arc::new(vec![99; black.len()]);
+    let mut work = Box::pin(feed(
+        Writer::new(configured),
+        input,
+        stopped,
+        black.clone(),
+        watch::channel(None).0,
+    ));
+
+    let writes = || std::fs::metadata(&path).unwrap().len() / black.len() as u64;
+    assert!(work.as_mut().now_or_never().is_none());
+    assert_eq!(writes(), 1);
+    tokio::time::advance(Duration::from_millis(500)).await;
+    frames.send_replace(Some(outputs::Frame::new(live.clone())));
+    assert!(work.as_mut().now_or_never().is_none());
+    assert_eq!(writes(), 2);
+
+    for (advance_ms, expected_writes) in [(500, 2), (500, 3), (999, 3), (1, 4), (8000, 5)] {
+        tokio::time::advance(Duration::from_millis(advance_ms)).await;
+        assert!(work.as_mut().now_or_never().is_none());
+        assert_eq!(writes(), expected_writes);
+    }
+
+    frames.send_replace(Some(outputs::Frame::new(live.clone())));
+    stop.send_replace(true);
+    work.await.unwrap();
+    let actual = std::fs::read(path).unwrap();
+    assert_eq!(actual.len(), 6 * black.len());
+    for (written, expected) in actual
+        .chunks_exact(black.len())
+        .zip([&black, &live, &live, &black, &black, &black])
+    {
+        assert_eq!(written, expected.as_slice());
+    }
+}
+
 #[tokio::test]
 async fn t2545_outputs_keep_one_black_image_until_both_writes_retire() {
     let output = Output::new(&CameraProfile {

@@ -429,6 +429,17 @@ from 810 to 786 µs at 1920×1080 and 354 to 347 µs at 1280×720. In
 22.7 to 15.5 µs per frame respectively. The probe includes one Arc
 allocation per frame and excludes webcam startup and device I/O.
 
+T2547 starts the one-second idle refresh period after each completed
+camera output write. Frame expiry can wake it sooner. In a paused-clock
+320×240 output fixture, a fresh frame at 0.5 s used to trigger an extra
+115,200 B write at 1.0 s. The updated worker refreshed once at 1.5 s,
+wrote black at the original 2.5 s frame expiry, and emitted one black
+refresh after an eight-second scheduling delay. Stop took precedence
+over a simultaneous fresh frame and wrote the final black frame.
+The complete recording contained six writes and 691,200 B. Separate
+native-writer fixture tests still cover progress deadlines and original
+file retention through blocked writes.
+
 ### Shared encoder input
 
 T2523 skips the worker's initial private planes for shared input. Across
