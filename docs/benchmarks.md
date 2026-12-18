@@ -1526,6 +1526,29 @@ run with leak detection reported no errors. The timings cover allocation,
 detach and overwrite. FIFO reads, codec retention frequency, failure paths
 and end-to-end latency require separate measurements.
 
+### Encoder packet output locking (T2573)
+
+The native encoder keeps its packet output mutex and exclusive completion
+check. The current synchronous callback takes one lock per packet. A mutable
+writer prototype called the same packet serializer with zero locks. It
+preserved the first write error and stop request in its implementation.
+The existing completion gate also rejects an outstanding output owner and a
+poisoned output. The single mutable writer changes those runtime checks.
+
+| Payload | Mutex CPU on `/dev/null` | Mutable CPU on `/dev/null` | Mutex CPU on pipe | Mutable CPU on pipe |
+|---:|---:|---:|---:|---:|
+| 256 bytes | 297 ns | 291 ns | 397 ns | 381 ns |
+| 4,096 bytes | 297 ns | 291 ns | 562 ns | 554 ns |
+| 65,536 bytes | 297 ns | 290 ns | 12,030 ns | 12,688 ns |
+
+These are medians of nine alternating pairs. Each trial timed 32,000
+256-byte packets or 8,000 larger packets after 2,000 warmups. The writer
+used CPU 16 and the owned 1 MiB pipe drained on CPU 18. The small pipe
+payloads saved a median paired 13 ns and 7 ns per packet. The 65,536-byte
+case gained in three of nine pairs. The six native worker checks covered
+partial writes, the first failure, stop propagation, output ownership and
+the real worker's failed write on `/dev/full`.
+
 ### Padded FIFO reads (T2525)
 
 The native worker keeps packed staging for padded widths. A prototype
