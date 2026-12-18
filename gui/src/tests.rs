@@ -2643,3 +2643,47 @@ fn paused_audio_controls(direction: blent_config::audio::Direction) {
     assert_eq!(*state.borrow(), AudioState::Stopped);
     assert_eq!(app.draft.edited, preferences);
 }
+
+#[cfg(target_os = "linux")]
+mod adb_recovery {
+    use super::*;
+    use crate::tests::{
+        click_settings_text, overview::key, settings_test_app, settings_test_frame,
+    };
+
+    fn frame(
+        app: &mut App,
+        ctx: &egui::Context,
+        events: Vec<egui::Event>,
+    ) -> Vec<(String, egui::Rect)> {
+        let status = app.status.lock().unwrap().clone();
+        settings_test_frame(app, ctx, events, |app, ui| {
+            ui.vertical(|ui| app.show_general_settings(ui, &status));
+        })
+    }
+
+    #[test]
+    fn t2693_general_control_edits_only_the_recovery_draft_at_both_bounds() {
+        let (_root, mut app) = settings_test_app(Tab::Settings);
+        let context = egui::Context::default();
+        let baseline = app.draft.saved.clone();
+        let edits = app.draft.edited.clone();
+        frame(&mut app, &context, vec![]);
+        let labels = frame(&mut app, &context, vec![]);
+        assert!(
+            labels
+                .iter()
+                .any(|(label, _)| label == "USB recovery delay"),
+            "{labels:?}"
+        );
+        for (start, input, expected) in [(30, "0", 0), (0, "3600", 3600), (3600, "3601", 3600)] {
+            click_settings_text(&mut app, &context, &format!("{start} s"), frame);
+            frame(&mut app, &context, vec![egui::Event::Text(input.into())]);
+            frame(&mut app, &context, key(egui::Key::Enter));
+            let mut expected_draft = edits.clone();
+            expected_draft.adb_offline_reset_seconds = expected;
+            assert_eq!(app.draft.edited, expected_draft);
+            assert_eq!(app.draft.saved, baseline);
+        }
+    }
+}

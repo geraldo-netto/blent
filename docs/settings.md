@@ -361,8 +361,8 @@ Stopping cancels retry admission; it does not discard unsettled native ownership
   replugged. While the tablet stays offline, retries double up to 15 minutes, or
   the configured delay if that is longer. The reset also interrupts other
   programs that use ADB on that tablet. Network transports are never reset.
-  Edit `config.toml` and restart the service; the desktop application has no
-  control for it yet (T2502). The Windows service does not reset tablets.
+  Set **USB recovery delay** in Linux desktop **Settings** or edit `config.toml`,
+  then restart the display service. The Windows service does not reset tablets.
 
 
 For dedicated workflows, see [camera](cameras.md), [audio](audio.md),

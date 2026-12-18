@@ -19,6 +19,24 @@ impl App {
         ui.end_row();
     }
 
+    #[cfg(target_os = "linux")]
+    fn setting_adb_recovery(&mut self, ui: &mut egui::Ui) {
+        use blent_config::adb_offline::MAX_DELAY_SECONDS;
+        let label = ui.label("USB recovery delay").id;
+        let description = "Reset the USB link when ADB stays offline. 0 disables automatic reset. Restart required.";
+        ui.vertical(|ui| {
+            let editor = crate::accessibility::numeric_editor(
+                &mut self.draft.edited.adb_offline_reset_seconds,
+                0..=MAX_DELAY_SECONDS,
+                1.0,
+            )
+            .suffix(" s");
+            crate::accessibility::field(ui.add(editor), label, description);
+            ui.small(description);
+        });
+        ui.end_row();
+    }
+
     pub(super) fn setting_plug_and_play(&mut self, ui: &mut egui::Ui, status: &Status) {
         ui.label("Plug & play");
         ui.vertical(|ui| {
@@ -72,6 +90,8 @@ impl App {
         settings_grid(ui, ("settings", Tab::Settings), |ui| {
             self.setting_updates(ui);
             self.setting_plug_and_play(ui, status);
+            #[cfg(target_os = "linux")]
+            self.setting_adb_recovery(ui);
             self.setting_security(ui);
         });
         ui.separator();

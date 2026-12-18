@@ -70,6 +70,7 @@ const GENERAL_FIELDS: &[&str] = &[
     "video_port",
     "input_port",
     "auto_launch_app",
+    "adb_offline_reset_seconds",
 ];
 
 fn audio_page(path: &str) -> Tab {
@@ -175,6 +176,22 @@ fn details(ui: &mut egui::Ui, changes: &[Change]) -> Option<Tab> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn t2693_adb_recovery_draft_navigates_to_settings_and_requires_restart() {
+        let baseline = FileConfig::default();
+        for delay in [0, blent_config::adb_offline::MAX_DELAY_SECONDS] {
+            let edited = FileConfig {
+                adb_offline_reset_seconds: delay,
+                ..baseline.clone()
+            };
+            let changes = changes(&edited, &baseline).unwrap();
+            assert_eq!(changes.len(), 1);
+            assert_eq!(changes[0].path, "adb_offline_reset_seconds");
+            assert!(page(&changes[0].path) == Tab::Settings);
+            assert!(Scope::default().restart(&edited, &baseline));
+        }
+    }
 
     #[test]
     fn t2322_restart_scope_tracks_edits_and_baseline_changes() {
