@@ -824,6 +824,25 @@ with three exact repeats. Normalization took 54.8 versus 34.6 ns per
 packet on that stream and produced byte-identical output. Android encoder
 repeat frequency varies with the source codec.
 
+T2596 keeps sparse Android touch IDs and their ten host slots in
+admission order. Two fixed ten-element integer arrays remain with
+the translator. A release snapshots the original slot order in a
+local integer so a refusal that clears assignments during a callback
+cannot alter the remaining releases.
+
+On HotSpot 21 the isolated assignment-and-cancel loop allocated
+64, 240 and 568 B per gesture for one, three and ten contacts.
+The primitive storage allocated zero after construction in the
+same loop. Each median covers ten paired batches of 300,000
+gestures. Two private API 36 app launches also compared the
+full translator's exact messages and timestamps, including
+11 attempted contacts and synchronous clearing during release.
+Median time in 14 batches of 500 synthetic gestures was 372 to
+340 µs for one contact, 152 to 122 µs for three, 291 to 262 µs for
+ten and 255 to 245 µs for 11. The full gestural timings include
+Android event reads and JSON. The isolated HotSpot allocation
+measurement excludes those shared operations.
+
 T2599 validates a video packet's length and type in the four-byte
 header buffer before allocating frame storage. The reader retains
 one connection-owned backing array. Consumers borrow its admitted

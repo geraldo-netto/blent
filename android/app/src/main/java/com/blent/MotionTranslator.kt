@@ -10,7 +10,7 @@ import org.json.JSONObject
 internal class MotionTranslator(private val send: (JSONObject, Long?) -> Unit) : ControlInputState {
     val direct = DirectMotion(send)
     private companion object { const val TOOL_TYPE_PALM = 5 }
-    private val touchSlots = mutableMapOf<Int, Int>()
+    private val touchSlots = TouchSlots()
     @Volatile private var touchEnabled = true
     @Volatile private var penEnabled = true
 
@@ -108,7 +108,8 @@ internal class MotionTranslator(private val send: (JSONObject, Long?) -> Unit) :
     private fun releasePalmContacts(event: MotionEvent) {
         for (index in 0 until event.pointerCount) {
             if (!isPalm(event, index)) continue
-            val slot = touchSlots.remove(event.getPointerId(index)) ?: continue
+            val slot = touchSlots.remove(event.getPointerId(index))
+            if (slot < 0) continue
             sendTouch(0f, 0f, 0.0, 3, slot)
         }
     }
@@ -165,11 +166,9 @@ internal class MotionTranslator(private val send: (JSONObject, Long?) -> Unit) :
     private fun sendFinger(event: MotionEvent, index: Int, action: Int, vw: Float, vh: Float) {
         if (!touchEnabled) return
         val id = event.getPointerId(index)
-        val slot = touchSlots[id] ?: if (action == 0) {
-            val free = (0..9).firstOrNull { it !in touchSlots.values } ?: return
-            touchSlots[id] = free
-            free
-        } else return
+        val assigned = touchSlots.find(id)
+        val slot = if (assigned < 0 && action == 0) touchSlots.assign(id) else assigned
+        if (slot < 0) return
         sendTouch(event.getX(index) / vw, event.getY(index) / vh,
             if (action == 1) 0.0 else event.getPressure(index).toDouble(), action, slot, event.eventTime)
         if (action == 1) touchSlots.remove(id)
@@ -177,7 +176,12 @@ internal class MotionTranslator(private val send: (JSONObject, Long?) -> Unit) :
 
     private fun releaseTouches() {
         // A refused send retires the connection and clears slots synchronously.
-        for (slot in touchSlots.values.toList()) sendTouch(0f, 0f, 0.0, 3, slot)
+        var pending = touchSlots.releaseOrder()
+        while (pending != 0L) {
+            val slot = (pending and 15).toInt() - 1
+            pending = pending ushr 4
+            sendTouch(0f, 0f, 0.0, 3, slot)
+        }
         touchSlots.clear()
     }
 
