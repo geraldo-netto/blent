@@ -17,6 +17,24 @@ struct Harness(tempfile::TempDir);
 const CASE_DEADLINE: Duration = Duration::from_secs(30);
 
 #[test]
+fn t2736_release_latency_translation_unit_compiles_with_strict_bounds() {
+    let output = tempfile::tempdir().unwrap();
+    let source = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("evdi/capture_stats.c");
+    let build = Command::new("cc")
+        .args(["-std=c11", "-O3", "-Wall", "-Wextra", "-Werror", "-c"])
+        .arg(source)
+        .arg("-o")
+        .arg(output.path().join("capture_stats.o"))
+        .output()
+        .unwrap();
+    assert!(
+        build.status.success(),
+        "T2736 strict latency build: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+}
+
+#[test]
 fn t2025_static_capture_avoids_premature_grabs_and_duplicate_requests() {
     Harness::build("T1607").run("T2025");
 }

@@ -22,17 +22,15 @@ static void report_latency(frame_exchange_t *frames)
 {
     long long snapshot[LAT_SAMPLES];
     size_t omitted = 0;
-    int n = (int)frame_exchange_latency_take(frames, snapshot, LAT_SAMPLES, &omitted);
-    /* Make the snapshot contract explicit before quantile indexing, including
-     * non-LTO builds where the producer's capacity bound is not visible. */
-    if (n > 0 && n <= LAT_SAMPLES)
-    {
-        qsort(snapshot, (size_t)n, sizeof(*snapshot), compare_latency);
-        fprintf(stderr,
-                "[evdi-helper] capture→fifo p50 %.1fms p95 %.1fms (first %d samples; cap %d per report) omitted=%zu\n",
-                snapshot[latency_rank((size_t)n, 50)] / 1000.0,
-                snapshot[latency_rank((size_t)n, 95)] / 1000.0, n, LAT_SAMPLES, omitted);
-    }
+    size_t count = frame_exchange_latency_take(frames, snapshot, LAT_SAMPLES, &omitted);
+    int p50 = latency_rank(count, 50);
+    int p95 = latency_rank(count, 95);
+    if (p50 < 0 || p95 < 0)
+        return;
+    qsort(snapshot, count, sizeof(*snapshot), compare_latency);
+    fprintf(stderr,
+            "[evdi-helper] capture→fifo p50 %.1fms p95 %.1fms (first %zu samples; cap %d per report) omitted=%zu\n",
+            snapshot[p50] / 1000.0, snapshot[p95] / 1000.0, count, LAT_SAMPLES, omitted);
 }
 
 void capture_stats_begin(capture_stats_t *stats, long long now_ms)
