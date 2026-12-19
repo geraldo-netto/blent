@@ -213,13 +213,10 @@ impl StreamServer {
     ) -> Result<()> {
         let mut client = ClientPlayback {
             socket,
-            last_sent_config: None,
             last_write: tokio::time::Instant::now(),
             capabilities,
-            last_generation: None,
-            wait_for_idr: true,
+            viewer: ViewerPlayback::new(true),
             idr_wanted,
-            dropped: 0,
             scratch: VecDeque::with_capacity(crate::video_queue::QUEUE_PACKETS),
         };
         client.send_initial_config(&codec_config, &budget).await?;
@@ -298,17 +295,133 @@ impl StreamServer {
     }
 }
 
-/// Decode readiness and backlog state owned by one admitted viewer.
 struct ClientPlayback {
     socket: tokio::net::tcp::OwnedWriteHalf,
-    last_sent_config: Option<Bytes>,
     last_write: tokio::time::Instant,
     capabilities: presence::View,
+    idr_wanted: Arc<crate::media::KeyframeRequests>,
+    viewer: ViewerPlayback,
+    scratch: VecDeque<VideoPacket>,
+}
+
+/// Decode readiness and backlog state owned by one admitted viewer.
+struct ViewerPlayback {
+    last_sent_config: Option<Bytes>,
     last_generation: Option<Arc<AtomicBool>>,
     wait_for_idr: bool,
-    idr_wanted: Arc<crate::media::KeyframeRequests>,
     dropped: u64,
-    scratch: VecDeque<VideoPacket>,
+}
+
+enum ConfigurationIntent<'a> {
+    Drop,
+    Keep,
+    Write(&'a Bytes),
+}
+
+enum FrameIntent {
+    Drop,
+    Write,
+}
+
+impl ViewerPlayback {
+    fn new(wait_for_idr: bool) -> Self {
+        Self {
+            last_sent_config: None,
+            last_generation: None,
+            wait_for_idr,
+            dropped: 0,
+        }
+    }
+
+    fn wait_for_keyframe(&mut self) {
+        self.wait_for_idr = true;
+    }
+
+    fn remember_config(&mut self, config: Bytes) {
+        self.last_sent_config = Some(config);
+    }
+
+    fn skip_older_frames(&mut self, batch: &mut VecDeque<VideoPacket>) {
+        if batch.len() <= MAX_BACKLOG {
+            return;
+        }
+        if let Some(position) = batch.iter().rposition(|packet| packet.is_idr) {
+            self.dropped += position as u64;
+            for _ in 0..position {
+                batch.pop_front();
+            }
+        }
+    }
+
+    fn configuration<'a>(&mut self, packet: &'a VideoPacket) -> ConfigurationIntent<'a> {
+        let active = packet.generation.load(Ordering::Acquire);
+        if !active {
+            self.wait_for_keyframe();
+        }
+        let Some(config) = packet.codec_config.as_ref().filter(|_| active) else {
+            self.dropped += 1;
+            return ConfigurationIntent::Drop;
+        };
+        if self
+            .last_generation
+            .as_ref()
+            .is_none_or(|previous| !Arc::ptr_eq(previous, &packet.generation))
+        {
+            self.wait_for_keyframe();
+            self.last_generation = Some(packet.generation.clone());
+        }
+        if self.last_sent_config.as_ref() == Some(config) {
+            ConfigurationIntent::Keep
+        } else {
+            ConfigurationIntent::Write(config)
+        }
+    }
+
+    fn frame(&mut self, packet: &VideoPacket) -> FrameIntent {
+        // A configuration write can outlive the encoder that supplied it.
+        if !packet.generation.load(Ordering::Acquire) || (self.wait_for_idr && !packet.is_idr) {
+            self.dropped += 1;
+            return FrameIntent::Drop;
+        }
+        FrameIntent::Write
+    }
+
+    fn frame_written(&mut self) -> u64 {
+        if std::mem::take(&mut self.wait_for_idr) {
+            std::mem::take(&mut self.dropped)
+        } else {
+            0
+        }
+    }
+}
+
+async fn publish_packet(
+    socket: &mut (impl tokio::io::AsyncWrite + Unpin),
+    viewer: &mut ViewerPlayback,
+    last_write: &mut tokio::time::Instant,
+    packet: &VideoPacket,
+) -> Result<()> {
+    match viewer.configuration(packet) {
+        ConfigurationIntent::Drop => return Ok(()),
+        ConfigurationIntent::Keep => {}
+        ConfigurationIntent::Write(config) => {
+            StreamServer::write_packet(socket, PacketHeader::Typed(PACKET_TYPE_CONFIG), config)
+                .await?;
+            *last_write = tokio::time::Instant::now();
+            viewer.remember_config(config.clone());
+            viewer.wait_for_keyframe();
+        }
+    }
+    let FrameIntent::Write = viewer.frame(packet) else {
+        return Ok(());
+    };
+    StreamServer::write_packet(socket, PacketHeader::Frame(packet.seq), &packet.data).await?;
+    *last_write = tokio::time::Instant::now();
+    let resumed_after = viewer.frame_written();
+    if resumed_after > 0 {
+        info!("Resumed at IDR after dropping {} frames", resumed_after);
+    }
+    Ok(())
 }
 
 enum PlaybackEvent {
@@ -320,7 +433,7 @@ enum PlaybackEvent {
 impl ClientPlayback {
     fn recover_lag(&mut self, lost: u64) {
         warn!("Client lagged {} frames, resuming at next IDR", lost);
-        self.wait_for_idr = true;
+        self.viewer.wait_for_keyframe();
         self.idr_wanted.request();
     }
     async fn send_liveness(&mut self) -> Result<()> {
@@ -405,7 +518,7 @@ impl ClientPlayback {
         )
         .await?;
         self.last_write = tokio::time::Instant::now();
-        self.last_sent_config = Some(config);
+        self.viewer.remember_config(config);
         Ok(())
     }
 
@@ -430,75 +543,21 @@ impl ClientPlayback {
             }
         }
 
-        // Too far behind: jump to the freshest IDR if one is queued.
-        // Frames before an IDR are never needed to decode what follows it.
-        if batch.len() > MAX_BACKLOG {
-            if let Some(pos) = batch.iter().rposition(|p| p.is_idr) {
-                self.dropped += pos as u64;
-                for _ in 0..pos {
-                    batch.pop_front();
-                }
-            }
-        }
+        // A keyframe lets a lagging viewer discard earlier dependencies.
+        self.viewer.skip_older_frames(&mut batch);
 
         batch
     }
 
-    async fn prepare_packet(&mut self, packet: &VideoPacket) -> Result<bool> {
-        if !packet.generation.load(Ordering::Acquire) {
-            self.wait_for_idr = true;
-            return Ok(false);
-        }
-        let Some(config) = packet.codec_config.as_ref() else {
-            return Ok(false);
-        };
-        let same_generation = self
-            .last_generation
-            .as_ref()
-            .is_some_and(|previous| Arc::ptr_eq(previous, &packet.generation));
-        if !same_generation {
-            self.wait_for_idr = true;
-            self.last_generation = Some(packet.generation.clone());
-        }
-        if self.last_sent_config.as_ref() != Some(config) {
-            StreamServer::write_packet(
-                &mut self.socket,
-                PacketHeader::Typed(PACKET_TYPE_CONFIG),
-                config,
-            )
-            .await?;
-            self.last_write = tokio::time::Instant::now();
-            self.last_sent_config = Some(config.clone());
-            self.wait_for_idr = true;
-        }
-        // Configuration writes may block while the encoder is retired.
-        Ok(packet.generation.load(Ordering::Acquire))
-    }
-
     async fn send_batch(&mut self, mut batch: VecDeque<VideoPacket>) -> Result<()> {
         while let Some(packet) = batch.pop_front() {
-            if !self.prepare_packet(&packet).await? {
-                self.dropped += 1;
-                continue;
-            }
-            if self.wait_for_idr {
-                if !packet.is_idr {
-                    self.dropped += 1;
-                    continue;
-                }
-                if self.dropped > 0 {
-                    info!("Resumed at IDR after dropping {} frames", self.dropped);
-                    self.dropped = 0;
-                }
-                self.wait_for_idr = false;
-            }
-            StreamServer::write_packet(
+            publish_packet(
                 &mut self.socket,
-                PacketHeader::Frame(packet.seq),
-                &packet.data,
+                &mut self.viewer,
+                &mut self.last_write,
+                &packet,
             )
             .await?;
-            self.last_write = tokio::time::Instant::now();
         }
         self.scratch = batch;
         Ok(())
@@ -513,6 +572,7 @@ mod tests {
         pin::Pin,
         task::{Context, Poll},
     };
+    use tokio::io::AsyncReadExt;
 
     #[tokio::test]
     async fn t497_lagged_batch_forgets_old_dependencies_and_uses_the_latest_idr() {
@@ -524,13 +584,10 @@ mod tests {
         let (_, socket) = server.into_split();
         let mut playback = ClientPlayback {
             socket,
-            last_sent_config: None,
             last_write: tokio::time::Instant::now(),
             capabilities: presence::channel().1,
-            last_generation: None,
-            wait_for_idr: false,
+            viewer: ViewerPlayback::new(false),
             idr_wanted: Default::default(),
-            dropped: 0,
             scratch: VecDeque::new(),
         };
         let generation = crate::media::EncoderGeneration::new();
@@ -550,8 +607,8 @@ mod tests {
         }
         let batch = playback.drain_batch(&mut receiver, first);
         assert_eq!(batch.iter().map(|p| p.seq).collect::<Vec<_>>(), [5, 6]);
-        assert!(playback.wait_for_idr);
-        assert_eq!(playback.dropped, 2);
+        assert!(playback.viewer.wait_for_idr);
+        assert_eq!(playback.viewer.dropped, 2);
         assert!(receiver.try_recv().is_err());
     }
 
@@ -626,13 +683,10 @@ mod tests {
         let (_, socket) = server.into_split();
         let mut playback = ClientPlayback {
             socket,
-            last_sent_config: None,
             last_write: tokio::time::Instant::now(),
             capabilities: presence::channel().1,
-            last_generation: None,
-            wait_for_idr: true,
+            viewer: ViewerPlayback::new(true),
             idr_wanted: Default::default(),
-            dropped: 0,
             scratch: VecDeque::with_capacity(crate::video_queue::QUEUE_PACKETS),
         };
         let generation = crate::media::EncoderGeneration::new();
@@ -665,6 +719,127 @@ mod tests {
             "T391 batches=10000 allocations={} reallocations={} requested_bytes={}",
             counts.allocations, counts.reallocations, counts.requested_bytes
         );
+    }
+
+    fn playback_packet(
+        generation: &crate::media::EncoderGeneration,
+        config: Bytes,
+        seq: u32,
+        key: bool,
+    ) -> VideoPacket {
+        VideoPacket {
+            data: Bytes::from(vec![seq as u8; 3]),
+            codec_config: Some(config),
+            generation: generation.active.clone(),
+            seq,
+            is_idr: key,
+        }
+    }
+
+    async fn read_configuration(socket: &mut (impl tokio::io::AsyncRead + Unpin), expected: &[u8]) {
+        let kind = socket.read_u8().await.unwrap();
+        assert_eq!(kind, PACKET_TYPE_CONFIG);
+        let mut bytes = vec![0; expected.len()];
+        socket.read_exact(&mut bytes).await.unwrap();
+        assert_eq!(bytes, expected);
+    }
+
+    #[tokio::test]
+    async fn t2732_generation_retired_during_config_publishes_only_the_successor_key() {
+        let (mut output, mut input) = tokio::io::duplex(8);
+        let original = crate::media::EncoderGeneration::new();
+        let old_config = Bytes::from(vec![31; 32]);
+        let packet = playback_packet(&original, old_config.clone(), 7, true);
+        let first = tokio::spawn(async move {
+            let mut viewer = ViewerPlayback::new(true);
+            let mut last_write = tokio::time::Instant::now();
+            publish_packet(&mut output, &mut viewer, &mut last_write, &packet)
+                .await
+                .unwrap();
+            (output, viewer, last_write)
+        });
+        assert_eq!(input.read_u32().await.unwrap(), 33);
+        // Configuration is bigger than the owned pipe. It cannot settle while unread.
+        assert!(!first.is_finished());
+        original.active.store(false, Ordering::Release);
+        read_configuration(&mut input, &old_config).await;
+        let (mut output, mut viewer, mut last_write) = first.await.unwrap();
+        assert_eq!(viewer.dropped, 1);
+        assert_eq!(viewer.last_sent_config, Some(old_config));
+        let successor = crate::media::EncoderGeneration::new();
+        let config = Bytes::from(vec![93; 32]);
+        let delta = playback_packet(&successor, config.clone(), 8, false);
+        let key = playback_packet(&successor, config.clone(), 9, true);
+        let flush = async {
+            publish_packet(&mut output, &mut viewer, &mut last_write, &delta)
+                .await
+                .unwrap();
+            publish_packet(&mut output, &mut viewer, &mut last_write, &key)
+                .await
+                .unwrap();
+            output.shutdown().await.unwrap();
+        };
+        let read = async {
+            assert_eq!(input.read_u32().await.unwrap(), 33);
+            read_configuration(&mut input, &config).await;
+            assert_eq!(input.read_u32().await.unwrap(), 8);
+            assert_eq!(input.read_u8().await.unwrap(), PACKET_TYPE_FRAME);
+            assert_eq!(input.read_u32().await.unwrap(), 9);
+            let mut tail = Vec::new();
+            input.read_to_end(&mut tail).await.unwrap();
+            assert_eq!(tail, [9; 3]);
+        };
+        tokio::join!(flush, read);
+        assert_eq!(viewer.dropped, 0);
+        assert!(!viewer.wait_for_idr);
+    }
+
+    #[tokio::test]
+    async fn t2732_failed_configuration_write_keeps_the_last_settled_receipt() {
+        let (mut wire, reader) = tokio::io::duplex(8);
+        drop(reader);
+        let old = Bytes::from(vec![3]);
+        let generation = crate::media::EncoderGeneration::new();
+        let packet = playback_packet(&generation, Bytes::from(vec![7; 32]), 1, true);
+        let mut viewer = ViewerPlayback::new(false);
+        viewer.remember_config(old.clone());
+        let previous_write = tokio::time::Instant::now();
+        let mut last_write = previous_write;
+        let error = publish_packet(&mut wire, &mut viewer, &mut last_write, &packet)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<std::io::Error>().unwrap().kind(),
+            std::io::ErrorKind::BrokenPipe
+        );
+        assert_eq!(viewer.last_sent_config, Some(old));
+        assert_eq!(last_write, previous_write);
+    }
+
+    #[tokio::test]
+    async fn t2732_failed_idr_write_keeps_wait_and_drop_receipts() {
+        let (mut output, input) = tokio::io::duplex(8);
+        drop(input);
+        let generation = crate::media::EncoderGeneration::new();
+        let config = Bytes::from(vec![14]);
+        let key = playback_packet(&generation, config.clone(), 43, true);
+        let mut viewer = ViewerPlayback::new(true);
+        viewer.remember_config(config.clone());
+        viewer.dropped = 3;
+        let previous_write = tokio::time::Instant::now();
+        let mut last_write = previous_write;
+
+        let error = publish_packet(&mut output, &mut viewer, &mut last_write, &key)
+            .await
+            .unwrap_err();
+        assert_eq!(
+            error.downcast_ref::<std::io::Error>().unwrap().kind(),
+            std::io::ErrorKind::BrokenPipe
+        );
+        assert!(viewer.wait_for_idr);
+        assert_eq!(viewer.dropped, 3);
+        assert_eq!(viewer.last_sent_config, Some(config));
+        assert_eq!(last_write, previous_write);
     }
 
     async fn t227_read_packet(socket: &mut TcpStream) -> (u8, Vec<u8>) {
@@ -731,13 +906,10 @@ mod tests {
         let (_, socket) = server.into_split();
         let mut playback = ClientPlayback {
             socket,
-            last_sent_config: None,
             last_write: tokio::time::Instant::now(),
             capabilities: presence::channel().1,
-            last_generation: None,
-            wait_for_idr: true,
+            viewer: ViewerPlayback::new(true),
             idr_wanted: Default::default(),
-            dropped: 0,
             scratch: VecDeque::with_capacity(crate::video_queue::QUEUE_PACKETS),
         };
         let old = crate::media::EncoderGeneration::new();

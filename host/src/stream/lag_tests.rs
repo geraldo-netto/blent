@@ -10,13 +10,10 @@ async fn playback() -> (ClientPlayback, TcpStream) {
     (
         ClientPlayback {
             socket: server.into_split().1,
-            last_sent_config: None,
             last_write: tokio::time::Instant::now(),
             capabilities: presence::channel().1,
-            last_generation: None,
-            wait_for_idr: false,
+            viewer: ViewerPlayback::new(false),
             idr_wanted: Default::default(),
-            dropped: 0,
             scratch: VecDeque::new(),
         },
         viewer,
@@ -62,7 +59,7 @@ async fn t1619_async_lag_requests_recovery_without_repeating_for_every_packet() 
             .seq,
         5
     );
-    assert!(client.wait_for_idr);
+    assert!(client.viewer.wait_for_idr);
     assert!(
         client.idr_wanted.take(),
         "T1619 async lag did not request an IDR"
@@ -115,7 +112,7 @@ async fn t1619_drain_lag_requests_recovery_and_discards_old_dependencies() {
     }
     let batch = client.drain_batch(&mut rx, first);
     assert_eq!(batch.iter().map(|p| p.seq).collect::<Vec<_>>(), [7, 8]);
-    assert!(client.wait_for_idr);
+    assert!(client.viewer.wait_for_idr);
     assert!(
         client.idr_wanted.take(),
         "T1619 drain lag did not request an IDR"

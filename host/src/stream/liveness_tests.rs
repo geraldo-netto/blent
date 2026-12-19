@@ -12,13 +12,10 @@ async fn pair() -> (ClientPlayback, TcpStream) {
     (
         ClientPlayback {
             socket: server.into_split().1,
-            last_sent_config: None,
             last_write: tokio::time::Instant::now(),
             capabilities: presence::channel().1,
-            last_generation: None,
-            wait_for_idr: true,
+            viewer: ViewerPlayback::new(true),
             idr_wanted: Default::default(),
-            dropped: 0,
             scratch: VecDeque::new(),
         },
         viewer,
@@ -121,9 +118,9 @@ async fn t1038_ready_obsolete_packets_cannot_postpone_transport_liveness_or_revi
         client.send_batch(VecDeque::from([packet])).await.unwrap();
         records.push(record(&viewer).await);
     }
-    assert!(client.last_generation.is_none());
-    assert!(client.last_sent_config.is_none());
-    assert!(client.wait_for_idr);
+    assert!(client.viewer.last_generation.is_none());
+    assert!(client.viewer.last_sent_config.is_none());
+    assert!(client.viewer.wait_for_idr);
     assert_eq!(
         records,
         vec![Some([0, 0, 0, 2, 2, 1]); 6],
@@ -313,7 +310,7 @@ async fn t1038_failed_liveness_write_does_not_renew_deadline() {
 #[tokio::test]
 async fn t1038_lagged_legacy_viewer_still_waits_for_fresh_idr() {
     let (mut client, viewer) = pair().await;
-    client.wait_for_idr = false;
+    client.viewer.wait_for_idr = false;
     let (tx, mut rx) = crate::video_queue::channel(1, Default::default(), Default::default());
     for sequence in 0..32 {
         tx.send(VideoPacket {
@@ -334,7 +331,7 @@ async fn t1038_lagged_legacy_viewer_still_waits_for_fresh_idr() {
         .await
         .unwrap()
         .is_some());
-    assert!(client.wait_for_idr);
+    assert!(client.viewer.wait_for_idr);
     assert_eq!(record(&viewer).await, None);
 }
 

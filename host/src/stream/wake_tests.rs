@@ -41,13 +41,10 @@ async fn playback() -> (ClientPlayback, TcpStream) {
     (
         ClientPlayback {
             socket,
-            last_sent_config: None,
             last_write: tokio::time::Instant::now(),
             capabilities: presence::channel().1,
-            last_generation: None,
-            wait_for_idr: true,
+            viewer: ViewerPlayback::new(true),
             idr_wanted: Default::default(),
-            dropped: 0,
             scratch: VecDeque::new(),
         },
         viewer,
