@@ -115,6 +115,7 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
+| T2738 | open | medium | small | The Debian 12 AppImage toolchain (Debian python3.11 3.11.2-6+deb12u9) lacks tarfile data extraction filters. The Dec 19 build reached runtime_build.unpack and failed at extractall(filter='data'). The AppImage was delivered after digest-checked extraction with Python 3.12.3 and runtime compilation in Debian 12. Make the documented build use an extractor with that filter, keep the Debian 12 payload ABI, and verify a clean packaged build plus rejection of escaping tar members. |
 
 ## Engineering verification
 
