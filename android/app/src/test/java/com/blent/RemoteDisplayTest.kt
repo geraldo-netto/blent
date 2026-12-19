@@ -12,6 +12,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 import java.lang.reflect.Proxy
+import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [27, 34])
@@ -268,6 +272,44 @@ class RemoteDisplayTest {
             native.cancel(); native.retire()
         } finally { surface.release() }
     }
+
+    @Test fun t2740_periodicDisplaySnapshotCannotOvertakeConnectionTransition() = runBlocking {
+        val receiver = VideoReceiver { error("No physical socket expected") }
+        val reports = CopyOnWriteArrayList<Boolean>()
+        val number = AtomicInteger()
+        val periodicEntered = CountDownLatch(1)
+        val releasePeriodic = CountDownLatch(1)
+        val run = DisplayWorkerRun(receiver) { event ->
+            if (event is WorkerEvent.Display) {
+                if (number.incrementAndGet() == 2) {
+                    periodicEntered.countDown()
+                    check(releasePeriodic.await(5, TimeUnit.SECONDS))
+                }
+                reports.add(event.connected)
+            }
+        }
+        val job = launch(Dispatchers.Default) { run.execute() }
+        val connect = Thread { receiver.onConnected!!.invoke() }
+        try {
+            assertTrue(periodicEntered.await(5, TimeUnit.SECONDS))
+            connect.start()
+            withTimeout(3000) {
+                while (connect.isAlive && connect.state != Thread.State.BLOCKED) yield()
+            }
+            releasePeriodic.countDown()
+            connect.join(3000)
+            assertFalse(connect.isAlive)
+            withTimeout(3000) { while (reports.size < 3) yield() }
+            assertEquals(listOf(false, false, true), reports.take(3))
+        } finally {
+            releasePeriodic.countDown()
+            connect.join(3000)
+            run.cancel()
+            job.join()
+            run.retire()
+        }
+    }
+
     @Test fun t2121PacingChangeWaitsForOriginalDisplayWorker() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val texture = SurfaceTexture(0)

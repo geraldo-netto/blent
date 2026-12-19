@@ -97,7 +97,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2740 | open | medium | small | LocalMediaRuns.kt::DisplayWorkerRun can enqueue an older periodic readiness snapshot after a newer receiver callback. Reproduce by holding the periodic report before mailbox admission while a connection callback runs. Order snapshot sampling and publication with readiness transitions and retain a permanent regression for the interleaving. |
 | T2741 | blocked | medium | small | Identify the trigger for short Dec 19 tablet video reconnects. Host journal shows video sessions ending at 11:53:22 and 13:56:43 CET, with new video sockets 562 ms and 553 ms later and the encoder still running. At 13:56:44 video resumed at a keyframe. The tablet log has no matching BlentVideo or BlentTouch reason. Requires a timestamped recurrence with tablet receiver retirement reason, active control identity and matching host stream events. Verify the triggering path before changing recovery policy. |
 
 ## Tablet NFC sharing

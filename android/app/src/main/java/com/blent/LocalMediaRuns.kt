@@ -65,18 +65,22 @@ internal class CameraWorkerRun(
 }
 
 internal class DisplayWorkerRun(private val receiver: VideoReceiver, private val report: (WorkerEvent) -> Unit) : LifecycleRun {
-    @Volatile private var connected = false
+    private var connected = false
     private val stopped = CompletableDeferred<Unit>()
     override suspend fun execute() = coroutineScope {
         if (stopped.isCompleted) return@coroutineScope
-        receiver.observeConnection({ connected = true; publish() }, { connected = false; publish() })
+        receiver.observeConnection({ publish(true) }, { publish(false) })
         receiver.onFrameRendered = { if (it.current()) report(WorkerEvent.Rendered(it.sequence, it.decodeMicros, it.decoder)) }
         receiver.start()
         try { while (!stopped.isCompleted) { publish(); withTimeoutOrNull(1000) { stopped.await() } } }
         finally { receiver.stop() }
     }
-    private fun publish() = report(WorkerEvent.Display(connected, receiver.getFps(), receiver.getMbps(),
-        CodecLifetime.startupStatus.value, CodecLifetime.retirementStatus.value, receiver.decoder.diagnostics.value))
+    // Sample and enqueue together so the timer cannot publish older readiness after a transition.
+    @Synchronized private fun publish(change: Boolean? = null) {
+        connected = change ?: connected
+        report(WorkerEvent.Display(connected, receiver.getFps(), receiver.getMbps(),
+            CodecLifetime.startupStatus.value, CodecLifetime.retirementStatus.value, receiver.decoder.diagnostics.value))
+    }
     override fun cancel() { stopped.complete(Unit); receiver.stop() }
     override suspend fun retire() {
         cancel()
