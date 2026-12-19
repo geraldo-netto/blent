@@ -113,29 +113,12 @@ internal class ControlSession(
 
     @Volatile private var pendingMode: JSONObject? = null
 
-    /** Physical panel pixels and millimetres from the same display observation. */
-    private data class PanelResolution(val width: Int, val height: Int, val widthMm: Int, val heightMm: Int) {
-        fun message() = JSONObject().apply {
-            put("type", "resolution")
-            put("width", width)
-            put("height", height)
-            if (widthMm > 0 && heightMm > 0) {
-                put("width_mm", widthMm)
-                put("height_mm", heightMm)
-            }
-        }
-    }
-
-    // Keep the observation across reconnects. The last queued value belongs to the current socket.
-    private var panelResolution: PanelResolution? = null
-    private var queuedPanelResolution: PanelResolution? = null
+    private val panel = PanelPublication(::enqueueGreeting)
 
     fun setNativeResolution(width: Int, height: Int, widthMm: Int = 0, heightMm: Int = 0): Unit = synchronized(lock) {
-        if (width <= 0 || height <= 0) return@synchronized
-        val physicalSizeKnown = widthMm > 0 && heightMm > 0
-        panelResolution = PanelResolution(width, height,
-            if (physicalSizeKnown) widthMm else 0, if (physicalSizeKnown) heightMm else 0)
-        if (authenticatedControl.value) sendResolution()
+        if (panel.remember(width, height, widthMm, heightMm) && authenticatedControl.value) {
+            panel.publishPending()
+        }
     }
 
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -150,7 +133,7 @@ internal class ControlSession(
                 isConnected = true
                 Log.i(TAG, "Connected")
                 if (!sendAuthentication()) return
-                if (!sendResolution()) return
+                if (!panel.publishPending()) return
                 if (!settings.resend()) return
                 flushPendingMode()
             }
@@ -245,14 +228,6 @@ internal class ControlSession(
         })
     }
 
-    private fun sendResolution(): Boolean {
-        val panel = panelResolution ?: return true
-        if (panel == queuedPanelResolution) return true
-        if (!enqueue(panel.message())) return false
-        queuedPanelResolution = panel
-        return true
-    }
-
     private fun flushPendingMode() {
         val message = pendingMode ?: return
         // Acceptance means queued, not a host acknowledgement. Preserve the
@@ -261,7 +236,7 @@ internal class ControlSession(
     }
 
     private fun resetGreeting() {
-        queuedPanelResolution = null
+        panel.resetQueued()
         settings.resetObservation()
         activity.close()
         activityHints.value = activity.update
@@ -275,7 +250,7 @@ internal class ControlSession(
 
     private fun acceptGreeting(source: WebSocket, message: JSONObject) {
         if (source !== webSocket || !isConnected || message.optString("status") != "connected") return
-        if (!sendResolution()) return
+        if (!panel.publishPending()) return
         connection.value = ControlConnection(true, StreamTransport.from(message.optString("transport")))
         authenticatedControl.value = true
     }

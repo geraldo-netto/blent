@@ -147,6 +147,33 @@ class ControlBackpressureTest {
         } finally { capture.control.disconnect() }
     }
 
+    @Test fun t2733_panelObservationRefusalAndRetryKeepTheLatestValidPair() {
+        var admit = false
+        val attempts = mutableListOf<JSONObject>()
+        val owner = PanelPublication { value -> attempts.add(value); admit }
+        assertTrue(owner.publishPending())
+        assertTrue(attempts.isEmpty())
+        assertTrue(owner.remember(800, 600, 0, 100))
+        assertFalse(owner.publishPending())
+        assertFalse(attempts.single().has("width_mm"))
+        assertFalse(attempts.single().has("height_mm"))
+        assertTrue(owner.remember(960, 720, 180, 120))
+        assertFalse(owner.remember(0, 1, 200, 300))
+        admit = true
+        assertTrue(owner.publishPending())
+        assertTrue(owner.publishPending())
+        assertEquals(2, attempts.size)
+        val newest = attempts.last()
+        assertEquals(960, newest.getInt("width"))
+        assertEquals(720, newest.getInt("height"))
+        assertEquals(180, newest.getInt("width_mm"))
+        assertEquals(120, newest.getInt("height_mm"))
+        owner.resetQueued()
+        assertTrue(owner.publishPending())
+        assertEquals(3, attempts.size)
+        assertEquals(newest.toString(), attempts.last().toString())
+    }
+
     @Test fun t629_openAndReconnectPublishPhysicalSizeAfterAuthentication() {
         val connection = Connection()
         val capture = connection.capture

@@ -96,7 +96,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2733 | open | low | small | ControlSession.kt owns panel resolution normalization, JSON preparation, retained latest and per-socket deduplication alongside socket lifecycle. Give panel publication one responsible state owner using the existing ControlSettings boundary as reference. Preserve the same lock, auth-first order, latest resolution across refusal, reset only of sent state on reconnect and invalid geometry behavior under T629/T1966. |
 
 ## Tablet NFC sharing
 
