@@ -118,4 +118,36 @@ class CalibrationStartupTest {
         } finally { compose.mainClock.autoAdvance = true; capture.control.disconnect(); receiver.stop() }
     }
 
+    @Test fun t2739_videoRecoveryKeepsAuthenticatedDisplayOutOfSetup() {
+        val sockets = mutableListOf<Socket>()
+        val capture = TabletControl(WebSocket.Factory { _, listener -> Socket(listener).also { sockets.add(it) } })
+        val receiver = VideoReceiver { error("No physical socket expected") }
+        val presentation = StreamPresentation(receiver, capture.control, capture.input)
+        capture.control.connect()
+        compose.setContent { BlentTheme { BlentMain({}, presentation = presentation) } }
+        val setup = compose.onNodeWithText("Waiting for your computer…")
+        val recovery = compose.onNodeWithText("Restoring video…")
+        try {
+            compose.runOnIdle {
+                sockets.last().open()
+                sockets.last().greet(""""display_activity":{"version":1,"revision":1,"stopped":0,"active":true}""")
+                receiver.onConnected!!.invoke()
+            }
+            setup.assertDoesNotExist()
+            compose.runOnIdle { receiver.onDisconnected!!.invoke() }
+            setup.assertDoesNotExist()
+            recovery.assertIsDisplayed()
+            compose.runOnIdle { receiver.onConnected!!.invoke() }
+            recovery.assertDoesNotExist()
+            compose.runOnIdle { receiver.onDisconnected!!.invoke() }
+            recovery.assertIsDisplayed()
+            compose.runOnIdle {
+                val socket = sockets.last()
+                socket.listener.onMessage(socket, """{"status":"display_activity","display_activity":{"version":1,"revision":2,"stopped":1,"active":false}}""")
+            }
+            setup.assertIsDisplayed()
+            recovery.assertDoesNotExist()
+        } finally { capture.control.disconnect(); receiver.stop() }
+    }
+
 }

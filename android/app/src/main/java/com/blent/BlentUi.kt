@@ -27,6 +27,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.blent.activity.DisplayActivityState
 import kotlinx.coroutines.delay
 
 internal val Accent = Color(0xFF6C63FF)
@@ -90,7 +91,7 @@ internal fun BlentMain(
     ) {
         StreamSurface(onSurfaceReady, onSurfaceDestroyed)
         ConnectionLayers(penOnly, isConnected, controlConnected(presentation), settings.showStats, presentation?.fps ?: 0f, presentation?.mbps ?: 0f, presentation?.directInput?.collectAsState()?.value != null, calibrating,
-            usbAuthenticated, { controls = MainControls.MEDIA })
+            displayActive(presentation), usbAuthenticated, { controls = MainControls.MEDIA })
 
         // Keep settings above the video surface so its taps stay on the tablet.
         Box(
@@ -148,9 +149,14 @@ private fun controlConnected(presentation: StreamPresentation?): Boolean =
     presentation?.controlConnected?.collectAsState()?.value ?: false
 
 @Composable
-private fun BoxScope.ConnectionLayers(penOnly: Boolean, isConnected: Boolean, controlConnected: Boolean, showStats: Boolean, fps: Float, mbps: Float, directInput: Boolean, calibrating: Boolean, usbAuthenticated: Boolean, onOpenMedia: () -> Unit) {
+private fun displayActive(presentation: StreamPresentation?): Boolean {
+    val activity = presentation?.displayActivity?.collectAsState(null)?.value?.state
+    return (activity as? DisplayActivityState.Observed)?.signal?.active == true
+}
+
+@Composable
+private fun BoxScope.ConnectionLayers(penOnly: Boolean, isConnected: Boolean, controlConnected: Boolean, showStats: Boolean, fps: Float, mbps: Float, directInput: Boolean, calibrating: Boolean, displayActive: Boolean, usbAuthenticated: Boolean, onOpenMedia: () -> Unit) {
     val tuning = calibrating && controlConnected && !penOnly
-    val expired = calibrationExpired(tuning)
     // Drawing is available only while the authenticated control channel is alive.
     AnimatedVisibility(
         visible = penOnly && controlConnected,
@@ -161,16 +167,7 @@ private fun BoxScope.ConnectionLayers(penOnly: Boolean, isConnected: Boolean, co
         PenOnlyScreen(directInput)
     }
 
-    // Connection screen
-    AnimatedVisibility(
-        visible = if (penOnly) !controlConnected else tuning || !isConnected,
-        enter = fadeIn(),
-        // T715: do not recompose a fading calibration overlay as a waiting screen.
-        exit = ExitTransition.None,
-        modifier = Modifier.fillMaxSize()
-    ) {
-        ConnectionScreen(penOnly, tuning, expired, usbAuthenticated, onOpenMedia)
-    }
+    ConnectionOverlay(penOnly, isConnected, controlConnected, tuning, displayActive, usbAuthenticated, onOpenMedia)
 
     // Stats chip (top-left, only while streaming)
     if (isConnected && showStats && !tuning) {
@@ -190,6 +187,27 @@ private fun BoxScope.ConnectionLayers(penOnly: Boolean, isConnected: Boolean, co
         }
     }
 
+}
+
+@Composable
+private fun BoxScope.ConnectionOverlay(penOnly: Boolean, videoConnected: Boolean, controlConnected: Boolean,
+    tuning: Boolean, displayActive: Boolean, usbAuthenticated: Boolean, onOpenMedia: () -> Unit) {
+    val expired = calibrationExpired(tuning)
+    val restoring = controlConnected && displayActive && !videoConnected && !penOnly && !tuning
+    AnimatedVisibility(
+        visible = if (penOnly) !controlConnected else tuning || (!videoConnected && !restoring),
+        enter = fadeIn(),
+        // T715: do not recompose a fading calibration overlay as a waiting screen.
+        exit = ExitTransition.None,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        ConnectionScreen(penOnly, tuning, expired, usbAuthenticated, onOpenMedia)
+    }
+
+    if (restoring) {
+        Text("Restoring video…", color = Color.White,
+            modifier = Modifier.align(Alignment.Center).background(Color(0xCC20202C)).padding(12.dp))
+    }
 }
 
 private fun openWebLink(context: android.content.Context, url: String): Boolean {

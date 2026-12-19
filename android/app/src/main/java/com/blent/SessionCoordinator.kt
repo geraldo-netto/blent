@@ -24,6 +24,7 @@ internal class StreamPresentation(private val receiver: DisplaySession<android.v
     val decoderDiagnostics = receiver?.decoderDiagnostics ?: MutableStateFlow(DecoderDiagnostics())
     val connectionState = control?.connectionState ?: MutableStateFlow(ControlConnection())
     val controlConnected: StateFlow<Boolean> = control?.controlConnected ?: MutableStateFlow(false)
+    val displayActivity = control?.displayActivityHints ?: flowOf(null)
     val calibrating = control?.calibrating ?: MutableStateFlow(false)
     val directInput = touchCapture?.directInput ?: MutableStateFlow<DirectControlsState?>(null)
     init {

@@ -16,6 +16,11 @@ desktop login entry. States such as `static`, `masked` and `enabled-runtime` are
 reported by name; a failed or unreadable observation is reported as unavailable.
 Doctor does not enable, disable or rewrite either autostart route.
 
+Android shows **Restoring video…** while the authenticated computer still
+requests display sharing and video is unavailable. The stream can reconnect
+independently of the control connection. Compare the host's video session
+timestamps with tablet `BlentVideo` and `BlentTouch` logs to identify the cause.
+
 ## Tablet output returns slowly after a service restart on Cinnamon X11
 
 On December 12, 2026, the tablet output returned 13.2 seconds after daemon
