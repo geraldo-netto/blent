@@ -51,3 +51,95 @@ static void t554_capture_rectangle(int scale) {
 static void test_t554_regions(void) {
     for (int scale = 1; scale <= 4; scale++) t554_capture_rectangle(scale);
 }
+
+/* T2725: both history owners receive the same independent pixel projection. */
+enum { T2725_W = 18, T2725_H = 18, T2725_ROWS = T2725_H / 2, T2725_MASK = 2 };
+typedef struct
+{
+    unsigned char dirty[T2725_MASK];
+    pixel_row_t spans[T2725_ROWS];
+} t2725_history;
+
+static int t2725_pixel_inside(int point, int first, int last)
+{
+    return (point >= first && point < last) || (point >= last && point < first);
+}
+
+static int t2725_cell_touched(int cell, int scale, int first, int last)
+{
+    for (int delta = 0; delta < 2 * scale; delta++)
+    {
+        if (t2725_pixel_inside(cell * 2 * scale + delta, first, last))
+            return 1;
+    }
+    return 0;
+}
+
+static pixel_span_t t2725_columns(const struct evdi_rect *rect, int scale)
+{
+    pixel_span_t columns = {0};
+    for (int cell = 0; cell < T2725_W / 2; cell++)
+    {
+        if (!t2725_cell_touched(cell, scale, rect->x1, rect->x2))
+            continue;
+        if (columns.end == 0)
+            columns.begin = 2 * cell;
+        columns.end = 2 * (cell + 1);
+    }
+    return columns;
+}
+
+static void t2725_verify(const t2725_history *history, const struct evdi_rect *rect, int scale)
+{
+    pixel_span_t columns = t2725_columns(rect, scale);
+    for (int row = 0; row < T2725_ROWS; row++)
+    {
+        int dirty = (history->dirty[row / 8] >> (row % 8)) & 1u;
+        int expected = columns.end > 0 && t2725_cell_touched(row, scale, rect->y1, rect->y2);
+        assert(dirty == expected);
+        const pixel_row_t *span = &history->spans[row];
+        assert(span->begin == (expected ? columns.begin : 0));
+        assert(span->end == (expected ? columns.end : 0));
+        assert(pixel_width(span->gap) == 0 && pixel_width(span->second) == 0);
+    }
+    assert((history->dirty[T2725_MASK - 1] & 0xFEu) == 0);
+}
+
+static void t2725_exercise(struct evdi_rect rect, int scale)
+{
+    t2725_history histories[5] = {0};
+    frame_exchange_t fifo = {.width = T2725_W, .height = T2725_H, .chroma_rows = T2725_ROWS,
+                             .fill = {.dirty = histories[0].dirty, .spans = histories[0].spans},
+                             .latest = {.dirty = histories[1].dirty, .spans = histories[1].spans},
+                             .write = {.dirty = histories[2].dirty, .spans = histories[2].spans}};
+    raw_ring_t shared = {.width = T2725_W, .height = T2725_H, .slots = 2,
+                         .dirty = {histories[3].dirty, histories[4].dirty},
+                         .spans = {histories[3].spans, histories[4].spans}};
+    frame_exchange_damage_rect(&fifo, rect.x1, rect.y1, rect.x2, rect.y2, scale);
+    raw_ring_damage(&shared, rect.x1, rect.y1, rect.x2, rect.y2, scale);
+    int admitted_scale = scale >= 1 && scale <= 4 ? scale : 0;
+    for (size_t owner = 0; owner < sizeof(histories) / sizeof(*histories); owner++)
+        t2725_verify(&histories[owner], &rect, admitted_scale);
+}
+
+static void test_t2725_projection(void)
+{
+    const int scales[] = {INT_MIN, -1, 0, 1, 2, 3, 4, 5, INT_MAX};
+    const struct evdi_rect regions[] = {
+        {.x1 = 1, .x2 = 9, .y1 = 3, .y2 = 17},
+        {.x1 = 12, .x2 = 1, .y1 = 42, .y2 = 1},
+        {.x1 = 17, .x2 = 90, .y1 = 17, .y2 = 91},
+        {.x1 = -8, .x2 = 90, .y1 = -42, .y2 = 120},
+        {.x1 = INT_MIN, .x2 = INT_MAX, .y1 = INT_MAX, .y2 = INT_MIN},
+        {.x1 = INT_MIN, .x2 = -1, .y1 = INT_MIN, .y2 = INT_MAX},
+        {.x1 = INT_MAX, .x2 = INT_MAX - 1, .y1 = 1, .y2 = 10},
+        {.x1 = 5, .x2 = 5, .y1 = 0, .y2 = 2},
+        {.x1 = 3, .x2 = 17, .y1 = 4, .y2 = 4},
+        {.x1 = 1, .x2 = 9, .y1 = INT_MIN, .y2 = -1},
+        {.x1 = 0, .x2 = 3, .y1 = 90, .y2 = INT_MAX},
+        {.x1 = 1, .x2 = 2, .y1 = 1, .y2 = 2},
+    };
+    for (size_t i = 0; i < sizeof(scales) / sizeof(*scales); i++)
+        for (size_t j = 0; j < sizeof(regions) / sizeof(*regions); j++)
+            t2725_exercise(regions[j], scales[i]);
+}

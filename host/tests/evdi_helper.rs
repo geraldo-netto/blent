@@ -383,7 +383,9 @@ impl Harness {
 
 #[test]
 fn t554_capture_converts_only_chroma_blocks_intersecting_damage() {
-    Harness::build("T554").run("T554");
+    let harness = Harness::build("T554");
+    harness.run("T554");
+    harness.run("T2725");
 }
 
 #[test]

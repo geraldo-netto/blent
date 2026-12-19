@@ -1805,6 +1805,7 @@ int main(int argc, char **argv)
         {"T1120-exhaustion", test_t1120_reader_exhaustion},
         {"T1120-unsafe", test_t1120_unsafe_writer_advice},
         {"T554", test_t554_regions},
+        {"T2725", test_t2725_projection},
         {"T497-callbacks", test_t497_callbacks},
         {"T497-main", test_t497_main},
         {"T1915", test_t1915_writer_failure_retires_display},

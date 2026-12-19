@@ -1,6 +1,7 @@
 #ifndef BLENT_PIXEL_DAMAGE_H
 #define BLENT_PIXEL_DAMAGE_H
 #include "pixel_span.h"
+#include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
 
@@ -28,6 +29,27 @@ static inline pixel_span_t pixel_chroma_range(int begin, int end, int scale, int
     if (last > (int64_t)limit * divisor) last = (int64_t)limit * divisor;
     if (first >= last) return (pixel_span_t){0};
     return (pixel_span_t){(int)(first / divisor), (int)((last + divisor - 1) / divisor)};
+}
+
+typedef struct
+{
+    pixel_span_t columns;
+    pixel_span_t rows;
+} pixel_damage_rect_t;
+
+/* Project source coordinates into even luma columns and chroma row indices.
+ * The caller supplies the dimensions of its already validated backing. */
+static inline bool pixel_project_damage(pixel_damage_rect_t source, int scale, int width, int rows,
+                                        pixel_damage_rect_t *result)
+{
+    if (scale < 1 || scale > 4)
+        return false;
+    pixel_span_t columns = pixel_chroma_range(source.columns.begin, source.columns.end, scale, width / 2);
+    pixel_span_t projected_rows = pixel_chroma_range(source.rows.begin, source.rows.end, scale, rows);
+    if (columns.begin == columns.end || projected_rows.begin == projected_rows.end)
+        return false;
+    *result = (pixel_damage_rect_t){.columns = {2 * columns.begin, 2 * columns.end}, .rows = projected_rows};
+    return true;
 }
 
 static inline void retain_gap(pixel_row_t *row, pixel_span_t gap)

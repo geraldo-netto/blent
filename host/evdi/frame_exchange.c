@@ -99,11 +99,11 @@ static void mark_region(frame_exchange_t *frames, pixel_span_t rows, pixel_span_
 
 void frame_exchange_damage_rect(frame_exchange_t *frames, int x0, int y0, int x1, int y1, int scale)
 {
-    if (!frames->fill.dirty || scale < 1 || scale > 4) return;
-    pixel_span_t x = pixel_chroma_range(x0, x1, scale, frames->width / 2);
-    if (x.begin == x.end) return;
-    pixel_span_t rows = pixel_chroma_range(y0, y1, scale, frames->chroma_rows);
-    mark_region(frames, rows, (pixel_span_t){2 * x.begin, 2 * x.end});
+    if (!frames->fill.dirty)
+        return;
+    pixel_damage_rect_t source = {.columns = {x0, x1}, .rows = {y0, y1}}, region;
+    if (pixel_project_damage(source, scale, frames->width, frames->chroma_rows, &region))
+        mark_region(frames, region.rows, region.columns);
 }
 
 static void free_slot(frame_slot_t *slot)

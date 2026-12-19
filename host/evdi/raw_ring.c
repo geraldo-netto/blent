@@ -108,15 +108,15 @@ void raw_ring_mark_all(raw_ring_t *ring)
     }
 }
 
-void raw_ring_damage(raw_ring_t *ring, int x0, int y0, int x1, int y1, int scale) {
-    if (scale < 1 || scale > 4) return;
-    pixel_span_t x = pixel_chroma_range(x0, x1, scale, ring->width / 2);
-    if (x.begin == x.end) return;
-    pixel_span_t rows = pixel_chroma_range(y0, y1, scale, ring->height / 2);
-    for (unsigned slot = 0; slot < ring->slots; slot++) {
-        if (!ring->dirty[slot]) continue;
-        pixel_damage_region(ring->dirty[slot], ring->spans[slot], rows,
-            (pixel_span_t){2 * x.begin, 2 * x.end});
+void raw_ring_damage(raw_ring_t *ring, int x0, int y0, int x1, int y1, int scale)
+{
+    pixel_damage_rect_t source = {.columns = {x0, x1}, .rows = {y0, y1}}, region;
+    if (!pixel_project_damage(source, scale, ring->width, ring->height / 2, &region))
+        return;
+    for (unsigned slot = 0; slot < ring->slots; slot++)
+    {
+        if (ring->dirty[slot])
+            pixel_damage_region(ring->dirty[slot], ring->spans[slot], region.rows, region.columns);
     }
 }
 
