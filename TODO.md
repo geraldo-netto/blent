@@ -115,7 +115,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2837 | open | low | small | docs/benchmarks.md T2831 used the audio-inclusive build before T2834 changed defaults. Update the reproduction command and verify four Rust binaries. |
 | T2738 | blocked | medium | small | The Debian 12 AppImage toolchain (Debian python3.11 3.11.2-6+deb12u9) lacks tarfile data extraction filters. The Dec 19 build reached runtime_build.unpack and failed at extractall(filter='data'). The AppImage was delivered after digest-checked extraction with Python 3.12.3 and runtime compilation in Debian 12. Make the documented build use an extractor with that filter, keep the Debian 12 payload ABI, and verify a clean packaged build plus rejection of escaping tar members. Dec 20 entry point selects Python 3.12 inside Debian 12 and checks data_filter. All pinned sources unpacked in a clean workspace on Python 3.14 and the escaping-member regression passed. Remaining acceptance needs a Debian 12 packaging container with Python 3.12+ and a clean AppImage pair build. Distrobox is absent and the Docker socket denies access on this host. |
 
 ## Engineering verification

@@ -3840,8 +3840,9 @@ combined hardware acceptance on an installed seat.
 
 On the same x86-64 machine with Cargo 1.100.1, prime the release artifacts,
 then update only the modification time of each file below in order. Run
-`CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=3 nice -n 12 python3 packaging/appimage/rust_build.py`
-after each touch. Wall times include Cargo and linking. Each cell represents
+`CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=3 nice -n 12 python3 packaging/appimage/rust_build.py --audio`
+after each touch. The explicit flag reproduces the audio-inclusive selection
+measured before T2834 made audio optional. Wall times include Cargo and linking. Each cell represents
 one local run with a warm dependency cache.
 
 | Touched source | Previous two builds | Single release build |
