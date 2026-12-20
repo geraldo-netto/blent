@@ -91,7 +91,8 @@ pub(crate) fn start(
     }
 }
 fn spawn(scope: Scope, edid: &[u8]) -> Result<OwnedChild> {
-    let mut cmd = Command::new(std::env::current_exe()?);
+    // Re-exec the running Linux image even after an atomic installation update.
+    let mut cmd = Command::new("/proc/self/exe");
     let hex = edid.iter().map(|b| format!("{b:02x}")).collect::<String>();
     cmd.args([FLAG, scope.name(), &hex])
         .stdin(Stdio::piped())
@@ -103,6 +104,34 @@ fn spawn(scope: Scope, edid: &[u8]) -> Result<OwnedChild> {
 mod tests {
     use super::*;
     use crate::vdisplay::EvdiConnector;
+
+    #[tokio::test]
+    async fn t2804_cursor_reexec_survives_binary_replacement() {
+        let exe = std::env::current_exe().unwrap();
+        if std::env::var_os("BLENT_T2804_COPY").as_deref() == Some(exe.as_os_str()) {
+            std::fs::remove_file(exe).unwrap();
+            // The test harness rejects the worker flag after a successful exec.
+            let child = spawn(Scope::Continuous, &[0; 128]).unwrap();
+            child
+                .finish(std::time::Duration::from_secs(5))
+                .await
+                .unwrap();
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let copy = dir.path().join("worker");
+        std::fs::copy(exe, &copy).unwrap();
+        let result = std::process::Command::new(&copy)
+            .env("BLENT_T2804_COPY", &copy)
+            .arg("t2804_cursor_reexec")
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stdout)
+        );
+    }
 
     fn connector(card: u32) -> EvdiConnector {
         let mut edid = vec![0; 128];
