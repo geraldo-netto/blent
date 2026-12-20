@@ -120,24 +120,11 @@ async fn exercise() {
 #[tokio::test]
 async fn t2826_independent_adb_recovery() {
     // Scope display namespace locks and admission capacity to a private child.
-    if std::env::var_os("BLENT_T2826_CHILD").is_some() {
-        tokio::time::timeout(Duration::from_secs(30), exercise())
-            .await
-            .unwrap();
+    if let Some(runtime) = isolated_mapping_test() {
+        assert!(runtime.path().join("blent").exists());
         return;
     }
-    let runtime = tempfile::tempdir().unwrap();
-    std::fs::set_permissions(runtime.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
-    let run = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", "recovery::t2826_independent_adb_recovery"])
-        .env("XDG_RUNTIME_DIR", runtime.path())
-        .env("BLENT_T2826_CHILD", "1")
-        .output()
+    tokio::time::timeout(Duration::from_secs(30), exercise())
+        .await
         .unwrap();
-    assert!(
-        run.status.success(),
-        "{}",
-        String::from_utf8_lossy(&run.stdout)
-    );
-    assert!(runtime.path().join("blent").exists());
 }

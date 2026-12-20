@@ -545,8 +545,35 @@ async fn t1090_owned_invitation_checks_the_full_native_acknowledgement_oracle() 
     assert!(observed.iter().all(|(actual, expected)| actual == expected));
 }
 
+// T2827: isolate process-wide observations from parallel test workers.
+fn isolated_mapping_test() -> Option<tempfile::TempDir> {
+    let thread = std::thread::current();
+    let test = thread.name().unwrap();
+    if std::env::var("BLENT_MAPPING_CHILD").as_deref() == Ok(test) {
+        return None;
+    }
+    let runtime = tempfile::tempdir().unwrap();
+    std::fs::set_permissions(runtime.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
+    let run = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", test])
+        .env("XDG_RUNTIME_DIR", runtime.path())
+        .env("BLENT_MAPPING_CHILD", test)
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&run.stdout);
+    assert!(
+        run.status.success() && stdout.contains("1 passed"),
+        "{stdout}{}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    Some(runtime)
+}
+
 #[tokio::test]
 async fn t1090_retired_cycles_release_native_worker_and_listener_descriptors() {
+    if isolated_mapping_test().is_some() {
+        return;
+    }
     retired_cycle().await;
     let baseline = std::fs::read_dir("/proc/self/fd").unwrap().count();
     for _ in 0..4 {
