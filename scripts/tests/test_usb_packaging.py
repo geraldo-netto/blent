@@ -116,7 +116,7 @@ class UsbPackagingTest(unittest.TestCase):
             for name in USB:
                 target = destination/'usr/bin'/name
                 self.assertEqual(target.read_text(), name)
-                abi.assert_any_call(target)
+                abi.assert_any_call(target, require_version=True)
                 self.assertIn(target, closure.call_args.args[0])
                 rpath.assert_any_call(target, helper=False)
                 loaded.assert_any_call(target)
