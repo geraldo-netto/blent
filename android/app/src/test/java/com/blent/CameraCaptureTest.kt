@@ -83,7 +83,7 @@ class CameraEncoderShadow : ShadowMediaCodec() {
 
 @Implements(CameraManager::class)
 class CameraManagerCaptureShadow {
-    companion object { var failure = 0; var beforeOpen: () -> Unit = {}; var created: CameraDevice? = null }
+    companion object { val denial: SecurityException = object : SecurityException("T2744 camera denied") { val marker = Any() }; var failure = 0; var beforeOpen: () -> Unit = {}; var created: CameraDevice? = null }
     private val cameras = mutableMapOf<String, CameraCharacteristics>()
     fun addCamera(id: String, metadata: CameraCharacteristics) { cameras[id] = metadata }
     @Implementation fun getCameraIdList(): Array<String> = cameras.keys.toTypedArray()
@@ -91,6 +91,7 @@ class CameraManagerCaptureShadow {
     // T1072: native shadow signature; this fixture does not inspect every platform argument.
     @Suppress("UNUSED_PARAMETER")
     @Implementation fun openCamera(id: String, callback: CameraDevice.StateCallback, handler: Handler) {
+        if (failure == 3) throw denial
         val camera = org.robolectric.shadow.api.Shadow.newInstanceOf(
             Class.forName("android.hardware.camera2.impl.CameraDeviceImpl")) as CameraDevice
         created = camera

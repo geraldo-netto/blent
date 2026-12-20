@@ -34,6 +34,19 @@ class CameraDeviceRetirementTest {
         return future.get(1, TimeUnit.SECONDS)
     }
 
+    @Test(timeout = 5000) fun t2744_deniedOpenRetiresStartupAndPreservesDenial() {
+        val resources = CameraResources()
+        CameraManagerCaptureShadow.failure = 3
+        try {
+            val capture = CameraCapture(RuntimeEnvironment.getApplication())
+            val failure = runCatching { runBlocking { open(capture, resources) } }.exceptionOrNull()
+            assertSame(CameraManagerCaptureShadow.denial, (failure as java.lang.reflect.InvocationTargetException).targetException)
+            resources.close()
+        } finally {
+            CameraManagerCaptureShadow.failure = 0
+        }
+    }
+
     @Test fun t1462_synchronousOpenFailureReleasesStartupWithoutWaitingForClosure() = runBlocking {
         val resources = CameraResources()
         val failure = runCatching {

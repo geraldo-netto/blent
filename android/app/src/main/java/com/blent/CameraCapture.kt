@@ -80,6 +80,7 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
     private suspend fun open(id: String, resources: CameraResources): CameraDevice = suspendCancellableCoroutine { continuation ->
         val startup = CameraDeviceStartup(resources, continuation)
         try { manager.openCamera(id, startup, handler) }
+        catch (denied: SecurityException) { startup.abort(denied) }
         catch (error: Exception) { startup.abort(error) }
     }
 
