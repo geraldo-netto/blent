@@ -51,7 +51,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2815 | open | medium | small | Research a portable monitor layout contract for the Dec 20 draggable tablet panel. Define stable display identity, logical bounds, negative origins, scaling, rotation, mirroring, stale snapshots, per-tablet ownership and explicit read/apply capabilities. Check that the contract can accommodate Windows without resuming the port. No native handles, shell commands or compositor types in shared logic. |
 | T2816 | open | medium | medium | After T2815 implement the shared layout editor and GUI with numbered proportional screens, drag only the tablet, keyboard positioning, snapping, validation, cancel and apply. Exercise with simulated backends including mixed scaling and disappearing outputs. Dragging must never reconfigure the desktop. |
 | T2817 | open | medium | medium | After T2815 implement Linux display inventory and placement via capability-selected adapters. Verify exact tablet output, preserve other displays and primary, revalidate on Apply, avoid redundant modesets, support rollback, report unsupported capabilities. Validate X11 and available Wayland backends separately. |
 | T2818 | open | medium | small | After T2816 and T2817 integrate per-tablet layout with settings and reconnect. Verify T2810 input routing and physical output stability, including stale topology, restart and failed Apply. |
