@@ -212,16 +212,21 @@ restore_retired_evdi() {
     return "$failed"
 }
 
+restore_install_binary() {
+    local name=$1
+    if [[ -e "$previous/$name" || -L "$previous/$name" ]]; then
+        mv -fT -- "$previous/$name" "$BIN_DIR/$name"
+    else
+        rm -f -- "$BIN_DIR/$name"
+    fi
+}
+
 rollback_install_set() {
     local name failed=0
     for name in "${published[@]}"; do
         # A failed rename leaves the staged entry in place.
         if [[ -e "$staged/$name" || -L "$staged/$name" ]]; then continue; fi
-        if [[ -e "$previous/$name" || -L "$previous/$name" ]]; then
-            mv -fT -- "$previous/$name" "$BIN_DIR/$name" || failed=1
-        else
-            rm -f -- "$BIN_DIR/$name" || failed=1
-        fi
+        restore_install_binary "$name" || failed=1
     done
     restore_retired_evdi || failed=1
     restore_notices || failed=1
@@ -237,12 +242,18 @@ finish_install_set() {
     fi
 }
 
+build_source_notices() {
+    python3 "$PROJECT_DIR/packaging/appimage/source_notices.py" "$staged" "$transaction/notices" || return
+    mkdir -p -- "${notices%/*}"
+}
+
+managed_notices() {
+    [[ -d $notices && ! -L $notices && -f $notices/.blent-source ]]
+}
+
 stage_notices() {
-    if ! is_prebuilt; then
-        python3 "$PROJECT_DIR/packaging/appimage/source_notices.py" "$staged" "$transaction/notices" || return
-        mkdir -p -- "${notices%/*}" || return
-    fi
-    if [[ -d $notices && ! -L $notices && -f $notices/.blent-source ]]; then
+    if ! is_prebuilt; then build_source_notices || return; fi
+    if managed_notices; then
         mv -T -- "$notices" "$transaction/retired-notices" || return
     elif [[ -d $transaction/notices && ( -e $notices || -L $notices ) ]]; then
         error "Refusing to overwrite unmanaged notices at $notices"
@@ -269,6 +280,15 @@ publish_install_set() {
     committed=yes
 }
 
+replace_install_set() {
+    mkdir -- "$staged" "$previous" || return
+    stage_install_binaries "$src_bin" "$staged" || return
+    backup_install_set || return
+    stage_notices || return
+    retire_bundled_evdi || return
+    publish_install_set || return
+}
+
 install_binaries() (
     local target=${BLENT_RELEASE_TARGET:-target} src_bin committed=no
     local transaction="$BIN_DIR/.blent-install.in-progress"
@@ -288,12 +308,7 @@ install_binaries() (
     trap finish_install_set EXIT
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    mkdir -- "$staged" "$previous" || return
-    stage_install_binaries "$src_bin" "$staged" || return
-    backup_install_set || return
-    stage_notices || return
-    retire_bundled_evdi || return
-    publish_install_set || return
+    replace_install_set || return
     info "Binaries installed to $BIN_DIR"
 )
 
