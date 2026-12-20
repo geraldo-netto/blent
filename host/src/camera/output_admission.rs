@@ -73,8 +73,14 @@ fn construct(
     ready: Reply,
     admission: Admission,
 ) -> Result<()> {
-    let result = open_pair(&paths, &stop, &ready)
-        .map(|files| files.map(|files| Devices(Some(Lease { files, admission }))));
+    let result = open_pair(
+        &paths,
+        &stop,
+        &ready,
+        Path::new("/sys/class/video4linux"),
+        Path::new("/usr/local/libexec/blent/provision-webcams"),
+    )
+    .map(|files| files.map(|files| Devices(Some(Lease { files, admission }))));
     // A rejected/late result retires through its already admitted close sponsor.
     let _ = ready.send(result);
     Ok(())
@@ -83,11 +89,17 @@ fn open_pair(
     paths: &[PathBuf; 2],
     stop: &watch::Receiver<bool>,
     ready: &Reply,
+    sysfs: &Path,
+    helper: &Path,
 ) -> Result<Option<Files>> {
     if cancelled(stop, ready) {
         return Ok(None);
     }
     let defaults = CameraOptions::default();
+    if paths == &[defaults.front_device.clone(), defaults.rear_device.clone()] {
+        let mut command = std::process::Command::new("/usr/bin/pkexec");
+        provision_missing(sysfs, paths, helper, &mut command)?;
+    }
     let front = Arc::new(available(
         &paths[0],
         &defaults.front_device,
@@ -115,6 +127,36 @@ fn cancelled(stop: &watch::Receiver<bool>, ready: &Reply) -> bool {
 }
 pub(super) fn stopped(stop: &watch::Receiver<bool>) -> bool {
     *stop.borrow() || stop.has_changed().is_err()
+}
+
+// Only the installed administrator operation can request elevation. It
+// accepts no arguments. The admitted constructor waits for its actual exit
+// even on cancellation. The normal open still verifies identity and locks.
+fn provision_missing(
+    sysfs: &Path,
+    paths: &[PathBuf; 2],
+    helper: &Path,
+    command: &mut std::process::Command,
+) -> Result<()> {
+    for (path, label) in paths.iter().zip(["Blent Front", "Blent Rear"]) {
+        if candidates(sysfs, path, path, label).is_ok() {
+            continue;
+        }
+        anyhow::ensure!(
+            helper.is_file(),
+            "Missing {label}. Install the Linux capacity helper described in docs/cameras.md"
+        );
+        let status = command
+            .arg(helper)
+            .status()
+            .context("Start webcam provisioning with polkit")?;
+        anyhow::ensure!(
+            status.success(),
+            "Webcam provisioning declined or failed ({status})"
+        );
+        break;
+    }
+    Ok(())
 }
 
 fn candidates(

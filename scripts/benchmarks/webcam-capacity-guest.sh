@@ -35,6 +35,17 @@ echo "$names"
 Blent Rear
 Unrelated" ] || poweroff -f
 [ "$(cat /sys/class/video4linux/video20/name)" = Unrelated ] || poweroff -f
+# Keep an independent opener across provisioning and writer exit.
+exec 7</dev/video0
+exec 8<>/dev/video0
+flock -xn 8 || poweroff -f
+exec 8>&-
+sh /ensure || poweroff -f
+if v4l2loopback-ctl delete /dev/video0; then poweroff -f; fi
+exec 8<>/dev/video0
+flock -xn 8 || poweroff -f
+exec 8>&-
+exec 7<&-
 rmmod v4l2loopback && echo CAPACITY_RETIRED
 poweroff -f
 GUEST

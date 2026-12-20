@@ -172,17 +172,18 @@ planned separately.
 
 Install your distribution's `v4l2loopback` module package, ADB and FFmpeg. Module
 installation/loading may require administrator access and Secure Boot signing.
-Load two dedicated virtual webcam devices before starting sharing:
+With both default device preferences, Start checks for the two labels.
+For missing capacity it requests polkit authorization for the
+[installed helper](#optional-linux-capacity-helper) and scans again.
+Without that optional helper, provision both labels in advance. For example,
+when loading a new module with numbers 20 and 21 available, run
 
 ```sh
 sudo modprobe v4l2loopback devices=2 video_nr=20,21 \
   card_label="Blent Front,Blent Rear" exclusive_caps=1,1
 ```
 
-If the module is already loaded with different options, close its consumers
-first, unload it with `sudo modprobe -r v4l2loopback`, then run the load command.
-Do not unload devices another application is using. Blent checks labels
-and takes ownership locks; it does not relabel or replace unrelated webcams.
+Leave existing modules and other applications' devices in place.
 Your user must have read/write access to these nodes, normally through the
 desktop's device-access policy or the `video` group.
 
@@ -326,7 +327,7 @@ On Linux the default paths are preferences. For each lens Blent tries the
 matching **Blent Front** or **Blent Rear** label at the default number first,
 then other matching numbers in ascending order. Nondefault paths are pinned.
 Each opened device must still match its label and grant an exclusive lock.
-If there is no matching output, provision v4l2loopback before starting.
+A nondefault path disables automatic provisioning for the pair.
 
 ### Optional Linux capacity helper
 
@@ -352,3 +353,7 @@ T2747 guest verification uses
 Linux 7.0.0-48 with unrelated video20 admitted two concurrent requests and
 one retry, resulting in exactly one Front and one Rear at video0 and video1.
 Only the disposable guest unloads the test module during teardown.
+
+The T2748 guest held a reader across writer exit and helper retry.
+The driver refused deletion while busy and a replacement writer acquired
+the released lock. Stop never requests deletion, even without a reader.

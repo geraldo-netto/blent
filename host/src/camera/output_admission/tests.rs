@@ -33,7 +33,15 @@ fn t1147_closed_reply_rejects_before_any_configured_path_access() {
         PathBuf::from("/T1147/missing"),
         PathBuf::from("/T1147/unused"),
     ];
-    assert!(open_pair(&paths, &stop, &ready).unwrap().is_none());
+    assert!(open_pair(
+        &paths,
+        &stop,
+        &ready,
+        Path::new("/missing"),
+        Path::new("/missing")
+    )
+    .unwrap()
+    .is_none());
 }
 #[tokio::test]
 async fn t1147_invalid_path_corpus_retires_constructor_and_close_credit() {
@@ -163,4 +171,46 @@ fn t2748_discovery_avoids_occupied_numbers_and_preserves_explicit_paths() {
         candidates(dir.path(), preferred, preferred, "Blent Front").unwrap()[0],
         preferred
     );
+}
+
+#[test]
+fn t2748_missing_defaults_are_created_once_then_rediscovered() {
+    let dir = tempfile::tempdir().unwrap();
+    let sys = dir.path().join("video4linux");
+    let requested = Path::new("/dev/video20");
+    let find = || candidates(&sys, requested, requested, "Blent Front");
+    let helper = dir.path().join("helper");
+    let paths = [requested.to_owned(), PathBuf::from("/dev/video21")];
+    let invoke = || {
+        let mut command = std::process::Command::new("/bin/sh");
+        command.current_dir(dir.path());
+        provision_missing(&sys, &paths, &helper, &mut command)
+    };
+    assert!(invoke().is_err());
+    std::fs::write(&helper, "exit 126").unwrap();
+    assert!(invoke().is_err());
+    std::fs::write(
+        &helper,
+        "set -e
+mkdir -p video4linux/video7 video4linux/video8
+echo 'Blent Front' >video4linux/video7/name
+echo 'Blent Rear' >video4linux/video8/name",
+    )
+    .unwrap();
+    invoke().unwrap();
+    std::fs::remove_file(&helper).unwrap();
+    invoke().unwrap();
+    let found = find().unwrap();
+    assert_eq!(found, vec![PathBuf::from("/dev/video7")]);
+}
+
+#[test]
+fn t2748_default_pair_reports_missing_helper_in_isolated_sysfs() {
+    let (_sender, stop) = watch::channel(false);
+    let (ready, _reply) = oneshot::channel();
+    let options = CameraOptions::default();
+    let paths = [options.front_device, options.rear_device];
+    let dir = tempfile::tempdir().unwrap();
+    let result = open_pair(&paths, &stop, &ready, dir.path(), dir.path());
+    assert!(result.unwrap_err().to_string().contains("capacity helper"));
 }
