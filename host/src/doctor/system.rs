@@ -248,6 +248,21 @@ fn listed(list: &str, name: &str) -> bool {
 }
 
 #[cfg(not(feature = "inproc-encoder"))]
+fn encoder_candidates<'a>(
+    required: &'a str,
+    selected: &crate::capture::CaptureConfig,
+    list: &str,
+) -> Vec<&'a str> {
+    let mut candidates = vec![required];
+    for name in ["h264_vaapi", "h264_nvenc", "libx264"] {
+        if name != required && selected.gpu_policy.allows(name) && listed(list, name) {
+            candidates.push(name);
+        }
+    }
+    candidates
+}
+
+#[cfg(not(feature = "inproc-encoder"))]
 pub(super) async fn verify_encoders<F: std::future::Future<Output = bool>>(
     r: &mut Report,
     requested: &str,
@@ -260,12 +275,7 @@ pub(super) async fn verify_encoders<F: std::future::Future<Output = bool>>(
     } else {
         requested
     };
-    let mut candidates = vec![required];
-    for name in ["h264_vaapi", "h264_nvenc", "libx264"] {
-        if name != required && selected.gpu_policy.allows(name) && listed(list, name) {
-            candidates.push(name);
-        }
-    }
+    let candidates = encoder_candidates(required, selected, list);
     if !candidates.iter().any(|name| name.contains("vaapi")) {
         resolved_node(r, &selected.vaapi_device, false);
     }
