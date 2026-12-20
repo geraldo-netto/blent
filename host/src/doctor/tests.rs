@@ -909,3 +909,34 @@ async fn t2765_inventory_alone_cannot_confirm_nvenc_execution() {
     assert!(output.contains("h264_nvenc: required encoder unavailable"));
     assert!(output.contains("libx264: encoded one frame"));
 }
+
+#[cfg(not(feature = "inproc-encoder"))]
+#[tokio::test]
+async fn t2767_show_resolved_node_only_with_frame_evidence() {
+    for (node, works, detail) in [
+        ("/dev/dri/renderD129", true, "verified /dev/dri/renderD129"),
+        ("/fixture/override", false, "unverified /fixture/override"),
+        ("", false, "unavailable"),
+    ] {
+        let cfg = crate::capture::CaptureConfig {
+            encoder: "auto".into(),
+            vaapi_device: node.into(),
+            ..Default::default()
+        };
+        let mut report = Report::new();
+        super::system::verify_encoders(
+            &mut report,
+            "auto",
+            &cfg,
+            " V....D h264_vaapi H264\n V..... libx264 AVC",
+            |trial| std::future::ready(works || trial.encoder == "libx264"),
+        )
+        .await;
+        let output = report.messages.borrow().join("\n");
+        assert!(
+            output.contains(&format!("VAAPI render node: {detail}")),
+            "{output}"
+        );
+        assert!(output.contains("libx264: encoded one frame"));
+    }
+}

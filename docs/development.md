@@ -439,6 +439,8 @@ and [instance-name parsing](https://android.googlesource.com/platform/packages/m
   The CLI encoder uses the first working node. If none works, Auto retains its
   other candidates and manual VAAPI falls back to software. Changing the GPU
   selector leaves the saved path intact. HEVC supports `ten_bit = true`.
+  `blent doctor` shows the requested path or GPU policy and labels the resolved
+  render node as verified only after an actual VAAPI frame succeeds.
   Pinned selections restrict automatic trials to that VAAPI device and software
   encoders. Explicit incompatible codecs, missing devices and denied access use
   H.264 software; a manual hardware codec receives a bounded isolated encode probe

@@ -128,7 +128,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2767 | open | medium | small | [GitHub #2](https://github.com/geraldo-netto/blent/issues/2) Show the requested and resolved VA-API render node in doctor using T2766 selection evidence. Verify an explicit override, automatic selection of renderD129 and a software fallback. Clearly label an unverified or unavailable device. |
 
 ## Installation and distribution
 

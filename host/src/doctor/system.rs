@@ -125,7 +125,9 @@ async fn check_encoder_availability(r: &mut Report, cfg: &FileConfig) {
     #[cfg(not(feature = "inproc-encoder"))]
     if config::validate_encoder_for_build(&cfg.encoder).is_ok() {
         let mut selected = crate::capture::CaptureConfig::for_daemon(cfg, Default::default(), None);
+        requested_node(r, cfg);
         crate::capture::select_gpu(&mut selected, &cfg.encoding_gpu).await;
+        resolve_alternative(&mut selected, &cfg.encoder, &list).await;
         verify_encoders(
             r,
             &cfg.encoder,
@@ -264,6 +266,9 @@ pub(super) async fn verify_encoders<F: std::future::Future<Output = bool>>(
             candidates.push(name);
         }
     }
+    if !candidates.iter().any(|name| name.contains("vaapi")) {
+        resolved_node(r, &selected.vaapi_device, false);
+    }
     for name in candidates {
         let works = try_encoder(selected, name, list, &probe).await;
         let (level, detail) = match (works, name == required) {
@@ -275,6 +280,9 @@ pub(super) async fn verify_encoders<F: std::future::Future<Output = bool>>(
             (false, false) => (Level::Warn, "alternative unavailable or failed execution"),
         };
         r.line(level, name, detail);
+        if name.contains("vaapi") {
+            resolved_node(r, &selected.vaapi_device, works);
+        }
     }
 }
 
@@ -291,8 +299,48 @@ async fn try_encoder<F: std::future::Future<Output = bool>>(
     let mut trial = selected.clone();
     trial.encoder = name.into();
     if name.contains("vaapi") && trial.vaapi_device.is_empty() {
-        crate::capture::select_gpu(&mut trial, "").await;
-        return trial.encoder == name;
+        return false;
     }
     probe(trial).await
+}
+
+#[cfg(not(feature = "inproc-encoder"))]
+fn requested_node(r: &Report, cfg: &FileConfig) {
+    let request = if !cfg.encoding_gpu.is_empty() {
+        format!("GPU policy {}", cfg.encoding_gpu)
+    } else if cfg.vaapi_device.is_empty() {
+        "automatic".into()
+    } else {
+        cfg.vaapi_device.clone()
+    };
+    r.hint(&format!("Requested VAAPI render node: {request}"));
+}
+
+#[cfg(not(feature = "inproc-encoder"))]
+fn resolved_node(r: &Report, node: &str, works: bool) {
+    let status = match (node.is_empty(), works) {
+        (true, _) => "unavailable".into(),
+        (false, true) => format!("verified {node}"),
+        (false, false) => format!("unverified {node}"),
+    };
+    r.hint(&format!("VAAPI render node: {status}"));
+}
+
+#[cfg(not(feature = "inproc-encoder"))]
+async fn resolve_alternative(
+    selected: &mut crate::capture::CaptureConfig,
+    encoder: &str,
+    list: &str,
+) {
+    if selected.vaapi_device.is_empty()
+        && encoder != "auto"
+        && !encoder.contains("vaapi")
+        && selected.gpu_policy.allows("h264_vaapi")
+        && listed(list, "h264_vaapi")
+    {
+        let mut alternative = selected.clone();
+        alternative.encoder = "h264_vaapi".into();
+        crate::capture::select_gpu(&mut alternative, "").await;
+        selected.vaapi_device = alternative.vaapi_device;
+    }
 }
