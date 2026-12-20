@@ -6,8 +6,7 @@ review responsibility, ownership and behavior too.
 
 ## Run the check
 
-From the repository root, using Python 3.12 and JDK 17 (Python 3.12/JDK 21
-also work locally):
+From the repository root, using Python 3.12 and OpenJDK 21:
 
 ```sh
 python3 -m venv /tmp/blent-complexity-venv
