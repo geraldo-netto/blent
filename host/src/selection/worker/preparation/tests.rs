@@ -443,3 +443,46 @@ async fn t2337_slow_cache_admission_does_not_block_retirement_and_settings() {
     assert_eq!(tx.borrow().encoder, "libx264");
     assert!(delayed.progressed.load(Ordering::Acquire));
 }
+
+#[tokio::test(start_paused = true)]
+async fn t2803_reuse_requires_new_render_receipts_then_monitors_health() {
+    let (mut snapshot, row) = setup();
+    snapshot.decoder_epoch = 7;
+    let tracker = LatencyTracker::new();
+    let evidence = acknowledge(&tracker, &snapshot, &row);
+    let selected = Selected {
+        workers: 0,
+        key: snapshot.selection_key(),
+        encoder: "libx264".into(),
+        decoder: row.decoder.clone(),
+        reason: String::new(),
+        verified: true,
+        calibrating: false,
+    };
+    evidence.remember_avc(&selected);
+    assert!(!evidence.retry_avc(&snapshot));
+    snapshot.decoder_epoch = 9;
+    assert!(!evidence.retry_avc(&snapshot));
+    snapshot.decoders.as_mut().unwrap().scope = Some("9".into());
+    let (tx, _) = watch::channel(snapshot.clone());
+    let mut work = Box::pin(retry_running(&tx, &snapshot, &tracker));
+    assert!(futures_util::poll!(&mut work).is_pending());
+    let receipt = row.decoder.unwrap().receipt();
+    for seq in 3..7 {
+        tracker.on_encoded_for(seq, &evidence);
+        tracker.on_rendered_from(seq, 1000, if seq == 3 { None } else { Some(&receipt) });
+        assert!(futures_util::poll!(&mut work).is_pending());
+        let selection = tx.borrow().selection.clone().unwrap();
+        assert_eq!(selection.verified, seq == 6);
+        assert_eq!(selection.key.epoch, 9);
+    }
+    for seq in 7..10 {
+        tracker.on_encoded_for(seq, &evidence);
+    }
+    tokio::time::timeout(Duration::from_secs(8), work)
+        .await
+        .unwrap();
+    let fallback = tx.borrow().selection.clone().unwrap();
+    assert!(!fallback.verified);
+    assert!(fallback.decoder.is_none());
+}

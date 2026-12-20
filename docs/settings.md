@@ -322,10 +322,13 @@ They have no GUI controls; restart the daemon after editing them.
 | `pause_without_viewer` | `true` | Pause display work when there is no active tablet viewer. |
 | `viewer_grace_secs` | `30` | Seconds the last viewer group stays active after its last tablet viewer leaves. `0` disables the grace period; values above `600` are clamped. |
 
-`viewer_grace_secs` matters only while `pause_without_viewer` is enabled. If a
-tablet viewer reconnects within the grace period, the running capture and
-encoder continue. Blent does not restart the encoder or wake an idle GPU for a
-brief app switch on the tablet. The tradeoff: after a real disconnect, capture
+`viewer_grace_secs` matters only while `pause_without_viewer` is enabled. A
+brief app switch can keep the running capture and encoder alive. Auto can
+retry an already verified H.264 encoder with the same stream settings and
+decoder inventory. The returning controller must report its capabilities
+again and supply three new matching render acknowledgements. Changed
+settings, incompatible capabilities or failed verification can still
+restart encoding. After a real disconnect, capture
 and encoding continue for up to this many seconds. The grace period starts only
 after an authenticated viewer leaves, not at daemon startup.
 

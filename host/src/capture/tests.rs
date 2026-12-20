@@ -904,3 +904,88 @@ async fn t2180_geometry_change_settles_the_original_helper_before_applying_the_n
     assert!(!manager.stream_settings_changed(&settings));
     manager.shutdown().await;
 }
+
+#[cfg(not(feature = "inproc-encoder"))]
+#[test]
+fn t2803_auto_disconnect_keeps_verified_avc_until_fresh_selection() {
+    let mut m = test_manager();
+    let mut s = manager_settings(&m);
+    s.encoder = "auto".into();
+    s.geometry.width = 640;
+    s.geometry.height = 480;
+    s.geometry.fps = 60;
+    s.decoder_epoch = 7;
+    s.decoders = Some(
+        serde_json::from_str(include_str!(
+            "../../../testdata/decoder-capabilities-v2.json"
+        ))
+        .unwrap(),
+    );
+    let stream = blent_config::negotiation::StreamProfile {
+        codec: "h264".into(),
+        format: blent_config::negotiation::Profile {
+            profile: "baseline".into(),
+            level: 31,
+            depth: 8,
+        },
+    };
+    let choice = s.decoders.as_ref().unwrap().choose(&stream, true).unwrap();
+    let selected = crate::selection::Selected {
+        workers: 1,
+        key: s.selection_key(),
+        encoder: "libx264".into(),
+        reason: "verified".into(),
+        verified: true,
+        calibrating: false,
+        decoder: Some(choice.clone()),
+    };
+    s.selection = Some(selected.clone());
+    m.config.apply_stream_key(&s.stream_key());
+    let evidence = m.latency.encoder_started_with_budget(
+        "libx264",
+        selected.key.format,
+        Some(choice.clone()),
+        1,
+        None,
+    );
+    for seq in 0..3 {
+        m.latency.on_encoded_for(seq, &evidence);
+        m.latency.on_rendered_from(seq, 0, Some(&choice.receipt()));
+    }
+    assert!(!m.stream_settings_changed(&s));
+    let mut caps = s.decoders.clone().unwrap();
+    s.clear_decoders();
+    assert!(s.decoder_choice().is_none());
+    assert!(
+        !m.stream_settings_changed(&s),
+        "T2803 disconnect restarted verified AVC"
+    );
+    s.clear_decoders();
+    caps.scope = s.decoder_scope();
+    s.decoders = Some(caps);
+    assert!(!m.stream_settings_changed(&s));
+    let mut changed = s.clone();
+    changed.decoders.as_mut().unwrap().details.clear();
+    assert!(m.stream_settings_changed(&changed));
+    for edit in [
+        (|s: &mut EncoderSettings| s.geometry.width_mm += 1) as fn(&mut EncoderSettings),
+        |s| s.bitrate += 1,
+        |s| s.quality += 1,
+        |s| s.decoder_epoch = u64::MAX,
+        |s| s.encoder = "libx264".into(),
+        |s| s.geometry_ready = false,
+    ] {
+        let mut changed = s.clone();
+        edit(&mut changed);
+        assert!(m.stream_settings_changed(&changed));
+    }
+    s.selection = Some(crate::selection::Selected {
+        key: s.selection_key(),
+        verified: false,
+        calibrating: true,
+        ..selected
+    });
+    assert!(!m.stream_settings_changed(&s));
+    s.selection.as_mut().unwrap().workers = 2;
+    assert!(m.stream_settings_changed(&s));
+}

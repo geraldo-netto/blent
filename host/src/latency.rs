@@ -123,6 +123,8 @@ impl Drop for EncoderActivity {
 /// Delayed acknowledgements from a retired encoder cannot certify its successor.
 #[cfg_attr(feature = "inproc-encoder", allow(dead_code))]
 pub struct EncoderEvidence {
+    /// A retry hint owned by this encoder only. Never authorizes a decoder.
+    verified_avc: std::sync::OnceLock<crate::selection::Key>,
     pub workers: u32,
     pub process_id: Option<u32>,
     pub name: String,
@@ -138,6 +140,51 @@ pub struct EncoderEvidence {
 }
 #[cfg_attr(feature = "inproc-encoder", allow(dead_code))]
 impl EncoderEvidence {
+    pub fn remember_avc(&self, selected: &crate::selection::Selected) {
+        if selected.verified
+            && self.active()
+            && self.rendered() >= 3
+            && self.same_candidate(selected)
+            && crate::media::Codec::from_encoder(&self.name) == crate::media::Codec::H264
+        {
+            self.verified_avc.get_or_init(|| selected.key.clone());
+        }
+    }
+
+    fn same_candidate(&self, selected: &crate::selection::Selected) -> bool {
+        self.decoder.is_some()
+            && self.decoder == selected.decoder
+            && self.name == selected.encoder
+            && self.workers == selected.workers
+            && self.format == selected.key.format
+    }
+
+    /// The returning controller must supply its own scoped inventory. Until
+    /// then only the already running baseline transport may remain alive.
+    pub fn retry_avc(&self, settings: &crate::media::EncoderSettings) -> bool {
+        let Some(old) = self.verified_avc.get() else {
+            return false;
+        };
+        if !self.active()
+            || settings.decoder_epoch <= old.epoch
+            || !settings.decoder_admission_open()
+        {
+            return false;
+        }
+        let mut current = settings.selection_key();
+        if self.format != current.format || old.format != current.format {
+            return false;
+        }
+        let Some(caps) = current.decoders.as_mut() else {
+            return true;
+        };
+        if !settings.decoder_supports(crate::media::Codec::H264) {
+            return false;
+        }
+        caps.scope = old.decoders.as_ref().and_then(|d| d.scope.clone());
+        current.decoders == old.decoders
+    }
+
     pub fn encoded(&self) -> u64 {
         self.encoded.load(Ordering::Relaxed)
     }
@@ -261,6 +308,7 @@ impl LatencyTracker {
         let mut state = self.inner.lock().unwrap();
         state.encoder_epoch = state.encoder_epoch.wrapping_add(1);
         let evidence = Arc::new(EncoderEvidence {
+            verified_avc: Default::default(),
             workers,
             process_id,
             name: name.into(),

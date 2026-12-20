@@ -14,6 +14,7 @@ pub(super) async fn optimize(
     attachment: &dyn ProfileSource,
     scope: &blent::native_scope::Scope,
 ) {
+    retry_running(settings, snapshot, &feedback.rendered).await;
     let cache = cache::Cache::open(base, snapshot, attachment, scope).await;
     optimize_with(
         &HostProbes(base, scope),
@@ -23,6 +24,49 @@ pub(super) async fn optimize(
         cache,
     )
     .await;
+}
+
+async fn retry_running(
+    settings: &watch::Sender<EncoderSettings>,
+    snapshot: &EncoderSettings,
+    latency: &LatencyTracker,
+) {
+    let Some(e) = latency.encoder_evidence().filter(|e| e.retry_avc(snapshot)) else {
+        return;
+    };
+    let key = snapshot.selection_key();
+    if !snapshot.decoder_supports(crate::media::Codec::H264)
+        || !publish_choice(
+            settings,
+            &key,
+            &e.name,
+            "Returning viewer; awaiting fresh render ACKs",
+            e.decoder.clone(),
+            e.workers,
+            Phase::Trial,
+        )
+    {
+        return;
+    }
+    if rendered(latency, &key, &e.name, e.decoder.as_ref(), e.workers).await
+        && publish_choice(
+            settings,
+            &key,
+            &e.name,
+            "Running encoder reverified after reconnect",
+            e.decoder.clone(),
+            e.workers,
+            Phase::Verified,
+        )
+    {
+        super::super::health::failed(latency, &key, &e.name, e.decoder.as_ref()).await;
+    }
+    publish(
+        settings,
+        &key,
+        fallback_encoder(snapshot),
+        "Reconnect verification lost; restoring fallback",
+    );
 }
 
 trait Probes {

@@ -229,7 +229,35 @@ impl CaptureManager {
 
     fn stream_settings_changed(&self, settings: &EncoderSettings) -> bool {
         let stream = self.projected_stream(settings);
-        stream != self.config.stream_key() || self.helper_settings_changed(&stream)
+        let changed = stream != self.config.stream_key() || self.helper_settings_changed(&stream);
+        let Some(evidence) = self.latency.encoder_evidence() else {
+            return changed;
+        };
+        if !changed {
+            if let Some(selected) = settings
+                .selection
+                .as_ref()
+                .filter(|s| settings.selection_matches(&s.key))
+            {
+                evidence.remember_avc(selected);
+            }
+            return false;
+        }
+        !self.awaiting_avc_report(settings, &evidence)
+    }
+
+    fn awaiting_avc_report(
+        &self,
+        settings: &EncoderSettings,
+        evidence: &crate::latency::EncoderEvidence,
+    ) -> bool {
+        settings.encoder == "auto"
+            && settings.geometry_ready
+            && settings.selection.is_none()
+            && settings.geometry == self.config.geometry
+            && self.config.encoder == evidence.name
+            && self.config.decoder == evidence.decoder
+            && evidence.retry_avc(settings)
     }
 
     async fn apply_stream_settings(&mut self, run: &mut CaptureRun) {
