@@ -569,7 +569,7 @@ async fn t2545_outputs_keep_one_black_image_until_both_writes_retire() {
     for rig in [&front, &rear] {
         let written = std::fs::read(rig.path("original")).unwrap();
         assert!(written.len().is_multiple_of(3_110_400));
-        for frame in written.chunks_exact(3_110_400) {
+        for frame in written.as_chunks::<3_110_400>().0 {
             assert!(frame[..2_073_600].iter().all(|v| *v == 16));
             assert!(frame[2_073_600..].iter().all(|v| *v == 128));
         }
