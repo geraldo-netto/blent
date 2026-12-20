@@ -92,7 +92,11 @@ fn t1186_paused_native_admission_and_pacing_boundaries() {
 #[should_panic(expected = "helper regression 5: command timed out")]
 fn t2506_stalled_helper_fails_by_case_name() {
     let harness = Harness(tempfile::tempdir().unwrap());
-    std::os::unix::fs::symlink("/bin/sleep", harness.0.path().join("helper-test")).unwrap();
+    // T2780: multicall coreutils rejects a different executable basename.
+    use std::os::unix::fs::PermissionsExt;
+    let helper = harness.0.path().join("helper-test");
+    std::fs::write(&helper, "#!/bin/sh\nexec /bin/sleep \"$@\"\n").unwrap();
+    std::fs::set_permissions(helper, std::fs::Permissions::from_mode(0o700)).unwrap();
     harness.run_with_deadline("5", Duration::from_millis(100));
 }
 
