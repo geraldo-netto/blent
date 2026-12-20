@@ -3231,3 +3231,26 @@ callbacks, output intervals and thermal status with an ordinary run on the
 same lens. Distinct timestamps alone cannot establish distinct scene content.
 After rejection or interruption, verify actual device closure and repeat the
 regular case before qualifying a lens. No high-speed mode is enabled in the app.
+
+### T2531 · Linux camera output memory, 20 December 2026
+
+Run `bash scripts/benchmarks/camera-queue-guest.sh /path/to/vmlinuz` with
+a readable kernel matching the installed modules, static BusyBox, static libc,
+QEMU, cpio and zstd. The VM has no network or host webcam. Its only video node
+is a disposable **Blent Queue Trial**. Require the module retirement marker
+before treating a run as complete.
+
+On Ubuntu 7.0.0-48-generic with the installed v4l2loopback 0.15.3 module,
+the guest accepted 1280×720 single-planar YU12 with stride 1280, 1,382,400
+bytes, limited-range 601 and 709 transfer. VIDEO_OUTPUT REQBUFS with two
+DMA-BUF slots returned EINVAL both before and after format selection.
+The module unloaded after close. The current FFmpeg stdout pipe also supplies
+CPU bytes without an exportable buffer. No supported sharing path exists for
+this pair. Keep the write path. Tuning and preview read pixels on the CPU and
+black refresh needs a separately owned initialized frame.
+
+Reconsider only with an exporting decoder and proven queue import for the
+same plane offsets, strides, color and synchronization. Finish CPU access and
+all preview loans before QBUF, then retain the imported buffer and descriptors
+until DQBUF or confirmed queue shutdown. Compare copies and latency only after
+those conditions hold.
