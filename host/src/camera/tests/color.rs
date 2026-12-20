@@ -7,8 +7,17 @@ async fn encoded_color(
     primaries: &str,
     transfer: &str,
 ) -> Vec<u8> {
-    let filters =
-        format!("scale=in_color_matrix=bt601:out_color_matrix={matrix}:out_range={range}");
+    // FFmpeg 8 can drop encoder-only tags on the scale path. Tag the
+    // filtered frames as well. setparams calls gamma 2.8 "bt470bg".
+    let trc = if transfer == "gamma28" {
+        "bt470bg"
+    } else {
+        transfer
+    };
+    let filters = format!(
+        "scale=in_color_matrix=bt601:out_color_matrix={matrix}:out_range={range},\
+         setparams=color_primaries={primaries}:color_trc={trc}"
+    );
     let tag = if matrix == "bt601" {
         "smpte170m"
     } else {
@@ -135,5 +144,39 @@ async fn t1461_sdr_transfer_and_mixed_primaries_are_normalized() {
                 "T1461 {primaries}/{transfer}: {actual:?}"
             );
         }
+    }
+}
+
+#[tokio::test]
+async fn t2756_color_fixture_signals_primaries_and_transfer_before_normalization() {
+    use crate::annex_scan::{annex_b_offsets, NAL_TYPE_SPS};
+    use h264_reader::nal::{sps::SeqParameterSet, Nal, RefNal};
+
+    for (primaries, transfer, expected) in [
+        ("bt709", "bt709", (1, 1)),
+        ("bt709", "iec61966-2-1", (1, 13)),
+        ("smpte170m", "bt709", (6, 1)),
+        ("bt470bg", "gamma28", (5, 5)),
+    ] {
+        let bytes = encoded_color("0x4080c0", "bt709", "tv", primaries, transfer).await;
+        let mut offsets = annex_b_offsets(&bytes);
+        let (_, start) = offsets
+            .find(|&(_, i)| bytes[i] & 31 == NAL_TYPE_SPS)
+            .unwrap();
+        let (end, _) = offsets.next().unwrap();
+        let nal = RefNal::new(&bytes[start..end], &[], true);
+        let sps = SeqParameterSet::from_bits(nal.rbsp_bits()).unwrap();
+        let color = sps
+            .vui_parameters
+            .unwrap()
+            .video_signal_type
+            .unwrap()
+            .colour_description
+            .unwrap();
+        assert_eq!(
+            (color.colour_primaries, color.transfer_characteristics),
+            expected,
+            "{primaries}/{transfer}"
+        );
     }
 }
