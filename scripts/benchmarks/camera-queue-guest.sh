@@ -22,8 +22,10 @@ insmod /mc.ko
 insmod /videodev.ko
 insmod /v4l2loopback.ko devices=1 video_nr=42 'card_label="Blent Queue Trial"' exclusive_caps=1
 cat /sys/class/video4linux/video42/name
-/probe /dev/video42
-echo "probe status=$?"
+for mode in dma write mmap stop mmap write; do
+    /probe /dev/video42 "$mode"
+    echo "$mode status=$?"
+done
 rmmod v4l2loopback && echo QUEUE_RETIRED
 poweroff -f
 GUEST

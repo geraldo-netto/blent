@@ -3254,3 +3254,23 @@ same plane offsets, strides, color and synchronization. Finish CPU access and
 all preview loans before QBUF, then retain the imported buffer and descriptors
 until DQBUF or confirmed queue shutdown. Compare copies and latency only after
 those conditions hold.
+
+### T2621 · Disposable MMAP output
+
+The same guest script compares one 720p buffer at a time, in write, MMAP,
+queued cancellation, MMAP, write order. Each timed run fills 240 YU12 frames,
+including initial and final black refreshes. The 20 December run measured
+36.38 and 35.69 µs/frame for fill plus write, and 12.36 and 12.37 µs/frame
+for direct fill plus queue and dequeue. Both MMAP runs returned all 240
+buffers. A separate queued stop completed STREAMOFF, unmap and buffer release,
+and the next open succeeded. The guest unloaded the module.
+
+This measures guest producer work with synthetic fills and no reader or
+preview. It does not measure Blent delivery latency. Retain the current writer.
+A mapped producer must validate stride, planes, size and color, finish preview
+conversion into separately owned pixels before queueing, and never access
+queued storage until that exact index returns or streaming is proven stopped.
+On any queue failure, stop and retire the original mapping and file before
+starting again. The trial exits on teardown failure so the guest can reclaim
+the mapping. A live implementation must also handle readers that retain frames,
+slow conversion and failures during session cancellation.

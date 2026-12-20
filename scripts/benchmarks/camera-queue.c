@@ -82,16 +82,97 @@ static int probe(int fd)
     return ioctl(fd, VIDIOC_REQBUFS, &request) || !count;
 }
 
+#include <sys/mman.h>
+#include <time.h>
+enum { FRAMES = 240 };
+
+static long long nanos(void)
+{
+    struct timespec t;
+    if (clock_gettime(CLOCK_MONOTONIC, &t)) exit(2);
+    return t.tv_sec * 1000000000LL + t.tv_nsec;
+}
+
+static void fill(unsigned char *dst, int i)
+{
+    // A black refresh at each end. No borrowed view outlives this call.
+    memset(dst, i == 0 || i == FRAMES-1 ? 16 : 16 + i%220, Y);
+    memset(dst + Y, 128, BYTES-Y);
+}
+
+static int baseline(int fd)
+{
+    static unsigned char pixels[BYTES];
+    long long start = nanos();
+    for (int i=0; i<FRAMES; i++) {
+        fill(pixels, i);
+        if (write(fd, pixels, BYTES) != BYTES) return 1;
+    }
+    printf("fill + write ns/frame=%lld\n",(nanos()-start)/FRAMES);
+    return 0;
+}
+
+static int roundtrip(int fd, void *map, int frame)
+{
+    struct v4l2_buffer b = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT,
+        .memory = V4L2_MEMORY_MMAP, .index = 0, .bytesused = BYTES };
+    fill(map, frame);
+    if (ioctl(fd, VIDIOC_QBUF, &b)) return 1;
+    if (!frame && ioctl(fd, VIDIOC_STREAMON, &b.type)) return 1;
+    if (ioctl(fd, VIDIOC_DQBUF, &b)) return 1;
+    return b.index != 0 || (b.flags & V4L2_BUF_FLAG_ERROR);
+}
+
+static int run_frames(int fd, void *map, int abort_queued)
+{
+    if (abort_queued) {
+        struct v4l2_buffer b = { .type = V4L2_BUF_TYPE_VIDEO_OUTPUT,
+            .memory = V4L2_MEMORY_MMAP, .bytesused = BYTES };
+        fill(map,0);
+        if (ioctl(fd,VIDIOC_QBUF,&b) || ioctl(fd,VIDIOC_STREAMON,&b.type)) return 0;
+        puts("Simulated stop while queued");
+        return 1;
+    }
+    int i = 0;
+    long long start = nanos();
+    while (i < FRAMES && !roundtrip(fd, map, i)) i++;
+    long long elapsed = nanos() - start;
+    printf("MMAP dequeued=%d elapsed_ns=%lld\n",i,elapsed);
+    if (i != FRAMES) perror("incomplete queue cycle");
+    return i == FRAMES;
+}
+
+static int mapped(int fd, int abort_queued)
+{
+    struct v4l2_requestbuffers r = { .count = 1, .type = V4L2_BUF_TYPE_VIDEO_OUTPUT,
+        .memory = V4L2_MEMORY_MMAP };
+    if (ioctl(fd, VIDIOC_REQBUFS, &r) || r.count != 1) return 1;
+    struct v4l2_buffer b = { .type = r.type, .memory = r.memory };
+    if (ioctl(fd, VIDIOC_QUERYBUF, &b) || b.length < BYTES) return 1;
+    void *map = mmap(NULL,b.length,PROT_READ|PROT_WRITE,MAP_SHARED,fd,b.m.offset);
+    if (map == MAP_FAILED) return 1;
+    int ok = run_frames(fd, map, abort_queued);
+    if (ioctl(fd, VIDIOC_STREAMOFF, &r.type)) return 1;
+    if (munmap(map,b.length)) return 1;
+    r.count = 0;
+    return ioctl(fd, VIDIOC_REQBUFS, &r) || !ok;
+}
+
 int main(int argc, char **argv)
 {
-    if (argc != 2 || strncmp(argv[1], "/dev/video", 10)) return 2;
+    if (argc != 3 || strncmp(argv[1], "/dev/video", 10)) return 2;
     const char *number = argv[1]+10;
     if (!*number || number[strspn(number, "0123456789")]) return 2;
     int fd = open(argv[1], O_RDWR | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) { perror("open"); return 2; }
     int result = 2;
     if (isolated(fd) && !flock(fd, LOCK_EX | LOCK_NB) && output(fd) && configure(fd))
-        result = probe(fd);
+    {
+        if (!strcmp(argv[2], "dma")) result = probe(fd);
+        if (!strcmp(argv[2], "write")) result = baseline(fd);
+        if (!strcmp(argv[2], "mmap")) result = mapped(fd,0);
+        if (!strcmp(argv[2], "stop")) result = mapped(fd,1);
+    }
     else
         fprintf(stderr, "Require a dedicated, unused " LABEL " streaming output\n");
     if (close(fd)) return 1;
