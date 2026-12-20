@@ -233,6 +233,11 @@ flock "$FIXTURE/count" sh -c 'echo $(($(cat "$1") + $2)) > "$1"' sh "$FIXTURE/co
                 self.assertIn(['tee', '/sys/devices/evdi/add'], trace)
                 self.assertIn('reboot', result.stderr)
 
+    def test_t2749_privileged_display_entry_rejects_paths_and_unbounded_counts(self):
+        script = REPO / 'scripts/provision-display.sh'
+        for args in [[], ['1', '/tmp'], ['0'], ['5'], ['-1'], [''], ['4 '], ['2147483648']]:
+            self.assertEqual(subprocess.run(['/bin/sh', script, *args]).returncode, 2)
+
     def test_t497_invalid_capacity_never_runs_system_commands(self):
         for value in ['0', '5', '-1', '2.0', '4294967295', 'invalid']:
             with self.subTest(value=value):

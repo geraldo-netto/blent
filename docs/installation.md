@@ -149,6 +149,25 @@ Boot options apply at the next module load. This guard avoids Blent-triggered
 hot-add under detected Xorg or Xwayland; it cannot prevent an external display server from
 starting concurrently or cure unrelated driver/compositor faults.
 
+### Optional on-demand display capacity
+
+For installations where automatic module loading is appropriate, an
+administrator can install the reviewed helper pair in a root-controlled
+directory. This opt-in applies to daemon starts, including service starts.
+
+```sh
+sudo install -D -o root -g root -m 0755 scripts/setup-evdi.sh /usr/local/libexec/blent/setup-evdi.sh
+sudo install -D -o root -g root -m 0755 scripts/provision-display.sh /usr/local/libexec/blent/provision-display
+```
+
+With missing capacity and no detected X server, a display start requests
+polkit authorization for the configured limit (1–4). The fixed operation
+accepts only that count. It uses guarded setup without changing boot
+options. An unavailable helper, refusal or unsafe seat leaves existing
+cards available. Remove the provision-display entry to disable the request.
+Keep boot capacity on Xorg and Wayland with Xwayland. Compositor hot-add
+acceptance remains pending.
+
 ### Change the number of tablet displays
 
 Each tablet slot needs its own EVDI device. Setup prepares one by default, which

@@ -25,7 +25,7 @@ def essential_script(path):
     return str(path) in {
         'scripts/build-release.sh', 'scripts/archive-linux-bundle.sh', 'scripts/release-lock.sh',
         'scripts/copy-distribution-docs.sh',
-        'scripts/user-registration.sh', 'scripts/install.sh', 'scripts/setup-system.sh', 'scripts/config-file.sh', 'scripts/gpu-boot-order.sh', 'scripts/setup-evdi.sh', 'scripts/provision-webcams.sh', 'scripts/stage-linux-bundle.sh',
+        'scripts/user-registration.sh', 'scripts/install.sh', 'scripts/setup-system.sh', 'scripts/config-file.sh', 'scripts/gpu-boot-order.sh', 'scripts/setup-evdi.sh', 'scripts/provision-webcams.sh', 'scripts/provision-display.sh', 'scripts/stage-linux-bundle.sh',
         'scripts/verify-release-apk.py', 'scripts/write-desktop-entry.sh', 'scripts/write-systemd-service.sh',
         'scripts/ci/build-artifacts.sh', 'scripts/ci/build-arch-package.sh',
         'scripts/ci/verify-portability.py',

@@ -3456,3 +3456,15 @@ software replays then delivered all 120 distinct frames. This tests startup
 recovery in the harness. Production remains software only. Every reader
 byte matched and stream hashes matched software per rate. No consistent
 CPU improvement and both GPUs increased p95. Keep software decoding.
+
+### T2749 · Native EVDI lifecycle in a disposable guest
+
+Build the debug blent-edid tool, then run
+`bash scripts/benchmarks/display-capacity-guest.sh KERNEL` with a
+matching kernel and compressed modules. Linux 7.0.0-48 under QEMU TCG
+started without EVDI. Guarded setup loaded the driver and provided one
+device. The production card acquisition code and libevdi 1.14.15 opened
+card0 three times. Each 1280×720 connection changed the kernel connector
+from disconnected to connected, then back on disconnect and close. Count
+remained one. No desktop compositor, physical displays or user input were
+attached to the guest. The experiment cannot certify live DRM hot-add.

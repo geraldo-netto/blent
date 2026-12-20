@@ -14,6 +14,7 @@ use tokio::sync::watch;
 use tracing::{info, warn};
 
 mod auxiliary;
+mod display;
 mod startup;
 
 pub(crate) async fn run_daemon_with<S, F>(
@@ -32,6 +33,11 @@ where
         settings.saved.scheduling_priority,
         publication,
     )?;
+    display::prepare(
+        &settings.effective,
+        std::path::Path::new("/usr/local/libexec/blent/provision-display"),
+    )
+    .await;
     settings_persistence::heal_config(settings.needs_repair);
     blent_config::linux::pipe::publish_current()?;
     let mut capture =
