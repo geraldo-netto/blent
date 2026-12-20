@@ -360,9 +360,17 @@ sudo install -D -o root -g root -m 0755 scripts/provision-webcams.sh /usr/local/
 Keep the directory and all parents under administrator control. The helper
 accepts no arguments. It can load v4l2loopback with zero initial devices
 and adds only missing Front and Rear labels with exclusive capabilities.
-Concurrent creators lock the same module directory. The operation never
-deletes devices or unloads modules. An interrupted creation may leave idle
-capacity for the next request. Session ownership is the lock on each open
+Concurrent creators lock the same module directory. Where udevadm is
+installed, the helper requires its `wait` command and waits up to five
+seconds for udev to initialize both labelled nodes before returning
+success. A timeout fails provisioning. On systems without udevadm the
+device manager must provide access independently. The helper does not
+grant access or change permissions. Check group membership and local
+device rules if the unprivileged user still cannot open both endpoints.
+
+The operation never deletes devices or unloads modules. An interrupted
+creation may leave idle capacity for the next request. Session ownership
+is the lock on each open
 file description. The last worker to close it releases that claim even on
 process death. Existing readers and unrelated kernel devices survive.
 
@@ -371,6 +379,11 @@ T2747 guest verification uses
 Linux 7.0.0-48 with unrelated video20 admitted two concurrent requests and
 one retry, resulting in exactly one Front and one Rear at video0 and video1.
 Only the disposable guest unloads the test module during teardown.
+
+T2824 tested three fresh loads under systemd-udevd 259.9 in QEMU.
+After each provisioning request, a non-root member of the video group
+immediately opened and exclusively locked both nodes. The guest applied
+its own video group and 0660 device rules.
 
 The T2748 guest held a reader across writer exit and helper retry.
 The driver refused deletion while busy and a replacement writer acquired

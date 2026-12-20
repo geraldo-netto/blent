@@ -15,6 +15,11 @@ v4l2loopback-ctl() {
     echo "$5" > "$video_root/video$index/name"
     index=$((index+1))
 }
+udevadm() {
+    echo "$*" >> "$video_root/waits"
+    [ -f "$video_root/video31/name" ] && [ -f "$video_root/video32/name" ] || return 2
+    [ "$fail" != timeout ]
+}
 index=$2
 fail=$3
 webcam_capacity 9<"$video_root"
@@ -39,3 +44,16 @@ class WebcamCapacity(unittest.TestCase):
             self.assertEqual(label.read_text(), 'Other')
             self.assertEqual((root/'requests').read_text().splitlines(),
                              ['add -x 1 -n Blent Front'] + ['add -x 1 -n Blent Rear'] * 2)
+
+    def test_t2824_waits_for_both_endpoint_permissions_before_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'video20').mkdir()
+            (root/'video20/name').write_text('Unrelated')
+            source = SCRIPT.split('[ "$#"')[0] + MOCK
+            self.assertEqual(run(source, [root, 31, 'timeout']).returncode, 1)
+            run(source, [root, 33, ''], check=True)
+            self.assertEqual((root/'waits').read_text().splitlines(),
+                             ['wait --timeout=5 --initialized=yes /dev/video31 /dev/video32'] * 2)
+            self.assertEqual((root/'requests').read_text().splitlines(),
+                             ['add -x 1 -n Blent Front', 'add -x 1 -n Blent Rear'])
