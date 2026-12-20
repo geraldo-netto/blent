@@ -52,7 +52,7 @@ fn main() {
     let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(workers).enable_all().build().unwrap();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let address = listener.local_addr().unwrap();
-    let (sender, rx) = video_queue::channel(8, Default::default());
+    let (sender, rx) = video_queue::channel(video_queue::QUEUE_PACKETS, Default::default(), Duration::ZERO);
     let before = resource_usage(libc::RUSAGE_SELF);
     let start = Instant::now() + Duration::from_millis(50);
     let reader = std::thread::spawn(move || receiver(listener, start));
