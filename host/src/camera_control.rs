@@ -125,9 +125,12 @@ impl Report {
         let Some(ticket) = ticket else { return false };
         let frame = build();
         let mut committed = false;
-        self.publish(|| committed = sink.commit(ticket.clone(), frame));
+        self.publish(|| committed = sink.commit(ticket.clone(), frame.clone()));
         // Never call into the desktop while holding visibility or session locks.
         if committed {
+            if let Some(frame) = frame {
+                frame.published();
+            }
             ticket();
         }
         true

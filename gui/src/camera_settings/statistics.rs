@@ -24,7 +24,7 @@ fn rate(value: Option<f32>) -> String {
     )
 }
 
-fn lines(stats: &CameraStatistics) -> [String; 5] {
+fn lines(stats: &CameraStatistics) -> [String; 7] {
     let age = stats.output_age.map_or_else(
         || "stale or unavailable".into(),
         |[p50, p95]| {
@@ -50,6 +50,21 @@ fn lines(stats: &CameraStatistics) -> [String; 5] {
             "This connection · Pool drops {} · Skipped IDs {} · Repeat writes {}",
             stats.pool_drops, stats.skipped, stats.repeats
         ),
+        format!(
+            "Preview published {} · Texture updates {}",
+            rate(stats.published_fps),
+            rate(stats.uploaded_fps)
+        ),
+        stats.upload_age.map_or_else(
+            || "Texture delay unavailable".into(),
+            |[p50, p95]| {
+                format!(
+                    "Publication to texture update · p50 / p95 {:.1} / {:.1} ms",
+                    p50.as_secs_f64() * 1000.,
+                    p95.as_secs_f64() * 1000.
+                )
+            },
+        ),
         "Skipped IDs include earlier pool drops. Meet delivery is unknown.".into(),
     ]
 }
@@ -63,6 +78,9 @@ fn t2762_independent_stream_rates_and_expired_latency() {
         pool_drops: 1,
         skipped: 5,
         repeats: 2,
+        published_fps: None,
+        uploaded_fps: None,
+        upload_age: None,
         output_age: Some([2, 10].map(std::time::Duration::from_millis)),
     };
     let live = lines(&stats);

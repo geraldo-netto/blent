@@ -321,6 +321,10 @@ async fn frame_status(frames: &[outputs::Frames; 2], options: &CameraOptions, st
                 frame.published.into_std(),
             )
             .ok()
+            .map(|preview| match &frame.tracking {
+                Some((_, metrics)) => preview.with_timing(metrics.clone()),
+                None => preview,
+            })
             .map(std::sync::Arc::new)
         });
     }

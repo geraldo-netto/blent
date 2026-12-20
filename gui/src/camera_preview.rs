@@ -70,6 +70,7 @@ impl Preview {
             self.texture =
                 Some(context.load_texture("camera-preview", image, egui::TextureOptions::LINEAR));
         }
+        frame.uploaded();
         self.frame = Some(frame);
     }
 }

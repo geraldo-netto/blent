@@ -316,3 +316,8 @@ reconnection. Hiding the preview leaves the output measurements running.
 Output latency starts when the host publishes a transformed frame. It excludes
 sensor, encoder, transport and decoder delay. A successful write cannot establish
 the rate observed by an application such as Meet.
+
+Compare **Preview published** with **Texture updates**. A lower texture rate
+with stable low delay indicates skipped thumbnails. Increasing texture age
+indicates the GUI is falling behind. Texture updates measure submission to egui.
+Display scanout and compositor presentation are outside this measurement.

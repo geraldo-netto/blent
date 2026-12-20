@@ -6,10 +6,10 @@ use tokio::time::Instant;
 const WINDOW: Duration = Duration::from_secs(2);
 const LIMIT: usize = 256;
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub(crate) struct Metrics(Mutex<Counters>);
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Counters {
     decoded: u64,
     exhausted: u64,
@@ -18,9 +18,11 @@ struct Counters {
     repeats: u64,
     decode: Window,
     write: Window,
+    published: Window,
+    uploaded: Window,
 }
 
-#[derive(Default)]
+#[derive(Debug, Default)]
 struct Window(VecDeque<(Instant, Duration)>);
 
 impl Window {
@@ -48,6 +50,25 @@ impl Window {
         let n = ages.len().checked_sub(1)?;
         ages.sort_unstable();
         Some([ages[n / 2], ages[(n * 95).div_ceil(100)]])
+    }
+}
+
+impl blent_config::camera::PreviewTiming for Metrics {
+    fn published(&self, created: std::time::Instant) {
+        let now = Instant::now();
+        self.0
+            .lock()
+            .unwrap()
+            .published
+            .record(now, now.saturating_duration_since(created.into()));
+    }
+    fn uploaded(&self, created: std::time::Instant) {
+        let now = Instant::now();
+        self.0
+            .lock()
+            .unwrap()
+            .uploaded
+            .record(now, now.saturating_duration_since(created.into()));
     }
 }
 
@@ -81,6 +102,9 @@ impl Metrics {
             pool_drops: c.exhausted,
             skipped: c.skipped,
             repeats: c.repeats,
+            published_fps: c.published.fps(now),
+            uploaded_fps: c.uploaded.fps(now),
+            upload_age: c.uploaded.ages(now),
             output_age: c.write.ages(now),
         }
     }
@@ -120,4 +144,26 @@ fn t2757_paced_writes_duplicate_pool_loss_stall_and_reconnect() {
         m.decoded(now, false);
     }
     assert_eq!(m.0.lock().unwrap().decode.0.len(), LIMIT);
+}
+
+#[test]
+fn t2754_hidden_preview_does_not_suspend_output_or_count_unshown_thumbnails() {
+    use blent_config::camera::{CameraPreview, Lens};
+    let metrics = std::sync::Arc::new(Metrics::default());
+    let now = Instant::now();
+    metrics.written(metrics.decoded(now, false), now, now);
+    let hidden = metrics.snapshot(now, 30);
+    assert_eq!((hidden.output_fps, hidden.published_fps), (Some(0.5), None));
+    let frame = CameraPreview::new(Lens::Rear, [1, 1], vec![0; 4])
+        .unwrap()
+        .with_timing(metrics.clone());
+    frame.published();
+    assert!(metrics.snapshot(Instant::now(), 30).upload_age.is_none());
+    frame.uploaded();
+    let live = metrics.snapshot(Instant::now(), 30);
+    assert_eq!(
+        (live.published_fps, live.uploaded_fps),
+        (Some(0.5), Some(0.5))
+    );
+    assert!(live.upload_age.is_some());
 }

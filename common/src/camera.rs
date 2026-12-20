@@ -14,7 +14,7 @@ pub mod connection;
 pub mod geometry;
 mod preview;
 pub mod stop;
-pub use preview::CameraPreview;
+pub use preview::{CameraPreview, PreviewTiming};
 /// Wake the visible preview after publishing a new thumbnail.
 pub type PreviewWake = Arc<dyn Fn() + Send + Sync>;
 pub const FRESH_FRAME_AGE: std::time::Duration = std::time::Duration::from_secs(2);
@@ -390,5 +390,8 @@ pub struct CameraStatistics {
     pub pool_drops: u64,
     pub skipped: u64,
     pub repeats: u64,
+    pub published_fps: Option<f32>,
+    pub uploaded_fps: Option<f32>,
+    pub upload_age: Option<[std::time::Duration; 2]>,
     pub output_age: Option<[std::time::Duration; 2]>,
 }

@@ -2,6 +2,12 @@
 use super::Lens;
 use anyhow::{ensure, Result};
 
+/// The original peer owns measurements even when a thumbnail outlives it.
+pub trait PreviewTiming: std::fmt::Debug + Send + Sync {
+    fn published(&self, created: std::time::Instant);
+    fn uploaded(&self, created: std::time::Instant);
+}
+
 const SIDE: usize = 640;
 
 #[derive(Debug)]
@@ -10,6 +16,7 @@ pub struct CameraPreview {
     size: [usize; 2],
     rgba: Vec<u8>,
     guaranteed_opaque: bool,
+    timing: Option<std::sync::Arc<dyn PreviewTiming>>,
     created: std::time::Instant,
 }
 
@@ -28,8 +35,23 @@ impl CameraPreview {
             size,
             rgba,
             guaranteed_opaque: false,
+            timing: None,
             created: std::time::Instant::now(),
         })
+    }
+    pub fn with_timing(mut self, timing: std::sync::Arc<dyn PreviewTiming>) -> Self {
+        self.timing = Some(timing);
+        self
+    }
+    pub fn published(&self) {
+        if let Some(timing) = &self.timing {
+            timing.published(self.created);
+        }
+    }
+    pub fn uploaded(&self) {
+        if let Some(timing) = &self.timing {
+            timing.uploaded(self.created);
+        }
     }
     pub fn fresh(&self) -> bool {
         std::time::Instant::now()
