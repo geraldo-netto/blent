@@ -58,6 +58,12 @@ pub fn open_device(path: &Path, label: &str) -> Result<File> {
         std::fs::read_to_string(name)?.trim() == label,
         "camera output must be labelled {label}"
     );
+    claim_output(file)
+}
+
+/// Lock the open description. A duplicated file in a retiring native worker
+/// must continue to exclude replacement sessions after the creator exits.
+fn claim_output(file: File) -> Result<File> {
     let locked = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
     ensure!(
         locked == 0,
@@ -142,4 +148,20 @@ mod tests {
         assert!(open_device(&path, "Blent Front").is_err());
         assert!(open_device(Path::new("/dev/null"), "Blent Front").is_err());
     }
+}
+
+#[test]
+fn t2747_native_output_is_exclusive_through_last_duplicate_and_partial_start() {
+    let first = tempfile::NamedTempFile::new().unwrap();
+    let other = tempfile::NamedTempFile::new().unwrap();
+    let original = claim_output(first.reopen().unwrap()).unwrap();
+    let worker = original.try_clone().unwrap();
+    drop(original);
+    let unrelated = claim_output(other.reopen().unwrap()).unwrap();
+    assert!(claim_output(first.reopen().unwrap()).is_err());
+    drop(worker);
+    let _next = claim_output(first.reopen().unwrap()).unwrap();
+    assert!(claim_output(other.reopen().unwrap()).is_err());
+    drop(unrelated);
+    assert!(claim_output(other.reopen().unwrap()).is_ok());
 }

@@ -245,6 +245,38 @@ mod tests {
     use super::*;
     use crate::connection::pairing::PeerId;
     #[test]
+    fn t2747_partial_start_and_reconnection_cannot_retire_a_different_owner() {
+        let session = |epoch| {
+            Resources::new(Ticket {
+                epoch,
+                peer: PeerId::parse("ab".repeat(32)).unwrap(),
+            })
+            .unwrap()
+        };
+        let mut old = session(1);
+        let display = old.begin(Resource::DisplaySession, 1, 0, 10).unwrap();
+        old.prepared(&display, 1).unwrap();
+        old.start_commit(&display, 2).unwrap();
+        old.commit(&display, 3).unwrap();
+        assert!(old.admitted(&display, 4).unwrap());
+        let camera = old.begin(Resource::Camera, 2, 4, 10).unwrap();
+        assert!(old.begin(Resource::Camera, 3, 5, 10).is_err());
+        assert!(old.current(&display));
+        old.disconnect();
+        let mut next = session(2);
+        let replacement = next.begin(Resource::Camera, 2, 0, 10).unwrap();
+        assert!(next.native_retired(&camera).is_err());
+        assert!(old.native_retired(&replacement).is_err());
+        assert!(old.finish(&camera).is_err());
+        old.native_retired(&camera).unwrap();
+        old.finish(&camera).unwrap();
+        old.native_retired(&display).unwrap();
+        assert!(old.finish(&display).is_err());
+        old.channels_retired(&display).unwrap();
+        old.finish(&display).unwrap();
+        next.prepared(&replacement, 1).unwrap();
+    }
+    #[test]
     fn t851_request_and_generation_exhaustion_never_wrap() {
         let mut resources = Resources::new(Ticket {
             epoch: 1,
