@@ -38,7 +38,7 @@ int libusb_bulk_transfer(libusb_device_handle *value,unsigned char endpoint,
 static void report_bulk(void) { fprintf(stderr,"calls=%d\n",calls); }
 int main(int argc,char **argv) {
     assert(argc==2); mode=atoi(argv[1]); assert(!atexit(report_bulk));
-    accessory_usb usb={.output=2}; unsigned char data[4]="test";
+    accessory_usb usb={.output=2}; unsigned char data[4]={'t','e','s','t'};
     if (mode == 3 || mode == 9) accessory_write(&usb, data, 4);
     else probe_read(&usb, data, mode == 6 ? 0 : 4);
     return 0;
