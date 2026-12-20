@@ -327,3 +327,32 @@ fn lifetime() -> SourceLifetime {
             .unwrap(),
     )
 }
+
+#[test]
+fn t2811_dpms_worker_keeps_original_image_across_upgrade() {
+    let path = std::env::current_exe().unwrap();
+    if std::env::var_os("BLENT_T2811_COPY").as_deref() == Some(path.as_os_str()) {
+        std::fs::remove_file(&path).unwrap();
+        let program = Program::current(Settings::default()).unwrap();
+        let output = std::process::Command::new(program.executable)
+            .arg("--list")
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        assert!(String::from_utf8_lossy(&output.stdout).contains("t2811_dpms"));
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let copy = dir.path().join("activity");
+    std::fs::copy(path, &copy).unwrap();
+    let result = std::process::Command::new(&copy)
+        .env("BLENT_T2811_COPY", &copy)
+        .arg("t2811_dpms")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stdout)
+    );
+}

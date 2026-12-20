@@ -22,7 +22,8 @@ impl Program {
             .max(Duration::from_nanos(1))
             .min(Duration::from_millis(maximum as u64));
         Ok(Self {
-            executable: std::env::current_exe()?,
+            // The installed path can be replaced while the service is running.
+            executable: "/proc/self/exe".into(),
             arguments: vec![
                 "--blent-activity-dpms".into(),
                 interval.as_nanos().to_string().into(),
