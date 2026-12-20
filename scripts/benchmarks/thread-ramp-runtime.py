@@ -5,12 +5,15 @@ import json
 from pathlib import Path
 import shutil
 import subprocess
+import tomllib
 from native_benchmark import build_crate, compiler_version, persist_report, prepare_crate
 import thread_ramp_common as C
 
 
 def build(folder):
     host = json.dumps(str(C.ROOT / 'host'))
+    workspace = tomllib.loads((C.ROOT / 'Cargo.toml').read_text())
+    adapter = C.ROOT / workspace['patch']['crates-io']['hex-slice']['path']
     manifest = f'''[package]
 name = "blent-runtime-ramp"
 version = "0.0.0"
@@ -20,11 +23,13 @@ tokio = {{ version = "1", features = ["full"] }}
 libc = "0.2"
 serde_json = "1"
 blent = {{ path = {host}, default-features = false }}
+[patch.crates-io]
+hex-slice = {{ path = {json.dumps(str(adapter))} }}
 [workspace]
 '''
     source = prepare_crate(folder, manifest, lockfile=C.ROOT / 'Cargo.lock')
     paths = [C.ROOT / name for name in [
-        'Cargo.lock', 'host/Cargo.toml', 'host/src/video_queue.rs', 'host/src/video_queue/viewers.rs',
+        'Cargo.toml', 'Cargo.lock', 'host/Cargo.toml', 'host/src/video_queue.rs', 'host/src/video_queue/viewers.rs',
         'host/src/media.rs', 'host/src/media_storage.rs', 'host/src/capture_contract.rs',
     ]]
     shutil.copy2(Path(__file__).with_suffix('.rs'), source / 'main.rs')
