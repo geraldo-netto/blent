@@ -13,10 +13,10 @@ class Present:
         self.link = c.c_void_p(self.x.xcb_connect(None, None))
         self.ust = []
 
-    def watch(self):
+    def watch(self, title=b'"Synthetic preview"'):
         tree = subprocess.check_output(['xwininfo', '-root', '-tree'])
         window, = [int(line.split()[0], 16) for line in tree.splitlines()
-                   if b'"Synthetic preview"' in line]
+                   if title in line]
         present = c.CDLL('libxcb-present.so.0')
         present.xcb_present_query_version(self.link, 1, 0)
         present.xcb_present_select_input(self.link, self.x.xcb_generate_id(self.link), window, 2)
@@ -29,10 +29,13 @@ class Present:
             if data[0] == 35 and struct.unpack_from('=H', data, 8)[0] == 1 and data[10] == 0:
                 self.ust.append(struct.unpack_from('=Q', data, 24)[0])
 
-    def report(self, starts):
+    def finish(self):
         self.poll()
         self.x.xcb_disconnect(self.link)
-        timestamps = sorted(set(self.ust))
+        return sorted(set(self.ust))
+
+    def report(self, starts):
+        timestamps = self.finish()
         # Multiple swaps per repaint. Report time to the next drawable completion
         # separately from egui's ID-matched framebuffer response.
         ages = [next((t - start)/1000 for t in timestamps if t >= start)

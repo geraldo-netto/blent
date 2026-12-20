@@ -3687,3 +3687,35 @@ The long interval was downstream of USB during end-of-stream draining.
 The probe closes Camera2 before closing the FIFO and the raw AVC parser
 can wait for the next boundary or EOF. These measurements do not show
 recurring 200 ms stalls during continuous delivery.
+
+### T2820 · Full Cameras tab and T2754 conclusion
+
+Use the T2754 USB setup and run `bash scripts/benchmarks/build-camera-tab.sh`
+then `python3 scripts/benchmarks/camera_tab.py /dev/video20 1`. The trial
+build uses the actual settings window and camera panel with a read-only
+trial backend. It has no status worker, uses temporary settings, ignores
+input and publishes the converted frames from the fixed V4L2 trial.
+The Video tab hides the preview for the first pass. The second pass
+opens Cameras and requests repaint on publication. Uninstall the trial
+APK when finished.
+
+On Cinnamon X11 each eight-second 720p30 pass returned all 236 frames
+byte-for-byte. The hidden and visible publication rates were 29.24 and
+29.25 FPS. Reader intervals p50/p95 were 33.38/36.83 ms hidden and
+33.45/38.06 ms visible. Excluding the last drain interval, the maximum
+gaps were 39.42 and 43.78 ms. The final intervals were 223 and 216 ms.
+
+The GUI held one immutable frame through each update. A foreground GL
+paint callback recorded its ID and monotonic time. The 235 distinct
+preview paints each had a distinct subsequent native X Present completion
+on that window. From reader delivery to the first completion following
+paint, p50/p95 was 25.30/31.18 ms. First and last 30 medians were 29.15
+and 26.66 ms. The window had 500 distinct completion timestamps overall.
+The pairing is temporal. It estimates GUI presentation, not panel scanout
+or camera-to-glass latency.
+
+The updated preview skipped one frame and showed no accumulating delay
+or sustained reduction of the export rate. These trials cannot attribute
+the original report to a specific cause. They exercise a separate USB
+probe and software decoder, so results need not transfer to every tablet,
+transport or compositor.
