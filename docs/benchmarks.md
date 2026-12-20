@@ -3274,3 +3274,41 @@ On any queue failure, stop and retire the original mapping and file before
 starting again. The trial exits on teardown failure so the guest can reclaim
 the mapping. A live implementation must also handle readers that retain frames,
 slow conversion and failures during session cancellation.
+
+### T2759 · Offscreen Android AVC qualification
+
+On 20 December 2026 a USB-powered RugKing Pad 2 Pro (API 36) advertised
+both rates for `c2.unisoc.avc.encoder` and accepted 1280×720 Baseline AVC,
+3 Mbit/s, one-second keyframe interval, EGL surface input. The test paints
+eight grayscale bars and a moving stripe. Each run lasted ten minutes.
+
+| Requested | Frames in / out | Encoded FPS | Late submissions | Observed p50 / p95 | First two seconds Y PSNR |
+| --- | --- | --- | --- | --- | --- |
+| 30 | 18,000 / 18,000 | 30.000 | 0 | 37.46 / 40.57 ms | 58.28 dB |
+| 60 | 36,000 / 36,000 | 59.999 | 1 | 20.49 / 36.48 ms | 58.60 dB |
+
+Output timestamps matched unique submissions. Late means more than one
+frame period. Delay includes drawing and the paced polling interval, so this
+does not isolate codec latency. The centre luma row had no adjacent duplicates
+in either clip. PSNR uses nominal limited-range luma and a peak of 255.
+This pattern cannot establish natural-scene quality. Android thermal status
+remained 0 at roughly 30-second samples. Battery temperature rose from 21.5
+to 21.8 °C. Both profiles sustained the synthetic load. A separate injected
+60 FPS configuration refusal released that codec and encoded 90/90 frames
+at 30 FPS. The fallback belongs to the trial. Live camera qualification still
+requires T2758 and T2764.
+
+To reproduce, compile `scripts/benchmarks/android-camera-encoder/AvcTrial.java`
+with javac --release 11 against android-34/android.jar, then use SDK d8 with
+--min-api 30 on all resulting class files to create encoder.jar. Push the jar
+to a fresh temporary directory on the selected tablet, make it read-only and
+run the following inside its ADB shell from that directory for each rate.
+Poll `dumpsys thermalservice` and `dumpsys battery` separately.
+
+```sh
+CLASSPATH="$PWD/encoder.jar" timeout 625 app_process /system/bin com.blent.benchmark.AvcTrial 60 600 "$PWD/out.h264"
+```
+
+Pull each clip before the next run. Use `60 3 "$PWD/out.h264" refuse60` for
+the refusal case. Run `python3 scripts/benchmarks/android-camera-encoder/score.py
+CLIP FPS` locally with the actual rate, then remove the trial files and directory.
