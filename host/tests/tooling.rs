@@ -30,6 +30,20 @@ impl Sandbox {
         Self(root)
     }
     fn install_inputs(&self) {
+        // T2778: these isolated launch fixtures have six shell executables
+        // and no Cargo workspace. Verify the installer hands off the set.
+        self.write(
+            "packaging/appimage/source_notices.py",
+            r#"from pathlib import Path
+import sys
+staged, notices = map(Path, sys.argv[1:])
+assert {p.name for p in staged.iterdir()} == {
+    'blent', 'blent-gui', 'blent-audio', 'blent-usb-broker', 'blent-usb-io', 'evdi_helper'
+}
+notices.mkdir()
+(notices / '.blent-source').touch()
+"#,
+        );
         for name in [
             "packaging/linux-payload.conf",
             "scripts/user-registration.sh",
@@ -476,6 +490,9 @@ fn t141_installers_launch_desktop_paths_with_reserved_characters() {
             "T141 {installer}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
+        assert!(home
+            .join(".local/share/doc/blent/bundled/.blent-source")
+            .is_file());
         let desktop = home.join(".local/share/applications/blent.desktop");
         let marker = sandbox.0.join("launched");
         let output = Command::new("gio")
@@ -559,6 +576,10 @@ fn t096_desktop_launches_installed_gui_with_stale_path() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
+    assert!(sandbox
+        .0
+        .join(".local/share/doc/blent/bundled/.blent-source")
+        .is_file());
     let desktop =
         std::fs::read_to_string(sandbox.0.join(".local/share/applications/blent.desktop")).unwrap();
     let exec = desktop
