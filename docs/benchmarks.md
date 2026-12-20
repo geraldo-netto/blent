@@ -3412,3 +3412,20 @@ guest driver removal. Keep the supervised synchronous production worker.
 Queueing behind a stalled consumer cost more control latency than the
 throughput increase warrants here. Physical Android performance remains
 unmeasured.
+
+### T2505 · Live viewer grace, 20 December 2026
+
+Mint Xorg, installed Auto encoder, 30 s grace, 15:55:55–15:58:54 CET.
+Alternate Android Settings and Blent MainActivity twenty times with a
+three-second dwell after each launch. Pair the host stream session ends
+with the next client connections. All 20 gaps were 4.65–5.08 s. The first
+departure caused one encoder start (PID 2622445) and one off/on capture
+pair (helper acknowledgements 32–33). No additional starts or toggles
+occurred during short gaps. T2803 tracks that initial Auto restart.
+
+Then leave Settings open for 37 s. The last session ended at 15:58:09.602,
+capture paused at 15:58:39.605 (ack 34) and the next connection at
+15:58:48.552 started PID 2677317 and resumed capture (ack 35).
+Sampling card1 runtime PM every 50 ms showed active throughout with
+runtime_suspended_time unchanged at 267204 ms. Zero observed resumes,
+with no opportunity to measure wake cost from a suspended GPU.
