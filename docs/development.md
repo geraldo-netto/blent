@@ -135,7 +135,13 @@ root or put `sdk.dir=/absolute/sdk/path` in ignored `android/local.properties`.
 SDK tools must have their licenses accepted. No connected device is needed
 for unit tests or APK builds.
 
-The Android app:
+From the repository root, `make android` and `make android-install` follow
+Gradle's daemon preference. Reusing the JVM reduces startup time for
+repeated builds and keeps memory allocated between runs. Use
+`make android-once` for a single debug build with `--no-daemon`.
+This choice leaves the Kotlin recompilation safeguard in place.
+
+To build and install manually, run
 
 ```bash
 cd android
@@ -167,6 +173,7 @@ cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 ./android/gradlew -p android testDebugUnitTest assembleDebug lintDebug
 python3 -m unittest discover -s scripts/tests -p test_android_test_resources.py
+python3 -m unittest discover -s scripts/tests -p test_make_android.py
 ```
 
 Android hosted tests default to a 2048 MiB maximum heap per test JVM and a fresh

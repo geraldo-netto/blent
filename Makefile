@@ -57,8 +57,11 @@ run: build
 	sudo modprobe -q uinput || true
 	"$$CARGO_TARGET_DIR/release/blent" start
 
+.PHONY: android-once android-install
+android-once: android
+
 android:
-	cd android && ./gradlew assembleDebug --no-daemon
+	cd android && ./gradlew assembleDebug $(if $(filter android-once,$(MAKECMDGOALS)),--no-daemon)
 	@echo "✓ APK: android/app/build/outputs/apk/debug/app-debug.apk"
 
 android-install: android
