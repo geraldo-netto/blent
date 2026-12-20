@@ -8,6 +8,8 @@ import android.hardware.camera2.*;
 import android.media.*;
 import android.os.*;
 import android.util.Size;
+import android.system.Os;
+import android.system.OsConstants;
 import android.view.Surface;
 import java.io.*;
 import java.util.*;
@@ -68,6 +70,19 @@ public final class ScaleTrial extends Service {
             throw new IllegalArgumentException("Trial requires matching aspect ratios");
     }
 
+    // T2754. Never create or truncate a file. Only a waiting private FIFO reader may receive video.
+    private ParcelFileDescriptor livePipe(Intent intent) throws Exception {
+        if (!intent.getBooleanExtra("live", false)) return null;
+        File pipe = new File(getFilesDir(), caseId(intent.getStringExtra("case")));
+        FileDescriptor fd = Os.open(pipe.getPath(), OsConstants.O_WRONLY | OsConstants.O_NOFOLLOW
+            | OsConstants.O_NONBLOCK | OsConstants.O_CLOEXEC, 0);
+        try {
+            if (!OsConstants.S_ISFIFO(Os.fstat(fd).st_mode)) throw new IOException("Expected private FIFO");
+            Os.fcntlInt(fd, OsConstants.F_SETFL, 0);
+            return ParcelFileDescriptor.dup(fd);
+        } finally { Os.close(fd); }
+    }
+
     private void measure(Intent intent, JSONObject report) throws Exception {
         report.put("case", intent.getStringExtra("case"));
         String camera = intent.getStringExtra("camera");
@@ -94,7 +109,10 @@ public final class ScaleTrial extends Service {
                 writePattern(encoder, input, output, report);
                 return;
             }
-            observeCamera(manager, camera, input, output, scale, characteristics, encoder, seconds, delay, report);
+            try (ParcelFileDescriptor pipe = livePipe(intent)) {
+                if (pipe != null) encoder.live = new FileOutputStream(pipe.getFileDescriptor());
+                observeCamera(manager, camera, input, output, scale, characteristics, encoder, seconds, delay, report);
+            }
         }
         report.put("thermal_end", getSystemService(PowerManager.class).getCurrentThermalStatus());
         report.put("retired", true);

@@ -12,6 +12,7 @@ final class TrialEncoder implements AutoCloseable {
     private final MediaCodec codec;
     private boolean started;
     Surface surface;
+    java.io.OutputStream live;
 
     TrialEncoder(Size size, JSONObject report, int rate) throws Exception {
         MediaFormat format = MediaFormat.createVideoFormat("video/avc", size.getWidth(), size.getHeight());
@@ -58,7 +59,10 @@ final class TrialEncoder implements AutoCloseable {
                        JSONArray sizes, JSONObject report) throws Exception {
         int index = codec.dequeueOutputBuffer(info, wait);
         while (index >= 0) {
-            try { collect(info, times, pts, sizes); }
+            try {
+                collect(info, times, pts, sizes);
+                if (live != null) writeBytes(codec.getOutputBuffer(index), live);
+            }
             finally { codec.releaseOutputBuffer(index, false); }
             index = codec.dequeueOutputBuffer(info, 0);
         }
@@ -69,7 +73,7 @@ final class TrialEncoder implements AutoCloseable {
         }
     }
 
-    private static void copyPattern(java.nio.ByteBuffer data, java.io.OutputStream stream) throws java.io.IOException {
+    private static void writeBytes(java.nio.ByteBuffer data, java.io.OutputStream stream) throws java.io.IOException {
         byte[] chunk = new byte[8192];
         while (data.hasRemaining()) {
             int n = Math.min(chunk.length, data.remaining());
@@ -78,7 +82,7 @@ final class TrialEncoder implements AutoCloseable {
         }
     }
 
-    // Only the generated pattern caller receives compressed bytes.
+    // Generated pattern path only.
     int writePattern(java.io.OutputStream stream, boolean finish) throws Exception {
         MediaCodec.BufferInfo info = new MediaCodec.BufferInfo();
         if (finish) codec.signalEndOfInputStream();
@@ -90,7 +94,7 @@ final class TrialEncoder implements AutoCloseable {
                 return count;
             }
             try {
-                copyPattern(codec.getOutputBuffer(index), stream);
+                writeBytes(codec.getOutputBuffer(index), stream);
                 if (isFrame(info)) count++;
             } finally { codec.releaseOutputBuffer(index, false); }
             if ((info.flags & MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) return count;

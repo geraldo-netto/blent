@@ -3614,3 +3614,32 @@ reacquisition succeeded. After all camera descriptors closed the guest
 unloaded v4l2loopback and completed three more display cycles on card0.
 No physical USB device, GUI, permission prompt or installed service
 participated in this trial.
+
+### T2754 · Live 720p preview component on Cinnamon X11
+
+Use only with camera consent and an exclusively reserved Blent Front node.
+Build and install the separate android-camera-scale APK, grant CAMERA and
+connect one USB ADB device. Build preview_latency as above. Run
+`python3 scripts/benchmarks/camera_live.py /dev/video20 1` with the selected
+node and Camera2 ID. The live option sends AVC over an app-private FIFO
+to USB ADB. No camera file is created. The preview window displays live
+frames. The script writes black before closing the camera node. Uninstall
+the test APK after measurement.
+
+Two eight-second RugKing passes at 1280×720 and 30 FPS with software
+decoding on 20 December each delivered all 236 distinct timestamps and
+byte-exact V4L2 reads. With preview omitted the reader interval p50/p95
+was 33.49/37.54 ms. With preview enabled it was 33.40/36.66 ms. Longest
+gaps were 218 and 221 ms respectively. The visible preview published
+29.21 frames/s and returned all 236 tagged framebuffer responses.
+From preview input to response p50/p95 was 38.74/49.74 ms. First and
+last 30-frame medians were 40.66 and 37.07 ms. An earlier pair also
+returned every frame and had maxima of 214 and 241 ms.
+
+X Present reported 489 distinct completion times on the preview window.
+The next completion after each reader timestamp was 5.37/15.76 ms away
+at p50/p95. Repaints can repeat the previous image. These timings do not
+identify a particular camera frame at scanout. The component trial showed
+occasional export gaps in both conditions and no growing preview queue.
+It does not reproduce the whole Cameras tab or isolate the source of the
+largest gaps.
