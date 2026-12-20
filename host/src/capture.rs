@@ -50,6 +50,7 @@ pub struct CaptureManager {
     profile: Option<Arc<dyn blent::capture_contract::ProfileSource>>,
     quiescence: Option<blent::display_quiescence::Participant>,
     config: CaptureConfig,
+    layout: Option<Arc<crate::layout_session::Session>>,
     helper: HelperProcess,
     encoder: EncoderProcess,
     codec_config: CodecConfig,
@@ -64,6 +65,7 @@ impl CaptureManager {
             profile: None,
             quiescence: None,
             config,
+            layout: None,
             helper: HelperProcess::new(),
             encoder: EncoderProcess::default(),
             codec_config: CodecConfig::default(),
@@ -354,6 +356,20 @@ impl CaptureManager {
         if !self.ensure_capture_helper(run).await || run.settings_rx.has_changed().unwrap_or(true) {
             return false;
         }
+        if !self.ensure_layout(run).await {
+            return false;
+        }
+        if !self.ensure_session_encoder(run).await {
+            return false;
+        }
+        self.resume_capture(run).await
+    }
+
+    async fn ensure_layout(&mut self, run: &mut CaptureRun) -> bool {
+        if self.layout.as_ref().is_some_and(|s| s.current()) {
+            return true;
+        }
+        self.layout = None;
         // Enable the display via kscreen-doctor so KWin actively renders
         // to it (which is what makes evdi_grab_pixels produce anything).
         //
@@ -396,11 +412,16 @@ impl CaptureManager {
         }
         run.mode_rx.borrow_and_update();
         run.stream_rx.borrow_and_update();
-
-        if !self.ensure_session_encoder(run).await {
-            return false;
-        }
-        self.resume_capture(run).await
+        self.layout = self.profile.as_deref().and_then(|source| {
+            crate::layout_session::Session::publish(
+                self.config.instance,
+                source,
+                self.card_rx(),
+                &run.display_rx,
+                &run.shutdown_rx,
+            )
+        });
+        true
     }
 
     async fn ensure_session_encoder(&mut self, run: &mut CaptureRun) -> bool {

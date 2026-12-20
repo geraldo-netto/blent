@@ -68,11 +68,16 @@ impl Client {
     pub fn request(&self, pid: u32, command: &Command) -> Result<Reply> {
         command.validate()?;
         self.runtime.block_on(async {
-            tokio::time::timeout(IO_DEADLINE, exchange(pid, command))
-                .await
-                .context(
-                    "display command outcome unconfirmed; inspect current state before retry",
-                )?
+            tokio::time::timeout(
+                if matches!(command, Command::Layout { .. }) {
+                    Duration::from_secs(30)
+                } else {
+                    IO_DEADLINE
+                },
+                exchange(pid, command),
+            )
+            .await
+            .context("display command outcome unconfirmed; inspect current state before retry")?
         })
     }
 }
@@ -88,6 +93,9 @@ async fn exchange(pid: u32, command: &Command) -> Result<Reply> {
     write(&mut stream, command).await?;
     let reply: Reply = read(&mut stream).await?;
     reply.snapshot.validate()?;
+    if let Some(layout) = &reply.layout {
+        layout.validate().map_err(anyhow::Error::msg)?;
+    }
     Ok(reply)
 }
 
@@ -137,8 +145,16 @@ impl Server {
         });
     }
 
+    /// Admitted native changes outlive the requesting socket, including on shutdown.
+    pub fn respond_after(&mut self, mut call: Call, work: impl FnOnce() -> Reply + Send + 'static) {
+        self.jobs.spawn(async move {
+            let reply = tokio::task::spawn_blocking(work).await?;
+            tokio::time::timeout(IO_DEADLINE, write(&mut call.stream, &reply)).await??;
+            Ok(None)
+        });
+    }
+
     pub async fn close(mut self) {
-        self.jobs.abort_all();
         while self.jobs.join_next().await.is_some() {}
     }
 }

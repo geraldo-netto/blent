@@ -212,6 +212,7 @@ impl Monitor {
     }
 
     fn tick(&mut self) {
+        control::restore(self);
         let recover = self.last_reconnect.elapsed() >= Duration::from_secs(10);
         self.queue_inventory(recover);
         if self.last_forwarding.elapsed() >= Duration::from_secs(10) {

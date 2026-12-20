@@ -82,6 +82,12 @@ impl Snapshot {
 #[serde(tag = "command", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Command {
     Inspect {},
+    Layout {
+        owner: String,
+        target: Identity,
+        expected: Lease,
+        request: Option<crate::display_layout::Request>,
+    },
     Set {
         owner: String,
         target: Identity,
@@ -92,6 +98,27 @@ pub enum Command {
 
 impl Command {
     pub fn validate(&self) -> Result<()> {
+        if let Self::Layout {
+            owner,
+            target,
+            expected,
+            request,
+        } = self
+        {
+            ensure!(
+                crate::connection::media::valid_credential(owner),
+                "invalid layout owner"
+            );
+            target.validate()?;
+            expected.validate()?;
+            ensure!(
+                request
+                    .as_ref()
+                    .is_none_or(|r| &r.assignment.tablet == target),
+                "wrong tablet layout"
+            );
+            return Ok(());
+        }
         let Self::Set {
             owner,
             target,
@@ -122,6 +149,7 @@ impl Command {
 pub struct Reply {
     pub snapshot: Snapshot,
     pub error: Option<String>,
+    pub layout: Option<crate::display_layout::Snapshot>,
 }
 
 #[cfg(test)]

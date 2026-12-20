@@ -166,3 +166,10 @@ pub(crate) fn display_command(
 ) -> String {
     "Per-tablet display controls unavailable on this backend.".into()
 }
+
+pub(crate) fn monitor_layout(
+    _: u32,
+    _: &blent_config::display_control::Command,
+) -> Result<blent_config::display_layout::Snapshot, String> {
+    Err("Monitor placement unavailable on this backend.".into())
+}

@@ -25,6 +25,7 @@ fn t1274_native_display_round_trip_and_owner_checks() {
             server.respond(
                 call,
                 Reply {
+                    layout: None,
                     snapshot: snapshot(),
                     error: None,
                 },
@@ -71,4 +72,33 @@ async fn t1274_native_display_frames_are_bounded_and_validated() {
     }
     let (mut sender, _receiver) = UnixStream::pair().unwrap();
     assert!(write(&mut sender, &"x".repeat(MAX_FRAME)).await.is_err());
+}
+
+#[tokio::test]
+async fn t2818_retains_layout_work_after_requester_loss() {
+    let (a, b) = UnixStream::pair().unwrap();
+    let owner = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let observed = owner.clone();
+    let mut server = Server {
+        listener: UnixListener::bind(format!("\0blent-test-2818-{}", std::process::id())).unwrap(),
+        jobs: JoinSet::new(),
+        capacity: 1,
+    };
+    drop(b);
+    server.respond_after(
+        Call {
+            stream: a,
+            command: Command::Inspect {},
+        },
+        move || {
+            observed.store(true, std::sync::atomic::Ordering::Release);
+            Reply {
+                snapshot: snapshot(),
+                error: None,
+                layout: None,
+            }
+        },
+    );
+    server.close().await;
+    assert!(owner.load(std::sync::atomic::Ordering::Acquire));
 }

@@ -391,3 +391,88 @@ async fn t2343_stop_follows_proven_aliases_and_start_restores_only_that_tablet()
     assert_eq!(state.current.as_deref(), Some(network));
     state.stop().await;
 }
+
+#[tokio::test]
+async fn t2818_mismatched_leases_and_retired_layouts_reject() {
+    let mut state = crate::monitor::tests::fixture();
+    restore(&mut state);
+    let target = DisplayOwner::Adb("test-layout".into());
+    let lease = state.slots.reserve(target.clone(), 1).unwrap().lease();
+    let owner = "a".repeat(64);
+    let command = Command::Layout {
+        owner: owner.clone(),
+        expected: lease,
+        target: target.clone(),
+        request: None,
+    };
+    let stale = layout::prepare(&command, snapshot(&state, &"e".repeat(64)))();
+    assert!(stale.error.unwrap().contains("service changed"));
+    let scene = snapshot(&state, &owner);
+    assert!(layout::prepare(&command, scene.clone())().error.is_some());
+    state.last_forwarding = Instant::now() - Duration::from_secs(11);
+    state.tick();
+    state.stop().await;
+    let mut jobs = layout::Restores::default();
+    jobs.poll(scene);
+    jobs.close().await;
+}
+
+#[tokio::test]
+async fn t2818_live_layout_request_uses_current_assignment() {
+    if std::env::var_os("BLENT_T2818_CONTROL").is_none() {
+        let root = tempfile::tempdir().unwrap();
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "monitor::control::tests::t2818_live_layout_request_uses_current_assignment",
+                "--nocapture",
+            ])
+            .env("BLENT_T2818_CONTROL", "1")
+            .env("XDG_CONFIG_HOME", root.path())
+            .env("XDG_SESSION_TYPE", "unsupported")
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    let mut state = crate::monitor::tests::fixture();
+    state.control = Some(Control::bind().unwrap());
+    let target = DisplayOwner::Adb("test-layout".into());
+    let expected = state.slots.reserve(target.clone(), 0).unwrap().lease();
+    state.current = Some("test-layout".into());
+    state.ready.insert("test-layout".into());
+    let (_card, card) = tokio::sync::watch::channel(Some(7));
+    let (_display, display) = tokio::sync::watch::channel(true);
+    let (_stop, stop) = tokio::sync::watch::channel(false);
+    let _session =
+        crate::layout_session::Session::publish(0, &state.config.tablet, card, &display, &stop)
+            .unwrap();
+    restore(&mut state);
+    restore(&mut state);
+    let owner = state.control.as_ref().unwrap().owner.clone();
+    let client = tokio::task::spawn_blocking(move || {
+        let command = Command::Layout {
+            owner,
+            target,
+            expected,
+            request: None,
+        };
+        blent_config::linux::display_control::Client::new()
+            .unwrap()
+            .request(std::process::id(), &command)
+            .unwrap()
+    });
+    let call = event(&mut state.control).await;
+    handle(&mut state, call);
+    state.control.take().unwrap().close().await;
+    let reply = client.await.unwrap();
+    assert!(reply.layout.is_none());
+    assert!(reply.error.unwrap().contains("Monitor layout unavailable"));
+}

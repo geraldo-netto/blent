@@ -66,6 +66,7 @@ use blent::kwin;
 use blent::latency;
 use blent::media;
 use blent::media_storage;
+mod layout_session;
 mod monitor;
 #[cfg(test)]
 use blent::config_jobs::SettingsWorker;

@@ -9,6 +9,7 @@ fn app(store: ConfigStore) -> App {
         connection: connection_settings::Panel::default(),
         scheduling_status: "This process: High priority unavailable; using OS settings".into(),
         camera: camera_settings::Panel::default(),
+        layout_panel: Default::default(),
         microphone: audio_settings::Panel::new(AudioDirection::Microphone),
         speakers: audio_settings::Panel::new(AudioDirection::Speakers),
         nfc: nfc_panel::Panel::default(),

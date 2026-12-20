@@ -435,3 +435,18 @@ async fn t1685_session_reader_waits_for_original_retirement() {
     manager.finish_session_reader(&mut reader).await.unwrap();
     manager.finish_session_reader(&mut reader).await.unwrap();
 }
+
+#[tokio::test]
+async fn t2818_closed_demand_cannot_publish_layout() {
+    if isolated("capture::ownership_tests::t2818_closed_demand_cannot_publish_layout") {
+        return;
+    }
+    let mut manager = owner().await;
+    let mut run = restart_run(&manager);
+    assert!(!manager.prepare_capture_pipeline(&mut run).await);
+    let (_settings, settings_rx) = watch::channel(run.settings_rx.borrow().clone());
+    run.settings_rx = settings_rx;
+    assert!(!manager.prepare_capture_pipeline(&mut run).await);
+    assert!(manager.layout.is_none());
+    manager.shutdown().await;
+}

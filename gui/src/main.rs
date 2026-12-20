@@ -28,11 +28,12 @@ mod conversion_settings;
 mod cursor_settings;
 #[cfg(any(windows, test))]
 mod direct_input_settings;
-mod display_settings;
 mod display_layout;
+mod display_settings;
 mod draft;
 mod draft_scope;
 mod gpu_settings;
+mod layout_panel;
 mod media_owner;
 mod media_session;
 mod media_target_settings;
@@ -151,6 +152,7 @@ struct App {
     selected: Option<blent_config::tablets::Identity>,
     scheduling_status: String,
     camera: camera_settings::Panel,
+    layout_panel: layout_panel::Panel,
     connection: connection_settings::Panel,
     microphone: audio_settings::Panel,
     speakers: audio_settings::Panel,
@@ -228,6 +230,7 @@ impl App {
             _monitor_worker: monitor_worker,
             scheduling_status,
             camera: camera_settings::Panel::default(),
+            layout_panel: Default::default(),
             connection: connection_settings::Panel::default(),
             microphone: audio_settings::Panel::new(AudioDirection::Microphone),
             speakers: audio_settings::Panel::new(AudioDirection::Speakers),

@@ -1,5 +1,5 @@
-//! The monitor owns admitted intent after caller loss. IPC jobs own bytes only;
-//! exact display tickets remain with the existing native retirement workflows.
+//! The monitor retains display intent. Layout jobs drain on control shutdown.
+//! Exact display tickets remain with the existing native retirement workflows.
 use super::*;
 use blent_config::{
     display_control::{Command, Phase, Reply, Snapshot},
@@ -9,6 +9,7 @@ use blent_config::{
 pub(super) struct Control {
     owner: String,
     server: Server,
+    layouts: layout::Restores,
 }
 impl Control {
     pub(super) fn bind() -> Result<Self> {
@@ -24,9 +25,11 @@ impl Control {
         Ok(Self {
             owner: blent_config::credentials::random_token()?,
             server: Server::bind(capacity)?,
+            layouts: Default::default(),
         })
     }
     pub(super) async fn close(self) {
+        self.layouts.close().await;
         self.server.close().await;
     }
 }
@@ -141,14 +144,34 @@ pub(super) fn handle(state: &mut Monitor, call: Result<Call>) {
     let Some(owner) = state.control.as_ref().map(|control| control.owner.clone()) else {
         return;
     };
+    if matches!(call.command, Command::Layout { .. }) {
+        let scene = snapshot(state, &owner);
+        let work = layout::prepare(&call.command, scene);
+        state
+            .control
+            .as_mut()
+            .unwrap()
+            .server
+            .respond_after(call, work);
+        return;
+    }
     let error = apply(state, &owner, &call.command)
         .err()
         .map(|error| format!("{error:#}"));
     let reply = Reply {
+        layout: None,
         snapshot: snapshot(state, &owner),
         error,
     };
     state.control.as_mut().unwrap().server.respond(call, reply);
+}
+
+mod layout;
+pub(super) fn restore(state: &mut Monitor) {
+    if let Some(control) = state.control.as_ref() {
+        let scene = snapshot(state, &control.owner);
+        state.control.as_mut().unwrap().layouts.poll(scene);
+    }
 }
 
 #[cfg(test)]

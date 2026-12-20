@@ -215,7 +215,7 @@ fn t1273_display_adapter_and_actions_use_exact_live_owner_and_target() {
                 let call = server.next().await.unwrap();
                 if index == 0 { assert!(matches!(call.command, DisplayCommand::Inspect {})); }
                 else { assert!(matches!(&call.command, DisplayCommand::Set { target: blent_config::tablets::Identity::Adb(serial), .. } if serial == "first")); }
-                server.respond(call, Reply { snapshot: Snapshot { owner: "a".repeat(64), assignments: vec![] }, error: (index == 2).then(|| "fixture admission rejected".into()) });
+                server.respond(call, Reply { layout: None, snapshot: Snapshot { owner: "a".repeat(64), assignments: vec![] }, error: (index == 2).then(|| "fixture admission rejected".into()) });
             }
             assert!(tokio::time::timeout(std::time::Duration::from_millis(100), server.next()).await.is_err());
             server.close().await;

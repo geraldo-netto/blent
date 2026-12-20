@@ -1,8 +1,8 @@
-# Tablet display layout proposal (T2815)
+# Tablet display layout (T2815)
 
-The panel would let the user move the selected tablet's extended display
+The panel lets the user move the selected tablet's extended display
 next to another monitor. Dragging edits a preview. Only **Apply** can move
-a live display. This proposal covers placement. Selecting a physical
+a live display. The editor controls placement. Selecting a physical
 monitor to mirror or changing display modes is outside the proposed edit.
 
 ## Editor component (T2816)
@@ -13,8 +13,7 @@ to snap it to another display or use the anchor selector, edge buttons and
 signed offset field. With the tablet focused, the arrow keys select an edge
 and align the starting corners. **Cancel** clears the preview. Only **Apply
 layout** returns a request to the caller. A changed snapshot invalidates
-the draft. No desktop API is called by the editor. Native discovery, applying
-changes and settings integration are tracked separately in T2817 and T2818.
+the draft. The editor makes no desktop API calls.
 
 ## Linux monitor placement (T2817)
 
@@ -43,6 +42,28 @@ Changes initiated by other desktop applications cannot be locked out.
 The native X11 check used a private Xvfb screen. Scripted KScreen and
 synthetic multi-output tests covered discovery, scaling, command arguments,
 stale edits and rollback. Physical multi-output validation remains T2823.
+
+## Settings and reconnect (T2818)
+
+The GUI sends a layout request through the existing display control channel.
+The daemon checks its owner identifier, tablet identity and original slot
+lease. A capture registration binds that slot to a route generation, live
+card publication and continuing display request. A replaced route, withdrawn
+card, stopped session or old snapshot invalidates the edit. Native layout
+jobs drain during shutdown even if the GUI disconnects.
+
+The daemon saves an anchor identity, edge and signed offset only after
+a verified manual Apply. A session-only anchor clears any old preference.
+Each newly registered display generation gets one automatic restore attempt.
+The planner resolves the anchor against fresh outputs and skips an identical
+position. An invalid saved placement leaves the current layout in place and
+logs a warning. ADB serials and direct USB peers are distinct identities.
+The X11 input watcher follows RandR changes independently.
+
+Tests cover private GUI and daemon sockets, stale or replaced sessions,
+unavailable desktops, isolated persistence, changed output keys, identical
+positions and a simulated reconnect. Live monitor and touch acceptance
+remain under T2823. Windows placement is unavailable.
 
 ## Starting point before T2816
 

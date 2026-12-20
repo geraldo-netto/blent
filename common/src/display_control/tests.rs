@@ -152,3 +152,33 @@ fn t2589_snapshot_validation_keeps_the_first_error() {
         "invalid display owner"
     );
 }
+
+#[test]
+fn t2818_layout_request_is_bound_to_the_selected_target() {
+    let assignment = snapshot().assignments.remove(0);
+    let mut command = Command::Layout {
+        owner: snapshot().owner,
+        target: assignment.target.clone(),
+        expected: assignment.lease,
+        request: Some(crate::display_layout::Request {
+            revision: 1,
+            assignment: crate::display_layout::Assignment {
+                tablet: assignment.target,
+                generation: 2,
+                output: 7,
+            },
+            placement: crate::display_layout::Placement {
+                anchor: 1,
+                edge: crate::Position::Left,
+                offset: 1,
+            },
+        }),
+    };
+    command.validate().unwrap();
+    let bytes = serde_json::to_vec(&command).unwrap();
+    assert_eq!(command, serde_json::from_slice(&bytes).unwrap());
+    if let Command::Layout { target, .. } = &mut command {
+        *target = Identity::Adb("other".into());
+    }
+    assert!(command.validate().is_err());
+}

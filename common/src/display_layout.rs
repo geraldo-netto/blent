@@ -1,5 +1,6 @@
 //! T2816. Desktop coordinates are logical units after rotation and scaling.
 //! This module has no permission to change a display.
+pub mod preferences;
 use crate::{
     connection::control::names::valid_identity, input_mapping::Rotation, tablets::Identity,
     Position,

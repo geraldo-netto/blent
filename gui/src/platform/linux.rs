@@ -64,3 +64,18 @@ pub(crate) fn display_command(
         })
         .unwrap_or_else(|error| format!("Display request unconfirmed: {error:#}"))
 }
+
+pub(crate) fn monitor_layout(
+    pid: u32,
+    command: &blent_config::display_control::Command,
+) -> Result<blent_config::display_layout::Snapshot, String> {
+    let reply = blent_config::linux::display_control::Client::new()
+        .and_then(|c| c.request(pid, command))
+        .map_err(|e| format!("{e:#}"))?;
+    if let Some(error) = reply.error {
+        return Err(error);
+    }
+    reply
+        .layout
+        .ok_or_else(|| "Monitor layout unavailable.".into())
+}

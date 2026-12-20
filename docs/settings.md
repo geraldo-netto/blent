@@ -107,6 +107,28 @@ devices when the card is withdrawn or the tablet disconnects. Graphics tablet
 mode targets the physical desktop and needs no EVDI card. Blent Pointer
 tracks the pen-derived cursor. Camera and audio sharing have separate lifetimes.
 
+### Arrange tablet monitors
+
+In the tablet workspace select a tablet with an active extended screen, then
+open **Display**. If only one display session is assigned, Blent can use it
+when no tablet is selected. **Refresh monitors** reads the latest layout.
+Drag the highlighted tablet to another screen's edge, or use the anchor,
+edge and offset controls. **Cancel** discards your draft. **Apply layout**
+changes the desktop immediately and verifies the result. It is separate
+from saving other settings. If the desktop or connection has changed,
+refresh the monitors before trying again.
+
+On Linux this needs RandR on X11 or a working KScreen adapter on Wayland.
+A verified placement with a unique, stable anchor is saved in
+`display-layouts.json` beside `config.toml`, keyed by the tablet's ADB
+serial or paired USB identity. A session-only placement clears any prior
+saved layout for that identity. Blent tries to restore the saved layout
+once for each new display attachment. It skips an already matching position.
+If the anchor disappears or becomes ambiguous, review the arrangement in
+Display settings. See [layout behavior and limitations](display-layout.md).
+
+### Other display controls
+
 - **Graphics tablet mode** — flip *Graphics tablet* on the tablet: nothing is
   streamed and the pen drives your own screen. Input latency remains. Switch back
   the same way. The connection overlay clears after the authenticated control
@@ -116,7 +138,7 @@ tracks the pen-derived cursor. Camera and audio sharing have separate lifetimes.
   Other apps retain normal system settings. Refresh selection uses the closest
   supported rate at the current display resolution; **System default** clears
   the request, and Android may override it. Stream FPS is separate.
-- **Position** — `right` (default), `left`, `above`, `below` your real screens.
+- **Default position** — `right` (default), `left`, `above`, `below` your real screens.
   On Wayland, Blent checks for `kscreen-doctor` when it refreshes desktop
   capabilities.
   Applying it requires a matching EVDI output in the KScreen inventory.

@@ -328,6 +328,7 @@ pub(super) fn settings_test_app(tab: Tab) -> (tempfile::TempDir, App) {
             selected: None,
             scheduling_status: "This process: High priority active".into(),
             camera: camera_settings::Panel::default(),
+            layout_panel: Default::default(),
             connection: connection_settings::Panel::default(),
             microphone: audio_settings::Panel::new(AudioDirection::Microphone),
             speakers: audio_settings::Panel::new(AudioDirection::Speakers),

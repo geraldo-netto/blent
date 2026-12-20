@@ -57,6 +57,7 @@ fn window(tab: Tab, slot: Slot) -> App {
         selected: None,
         scheduling_status: String::new(),
         camera,
+        layout_panel: Default::default(),
         connection: Default::default(),
         microphone: audio_settings::Panel::new(AudioDirection::Microphone),
         speakers: audio_settings::Panel::new(AudioDirection::Speakers),

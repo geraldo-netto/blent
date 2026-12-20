@@ -170,3 +170,63 @@ fn t2816_wire_roundtrip_and_rejection() {
     s.unavailable = Some("\n".into());
     assert!(s.validate().is_err());
 }
+
+#[test]
+fn t2818_layout_rebinds_by_stable_anchor_and_exact_tablet() {
+    use preferences::*;
+    assert!(path().unwrap().ends_with("blent/display-layouts.json"));
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("test/layouts.json");
+    let mut scene = scene();
+    let tablet = Identity::Adb("tablet".into());
+    let other = Identity::Adb("other".into());
+    assert!(load(&file, &tablet).unwrap().is_none());
+    let request = scene.request(scene.snap(-1280, 1360, 0).unwrap()).unwrap();
+    let saved = Saved::from_request(&scene, &request).unwrap().unwrap();
+    assert!(saved.restore(&scene).unwrap().is_none());
+    save(&file, &tablet, Some(saved)).unwrap();
+    assert!(load(&file, &other).unwrap().is_none());
+    scene.revision += 1;
+    scene.outputs[0].key = 42;
+    scene.outputs[1].bounds.y = 0;
+    scene.assignment.as_mut().unwrap().generation += 1;
+    let saved = load(&file, &tablet).unwrap().unwrap();
+    let refreshed = saved.restore(&scene).unwrap().unwrap();
+    assert_eq!(refreshed.placement.anchor, 42);
+    assert_eq!(refreshed.placement.offset, 1360);
+    assert_eq!(refreshed.revision, 2);
+    assert!(Saved::from_request(&scene, &request).is_err());
+    scene.outputs[0].stable = None;
+    assert!(saved.restore(&scene).is_err());
+    assert!(Saved::from_request(&scene, &refreshed).unwrap().is_none());
+    save(&file, &other, Some(saved)).unwrap();
+    save(&file, &tablet, None).unwrap();
+    assert!(load(&file, &tablet).unwrap().is_none());
+    assert!(load(&file, &other).unwrap().is_some());
+}
+
+#[test]
+fn t2818_bounded_layout_records_preserve_invalid_input() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("test.json");
+    let tablet = Identity::Adb("tablet".into());
+    for bytes in [
+        vec![0; 65537],
+        vec![],
+        br#"{}"#.to_vec(),
+        br#"[[{"serial":"tablet"},{"anchor":"","edge":"left","offset":0}]]"#.to_vec(),
+    ] {
+        std::fs::write(&file, &bytes).unwrap();
+        assert!(preferences::save(&file, &tablet, None).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), bytes);
+    }
+    for offset in [i64::MIN, -801, -800, 2160, 2161, i64::MAX] {
+        let scene = scene();
+        let placement = Placement {
+            anchor: 1,
+            edge: Position::Left,
+            offset,
+        };
+        assert!(scene.request(placement).is_err());
+    }
+}

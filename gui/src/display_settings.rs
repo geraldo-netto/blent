@@ -29,13 +29,13 @@ impl App {
     }
 
     pub(super) fn setting_position(&mut self, ui: &mut egui::Ui, automatic_placement: bool) {
-        let label = ui.label("Position").id;
+        let label = ui.label("Default position").id;
         ui.vertical(|ui| {
             self.position_selector(ui, label);
             let scope = if automatic_placement {
                 "Applied when the display adapter is available."
             } else {
-                "Automatic placement unavailable. Arrange the tablet in display settings."
+                "Default edge unavailable. Use Display layout when supported."
             };
             ui.label(egui::RichText::new(scope).small().weak());
         });
@@ -163,6 +163,7 @@ impl App {
     }
 
     pub(super) fn show_display_settings(&mut self, ui: &mut egui::Ui, status: &Status) {
+        self.show_monitors(ui, status);
         settings_grid(ui, ("settings", Tab::Display), |ui| {
             self.setting_tablets(ui, status);
             let desktop = blent_config::desktop::Desktop::current();
