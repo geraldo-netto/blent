@@ -299,7 +299,8 @@ impl Default for FileConfig {
 }
 
 /// Where the virtual screen goes relative to everything already on the desktop.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Position {
     Right,
     Left,

@@ -16,6 +16,7 @@ pub mod display;
 pub mod display_activity;
 pub mod display_capacity;
 pub mod display_control;
+pub mod display_layout;
 pub mod edid;
 pub mod encoder_workers;
 pub mod encoding;

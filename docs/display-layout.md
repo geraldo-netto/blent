@@ -5,7 +5,18 @@ next to another monitor. Dragging edits a preview. Only **Apply** can move
 a live display. This proposal covers placement. Selecting a physical
 monitor to mirror or changing display modes is outside the proposed edit.
 
-## Current implementation
+## Editor component (T2816)
+
+The [planner](../common/src/display_layout.rs) and [GUI editor](../gui/src/display_layout.rs)
+accept a snapshot of 1–128 active outputs. Drag the highlighted tablet
+to snap it to another display or use the anchor selector, edge buttons and
+signed offset field. With the tablet focused, the arrow keys select an edge
+and align the starting corners. **Cancel** clears the preview. Only **Apply
+layout** returns a request to the caller. A changed snapshot invalidates
+the draft. No desktop API is called by the editor. Native discovery, applying
+changes and settings integration are tracked separately in T2817 and T2818.
+
+## Starting point before T2816
 
 - [Display settings](../gui/src/display_settings.rs) offers the four
   directions in [Position](../common/src/model.rs). There is no anchor

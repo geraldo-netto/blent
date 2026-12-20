@@ -29,6 +29,7 @@ mod cursor_settings;
 #[cfg(any(windows, test))]
 mod direct_input_settings;
 mod display_settings;
+mod display_layout;
 mod draft;
 mod draft_scope;
 mod gpu_settings;
