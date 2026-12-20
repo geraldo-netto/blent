@@ -12,6 +12,30 @@ from model import Function, fingerprint
 
 
 class InvocationTest(unittest.TestCase):
+    def test_t2799_interrupted_save_never_publishes_partial_call_evidence(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            calls = Calls(root, {}, root/'calls')
+            calls.observed.add(('fixture.py', 1, 'first'))
+            calls.save()
+            expected = calls.observed.copy()
+            calls.observed.add(('fixture.py', 2, 'second'))
+
+            def interrupt(rows, stream):
+                stream.write('[')
+                stream.flush()
+                self.assertEqual(read_calls(calls.destination), expected)
+                raise OSError('interrupted write')
+
+            with patch('calls.json.dump', side_effect=interrupt), self.assertRaises(OSError):
+                calls.save()
+            self.assertEqual(read_calls(calls.destination), expected)
+            calls.save()
+            self.assertEqual(read_calls(calls.destination), calls.observed)
+            (calls.destination/'calls-corrupt.json').write_text('[')
+            with self.assertRaises(json.JSONDecodeError):
+                read_calls(calls.destination)
+
     def test_t497_profile_callbacks_map_copies_without_counting_return_events(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)/'repo'

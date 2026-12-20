@@ -42,10 +42,17 @@ class Calls:
         self.destination.mkdir(parents=True, exist_ok=True)
         # PID plus random suffix survives short-lived subprocesses and PID namespaces.
         import tempfile
-        with tempfile.NamedTemporaryFile(mode='w', prefix=f'calls-{os.getpid()}-', suffix='.json',
-                                   dir=self.destination, delete=False) as stream:
-            json.dump(sorted(self.observed), stream)
-            stream.write('\n')
+        # A terminated process must never leave a partial calls-*.json for readers.
+        stream = tempfile.NamedTemporaryFile(mode='w', prefix=f'calls-{os.getpid()}-',
+                                             suffix='.tmp', dir=self.destination, delete=False)
+        pending = Path(stream.name)
+        try:
+            with stream:
+                json.dump(sorted(self.observed), stream)
+                stream.write('\n')
+            pending.replace(pending.with_suffix('.json'))
+        finally:
+            pending.unlink(missing_ok=True)
 
 
 def start():

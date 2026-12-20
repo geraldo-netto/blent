@@ -133,7 +133,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2799 | open | medium | small | scripts/coverage/calls.py publishes the final JSON name before writing. An empty calls-1775327-ipzk74nu.json from T2784 stopped aggregation. Test interrupted writes, publish only closed complete files atomically, and preserve strict rejection of corrupt published data. |
 | T2800 | open | low | small | T2784 preliminary coverage did not observe eight functions in packaging/appimage/runtime/verify.py. Exercise the actual patched runtime with the instrumented verifier, including timeout paths, and measure each function. |
 | T2801 | open | low | small | T2784 preliminary coverage found scripts/install.sh restore_install_binary at 3/4. Verify rollback removes a newly published binary without a previous version while preserving existing binaries. |
 | T2802 | open | low | small | T2784 preliminary coverage found scripts/install.sh stage_notices at 4/6. Verify refusal to overwrite unmanaged notices during a source install and preservation of the original prefix. |
