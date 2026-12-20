@@ -4,12 +4,20 @@ import os
 from pathlib import Path
 import shutil
 import subprocess
+import sys
 import tarfile
 
 from tools import digest
 
 
+def require_extractor():
+    if not callable(getattr(tarfile, 'data_filter', None)):
+        raise RuntimeError('Packaging needs tarfile.data_filter. Set BLENT_PACKAGE_PYTHON '
+                           'to a Python 3.12+ executable inside the Debian 12 build container.')
+
+
 def unpack(sources, workspace):
+    require_extractor()
     inputs = json.loads(Path(__file__).with_name('runtime-inputs.json').read_text())
     for name, entry in inputs.items():
         archive = sources / name
@@ -113,7 +121,7 @@ def record(sources, runtime, env):
     for name in ('runtime_build.py', 'runtime-inputs.json', 'tools.py'):
         shutil.copyfile(package / name, destination / name)
     shutil.copytree(package / 'runtime', destination / 'runtime')
-    versions = {}
+    versions = dict(python=sys.version.split()[0])
     for tool in ('cc', 'make', 'meson', 'ninja', 'autoconf', 'automake', 'libtoolize'):
         versions[tool] = subprocess.check_output([tool, '--version'], env=env, text=True).splitlines()[0]
     (destination / 'build.json').write_text(json.dumps(dict(runtime_sha256=digest(runtime), tools=versions), indent=2) + '\n')
@@ -132,7 +140,7 @@ def build(sources, workspace, jobs=2):
     binary = compile_runtime(workspace, runtime, env)
     fixture = Path(__file__).with_name('runtime') / 'verify.py'
     for candidate in (binary, binary.with_name('runtime-bounds')):
-        run(['python3', fixture, candidate], workspace, env)
+        run([sys.executable, fixture, candidate], workspace, env)
     record(workspace, binary, env)
     return binary
 

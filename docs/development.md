@@ -742,7 +742,7 @@ The Docker base image is pinned by digest; Cargo uses `Cargo.lock`. Debian
 security package updates remain enabled. Build/test tools include `patchelf` and `squashfs-tools`.
 AppImage packaging downloads checksum-pinned appimagetool and builds its patched
 runtime from pinned sources. The runtime recipe needs Autoconf, Automake, Libtool,
-Meson and Ninja. Exact Debian corresponding sources also require matching
+Meson, Ninja and Python 3.12 with tarfile data filters inside the packaging container. Exact Debian corresponding sources also require matching
 `deb-src` indexes and network access. See [runtime ownership and reproduction](appimage-plan.md#extraction-runtime-ownership-t1622).
 These tools are not dependencies for running an installed Blent package.
 

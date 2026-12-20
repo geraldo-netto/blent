@@ -1,8 +1,11 @@
 """Offline package orchestration fixture; real ELF closure has separate tests."""
 from pathlib import Path
+import sys
 
 
 def install(root):
+    # Exercise the documented container command with the fixture interpreter.
+    (root / "bin/python3.12").symlink_to(sys.executable)
     builder = root / 'packaging/appimage/build.py'
     builder.parent.mkdir(parents=True, exist_ok=True)
     builder.write_text('''from pathlib import Path

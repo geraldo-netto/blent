@@ -269,11 +269,19 @@ Python tooling suite. These checks do not exercise a physical FUSE mount.
 To reproduce only the runtime from an unpacked corresponding-source asset:
 
 ```sh
-python3 sources/blent-runtime-build/runtime_build.py \
+python3.12 sources/blent-runtime-build/runtime_build.py \
   --sources sources --workspace /tmp/blent-runtime-reproduction --jobs 2
 ```
 
-Use a fresh workspace. Build tools are GCC, Make, Autoconf, Automake, Libtool,
+Use a fresh workspace. Install Python 3.12 or newer **inside** the Debian 12
+packaging container. The packaging entry point defaults to `python3.12`.
+Set `BLENT_PACKAGE_PYTHON` in the container to select another executable with
+`tarfile.data_filter`. Run `python3.12 -c "from tarfile import data_filter"`
+to check the default interpreter. The build verifies the filter before staging
+and checks every runtime archive digest before extraction. Keep the payload
+compiler, linker and runtime build in Debian 12 to preserve its ABI.
+
+Build tools are GCC, Make, Autoconf, Automake, Libtool,
 Meson, Ninja, pkg-config, patch, Python and mksquashfs. They are packaging tools,
 not new requirements for an installed Blent application.
 

@@ -93,6 +93,7 @@ def stage_metadata(repo, appdir):
 
 
 def build(args):
+    runtime_build.require_extractor()
     output = args.output.resolve()
     with appimage_pair.staging(output, args.version) as (work, image, archive):
         assemble(args, work, image, archive)

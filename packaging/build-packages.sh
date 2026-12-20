@@ -23,7 +23,7 @@ distrobox enter "${BLENT_BUILD_CONTAINER:-blent-build}" -- bash -lc '
   cd "$1"
   V="$2"; D="$3"
 
-  python3 packaging/appimage/build.py --bundle "$D" --output dist --version "$V" \
+  "${BLENT_PACKAGE_PYTHON:-python3.12}" packaging/appimage/build.py --bundle "$D" --output dist --version "$V" \
     --evdi-source "${BLENT_EVDI_SOURCE:-target-deb12/evdi-src}"
 
   touch dist/.packages-ok

@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import tarfile
 import unittest
 from unittest.mock import patch
 
@@ -62,6 +63,22 @@ class RuntimeTest(unittest.TestCase):
             self.assertEqual(runtime_build.unpack(source, target), target / 'type2-runtime-20251108')
             archive.return_value.__enter__.return_value.extractall.assert_called_once_with(target, filter='data')
 
+    def test_t2738_extractor_requires_data_filter_before_opening_sources(self):
+        with patch.object(tarfile, 'data_filter', None), self.assertRaisesRegex(RuntimeError, 'data_filter'):
+            runtime_build.unpack(self.root, self.root / 'build')
+
+    def test_t2738_escaping_member_is_rejected_after_digest_check(self):
+        target = self.root / 'build'
+        target.mkdir()
+        archive = self.root / 'fixture.tar'
+        with tarfile.open(archive, 'w') as stream:
+            stream.addfile(tarfile.TarInfo('../escaped'))
+        inputs = {archive.name: {'sha256': runtime_build.digest(archive)}}
+        with patch.object(runtime_build.json, 'loads', return_value=inputs):
+            with self.assertRaises(tarfile.FilterError):
+                runtime_build.unpack(self.root, target)
+        self.assertFalse((self.root / 'escaped').exists())
+
     def test_t1622_recipe_commands_and_failure_propagation(self):
         env = dict(os.environ, CC='/private/musl-gcc', CFLAGS='-Os')
         with patch.object(runtime_build, 'run') as run, patch.object(runtime_build.shutil, 'copyfile'):
@@ -113,7 +130,8 @@ class RuntimeTest(unittest.TestCase):
         record = self.root / 'blent-runtime-build'
         metadata = json.loads((record / 'build.json').read_text())
         self.assertEqual(metadata['runtime_sha256'], runtime_build.digest(binary))
-        self.assertEqual(len(metadata['tools']), 7)
+        self.assertEqual(metadata['tools']['python'], sys.version.split()[0])
+        self.assertEqual(len(metadata['tools']), 8)
         self.assertTrue((record / 'runtime/lifecycle.patch').is_file())
         self.assertTrue((record / 'runtime/verify.py').is_file())
 
