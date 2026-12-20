@@ -17,6 +17,14 @@ from script_check import environment, python_report, snapshot
 
 
 class CollectionTest(unittest.TestCase):
+    def test_t2800_runtime_verification_precedes_all_regular_suites(self):
+        root = Path(__file__).resolve().parents[2]
+        binary = Path('runtime build/runtime')
+        native, *regular = script_check.commands(root, binary)
+        self.assertEqual(native, [sys.executable, str(root/'packaging/appimage/runtime/verify.py'),
+                                  str(binary.resolve())])
+        self.assertEqual(regular, list(script_check.commands(root)))
+
     def test_t1349_configuration_requires_plugin_capable_native_core(self):
         import configparser
         with tempfile.TemporaryDirectory() as name:

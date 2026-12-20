@@ -8,14 +8,37 @@ import sys
 import tempfile
 import tarfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / 'packaging/appimage'))
 import runtime_build
+from runtime import verify
 
 
 class RuntimeTest(unittest.TestCase):
+    def test_t2800_readiness_rejects_exit_and_expired_wait(self):
+        record = self.root / 'missing'
+        child = Mock(returncode=7)
+        child.poll.return_value = 7
+        with self.assertRaisesRegex(AssertionError, 'before AppRun readiness: 7'):
+            verify.ready(child, record)
+        child.poll.return_value = None
+        with patch.object(verify.time, 'monotonic', side_effect=[0, 5]), \
+                self.assertRaisesRegex(AssertionError, 'readiness protocol expired'):
+            verify.ready(child, record)
+
+    def test_t2800_retirement_timeout_kills_original_group_and_reaps(self):
+        child = Mock(pid=123)
+        with patch.object(verify.os, 'killpg') as kill, \
+                patch.object(verify.os, 'waitpid', side_effect=ChildProcessError):
+            child.wait.side_effect = [subprocess.TimeoutExpired('fixture', 5), -9]
+            with self.assertRaisesRegex(AssertionError, 'retirement protocol'):
+                verify.retire(child, self.root)
+            self.assertTrue((self.root / 'release').exists())
+            kill.assert_called_once_with(child.pid, verify.signal.SIGKILL)
+            self.assertEqual(child.wait.call_count, 2)
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix='blent-t1622-')
         self.addCleanup(self.temporary.cleanup)

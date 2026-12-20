@@ -115,12 +115,19 @@ kernel code remain outside this audit; no kernel sanitizer result is claimed.
 ## Python and shell collection
 
 ```sh
-/tmp/blent-coverage-venv/bin/python scripts/coverage/script_check.py /tmp/blent-script-coverage
+/tmp/blent-coverage-venv/bin/python scripts/coverage/script_check.py /tmp/blent-script-coverage \
+    --runtime /path/to/patched/runtime
 ```
 
 This runs the normal isolated tooling regressions and Python test suites,
 including retained tests outside the coverage scope. Only the essential-script
 inventory is subject to the threshold.
+Use the standalone binary produced by `packaging/appimage/runtime_build.py`
+for `--runtime`. This runs the native verifier against a private SquashFS
+image before the regular suites. Omitting the binary leaves the native paths
+unmeasured. Include `mksquashfs`, Node.js and `cargo-llvm-cov` on PATH,
+make NumPy and Tk available to the system Python, and cache the Android
+hosted benchmark dependencies before running the offline tests.
 Packaging prerequisites must be available. `--report-only`
 allows a report containing gaps to be written without failing the command; the
 report still says `passes: false`. Remove that option to enforce the threshold.

@@ -81,7 +81,9 @@ def environment(directory, root):
                 BASH_ENV=str(tools/'trace.sh'), BLENT_SHELL_COVERAGE_DIR=str(directory/'shell'))
 
 
-def commands(root):
+def commands(root, runtime=None):
+    if runtime is not None:
+        yield [sys.executable, str(root/'packaging/appimage/runtime/verify.py'), str(runtime.resolve())]
     yield ['cargo', 'test', '--locked', '-p', 'blent', '--test', 'tooling']
     for directory in ['scripts/tests', 'scripts/complexity', 'scripts/coverage']:
         executable = 'python3' if directory == 'scripts/tests' else sys.executable
@@ -113,13 +115,13 @@ def finish(directory, manifest, env):
     return report['passes']
 
 
-def run(directory, report_only):
+def run(directory, report_only, runtime=None):
     directory = directory.resolve()
     directory.mkdir(parents=True)
     manifest = snapshot(ROOT)
     (directory/'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
     env = environment(directory, ROOT)
-    run_logged(commands(ROOT), ROOT, env, directory/'tests.log')
+    run_logged(commands(ROOT, runtime), ROOT, env, directory/'tests.log')
     passed = finish(directory, manifest, env)
     print('PASS' if passed else 'FAIL: script functions remain below threshold or unmeasured')
     return 0 if report_only else int(not passed)
@@ -128,9 +130,10 @@ def run(directory, report_only):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path, help='new evidence directory; existing directories are rejected')
+    parser.add_argument('--runtime', type=Path, help='run native verification on this patched AppImage runtime')
     parser.add_argument('--report-only', action='store_true', help='report remaining gaps without claiming success')
     args = parser.parse_args()
-    return run(args.output, args.report_only)
+    return run(args.output, args.report_only, args.runtime)
 
 
 if __name__ == '__main__':
