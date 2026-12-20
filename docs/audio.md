@@ -137,3 +137,13 @@ Closing the desktop window while camera or audio sharing is active minimizes it
 and keeps the original sessions running. Restore it from the taskbar or, on
 Linux, the Blent tray/application launcher. Use the resource’s Stop button to end
 sharing; closing an idle window exits normally.
+
+### Independent Linux audio sessions
+
+Each direction starts its own PipeWire helper after the tablet accepts that
+invitation. Stop or loss of the connection retires that direction. Reconnecting
+requires a new invitation. Neither camera nor display sharing is required.
+Blent does not change the default input or output. The T2751 integration test
+runs both start orders with a simulated tablet and real CLI processes against
+a private PipeWire server. It verifies node lifetimes and rejection of the old
+invitation. Physical routing and Android consent UI are separate checks.

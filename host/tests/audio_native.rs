@@ -85,3 +85,21 @@ fn t1941_idle_main_loop_wakes_on_worker_completion() {
         String::from_utf8_lossy(&output.stderr)
     );
 }
+
+#[cfg(all(target_os = "linux", feature = "native-audio"))]
+#[test]
+fn t2751_duplex_owners_are_independent_and_require_fresh_consent() {
+    let output = std::process::Command::new("python3")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/audio_duplex.py"
+        ))
+        .arg(env!("CARGO_BIN_EXE_blent"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
