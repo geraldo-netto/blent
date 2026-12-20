@@ -22,6 +22,7 @@ import com.blent.*
 import okio.Buffer
 import org.junit.Test
 class ProbeFrameTest {
+    // T2782: both readers must admit a complete frame before comparison.
     @Test fun bothReadersConsumeTwoCompletePackets() {
         val bytes = Buffer()
         val payload = ByteArray(1920) { it.toByte() }
@@ -30,8 +31,8 @@ class ProbeFrameTest {
         val current = AudioPackets(7, 2)
         val direct = DirectAudioPackets(7, 2)
         repeat(2) {
-            val a = current.read(bytes)
-            val b = direct.read(copy)
+            val a = checkNotNull(current.read(bytes) { true })
+            val b = checkNotNull(direct.read(copy) { true })
             check(a.samples.contentEquals(b.samples))
             check(a.samples.first() == 256.toShort() && a.samples.last() == 32638.toShort())
             check(a.clock == null && !a.discontinuity)
