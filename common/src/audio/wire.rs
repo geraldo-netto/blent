@@ -208,17 +208,45 @@ impl Default for PipeStaging {
     }
 }
 
+struct ValidatedHeader {
+    size: usize,
+    sequence: u64,
+    timestamp: u64,
+    discontinuity: bool,
+}
+
+/// Exclusive until completion or cancellation. Dropping this loan leaves
+/// reader state unchanged. The transport must retire after partial receipt.
+pub struct StagedFrame<'a, 'r> {
+    record: &'a mut [u8],
+    frames: &'r mut FrameReader,
+    header: ValidatedHeader,
+}
+
 impl PipeStaging {
-    pub fn payload<'a>(&'a mut self, frames: &FrameReader, header: &[u8]) -> Result<&'a mut [u8]> {
-        let size = frames.payload_bytes(header)?;
-        Ok(&mut self.0[1..1 + size])
+    pub fn begin<'a, 'r>(
+        &'a mut self,
+        frames: &'r mut FrameReader,
+        header: &[u8],
+    ) -> Result<StagedFrame<'a, 'r>> {
+        let header = frames.parse_header(header)?;
+        Ok(StagedFrame {
+            record: &mut self.0[..1 + header.size],
+            frames,
+            header,
+        })
+    }
+}
+
+impl<'a> StagedFrame<'a, '_> {
+    pub fn payload(&mut self) -> &mut [u8] {
+        &mut self.record[1..]
     }
 
-    pub fn finish<'a>(&'a mut self, frames: &mut FrameReader, header: &[u8]) -> Result<&'a [u8]> {
-        let record = &mut self.0[..frames.direction.pipe_record_bytes()];
-        let view = frames.validate_parts(header, &record[1..])?;
-        record[0] = u8::from(view.discontinuity);
-        Ok(record)
+    pub fn finish(self) -> Result<&'a [u8]> {
+        let view = self.frames.commit_payload(self.header, &self.record[1..])?;
+        self.record[0] = u8::from(view.discontinuity);
+        Ok(self.record)
     }
 }
 
@@ -397,6 +425,10 @@ impl FrameReader {
     /// Check the entire fixed header before allocating or waiting for payload.
     /// Adapter must use an exact, bounded read and retire the connection on error.
     pub fn payload_bytes(&self, header: &[u8]) -> Result<usize> {
+        Ok(self.parse_header(header)?.size)
+    }
+
+    fn parse_header(&self, header: &[u8]) -> Result<ValidatedHeader> {
         ensure!(
             header.len() == FRAME_HEADER_BYTES,
             "invalid audio frame header"
@@ -414,11 +446,18 @@ impl FrameReader {
             size == BLOCK_FRAMES * self.direction.channels() * 2 + super::CLOCK_BYTES,
             "invalid audio payload size"
         );
-        self.sequence(header)?;
-        Ok(size)
+        let (sequence, timestamp, discontinuity) = self.sequence(header)?;
+        Ok(ValidatedHeader {
+            size,
+            sequence,
+            timestamp,
+            discontinuity,
+        })
     }
 
     fn sequence(&self, header: &[u8]) -> Result<(u64, u64, bool)> {
+        #[cfg(test)]
+        CHECKS.with(|count| count.set(count.get() + 1));
         let sequence = u64::from_be_bytes(header[8..16].try_into()?);
         let timestamp = u64::from_be_bytes(header[16..24].try_into()?);
         ensure!(sequence < u64::MAX, "audio sequence exhausted");
@@ -439,12 +478,24 @@ impl FrameReader {
     /// only after all header, size and clock checks succeed. Adapter retires a
     /// connection on partial I/O; the view cannot outlive its input storage.
     pub fn validate_parts<'a>(&mut self, header: &[u8], payload: &'a [u8]) -> Result<PcmView<'a>> {
-        let size = self.payload_bytes(header)?;
+        self.commit_payload(self.parse_header(header)?, payload)
+    }
+
+    fn commit_payload<'a>(
+        &mut self,
+        header: ValidatedHeader,
+        payload: &'a [u8],
+    ) -> Result<PcmView<'a>> {
+        let ValidatedHeader {
+            size,
+            sequence,
+            timestamp,
+            discontinuity,
+        } = header;
         ensure!(
             payload.len() == size,
             "truncated or oversized audio payload"
         );
-        let (sequence, timestamp, discontinuity) = self.sequence(header)?;
         let clock = super::ClockSample::decode(&payload[..super::CLOCK_BYTES])?;
         self.previous = Some((sequence, timestamp));
         Ok(PcmView {
@@ -544,4 +595,23 @@ mod writer_tests {
         assert!(final_clock.encode(&block, u64::MAX).is_ok());
         assert!(final_clock.encode(&block, u64::MAX).is_err());
     }
+}
+
+#[cfg(test)]
+thread_local! { static CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
+
+#[test]
+fn t2727_single_parse() {
+    let grant = super::tests::grant(Direction::Microphone);
+    let mut frames = grant.reader();
+    let mut staging = PipeStaging::default();
+    CHECKS.with(|count| count.set(0));
+    for n in 0..10000 {
+        let bytes = grant.encode(n, n, &[0; BLOCK_FRAMES]).unwrap();
+        let (header, body) = bytes.split_at(FRAME_HEADER_BYTES);
+        let mut staged = staging.begin(&mut frames, header).unwrap();
+        staged.payload().copy_from_slice(body);
+        assert_eq!(&staged.finish().unwrap()[1..], body);
+    }
+    assert_eq!(CHECKS.with(|count| count.get()), 10000);
 }

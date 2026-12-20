@@ -123,10 +123,9 @@ impl Staging {
     ) -> Result<&[u8]> {
         let mut header = [0; blent_config::audio::FRAME_HEADER_BYTES];
         reader.read_exact(&mut header).await?;
-        reader
-            .read_exact(self.bytes.payload(frames, &header)?)
-            .await?;
-        self.bytes.finish(frames, &header)
+        let mut staged = self.bytes.begin(frames, &header)?;
+        reader.read_exact(staged.payload()).await?;
+        staged.finish()
     }
 }
 
