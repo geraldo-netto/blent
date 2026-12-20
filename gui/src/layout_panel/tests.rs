@@ -136,27 +136,9 @@ fn settle(app: &mut App) {
     }
 }
 
-fn isolated() -> bool {
-    if std::env::var_os("BLENT_T2818_CHILD").is_some() {
-        return false;
-    }
-    let result = std::process::Command::new(std::env::current_exe().unwrap())
-        .arg("t2818_panel_uses_private_layout_endpoint")
-        .env("BLENT_T2818_CHILD", "1")
-        .output()
-        .unwrap();
-    assert!(
-        result.status.success(),
-        "{}{}",
-        String::from_utf8_lossy(&result.stdout),
-        String::from_utf8_lossy(&result.stderr)
-    );
-    true
-}
-
 #[test]
 fn t2818_panel_uses_private_layout_endpoint() {
-    if isolated() {
+    if crate::tests::isolated_display_owner() {
         return;
     }
     let worker = server();

@@ -820,3 +820,6 @@ fn t2323_overflow_keeps_the_merged_display_and_stop_target() {
         &status.display.unwrap().assignments[0].target
     );
 }
+
+#[cfg(target_os = "linux")]
+mod lifecycle;

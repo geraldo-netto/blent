@@ -3791,3 +3791,15 @@ The virtio Xorg seat lacked the PRIME output needed for an extended desktop.
 Live combined output, interactive denial and full GUI lifecycle acceptance
 remain outstanding. The separate kernel-only trial above covers driver
 coexistence.
+
+### T2825 · GUI resource lifecycle
+
+Run `cargo test -p blent-gui --bin blent-gui t2825` on Linux. For both
+an ADB serial and a direct USB peer, the test clicks the four resource
+cards individually, starts them together, stops and restarts each while
+the others stay active, then stops all four in reverse order. It checks
+the selected device, visible resource states, exact media transitions
+and display assignment generation after each action. The 48 actions use
+the egui workspace, media controllers and a private display IPC endpoint.
+The display owner and streaming backends are test fixtures. Installed
+daemon, graphical authorization and tablet interactions remain in T2753.

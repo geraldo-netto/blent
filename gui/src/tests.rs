@@ -449,6 +449,27 @@ fn wait_for_save(app: &mut App) {
     assert_eq!(app.draft.saved.fps, 30, "{}", app.message);
 }
 
+// Each test that binds the display owner endpoint needs its own process ID.
+pub(super) fn isolated_display_owner() -> bool {
+    if std::env::var_os("BLENT_DISPLAY_OWNER_CHILD").is_some() {
+        return false;
+    }
+    let result = std::process::Command::new(std::env::current_exe().unwrap())
+        .arg("--exact")
+        .arg(std::thread::current().name().unwrap())
+        .env("BLENT_CONTROL_WORKERS", "3")
+        .env("BLENT_DISPLAY_OWNER_CHILD", "1")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
+        "{}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    true
+}
+
 pub(super) fn wait_for_work(app: &mut App) {
     let deadline = std::time::Instant::now() + Duration::from_secs(3);
     while app.busy() && std::time::Instant::now() < deadline {
