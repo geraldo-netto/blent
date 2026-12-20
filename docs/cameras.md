@@ -327,3 +327,28 @@ matching **Blent Front** or **Blent Rear** label at the default number first,
 then other matching numbers in ascending order. Nondefault paths are pinned.
 Each opened device must still match its label and grant an exclusive lock.
 If there is no matching output, provision v4l2loopback before starting.
+
+### Optional Linux capacity helper
+
+For on-demand provisioning install the distribution's v4l2loopback module,
+v4l2loopback-ctl, util-linux and polkit. An administrator can install the
+fixed operation from the reviewed checkout with
+
+```sh
+sudo install -D -o root -g root -m 0755 scripts/provision-webcams.sh /usr/local/libexec/blent/provision-webcams
+```
+
+Keep the directory and all parents under administrator control. The helper
+accepts no arguments. It can load v4l2loopback with zero initial devices
+and adds only missing Front and Rear labels with exclusive capabilities.
+Concurrent creators lock the same module directory. The operation never
+deletes devices or unloads modules. An interrupted creation may leave idle
+capacity for the next request. Session ownership is the lock on each open
+file description. The last worker to close it releases that claim even on
+process death. Existing readers and unrelated kernel devices survive.
+
+T2747 guest verification uses
+`bash scripts/benchmarks/webcam-capacity-guest.sh KERNEL /usr/bin/v4l2loopback-ctl`.
+Linux 7.0.0-48 with unrelated video20 admitted two concurrent requests and
+one retry, resulting in exactly one Front and one Rear at video0 and video1.
+Only the disposable guest unloads the test module during teardown.

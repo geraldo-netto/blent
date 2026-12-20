@@ -165,3 +165,22 @@ fn t2747_native_output_is_exclusive_through_last_duplicate_and_partial_start() {
     drop(unrelated);
     assert!(claim_output(other.reopen().unwrap()).is_ok());
 }
+
+#[test]
+fn t2747_crash_releases_only_the_dead_sessions_native_file() {
+    use std::process::{Command, Stdio};
+    let owned = tempfile::NamedTempFile::new().unwrap();
+    let other = tempfile::NamedTempFile::new().unwrap();
+    let _active = claim_output(other.reopen().unwrap()).unwrap();
+    let file = claim_output(owned.reopen().unwrap()).unwrap();
+    let mut child = Command::new("sleep")
+        .arg("30")
+        .stdin(Stdio::from(file))
+        .spawn()
+        .unwrap();
+    assert!(claim_output(owned.reopen().unwrap()).is_err());
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let _replacement = claim_output(owned.reopen().unwrap()).unwrap();
+    assert!(claim_output(other.reopen().unwrap()).is_err());
+}
