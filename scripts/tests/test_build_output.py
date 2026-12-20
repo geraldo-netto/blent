@@ -27,6 +27,8 @@ def fixture(root, selection, stale):
     version = test_notices.NoticeTest().copy_sources(root)
     import test_make
     test_make.MakeTest().native_make_fixtures(root)
+    # The fake Cargo producer emits scripts without a Rust dependency graph.
+    write(root, 'packaging/appimage/rust_graph.py', 'def release_packages(repo, run): return []\n')
     tools = root / 'tools'
     tools.mkdir()
     import release_signing_fixture
@@ -125,6 +127,32 @@ class BuildOutputTest(unittest.TestCase):
             output = self.run_command(root, env, str(installed / name), 'probe')
             self.assertEqual(output, f'fresh-{name} probe\n', 'T336: stale artifact installed')
         self.assertEqual(self.run_command(root, env, str(installed / 'evdi_helper')), 'fresh-helper\n')
+        inventory = installed.parent / 'share/doc/blent/bundled/manifest.json'
+        self.assertIn('blent-gui', json.loads(inventory.read_text())['files'])
+
+    def test_t2771_prefix_reinstall_replaces_notices_and_failed_publication_restores_them(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            env, _ = fixture(root, 'relative', True)
+            installed = root / 'custom prefix/bin'
+            env['BLENT_RELEASE_TARGET'] = str(root / 'target')
+            write(root, 'host/evdi/evdi_helper', 'helper', True)
+            command = ['bash', 'scripts/install.sh', '--user-install', str(installed)]
+            self.run_command(root, env, *command)
+            notices = installed.parent / 'share/doc/blent/bundled'
+            manifest = notices / 'manifest.json'
+            original = manifest.read_bytes()
+            (notices / 'obsolete').touch()
+            write(root, 'target/release/blent-gui', 'new gui', True)
+            source = (root / 'scripts/install.sh').read_text().removesuffix('main "$@"\n')
+            fail = 'mv() { if [[ $* == *"/next/blent-gui "* ]]; then return 7; fi; command mv "$@"; }'
+            write(root, 'scripts/fail.sh', source + fail + '\nmain "$@"\n')
+            failed = subprocess.run(['bash', 'scripts/fail.sh', *command[2:]], cwd=root, env=env, capture_output=True)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertEqual(original, manifest.read_bytes())
+            self.run_command(root, env, *command)
+            self.assertNotEqual(original, manifest.read_bytes())
+            self.assertFalse((notices / 'obsolete').exists())
 
     def test_t336_source_installer_builds_the_artifacts_it_installs(self):
         for selection in ['absolute', 'relative', 'config']:

@@ -224,6 +224,14 @@ its own resource retirement controls shutdown. Tray-launched settings windows an
 release-page applications also have independent lifetimes, so leaving a window
 open does not prevent the display daemon from restarting.
 
+### Source installation notices
+
+Source installs collect the release Cargo dependency graph offline, including
+build dependencies. The inventory records checksums of the staged programs and
+helpers. System libraries and external programs such as FFmpeg remain separate.
+Find the manifest and notices under `share/doc/blent/bundled` beside the
+installation’s `bin` directory. A reinstall replaces the managed inventory.
+
 ### Installed paths
 
 | Files | Location |

@@ -25,7 +25,7 @@ def helper(directory, system):
 
 class EvdiTransitionTest(unittest.TestCase):
     def install(self, project, dest, stub=''):
-        return run(SOURCE + '\nPROJECT_DIR=$1\nBIN_DIR=$2\n' + stub + '\ninstall_binaries',
+        return run(SOURCE + '\nPROJECT_DIR=$1\nBIN_DIR=$2\nstage_notices() { :; }\n' + stub + '\ninstall_binaries',
                    [project, dest], cwd=REPO, capture_output=True, text=True)
 
     def test_t2033_source_switch_and_rollback_select_the_intended_library(self):

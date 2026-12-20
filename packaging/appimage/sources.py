@@ -96,10 +96,7 @@ def archive_crate(package, source, destination, notices, provenance):
     target = destination / (name + '.tar.gz')
     if target.exists() or target.is_symlink():
         raise FileExistsError(target)
-    records = copy_crate_notices(source, notices / name, package['license_file'])
-    for record in records:
-        if record['path'] in provenance:
-            record['provenance'] = provenance[record['path']]
+    records = crate_records(package, source, notices / name, provenance)
     with tarfile.open(target, 'x:gz') as archive:
         archive.add(source, arcname=target.name.removesuffix('.tar.gz'))
     verify_archive_notices(target, name, records)
@@ -165,3 +162,11 @@ def collect(repo, paths, destination, notices, evdi, cache, ffmpeg_prefix=None):
     (destination / 'manifest.json').write_text(text)
     (notices / 'manifest.json').write_text(text)
     return manifest
+
+
+def crate_records(package, source, destination, provenance):
+    records = copy_crate_notices(source, destination, package['license_file'])
+    for record in records:
+        if record['path'] in provenance:
+            record['provenance'] = provenance[record['path']]
+    return records
