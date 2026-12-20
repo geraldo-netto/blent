@@ -518,7 +518,7 @@ mod tests {
         let pixels = &image.cursor_image[first..first + usize::from(height) * width];
         assert_eq!(reply.data.len(), pixels.len() * 4);
         let little = is_little_endian(c);
-        for (bytes, &pixel) in reply.data.chunks_exact(4).zip(pixels) {
+        for (&bytes, &pixel) in reply.data.as_chunks::<4>().0.iter().zip(pixels) {
             let expected = if little {
                 pixel.to_le_bytes()
             } else {
