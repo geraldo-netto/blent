@@ -648,7 +648,6 @@ async fn t292_queued_first_settings_update_is_persisted() {
         decoders: None,
         decoder_epoch: 0,
         selection: None,
-        ..initial
     })
     .unwrap();
     drop(tx);
