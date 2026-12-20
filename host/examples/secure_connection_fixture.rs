@@ -321,7 +321,7 @@ fn session_payloads<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
                 .offer(
                     lease,
                     channel,
-                    vec![lease.key.generation as u8, channel as u8, 42]
+                    vec![lease.key.generation as u8, channel as u8, 42].into()
                 )
                 .is_ok(),
             "fixture resource output refused"
