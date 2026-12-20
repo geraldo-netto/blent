@@ -51,6 +51,8 @@ fn isolated() {
             .env("XDG_CONFIG_HOME", root)
             .env("XDG_RUNTIME_DIR", root)
             .env("XDG_CURRENT_DESKTOP", "test")
+            .env("XDG_SESSION_TYPE", "x11")
+            .env("DISPLAY", "invalid")
             .env_remove("DBUS_SESSION_BUS_ADDRESS")
             .output()
             .unwrap();
@@ -197,6 +199,7 @@ async fn t497_uinput_construction_errors_and_owned_retirement() {
     }
     construction_contract();
     owner_contract().await;
+    t2810_follow_session().await;
     diagnostic_contract();
     for fd in [-1, i32::MIN, i32::MAX] {
         assert!(unsafe { UInputDevice::ioctl_val(fd, UI_SET_EVBIT, 0) }.is_err());
@@ -244,4 +247,106 @@ fn t1430_device_identity_range_is_checked_and_every_admitted_identity_is_distinc
         value = value.wrapping_mul(1664525).wrapping_add(1013904223);
         assert!(DeviceIdentity::for_instance(value | (1 << 16)).is_err());
     }
+}
+
+#[tokio::test]
+async fn t2810_late_randr_change_wakes_settled_mapping() {
+    if std::env::var_os("BLENT_T2810_PRIVATE").is_none() {
+        let result = std::process::Command::new("xvfb-run")
+            .arg("-a")
+            .arg(std::env::current_exe().unwrap())
+            .arg("t2810_late_randr")
+            .arg("--nocapture")
+            .env("XDG_SESSION_TYPE", "x11")
+            .env("BLENT_T2810_PRIVATE", "1")
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        return;
+    }
+    Layout::subscribe().unwrap().check_disconnect().await;
+    let (_tablet, mut tablet) = watch::channel(true);
+    let (_mode, mut mode) = watch::channel(false);
+    let (_card, mut card) = watch::channel(Some(1));
+    let (mapped, done) = tokio::sync::oneshot::channel();
+    let task = tokio::spawn(async move {
+        wait_for_mapping_change(
+            &mut tablet,
+            &mut mode,
+            &mut card,
+            &mut Layout::open(
+                blent_config::desktop::Desktop::CinnamonX11,
+                lifetime::Lifetime::new().unwrap(),
+            )
+            .await,
+            async move {
+                mapped.send(()).unwrap();
+            },
+        )
+        .await
+    });
+    done.await.unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    assert!(!task.is_finished());
+    let initial = std::process::Command::new("xrandr")
+        .arg("--current")
+        .output()
+        .unwrap();
+    assert!(String::from_utf8_lossy(&initial.stdout).contains("screen connected 1280x1024"));
+    assert!(std::process::Command::new("xrandr")
+        .args(["--output", "screen", "--primary"])
+        .status()
+        .unwrap()
+        .success());
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_secs(2), task)
+            .await
+            .expect("late layout change ignored")
+            .unwrap()
+    );
+}
+
+// Runs only under the T497 uinput shim with no external mapping tools.
+async fn t2810_follow_session() {
+    let (attached, tablet) = watch::channel(true);
+    let (mode_tx, mode) = watch::channel(false);
+    let (_card_tx, card) = watch::channel(Some(1));
+    let devices = Arc::new(std::sync::Mutex::new(InjectDevices::empty()));
+    let task = tokio::spawn(follow_input_devices(
+        tablet,
+        mode,
+        card,
+        devices.clone(),
+        lifetime::Lifetime::new().unwrap(),
+        DeviceIdentity::for_instance(7).unwrap(),
+        InputConfig {
+            devices: blent_config::InputDevices {
+                touch: false,
+                pen: true,
+                pointer: false,
+            },
+            ..Default::default()
+        },
+    ));
+    tokio::time::timeout(std::time::Duration::from_secs(3), async {
+        while devices.lock().unwrap().count() == 0 {
+            tokio::task::yield_now().await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        mode_tx.send(true).unwrap();
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        attached.send(false).unwrap();
+        while devices.lock().unwrap().count() != 0 {
+            tokio::task::yield_now().await;
+        }
+        drop(attached);
+        task.await.unwrap();
+    })
+    .await
+    .unwrap();
 }

@@ -14,7 +14,9 @@ use tracing::{debug, info, warn};
 
 mod creation_identity;
 mod cursor;
+mod layout;
 mod lifetime;
+use layout::Layout;
 mod payload;
 
 pub struct Backend {
@@ -1076,6 +1078,7 @@ async fn follow_input_devices(
         payload: None,
         mapping_identity: None,
     };
+    let mut layout = Layout::open(owner.desktop, owner.lifetime.clone()).await;
     let mut present = false;
     tablet_rx.borrow_and_update();
     mode_rx.borrow_and_update();
@@ -1101,23 +1104,29 @@ async fn follow_input_devices(
         // entering it brings the output back. map_devices_to_output
         // waits for the output it needs to actually be enabled, so
         // a change during the wait simply restarts it.
-        if !wait_for_mapping_change(&mut tablet_rx, &mut mode_rx, &mut card_rx, async {
-            if count > 0 {
-                let creation = owner
-                    .mapping_identity
-                    .as_ref()
-                    .expect("created input payload retains its mapping identity");
-                map_devices_to_output(
-                    owner.desktop,
-                    commands.as_ref(),
-                    pen_only,
-                    creation,
-                    card,
-                    count,
-                )
-                .await;
-            }
-        })
+        if !wait_for_mapping_change(
+            &mut tablet_rx,
+            &mut mode_rx,
+            &mut card_rx,
+            &mut layout,
+            async {
+                if count > 0 {
+                    let creation = owner
+                        .mapping_identity
+                        .as_ref()
+                        .expect("created input payload retains its mapping identity");
+                    map_devices_to_output(
+                        owner.desktop,
+                        commands.as_ref(),
+                        pen_only,
+                        creation,
+                        card,
+                        count,
+                    )
+                    .await;
+                }
+            },
+        )
         .await
         {
             break;
@@ -1129,14 +1138,17 @@ pub(super) async fn wait_for_mapping_change(
     tablet: &mut watch::Receiver<bool>,
     mode: &mut watch::Receiver<bool>,
     card: &mut watch::Receiver<Option<u32>>,
+    layout: &mut Layout,
     mapping: impl std::future::Future<Output = ()>,
 ) -> bool {
+    let attached = *tablet.borrow();
     let changed = async {
         tokio::select! {
             biased;
             result = tablet.changed() => result.is_ok(),
             result = mode.changed() => result.is_ok(),
             result = card.changed() => result.is_ok(),
+            _ = layout.changed(), if attached => true,
         }
     };
     tokio::pin!(changed);

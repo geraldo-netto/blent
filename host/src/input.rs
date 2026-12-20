@@ -1178,7 +1178,14 @@ esac
                 panic!("stale mapping completed");
             };
             let task = tokio::spawn(async move {
-                wait_for_mapping_change(&mut tablet, &mut mode, &mut card, mapping).await
+                wait_for_mapping_change(
+                    &mut tablet,
+                    &mut mode,
+                    &mut card,
+                    &mut Default::default(),
+                    mapping,
+                )
+                .await
             });
             started_rx.await.unwrap();
             match changed {
