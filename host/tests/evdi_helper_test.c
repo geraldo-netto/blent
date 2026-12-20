@@ -269,6 +269,15 @@ int evdi_add_device(void) { mock_add_calls++; return add_result; }
 
 static char mock_card_root[4096];
 static DIR *mock_opendir(const char *path) {
+    // T2781. Default simulations have no X server. T2749 supplies an
+    // explicit fixture directory to exercise process inventory decisions.
+    if (!strcmp(path, "/proc")) {
+        char root[] = "/tmp/blent-processes-XXXXXX";
+        assert(mkdtemp(root));
+        DIR *empty = opendir(root);
+        assert(empty && !rmdir(root));
+        return empty;
+    }
     const char *base = "/sys/devices/platform";
     size_t prefix = strlen(base);
     if (strncmp(path, base, prefix) == 0 && (path[prefix] == '/' || path[prefix] == 0)) {
