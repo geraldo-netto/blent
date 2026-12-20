@@ -23,6 +23,7 @@ done < <(LD_LIBRARY_PATH=$libs:$libs/weston ldd /usr/lib/xorg/{Xorg,modules/driv
 for module in virtio_dma_buf virtio_gpu virtio_input; do
     zstd -dq -c "$(modinfo -n "$module")" > "$root/$module.ko"
 done
+cc -static -O2 -Wall -Wextra -Werror scripts/benchmarks/display-seat-touch.c -o "$root/touch-trial"
 cp scripts/benchmarks/display-seat-init.sh "$root/init"
 chmod +x "$root/init"
 (cd "$root" && find . -print0 | cpio --null -o -H newc --quiet) > "$root.cpio"

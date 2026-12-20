@@ -165,8 +165,10 @@ polkit authorization for the configured limit (1–4). The fixed operation
 accepts only that count. It uses guarded setup without changing boot
 options. An unavailable helper, refusal or unsafe seat leaves existing
 cards available. Remove the provision-display entry to disable the request.
-Keep boot capacity on Xorg and Wayland with Xwayland. Compositor hot-add
-acceptance remains pending.
+Keep one boot device per simultaneous tablet display on Xorg and Wayland
+with Xwayland, plus capacity needed by other users. Live creation can
+rearrange existing screens (see T2750 in the benchmarks). Missing display
+capacity does not require disabling independent media sharing.
 
 ### Change the number of tablet displays
 

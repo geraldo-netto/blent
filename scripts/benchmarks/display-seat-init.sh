@@ -30,7 +30,8 @@ start_server() {
         seatd >/seat 2>&1 &
         sleep 1
         export LIBSEAT_BACKEND=seatd WAYLAND_DISPLAY=wayland-0
-        weston --no-config --socket=wayland-0 --backend=drm --renderer=pixman --shell=kiosk-shell.so --idle-time=0 >/server 2>&1 &
+        printf '[output]\nname=DVI-I-1\napp-ids=simple-touch\n' >/etc/weston.ini
+        weston --config=/etc/weston.ini --additional-devices=card1 --socket=wayland-0 --backend=drm --renderer=pixman --shell=kiosk-shell.so --idle-time=0 >/server 2>&1 &
         sleep 3
         Xwayland :0 -nolisten tcp -noreset -shm >/xwayland 2>&1 &
     fi
@@ -48,6 +49,28 @@ snapshot() {
     fi
 }
 
+start_touch() {
+    [ "$seat_trial" = weston ] || return 0
+    echo 'SUBSYSTEM=="input", ATTRS{name}=="Blent Seat Trial", ENV{WL_OUTPUT}="DVI-I-1"' > /usr/lib/udev/rules.d/99-touch.rules
+    udevadm control --reload || return 1
+    /touch-trial &
+    sleep 1
+    WAYLAND_DEBUG=client weston-simple-touch >/touch-events 2>&1 &
+    sleep 2
+    taps=0
+}
+
+check_touch() {
+    [ "$seat_trial" = weston ] || return 0
+    grep -q 'logical_width: 1280, logical_height: 720' "$1.native" || return 1
+    grep -q 'logical_width: 1280, logical_height: 800' "$1.native" || return 1
+    grep -q 'associating input device .* with output DVI-I-1 (DVI-I-1 by udev)' /server || return 1
+    count=$(grep -c 'wl_touch.*down(.* 639[.].*, 359[.]' /touch-events)
+    [ "$count" -gt "$taps" ] || return 1
+    taps=$count
+    echo "DELIVERED_TAPS $taps"
+}
+
 baseline() {
     touch /hold
     /probe &
@@ -63,8 +86,9 @@ baseline() {
         pointer="QEMU Virtio Tablet"
         xinput set-prop "$pointer" "Coordinate Transformation Matrix" 0.5 0 0.5 0 1 0 0 0 1 || return 1
     fi
+    start_touch || return 1
     sleep 1
-    snapshot before
+    snapshot before && check_touch before
 }
 
 check_guard() {
@@ -92,12 +116,13 @@ grow_guest() {
 compare_seat() {
     snapshot after || return 1
     cmp before.outputs after.outputs && cmp before.inputs after.inputs || return 1
-    if [ "$seat_trial" = weston ]; then cmp before.native after.native || return 1; fi
+    if [ "$seat_trial" = weston ]; then cmp before.native after.native && check_touch after || return 1; fi
 }
 
 exercise() {
     baseline || return 1
     grow_guest || return 1
+    sleep 1
     compare_seat || return 1
     /probe || return 1
     [ "$(cat /sys/class/drm/card1-*/status)" = connected ] || return 1

@@ -3543,7 +3543,7 @@ automatic mode switching disabled pending native renegotiation evidence.
 The workstation's logind seat0 had one Xorg server. The window manager
 reported Mutter (Muffin) under Cinnamon. RandR showed the primary
 3840×2160 HDMI output and a 1280×800 EVDI output, with Blent input
-devices active. This was a read-only inventory. The workstation did
+devices active. The workstation did
 not have a separate physical Wayland seat.
 
 For the guest trial, first run the T2749 command above. Keep the unpacked
@@ -3567,10 +3567,21 @@ before growth, after growth and after the cycles.
 | Guest | Observed result | Remaining limitation |
 |---|---|---|
 | Xorg 1.21.1.22, modesetting | Virtual-1 remained 1280×800. The device list and the virtio tablet's right-half coordinate transform matched throughout the snapshots. | The virtual GPU lacked PRIME Source Output. In a separate attempt RandR refused provider linking with BadValue. The existing EVDI connector was live in DRM but could not extend the desktop. |
-| Weston 14.0.2 DRM, Pixman, Xwayland | Native output geometry, seat capabilities, XWAYLAND0 at 1280×800, X input list and XTEST pointer transform matched. | Weston exposed one native output. The XTEST transform does not measure native tablet routing. |
+| Weston 14.0.2 DRM, Pixman, Xwayland | Weston drove 1280×800 virtio and 1280×720 EVDI. A udev-routed direct-touch device delivered centre taps to the fullscreen Wayland client on DVI-I-1. Cumulative matching downs increased from 12 to 16 to 31. Native geometry, X outputs and transforms were unchanged. | Explicit additional DRM device at startup. No physical GPU or proof of arbitrary compositor support. |
 
-This evidence covers guard behavior and DRM connector lifetime. It
-cannot establish that a physical compositor preserves an active extended
-desktop or correctly routes touch during a hot-add. Retain the global X
-server guard. Native acceptance requires independent physical seats with
-a visible existing EVDI desktop, mapped input and a recovery path.
+An authorized physical trial bypassed the production guard on Cinnamon
+for an independent check. Adding idle capacity increased the count from
+one to two. During the subsequent connector trial the desktop grew from
+5120×2160 to 6400×2160. HDMI moved from +1280+0 to +0+0 and the existing
+tablet from +0+1360 to +3840+0. RandR queries stalled during attachment,
+so visibility of the extra output could not be established. Xorg and
+Cinnamon survived. The layout returned after detach. The second card
+remained idle to preserve the first. The original input matrix was
+already stale before growth (T2810). Capture also encountered a worker
+restart failure after binary replacement (T2811). Playback recovered
+after service restart and remapping, with causality unresolved (T2812).
+
+This fails the stable-layout requirement. Keep live creation unsupported
+whenever any Xorg or Xwayland server is present. The Weston trial does
+not justify an exception. Any future exception requires physical extended
+output and input validation on the specific compositor (T2813).
