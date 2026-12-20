@@ -69,9 +69,9 @@ fn lines(stats: &CameraStatistics) -> [String; 7] {
     ]
 }
 
-#[test]
-fn t2762_independent_stream_rates_and_expired_latency() {
-    let mut stats = CameraStatistics {
+#[cfg(test)]
+pub(super) fn sample() -> CameraStatistics {
+    CameraStatistics {
         requested: 30,
         decoded_fps: Some(29.5),
         output_fps: Some(27.),
@@ -82,7 +82,12 @@ fn t2762_independent_stream_rates_and_expired_latency() {
         uploaded_fps: None,
         upload_age: None,
         output_age: Some([2, 10].map(std::time::Duration::from_millis)),
-    };
+    }
+}
+
+#[test]
+fn t2762_independent_stream_rates_and_expired_latency() {
+    let mut stats = sample();
     let live = lines(&stats);
     assert!(live[1].contains("29.5 FPS · Virtual camera 27.0 FPS"));
     assert!(live[2].ends_with("2.0 / 10.0 ms"));

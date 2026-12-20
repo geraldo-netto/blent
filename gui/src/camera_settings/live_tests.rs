@@ -52,7 +52,7 @@ impl CameraBackend for Backend {
     }
     fn set_preview_wake(&self, _: Option<blent_config::camera::PreviewWake>) {}
     fn statistics(&self) -> Option<blent_config::camera::CameraStatistics> {
-        None
+        Some(statistics::sample())
     }
     fn preview(&self) -> Option<std::sync::Arc<blent_config::camera::CameraPreview>> {
         None
@@ -210,5 +210,27 @@ fn t1548_overview_target_survives_live_adjustment_and_camera_tab_restart() {
             app.draft.edited.camera.options.target().unwrap(),
             profile.target().unwrap()
         );
+    }
+}
+
+#[test]
+fn t2785_expanded_statistics_render_disconnected_and_active_measurements() {
+    let backend = Backend {
+        mode: Default::default(),
+        updates: Default::default(),
+        last: Default::default(),
+    };
+    let context = egui::Context::default();
+    context.memory_mut(|m| m.set_everything_is_visible(true));
+    for (source, expected) in [
+        (None, "No connected camera"),
+        (Some(&backend as &dyn CameraBackend), "29.5 FPS"),
+    ] {
+        let output = context.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| statistics::show(ui, source));
+        });
+        assert!(output.shapes.iter().any(
+            |s| matches!(&s.shape,egui::Shape::Text(t) if t.galley.text().contains(expected))
+        ));
     }
 }

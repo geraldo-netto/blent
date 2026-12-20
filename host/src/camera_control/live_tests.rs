@@ -21,6 +21,17 @@ fn t1467_controller_live_updates_keep_original_worker_and_start_identity() {
     let original = received
         .recv_timeout(std::time::Duration::from_secs(2))
         .unwrap();
+    // T2785: exercise the controller while preview demand is absent.
+    use crate::camera_live::tests::{geometry, tuning_caps};
+    assert!(owner.statistics().is_none());
+    let peer = original.begin_peer(tuning_caps(), geometry()).unwrap();
+    let now = tokio::time::Instant::now();
+    original.metrics().unwrap().decoded(now, false);
+    let sample = owner.statistics().unwrap();
+    assert_eq!(sample.requested, profile.fps);
+    assert_eq!(sample.decoded_fps, Some(0.5));
+    drop(peer);
+    assert!(owner.statistics().is_none());
     profile.shadow_strength = 70;
     assert!(owner.adjust(&profile).unwrap().pending);
     let (revision, image) = original.snapshot();

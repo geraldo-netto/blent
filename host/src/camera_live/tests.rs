@@ -36,13 +36,13 @@ fn t1467_invalid_and_exhausted_updates_preserve_original_settings() {
     assert_eq!(session.snapshot().1, Image::from_profile(&profile));
 }
 
-fn geometry() -> blent_config::camera::geometry::Geometry {
+pub(crate) fn geometry() -> blent_config::camera::geometry::Geometry {
     blent_config::camera::geometry::Geometry {
         capture: (1280, 720),
         output: (1280, 720),
     }
 }
-fn tuning_caps() -> Capabilities {
+pub(crate) fn tuning_caps() -> Capabilities {
     Capabilities {
         minimum: -6,
         maximum: 6,
