@@ -13,6 +13,7 @@ pub use adjustments::ShadowMode;
 pub mod connection;
 pub mod geometry;
 mod preview;
+pub mod rates;
 pub mod stop;
 pub use preview::{CameraPreview, PreviewTiming};
 /// Wake the visible preview after publishing a new thumbnail.
