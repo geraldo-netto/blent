@@ -136,10 +136,10 @@ flock "$FIXTURE/count" sh -c 'echo $(($(cat "$1") + $2)) > "$1"' sh "$FIXTURE/co
                 self.assertEqual((first.returncode, second.returncode), (0, 0), second.stderr)
             self.assertEqual((root / 'count').read_text().strip(), '3')
 
-    def test_t2750_xwayland_defers_only_missing_capacity(self):
-        result, trace, final = self.run_setup('two_devices', 1, 'XWAYLAND_PRESENT')
+    def test_t2750_xwayland_defers_absent_module(self):
+        result, trace, final = self.run_setup('two_devices', None, 'XWAYLAND_PRESENT')
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(final, '1')
+        self.assertIsNone(final)
         self.assertNotIn(['modprobe', 'evdi'], trace)
         self.assertIn('initial_device_count=2', result.stderr + result.stdout)
         ready, _, final = self.run_setup('two_devices', 2, 'XWAYLAND_PRESENT')
@@ -225,3 +225,13 @@ flock "$FIXTURE/count" sh -c 'echo $(($(cat "$1") + $2)) > "$1"' sh "$FIXTURE/co
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class SetupDiscovery(unittest.TestCase):
+    def test_t2806_setup_cases_are_individually_discovered(self):
+        import ast
+        tree = ast.parse(Path(__file__).read_text())
+        for suite in (node for node in tree.body if isinstance(node, ast.ClassDef)):
+            names = [entry.name for entry in suite.body
+                     if isinstance(entry, ast.FunctionDef) and entry.name.startswith('test_')]
+            self.assertEqual(len(names), len(set(names)), suite.name)
