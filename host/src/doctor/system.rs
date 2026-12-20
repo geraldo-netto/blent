@@ -192,7 +192,8 @@ pub(super) fn check_tablet_capacity_at(r: &mut Report, cfg: &FileConfig, root: &
 fn hint_evdi_setup(r: &mut Report, wanted: u32) {
     r.hint(&format!(
         "use Blent system setup; check options evdi initial_device_count={} in \
-         /etc/modprobe.d/blent-evdi.conf, then reboot; Xorg device creation is deferred; \
+         /etc/modprobe.d/blent-evdi.conf, preserve existing options, then reboot; \
+         device creation is deferred under Xorg or Xwayland; \
          keep the live module loaded",
         blent_config::model::clamp_tablet_count(wanted)
     ));

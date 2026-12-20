@@ -707,6 +707,8 @@ fn assert_safe_evdi_hint(report: &Report) {
         "initial_device_count=",
         "reboot",
         "Xorg",
+        "Xwayland", // T2753
+        "preserve existing options",
         "keep the live module loaded",
     ] {
         assert!(text.contains(required), "T757 missing {required}: {text}");

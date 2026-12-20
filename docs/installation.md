@@ -357,3 +357,20 @@ installer does not run privileged setup. An administrator can run it explicitly.
 
 For system changes and removal, see [security and installation effects](../SECURITY.md).
 For failures, follow [troubleshooting](troubleshooting.md) before repeating setup.
+
+### Review existing boot settings before changing or removing Blent
+
+Run `blent doctor` and compare the live count in
+`/sys/devices/evdi/count` with the effective `options evdi` lines from
+`modprobe --showconfig`. Check `/etc/modprobe.d/blent-evdi.conf`, any
+local overrides and `/etc/modules-load.d/blent.conf`. Preserve existing
+options and unrelated entries. The display Start helper requests runtime
+capacity only. System setup also installs boot configuration. On Xorg
+or Xwayland, provision capacity before login and reboot if required.
+
+After uninstalling, review local changes against your pre-install backup.
+Remove only entries introduced for Blent that no other application needs.
+Check any pre-existing v4l2loopback device numbers, labels and module
+options before changing webcam startup. Leave active drivers loaded.
+A reader may still hold a camera after the writer stops. Rebuild the
+initramfs if it includes the changed settings and verify after reboot.

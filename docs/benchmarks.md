@@ -3601,3 +3601,16 @@ It does not imply a running compositor will discover an entirely new GPU.
 Screens can blink on a real modeset. Keep boot capacity on X servers and
 compositors that enumerate devices only at startup. Physical exceptions
 remain tracked under T2813 and end-to-end installation under T2753.
+
+### T2753 · Independent resource lifetime in a clean kernel guest
+
+Run `bash scripts/benchmarks/resource-guest.sh KERNEL T2749_DIRECTORY V4L2LOOPBACK_CTL`
+with the unpacked display-capacity guest and matching host modules.
+The guest started without either module or boot options. Webcam setup
+created Front and Rear with EVDI absent. Deletion returned busy after
+the writer closed while the reader stayed open. Three display cycles
+completed with that reader present. Repeated webcam setup and writer
+reacquisition succeeded. After all camera descriptors closed the guest
+unloaded v4l2loopback and completed three more display cycles on card0.
+No physical USB device, GUI, permission prompt or installed service
+participated in this trial.
