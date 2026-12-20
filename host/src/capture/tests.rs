@@ -326,24 +326,17 @@ async fn assert_setup_stage_cancels(stage: u8, shutdown: bool) {
     let operation = async {
         match stage {
             0 => {
-                let _ = manager.start_helper().await;
+                let result = manager.start_helper().await;
+                panic!(
+                    "T2735 helper returned before cancellation, shutdown={shutdown}: {result:?}"
+                );
             }
             1 => manager.helper.wait_stream_size(&manager.config).await,
             _ => tokio::time::sleep(std::time::Duration::from_secs(30)).await,
         }
     };
     let cancel = async {
-        if stage == 0 {
-            tokio::time::timeout(std::time::Duration::from_secs(1), async {
-                while !helper.with_extension("pid").exists() {
-                    tokio::time::sleep(std::time::Duration::from_millis(5)).await;
-                }
-            })
-            .await
-            .unwrap();
-        } else {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
+        wait_for_setup_stage(stage, &helper, shutdown).await;
         if shutdown {
             shutdown_tx.send(true).unwrap();
         } else {
@@ -360,7 +353,7 @@ async fn assert_setup_stage_cancels(stage: u8, shutdown: bool) {
     .await;
     assert!(
         matches!(result, Ok(None)),
-        "stage {stage} ignored cancellation"
+        "T2735 stage {stage}, shutdown={shutdown}, expected cancellation, got {result:?}"
     );
     if stage == 0 {
         let pid = std::fs::read_to_string(helper.with_extension("pid")).unwrap();
@@ -373,6 +366,21 @@ async fn assert_setup_stage_cancels(stage: u8, shutdown: bool) {
         .expect("cancelled helper not reaped");
     }
 }
+
+async fn wait_for_setup_stage(stage: u8, helper: &Path, shutdown: bool) {
+    if stage != 0 {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        return;
+    }
+    tokio::time::timeout(std::time::Duration::from_secs(1), async {
+        while !helper.with_extension("pid").exists() {
+            tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("T2735 helper PID missing before shutdown={shutdown}"));
+}
+
 #[cfg(not(feature = "inproc-encoder"))]
 #[tokio::test]
 async fn t116_idle_stream_provides_regular_decodable_join_points() {
