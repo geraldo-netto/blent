@@ -3353,3 +3353,28 @@ camera client. The observer rejected the absent result and the idle check
 and regular capture succeeded two seconds later. The probe was uninstalled.
 This short negative result establishes neither long-term thermal stability
 nor moving-scene uniqueness. A faster path would need both before admission.
+
+### T2510 · Guest USB storage comparison, 20 December 2026
+
+Run `bash scripts/benchmarks/aoa/guest.sh KERNEL DUMMY_HCD_KO` with
+a kernel matching the installed compressed modules and a matching controller.
+Requires static BusyBox, QEMU, cpio, libusb development files and zstd.
+Check BLENT_USB_RETIRED. CSV columns are echo, storage (0 heap, 1 DMA),
+pipes, sequence, bytes, elapsed ns and worker CPU µs. Linux 7.0.0-48
+under TCG, high-speed dummy_hcd and g_zero loopback, depth one, ABBA,
+200 echoes per cell. Throughput counts each payload once. The pipe peer
+stalls 5 ms every tenth reply. Timing includes both pipes where enabled.
+
+| Storage | Pipes | MiB/s | Worker CPU ms | p95 ms |
+| --- | --- | ---: | ---: | ---: |
+| Heap | off | 19.09 | 70.93 | 1.556 |
+| DMA | off | 25.35 | 30.14 | 1.181 |
+| Heap | on | 9.00 | 115.14 | 5.241 |
+| DMA | on | 9.63 | 79.88 | 5.814 |
+
+Both separate 65536-byte usbfs allocations succeeded and were freed through
+the claiming handle before close (128 KiB mapped per worker, heap pins zero
+persistent bytes). All bytes echoed in order. Retain ordinary production
+storage. DMA increased tail latency under pressure here. This measures
+emulated USB and a pipe workload with production bulk writes, without Android
+accessory firmware or physical DMA performance claims.
