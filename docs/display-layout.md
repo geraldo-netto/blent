@@ -7,7 +7,7 @@ monitor to mirror or changing display modes is outside the proposed edit.
 
 ## Editor component (T2816)
 
-The [planner](../common/src/display_layout.rs) and [GUI editor](../gui/src/display_layout.rs)
+The planner (`common/src/display_layout.rs`) and GUI editor (`gui/src/display_layout.rs`)
 accept a snapshot of 1–128 active outputs. Drag the highlighted tablet
 to snap it to another display or use the anchor selector, edge buttons and
 signed offset field. With the tablet focused, the arrow keys select an edge
@@ -17,7 +17,7 @@ the draft. The editor makes no desktop API calls.
 
 ## Linux monitor placement (T2817)
 
-The [Linux backend](../host/src/output_layout.rs) reads the current
+The Linux backend (`host/src/output_layout.rs`) reads the current
 RandR inventory on X11 and the KScreen JSON inventory on Wayland.
 Other Wayland compositors need a working KScreen adapter. Unsupported
 discovery fails explicitly. RandR transforms other than identity and
@@ -67,15 +67,15 @@ remain under T2823. Windows placement is unavailable.
 
 ## Starting point before T2816
 
-- [Display settings](../gui/src/display_settings.rs) offers the four
-  directions in [Position](../common/src/model.rs). There is no anchor
+- Display settings (`gui/src/display_settings.rs`) offers the four
+  directions in Position (`common/src/model.rs`). There is no anchor
   monitor or offset in this choice.
-- [DisplayAdapter](../host/src/display_desktop.rs) can read a text listing
+- DisplayAdapter (`host/src/display_desktop.rs`) can read a text listing
   on X11. Its structured inventory and automatic placement use KScreen
-  on Wayland. [KScreen placement](../host/src/kscreen.rs) positions the
+  on Wayland. KScreen placement (`host/src/kscreen.rs`) positions the
   tablet against the bounding box of the other screens and can translate
   the whole arrangement to a nonnegative origin.
-- [Input mapping](../common/src/input_mapping.rs) already provides rotation,
+- Input mapping (`common/src/input_mapping.rs`) already provides rotation,
   validated physical pixel rectangles and snapshot checks. The layout editor
   needs separate logical coordinates because a compositor can scale outputs
   differently. Input continues to use its own verified physical geometry.
@@ -102,7 +102,7 @@ rotation and scaling. Never rotate or divide these again. Keep negative
 origins. An adapter with integral positioning can quantize once during
 planning and return the exact representable preview for validation.
 
-Use [tablet identities](../common/src/tablets.rs) to distinguish ADB and
+Use tablet identities (`common/src/tablets.rs`) to distinguish ADB and
 paired USB assignments. Instance numbers, connector names, display numbers
 and labels alone cannot prove ownership. If a durable anchor is unavailable
 or ambiguous, offer session-only placement. Never guess on reconnect.
