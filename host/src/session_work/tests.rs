@@ -57,7 +57,10 @@ impl CaptureBackend for Capture {
         }
     }
 }
-fn prepared(capture: Box<dyn CaptureBackend>, ports: (u16, u16)) -> crate::session::Prepared {
+pub(crate) fn prepared(
+    capture: Box<dyn CaptureBackend>,
+    ports: (u16, u16),
+) -> crate::session::Prepared {
     let settings = EncoderSettings {
         encoder: "libx264".into(),
         geometry: crate::media::CaptureGeometry {

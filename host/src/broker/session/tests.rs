@@ -453,6 +453,7 @@ async fn t872_premature_media_terminal_cannot_corrupt_inactive_generation() {
 }
 
 mod consumer;
+mod recovery;
 
 mod barriers;
 

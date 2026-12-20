@@ -4,6 +4,8 @@
 mod adb_command;
 #[path = "../src/adb_mapping/mod.rs"]
 mod adb_mapping;
+#[path = "../src/audio/adb.rs"]
+mod audio_adb;
 #[path = "../src/camera/bridge.rs"]
 mod bridge;
 #[path = "adb_mapping/stop.rs"]
@@ -12,6 +14,8 @@ mod camera_stop;
 mod cleanup_retry;
 #[path = "adb_mapping/polling.rs"]
 mod polling;
+#[path = "adb_mapping/recovery.rs"]
+mod recovery;
 
 use blent::{adb_inventory, usb};
 use blent_config::connection::media::Invitation;

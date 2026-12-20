@@ -83,3 +83,5 @@ async fn t1137_successful_stop_cannot_hide_original_final_black_write_failure() 
         "T1137 successful stop hid final native black-frame failure"
     );
 }
+
+mod recovery;

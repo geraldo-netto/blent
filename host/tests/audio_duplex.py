@@ -93,13 +93,7 @@ def pair(host, env, order):
     with ExitStack() as stack:
         sessions = {}
         for direction in order:
-            session = request(stack, env, host, direction)
-            assert graph(env) == (expected, before[1]), 'node before consent'
-            peer = consent(stack, session, direction)
-            name = 'blent_' + direction + '_' + session[3][:12]
-            sessions[direction] = session, peer, name
-            expected.add(name)
-            until(lambda: graph(env) == (expected, before[1]))
+            sessions[direction] = activate(stack, env, host, direction, expected, before[1])
         first, second = order
         session, _, name = sessions[first]
         session[0].send_signal(signal.SIGINT)
@@ -125,6 +119,52 @@ def pair(host, env, order):
         assert graph(env) == before
 
 
+def activate(stack, env, host, direction, expected, defaults):
+    session = request(stack, env, host, direction)
+    assert graph(env) == (expected, defaults), 'replacement published before consent'
+    peer = consent(stack, session, direction)
+    name = 'blent_' + direction + '_' + session[3][:12]
+    expected.add(name)
+    until(lambda: graph(env) == (expected, defaults))
+    return session, peer, name
+
+
+def survivor(env, owner):
+    session, peer, name = owner
+    assert session[0].poll() is None and peer.fileno() >= 0
+    route = (session[1] / 'mapping').read_text()
+    node = next(item for item in nodes(env)
+                if item.get('info', {}).get('props', {}).get('node.name') == name)
+    return node['info']['props']['object.serial'], route
+
+
+def recover_duplex(host, env):
+    """T2826: lose each live peer and re-consent while its sibling stays bound."""
+    expected, defaults = graph(env)
+    assert not expected
+    with ExitStack() as stack:
+        owners = {key: activate(stack, env, host, key, expected, defaults)
+                  for key in ('microphone', 'speakers')}
+        for key, sibling in [('microphone', 'speakers'), ('speakers', 'microphone')]:
+            before = survivor(env, owners[sibling])
+            original, peer, name = owners[key]
+            peer.shutdown(socket.SHUT_RDWR)
+            peer.close()
+            stopped(original)
+            expected.remove(name)
+            until(lambda: graph(env) == (expected, defaults))
+            assert survivor(env, owners[sibling]) == before
+            owners[key] = activate(stack, env, host, key, expected, defaults)
+            assert owners[key][0][3] != original[3]
+            assert survivor(env, owners[sibling]) == before
+        for session, _, name in owners.values():
+            session[0].send_signal(signal.SIGINT)
+            stopped(session)
+            assert session[0].returncode == 0
+            expected.remove(name)
+            until(lambda: graph(env) == (expected, defaults))
+
+
 def main(host):
     with tempfile.TemporaryDirectory(prefix='blent-t2751-') as tmp:
         env = dict(os.environ, XDG_RUNTIME_DIR=tmp, PIPEWIRE_RUNTIME_DIR=tmp,
@@ -134,6 +174,7 @@ def main(host):
             until(lambda: (Path(tmp) / 'pipewire-0').exists())
             pair(host, env, ('microphone', 'speakers'))
             pair(host, env, ('speakers', 'microphone'))
+            recover_duplex(host, env)
         finally:
             retire(server)
 

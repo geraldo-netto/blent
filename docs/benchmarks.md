@@ -3803,3 +3803,35 @@ and display assignment generation after each action. The 48 actions use
 the egui workspace, media controllers and a private display IPC endpoint.
 The display owner and streaming backends are test fixtures. Installed
 daemon, graphical authorization and tablet interactions remain in T2753.
+
+### T2826 · Independent interruption and recovery
+
+Run these Linux tests with local sockets, PipeWire tools and the native
+build dependencies available. No connected tablet is required.
+
+```sh
+cargo test -p blent --features native-audio,accessory-transport --lib t2826
+cargo test -p blent --test adb_mapping_retirement t2826
+cargo test -p blent --features native-audio --test audio_native t2751
+```
+
+* The USB broker test resets each of five channels with four resources
+  active. It checks continued bidirectional traffic on unaffected resources,
+  rejects stale work, waits for native retirement and exercises a new lease.
+  Display video and input share one resource. The peer is scripted after
+  authentication.
+* The ADB command fixture uses a private mapping table. It drops and
+  reacquires display, camera and both audio routes, checking the remaining
+  mappings and preserving an unrelated entry through final cleanup.
+* The display and camera test injects a capture failure, restarts the
+  session on the same pair of listener ports and checks continued camera
+  writes. Losing the camera readers then forces writer retirement and a
+  fresh pair while the display lease remains live. Capture and input use
+  test adapters and camera output uses private sockets.
+* The duplex CLI test disconnects each simulated audio peer, requires a
+  fresh invitation and restores its PipeWire node. The other node keeps its
+  original serial and ADB route. System defaults are checked within the
+  isolated graph.
+
+These tests cover the lifecycle boundaries separately. T2753 retains
+combined hardware acceptance on an installed seat.
