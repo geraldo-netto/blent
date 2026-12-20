@@ -231,6 +231,9 @@ build dependencies. The inventory records checksums of the staged programs and
 helpers. System libraries and external programs such as FFmpeg remain separate.
 Find the manifest and notices under `share/doc/blent/bundled` beside the
 installation’s `bin` directory. A reinstall replaces the managed inventory.
+Use **About → Open installed bundle notices** to read the local page in a
+browser. When the page or manifest is missing, About offers project notices
+separately. Those do not describe the installed payload.
 
 ### Installed paths
 

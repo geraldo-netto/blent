@@ -10,6 +10,7 @@ from elf import run
 from rust_graph import release_packages
 from sources import crate_records
 from tools import digest
+from notice_page import write_page
 
 
 def crate_entry(selection, folder):
@@ -33,6 +34,7 @@ def collect(repo, staged, folder):
                     dependencies='Rust normal and build graph. External commands and system libraries '
                                  'are host dependencies, excluded from shipped files.')
     (folder / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
+    write_page(folder, 'Source install · system dependencies excluded')
     (folder / '.blent-source').touch()
 
 

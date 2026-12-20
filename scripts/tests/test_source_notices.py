@@ -21,7 +21,7 @@ class SourceNotices(unittest.TestCase):
             program.write_text('first')
             crate = root / 'crate'
             crate.mkdir()
-            (crate / 'LICENSE').write_text('fixture license')
+            (crate / 'LICENSE').write_text('fixture license <script>')
             package = dict(name='fixture', version='1', source='registry+fixture',
                            license='MIT', license_file=None, manifest_path=str(crate / 'Cargo.toml'))
             selection = dict(package=package, build_manifests=['gui/Cargo.toml'])
@@ -31,7 +31,10 @@ class SourceNotices(unittest.TestCase):
                 manifest = bundle / 'manifest.json'
                 first = json.loads(manifest.read_text())
                 self.assertEqual(first['rust'][0]['name'], 'fixture')
-                self.assertEqual((bundle / 'fixture-1/LICENSE').read_text(), 'fixture license')
+                self.assertEqual((bundle / 'fixture-1/LICENSE').read_text(), 'fixture license <script>')
+                page = (bundle / 'index.html').read_text()
+                self.assertIn('fixture license &lt;script&gt;', page)
+                self.assertIn('manifest.json', page)
                 program.write_text('second')
                 bundle = root / 'replacement'
                 notices.collect(REPO, stage, bundle)

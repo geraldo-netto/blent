@@ -101,6 +101,12 @@ fn bundle_link(ui: &mut egui::Ui, locate: impl FnOnce() -> Result<String, String
     }
     if let Some(error) = ui.data(|data| data.get_temp::<String>(id)) {
         ui.label(error);
+        ui.strong("Project notices (not an installed inventory)");
+        ui.label("Use the offline document picker above or open the project notices online.");
+        ui.hyperlink_to(
+            "Open project notices online",
+            "https://github.com/geraldo-netto/blent/blob/main/THIRD_PARTY_LICENSES.md",
+        );
     }
 }
 

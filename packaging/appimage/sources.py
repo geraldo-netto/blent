@@ -8,6 +8,7 @@ import tarfile
 import urllib.request
 
 from tools import digest
+from notice_page import write_page
 from crate_notices import copy_crate_notices, verify_archive_notices
 from crate_supplements import prepared_source
 from rust_graph import release_packages
@@ -161,6 +162,7 @@ def collect(repo, paths, destination, notices, evdi, cache, ffmpeg_prefix=None):
     text = json.dumps(manifest, indent=2) + '\n'
     (destination / 'manifest.json').write_text(text)
     (notices / 'manifest.json').write_text(text)
+    write_page(notices, 'AppImage')
     return manifest
 
 

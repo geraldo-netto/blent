@@ -17,10 +17,11 @@ fn bundled_at(executable: &std::path::Path) -> Result<String, String> {
         .and_then(|bin| bin.parent())
         .ok_or("Cannot locate installed bundle notices from this executable path.")?;
     let notices = prefix.join("share/doc/blent/bundled");
-    if !notices.is_dir() || !notices.join("manifest.json").is_file() {
+    let page = notices.join("index.html");
+    if !page.is_file() || !notices.join("manifest.json").is_file() {
         return Err("Installed bundle notices or their manifest are missing. Embedded project notices remain available; they are not a complete inventory of this installation.".into());
     }
-    Ok(file_url(&notices))
+    Ok(file_url(&page))
 }
 
 #[cfg(target_os = "linux")]
@@ -51,7 +52,13 @@ mod tests {
         std::fs::create_dir_all(&notices).unwrap();
         assert!(bundled_at(&executable).is_err());
         std::fs::write(notices.join("manifest.json"), "{}").unwrap();
-        assert_eq!(bundled_at(&executable).unwrap(), file_url(&notices));
+        assert!(
+            bundled_at(&executable).is_err(),
+            "T2770 manifest alone is not a browser page"
+        );
+        let page = notices.join("index.html");
+        std::fs::write(&page, "<title>Installed notices</title>").unwrap();
+        assert_eq!(bundled_at(&executable).unwrap(), file_url(&page));
         assert!(bundled_at(std::path::Path::new("/")).is_err());
         assert!(bundled_notices_url().is_err());
     }

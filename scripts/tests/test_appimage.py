@@ -692,6 +692,7 @@ root.with_suffix('.gui').write_text(os.environ['APPDIR'])
             row = sources.collect(REPO, [], destination, notices, self.root/'evdi', self.root/'cache')
         self.assertEqual(row, dict(debian=['debian-fixture'], rust=['rust-fixture'], evdi_revision='a'*40,
                                    runtime={'runtime': 'fixture'}))
+        self.assertIn('AppImage', (notices / 'index.html').read_text())
         self.assertEqual(json.loads((destination/'manifest.json').read_text()), row)
         self.assertEqual((destination/'manifest.json').read_bytes(), (notices/'manifest.json').read_bytes())
         self.assertIn('--output=' + str(destination/'libevdi-v1.15.0.tar.gz'), git.call_args.args[0])

@@ -180,6 +180,9 @@ fn t1277_missing_bundle_notices_stay_explicit_and_retry_clears_error() {
     assert!(labels
         .iter()
         .any(|(text, _)| text == "Bundle notices unavailable"));
+    assert!(labels
+        .iter()
+        .any(|(text, _)| text == "Open project notices online"));
     assert!(ctx
         .data(|data| data.get_temp::<String>(egui::Id::new("opened")))
         .is_none());
