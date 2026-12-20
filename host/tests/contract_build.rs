@@ -1,8 +1,14 @@
 //! T827: a separate crate compiles the actual contract sources without declaring
 //! native capture, selection workers, sessions, queues or storage adapters.
 #![allow(dead_code)]
+#[path = "../src/allocation_probe.rs"]
+mod allocation_probe;
+#[path = "../src/annex_scan.rs"]
+mod annex_scan;
 #[path = "../src/capture_contract.rs"]
 mod capture_contract;
+#[path = "../src/encoder_parameter_sets.rs"]
+mod encoder_parameter_sets;
 #[path = "../src/encoder_worker_contract.rs"]
 mod encoder_worker_contract;
 #[path = "../src/media.rs"]
