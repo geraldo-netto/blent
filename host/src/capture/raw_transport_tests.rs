@@ -19,7 +19,8 @@ fn t418_encoder_change_reconfigures_automatic_raw_transport() {
 }
 #[test]
 fn t2413_each_helper_geometry_field_restarts_before_the_new_settings_are_applied() {
-    let changes: [(&str, fn(&mut EncoderSettings)); 6] = [
+    type GeometryChange = (&'static str, fn(&mut EncoderSettings));
+    let changes: [GeometryChange; 6] = [
         ("width", |settings| settings.geometry.width += 2),
         ("height", |settings| settings.geometry.height += 2),
         ("physical width", |settings| settings.geometry.width_mm += 1),
