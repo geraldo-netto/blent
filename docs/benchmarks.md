@@ -3784,6 +3784,8 @@ the waiting output can supply black frames. No footage was saved.
   display helper refused Xorg hot-add and eight more after daemon exit.
   The shell waited on a background command list during Rear shutdown.
   The exact CLI signal recipient and lock release were unverified at VM exit.
+  On Dec 20 the owner accepted Rear cleanup using the same two-node
+  lifecycle verified for Front. No separate Rear lock measurement is claimed.
 
 The virtio Xorg seat lacked the PRIME output needed for an extended desktop.
 Live combined output, interactive denial and full GUI lifecycle acceptance
