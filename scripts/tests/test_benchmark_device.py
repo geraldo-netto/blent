@@ -38,6 +38,12 @@ class BenchmarkForegroundTests(unittest.TestCase):
             output = ''
         return subprocess.CompletedProcess(parts, 0, output, '')
 
+    def test_t2838_chunk_sweep_matches_current_camera_wire(self):
+        profile = load("camera_chunk_profile")
+        hashes = profile.verify_source()
+        self.assertEqual({Path(path).name for path in hashes},
+                         {"CameraWire.kt", "CameraChunkProfileActivity.kt"})
+
     def test_t2259_cleanup_preserves_foreground_after_interrupted_trial(self):
         for name in ('camera-chunks', 'camera-socket-run', 'shared-usb', 'thread-ramp-encoder'):
             with self.subTest(driver=name), tempfile.TemporaryDirectory() as path:

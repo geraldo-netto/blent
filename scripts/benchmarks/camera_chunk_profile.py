@@ -20,7 +20,7 @@ def verify_source():
     for signature in ('fun packet(', 'fun packetView(', 'fun writePacket('):
         expected = body(production.read_text(), signature).replace('+8192', '+chunk')
         if signature == 'fun packet(':
-            expected = expected.replace('offset,size))', 'offset,size),chunk)')
+            expected = expected.replace('byteArrayOf())', 'byteArrayOf(),chunk)')
         assert expected == body(benchmark.read_text(), signature), 'packet algorithm drift'
     return {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in (production, benchmark)}
 

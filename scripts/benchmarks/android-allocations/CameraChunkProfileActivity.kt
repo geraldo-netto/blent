@@ -105,11 +105,11 @@ internal object CameraChunkWorkloads {
     }
 
     internal fun packet(sink: BufferedSink, source: ByteBuffer, offset: Int, size: Int, chunk: Int) {
-        writePacket(sink, packetView(source, offset, size), chunk)
+        writePacket(sink, packetView(source, offset, size), byteArrayOf(), chunk)
     }
 
-    private fun writePacket(sink: BufferedSink, view: ByteBuffer, chunk: Int) {
-        sink.writeInt(view.remaining())
+    private fun writePacket(sink: BufferedSink, view: ByteBuffer, prefix: ByteArray, chunk: Int) {
+        sink.writeInt(view.remaining() + prefix.size).write(prefix)
         // Emit one Okio segment at a time. Copying the complete payload into
         // Buffer before emitting would still allocate up to MAX_PACKET bytes.
         val end = view.limit()
