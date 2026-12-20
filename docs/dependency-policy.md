@@ -35,7 +35,8 @@ When adding or upgrading a dependency:
 
 
 For Linux native releases, `make build` uses one locked Cargo invocation
-for the host, GUI and standalone audio helper. The package and feature
+for the host and GUI. `make build-audio` adds the standalone audio helper
+to that invocation. The package and feature
 selection lives in `packaging/appimage/rust_build.py`. The GUI and daemon
 share the host library with accessory transport enabled. Only the
 `host/audio` package depends on PipeWire. Building the GUI or the host by

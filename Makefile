@@ -38,14 +38,18 @@ build-helper:
 build-usb-helper:
 	$(recursive_prefix)$(recursive_make) -C host/accessory CC=$(call quote,$(CC)) OUTPUT="$$(realpath -m -- "$$CARGO_TARGET_DIR/release/$(call payload_field,BLENT_USB_HELPER)")"
 
-build: build-helper build-usb-helper
-	$(recursive_prefix)python3 packaging/appimage/rust_build.py $(call quote,$(CARGO))
+.PHONY: build-audio
+build-audio build: build-helper build-usb-helper
+	$(recursive_prefix)python3 packaging/appimage/rust_build.py $(call quote,$(CARGO))$(if $(filter build-audio,$@), --audio)
 	@printf '✓ Binaries: %s/blent and blent-gui\n' "$$CARGO_TARGET_DIR/release"
 
 # Pass the same target to the installer, including a Make command-line override.
-install: export BLENT_INSTALL_BIN_DIR = $(BIN_DIR)
+.PHONY: install-audio
+install-audio install: export BLENT_INSTALL_BIN_DIR = $(BIN_DIR)
 install: build
-	BLENT_RELEASE_TARGET="$$CARGO_TARGET_DIR" bash scripts/install.sh --user-install "$$BLENT_INSTALL_BIN_DIR"
+install-audio: build-audio
+install-audio install:
+	BLENT_RELEASE_TARGET="$$CARGO_TARGET_DIR" bash scripts/install.sh $(if $(filter install-audio,$@),--with-audio )--user-install "$$BLENT_INSTALL_BIN_DIR"
 
 # One-time system setup (needs sudo): pre-create an EVDI device at boot so
 # the daemon never needs root, and load the required modules.

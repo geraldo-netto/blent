@@ -28,7 +28,7 @@ def fixture(root, selection, stale):
     import test_make
     test_make.MakeTest().native_make_fixtures(root)
     # The fake Cargo producer emits scripts without a Rust dependency graph.
-    write(root, 'packaging/appimage/rust_graph.py', 'def release_packages(repo, run): return []\n')
+    write(root, 'packaging/appimage/rust_graph.py', 'def release_packages(repo, run, *, audio): return []\n')
     tools = root / 'tools'
     tools.mkdir()
     import release_signing_fixture
@@ -122,8 +122,24 @@ class BuildOutputTest(unittest.TestCase):
         self.assertFalse((root / 'injected').exists(), 'T336: target path evaluated as shell code')
         return result.stdout
 
+    def test_t2834_explicit_audio_install_requires_helper(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            env, _ = fixture(root, 'relative', False)
+            self.run_command(root, env, 'make', 'install-audio')
+            installed = root / 'home/.local/bin'
+            helper = installed / 'blent-audio'
+            self.assertEqual(self.run_command(root, env, str(helper), 'probe'), 'fresh-blent-audio probe\n')
+            (root/'target/release/blent-audio').unlink()
+            result = subprocess.run(['bash', 'scripts/install.sh', '--with-audio', '--user-install', str(installed)],
+                                    cwd=root, env=env, capture_output=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn(b'blent-audio', result.stderr)
+            self.assertTrue(helper.exists())
+
     def verify_installed(self, root, env, installed):
-        for name in ['blent', 'blent-gui', 'blent-audio', 'blent-usb-broker', 'blent-usb-io']:
+        self.assertFalse((installed / 'blent-audio').exists())
+        for name in ['blent', 'blent-gui', 'blent-usb-broker', 'blent-usb-io']:
             output = self.run_command(root, env, str(installed / name), 'probe')
             self.assertEqual(output, f'fresh-{name} probe\n', 'T336: stale artifact installed')
         self.assertEqual(self.run_command(root, env, str(installed / 'evdi_helper')), 'fresh-helper\n')
@@ -217,7 +233,8 @@ class BuildOutputTest(unittest.TestCase):
                     self.assertIn(f'fresh-blent {argument}\n', output, 'T336: stale Make action')
                 self.run_command(root, env, 'make', 'dist-local', 'LIBEVDI=fixture.so')
                 with tarfile.open(root / f'dist/blent-{version}-linux-x86_64.tar.gz') as archive:
-                    for name in ['blent', 'blent-gui', 'blent-audio', 'blent-usb-broker', 'blent-usb-io']:
+                    self.assertFalse(any(n.endswith('/bin/blent-audio') for n in archive.getnames()))
+                    for name in ['blent', 'blent-gui', 'blent-usb-broker', 'blent-usb-io']:
                         binary = archive.extractfile(f'blent-{version}/bin/{name}').read()
                         self.assertIn(f'fresh-{name}'.encode(), binary, 'T336: stale distribution')
                 self.run_command(root, env, 'make', 'clean')

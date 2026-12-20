@@ -77,7 +77,7 @@ class MakeTest(unittest.TestCase):
         result = self.run_build()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(result.stdout.count('T220: cargo executed with usable jobserver'), 1)
-        self.assertIn('--locked -p blent -p blent-gui -p blent-audio --features blent/accessory-transport', result.stdout)
+        self.assertIn('--locked -p blent -p blent-gui --features blent/accessory-transport', result.stdout)
         self.assertEqual(result.stdout.count('--locked'), 1)
 
     def test_t304_dist_uses_the_requested_build_container(self):

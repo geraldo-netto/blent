@@ -8,7 +8,7 @@ from shell_fixture import run as run_shell
 
 REPO = Path(__file__).resolve().parents[2]
 SOURCE = (REPO / 'scripts/install.sh').read_text().removesuffix('main "$@"\n')
-PROGRAMS = ['blent', 'blent-gui', 'blent-audio', 'blent-usb-broker', 'blent-usb-io', 'evdi_helper']
+PROGRAMS = ['blent', 'blent-gui', 'blent-usb-broker', 'blent-usb-io', 'evdi_helper']
 
 DEPENDENCY_STUBS = r'''
 PROJECT_DIR=$1
@@ -94,12 +94,25 @@ install_distro_deps "$1"
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         return result.stdout
 
+    def test_t2834_default_dependencies_exclude_audio(self):
+        with tempfile.TemporaryDirectory() as temp:
+            fixture = self.dependency_fixture(Path(temp), False, None)
+            output = self.dependency_output(fixture, """
+pacman() { return 0; }
+install_arch_deps
+install_debian_deps
+pkg-config() { [[ $* == '--exists libusb-1.0 libdrm' ]]; }
+has_libclang() { return 1; }
+check_source_deps
+""")
+            self.assertNotRegex(output, 'pipewire|libspa|clang')
+
     def test_t2354_arch_build_packages_only_for_source(self):
         packages = {'clang', 'pipewire', 'libdrm', 'pkgconf', 'gcc', 'make', 'python'}
         for prebuilt in [False, True]:
             with self.subTest(prebuilt=prebuilt), tempfile.TemporaryDirectory() as temp:
                 fixture = self.dependency_fixture(Path(temp), prebuilt, None)
-                output = self.dependency_output(fixture, 'pacman() { return 0; }; install_arch_deps')
+                output = self.dependency_output(fixture, 'enable_audio_build; pacman() { return 0; }; install_arch_deps')
                 self.assertEqual(packages.intersection(output.split()), set() if prebuilt else packages)
 
     def test_t2029_native_build_packages_only_for_source(self):
@@ -107,12 +120,13 @@ install_distro_deps "$1"
         for prebuilt in [False, True]:
             with self.subTest(prebuilt=prebuilt), tempfile.TemporaryDirectory() as temp:
                 fixture = self.dependency_fixture(Path(temp), prebuilt, None)
-                output = self.dependency_output(fixture, 'install_debian_deps')
+                output = self.dependency_output(fixture, 'enable_audio_build; install_debian_deps')
                 self.assertEqual(packages.intersection(output.split()), set() if prebuilt else packages)
 
     def test_t2029_preflight_reports_missing_source_dependencies(self):
         commands = """
-pkg-config() { [[ $* == '--exists libusb-1.0 libpipewire-0.3 libspa-0.2 libdrm' ]] && [[ $HEADERS == yes ]]; }
+enable_audio_build
+pkg-config() { [[ $* == '--exists libusb-1.0 libdrm libpipewire-0.3 libspa-0.2' ]] && [[ $HEADERS == yes ]]; }
 LIBCLANG_PATH="$MOCK_SYSTEM/clang"
 mkdir "$LIBCLANG_PATH"
 HEADERS=no
@@ -219,7 +233,7 @@ check_deps
 
     def test_t1928_omitted_program_keeps_installation_and_launcher(self):
         """T1928: every bundle builds the GUI, so a missing program aborts publication."""
-        for omitted in ['blent-gui', 'blent-audio']:
+        for omitted in ['blent-gui', 'blent-usb-broker']:
             for upgrade in [False, True]:
                 with self.subTest(omitted=omitted, upgrade=upgrade), \
                         tempfile.TemporaryDirectory(prefix='blent-upgrade-') as tmp:
@@ -374,7 +388,7 @@ mv() {
             destination = root / 'installed'
             source.mkdir()
             destination.mkdir()
-            names = ('blent', 'blent-gui', 'blent-audio', 'blent-usb-broker',
+            names = ('blent', 'blent-gui', 'blent-usb-broker',
                      'blent-usb-io', 'evdi_helper')
             for name in names:
                 (source / name).write_text('new ' + name)

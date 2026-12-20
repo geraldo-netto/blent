@@ -29,7 +29,9 @@ fn prepare(root: &Path, version: &str) -> std::path::PathBuf {
         write(
             &source,
             &format!("{folder}/Cargo.toml"),
-            &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[features]\naccessory-transport = []\n"),
+            &format!(
+                "[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[features]\naccessory-transport = []\n"
+            ),
         );
         write(
             &source,
@@ -182,13 +184,8 @@ fn builds_fresh_package(config_override: bool) {
         String::from_utf8_lossy(&output.stdout),
         String::from_utf8_lossy(&output.stderr)
     );
-    for name in [
-        "blent",
-        "blent-gui",
-        "blent-audio",
-        "blent-usb-broker",
-        "blent-usb-io",
-    ] {
+    assert!(!package.join("usr/bin/blent-audio").exists(), "T2834");
+    for name in ["blent", "blent-gui", "blent-usb-broker", "blent-usb-io"] {
         let output = Command::new(package.join("usr/bin").join(name))
             .output()
             .unwrap();

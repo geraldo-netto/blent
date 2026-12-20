@@ -38,7 +38,7 @@ impl Sandbox {
 import sys
 staged, notices = map(Path, sys.argv[1:])
 assert {p.name for p in staged.iterdir()} == {
-    'blent', 'blent-gui', 'blent-audio', 'blent-usb-broker', 'blent-usb-io', 'evdi_helper'
+    'blent', 'blent-gui', 'blent-usb-broker', 'blent-usb-io', 'evdi_helper'
 }
 notices.mkdir()
 (notices / '.blent-source').touch()

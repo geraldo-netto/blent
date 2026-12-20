@@ -18,10 +18,10 @@ flowchart LR
 - Use matching Linux and Android builds. Linux audio needs a running PipeWire
   user server, its client library and SPA modules. PulseAudio-only, Windows and
   macOS audio backends are unsupported.
-- Packaged builds include the isolated `blent-audio` helper. Source builds need
-  `cargo build --locked -p blent-audio`, PipeWire/SPA development headers and libclang
+- Default Linux builds and packages omit `blent-audio`. Run `make install-audio`
+  from source to install Blent with the helper. For a build only, use
+  `make build-audio`. Both require PipeWire/SPA development headers and libclang
   (`libpipewire-0.3-dev`, `libspa-0.2-dev`, `libclang-dev` on Debian-family systems).
-  AppImage uses the host's PipeWire runtime to match its modules.
 - Choose the connection separately for microphone and speakers in the desktop
   **Microphone** or **Speakers** tab. ADB is the default. For **Direct USB**, use the full **Tablet**
   fingerprint shown by USB connection controls. A USB target and ADB serial

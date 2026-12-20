@@ -62,7 +62,7 @@ class ArchBuildTest(unittest.TestCase):
             self.assertIn('evdi-2713cd41932f2bd8697953a205862a68a966b5ba/library', commands[0])
             cargo = [line for line in commands if line.startswith('cargo|') and 'build --release' in line]
             self.assertEqual(len(cargo), 1)
-            self.assertIn('--locked -p blent -p blent-gui -p blent-audio --features blent/accessory-transport', cargo[0])
+            self.assertIn('--locked -p blent -p blent-gui --features blent/accessory-transport', cargo[0])
             self.assertIn('-L' + str(root/'evdi-2713cd41932f2bd8697953a205862a68a966b5ba/library'), compiler)
             self.assertIn('-std=c11 -O3 -Wall -Wextra -Werror', next(line for line in commands if 'capture_activity.o.i' in line and ' -c ' in line))
             self.assertIn('-levdi -lpthread -Wl,-rpath,$ORIGIN', compiler)

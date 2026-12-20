@@ -139,7 +139,7 @@ class DistributionTest(unittest.TestCase):
 
     def test_t379_missing_bundle_inputs_cannot_produce_an_archive(self):
         inputs = ['target/release/blent', 'target/release/blent-gui',
-                  'target/release/blent-audio', 'target/release/blent-usb-broker',
+                  'target/release/blent-usb-broker',
                   'target/release/blent-usb-io',
                   'host/evdi/evdi_helper', 'library/libevdi.so.1.15.0']
         for missing in inputs:

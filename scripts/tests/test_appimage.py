@@ -716,9 +716,10 @@ root.with_suffix('.gui').write_text(os.environ['APPDIR'])
                 patch.object(elf, 'set_app_rpath') as rpath, patch.object(elf, 'check_loaded') as loaded:
             paths = build.stage(REPO, bundle, target, self.root/'pinned')
         self.assertEqual(paths, [Path('/bin/bash'), stock[-1], dependency])
-        self.assertEqual(abi.call_count, 11)
-        self.assertEqual(rpath.call_count, 7)
-        self.assertEqual(loaded.call_count, 7)
+        self.assertFalse((target/'usr/bin/blent-audio').exists())
+        self.assertEqual(abi.call_count, 10)
+        self.assertEqual(rpath.call_count, 6)
+        self.assertEqual(loaded.call_count, 6)
         self.assertTrue((target/'usr/bin/libevdi.so.1').is_symlink())
         identity = target/'usr/bin/ffmpeg.blent-runtime.json'
         self.assertTrue(identity.is_file(), 'T1676 packaged launcher lacks native runtime identity')

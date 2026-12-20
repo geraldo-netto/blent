@@ -40,9 +40,14 @@ class RustGraphTest(unittest.TestCase):
             return json.dumps(self.metadata)
         if args[1] == 'tree':
             return ('blent v1.0.0\nnormal v1.0.0\nbuild-helper v1.0.0\nnormal v1.0.0 (*)\n\n'
-                    'blent-audio v1.0.0\npipewire v1.0.0\n\n'
                     'blent-gui v1.0.0\nnormal v1.0.0\ngui-only v1.0.0\n')
         raise AssertionError(args)
+
+    def test_t2834_audio_free_closure(self):
+        entries = rust_graph.release_packages(REPO, sources.run)
+        self.assertEqual({m for e in entries for m in e['build_manifests']},
+                         {'host/Cargo.toml', 'gui/Cargo.toml'})
+        self.assertFalse(any(e['package']['name'].startswith(('pipewire', 'libspa')) for e in entries))
 
     def test_t2831_incomplete_duplicate_and_foreign_build_roots_are_rejected(self):
         tree = self.command(['cargo', 'tree'])
@@ -55,7 +60,7 @@ class RustGraphTest(unittest.TestCase):
         with patch.object(sources, 'run', side_effect=self.command) as run:
             with patch.object(sources, 'copy_crate', side_effect=lambda p, *args: dict(name=p['name'])):
                 result = sources.rust_sources(REPO, Path('/unused'), Path('/unused'))
-        self.assertEqual({r['name'] for r in result}, {'normal', 'build-helper', 'pipewire', 'gui-only'})
+        self.assertEqual({r['name'] for r in result}, {'normal', 'build-helper', 'gui-only'})
         commands = [call.args[0] for call in run.call_args_list]
         self.assertEqual(len(commands), 2)
         for command in commands:
@@ -67,13 +72,13 @@ class RustGraphTest(unittest.TestCase):
         for command in trees:
             self.assertIn('normal,build', command)
             self.assertIn('--no-dedupe', command)
-            self.assertEqual(command[-8:], rust_build.build_options())
+            self.assertEqual(command[-6:], rust_build.build_options())
             self.assertIn('x86_64-unknown-linux-gnu', command)
         normal = next(row for row in result if row['name'] == 'normal')
         self.assertEqual(normal['build_manifests'], ['host/Cargo.toml', 'gui/Cargo.toml'])
 
     def test_t2831_audio_is_a_separate_release_root(self):
-        rows = rust_graph.release_packages(REPO, sources.run)
+        rows = rust_graph.release_packages(REPO, sources.run, audio=True)
         pipewire, = [r for r in rows if r['package']['name'] == 'pipewire']
         self.assertEqual(pipewire['build_manifests'], ['host/audio/Cargo.toml'])
         for name in ['blent', 'blent-gui']:
@@ -135,7 +140,7 @@ class RustGraphTest(unittest.TestCase):
 
     def test_t1281_release_builder_uses_shared_options_and_stops_on_failure(self):
         with patch.object(rust_build.subprocess, 'run') as command:
-            rust_build.build_release(REPO)
+            rust_build.build_release(REPO, audio=True)
         expected = [
             ['cargo', 'build', '--release', '--locked', '-p', 'blent', '-p', 'blent-gui',
              '-p', 'blent-audio', '--features', 'blent/accessory-transport']]
@@ -145,7 +150,7 @@ class RustGraphTest(unittest.TestCase):
         failure = subprocess.CalledProcessError(1, 'cargo')
         with patch.object(rust_build.subprocess, 'run', side_effect=failure) as command:
             with self.assertRaises(subprocess.CalledProcessError):
-                rust_build.build_release(REPO)
+                rust_build.build_release(REPO, audio=True)
             self.assertEqual(command.call_count, 1)
         script = (REPO / 'scripts/build-release.sh').read_text()
         self.assertIn('make build', script)
@@ -233,7 +238,7 @@ optional={path="../optional",optional=true}
         for name in ['blent-gui', 'blent-audio', 'build-helper', 'optional']:
             self.crate(name)
         self.run_cargo(['cargo', 'generate-lockfile', '--offline'], cwd=self.root)
-        metadata, tree = rust_graph.query(self.root, self.run_cargo)
+        metadata, tree = rust_graph.query(self.root, self.run_cargo, audio=True)
         index = rust_graph.package_index(metadata)
         names = {rust_graph.tree_package(line, index)['name'] for line in tree.splitlines() if line}
         self.assertEqual(names, {'blent', 'blent-gui', 'common', 'blent-audio', 'build-helper'})

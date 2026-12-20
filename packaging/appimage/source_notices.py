@@ -29,7 +29,7 @@ def collect(repo, staged, folder):
     files = {path.name: digest(path) for path in sorted(staged.iterdir())}
     project = {name: copy_notice(repo / name, folder / name)
                for name in ('LICENSE', 'COPYRIGHT.md', 'THIRD_PARTY_LICENSES.md')}
-    crates = [crate_entry(item, folder) for item in release_packages(repo, run)]
+    crates = [crate_entry(item, folder) for item in release_packages(repo, run, audio='blent-audio' in files)]
     manifest = dict(kind='source', files=files, project=project, rust=crates,
                     dependencies='Rust normal and build graph. External commands and system libraries '
                                  'are host dependencies, excluded from shipped files.')

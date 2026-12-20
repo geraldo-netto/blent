@@ -34,12 +34,21 @@ def package_fixture(root, package):
 
 
 class CiArtifactsTest(unittest.TestCase):
+    def test_t2834_no_audio_build(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.verify_build(root, 'make build', {'blent', 'blent-gui', 'blent-usb-broker'}, False)
+            self.assertFalse((root/'target/release/blent-audio').exists())
+            subprocess.run(['make', 'build-audio'], cwd=root, check=True, capture_output=True,
+                           env=dict(os.environ, CARGO_TARGET_DIR=str(root/'target'), CARGO_NET_OFFLINE='true'))
+            self.assertTrue((root/'target/release/blent-audio').exists())
+
     def test_t1360_release_build_produces_every_advertised_rust_binary(self):
         workflow = (ROOT / '.github/workflows/build.yml').read_text()
         command = re.search(r'name: Build daemon and GUI\n\s+run: (.+)', workflow).group(1)
         self.assertEqual(command, 'make build', 'T2828: use the locked release recipe')
         binaries = set(re.findall(r'target/release/(blent[\w-]*)', workflow)) - {'blent-usb-io'}
-        self.assertEqual(binaries, {'blent', 'blent-gui', 'blent-audio', 'blent-usb-broker'})
+        self.assertEqual(binaries, {'blent', 'blent-gui', 'blent-usb-broker'})
         for stale in [False, True]:
             with self.subTest(stale=stale), tempfile.TemporaryDirectory() as temporary:
                 self.verify_build(Path(temporary), command, binaries, stale)

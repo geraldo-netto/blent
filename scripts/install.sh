@@ -6,6 +6,18 @@ SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
 . "$PROJECT_DIR/packaging/linux-payload.conf"
 BIN_DIR="${HOME}/.local/bin"
+build_target=build
+audio_debian=()
+audio_arch=()
+source_headers=(libusb-1.0 libdrm)
+
+enable_audio_build() {
+    build_target=build-audio
+    BLENT_PROGRAMS+=:blent-audio
+    audio_debian=(libpipewire-0.3-dev libspa-0.2-dev libclang-dev)
+    audio_arch=(pipewire clang)
+    source_headers+=(libpipewire-0.3 libspa-0.2)
+}
 
 . "$SCRIPT_DIR/user-registration.sh"
 registration_staging=:
@@ -53,7 +65,7 @@ install_debian_deps() {
         warn "Check the package names for your release"
     if ! is_prebuilt; then
         sudo apt-get install -y build-essential pkg-config libdrm-dev libusb-1.0-0-dev \
-            libpipewire-0.3-dev libspa-0.2-dev libclang-dev libxkbcommon-dev libwayland-dev \
+            "${audio_debian[@]}" libxkbcommon-dev libwayland-dev \
             libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev libssl-dev || \
             warn "Source development packages could not be installed; checking installed dependencies before build"
     fi
@@ -65,7 +77,7 @@ install_debian_deps() {
 install_arch_deps() {
     sudo pacman -S --needed --noconfirm ffmpeg android-tools libusb libx11 libxcursor libxi libxkbcommon-x11
     if ! is_prebuilt; then
-        local build_deps=(gcc make python clang pkgconf libdrm pipewire)
+        local build_deps=(gcc make python pkgconf libdrm "${audio_arch[@]}")
         command -v cargo >/dev/null || build_deps+=(cargo)
         sudo pacman -S --needed --noconfirm "${build_deps[@]}"
     fi
@@ -117,11 +129,11 @@ has_libclang() {
 
 check_source_deps() {
     local missing=0
-    pkg-config --exists libusb-1.0 libpipewire-0.3 libspa-0.2 libdrm || {
-        warn "USB, PipeWire, SPA or DRM development packages are missing"
+    pkg-config --exists "${source_headers[@]}" || {
+        warn "Selected development packages are missing (${source_headers[*]})"
         missing=1
     }
-    has_libclang || { warn "libclang is missing; install its development package"; missing=1; }
+    [[ $build_target == build ]] || has_libclang || { warn "libclang is missing; install its development package"; missing=1; }
     return "$missing"
 }
 
@@ -157,7 +169,7 @@ build_if_needed() {
     # Cargo tracks source/dependency changes; make also rebuilds the helper.
     # A daemon binary alone says nothing about the other outputs or freshness.
     info "Building from source (needs rust + gcc)..."
-    make -C "$PROJECT_DIR" build
+    make -C "$PROJECT_DIR" "$build_target"
 }
 
 stage_install_binaries() {
@@ -378,11 +390,19 @@ system_setup() {
 }
 
 main() {
+    if [[ ${1:-} == --with-audio ]]; then
+        if is_prebuilt; then
+            error "Audio requires a source checkout" >&2
+            return 2
+        fi
+        enable_audio_build
+        shift
+    fi
     # Make has built the programs; install only user files without enabling
     # autostart, installing dependencies or changing system/module settings.
     if (( $# )); then
         if [[ $# != 2 || $1 != --user-install || -z $2 ]]; then
-            error "Usage: install.sh [--user-install BIN_DIR]" >&2
+            error "Usage: install.sh [--with-audio] [--user-install BIN_DIR]" >&2
             return 2
         fi
         BIN_DIR="$2"

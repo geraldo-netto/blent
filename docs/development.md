@@ -44,8 +44,7 @@ build metadata, not an independently verified signature or source attestation.
 
 Host build needs stable Rust/Cargo, a C/C++ compiler, make, pkg-config,
 libdrm headers, the **libevdi userspace development library** (including the
-unversioned `libevdi.so` linker name), PipeWire/SPA headers and libclang for
-the isolated audio helper, and the GUI platform headers below.
+unversioned `libevdi.so` linker name), libusb and the GUI platform headers below.
 The evdi kernel module alone cannot satisfy the helper's `-levdi` link.
 
 On Debian 12 / Ubuntu, install the compiler and GUI prerequisites:
@@ -55,7 +54,9 @@ sudo apt-get update
 sudo apt-get install -y build-essential pkg-config git curl ca-certificates \
   libdrm-dev libxkbcommon-dev libwayland-dev libxcb-render0-dev \
   libxcb-shape0-dev libxcb-xfixes0-dev libssl-dev \
-  libpipewire-0.3-dev libspa-0.2-dev libusb-1.0-0-dev libclang-dev
+  libusb-1.0-0-dev
+# Only for audio sharing or full workspace tests
+sudo apt-get install -y libpipewire-0.3-dev libspa-0.2-dev libclang-dev
 # Install stable Rust with rustup if cargo/rustc are not already available.
 ```
 
@@ -80,10 +81,17 @@ uses `xinput` and `xrandr`. Blent reports unavailable automation and leaves manu
 placement and mapping to the session. See [installation.md](installation.md).
 
 ```bash
-make build            # EVDI and USB helpers + workspace binaries
+make build            # host, GUI, USB broker, EVDI and USB helpers
+make build-audio      # same build plus blent-audio
 make install          # copies to ~/.local/bin, installs/reloads the user unit
+make install-audio    # build and install with microphone and speaker support
 make setup-system     # modprobe.d / modules-load.d / udev rule (sudo)
 ```
+
+Plain Cargo builds at the workspace root, Make builds, installs and Linux packages
+omit the audio helper. Explicit `--workspace` checks still cover audio. A default
+build ignores any cached audio executable left by an earlier opt-in build.
+Use `bash scripts/install.sh --with-audio` for source setup with audio dependencies.
 
 These install/setup commands modify the machine. For a configured systemd
 desktop, enable **Start Blent with the desktop** in the GUI (including Cinnamon);

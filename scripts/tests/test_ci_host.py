@@ -22,7 +22,7 @@ class HostArtifactTest(unittest.TestCase):
         paths = re.findall(r'(?m)^            (\S+)$', upload)
         self.assertEqual(set(paths), {
             'target/release/blent', 'target/release/blent-gui',
-            'target/release/blent-audio', 'target/release/blent-usb-broker',
+            'target/release/blent-usb-broker',
             'target/release/blent-usb-io', 'host/evdi/evdi_helper',
         })
 

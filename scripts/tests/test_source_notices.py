@@ -25,9 +25,10 @@ class SourceNotices(unittest.TestCase):
             package = dict(name='fixture', version='1', source='registry+fixture',
                            license='MIT', license_file=None, manifest_path=str(crate / 'Cargo.toml'))
             selection = dict(package=package, build_manifests=['gui/Cargo.toml'])
-            with patch.object(notices, 'release_packages', side_effect=[[selection], []]):
+            with patch.object(notices, 'release_packages', side_effect=[[selection], []]) as graph:
                 bundle = root / 'bundle'
                 notices.collect(REPO, stage, bundle)
+                graph.assert_called_once_with(REPO, notices.run, audio=False)
                 manifest = bundle / 'manifest.json'
                 first = json.loads(manifest.read_text())
                 self.assertEqual(first['rust'][0]['name'], 'fixture')
@@ -35,9 +36,11 @@ class SourceNotices(unittest.TestCase):
                 page = (bundle / 'index.html').read_text()
                 self.assertIn('fixture license &lt;script&gt;', page)
                 self.assertIn('manifest.json', page)
+                (stage / 'blent-audio').touch()
                 program.write_text('second')
                 bundle = root / 'replacement'
                 notices.collect(REPO, stage, bundle)
+                graph.assert_called_with(REPO, notices.run, audio=True)
                 second = json.loads((bundle / 'manifest.json').read_text())
                 self.assertNotEqual(first['files'], second['files'])
                 self.assertFalse((bundle / 'fixture-1').exists())

@@ -81,7 +81,7 @@ class NoticeTest(unittest.TestCase):
                 shutil.copy2(root / name, source / name)
             (source / 'target/release').mkdir(parents=True)
             (source / 'host/evdi').mkdir(parents=True)
-            for name in ['blent', 'blent-gui', 'blent-audio', 'blent-usb-broker', 'blent-usb-io']:
+            for name in ['blent', 'blent-gui', 'blent-usb-broker', 'blent-usb-io']:
                 shutil.copy(docs / 'bin' / name, source / 'target/release' / name)
             shutil.copy(docs / 'bin/evdi_helper', source / 'host/evdi/evdi_helper')
             (root / 'evdi-2713cd41932f2bd8697953a205862a68a966b5ba/library').mkdir(parents=True)
