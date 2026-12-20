@@ -128,6 +128,10 @@ async fn retained_facade() {
     reaped().await;
     drop(backend);
     complete(&native).await;
+    assert!(
+        fixture::calls().contains("RandR subscribed"),
+        "T2821 missing layout watcher"
+    );
     assert_eq!(
         early,
         (1, 0),

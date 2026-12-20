@@ -77,8 +77,15 @@ class Request(socketserver.StreamRequestHandler):
             raise ValueError(f'unexpected XI request {minor}')
         return True
 
-    def randr(self, minor):
-        if minor == 25:
+    def randr(self, minor, data):
+        if minor == 0:
+            self.reply(self.pack('II', 1, 3))
+        elif minor == 4:
+            window, mask = struct.unpack(self.order + 'IH2x', data)
+            if (window, mask) != (1, 7):
+                raise ValueError(f'unexpected RandR subscription {window} {mask}')
+            self.record('RandR subscribed')
+        elif minor == 25:
             self.reply(self.pack('IIHHHH8xII', 1, 1, 1, 1, 0, 0, 3, 4))
         elif minor == 9:
             self.reply(self.pack('IIIIBBHHHHH', 1, 3, 500, 300, 0, 0, 0, 0, 0, 0, 6) + b'HDMI-1')
@@ -114,7 +121,7 @@ class Request(socketserver.StreamRequestHandler):
                 if not self.xinput(minor, data):
                     return
             elif major == 140:
-                self.randr(minor)
+                self.randr(minor, data)
             else:
                 self.core(major, data)
 
