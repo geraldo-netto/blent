@@ -158,6 +158,19 @@ static int mapped(int fd, int abort_queued)
     return ioctl(fd, VIDIOC_REQBUFS, &r) || !ok;
 }
 
+static int measure(int fd, const char *mode)
+{
+    if (!isolated(fd) || flock(fd, LOCK_EX | LOCK_NB) || !output(fd) || !configure(fd)) {
+        fprintf(stderr, "Require a dedicated, unused " LABEL " streaming output\n");
+        return 2;
+    }
+    if (!strcmp(mode, "dma")) return probe(fd);
+    if (!strcmp(mode, "write")) return baseline(fd);
+    if (!strcmp(mode, "mmap")) return mapped(fd,0);
+    if (!strcmp(mode, "stop")) return mapped(fd,1);
+    return 2;
+}
+
 int main(int argc, char **argv)
 {
     if (argc != 3 || strncmp(argv[1], "/dev/video", 10)) return 2;
@@ -165,16 +178,7 @@ int main(int argc, char **argv)
     if (!*number || number[strspn(number, "0123456789")]) return 2;
     int fd = open(argv[1], O_RDWR | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) { perror("open"); return 2; }
-    int result = 2;
-    if (isolated(fd) && !flock(fd, LOCK_EX | LOCK_NB) && output(fd) && configure(fd))
-    {
-        if (!strcmp(argv[2], "dma")) result = probe(fd);
-        if (!strcmp(argv[2], "write")) result = baseline(fd);
-        if (!strcmp(argv[2], "mmap")) result = mapped(fd,0);
-        if (!strcmp(argv[2], "stop")) result = mapped(fd,1);
-    }
-    else
-        fprintf(stderr, "Require a dedicated, unused " LABEL " streaming output\n");
+    int result = measure(fd, argv[2]);
     if (close(fd)) return 1;
     return result;
 }
