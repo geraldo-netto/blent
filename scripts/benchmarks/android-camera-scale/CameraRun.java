@@ -20,14 +20,16 @@ final class CameraRun implements AutoCloseable {
     private CameraDevice device;
     private CameraCaptureSession session;
 
-    CameraRun(CameraManager manager, String id, Surface target) throws Exception {
+    CameraRun(CameraManager manager, String id, Surface target, boolean burst) throws Exception {
         this.target = target;
         thread.start();
         handler = new Handler(thread.getLooper());
         try {
             manager.openCamera(id, callbacks(), handler);
             device = opened.get();
-            device.createCaptureSession(Collections.singletonList(target), sessionCallbacks(), handler);
+            if (burst) device.createConstrainedHighSpeedCaptureSession(
+                Collections.singletonList(target), sessionCallbacks(), handler);
+            else device.createCaptureSession(Collections.singletonList(target), sessionCallbacks(), handler);
             session = configured.get();
         } catch (Exception error) {
             close();
@@ -64,17 +66,24 @@ final class CameraRun implements AutoCloseable {
     void start(CameraCharacteristics caps) throws Exception {
         CaptureRequest.Builder request = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
         request.addTarget(target);
+        CameraCaptureSession.CaptureCallback counter = new CameraCaptureSession.CaptureCallback() {
+            @Override public void onCaptureCompleted(CameraCaptureSession s, CaptureRequest r, TotalCaptureResult result) {
+                captures.incrementAndGet();
+            }
+        };
+        if (session instanceof CameraConstrainedHighSpeedCaptureSession) {
+            CameraConstrainedHighSpeedCaptureSession fast = (CameraConstrainedHighSpeedCaptureSession) session;
+            request.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, new Range<>(120,120));
+            fast.setRepeatingBurst(fast.createHighSpeedRequestList(request.build()), counter, handler);
+            return;
+        }
         Range<Integer> selected = null;
         for (Range<Integer> range : caps.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)) {
             if (range.contains(30) && (selected == null || range.getLower() > selected.getLower())) selected = range;
         }
         if (selected == null) throw new IllegalArgumentException("30 fps unavailable");
         request.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, selected);
-        session.setRepeatingRequest(request.build(), new CameraCaptureSession.CaptureCallback() {
-            @Override public void onCaptureCompleted(CameraCaptureSession s, CaptureRequest r, TotalCaptureResult result) {
-                captures.incrementAndGet();
-            }
-        }, handler);
+        session.setRepeatingRequest(request.build(), counter, handler);
     }
 
     @Override public void close() throws Exception {

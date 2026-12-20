@@ -3219,3 +3219,15 @@ for rate in 30 60; do
         --only-720p --fps "$rate" --frames 120 --pairs 2
 done
 ```
+
+### T2758 · Camera2 burst trial
+
+The separate camera-scale trial APK accepts `--burst` in its observer. Use
+a consented, idle lens and matching `--input 1280x720 --output 1280x720`
+without scaling or generated patterns. The trial checks that lens and size for
+fixed 120 FPS, submits the constrained session's high-speed request list and
+caps the encoder surface at 60 FPS. Compare distinct output PTS, capture
+callbacks, output intervals and thermal status with an ordinary run on the
+same lens. Distinct timestamps alone cannot establish distinct scene content.
+After rejection or interruption, verify actual device closure and repeat the
+regular case before qualifying a lens. No high-speed mode is enabled in the app.

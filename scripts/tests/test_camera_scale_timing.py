@@ -33,6 +33,18 @@ def args(result, *options):
 
 
 class CameraScaleTimingTest(unittest.TestCase):
+    def test_t2758_burst_requires_direct_matching_sizes(self):
+        base = args("result.json", "--burst")
+        for extra in ([], ["--pattern"]):
+            with patch.object(sys, "argv", base + extra), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                OBSERVER.parse_options()
+        base.remove("--scaled")
+        with patch.object(sys, "argv", base), contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            OBSERVER.parse_options()
+        base[base.index("800x450")] = "640x360"
+        with patch.object(sys, "argv", base):
+            self.assertTrue(OBSERVER.parse_options().burst)
+
     def test_t2105_missing_report_waits_for_publication(self):
         publication = iter((False, True))
 

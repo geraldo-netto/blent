@@ -13,11 +13,12 @@ final class TrialEncoder implements AutoCloseable {
     private boolean started;
     Surface surface;
 
-    TrialEncoder(Size size, JSONObject report) throws Exception {
+    TrialEncoder(Size size, JSONObject report, int rate) throws Exception {
         MediaFormat format = MediaFormat.createVideoFormat("video/avc", size.getWidth(), size.getHeight());
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
         format.setInteger(MediaFormat.KEY_BIT_RATE, 3000000);
-        format.setInteger(MediaFormat.KEY_FRAME_RATE, 30);
+        format.setInteger(MediaFormat.KEY_FRAME_RATE, rate);
+        if (rate == 60) format.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, 60f);
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
         format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
         codec = MediaCodec.createEncoderByType("video/avc");
@@ -26,7 +27,7 @@ final class TrialEncoder implements AutoCloseable {
             MediaCodecInfo.VideoCapabilities caps = info.getCapabilitiesForType("video/avc").getVideoCapabilities();
             report.put("codec", info.getName()).put("hardware", info.isHardwareAccelerated())
                 .put("width_alignment", caps.getWidthAlignment()).put("height_alignment", caps.getHeightAlignment());
-            if (!caps.areSizeAndRateSupported(size.getWidth(), size.getHeight(), 30))
+            if (!caps.areSizeAndRateSupported(size.getWidth(), size.getHeight(), rate))
                 throw new IllegalArgumentException("Encoder does not advertise requested size/rate");
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE);
             surface = codec.createInputSurface();
@@ -111,7 +112,14 @@ final class TrialEncoder implements AutoCloseable {
         report.put("cpu_ms", android.os.Process.getElapsedCpuTime() - cpu).put("pss_end_kib", pss())
             .put("duration_s", seconds).put("capture_results", run.captures.get()).put("received_ns", times)
             .put("pts_us", pts).put("encoded_bytes", sizes);
+        report.put("distinct_pts", distinct(pts));
         if (times.length() == 0) throw new IllegalStateException("No encoded camera frames");
+    }
+
+    private static int distinct(JSONArray pts) throws JSONException {
+        java.util.Set<Long> distinct = new java.util.HashSet<>();
+        for (int i=0; i<pts.length(); i++) distinct.add(pts.getLong(i));
+        return distinct.size();
     }
 
     @Override public void close() {

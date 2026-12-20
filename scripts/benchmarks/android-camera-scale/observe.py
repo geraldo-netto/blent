@@ -38,9 +38,12 @@ def parse_options():
     parser.add_argument("--result", type=Path, required=True)
     parser.add_argument("--scaled", action="store_true")
     parser.add_argument("--pattern", action="store_true")
+    parser.add_argument("--burst", action="store_true", help="Direct 120 FPS Camera2 burst with a 60 FPS encoder cap")
     parser.add_argument("--delay", type=int, help="Camera render delay in milliseconds (default: 0)")
     parser.add_argument("--seconds", type=int, help="Camera trial duration in seconds (default: 10)")
     args = parser.parse_args()
+    if args.burst and (args.pattern or args.scaled or args.input != args.output):
+        parser.error("--burst requires direct camera input and matching sizes")
     if args.pattern and (args.delay is not None or args.seconds is not None):
         parser.error("--delay and --seconds are camera timing options. Use them only for camera trials.")
     if args.pattern and not args.scaled:
@@ -112,7 +115,8 @@ def run_case(device, args, case):
     device.capture("shell", "am", "start-foreground-service", "-n", PACKAGE + "/.ScaleTrial",
         "--es", "case", case, "--es", "camera", args.camera, "--es", "input", args.input,
         "--es", "output", args.output, "--ez", "scale", str(args.scaled).lower(),
-        "--ez", "pattern", str(args.pattern).lower(), *timing_extras(args))
+        "--ez", "pattern", str(args.pattern).lower(), "--ez", "burst", str(args.burst).lower(),
+        *timing_extras(args))
     report = receive(device, case)
     while active(device):
         time.sleep(0.25)

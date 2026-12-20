@@ -86,7 +86,10 @@ public final class ScaleTrial extends Service {
         int delay = intent.getIntExtra("render_delay_ms", 0);
         if (delay < 0 || delay > 100) throw new IllegalArgumentException("Invalid render delay");
         if (!pattern) report.put("render_delay_ms", delay);
-        try (TrialEncoder encoder = new TrialEncoder(output, report)) {
+        boolean burst = intent.getBooleanExtra("burst", false);
+        if (burst) requireBurst(characteristics, input, pattern, scale);
+        report.put("burst", burst);
+        try (TrialEncoder encoder = new TrialEncoder(output, report, burst ? 60 : 30)) {
             if (pattern) {
                 writePattern(encoder, input, output, report);
                 return;
@@ -95,6 +98,17 @@ public final class ScaleTrial extends Service {
         }
         report.put("thermal_end", getSystemService(PowerManager.class).getCurrentThermalStatus());
         report.put("retired", true);
+    }
+
+    private static void requireBurst(CameraCharacteristics caps, Size input,
+                                     boolean pattern, boolean scale) {
+        if (pattern || scale) throw new IllegalArgumentException("High speed requires direct camera input");
+        android.hardware.camera2.params.StreamConfigurationMap map =
+            caps.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
+        if (!Arrays.asList(map.getHighSpeedVideoSizes()).contains(input))
+            throw new IllegalArgumentException("Lens lacks requested high speed size");
+        if (!Arrays.asList(map.getHighSpeedVideoFpsRangesFor(input)).contains(new android.util.Range<>(120,120)))
+            throw new IllegalArgumentException("Lens lacks fixed 120 FPS at this size");
     }
 
     private void writePattern(TrialEncoder encoder, Size input, Size output, JSONObject report) throws Exception {
@@ -127,7 +141,7 @@ public final class ScaleTrial extends Service {
                                       CameraCharacteristics characteristics, TrialEncoder encoder, int seconds,
                                       int delay, JSONObject report) throws Exception {
             try (CameraScale gl = scale ? new CameraScale(encoder.surface, input, output) : null;
-                 CameraRun run = new CameraRun(manager, camera, gl == null ? encoder.surface : gl.input())) {
+                 CameraRun run = new CameraRun(manager, camera, gl == null ? encoder.surface : gl.input(), report.getBoolean("burst"))) {
                 if (gl != null) gl.listen(run.handler);
                 run.start(characteristics);
                 encoder.observe(run, gl, seconds, delay, report);
