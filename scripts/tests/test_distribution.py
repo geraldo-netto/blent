@@ -152,6 +152,7 @@ class DistributionTest(unittest.TestCase):
                     path.parent.mkdir(parents=True, exist_ok=True)
                     path.write_text('fixture')
                     path.chmod(0o751)
+                (root / 'host/evdi/Makefile').write_text('.PHONY: all\nall:\n\ttrue\n')
                 accessory = root / 'host/accessory'
                 accessory.mkdir()
                 (accessory / 'Makefile').write_text('.PHONY: all\nall:\n\ttrue\n')

@@ -97,6 +97,16 @@ the source list, C11 mode and `-Wall -Wextra -Werror`. Its default optimization
 is generic `-O3`; the recipe accepts `CC`, `CFLAGS`, `CPPFLAGS` and `LDFLAGS`.
 `OUTPUT` selects the helper path and `EVDI_LIBRARY_DIR` selects an optional
 linker-library directory, both relative to `host/evdi` unless absolute.
+
+Both Linux helpers include `host/native.mk`. Use `make -j3 build` to share
+three job slots with Cargo. Each helper locks its source directory during a
+build and keeps objects under its own ignored `.native/`. Make preprocesses
+each source, then compares the resolved source, flags, compiler executable,
+recipe and object checksums before reusing that object. The link still runs
+to pick up current libraries. A successful changed binary replaces its
+destination atomically. Use `make clean` after replacing tools hidden behind
+a compiler wrapper or changing the compiler's internal tools in place.
+
 Direct helper invocation uses FPS 10–90, scale 1–4, conversion workers 0–128
 (0 selects automatic capacity), and card indices -1 through INT_MAX (-1 selects
 automatic acquisition). Inherited capture/control descriptors must be at least 3.

@@ -17,20 +17,36 @@ MODULES = {
 
 
 def copy_helper(root):
+    (root / 'host').mkdir(exist_ok=True, parents=True)
+    shutil.copy(REPO / 'host/native.mk', root / 'host')
     shutil.copytree(REPO / 'host/evdi', root / 'host/evdi',
-                    ignore=shutil.ignore_patterns('evdi_helper', '*.gc*'))
+                    ignore=shutil.ignore_patterns('.native', 'evdi_helper', '*.gc*'))
 
 
 def copy_accessory(root):
     source = REPO / 'host/accessory'
-    shutil.copytree(source, root / 'host/accessory', ignore=shutil.ignore_patterns('blent-usb-io', '*.gc*'))
+    shutil.copytree(source, root / 'host/accessory', ignore=shutil.ignore_patterns('.native', 'blent-usb-io', '*.gc*'))
+
+
+# Test toolchain convention shared by portable and Arch build recorders.
+EMIT_OUTPUT = """while [ "$1" != -o ]; do shift; done
+printf 'fixture' > "$2"
+chmod +x "$2"
+"""
 
 
 def compiler_spy(root):
     compiler = root / 'compiler'
-    compiler.write_text('#!/usr/bin/python3\nimport json, os, sys\n'
-                        'with open(os.environ["T1611_ARGS"], "w") as out:\n'
-                        ' json.dump(sys.argv[1:], out)\n')
+    compiler.write_text(r"""#!/usr/bin/python3
+import json, os, sys
+from pathlib import Path
+if 'T1611_ARGS' in os.environ:
+    with open(os.environ['T1611_ARGS'], 'a') as out:
+        print(json.dumps(sys.argv[1:]), file=out)
+output = Path(sys.argv[sys.argv.index('-o') + 1])
+output.write_text('fixture')
+output.chmod(0o700)
+""")
     compiler.chmod(0o700)
     return compiler
 
@@ -48,10 +64,18 @@ class EvdiBuildTest(unittest.TestCase):
             result = subprocess.run(['make', 'build-helper', f'CC={compiler}'],
                                     cwd=root, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            args = json.loads((root / 'arguments').read_text())
-            for flag in ['-std=c11', '-Wall', '-Wextra', '-Werror', '-O3']:
-                self.assertIn(flag, args, f'T1611: missing required compiler flag {flag}')
-            sources = [Path(arg).name for arg in args if arg.endswith('.c')]
+            calls = [json.loads(line) for line in (root / 'arguments').read_text().splitlines()]
+            args = calls[-1]
+            sources = []
+            for compile_args in (call for call in calls if '-c' in call):
+                for flag in ['-std=c11', '-Wall', '-Wextra', '-Werror', '-O3']:
+                    self.assertIn(flag, compile_args, f'T1611: missing required compiler flag {flag}')
+                snapshot = Path(compile_args[compile_args.index('-c') + 1])
+                sources.append(snapshot.name.removesuffix('.o.i') + '.c')
+            linked = [Path(arg).with_suffix('.c').name for arg in args if arg.endswith('.o')]
+            inputs = [call[call.index('-E') + 1] for call in calls if '-E' in call]
+            self.assertCountEqual(inputs, sources)
+            self.assertCountEqual(linked, sources)
             self.assertEqual(set(sources), MODULES)
             self.assertEqual(len(sources), len(MODULES))
             self.assertIn('-levdi', args)
@@ -70,8 +94,9 @@ class EvdiBuildTest(unittest.TestCase):
             result = subprocess.run(['make', '-C', 'host/evdi', f'CC={compiler}'],
                                     cwd=root, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            args = json.loads((root / 'arguments').read_text())
-            self.assertEqual(args[args.index('-o') + 1], str(output))
+            args = json.loads((root / 'arguments').read_text().splitlines()[-1])
+            self.assertEqual(Path(args[args.index('-o') + 1]).parent.parent, output.parent)
+            self.assertEqual(output.read_text(), 'fixture')
             self.assertIn('-L' + str(library), args)
             self.assertTrue(output.parent.is_dir())
             self.assertEqual(list(root.rglob('INJECTED')), [])

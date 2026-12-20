@@ -32,11 +32,11 @@ all: build
 
 # Generic -O3 (no -march=native): release binaries must run on any x86-64 CPU
 build-helper:
-	$(recursive_prefix)$(recursive_make) --always-make -C host/evdi CC=$(call quote,$(CC)) OUTPUT=$(call quote,$(evdi_output))
+	$(recursive_prefix)$(recursive_make) -C host/evdi CC=$(call quote,$(CC)) OUTPUT=$(call quote,$(evdi_output))
 	@echo "✓ EVDI helper built"
 
 build-usb-helper:
-	$(recursive_prefix)$(recursive_make) --always-make -C host/accessory CC=$(call quote,$(CC)) OUTPUT="$$(realpath -m -- "$$CARGO_TARGET_DIR/release/$(call payload_field,BLENT_USB_HELPER)")"
+	$(recursive_prefix)$(recursive_make) -C host/accessory CC=$(call quote,$(CC)) OUTPUT="$$(realpath -m -- "$$CARGO_TARGET_DIR/release/$(call payload_field,BLENT_USB_HELPER)")"
 
 build: build-helper build-usb-helper
 	$(recursive_prefix)python3 packaging/appimage/rust_build.py $(call quote,$(CARGO))
@@ -124,5 +124,6 @@ dist-local-build: build
 clean:
 	$(CARGO) clean --target-dir $(call quote,$(CURDIR)/target)
 	rm -f host/evdi/$(call payload_field,BLENT_DISPLAY_HELPER)
+	rm -rf host/evdi/.native host/accessory/.native
 	rm -rf dist
 	@echo "✓ Cleaned"

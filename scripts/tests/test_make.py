@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
-from test_evdi_build import copy_accessory, copy_helper
+from test_evdi_build import compiler_spy, copy_accessory, copy_helper
 
 REPO = Path(__file__).resolve().parents[2]
 CARGO = '''#!/usr/bin/env python3
@@ -68,7 +68,7 @@ class MakeTest(unittest.TestCase):
             if container is not None:
                 env['BLENT_BUILD_CONTAINER'] = container
             result = subprocess.run(
-                ['make', '-j2', *flags, 'dist', f'CARGO={cargo}', 'CC=true'],
+                ['make', '-j2', *flags, 'dist', f'CARGO={cargo}', f'CC={compiler_spy(root)}'],
                 cwd=root, env=env, capture_output=True, text=True)
             marker = root / 'release-marker'
             return result, marker.read_text() if marker.exists() else ''
@@ -124,7 +124,7 @@ class MakeTest(unittest.TestCase):
             cargo = root / 'cargo'
             cargo.write_text(CARGO)
             cargo.chmod(0o755)
-            return subprocess.run(['make', '-j2', *flags, 'build', f'CARGO={cargo}', 'CC=true'],
+            return subprocess.run(['make', '-j2', *flags, 'build', f'CARGO={cargo}', f'CC={compiler_spy(root)}'],
                                   cwd=root, env=self.make_environment(), capture_output=True, text=True)
 
     def test_t261_failed_make_install_preserves_existing_binaries(self):

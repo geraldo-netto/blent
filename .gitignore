@@ -89,3 +89,7 @@ venv/
 .coverage.*
 __pycache__/
 *.py[cod]
+
+# Incremental C helper objects and fingerprints
+/host/evdi/.native/
+/host/accessory/.native/

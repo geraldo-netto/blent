@@ -199,7 +199,8 @@ exit 0
         for name in ['cargo', 'make', 'gcc']:
             files['bin/' + name] = '#!/bin/sh\nexit 0\n'
         files['bin/make'] = '#!/bin/sh\ncase " $* " in *" build "*|*" -C host/evdi "*) exec /usr/bin/make "$@";; esac\n'
-        files['bin/gcc'] = '#!/bin/sh\nprintf "%s\\n" "$*" >> "$PWD/../../native-helper-arguments"\n'
+        from test_evdi_build import EMIT_OUTPUT
+        files['bin/gcc'] = '#!/bin/sh\nprintf "%s\\n" "$*" >> "$PWD/../../native-helper-arguments"\n' + EMIT_OUTPUT
         for name in ['release/blent', 'release/blent-gui', 'release/blent-audio', 'release/blent-usb-broker', 'release/blent-usb-io', 'evdi_helper', 'evdi-src/library/libevdi.so.1.15.0']:
             files['target-deb12/' + name] = '#!/bin/sh\nexit 0\n'
         for name, text in files.items():
