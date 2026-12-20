@@ -3468,3 +3468,31 @@ card0 three times. Each 1280×720 connection changed the kernel connector
 from disconnected to connected, then back on disconnect and close. Count
 remained one. No desktop compositor, physical displays or user input were
 attached to the guest. The experiment cannot certify live DRM hot-add.
+
+### T2754 · Isolated 720p preview, 20 December 2026
+
+Build with `cargo build --release -p blent-gui --example preview_latency`.
+Reserve an idle Blent Front node, then run
+`xvfb-run -a env -u WAYLAND_DISPLAY XDG_SESSION_TYPE=x11 LIBGL_ALWAYS_SOFTWARE=1 python3 scripts/benchmarks/camera_lag.py NEW_DIRECTORY /dev/video20`.
+One writer and one reader remained open across two passes over the same
+180 unique synthetic frames. The hidden pass omits preview work. The visible
+pass sends each complete YU12 frame after readback to the real Rust thumbnail
+converter and egui Preview in a standalone window. The benchmark waits for
+publication. It requests a framebuffer copy tagged with the frame ID and
+records the response time without saving images.
+
+| Measurement | Hidden | Visible |
+|---|---:|---:|
+| Exact V4L2 reads | 180 | 180 |
+| Reader interval p50 / p95, ms | 33.33 / 33.67 | 33.34 / 34.01 |
+| Packet send to sink completion p50 / p95, ms | 38.95 / 39.21 | 40.89 / 41.63 |
+| Preview publications/s | 0 | 30.17 |
+| Unique render responses | 0 | 180 |
+
+The publication rate uses first-to-last timestamps and includes startup
+catch-up. From GUI process input completion through framebuffer response,
+p50/p95 were 4.25/4.91 ms. First and last 30-frame medians were 4.25 and
+4.15 ms. The synthetic run reproduced neither growing delay nor lost
+exports. It includes pipe and readback overhead and omits the full settings
+window, Android capture, physical compositor and monitor. Native visible
+and hidden tab trials still need a live source and presentation timestamps.
