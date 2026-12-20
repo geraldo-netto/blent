@@ -75,7 +75,7 @@ abstract class RunOwnedForegroundService internal constructor(private val spec: 
 
     private fun promote(): Boolean = try {
         val notice = notification()
-        if (Build.VERSION.SDK_INT >= spec.typedFromSdk) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && Build.VERSION.SDK_INT >= spec.typedFromSdk) {
             startForeground(spec.notification.id, notice, spec.foregroundType)
         } else startForeground(spec.notification.id, notice)
         wake.request(true)
