@@ -1149,13 +1149,32 @@ static void test_t051(void) {
     assert(card == 0 && "T051: use the lowest available card, including card0");
 }
 
-static void test_t052(void) {
-    add_result = 0;
-    assert(!request_evdi_device() && "T052: libevdi reports failure as zero bytes written");
-    add_result = -1;
-    assert(!request_evdi_device());
+static void test_t2749(void) {
+    char root[] = "/tmp/blent-t2749-XXXXXX", pid[128], path[160];
+    assert(mkdtemp(root));
+    snprintf(pid, sizeof(pid), "%s/123", root);
+    assert(mkdir(pid, 0700) == 0);
+    snprintf(path, sizeof(path), "%s/comm", pid);
+    FILE *name = fopen(path, "w");
+    assert(name && fputs("Xwayland\n", name) >= 0);
+    assert(fclose(name) == 0);
     add_result = 1;
-    assert(request_evdi_device());
+    assert(!request_evdi_device(root) && "T2749: refuse hot-add with a live Xwayland");
+    assert(mock_add_calls == 0);
+    assert(!unlink(path) && !rmdir(pid) && !rmdir(root));
+    assert(!request_evdi_device(root) && "T2749: missing process inventory");
+}
+
+static void test_t052(void) {
+    char root[] = "/tmp/blent-t052-XXXXXX";
+    assert(mkdtemp(root));
+    add_result = 0;
+    assert(!request_evdi_device(root) && "T052: libevdi reports failure as zero bytes written");
+    add_result = -1;
+    assert(!request_evdi_device(root));
+    add_result = 1;
+    assert(request_evdi_device(root));
+    assert(!rmdir(root));
 }
 
 static void t293_uniform_color(int red, int green, int blue, int scale) {
@@ -1888,6 +1907,7 @@ int main(int argc, char **argv)
         {"T049", test_t049},
         {"T050", test_t050},
         {"T051", test_t051},
+        {"T2749", test_t2749},
         {"T052", test_t052},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)

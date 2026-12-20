@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include <dirent.h>
+#include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -175,11 +176,46 @@ static evdi_handle open_session_device_in(const char *root, int pinned, int pref
     return open_available_device_in(root, tried, index);
 }
 
-static int request_evdi_device(void)
+static bool process_blocks_add(const char *root, const char *pid)
 {
-    if (Xorg_running())
+    char path[PATH_MAX], name[32];
+    int length = snprintf(path, sizeof(path), "%s/%s/comm", root, pid);
+    if (length < 0 || (size_t)length >= sizeof(path)) return true;
+    FILE *file = fopen(path, "re");
+    if (!file) return errno != ENOENT;
+    bool read_name = fgets(name, sizeof(name), file) != NULL;
+    fclose(file);
+    if (!read_name) return true;
+    name[strcspn(name, "\n")] = 0;
+    return !strcmp(name, "Xwayland") || !strcmp(name, "Xorg") ||
+           !strcmp(name, "X") || !strcmp(name, "Xorg.wrap");
+}
+
+static bool hot_add_blocked(const char *root)
+{
+    DIR *processes = opendir(root);
+    if (!processes) return true;
+    bool blocked = true;
+    for (;;) {
+        errno = 0;
+        struct dirent *entry = readdir(processes);
+        if (!entry) {
+            blocked = errno != 0;
+            break;
+        }
+        const char *pid = entry->d_name;
+        if (pid[strspn(pid, "0123456789")] != 0) continue;
+        if (process_blocks_add(root, pid)) break;
+    }
+    closedir(processes);
+    return blocked;
+}
+
+static int request_evdi_device(const char *processes)
+{
+    if (Xorg_running() || hot_add_blocked(processes))
     {
-        fprintf(stderr, "[evdi-helper] No free pre-created EVDI device; refusing DRM hot-add while Xorg is running.\n"
+        fprintf(stderr, "[evdi-helper] No free pre-created EVDI device; refusing DRM hot-add with Xorg, Xwayland or unknown server status.\n"
                         "[evdi-helper] Increase evdi initial_device_count in your boot configuration and reboot.\n");
         return 0;
     }
@@ -224,7 +260,7 @@ evdi_handle acquire_capture_device_in(const char *root, int pinned, int preferre
             return EVDI_INVALID_HANDLE;
         }
         fprintf(stderr, "[evdi-helper] Creating EVDI device...\n");
-        if (!request_evdi_device()) return EVDI_INVALID_HANDLE;
+        if (!request_evdi_device("/proc")) return EVDI_INVALID_HANDLE;
 
         fprintf(stderr, "[evdi-helper] Waiting for EVDI device...\n");
         handle = wait_for_available_device(root, 5000, running, index);

@@ -822,3 +822,8 @@ fn t2519_fifo_converts_final_cursor_position_once_per_event_dispatch() {
 fn t2518_automatic_workers_follow_mode_geometry() {
     Harness::build("T474").run("T2518");
 }
+
+#[test]
+fn t2749_refuse_hot_add_when_xwayland_is_live_or_inventory_unavailable() {
+    Harness::build("T2749").run("T2749");
+}

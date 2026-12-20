@@ -134,13 +134,13 @@ the GUI asks you to restart. When a preserved file provides fewer devices, the G
 names its `initial_device_count` and asks you to raise it before restarting.
 The shared setup transaction ends with one
 `blent-setup-result: uinput=… evdi=… boot-capacity=…` line for this purpose.
-Under Xorg, the capture helper uses free, pre-created devices and refuses
+Under Xorg or Xwayland, the capture helper uses free, pre-created devices and refuses
 automatic hot-add when none are free. Review `initial_device_count` and reboot
 before starting Xorg to make more capacity available. Existing leases/displays
 are preserved.
 
 Boot options apply at the next module load. This guard avoids Blent-triggered
-hot-add under detected Xorg; it cannot prevent an external display server from
+hot-add under detected Xorg or Xwayland; it cannot prevent an external display server from
 starting concurrently or cure unrelated driver/compositor faults.
 
 ### Change the number of tablet displays
