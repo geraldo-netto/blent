@@ -146,7 +146,11 @@ class RegressionTest {
                 assertEquals("T319 palm action $palmAction left the old contact down",
                     listOf(first), releases.map { it.getInt("slot") })
                 assertEquals(0.0, releases.single().getDouble("pressure"), 0.0)
-                assertEquals(mapOf(11 to second), get(capture, "touchSlots"))
+                // T2742: only the sibling may remain assigned and pending release.
+                val slots = get(capture, "touchSlots") as TouchSlots
+                assertEquals(-1, slots.find(10))
+                assertEquals(second, slots.find(11))
+                assertEquals(second.toLong() + 1, slots.releaseOrder())
                 val continued = send(MotionEvent.ACTION_MOVE, 11 to finger).single()
                 assertEquals(2, continued.getInt("action"))
                 assertEquals(second, continued.getInt("slot"))
