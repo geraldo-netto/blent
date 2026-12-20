@@ -304,6 +304,29 @@ async fn t091_shutdown_interrupts_real_capture_retry() {
     task.abort();
     assert!(matches!(stopped, Ok(Ok(Ok(())))), "retry ignores shutdown");
 }
+#[test]
+fn t2735_setup_cancellation_is_independent_of_path() {
+    use std::os::unix::fs::PermissionsExt;
+    let private = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "capture::tests::t091_setup_stages_cancel_on_shutdown_or_detach",
+        ])
+        .env("XDG_RUNTIME_DIR", private.path())
+        .env("PATH", private.path())
+        .output()
+        .unwrap();
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(
+        output.status.success() && stdout.contains("1 passed"),
+        "{stdout}"
+    );
+}
+
 #[tokio::test]
 async fn t091_setup_stages_cancel_on_shutdown_or_detach() {
     for shutdown in [false, true] {
@@ -316,7 +339,11 @@ async fn assert_setup_stage_cancels(stage: u8, shutdown: bool) {
     use std::os::unix::fs::PermissionsExt;
     let root = tempfile::tempdir().unwrap();
     let helper = root.path().join("helper");
-    std::fs::write(&helper, "#!/bin/sh\necho $$ > \"$0.pid\"\nexec sleep 30\n").unwrap();
+    std::fs::write(
+        &helper,
+        "#!/bin/sh\necho $$ > \"$0.pid\"\nexec /bin/sleep 30\n",
+    )
+    .unwrap();
     std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
     let mut manager = test_manager();
     manager.config.helper_path = helper.clone();
@@ -372,13 +399,22 @@ async fn wait_for_setup_stage(stage: u8, helper: &Path, shutdown: bool) {
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         return;
     }
+    // T2735: PID publication precedes exec. Require the original process to
+    // reach the blocking command before exercising either cancellation path.
+    let sleeper = std::fs::canonicalize("/bin/sleep").unwrap();
     tokio::time::timeout(std::time::Duration::from_secs(1), async {
-        while !helper.with_extension("pid").exists() {
+        while setup_helper_executable(helper).as_ref() != Some(&sleeper) {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }
     })
     .await
-    .unwrap_or_else(|_| panic!("T2735 helper PID missing before shutdown={shutdown}"));
+    .unwrap_or_else(|_| panic!("T2735 helper not ready before shutdown={shutdown}"));
+}
+
+fn setup_helper_executable(helper: &Path) -> Option<std::path::PathBuf> {
+    let record = std::fs::read_to_string(helper.with_extension("pid")).ok()?;
+    let pid = record.strip_suffix('\n')?.parse::<u32>().ok()?;
+    std::fs::read_link(format!("/proc/{pid}/exe")).ok()
 }
 
 #[cfg(not(feature = "inproc-encoder"))]
