@@ -103,7 +103,7 @@ The full installer and native package hooks preserve loaded EVDI devices:
 | --- | --- |
 | Enough devices already exist | Reuse them immediately. |
 | More are needed; Xorg is absent | Load the module if needed and add only the missing devices. The default is one display. |
-| Xorg is running, or its process inventory cannot be checked | Defer loading/growth to reboot. |
+| Xorg or Xwayland is running, or the process inventory cannot be checked | Defer loading/growth to reboot. |
 | Provisioning fails | Report failure and ask you to check setup and reboot. |
 
 Arch package installation and upgrades activate EVDI and uinput using the
@@ -151,7 +151,7 @@ matches the default **Tablets** limit of 1. To use more tablets at once:
 1. Set **Tablets** in the Display settings (1–4) and apply.
 2. In General, select **Set up display and input**. If
    `/etc/modprobe.d/blent-evdi.conf` does not exist, setup writes
-   `initial_device_count` with the selected number. Without Xorg, it also adds
+   `initial_device_count` with the selected number. Without Xorg or Xwayland, it also adds
    the missing devices immediately.
 3. If setup reports enough existing devices, those devices are ready even
    under Xorg. That capacity is available without restarting. With Xorg

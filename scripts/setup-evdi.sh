@@ -20,11 +20,11 @@ evdi_add_capacity() {
 evdi_safe_creation() {
     # A system-wide process check also covers setup launched outside the X session.
     # Missing/failed process inventory is not evidence that DRM hot-add is safe.
-    pgrep -x 'Xorg|Xorg.wrap|X' >/dev/null 2>&1
+    pgrep -x 'Xorg|Xorg[.]wrap|X|Xwayland' >/dev/null 2>&1
     case "$?" in
         1) return 0 ;;
-        0) evdi_setup_deferred "Xorg is running; configure initial_device_count for the next boot" ;;
-        *) evdi_setup_deferred "cannot establish whether Xorg is running" ;;
+        0) evdi_setup_deferred "Xorg or Xwayland is running; configure initial_device_count=$evdi_requested for the next boot" ;;
+        *) evdi_setup_deferred "cannot establish whether Xorg or Xwayland is running; check initial_device_count=$evdi_requested" ;;
     esac
 }
 

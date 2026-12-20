@@ -26,6 +26,9 @@ elif name == 'cat' and args == ['/sys/devices/evdi/count']:
     if not count.exists(): sys.exit(1)
     print(count.read_text())
 elif name == 'pgrep':
+    if os.environ.get('XWAYLAND_PRESENT'):
+        import re
+        sys.exit(0 if re.fullmatch(args[-1], 'Xwayland') else 1)
     if os.environ.get('XORG_AFTER_LOAD') and (root / 'loaded').exists(): sys.exit(0)
     if os.environ.get('XORG_QUERY_FAIL'): sys.exit(2)
     sys.exit(0 if os.environ.get('XORG_PRESENT') else 1)
@@ -99,6 +102,15 @@ bash() {
             final = (root / 'count').read_text() if (root / 'count').exists() else None
             return result, trace, final
 
+    def test_t2750_xwayland_defers_only_missing_capacity(self):
+        result, trace, final = self.run_setup('two_devices', 1, 'XWAYLAND_PRESENT')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(final, '1')
+        self.assertNotIn(['modprobe', 'evdi'], trace)
+        self.assertIn('initial_device_count=2', result.stderr + result.stdout)
+        ready, _, final = self.run_setup('two_devices', 2, 'XWAYLAND_PRESENT')
+        self.assertEqual((ready.returncode, final), (0, '2'))
+
     def test_t2356_overlapping_add_requests_do_not_double_capacity(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -123,6 +135,15 @@ flock "$FIXTURE/count" sh -c 'echo $(($(cat "$1") + $2)) > "$1"' sh "$FIXTURE/co
                 first.communicate()
                 self.assertEqual((first.returncode, second.returncode), (0, 0), second.stderr)
             self.assertEqual((root / 'count').read_text().strip(), '3')
+
+    def test_t2750_xwayland_defers_only_missing_capacity(self):
+        result, trace, final = self.run_setup('two_devices', 1, 'XWAYLAND_PRESENT')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(final, '1')
+        self.assertNotIn(['modprobe', 'evdi'], trace)
+        self.assertIn('initial_device_count=2', result.stderr + result.stdout)
+        ready, _, final = self.run_setup('two_devices', 2, 'XWAYLAND_PRESENT')
+        self.assertEqual((ready.returncode, final), (0, '2'))
 
     def test_t2356_new_xorg_session_prevents_locked_hot_add(self):
         result, trace, final = self.run_setup('two_devices', 1, 'XORG_AFTER_LOAD')

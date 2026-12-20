@@ -84,7 +84,7 @@ module can report zero devices.
 
 If the module is loaded but has too few devices, use GUI system setup and
 follow its reboot guidance. Setup reuses existing devices and refuses live growth
-under Xorg (or when it cannot determine whether Xorg is running). Review
+under Xorg or Xwayland (or when process detection fails). Review
 `initial_device_count` in `/etc/modprobe.d/blent-evdi.conf` before rebooting;
 preserve other options and administrator-managed settings. Setup never changes
 an existing file, so a lower count there persists after every reboot. If the
