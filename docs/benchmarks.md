@@ -3537,3 +3537,40 @@ output across predecoded segment changes. It excludes live encoder
 reconfiguration delay. Joint tuning reduced simulated congestion losses
 but scored lower on this moving pattern at the same target rate. Keep
 automatic mode switching disabled pending native renegotiation evidence.
+
+### T2750 · Display capacity on isolated seats, 20 December 2026
+
+The workstation's logind seat0 had one Xorg server. The window manager
+reported Mutter (Muffin) under Cinnamon. RandR showed the primary
+3840×2160 HDMI output and a 1280×800 EVDI output, with Blent input
+devices active. This was a read-only inventory. The workstation did
+not have a separate physical Wayland seat.
+
+For the guest trial, first run the T2749 command above. Keep the unpacked
+directory printed after `Evidence in`. On Ubuntu amd64, extract the weston,
+libweston-14-0, libseat1, seatd and wayland-utils packages into one empty
+directory with `dpkg-deb -x` for each package. Run
+`bash scripts/benchmarks/display-seat-guest.sh KERNEL T2749_DIRECTORY PACKAGE_DIRECTORY`.
+The builder uses the host's Xorg, Xwayland, udev, X11 utilities, libraries
+and matching kernel modules. It boots two independent QEMU guests with
+virtio graphics, keyboard and tablet, no network and no device forwarding.
+The guest init script must only run as PID 1 in that disposable image.
+
+Both guests started with one EVDI device. A separate process held card1
+connected throughout. The production C helper refused to add a device
+and the setup script reported `initial_device_count=2` for the next boot.
+Only the guest harness then added card2 directly, outside the shipping
+guard. The production acquisition code attached and detached card2
+three times while checking card1 stayed connected. Snapshots were compared
+before growth, after growth and after the cycles.
+
+| Guest | Observed result | Remaining limitation |
+|---|---|---|
+| Xorg 1.21.1.22, modesetting | Virtual-1 remained 1280×800. The device list and the virtio tablet's right-half coordinate transform matched throughout the snapshots. | The virtual GPU lacked PRIME Source Output. In a separate attempt RandR refused provider linking with BadValue. The existing EVDI connector was live in DRM but could not extend the desktop. |
+| Weston 14.0.2 DRM, Pixman, Xwayland | Native output geometry, seat capabilities, XWAYLAND0 at 1280×800, X input list and XTEST pointer transform matched. | Weston exposed one native output. The XTEST transform does not measure native tablet routing. |
+
+This evidence covers guard behavior and DRM connector lifetime. It
+cannot establish that a physical compositor preserves an active extended
+desktop or correctly routes touch during a hot-add. Retain the global X
+server guard. Native acceptance requires independent physical seats with
+a visible existing EVDI desktop, mapped input and a recovery path.

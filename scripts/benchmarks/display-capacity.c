@@ -21,26 +21,65 @@ static int connected(int index)
     return !strcmp(state, "connected\n");
 }
 
-int main(void)
+// T2750: hold the pre-existing display until the second connector retires.
+static void hold_existing(unsigned char *edid, long size)
 {
-    assert(getpid() != 1 && access("/blent-display-guest", F_OK) == 0);
-    long size;
-    unsigned char *edid = read_edid_file("/display.bin", &size);
-    assert(edid);
+    atomic_int running = 1;
+    int index = -1;
+    evdi_handle dev = acquire_capture_device_in("/sys/devices/platform", 1, -1, &running, &index);
+    assert(dev && index == 1 && !connected(index));
+    evdi_connect(dev, edid, size, 1920 * 1080);
+    for (int i = 0; i < 600 && access("/release", F_OK); i++)
+        usleep(100000);
+    assert(connected(index));
+    evdi_disconnect(dev);
+    evdi_close(dev);
+}
+
+static int check_guard(void)
+{
+    atomic_int running = 1;
+    int index = -1;
+    evdi_handle dev = acquire_capture_device_in("/sys/devices/platform", -1, -1, &running, &index);
+    assert(dev == EVDI_INVALID_HANDLE);
+    return 0;
+}
+
+static void cycle(unsigned char *edid, long size, int pinned)
+{
     atomic_int running = 1;
     int index = -1;
     for (int i = 0; i < 3; i++) {
-        evdi_handle dev = acquire_capture_device_in("/sys/devices/platform", -1, index, &running, &index);
+        evdi_handle dev = acquire_capture_device_in("/sys/devices/platform", pinned, index, &running, &index);
         assert(dev && !connected(index));
         evdi_connect(dev, edid, size, 1920 * 1080);
-        usleep(100000);
+        usleep(pinned < 0 ? 100000 : 500000);
         assert(connected(index));
+        if (pinned == 2)
+            assert(index == 2 && connected(1));
         evdi_disconnect(dev);
         evdi_close(dev);
         usleep(100000);
         assert(!connected(index));
         printf("card%d attach/detach %d\n", index, i + 1);
     }
+}
+
+int main(void)
+{
+    assert(getpid() != 1 && access("/blent-display-guest", F_OK) == 0);
+    if (!access("/check-guard", F_OK))
+        return check_guard();
+    long size;
+    unsigned char *edid = read_edid_file("/display.bin", &size);
+    assert(edid);
+    if (!access("/hold", F_OK)) {
+        hold_existing(edid, size);
+        free(edid);
+        return 0;
+    }
+    int pinned = access("/second", F_OK) ? -1 : 2;
+    cycle(edid, size, pinned);
     free(edid);
     return 0;
 }
