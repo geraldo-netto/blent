@@ -35,6 +35,9 @@ impl CameraBackend for Camera {
         blent_config::retirement::Fence::Complete
     }
     fn set_preview_wake(&self, _: Option<blent_config::camera::PreviewWake>) {}
+    fn statistics(&self) -> Option<blent_config::camera::CameraStatistics> {
+        None
+    }
     fn preview(&self) -> Option<Arc<blent_config::camera::CameraPreview>> {
         None
     }

@@ -132,6 +132,7 @@ pub trait CameraBackend {
     fn state(&self) -> CameraState;
     /// GUI demand only. Hiding discards cached images and invalidates in-flight thumbnails.
     fn set_preview_wake(&self, wake: Option<PreviewWake>);
+    fn statistics(&self) -> Option<CameraStatistics>;
     fn preview(&self) -> Option<Arc<CameraPreview>>;
 }
 
@@ -378,3 +379,16 @@ mod connection_tests;
 
 #[cfg(all(test, feature = "platform"))]
 mod filter_tests;
+
+/// Rates count unique host frame IDs in the preceding two seconds.
+/// Skipped IDs include discarded pool frames once a later write succeeds.
+#[derive(Clone, Debug)]
+pub struct CameraStatistics {
+    pub requested: u32,
+    pub decoded_fps: Option<f32>,
+    pub output_fps: Option<f32>,
+    pub pool_drops: u64,
+    pub skipped: u64,
+    pub repeats: u64,
+    pub output_age: Option<[std::time::Duration; 2]>,
+}

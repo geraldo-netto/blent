@@ -150,7 +150,8 @@ async fn transfer(
         Duration::from_millis(options.freshness_ms.into()),
         &live,
     );
-    let decode = decode_frames(&mut pool, &mut output, frames);
+    let metrics = live.metrics().context("missing camera peer")?;
+    let decode = decode_frames(&mut pool, &mut output, frames, &metrics);
     tokio::select! { result = receive => result, result = decode => result }
 }
 
@@ -234,10 +235,15 @@ async fn decode_frames(
     pool: &mut super::frame_pool::Pool,
     output: &mut (impl tokio::io::AsyncRead + Unpin),
     frames: &Frames,
+    metrics: &std::sync::Arc<crate::camera_live::metrics::Metrics>,
 ) -> Result<()> {
     loop {
-        if let Some(bytes) = pool.read(output).await? {
-            frames.send_replace(Some(super::outputs::Frame::new(bytes)));
+        let bytes = pool.read(output).await?;
+        let id = metrics.decoded(tokio::time::Instant::now(), bytes.is_none());
+        if let Some(bytes) = bytes {
+            let mut frame = super::outputs::Frame::new(bytes);
+            frame.tracking = Some((id, metrics.clone()));
+            frames.send_replace(Some(frame));
         }
     }
 }

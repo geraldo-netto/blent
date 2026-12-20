@@ -16,12 +16,14 @@ use tokio::sync::watch;
 /// Immutable publication metadata travels with the original pixel lease.
 #[derive(Clone)]
 pub struct Frame {
+    pub(super) tracking: Option<(u64, Arc<crate::camera_live::metrics::Metrics>)>,
     pub(super) pixels: Arc<Vec<u8>>,
     pub(super) published: tokio::time::Instant,
 }
 impl Frame {
     pub fn new(pixels: Arc<Vec<u8>>) -> Self {
         Self {
+            tracking: None,
             pixels,
             published: tokio::time::Instant::now(),
         }

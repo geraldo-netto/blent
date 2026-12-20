@@ -30,6 +30,9 @@ impl CameraBackend for Backend {
     fn set_preview_wake(&self, wake: Option<blent_config::camera::PreviewWake>) {
         self.visible.set(wake.is_some());
     }
+    fn statistics(&self) -> Option<blent_config::camera::CameraStatistics> {
+        None
+    }
     fn preview(&self) -> Option<Arc<CameraPreview>> {
         self.frame.borrow().clone()
     }

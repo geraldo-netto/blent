@@ -157,8 +157,17 @@ async fn feed(
             }),
         );
         write_frame(&mut writer, bytes, &mut operation)?;
+        record_write(newest, expires);
         let refresh = Instant::now() + Duration::from_secs(1);
         deadline = expires.map_or(refresh, |expiry| expiry.min(refresh));
+    }
+}
+
+fn record_write(newest: Option<outputs::Frame>, expires: Option<Instant>) {
+    if let Some(frame) = newest.filter(|_| expires.is_some()) {
+        if let Some((id, metrics)) = frame.tracking {
+            metrics.written(id, frame.published, Instant::now());
+        }
     }
 }
 

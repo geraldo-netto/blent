@@ -489,3 +489,17 @@ fn t2423_exhausted_revision_rejects_rebinding_without_installing_peer_state() {
     let _peer = live.begin_peer(capable, geometry()).unwrap();
     assert_eq!(live.command().unwrap().revision, i64::MAX as u64);
 }
+
+#[test]
+fn t2757_reconnecting_discards_retired_worker_measurements() {
+    let live = Session::new(CameraProfile::default());
+    let peer = live.begin_peer(tuning_caps(), geometry()).unwrap();
+    let old = live.metrics().unwrap();
+    drop(peer);
+    assert!(live.metrics().is_none());
+    let _next = live.begin_peer(tuning_caps(), geometry()).unwrap();
+    let now = tokio::time::Instant::now();
+    old.decoded(now, false);
+    old.written(1, now, now);
+    assert_eq!(live.metrics().unwrap().snapshot(now, 30).output_fps, None);
+}

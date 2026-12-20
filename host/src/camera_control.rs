@@ -239,6 +239,14 @@ impl CameraBackend for Controller {
     fn set_preview_wake(&self, wake: Option<blent_config::camera::PreviewWake>) {
         self.preview.set_visible(wake);
     }
+    fn statistics(&self) -> Option<blent_config::camera::CameraStatistics> {
+        let session = self.active.lock().unwrap().clone()?;
+        Some(
+            session
+                .metrics()?
+                .snapshot(tokio::time::Instant::now(), session.profile.fps),
+        )
+    }
     fn preview(&self) -> Option<Arc<CameraPreview>> {
         self.preview.current()
     }

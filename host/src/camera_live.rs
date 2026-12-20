@@ -43,10 +43,13 @@ impl Drop for Peer {
     }
 }
 
+#[path = "camera_live/metrics.rs"]
+pub(crate) mod metrics;
 static NEXT_PEER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 struct State {
     peer_id: u64,
+    metrics: Option<Arc<metrics::Metrics>>,
     reported_revision: Option<u64>,
     closed: bool,
     image: Image,
@@ -64,11 +67,15 @@ struct State {
     restart: bool,
 }
 impl Session {
+    pub fn metrics(&self) -> Option<Arc<metrics::Metrics>> {
+        self.state.lock().unwrap().metrics.clone()
+    }
     pub fn new(profile: CameraProfile) -> Arc<Self> {
         Arc::new(Self {
             started: Instant::now(),
             state: Mutex::new(State {
                 peer_id: 0,
+                metrics: None,
                 reported_revision: None,
                 closed: false,
                 image: Image::from_profile(&profile),
@@ -134,6 +141,7 @@ impl Session {
         }
         state.capabilities = Some(capabilities);
         state.geometry = Some(geometry);
+        state.metrics = Some(Arc::default());
         state.peer_id = NEXT_PEER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(Peer(self.clone()))
     }
@@ -238,6 +246,7 @@ fn restart_required(original: &CameraProfile, requested: &CameraProfile) -> bool
 
 impl State {
     fn clear_peer(&mut self) {
+        self.metrics = None;
         self.reported_revision = None;
         self.capabilities = None;
         self.geometry = None;
