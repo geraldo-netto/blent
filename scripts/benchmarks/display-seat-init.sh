@@ -19,6 +19,7 @@ insmod /virtio_input.ko
 udevadm trigger
 udevadm settle
 ls /sys/class/drm /dev/input
+[ ! -d /sys/module/evdi ] || poweroff -f
 sh /usr/local/libexec/blent/provision-display.sh 1 || poweroff -f
 udevadm settle
 
@@ -33,6 +34,7 @@ start_server() {
         printf '[output]\nname=DVI-I-1\napp-ids=simple-touch\n' >/etc/weston.ini
         weston --config=/etc/weston.ini --additional-devices=card1 --socket=wayland-0 --backend=drm --renderer=pixman --shell=kiosk-shell.so --idle-time=0 >/server 2>&1 &
         sleep 3
+        [ "$seat_trial" != reconnect ] || return 0
         Xwayland :0 -nolisten tcp -noreset -shm >/xwayland 2>&1 &
     fi
     sleep 4
@@ -132,6 +134,33 @@ exercise() {
     wait "$holder" || return 1
     echo SEAT_STABLE
 }
+geometry() {
+    wayland-info > /geometry || return 1
+    grep 'logical_width:' /geometry
+    grep -q 'logical_width: 1280, logical_height: 800' /geometry || return 1
+    [ "$(grep -c 'logical_width: 1280, logical_height: 720' /geometry)" = "$1" ] || return 1
+    [ "$(cat /sys/devices/evdi/count)" = 1 ]
+}
+
+reconnect() {
+    touch /hold
+    geometry 0 || return 1
+    for cycle in 1 2 3; do
+        sh /usr/local/libexec/blent/provision-display.sh 1 || return 1
+        /probe &
+        holder=$!
+        sleep 2
+        geometry 1 || return 1
+        touch /release
+        wait "$holder" || return 1
+        mv /release /released
+        sleep 2
+        geometry 0 || return 1
+        echo "RECONNECTED $cycle"
+    done
+    echo SEAT_STABLE
+}
+
 start_server
-exercise || tail -35 /server /seat /xwayland /var/log/Xorg.0.log
+if [ "$seat_trial" = reconnect ]; then reconnect; else exercise; fi || tail -35 /server /seat /xwayland /var/log/Xorg.0.log
 poweroff -f

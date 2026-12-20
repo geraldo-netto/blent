@@ -27,11 +27,11 @@ cc -static -O2 -Wall -Wextra -Werror scripts/benchmarks/display-seat-touch.c -o 
 cp scripts/benchmarks/display-seat-init.sh "$root/init"
 chmod +x "$root/init"
 (cd "$root" && find . -print0 | cpio --null -o -H newc --quiet) > "$root.cpio"
-for server in xorg weston; do
+for server in xorg weston reconnect; do
     timeout 110 qemu-system-x86_64 -machine accel=kvm:tcg -cpu max -m 1200 -nodefaults -no-user-config \
         -device virtio-vga -device virtio-tablet-pci -device virtio-keyboard-pci \
         -nographic -serial stdio -monitor none -net none -no-reboot -kernel "$kernel" \
         -initrd "$root.cpio" -append "console=ttyS0 quiet rdinit=/init panic=-1 seat_trial=$server" |
         tee "$root.$server.log"
 done
-for server in xorg weston; do grep -q '^SEAT_STABLE' "$root.$server.log"; done
+for server in xorg weston reconnect; do grep -q '^SEAT_STABLE' "$root.$server.log"; done

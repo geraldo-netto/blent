@@ -3552,11 +3552,11 @@ libweston-14-0, libseat1, seatd and wayland-utils packages into one empty
 directory with `dpkg-deb -x` for each package. Run
 `bash scripts/benchmarks/display-seat-guest.sh KERNEL T2749_DIRECTORY PACKAGE_DIRECTORY`.
 The builder uses the host's Xorg, Xwayland, udev, X11 utilities, libraries
-and matching kernel modules. It boots two independent QEMU guests with
+and matching kernel modules. It boots three independent QEMU guests with
 virtio graphics, keyboard and tablet, no network and no device forwarding.
 The guest init script must only run as PID 1 in that disposable image.
 
-Both guests started with one EVDI device. A separate process held card1
+The X server guests started with one EVDI device. A separate process held card1
 connected throughout. The production C helper refused to add a device
 and the setup script reported `initial_device_count=2` for the next boot.
 Only the guest harness then added card2 directly, outside the shipping
@@ -3585,3 +3585,19 @@ This fails the stable-layout requirement. Keep live creation unsupported
 whenever any Xorg or Xwayland server is present. The Weston trial does
 not justify an exception. Any future exception requires physical extended
 output and input validation on the specific compositor (T2813).
+
+### T2749 · Weston reconnect from zero capacity
+
+The third guest above booted without the EVDI module. The installed
+provisioning script requested one device before Weston opened its DRM
+devices. With Xwayland absent and card1 explicitly included at compositor
+startup, each of three requests reused the same device. Each acquisition
+added a 1280×720 logical output beside 1280×800. Each release removed the
+720-line output, retained 1280×800 and left exactly one idle EVDI device.
+The script checks compositor geometry and capacity for each transition.
+
+This validates pre-compositor provisioning and later connector reuse.
+It does not imply a running compositor will discover an entirely new GPU.
+Screens can blink on a real modeset. Keep boot capacity on X servers and
+compositors that enumerate devices only at startup. Physical exceptions
+remain tracked under T2813 and end-to-end installation under T2753.
