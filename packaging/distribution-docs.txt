@@ -21,6 +21,7 @@ docs/decisions/2026-09-17-session-media-ownership.md
 docs/dependency-policy.md
 docs/development.md
 docs/display-activity-signal.md
+docs/display-layout.md
 docs/display-quiescence.md
 docs/display-wake-policy.md
 docs/faq.md
