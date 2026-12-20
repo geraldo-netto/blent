@@ -92,6 +92,8 @@ pub mod kwin;
 mod native_commands;
 #[cfg(target_os = "linux")]
 pub mod osk;
+#[cfg(target_os = "linux")]
+pub mod output_layout;
 #[cfg(test)]
 mod poll_probe;
 #[cfg(target_os = "linux")]

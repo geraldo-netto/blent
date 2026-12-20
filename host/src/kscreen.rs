@@ -8,7 +8,7 @@ use crate::display_desktop::DisplayOutput;
 
 use blent_config::desktop::KSCREEN_DOCTOR;
 
-fn output_from_json(value: &Value) -> DisplayOutput {
+pub(crate) fn output_from_json(value: &Value) -> DisplayOutput {
     DisplayOutput {
         id: value
             .get("id")
@@ -120,6 +120,9 @@ pub(crate) async fn place(
         if attempt > 0 {
             tokio::time::sleep(std::time::Duration::from_millis(200)).await;
         }
+        let Ok(lease) = crate::output_layout::lease() else {
+            continue;
+        };
         let Some(outputs) = outputs_using(program).await else {
             continue;
         };
@@ -129,7 +132,7 @@ pub(crate) async fn place(
         if plan.already_applied {
             return;
         }
-        apply_display_placement(&plan, position, program).await;
+        apply_display_placement(&plan, position, program, lease).await;
         return;
     }
 
@@ -140,6 +143,7 @@ pub async fn apply_display_placement(
     plan: &Placement,
     position: crate::config::Position,
     program: &std::ffi::OsStr,
+    lease: crate::output_layout::Lease,
 ) {
     info!(
         "Enabling EVDI output.{} at ({}, {}) — {:?} of the other screens",
@@ -152,11 +156,15 @@ pub async fn apply_display_placement(
         );
     }
     // Apply the whole layout in one compositor transaction.
-    match Command::new(program)
-        .args(plan.arguments())
-        .output_bounded()
-        .await
-    {
+    let mut command = std::process::Command::new(program);
+    command.args(plan.arguments());
+    let result = tokio::task::spawn_blocking(move || {
+        let _lease = lease;
+        crate::output_layout::run(&mut command)
+    })
+    .await
+    .unwrap_or_else(|err| Err(std::io::Error::other(err)));
+    match result {
         Ok(output) if output.status.success() => info!("kscreen-doctor enable+position: ok"),
         Ok(output) => warn!(
             "kscreen-doctor failed: {}",
@@ -167,7 +175,7 @@ pub async fn apply_display_placement(
 }
 
 #[derive(Clone, Copy)]
-struct Geometry {
+pub(crate) struct Geometry {
     id: u32,
     enabled: bool,
     x: i64,
@@ -189,7 +197,7 @@ impl Geometry {
         })
     }
 
-    fn logical_size(raw: i64, scale: f64) -> Option<i64> {
+    pub(crate) fn logical_size(raw: i64, scale: f64) -> Option<i64> {
         if !scale.is_finite() || scale <= 0.0 {
             return None;
         }

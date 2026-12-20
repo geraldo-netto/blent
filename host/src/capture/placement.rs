@@ -170,15 +170,33 @@ if [ "$1" = -j ]; then /bin/cat "${0%/*}/inventory"; fi
         let position = crate::config::Position::Left;
         let outputs = blent::kscreen::parse(inventory.as_bytes()).unwrap();
         let plan = blent::kscreen::placement(&outputs, &names, position).unwrap();
-        blent::kscreen::apply_display_placement(&plan, position, program.as_os_str()).await;
+        blent::kscreen::apply_display_placement(
+            &plan,
+            position,
+            program.as_os_str(),
+            blent::output_layout::lease().unwrap(),
+        )
+        .await;
         std::fs::write(
             &program,
             "#!/bin/sh\nprintf 'fixture refused' >&2\nexit 17\n",
         )
         .unwrap();
-        blent::kscreen::apply_display_placement(&plan, position, program.as_os_str()).await;
+        blent::kscreen::apply_display_placement(
+            &plan,
+            position,
+            program.as_os_str(),
+            blent::output_layout::lease().unwrap(),
+        )
+        .await;
         std::fs::remove_file(&program).unwrap();
-        blent::kscreen::apply_display_placement(&plan, position, program.as_os_str()).await;
+        blent::kscreen::apply_display_placement(
+            &plan,
+            position,
+            program.as_os_str(),
+            blent::output_layout::lease().unwrap(),
+        )
+        .await;
         let logs = crate::test_logging::text();
         assert!(logs.contains("Shifting the other screens by (1280, 0)"));
         assert!(logs.contains("kscreen-doctor enable+position: ok"));

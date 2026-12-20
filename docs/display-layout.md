@@ -16,6 +16,34 @@ layout** returns a request to the caller. A changed snapshot invalidates
 the draft. No desktop API is called by the editor. Native discovery, applying
 changes and settings integration are tracked separately in T2817 and T2818.
 
+## Linux monitor placement (T2817)
+
+The [Linux backend](../host/src/output_layout.rs) reads the current
+RandR inventory on X11 and the KScreen JSON inventory on Wayland.
+Other Wayland compositors need a working KScreen adapter. Unsupported
+discovery fails explicitly. RandR transforms other than identity and
+reflections currently require desktop settings. Rotation and KScreen
+fractional scale are accounted for when computing logical bounds.
+
+The backend matches a live tablet assignment to exactly one connected
+EVDI card output and one active display by EDID. RandR provider names
+can differ from kernel names. KScreen requires an unambiguous connected
+DRM connector for the EDID lookup. Missing or duplicate identities
+prevent automatic assignment. Repeated anchor IDs are session-only.
+
+Apply acquires a per-user placement lock shared with automatic KScreen
+placement. It rechecks ownership, inventory and requested bounds before
+issuing one position-only command for changed outputs. It verifies
+the entire active layout afterward. A rejected or partial change can be
+reversed only when the original assignment is still live, every display
+matches its previous or requested state, and a second read confirms no
+intervening change. Otherwise inspect desktop settings before retrying.
+Changes initiated by other desktop applications cannot be locked out.
+
+The native X11 check used a private Xvfb screen. Scripted KScreen and
+synthetic multi-output tests covered discovery, scaling, command arguments,
+stale edits and rollback. Physical multi-output validation remains T2823.
+
 ## Starting point before T2816
 
 - [Display settings](../gui/src/display_settings.rs) offers the four
