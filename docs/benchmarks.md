@@ -2278,9 +2278,9 @@ destruction and upload. Each input byte was its index modulo 251. All
 length. The probe did not check colors. Each size ran seven trials of
 96 calls on CPU 4, using the median of the seven middle samples.
 
-The CLI drops its preview receiver at startup. The status task still
-builds previews on fresh frames, spacing them at least 200 ms apart.
-The GUI keeps a receiver even when the camera tab is hidden. T2540 and
+At the time of this measurement, the CLI dropped its preview receiver at startup. The status task still
+built previews on fresh frames, spacing them at least 200 ms apart.
+The GUI kept a receiver even when the camera tab was hidden. T2540 and
 T2541 cover those distinct demand signals. Separately, each of the two
 output jobs owns a black frame. At 1080p a shared immutable frame would
 remove one 3,110,400-byte payload allocation (T2545).

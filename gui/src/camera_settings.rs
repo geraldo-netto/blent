@@ -100,7 +100,10 @@ impl Native<CameraProfile> for dyn CameraBackend {
 impl Panel {
     pub(super) fn maintain_preview(&mut self, context: &egui::Context, visible: bool) {
         if let Some(backend) = &self.backend {
-            backend.set_preview_visible(visible);
+            backend.set_preview_wake(visible.then(|| {
+                let context = context.clone();
+                Arc::new(move || context.request_repaint()) as blent_config::camera::PreviewWake
+            }));
         }
         let live = visible
             && self.native_state() == CameraState::Streaming
@@ -667,7 +670,7 @@ mod tests {
         fn state(&self) -> CameraState {
             self.state.borrow().clone()
         }
-        fn set_preview_visible(&self, _: bool) {}
+        fn set_preview_wake(&self, _: Option<blent_config::camera::PreviewWake>) {}
         fn preview(&self) -> Option<std::sync::Arc<blent_config::camera::CameraPreview>> {
             None
         }

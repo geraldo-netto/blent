@@ -109,8 +109,9 @@ alone does not retarget a running session.
 The live preview shows the selected webcam’s exported image, including rotation,
 mirroring and automatic brightness. It retains up to 640 pixels on its longest
 side and fits a 640×480 area or the available window width, preserving aspect
-ratio. Smaller source images retain their original detail. Preview updates stay
-limited to five per second and do not open a second camera. Leaving the
+ratio. Smaller source images retain their original detail. Each fresh preview
+wakes the GUI immediately. If it falls behind, the GUI uses the newest thumbnail
+without replaying older frames. The preview shares the existing capture. Leaving the
 Cameras tab drops cached thumbnails and stops requesting conversions.
 Webcam output continues. Returning waits for a new frame. Stopped or stale
 previews clear rather than retaining the last camera image. At **0°**, the

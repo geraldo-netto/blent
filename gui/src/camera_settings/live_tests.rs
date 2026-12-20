@@ -50,7 +50,7 @@ impl CameraBackend for Backend {
     fn state(&self) -> CameraState {
         CameraState::Streaming
     }
-    fn set_preview_visible(&self, _: bool) {}
+    fn set_preview_wake(&self, _: Option<blent_config::camera::PreviewWake>) {}
     fn preview(&self) -> Option<std::sync::Arc<blent_config::camera::CameraPreview>> {
         None
     }

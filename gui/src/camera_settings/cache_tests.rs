@@ -27,8 +27,8 @@ impl CameraBackend for Backend {
     fn state(&self) -> CameraState {
         self.state.borrow().clone()
     }
-    fn set_preview_visible(&self, visible: bool) {
-        self.visible.set(visible);
+    fn set_preview_wake(&self, wake: Option<blent_config::camera::PreviewWake>) {
+        self.visible.set(wake.is_some());
     }
     fn preview(&self) -> Option<Arc<CameraPreview>> {
         self.frame.borrow().clone()
@@ -114,4 +114,45 @@ fn t2541_hidden_tab_immediately_releases_fresh_texture() {
     app.tab = crate::Tab::Camera;
     crate::tests::window_test_frame(&mut app, &context, Vec::new());
     assert!(visible.get());
+}
+
+#[test]
+fn t2755_frame_arrival_wakes_visible_gui_without_waiting_for_poll() {
+    use std::sync::mpsc;
+    let (send, receive) = mpsc::channel();
+    let controller = blent::camera_control::Controller::new(move |_, mut stop, report| {
+        send.send(report).unwrap();
+        async move {
+            blent::camera_control::cancelled(&mut stop).await;
+            Ok(())
+        }
+    })
+    .unwrap();
+    let mut panel = Panel {
+        backend: Some(Box::new(controller)),
+        ..Default::default()
+    };
+    panel.start(CameraProfile::default()).unwrap();
+    let report = receive
+        .recv_timeout(std::time::Duration::from_secs(2))
+        .unwrap();
+    let context = egui::Context::default();
+    let (wake, repaint) = mpsc::channel();
+    context.set_request_repaint_callback(move |event| {
+        wake.send(event.delay).unwrap();
+    });
+    panel.maintain_preview(&context, true);
+    for _ in 0..3 {
+        let _ = context.run(Default::default(), |_| {});
+    }
+    while repaint.try_recv().is_ok() {}
+    assert!(report.publish_preview(|| {
+        Some(Arc::new(
+            CameraPreview::new(Lens::Front, [2, 2], vec![128; 16]).unwrap(),
+        ))
+    }));
+    assert_eq!(repaint.try_recv().unwrap(), std::time::Duration::ZERO);
+    panel.maintain_preview(&context, false);
+    assert!(!report.publish_preview(|| panic!("hidden preview")));
+    panel.stop();
 }

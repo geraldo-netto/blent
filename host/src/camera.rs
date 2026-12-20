@@ -290,7 +290,6 @@ async fn frame_status(frames: &[outputs::Frames; 2], options: &CameraOptions, st
         blent_config::camera::Lens::Rear => 1,
     }]
     .subscribe();
-    let mut next_preview = tokio::time::Instant::now();
     let mut expires = None;
     loop {
         tokio::select! {
@@ -311,21 +310,19 @@ async fn frame_status(frames: &[outputs::Frames; 2], options: &CameraOptions, st
         };
         expires = Some(frame.published + outputs::FRESH_FRAME_AGE);
         status.streaming();
-        if tokio::time::Instant::now() >= next_preview
-            && status.publish_preview(|| {
-                blent_config::camera::CameraPreview::from_yuv420(
-                    options.lens,
-                    options.width,
-                    options.height,
-                    &frame.pixels,
-                    frame.published.into_std(),
-                )
-                .ok()
-                .map(std::sync::Arc::new)
-            })
-        {
-            next_preview = tokio::time::Instant::now() + std::time::Duration::from_millis(200);
-        }
+        // The watch channel coalesces frames when conversion falls behind.
+        // Hidden tabs and CLI sessions skip the conversion entirely.
+        status.publish_preview(|| {
+            blent_config::camera::CameraPreview::from_yuv420(
+                options.lens,
+                options.width,
+                options.height,
+                &frame.pixels,
+                frame.published.into_std(),
+            )
+            .ok()
+            .map(std::sync::Arc::new)
+        });
     }
 }
 

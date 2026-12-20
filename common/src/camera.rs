@@ -15,6 +15,8 @@ pub mod geometry;
 mod preview;
 pub mod stop;
 pub use preview::CameraPreview;
+/// Wake the visible preview after publishing a new thumbnail.
+pub type PreviewWake = Arc<dyn Fn() + Send + Sync>;
 pub const FRESH_FRAME_AGE: std::time::Duration = std::time::Duration::from_secs(2);
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,7 +131,7 @@ pub trait CameraBackend {
     fn adjust(&self, profile: &CameraProfile) -> Result<adjustments::Status>;
     fn state(&self) -> CameraState;
     /// GUI demand only. Hiding discards cached images and invalidates in-flight thumbnails.
-    fn set_preview_visible(&self, visible: bool);
+    fn set_preview_wake(&self, wake: Option<PreviewWake>);
     fn preview(&self) -> Option<Arc<CameraPreview>>;
 }
 

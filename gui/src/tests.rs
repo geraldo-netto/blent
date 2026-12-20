@@ -1306,7 +1306,7 @@ fn t543_camera_tab_controls_only_camera_profile_and_saves_without_display_restar
         fn state(&self) -> CameraState {
             self.0.borrow().0.clone()
         }
-        fn set_preview_visible(&self, _: bool) {}
+        fn set_preview_wake(&self, _: Option<blent_config::camera::PreviewWake>) {}
         fn preview(&self) -> Option<std::sync::Arc<blent_config::camera::CameraPreview>> {
             None
         }
@@ -2571,7 +2571,7 @@ fn t1085_paused_camera_stop_is_available_and_preferences_remain_passive() {
         fn state(&self) -> CameraState {
             self.0.borrow().clone()
         }
-        fn set_preview_visible(&self, _: bool) {}
+        fn set_preview_wake(&self, _: Option<blent_config::camera::PreviewWake>) {}
         fn preview(&self) -> Option<std::sync::Arc<blent_config::camera::CameraPreview>> {
             None
         }

@@ -38,7 +38,10 @@ impl Report {
         state: watch::Sender<State>,
         preview: watch::Sender<Option<Arc<CameraPreview>>>,
     ) -> Self {
-        Self::with_sink(state, Some(Arc::new(PreviewSink::new(preview, true))))
+        Self::with_sink(
+            state,
+            Some(Arc::new(PreviewSink::new(preview, Some(Arc::new(|| {}))))),
+        )
     }
     pub(crate) fn cli() -> Self {
         Self::with_sink(watch::channel(State::Starting).0, None)
@@ -121,7 +124,12 @@ impl Report {
         self.publish(|| ticket = sink.ticket());
         let Some(ticket) = ticket else { return false };
         let frame = build();
-        self.publish(|| sink.commit(ticket, frame));
+        let mut committed = false;
+        self.publish(|| committed = sink.commit(ticket.clone(), frame));
+        // Never call into the desktop while holding visibility or session locks.
+        if committed {
+            ticket();
+        }
         true
     }
 
@@ -179,7 +187,7 @@ impl Controller {
         Fut: Future<Output = Result<()>>,
     {
         let (status, state) = watch::channel(State::Stopped);
-        let preview = Arc::new(PreviewSink::new(watch::channel(None).0, false));
+        let preview = Arc::new(PreviewSink::new(watch::channel(None).0, None));
         let policy = CameraPolicy(Report::with_sink(status, Some(preview.clone())));
         let supervisor = Supervisor::spawn(pool, "blent-camera", policy, session)?;
         Ok(Self {
@@ -228,8 +236,8 @@ impl CameraBackend for Controller {
     fn state(&self) -> State {
         self.state.borrow().clone()
     }
-    fn set_preview_visible(&self, visible: bool) {
-        self.preview.set_visible(visible);
+    fn set_preview_wake(&self, wake: Option<blent_config::camera::PreviewWake>) {
+        self.preview.set_visible(wake);
     }
     fn preview(&self) -> Option<Arc<CameraPreview>> {
         self.preview.current()
@@ -238,7 +246,7 @@ impl CameraBackend for Controller {
 
 impl Drop for Controller {
     fn drop(&mut self) {
-        self.preview.set_visible(false);
+        self.preview.set_visible(None);
         if let Some(session) = self.active.get_mut().unwrap().take() {
             session.close();
         }

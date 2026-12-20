@@ -257,12 +257,12 @@ async fn t2541_hidden_frames_skip_conversion_until_fresh_return() {
             "T2541 visible={visible} thread CPU ns per poll {}",
             cpu / 24
         );
-        owner.set_preview_visible(false);
+        owner.set_preview_wake(None);
         assert!(owner.preview().is_none());
         tokio::time::advance(Duration::from_secs(2)).await;
         assert!(work.as_mut().now_or_never().is_none());
         assert_eq!(report.state(), State::Waiting);
-        owner.set_preview_visible(!visible);
+        owner.set_preview_wake(if visible { None } else { Some(Arc::new(|| {})) });
     }
     owner.stop();
 }
@@ -273,10 +273,10 @@ fn t2541_hide_and_stop_cut_off_inflight_publication() {
     let (owner, report) = preview_controller();
     let frame = Arc::new(CameraPreview::new(Lens::Front, [2, 2], vec![0; 16]).unwrap());
     assert!(!report.publish_preview(|| panic!("hidden")));
-    owner.set_preview_visible(true);
+    owner.set_preview_wake(Some(Arc::new(|| {})));
     assert!(report.publish_preview(|| {
-        owner.set_preview_visible(false);
-        owner.set_preview_visible(true);
+        owner.set_preview_wake(None);
+        owner.set_preview_wake(Some(Arc::new(|| {})));
         Some(frame.clone())
     }));
     assert!(owner.preview().is_none());
@@ -291,4 +291,69 @@ fn t2541_hide_and_stop_cut_off_inflight_publication() {
     }));
     assert!(owner.preview().is_none());
     assert!(!report.publish_preview(|| panic!("revoked")));
+}
+
+#[tokio::test(start_paused = true)]
+async fn t2755_visible_720p_preview_tracks_30fps_without_replaying_a_backlog() {
+    use futures_util::FutureExt;
+    let options = CameraOptions {
+        profile: CameraProfile {
+            width: 1280,
+            height: 720,
+            fps: 30,
+            lens: blent_config::camera::Lens::Front,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let frames = [watch::channel(None).0, watch::channel(None).0];
+    let (preview, mut observer) = watch::channel(None);
+    let report = Report::new(watch::channel(State::Waiting).0, preview);
+    let mut work = Box::pin(frame_status(&frames, &options, &report));
+    assert!(work.as_mut().now_or_never().is_none());
+    let pixels = Arc::new(vec![128; 1280 * 720 * 3 / 2]);
+    for index in 0..30 {
+        tokio::time::advance(Duration::from_millis([33, 33, 34][index % 3])).await;
+        frames[0].send_replace(Some(outputs::Frame::new(pixels.clone())));
+        assert!(work.as_mut().now_or_never().is_none());
+        assert!(observer.has_changed().unwrap(), "missed frame {index}");
+        assert_eq!(
+            observer.borrow_and_update().as_ref().unwrap().size(),
+            [640, 360]
+        );
+    }
+    for _ in 0..6 {
+        tokio::time::advance(Duration::from_millis(34)).await;
+        frames[0].send_replace(Some(outputs::Frame::new(pixels.clone())));
+    }
+    assert!(work.as_mut().now_or_never().is_none());
+    assert!(observer.has_changed().unwrap());
+    observer.borrow_and_update();
+    tokio::time::advance(Duration::from_millis(100)).await;
+    assert!(work.as_mut().now_or_never().is_none());
+    assert!(!observer.has_changed().unwrap());
+}
+
+#[test]
+fn t2755_repaint_only_after_visible_publication() {
+    use blent_config::camera::{CameraBackend, CameraPreview, Lens};
+    let (owner, report) = preview_controller();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let observed = report.clone();
+    owner.set_preview_wake(Some(Arc::new(move || {
+        tx.send(observed.preview().unwrap().size()).unwrap();
+    })));
+    let publish = || {
+        Some(Arc::new(
+            CameraPreview::new(Lens::Front, [2, 2], vec![0; 16]).unwrap(),
+        ))
+    };
+    assert!(report.publish_preview(publish));
+    assert_eq!(rx.try_recv().unwrap(), [2, 2]);
+    assert!(report.publish_preview(|| {
+        owner.set_preview_wake(None);
+        publish()
+    }));
+    assert!(rx.try_recv().is_err());
+    owner.stop();
 }

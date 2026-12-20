@@ -25,7 +25,7 @@ impl CameraBackend for Camera {
     fn state(&self) -> CameraState {
         self.1.clone()
     }
-    fn set_preview_visible(&self, _: bool) {}
+    fn set_preview_wake(&self, _: Option<blent_config::camera::PreviewWake>) {}
     fn preview(&self) -> Option<std::sync::Arc<blent_config::camera::CameraPreview>> {
         None
     }
