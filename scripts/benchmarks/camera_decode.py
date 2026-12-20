@@ -15,9 +15,11 @@ import codec_artifacts as artifacts
 from benchmark_stats import capped_index_percentile
 
 
-def source(root, width, height, frames):
+def source(root, width, height, frames, fps=30):
+    if fps not in (30, 60):
+        raise ValueError('replay rate must be 30 or 60')
     path = root / f'{width}x{height}.h264'
-    owned.output(['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', f'testsrc2=size={width}x{height}:rate=30', '-frames:v', str(frames), '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-threads', '1', '-x264-params', 'aud=1:keyint=30', '-f', 'h264', str(path)])
+    owned.output(['ffmpeg', '-nostdin', '-hide_banner', '-loglevel', 'error', '-y', '-f', 'lavfi', '-i', f'testsrc2=size={width}x{height}:rate={fps}', '-frames:v', str(frames), '-c:v', 'libx264', '-preset', 'ultrafast', '-tune', 'zerolatency', '-threads', '1', '-x264-params', f'aud=1:keyint={fps}', '-f', 'h264', str(path)])
     raw = path.read_bytes()
     packets = artifacts.probe_packets(path)
     return artifacts.packet_payloads(raw, packets)
@@ -48,10 +50,10 @@ def read_frame(stream, buffer):
     return True
 
 
-def feed(process, packets, sent, started):
+def feed(process, packets, sent, started, fps):
     try:
         for index, packet in enumerate(packets):
-            due = started + index * 1_000_000_000 // 30
+            due = started + index * 1_000_000_000 // fps
             time.sleep(max(0, (due-time.monotonic_ns()) / 1e9))
             sent.append(time.monotonic_ns())
             process.stdin.write(packet)
@@ -60,6 +62,22 @@ def feed(process, packets, sent, started):
         pass
     finally:
         process.stdin.close()
+
+
+class FrameDigest:
+    """Count distinct full frames while retaining the stream digest for comparison."""
+    def __init__(self):
+        self.stream = hashlib.sha256()
+        self.unique = set()
+
+    def update(self, frame):
+        self.stream.update(frame)
+        self.unique.add(hashlib.sha256(frame).digest())
+
+    def cadence(self, received):
+        if len(received) < 2 or received[-1] <= received[0]:
+            return None
+        return (len(self.unique) - 1) * 1e9 / (received[-1] - received[0])
 
 
 def read_frames(process, size, received, rss, digest):
@@ -77,17 +95,19 @@ def read_frames(process, size, received, rss, digest):
             pass
 
 
-def replay(root, packets, width, height, mode, rotation, serial):
+def replay(root, packets, width, height, mode, rotation, serial, fps=30):
+    if fps not in (30, 60):
+        raise ValueError('replay rate must be 30 or 60')
     cmd = command(width, height, mode, rotation)
     errors = root / f'run-{serial}.stderr'
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     sent, received, rss = [], [], []
-    digest = hashlib.sha256()
+    digest = FrameDigest()
     started = time.monotonic_ns()
     with errors.open('wb') as log:
         process = owned.start(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log)
-        writer = threading.Thread(target=feed, args=(process, packets, sent, started))
-        timer = threading.Timer(len(packets)/30+10, owned.signal_group, args=(process, signal.SIGKILL))
+        writer = threading.Thread(target=feed, args=(process, packets, sent, started, fps))
+        timer = threading.Timer(len(packets)/fps+10, owned.signal_group, args=(process, signal.SIGKILL))
         try:
             writer.start()
             timer.start()
@@ -109,7 +129,8 @@ def replay(root, packets, width, height, mode, rotation, serial):
     ages = sorted((at-sent[i])/1e6 for i, at in enumerate(received))
     return dict(command=cmd, mode=mode, rotation=rotation, width=width, height=height,
                 returncode=status, frames=len(received), input_frames=len(packets),
-                sha256=digest.hexdigest(), startup_ms=(received[0]-started)/1e6 if received else None,
+                fps=fps, unique_frames=len(digest.unique), unique_fps=digest.cadence(received),
+                sha256=digest.stream.hexdigest(), startup_ms=(received[0]-started)/1e6 if received else None,
                 age_p50_ms=statistics.median(ages) if ages else None,
                 age_p95_ms=capped_index_percentile(ages, 95) if ages else None,
                 cpu_ms=((after.ru_utime+after.ru_stime)-(before.ru_utime+before.ru_stime))*1000,

@@ -61,3 +61,16 @@ class CameraReadbackTests(unittest.TestCase):
             collect(output, 16, received, digest)
         self.assertEqual(received, [])
         self.assertEqual(digest.digest(), hashlib.sha256(b'').digest())
+
+    def test_t2761_duplicates_do_not_inflate_measured_cadence(self):
+        digest = camera_decode.FrameDigest()
+        self.assertIsNone(digest.cadence([]))
+        for frame in [b'a', b'a', b'b']:
+            digest.update(frame)
+        self.assertEqual(digest.cadence([1, 2, 1000000001]), 1)
+        self.assertEqual(digest.stream.digest(), hashlib.sha256(b'aab').digest())
+        for rate in [-1, 0, 29, 31, 59, 61, 2**64]:
+            with self.assertRaises(ValueError):
+                camera_decode.source(None, 1280, 720, 1, rate)
+            with self.assertRaises(ValueError):
+                camera_decode.replay(None, [], 1280, 720, 'software', False, 0, rate)

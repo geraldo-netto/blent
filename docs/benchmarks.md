@@ -3187,3 +3187,35 @@ support this local comparison; broader hardware, power and multi-tablet claims
 are not established. The broader T382 campaign is closed as `wont_fix` for now.
 
 </details>
+
+### T2761 · 720p AVC decode and readback, 2026-12-20
+
+FFmpeg 8.0.1-3ubuntu2 decoded the same paced testsrc2 AVC stream per rate
+with software, RX 6600 XT (renderD128, PCI 1002:73ff) and Radeon 610M
+(renderD129, PCI 1002:164e). Each row gives the ranges across two runs,
+reversing the trial order. The table covers unrotated output including
+hardware transfer, conversion to YUV420P and reading complete frames.
+CPU is FFmpeg child CPU time per 120 frames. Delay starts at packet write.
+The first-to-last distinct-frame rate can exceed input cadence during startup
+catch-up. Every run below returned 120 distinct frames with byte-identical
+output to software at that rate.
+
+| Input FPS | Decoder | CPU ms | Unique FPS | p95 delay ms |
+| --- | --- | --- | --- | --- |
+| 30 | Software | 235–254 | 30.28 | 35.5–36.0 |
+| 30 | RX 6600 XT | 240–274 | 30.59–30.99 | 37.4–37.6 |
+| 30 | Radeon 610M | 225–243 | 30.56 | 37.0–37.1 |
+| 60 | Software | 317–320 | 60.91–61.01 | 20.9–21.4 |
+| 60 | RX 6600 XT | 225–230 | 61.90–61.99 | 21.1–21.8 |
+| 60 | Radeon 610M | 264–265 | 62.08–62.29 | 21.1–23.5 |
+
+Keep software decoding as the default. The CPU reduction at 60 FPS does
+not establish a latency benefit. These trials exclude preview presentation,
+V4L2 delivery, failure recovery and end-to-end color qualification.
+
+```sh
+for rate in 30 60; do
+    nice -n 10 python3 scripts/benchmarks/camera-decode.py "replay-$rate" \
+        --only-720p --fps "$rate" --frames 120 --pairs 2
+done
+```
