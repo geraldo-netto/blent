@@ -3312,3 +3312,23 @@ CLASSPATH="$PWD/encoder.jar" timeout 625 app_process /system/bin com.blent.bench
 Pull each clip before the next run. Use `60 3 "$PWD/out.h264" refuse60` for
 the refusal case. Run `python3 scripts/benchmarks/android-camera-encoder/score.py
 CLIP FPS` locally with the actual rate, then remove the trial files and directory.
+
+### T2763 · Auto Tune simulation
+
+Run `cargo test -p blent-config --test camera_auto_tune -- --nocapture`.
+This deterministic model compares 720p60 at 6, 3 and 1.5 Mbit/s with a
+joint ladder that also steps down to 720p30 then 480p30. These three modes
+are the simulated user limits. The controller waits for three pressure
+samples, holds for four seconds after a change, and requires eight healthy
+samples and enough estimated bandwidth before raising the rate.
+
+During 65 simulated seconds, seconds 5–34 allow 2 Mbit/s and 12 million
+pixels/s. Each missed frame adds six milliseconds to a synthetic 15 ms
+delay. Joint tuning missed 260 requested frames versus 1,410, with mean
+model delays of 39 versus 145 ms. It also delivered fewer total pixels
+(1.54 versus 2.29 billion). Requested frame counts differ, and pixel count
+is only a detail proxy. Both made four changes and recovered. Separate
+cases cover isolated spikes, thermal pressure, stale samples and manual reset.
+These values describe the model alone. Do not change the live reader format
+on this evidence. Verify stable output dimensions, reader continuity and
+measured image quality before enabling joint tuning.
