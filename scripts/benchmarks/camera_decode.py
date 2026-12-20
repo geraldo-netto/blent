@@ -61,7 +61,10 @@ def feed(process, packets, sent, started, fps):
     except BrokenPipeError:
         pass
     finally:
-        process.stdin.close()
+        try:
+            process.stdin.close()
+        except BrokenPipeError:
+            pass  # Buffered close may flush again after the decoder exits.
 
 
 class FrameDigest:

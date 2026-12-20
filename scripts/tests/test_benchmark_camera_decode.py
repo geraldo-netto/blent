@@ -74,3 +74,20 @@ class CameraReadbackTests(unittest.TestCase):
                 camera_decode.source(None, 1280, 720, 1, rate)
             with self.assertRaises(ValueError):
                 camera_decode.replay(None, [], 1280, 720, 'software', False, 0, rate)
+
+
+class FeedRetirement(unittest.TestCase):
+    def test_t2805_broken_pipe_at_flush_or_close(self):
+        for fail in (True, False):
+            class Refusing(io.BytesIO):
+                def flush(self):
+                    if fail:
+                        raise BrokenPipeError()
+
+                def close(self):
+                    super().close()
+                    raise BrokenPipeError()
+
+            pipe = Refusing()
+            camera_decode.feed(SimpleNamespace(stdin=pipe), [b'x'], [], 0, 30)
+            self.assertTrue(pipe.closed)
