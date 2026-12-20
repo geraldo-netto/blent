@@ -341,7 +341,7 @@ them. See the [settings guide](settings.md) for paths and user controls.
 | --- | --- | --- |
 | `encoder` | `auto` | Bounded compatible-encoder probes with H.264 fallback; saved explicit choices remain |
 | `encoding_gpu` | empty (Automatic) | Opaque stable identity selected in Video → Encoding GPU; `software` restricts trials to CPU. Linux VAAPI selector; missing/inaccessible selections fall back to software. Restart required. |
-| `vaapi_device` | `/dev/dri/renderD128` | Explicit VAAPI path used when `encoding_gpu` is empty |
+| `vaapi_device` | empty | Explicit VAAPI path used when `encoding_gpu` is empty |
 | `fps` / `bitrate` / `quality` | 60 / 20000 kbps / 18 | Accepted ranges 10–90 / 1000–60000 / 12–32; encoder-specific rate control |
 | `width` / `height` | 2960 / 1848 | Fallback dimensions; `auto_resolution = true` follows tablet geometry |
 | `stream_scale` | 1 | Integer 1–4; divides stream dimensions, not capture dimensions |
@@ -430,8 +430,12 @@ and [instance-name parsing](https://android.googlesource.com/platform/packages/m
   it reduced decoder delay on the tested tablet at higher bandwidth. Existing selections
   stay unchanged.
   Choose **Video → Encoding GPU** to persist a stable adapter identity. Automatic
-  uses the explicit `vaapi_device` path (default `/dev/dri/renderD128`); changing
-  the new selector does not erase that path. HEVC supports `ten_bit = true`.
+  honors an explicit `vaapi_device` path, including a saved renderD128.
+  Clear the path to probe accessible Linux render nodes in numeric order with
+  one H.264 frame in Auto mode or the requested VAAPI profile in manual mode.
+  The CLI encoder uses the first working node. If none works, Auto retains its
+  other candidates and manual VAAPI falls back to software. Changing the GPU
+  selector leaves the saved path intact. HEVC supports `ten_bit = true`.
   Pinned selections restrict automatic trials to that VAAPI device and software
   encoders. Explicit incompatible codecs, missing devices and denied access use
   H.264 software; a manual hardware codec receives a bounded isolated encode probe

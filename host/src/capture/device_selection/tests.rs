@@ -122,3 +122,63 @@ async fn t727_native_adapters_use_resolved_device_for_isolated_encoder_probe() {
         );
     }
 }
+
+#[test]
+fn t2766_omitted_path_is_distinct_from_an_explicit_first_node() {
+    let auto: blent_config::FileConfig = toml::from_str("").unwrap();
+    let pinned: blent_config::FileConfig =
+        toml::from_str("vaapi_device = '/dev/dri/renderD128'").unwrap();
+    assert!(auto.vaapi_device.is_empty());
+    assert_eq!(pinned.vaapi_device, "/dev/dri/renderD128");
+}
+
+#[cfg(not(feature = "inproc-encoder"))]
+#[tokio::test]
+async fn t2766_automatic_node_skips_failed_devices_and_respects_pins() {
+    let mut config = CaptureConfig {
+        encoder: "auto".into(),
+        vaapi_device: String::new(),
+        ..Default::default()
+    };
+    assert!(needs_node(&config));
+    let calls = std::cell::Cell::new(0);
+    select_node(
+        &mut config,
+        vec!["/dev/dri/renderD128".into(), "/dev/dri/renderD129".into()],
+        |trial| {
+            calls.set(calls.get() + 1);
+            assert_eq!(trial.encoder, "h264_vaapi");
+            std::future::ready(trial.vaapi_device.ends_with("129"))
+        },
+    )
+    .await;
+    assert_eq!(calls.get(), 2);
+    assert_eq!(config.vaapi_device, "/dev/dri/renderD129");
+    assert!(!needs_node(&config));
+    config.vaapi_device.clear();
+    select_node(&mut config, vec![], |_| std::future::ready(false)).await;
+    assert_eq!(config.encoder, "auto");
+    config.encoder = "hevc_vaapi".into();
+    assert!(needs_node(&config));
+    select_node(&mut config, vec!["/dev/dri/renderD128".into()], |_| {
+        std::future::ready(false)
+    })
+    .await;
+    assert_eq!(config.encoder, "libx264");
+    assert!(!needs_node(&config));
+}
+
+#[cfg(not(feature = "inproc-encoder"))]
+#[tokio::test]
+async fn t2766_one_frame_requires_actual_encoder_output() {
+    let mut cfg = CaptureConfig {
+        encoder: "libx264".into(),
+        ..Default::default()
+    };
+    cfg.geometry.width = 320;
+    cfg.geometry.height = 240;
+    assert!(crate::capture::probe::one_frame(cfg.clone()).await);
+    cfg.encoder = "h264_vaapi".into();
+    cfg.vaapi_device = "/nonexistent/t2766".into();
+    assert!(!crate::capture::probe::one_frame(cfg).await);
+}

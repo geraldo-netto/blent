@@ -166,3 +166,33 @@ fn preferred_open_device(
 
 #[cfg(test)]
 mod tests;
+
+/// Automatic discovery also works on systems without udev by-path aliases.
+pub fn render_nodes() -> Vec<PathBuf> {
+    render_nodes_at(Path::new("/dev/dri"), discovery::permissions)
+}
+
+fn render_nodes_at(root: &Path, accessible: impl Fn(&Path) -> bool) -> Vec<PathBuf> {
+    (128..=255)
+        .map(|minor| root.join(format!("renderD{minor}")))
+        .filter(|path| accessible(path))
+        .collect()
+}
+
+#[test]
+fn t2766_ordered_accessible_nodes_without_aliases() {
+    let paths = render_nodes_at(Path::new("/fixture"), |p| {
+        matches!(
+            p.to_str(),
+            Some("/fixture/renderD130" | "/fixture/renderD128")
+        )
+    });
+    assert_eq!(
+        paths,
+        [
+            Path::new("/fixture/renderD128"),
+            Path::new("/fixture/renderD130")
+        ]
+    );
+    assert!(render_nodes_at(Path::new("/fixture"), |_| false).is_empty());
+}

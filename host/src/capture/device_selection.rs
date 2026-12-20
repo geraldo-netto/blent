@@ -7,8 +7,12 @@ use blent_config::{
 
 pub(crate) async fn select_gpu(config: &mut CaptureConfig, request: &str) {
     if request.is_empty() {
+        #[cfg(not(feature = "inproc-encoder"))]
+        if needs_node(config) {
+            select_node(config, gpu::render_nodes(), super::probe::one_frame).await;
+        }
         return;
-    } // Preserve legacy explicit device paths.
+    }
     resolve(
         config,
         request,
@@ -58,6 +62,37 @@ async fn validate_requested<F: std::future::Future<Output = bool>>(
     }
     if !probe(config.clone()).await {
         tracing::warn!(encoder = %config.encoder, "Requested GPU/codec probe failed; using H.264 software fallback");
+        config.encoder = "libx264".into();
+    }
+}
+
+#[cfg(not(feature = "inproc-encoder"))]
+fn needs_node(config: &CaptureConfig) -> bool {
+    config.vaapi_device.is_empty()
+        && (config.encoder == "auto"
+            || blent_config::encoding::find(&config.encoder)
+                .is_some_and(|e| e.backend == blent_config::encoding::Backend::Vaapi))
+}
+
+#[cfg(not(feature = "inproc-encoder"))]
+async fn select_node<F: std::future::Future<Output = bool>>(
+    config: &mut CaptureConfig,
+    nodes: Vec<std::path::PathBuf>,
+    probe: impl Fn(CaptureConfig) -> F,
+) {
+    let mut trial = config.clone();
+    if trial.encoder == "auto" {
+        trial.encoder = "h264_vaapi".into();
+    }
+    for path in nodes {
+        trial.vaapi_device = path.to_string_lossy().into_owned();
+        if probe(trial.clone()).await {
+            config.vaapi_device = trial.vaapi_device;
+            return;
+        }
+    }
+    if config.encoder != "auto" {
+        tracing::warn!(encoder = %config.encoder, "No usable VAAPI node, using software H.264");
         config.encoder = "libx264".into();
     }
 }

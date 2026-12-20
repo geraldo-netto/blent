@@ -269,7 +269,7 @@ impl Default for FileConfig {
             raw_transport: Default::default(),
             raw_slots: 4,
             encoding_gpu: String::new(),
-            vaapi_device: "/dev/dri/renderD128".into(),
+            vaapi_device: String::new(),
             fps: 60,
             bitrate: 20000,
             width: 2960,

@@ -36,6 +36,48 @@ pub(crate) async fn measure(
         .context("Encoder probe exceeded eight seconds")?
 }
 
+/// T2766. Exercise the production encoder and packet parser without a display.
+pub(crate) async fn one_frame(mut config: CaptureConfig) -> bool {
+    let g = &mut config.geometry;
+    (g.width, g.height) =
+        blent_config::display::scaled_dimensions(g.width, g.height, g.stream_scale);
+    g.stream_scale = 1;
+    matches!(
+        tokio::time::timeout(Duration::from_secs(3), encode_one(&config)).await,
+        Ok(Ok(()))
+    )
+}
+
+async fn encode_one(config: &CaptureConfig) -> Result<()> {
+    let (w, h) = (config.geometry.width, config.geometry.height);
+    ensure!(
+        (2..=4096).contains(&w) && (2..=4096).contains(&h),
+        "Invalid probe dimensions"
+    );
+    let scope = blent::native_scope::Scope::default();
+    let mut child = scope.child(blent_config::commands::OwnedChild::spawn(&mut command(
+        config, false,
+    )?)?);
+    let mut stdin = child.stdin.take().context("missing probe stdin")?;
+    let mut stdout =
+        tokio::io::BufReader::new(child.stdout.take().context("missing probe stdout")?);
+    let mut parser = Packetizer::new(
+        crate::media::Codec::from_encoder(&config.encoder),
+        Default::default(),
+    );
+    let write = async move {
+        stdin.write_all(&reference(w, h)).await?;
+        drop(stdin);
+        Ok::<(), anyhow::Error>(())
+    };
+    let (_, (_, packet)) = tokio::try_join!(write, parser.read_from(&mut stdout))?;
+    ensure!(
+        packet.is_some() && child.wait().await?.success(),
+        "No successful encoded frame"
+    );
+    Ok(())
+}
+
 async fn run(config: &CaptureConfig, scope: &blent::native_scope::Scope) -> Result<Measurement> {
     run_with(config, scope, blent_config::commands::OwnedChild::spawn).await
 }
