@@ -113,6 +113,11 @@ pub fn new_session_token() -> Result<String> {
 }
 
 #[cfg(test)]
+mod snapshot_owner {
+    include!("../../../testdata/daemon_process.rs");
+}
+
+#[cfg(test)]
 #[path = "runtime/session_tests.rs"]
 mod session_tests;
 
@@ -462,14 +467,9 @@ mod tests {
         }
         assert!(!path.exists());
         // A real named process exercises liveness and PID-start-time validation.
-        let executable = temp.path().join("blent");
-        std::os::unix::fs::symlink("/bin/sleep", &executable).unwrap();
-        let mut child = tokio::process::Command::new(executable)
-            .arg("30")
-            .kill_on_drop(true)
-            .spawn()
-            .unwrap();
-        let pid = child.id().unwrap();
+        let owner = snapshot_owner::Fixture::new();
+        let child = owner.start(&[]);
+        let pid = child.pid();
         let mut snapshot = crate::process_stamped_file::Record {
             owner: crate::process_stamped_file::ProcessStamp {
                 pid,
@@ -486,8 +486,7 @@ mod tests {
         assert!(load_sessions(&path).is_none());
         snapshot.owner.start_ticks -= 1;
         crate::process_stamped_file::publish(&path, &snapshot, 65_536).unwrap();
-        child.kill().await.unwrap();
-        child.wait().await.unwrap();
+        drop(child);
         assert!(load_sessions(&path).is_none());
     }
 

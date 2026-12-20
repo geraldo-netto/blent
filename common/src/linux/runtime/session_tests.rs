@@ -1,30 +1,27 @@
 //! T923: bounded status snapshots and atomic assignment publication.
 use super::*;
-use std::process::{Child, Command};
 
 struct LiveSnapshot {
     root: tempfile::TempDir,
-    child: Child,
+    _child: snapshot_owner::Child,
     snapshot: SessionSnapshot,
 }
 impl LiveSnapshot {
     fn new() -> Self {
-        let root = tempfile::tempdir().unwrap();
-        let executable = root.path().join("blent");
-        std::os::unix::fs::symlink("/bin/sleep", &executable).unwrap();
-        let child = Command::new(executable).arg("30").spawn().unwrap();
+        let owner = snapshot_owner::Fixture::new();
+        let child = owner.start(&[]);
         let snapshot = SessionSnapshot {
             owner: crate::process_stamped_file::ProcessStamp {
-                pid: child.id(),
-                start_ticks: process_start(child.id()).unwrap(),
+                pid: child.pid(),
+                start_ticks: process_start(child.pid()).unwrap(),
             },
             value: session_ledger::Sessions {
                 sessions: vec![session(0)],
             },
         };
         Self {
-            root,
-            child,
+            root: owner.root,
+            _child: child,
             snapshot,
         }
     }
@@ -33,12 +30,6 @@ impl LiveSnapshot {
     }
     fn bytes(&self) -> Vec<u8> {
         serde_json::to_vec(&self.snapshot).unwrap()
-    }
-}
-impl Drop for LiveSnapshot {
-    fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
     }
 }
 fn session(instance: u32) -> TabletSession {
@@ -261,4 +252,14 @@ fn t923_malformed_snapshot_cannot_remove_another_publishers_file() {
     std::fs::write(&path, &oversized).unwrap();
     drop(ledger);
     assert_eq!(std::fs::read(&path).unwrap(), oversized);
+}
+
+#[test]
+fn t2772_snapshot_fixture_remains_a_live_named_owner() {
+    let fixture = LiveSnapshot::new();
+    std::thread::sleep(std::time::Duration::from_millis(50));
+    assert!(crate::daemon_is_running(fixture.snapshot.owner.pid));
+    let owner = snapshot_owner::Fixture::new();
+    let other = owner.start_named("unrelated", &[]);
+    assert!(!crate::daemon_is_running(other.pid()));
 }
