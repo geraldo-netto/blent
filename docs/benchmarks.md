@@ -3332,3 +3332,24 @@ cases cover isolated spikes, thermal pressure, stale samples and manual reset.
 These values describe the model alone. Do not change the live reader format
 on this evidence. Verify stable output dimensions, reader continuity and
 measured image quality before enabling joint tuning.
+
+#### T2758 · RugKing Pad 2 Pro, 20 December 2026
+
+Both 1280×720 direct sessions accepted the fixed 120 burst. The hardware
+c2.unisoc.avc.encoder delivered too few access units for 60 distinct pictures
+per second even if every image differed. Reject both modes. Keep 30 as the
+default. No camera images were retained or transmitted.
+
+| Camera ID | Regular PTS (6 s) | Burst callbacks / unique PTS (45 s) | Burst median interval | Regular after burst / after forced exit (6 s each) |
+| --- | ---: | ---: | ---: | ---: |
+| 0 | 169 | 334 / 1332 | 33.333 ms | 164 / 167 |
+| 1 | 175 | 336 / 1340 | 33.434 ms | 177 / 177 |
+
+Callbacks may be batched. The first-to-last PTS rates were 30.00 and
+29.91 FPS. Thermal status was zero at both ends of all completed runs.
+Each ordinary run reported retirement. For each interruption, force-stop
+only com.blent.scaletrial five seconds into a separate burst with an active
+camera client. The observer rejected the absent result and the idle check
+and regular capture succeeded two seconds later. The probe was uninstalled.
+This short negative result establishes neither long-term thermal stability
+nor moving-scene uniqueness. A faster path would need both before admission.
