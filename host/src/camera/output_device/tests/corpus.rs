@@ -6,18 +6,18 @@ fn admitted(width: u32, height: u32, fps: u32) -> bool {
         && width.is_multiple_of(2)
         && (120..=1080).contains(&height)
         && height.is_multiple_of(2)
-        && (5..=30).contains(&fps)
+        && (5..=60).contains(&fps)
 }
 #[test]
 fn t1143_invalid_and_out_of_bounds_profiles_never_form_a_native_request() {
     for width in [0, 1, 159, 160, 161, 1919, 1920, 1921, u32::MAX] {
         for height in [0, 1, 119, 120, 121, 1079, 1080, 1081, u32::MAX] {
-            for fps in [0, 4, 5, 30, 31, u32::MAX] {
+            for fps in [0, 4, 5, 30, 31, 60, 61, u32::MAX] {
                 let result = Spec::from_profile(&profile(width, height, fps));
                 assert_eq!(result.is_ok(), admitted(width, height, fps));
                 if let Ok(image) = result {
                     assert_eq!(image.dimensions(), (width, height));
-                    assert_eq!(image.fps(), fps);
+                    assert_eq!(image.fps(), fps.min(30));
                     assert_eq!(
                         u64::from(image.frame_bytes()),
                         u64::from(width) * u64::from(height) * 3 / 2

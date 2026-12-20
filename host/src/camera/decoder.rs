@@ -73,6 +73,7 @@ fn admit_peer(
     options: &CameraProfile,
     status: &crate::camera_control::Report,
 ) -> Result<crate::camera_live::Peer> {
+    options.confirm_fps(header.fps)?;
     let selected = match options.lens {
         blent_config::camera::Lens::Front => 0,
         blent_config::camera::Lens::Rear => 1,

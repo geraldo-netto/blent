@@ -20,7 +20,7 @@ import camera_socket
 TRANSPORT_SPEC = importlib.util.spec_from_file_location('camera_transport', ROOT / 'camera-transport.py')
 TRANSPORT = importlib.util.module_from_spec(TRANSPORT_SPEC)
 TRANSPORT_SPEC.loader.exec_module(TRANSPORT)
-# Independent BLCAM007 encoding (docs/camera-reference.md, host/src/camera/protocol.rs).
+# Independent BLCAM008 encoding (docs/camera-reference.md, host/src/camera/protocol.rs).
 CAPABILITIES = bytes(15) + bytes([1, 0, 1, 1, 0])
 
 
@@ -235,13 +235,14 @@ class CurrentCameraStreamTests(unittest.TestCase):
     def test_t1959_greeting_is_the_current_bounded_header(self):
         token = 'ab' * 32
         greeting = TRANSPORT.greeting(token, (1280, 720))
-        self.assertEqual(greeting, b'BLCAM007' + token.encode() + b'\0\0' + CAPABILITIES
-                         + bytes([5, 0, 2, 208, 5, 0, 2, 208]) + b'\x07fixture\x0b\xb8', 'T1959: obsolete camera greeting')
+        self.assertEqual(greeting, b'BLCAM008' + token.encode() + b'\0\0' + CAPABILITIES
+                         + bytes([5, 0, 2, 208, 5, 0, 2, 208]) + b'\x07fixture\x0b\xb8\x1e', 'T1959: obsolete camera greeting')
         self.assertEqual(TRANSPORT.read_greeting(io.BytesIO(greeting), token), (1280, 720))
         rejected = [b'BLCAM001' + greeting[8:], greeting[:8] + b'cd' * 32 + greeting[72:],
                     greeting[:72] + b'\2\0' + greeting[74:], greeting[:72] + b'\0\4' + greeting[74:],
                     greeting[:94] + bytes([5, 0, 2, 208, 5, 0, 2, 209]), greeting[:94] + bytes(8)]
         rejected += [greeting[:length] for length in range(len(greeting))]
+        rejected += [greeting[:-1] + bytes([rate]) for rate in (0, 4, 31, 60, 255)]
         for bad in rejected:
             with self.subTest(bad=bad), self.assertRaises((ValueError, EOFError)):
                 TRANSPORT.read_greeting(io.BytesIO(bad), token)

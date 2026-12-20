@@ -48,7 +48,7 @@ class CameraRecoveryTest {
                 val reply = worker.submit {
                     server.accept().use { peer ->
                         peer.soTimeout = 3000
-                        val header = ByteArray(112)
+                        val header = ByteArray(113)
                         java.io.DataInputStream(peer.getInputStream()).readFully(header)
                         peer.getOutputStream().write("OK".toByteArray())
                     }

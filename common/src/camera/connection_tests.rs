@@ -199,3 +199,24 @@ fn t931_cli_rejects_mixed_transports_and_keeps_native_selection_explicit() {
     assert_eq!(options.serial.as_deref(), Some("tablet"));
     assert!(options.usb_peer.is_none());
 }
+
+#[test]
+fn t2760_each_reconnect_requires_the_offered_rate() {
+    for fps in 0..=65 {
+        let profile = CameraProfile {
+            fps,
+            ..Default::default()
+        };
+        let offer = profile.invitation_profile();
+        assert_eq!(offer.is_ok(), (5..=60).contains(&fps));
+        if let Ok(offer) = offer {
+            assert_eq!(u32::from(offer.fps), fps.min(30));
+        }
+        for reported in 0..=65 {
+            assert_eq!(
+                profile.confirm_fps(reported).is_ok(),
+                (5..=60).contains(&fps) && u32::from(reported) == fps.min(30)
+            );
+        }
+    }
+}

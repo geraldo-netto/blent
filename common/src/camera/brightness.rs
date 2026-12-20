@@ -29,8 +29,8 @@ impl AutoBrightness {
             "shadow strength must be 0–100"
         );
         ensure!(
-            super::bounds::FPS.contains(&profile.fps),
-            "camera FPS must be 5–30"
+            super::bounds::REQUEST_FPS.contains(&profile.fps),
+            "camera FPS must be 5–60"
         );
         Ok(Self {
             width: profile.width as usize,
@@ -41,7 +41,7 @@ impl AutoBrightness {
             strength: profile.shadow_strength,
             cached: None,
             // Approximately 0.3 seconds to settle 63% of an exposure change.
-            blend: 1.0 - (-1.0 / (profile.fps as f32 * 0.3)).exp(),
+            blend: 1.0 - (-1.0 / (super::rates::offer(profile.fps) as f32 * 0.3)).exp(),
         })
     }
 

@@ -21,16 +21,16 @@ SCENARIOS = {
     'pressure': ['delay', '10ms', '3ms', 'rate', '2mbit', 'limit', '64'],
 }
 # Current camera stream contract (T1959, docs/camera-reference.md): bounded
-# BLCAM007 greeting, host "OK", per-packet nine-byte control receipt and
+# BLCAM008 greeting, host "OK", per-packet nine-byte control receipt and
 # length prefix, then 26-byte host feedback before the next packet.
-MAGIC = b'BLCAM007'
+MAGIC = b'BLCAM008'
 CAPABILITIES = bytes(15) + bytes([1, 0, 1, 1, 0])
 DEFAULT_BITRATE = (3000, 1000)
 
 
 def greeting(token, geometry):
     width, height = geometry
-    return MAGIC + token.encode() + b'\0\0' + CAPABILITIES + struct.pack('!4H', width, height, width, height) + b'\x07fixture\x0b\xb8'
+    return MAGIC + token.encode() + b'\0\0' + CAPABILITIES + struct.pack('!4H', width, height, width, height) + b'\x07fixture\x0b\xb8\x1e'
 
 
 def read_greeting(stream, token):
@@ -42,6 +42,8 @@ def read_greeting(stream, token):
     bitrate = int.from_bytes(WIRE.exact(stream, 2), 'big')
     if not all(33 <= byte <= 126 for byte in name) or not 256 <= bitrate <= 20000:
         raise ValueError('invalid encoder report')
+    if not 5 <= WIRE.exact(stream, 1)[0] <= 30:
+        raise ValueError('unqualified camera rate')
     return greeting_geometry(header, token)
 
 

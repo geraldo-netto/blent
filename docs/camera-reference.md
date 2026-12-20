@@ -55,7 +55,7 @@ still allow explicit selection on the tablet.
 Direct USB uses the brokered accessory channel and a local TCP relay without ADB.
 It remains labelled experimental; selected-device physical evidence is described in
 [integration status](#direct-usb-camera-integration-status). Both carry the same
-authenticated stream. Its `BLCAM007` header
+authenticated stream. Its `BLCAM008` header
 contains the session credential, lens identity, rotation and 20-byte capability
 record (exposure step range, rational step, metering/noise/flicker availability,
 native face-priority availability in bit 0 of byte 19 and native FAST/OFF edge
@@ -64,7 +64,11 @@ then four big-endian unsigned 16-bit dimensions: capture width/height and encode
 width/height. Capture and output must have the same aspect ratio. Encoded dimensions
 must match the active invitation. The remaining fields are the encoder name length
 (u8, 1–128), that many printable non-space ASCII bytes, and the initial encoder
-target in kbit/s (big-endian u16, 256–20000). The complete header is 106–233 bytes.
+target in kbit/s (big-endian u16, 256–20000), followed by the accepted
+FPS (u8, 5–60). The complete header is 107–234 bytes. Android checks
+the lens range, surface size and AVC format before confirming a single
+offered rate. The host rejects a different rate on every connection,
+including reconnects. V4L2 setup independently rejects adjusted timing.
 On Linux, `journalctl -t blent` includes camera profile writes from the desktop
 and daemon, the admitted session geometry and encoder, and the issued tuning
 revisions and their tablet receipts. Match the process and camera session number

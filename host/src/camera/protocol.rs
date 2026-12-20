@@ -3,12 +3,13 @@ use anyhow::{ensure, Result};
 use bytes::BufMut;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
-pub const MAGIC: &[u8; 8] = b"BLCAM007";
+pub const MAGIC: &[u8; 8] = b"BLCAM008";
 pub const MAX_PACKET: usize = 2 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Header {
     pub encoder: String,
+    pub fps: u8,
     pub initial_kbps: u16,
     pub lens: usize,
     pub geometry: blent_config::camera::geometry::Geometry,
@@ -49,7 +50,10 @@ pub async fn header(reader: &mut (impl AsyncRead + Unpin), token: &str) -> Resul
     let mut dimensions = [0; 8];
     reader.read_exact(&mut dimensions).await?;
     let (encoder, initial_kbps) = encoder_report(reader).await?;
+    let fps = reader.read_u8().await?;
+    ensure!((5..=60).contains(&fps), "invalid accepted camera rate");
     Ok(Header {
+        fps,
         encoder,
         initial_kbps,
         geometry: blent_config::camera::geometry::Geometry::decode(dimensions)?,
@@ -120,7 +124,7 @@ pub(crate) mod tests {
 
     pub(crate) const CAPS: [u8; 20] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0];
 
-    pub(crate) const ENCODER: &[u8] = b"\x07fixture\x0b\xb8";
+    pub(crate) const ENCODER: &[u8] = b"\x07fixture\x0b\xb8\x1e";
     pub(crate) const SMALL: [u8; 8] = [0, 160, 0, 120, 0, 160, 0, 120];
     pub(crate) fn dimensions(width: u16, height: u16) -> [u8; 8] {
         let [a, b] = width.to_be_bytes();
@@ -137,6 +141,23 @@ pub(crate) mod tests {
             ENCODER,
         ]
         .concat()
+    }
+
+    #[tokio::test]
+    async fn t2760_legacy_greetings_and_invalid_acknowledgements_are_rejected() {
+        let token = "a".repeat(64);
+        let mut old = greeting();
+        old[7] = b'7';
+        old.pop();
+        assert!(header(&mut old.as_slice(), &token).await.is_err());
+        for fps in 0..=u8::MAX {
+            let mut message = greeting();
+            *message.last_mut().unwrap() = fps;
+            assert_eq!(
+                header(&mut message.as_slice(), &token).await.is_ok(),
+                (5..=60).contains(&fps)
+            );
+        }
     }
 
     #[tokio::test]
@@ -181,6 +202,7 @@ pub(crate) mod tests {
                     Header {
                         encoder: "fixture".into(),
                         initial_kbps: 3000,
+                        fps: 30,
                         lens: lens as usize,
                         geometry: blent_config::camera::geometry::Geometry {
                             capture: (160, 120),

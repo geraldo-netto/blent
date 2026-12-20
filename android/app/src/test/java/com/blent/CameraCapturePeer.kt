@@ -28,6 +28,7 @@ internal object CameraCapturePeer {
         input.readFully(name)
         require(name.all { it.toInt() in 33..126 })
         require(input.readUnsignedShort() in 256..20000)
+        require(input.readUnsignedByte() == 30)
         output.write("OK".toByteArray())
         output.flush()
         var sequence = 0L

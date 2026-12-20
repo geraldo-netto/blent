@@ -214,9 +214,15 @@ awaits the original pipeline cleanup. A Ctrl-C registration error also requests
 stop and awaits cleanup before returning its diagnostic. Do not run
 it alongside GUI camera sharing: both enforce exclusive output ownership.
 
+The rate is a maximum. Live invitations currently offer at most 30 FPS
+because neither RugKing lens qualified for faster delivery. A 60 FPS
+request stays saved. Both the CLI session log and connected statistics
+show the requested and agreed rates. Actual sensor cadence may differ.
+An unsupported offer fails instead of changing the reader format midstream.
+
 Default capture is 1280x720, 30 FPS and a 3000 kbit/s H.264 target. Optional
 `--mirror` mirrors exported video. Width accepts even values 160–1920; height
-accepts even values 120–1080; FPS accepts 5–30 and bitrate accepts 256–20000
+accepts even values 120–1080; requested FPS accepts 5–60 and bitrate accepts 256–20000
 kbit/s. The tablet checks the lens, encoder and any scaling requirements for each request. A bitrate target is not a measured traffic rate.
 Larger profiles cost USB bandwidth, decoding/encoding work and tablet power.
 

@@ -23,7 +23,7 @@ use tokio::{
     sync::oneshot,
 };
 
-// T1474: current BLCAM007 capability and control records, independently encoded.
+// T1474: current BLCAM008 capability and control records, independently encoded.
 const CAPS: [u8; 20] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0];
 const CONTROL: [u8; 18] = [
     0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0x0b, 0xb8, 0x03, 0xe8, 1,
@@ -219,6 +219,7 @@ async fn t933_private_tls_camera_registration_preserves_protocol_and_delayed_ret
         protocol::Header {
             encoder: "fixture".into(),
             initial_kbps: 3000,
+            fps: 30,
             lens: 0,
             rotation: 3,
             geometry: blent_config::camera::geometry::Geometry {

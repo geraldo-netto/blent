@@ -37,8 +37,9 @@ fn lines(stats: &CameraStatistics) -> [String; 7] {
     );
     [
         format!(
-            "Requested {} FPS · Agreed rate and sensor capture unavailable",
-            stats.requested
+            "Requested {} FPS · Agreed {} FPS · Sensor capture unavailable",
+            stats.requested,
+            blent_config::camera::rates::offer(stats.requested)
         ),
         format!(
             "Last 2 s · Decoded {} · Virtual camera {}",

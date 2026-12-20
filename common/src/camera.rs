@@ -74,6 +74,7 @@ pub struct CameraProfile {
     #[cfg_attr(feature = "platform", arg(long, default_value_t = CameraProfile::default().filter_threads, value_parser = clap::value_parser!(u8).range(i64::from(*bounds::FILTER_THREADS.start())..=i64::from(*bounds::FILTER_THREADS.end()))))]
     pub filter_threads: u8,
     #[cfg_attr(feature = "platform", arg(long, default_value_t = CameraProfile::default().fps))]
+    /// Requested maximum FPS (5–60). Live modes are gated by device qualification.
     pub fps: u32,
     /// Camera H.264 target bitrate in kbit/s; independent of display bitrate.
     #[cfg_attr(feature = "platform", arg(long, default_value_t = CameraProfile::default().bitrate))]
@@ -177,7 +178,10 @@ impl CameraProfile {
             "camera rotation must be 0, 90, 180 or 270 degrees"
         );
         geometry::validate_dimensions(self.width, self.height)?;
-        ensure!(bounds::FPS.contains(&self.fps), "camera FPS must be 5–30");
+        ensure!(
+            bounds::REQUEST_FPS.contains(&self.fps),
+            "camera FPS must be 5–60"
+        );
         ensure!(
             bounds::BITRATE_KBPS.contains(&self.bitrate),
             "camera bitrate must be 256–20000 kbit/s"
@@ -359,7 +363,7 @@ mod tests {
         for value in 0..64 {
             let mut candidate = defaults.clone();
             candidate.fps = value;
-            assert_eq!(candidate.validate().is_ok(), (5..=30).contains(&value));
+            assert_eq!(candidate.validate().is_ok(), (5..=60).contains(&value));
         }
         for value in [0, 255, 256, 3000, 20000, 20001, u32::MAX] {
             let mut candidate = defaults.clone();

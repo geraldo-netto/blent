@@ -24,7 +24,7 @@ class CameraDeadlineTest {
                 server.accept().use { socket ->
                     socket.soTimeout = 2000
                     val input = java.io.DataInputStream(socket.getInputStream())
-                    input.readFully(ByteArray(112))
+                    input.readFully(ByteArray(113))
                     received.countDown()
                     assertEquals(-1, input.read())
                 }
@@ -53,7 +53,7 @@ class CameraDeadlineTest {
             val peer = executor.submit {
                 server.accept().use { socket ->
                     val input = java.io.DataInputStream(socket.getInputStream())
-                    input.readFully(ByteArray(112)); socket.getOutputStream().write("OK".toByteArray())
+                    input.readFully(ByteArray(113)); socket.getOutputStream().write("OK".toByteArray())
                     input.readFully(ByteArray(9))
                     input.readFully(ByteArray(input.readInt()))
                     received.countDown()
@@ -89,7 +89,7 @@ class CameraDeadlineTest {
                 server.accept().use { socket ->
                     socket.soTimeout = 2000
                     val input = java.io.DataInputStream(socket.getInputStream())
-                    input.readFully(ByteArray(112)); socket.getOutputStream().write("OK".toByteArray())
+                    input.readFully(ByteArray(113)); socket.getOutputStream().write("OK".toByteArray())
                     input.readFully(ByteArray(9))
                     assertEquals(CameraWire.MAX_PACKET, input.readInt())
                     retire.await(2, TimeUnit.SECONDS)

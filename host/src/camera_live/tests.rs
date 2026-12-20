@@ -388,7 +388,8 @@ fn t2134_camera_summary_and_distinct_receipts_reconstruct_the_session() {
     for field in [
         "capture=1280x720",
         "output=1280x720",
-        "fps=24",
+        "requested_fps=24",
+        "agreed_fps=24",
         "encoder=c2.fixture.avc",
         "initial_kbps=2400",
         "ceiling_kbps=3000",

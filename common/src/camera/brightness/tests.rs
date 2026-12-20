@@ -69,7 +69,7 @@ fn t1450_invalid_dimensions_fps_and_frames_are_atomic() {
         })
         .is_err());
     }
-    for fps in [0, 4, 31, u32::MAX] {
+    for fps in [0, 4, 61, u32::MAX] {
         assert!(AutoBrightness::new(&CameraProfile { fps, ..profile() }).is_err());
     }
     let mut adjustment = AutoBrightness::new(&profile()).unwrap();

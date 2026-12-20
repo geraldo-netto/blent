@@ -29,8 +29,8 @@ impl Peer {
         let session = state.peer_id;
         let profile = &self.0.profile;
         let encoding = &state.encoding;
-        tracing::info!("Camera session {session} lens={:?} capture={width}x{height} output={out_width}x{out_height} fps={} encoder={encoder} initial_kbps={initial_kbps} ceiling_kbps={} floor_kbps={} adaptive={} tuning={:?}",
-            profile.lens, profile.fps, encoding.ceiling, encoding.floor, encoding.adaptive, state.mode);
+        tracing::info!("Camera session {session} lens={:?} capture={width}x{height} output={out_width}x{out_height} requested_fps={} agreed_fps={} encoder={encoder} initial_kbps={initial_kbps} ceiling_kbps={} floor_kbps={} adaptive={} tuning={:?}",
+            profile.lens, profile.fps, blent_config::camera::rates::offer(profile.fps), encoding.ceiling, encoding.floor, encoding.adaptive, state.mode);
     }
     pub fn session(&self) -> Arc<Session> {
         self.0.clone()

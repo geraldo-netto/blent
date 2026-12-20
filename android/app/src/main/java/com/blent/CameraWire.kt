@@ -44,7 +44,7 @@ internal object CameraWire {
         socket.soTimeout = 3000
         socket.sendBufferSize = 128 * 1024
         val sink = socket.sink().apply { timeout().timeout(3, TimeUnit.SECONDS) }.buffer()
-        greeting(sink, endpoint.token, lens, rotation, capabilities, geometry, encoder, initialKbps)
+        greeting(sink, endpoint.token, lens, rotation, capabilities, geometry, encoder, initialKbps, endpoint.fps)
         return sink
     }
 
@@ -54,18 +54,19 @@ internal object CameraWire {
         check(accepted) { "Desktop rejected camera connection" }
     }
 
-    fun greeting(sink: BufferedSink, token: String, lens: CameraLens, rotation: Int, capabilities: CameraTuningCapabilities, geometry: CameraGeometry, encoder: String, initialKbps: Int) {
+    fun greeting(sink: BufferedSink, token: String, lens: CameraLens, rotation: Int, capabilities: CameraTuningCapabilities, geometry: CameraGeometry, encoder: String, initialKbps: Int, fps: Int) {
         require(token.matches(Regex("[0-9a-f]{64}")))
         require(rotation in 0..3)
         require(geometry.capture.valid() && geometry.output.valid())
         require(geometry.capture.width * geometry.output.height == geometry.capture.height * geometry.output.width)
         require(encoder.length in 1..128 && encoder.all { it.code in 33..126 })
         require(initialKbps in 256..20000)
-        sink.writeUtf8("BLCAM007").writeUtf8(token).writeByte(lens.wire).writeByte(rotation)
+        require(fps in 5..30)
+        sink.writeUtf8("BLCAM008").writeUtf8(token).writeByte(lens.wire).writeByte(rotation)
         capabilities.write(sink)
         sink.writeShort(geometry.capture.width).writeShort(geometry.capture.height)
         sink.writeShort(geometry.output.width).writeShort(geometry.output.height)
-        sink.writeByte(encoder.length).writeUtf8(encoder).writeShort(initialKbps)
+        sink.writeByte(encoder.length).writeUtf8(encoder).writeShort(initialKbps).writeByte(fps)
         sink.flush()
     }
 

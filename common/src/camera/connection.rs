@@ -18,7 +18,7 @@ impl CameraProfile {
         Ok(Camera {
             width: self.width.try_into()?,
             height: self.height.try_into()?,
-            fps: self.fps.try_into()?,
+            fps: super::rates::offer(self.fps).try_into()?,
             bitrate: self.bitrate.try_into()?,
             min_bitrate: self.min_bitrate.try_into()?,
             freshness_ms: self.freshness_ms.try_into()?,

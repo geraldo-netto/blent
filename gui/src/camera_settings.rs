@@ -364,7 +364,7 @@ fn advanced_profile(ui: &mut egui::Ui, options: &mut CameraProfile) {
         "Camera frame rate",
         true,
         &mut options.fps,
-        5..=30,
+        5..=60,
         (" FPS", None),
     );
     ui.end_row();

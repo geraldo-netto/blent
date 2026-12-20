@@ -21,7 +21,7 @@ impl Mode {
             "Invalid camera size"
         );
         ensure!(
-            (5..=60).contains(&self.fps),
+            bounds::REQUEST_FPS.contains(&self.fps),
             "Invalid requested camera rate"
         );
         Ok(())
@@ -32,6 +32,38 @@ impl Mode {
 pub struct Evidence {
     pub lens_qualified: bool,
     pub encoder_qualified: bool,
+}
+
+// T2758 rejected both tested lenses. T2759 tested generated encoder input only.
+const LIVE: Evidence = Evidence {
+    lens_qualified: false,
+    encoder_qualified: false,
+};
+
+pub fn offer(requested: u32) -> u32 {
+    requested.min(LIVE.ceiling())
+}
+
+impl super::CameraProfile {
+    /// Android confirms a single mode after both lens and codec admission.
+    /// The output workers have one fixed rate for the entire invitation.
+    pub fn confirm_fps(&self, reported: u8) -> Result<()> {
+        let request = Mode {
+            lens: self.lens,
+            size: (self.width, self.height),
+            fps: self.fps,
+        };
+        let output = Mode {
+            fps: offer(self.fps),
+            ..request
+        };
+        let accepted = Mode {
+            fps: reported.into(),
+            ..request
+        };
+        agree(request, [&[accepted], &[accepted], &[output]], LIVE)?;
+        Ok(())
+    }
 }
 
 impl Evidence {
