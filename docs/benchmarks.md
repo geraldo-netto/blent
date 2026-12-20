@@ -3496,3 +3496,44 @@ p50/p95 were 4.25/4.91 ms. First and last 30-frame medians were 4.25 and
 exports. It includes pipe and readback overhead and omits the full settings
 window, Android capture, physical compositor and monitor. Native visible
 and hidden tab trials still need a live source and presentation timestamps.
+
+### T2763 · Joint camera advice and quality, 20 December 2026
+
+The simulation above now shares its controller with the host's optional
+diagnostic. With `BLENT_CAMERA_TRACE=1` and debug logging, an Auto profile
+with adaptive bitrate emits a hypothetical proposal once per second.
+Manual or fixed-rate operation clears the model. The probe reads live
+settings and T2757 snapshots. Missing write samples break consecutive
+evidence. New skipped IDs or p95 above 75 ms at the lower end of the
+timing interval count as pressure. Recovery requires p95 below 35 ms at
+the upper end and fresh writes at least 95% of the original agreed FPS.
+Without Android timing, only the host publication-to-write age is known.
+Heat and network capacity are injected in simulation only.
+
+The live model starts at the T2760 offer ceiling. Level one halves FPS
+(minimum five) and bitrate. Level two also halves both dimensions if
+valid and targets a quarter of the original bitrate. The adaptive floor
+is capped at the configured ceiling. These are candidates for a future
+capability check. No command, encoder restart, saved setting or reader
+format changes. All four simulation tests passed, including ambiguous
+timing, drops, invalid limits, manual reset and recovery.
+
+Run `python3 scripts/benchmarks/camera_ladder.py NEW_DIRECTORY /dev/video20`
+on an idle reserved Blent Front device. Each two-second testsrc2 segment
+was encoded with single-thread x264 veryfast zerolatency, then restored
+to 720p30 for comparison against the same full-rate reference.
+
+| Capture mode | Target kbit/s | Container kbit/s | SSIM |
+|---|---:|---:|---:|
+| 720p30 | 6000 | 6017 | 0.999021 |
+| 720p15 | 3000 | 3205 | 0.972050 |
+| 360p15 | 1500 | 1443 | 0.949284 |
+| 720p30 | 1500 | 1552 | 0.985650 |
+
+The same reader returned all 420 frames byte-exact through high, middle,
+low, middle, high, bitrate-only and high segments. Read gaps were
+33.33/33.45 ms p50/p95 with a 33.75 ms maximum. This verifies fixed-format
+output across predecoded segment changes. It excludes live encoder
+reconfiguration delay. Joint tuning reduced simulated congestion losses
+but scored lower on this moving pattern at the same target rate. Keep
+automatic mode switching disabled pending native renegotiation evidence.

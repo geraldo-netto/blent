@@ -145,6 +145,14 @@ impl Session {
         state.peer_id = NEXT_PEER.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         Ok(Peer(self.clone()))
     }
+    pub(crate) fn advice_limits(&self) -> CameraProfile {
+        let state = self.state.lock().unwrap();
+        let mut profile = self.profile.clone();
+        profile.image_mode = state.mode;
+        state.encoding.write_profile(&mut profile);
+        profile
+    }
+
     pub fn observe_frame(&self, frame: &[u8]) -> Result<(u64, Image)> {
         self.observe_at(self.started.elapsed(), frame)
     }

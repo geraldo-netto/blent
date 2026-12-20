@@ -5,6 +5,7 @@ use clap::{Args, ValueEnum};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 pub mod adjustments;
+pub mod advice;
 pub(crate) mod bounds;
 pub mod brightness;
 pub mod transform;

@@ -27,55 +27,23 @@ const OFFERS: [Mode; 3] = [
 
 #[derive(Default)]
 struct Controller {
-    level: usize,
-    bad: u8,
-    good: u8,
-    hold: u8,
+    policy: blent_config::camera::advice::Controller,
     available_kbps: u32,
 }
 
 impl Controller {
     fn sample(&mut self, stats: &CameraStatistics, hot: bool, manual: bool) {
-        if manual {
-            *self = Self::default();
-            return;
-        }
-        if self.hold > 0 {
-            self.hold -= 1;
-            return;
-        }
-        let Some([_, delay]) = stats.output_age else {
-            self.good = 0;
-            self.bad = 0;
-            return;
-        };
-        let pressure = hot || delay.as_millis() > 75;
-        let healthy = self.can_raise(hot, delay);
-        self.bad = if pressure { self.bad + 1 } else { 0 };
-        self.good = if healthy { self.good + 1 } else { 0 };
-        self.transition();
-    }
-
-    fn can_raise(&self, hot: bool, delay: std::time::Duration) -> bool {
-        let needed = [6000, 3000, 1500][self.level.saturating_sub(1)];
-        !hot && delay.as_millis() < 35 && self.available_kbps >= needed
-    }
-
-    fn transition(&mut self) {
-        if self.bad >= 3 {
-            self.level = (self.level + 1).min(2);
-        } else if self.good >= 8 {
-            self.level = self.level.saturating_sub(1);
-        } else {
-            return;
-        }
-        self.hold = 4;
-        self.bad = 0;
-        self.good = 0;
+        let needed = [6000, 3000, 1500][self.policy.level().saturating_sub(1)];
+        self.policy
+            .sample(stats, hot, manual, self.available_kbps >= needed);
     }
 
     fn selected(&self, joint: bool) -> Profile {
-        let request = if joint { OFFERS[self.level] } else { HIGH };
+        let request = if joint {
+            OFFERS[self.policy.level()]
+        } else {
+            HIGH
+        };
         let evidence = Evidence {
             lens_qualified: true,
             encoder_qualified: true,
@@ -83,7 +51,7 @@ impl Controller {
         let mode = agree(request, [&OFFERS; 3], evidence).unwrap();
         Profile {
             mode,
-            kbps: [6000, 3000, 1500][self.level],
+            kbps: [6000, 3000, 1500][self.policy.level()],
         }
     }
 }
@@ -117,13 +85,13 @@ fn t2763_spikes_stale_thermal_and_manual() {
     for _ in 0..10 {
         c.sample(&observation(15), true, false);
     }
-    assert_eq!(c.level, 2);
+    assert_eq!(c.policy.level(), 2);
     let mut stale = observation(15);
     stale.output_age = None;
     for _ in 0..20 {
         c.sample(&stale, false, false);
     }
-    assert_eq!(c.level, 2);
+    assert_eq!(c.policy.level(), 2);
     c.sample(&observation(90), true, true);
     assert_eq!(c.selected(true), original);
 }
@@ -162,7 +130,7 @@ fn simulate(joint: bool) -> Totals {
         c.sample(&observation(delay), false, false);
         totals.changes += u32::from(c.selected(joint) != profile);
     }
-    assert_eq!(c.level, 0);
+    assert_eq!(c.policy.level(), 0);
     totals
 }
 
@@ -174,4 +142,79 @@ fn t2763_sustained_pressure_and_recovery() {
     assert!(joint.missed < bitrate.missed);
     assert!(joint.delay_ms < bitrate.delay_ms);
     assert_eq!(joint.changes, 4);
+}
+
+#[test]
+fn t2763_live_bounds_loss_and_uncertainty() {
+    use blent_config::camera::{advice, CameraAge, CameraProfile, ImageMode};
+    use std::time::Duration;
+    let mut c = advice::Controller::default();
+    let mut p = CameraProfile {
+        width: 1280,
+        height: 720,
+        fps: 60,
+        image_mode: ImageMode::Auto,
+        bitrate: 6000,
+        min_bitrate: 1800,
+        adaptive_bitrate: true,
+        ..Default::default()
+    };
+    let original = p.clone();
+    let mut stats = observation(10);
+    stats.output_fps = Some(30.);
+    stats.camera_age = Some(CameraAge {
+        sensor_clock: true,
+        lower: [10, 90].map(Duration::from_millis),
+        upper: [20, 110].map(Duration::from_millis),
+    });
+    for _ in 0..10 {
+        c.proposal(&p, &stats).unwrap();
+    }
+    let (low, kbps) = c.proposal(&p, &stats).unwrap();
+    assert_eq!((low.size, low.fps, kbps), ((640, 360), 15, 1800));
+    assert_eq!(p, original);
+    stats.camera_age.as_mut().unwrap().lower[1] = Duration::from_millis(12);
+    for _ in 0..20 {
+        c.proposal(&p, &stats).unwrap();
+    }
+    assert_eq!(c.level(), 2);
+    stats.camera_age = None;
+    for _ in 0..24 {
+        c.proposal(&p, &stats).unwrap();
+    }
+    assert_eq!(c.level(), 0);
+    for i in 1..=3 {
+        stats.skipped = i;
+        c.proposal(&p, &stats).unwrap();
+    }
+    assert_eq!(c.level(), 1);
+    p.image_mode = ImageMode::Manual;
+    assert!(c.proposal(&p, &stats).is_none());
+    assert_eq!(c.level(), 0);
+}
+
+#[test]
+fn t2763_bounded_user_limits() {
+    use blent_config::camera::{advice, CameraProfile, ImageMode};
+    for fps in [0, 4, 5, 6, 29, 30, 31, 60, 61, u32::MAX] {
+        let p = CameraProfile {
+            fps,
+            image_mode: ImageMode::Auto,
+            adaptive_bitrate: true,
+            width: 160,
+            height: 120,
+            bitrate: 256,
+            min_bitrate: 20000,
+            ..Default::default()
+        };
+        let mut c = advice::Controller::default();
+        for _ in 0..12 {
+            let result = c.proposal(&p, &observation(90));
+            assert_eq!(result.is_some(), (5..=60).contains(&fps));
+            if let Some((mode, kbps)) = result {
+                assert!((5..=fps.min(30)).contains(&mode.fps));
+                assert_eq!((mode.size, kbps), ((160, 120), 256));
+            }
+        }
+    }
 }

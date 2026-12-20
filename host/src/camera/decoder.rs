@@ -166,7 +166,10 @@ async fn transfer(
     let decode = decode_frames(&mut pool, &mut output, frames, &metrics);
     let diagnostics = async {
         if let Some(stderr) = decoder.stderr.take() {
-            trace::drain(stderr, &metrics).await?;
+            tokio::select! {
+                result = trace::drain(stderr, &metrics) => result?,
+                _ = trace::advise(&live,&metrics) => unreachable!(),
+            }
         }
         std::future::pending::<Result<()>>().await
     };

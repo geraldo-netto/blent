@@ -72,6 +72,18 @@ pub(super) async fn drain(input: impl AsyncRead + Unpin, metrics: &Metrics) -> s
     }
 }
 
+pub(super) async fn advise(live: &crate::camera_live::Session, metrics: &Metrics) {
+    let mut policy = blent_config::camera::advice::Controller::default();
+    loop {
+        tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+        let limits = live.advice_limits();
+        let stats = metrics.snapshot(tokio::time::Instant::now(), limits.fps);
+        if let Some((mode, kbps)) = policy.proposal(&limits, &stats) {
+            tracing::debug!(?mode, kbps, "experimental camera proposal only");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,5 +198,25 @@ mod tests {
         drain(result.stderr.as_slice(), &metrics).await.unwrap();
         metrics.written(1, at, at);
         assert!(!metrics.snapshot(at, 30).camera_age.unwrap().sensor_clock);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn t2763_trace_never_applies_a_proposal() {
+        use blent_config::camera::{CameraProfile, ImageMode};
+        let profile = CameraProfile {
+            image_mode: ImageMode::Auto,
+            adaptive_bitrate: true,
+            ..Default::default()
+        };
+        let live = crate::camera_live::Session::new(profile.clone());
+        let metrics = Metrics::default();
+        let at = Instant::now();
+        metrics.written(1, at, at + Duration::from_millis(100));
+        assert!(
+            tokio::time::timeout(Duration::from_millis(1500), advise(&live, &metrics))
+                .await
+                .is_err()
+        );
+        assert_eq!(live.advice_limits(), profile);
     }
 }
