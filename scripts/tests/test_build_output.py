@@ -130,6 +130,23 @@ class BuildOutputTest(unittest.TestCase):
         inventory = installed.parent / 'share/doc/blent/bundled/manifest.json'
         self.assertIn('blent-gui', json.loads(inventory.read_text())['files'])
 
+    def test_t2802_source_install_preserves_unmanaged_notices_and_binaries(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            env, _ = fixture(root, 'relative', True)
+            env['BLENT_RELEASE_TARGET'] = str(root / 'target')
+            write(root, 'host/evdi/evdi_helper', 'helper', True)
+            write(root, 'prefix/bin/blent', 'original', True)
+            write(root, 'prefix/share/doc/blent/bundled/custom', 'unmanaged')
+            installed = root / 'prefix/bin'
+            failed = subprocess.run(['bash', 'scripts/install.sh', '--user-install', str(installed)],
+                                    cwd=root, env=env, capture_output=True, text=True)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertIn('Refusing to overwrite unmanaged notices', failed.stdout + failed.stderr)
+            self.assertEqual(list(installed.iterdir()), [installed / 'blent'])
+            self.assertEqual((installed / 'blent').read_text(), 'original')
+            self.assertEqual((root / 'prefix/share/doc/blent/bundled/custom').read_text(), 'unmanaged')
+
     def test_t2771_prefix_reinstall_replaces_notices_and_failed_publication_restores_them(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
