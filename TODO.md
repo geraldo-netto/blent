@@ -128,7 +128,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2765 | open | medium | medium | [GitHub #1](https://github.com/geraldo-netto/blent/issues/1) Default encoding is now auto. In host/src/doctor/system.rs a listed encoder still gets OK without execution. Reuse the runtime probe for a bounded one-frame encode with the configured device and profile. Distinguish inventory from successful execution. Test listed NVENC on a host without NVIDIA, report failure for an unusable explicit encoder and show tested alternatives. |
 | T2767 | open | medium | small | [GitHub #2](https://github.com/geraldo-netto/blent/issues/2) Show the requested and resolved VA-API render node in doctor using T2766 selection evidence. Verify an explicit override, automatic selection of renderD129 and a software fallback. Clearly label an unverified or unavailable device. |
 
 ## Installation and distribution

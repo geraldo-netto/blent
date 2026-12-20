@@ -462,7 +462,7 @@ fn t313_doctor_accepts_current_cli_vaapi_profiles() {
                 .messages
                 .borrow()
                 .iter()
-                .any(|message| message == "available instead: h264_vaapi, libx264"));
+                .any(|message| message == "also listed: h264_vaapi, libx264"));
         }
     }
 }
@@ -884,4 +884,28 @@ fn t060_missing_service_is_distinguished_from_disabled_service() {
     let messages = r.messages.borrow().join("\n");
     assert!(messages.contains("not installed"), "{messages}");
     assert!(!messages.contains("enable --now"));
+}
+
+#[cfg(not(feature = "inproc-encoder"))]
+#[tokio::test]
+async fn t2765_inventory_alone_cannot_confirm_nvenc_execution() {
+    let mut report = Report::new();
+    let cfg = FileConfig {
+        encoder: "h264_nvenc".into(),
+        ..Default::default()
+    };
+    report_encoder_availability(&mut report, &cfg, " V....D h264_nvenc H264");
+    let cfg = crate::capture::CaptureConfig::for_daemon(&cfg, Default::default(), None);
+    super::system::verify_encoders(
+        &mut report,
+        "h264_nvenc",
+        &cfg,
+        " V....D h264_nvenc H264\n V..... libx264 AVC",
+        |trial| std::future::ready(trial.encoder == "libx264"),
+    )
+    .await;
+    assert_eq!(report.failures, 1);
+    let output = report.messages.borrow().join("\n");
+    assert!(output.contains("h264_nvenc: required encoder unavailable"));
+    assert!(output.contains("libx264: encoded one frame"));
 }

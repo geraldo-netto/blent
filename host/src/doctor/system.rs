@@ -113,8 +113,27 @@ pub(super) fn check_required_commands(r: &mut Report) {
 }
 
 async fn check_encoder_availability(r: &mut Report, cfg: &FileConfig) {
-    if let Some(list) = output_of("ffmpeg", &["-hide_banner", "-encoders"]).await {
-        report_encoder_availability(r, cfg, &list);
+    let Some(list) = output_of("ffmpeg", &["-hide_banner", "-encoders"]).await else {
+        r.line(
+            Level::Fail,
+            "encoder inventory",
+            "FFmpeg inventory unavailable",
+        );
+        return;
+    };
+    report_encoder_availability(r, cfg, &list);
+    #[cfg(not(feature = "inproc-encoder"))]
+    if config::validate_encoder_for_build(&cfg.encoder).is_ok() {
+        let mut selected = crate::capture::CaptureConfig::for_daemon(cfg, Default::default(), None);
+        crate::capture::select_gpu(&mut selected, &cfg.encoding_gpu).await;
+        verify_encoders(
+            r,
+            &cfg.encoder,
+            &selected,
+            &list,
+            crate::capture::probe::one_frame,
+        )
+        .await;
     }
 }
 
@@ -123,23 +142,16 @@ pub(super) fn report_encoder_availability(r: &mut Report, cfg: &FileConfig, list
         r.line(Level::Fail, "configured encoder", &error.to_string());
         return;
     }
-    let has = |name: &str| {
-        list.lines()
-            .any(|l| l.split_whitespace().any(|t| t == name))
-    };
+    let has = |name: &str| listed(list, name);
     if cfg.encoder == "auto" {
         report_auto_encoder(r, has("libx264"));
         return;
     }
     if has(config::ffmpeg_encoder_name(&cfg.encoder)) {
-        r.line(
-            Level::Ok,
-            "configured encoder",
-            &format!(
-                "{} available in FFmpeg inventory; execution not verified",
-                cfg.encoder
-            ),
-        );
+        r.hint(&format!(
+            "{} listed in FFmpeg inventory (inventory alone does not verify execution)",
+            cfg.encoder
+        ));
     } else {
         r.line(
             Level::Fail,
@@ -150,18 +162,20 @@ pub(super) fn report_encoder_availability(r: &mut Report, cfg: &FileConfig, list
             .into_iter()
             .filter(|e| has(e))
             .collect();
-        r.hint(&format!("available instead: {}", alternatives.join(", ")));
+        r.hint(&format!("also listed: {}", alternatives.join(", ")));
     }
 }
 
 fn report_auto_encoder(r: &mut Report, fallback: bool) {
-    let level = if fallback { Level::Ok } else { Level::Fail };
-    let detail = if fallback {
-        "auto policy; libx264 fallback listed, candidates require runtime probes"
+    if fallback {
+        r.hint("auto policy requires libx264, listed in FFmpeg inventory");
     } else {
-        "auto policy requires libx264 fallback, which is not listed in FFmpeg"
-    };
-    r.line(level, "configured encoder", detail);
+        r.line(
+            Level::Fail,
+            "configured encoder",
+            "auto policy requires libx264 fallback, which is not listed in FFmpeg",
+        );
+    }
 }
 
 pub(super) fn check_tablet_capacity(r: &mut Report, cfg: &FileConfig) {
@@ -224,4 +238,61 @@ pub(super) fn report_tablet_capacity(r: &mut Report, assessment: Assessment) {
     };
     r.line(Level::Warn, "tablet slots", &message);
     hint_evdi_setup(r, assessment.requested());
+}
+
+fn listed(list: &str, name: &str) -> bool {
+    list.lines()
+        .any(|line| line.split_whitespace().nth(1) == Some(name))
+}
+
+#[cfg(not(feature = "inproc-encoder"))]
+pub(super) async fn verify_encoders<F: std::future::Future<Output = bool>>(
+    r: &mut Report,
+    requested: &str,
+    selected: &crate::capture::CaptureConfig,
+    list: &str,
+    probe: impl Fn(crate::capture::CaptureConfig) -> F,
+) {
+    let required = if requested == "auto" {
+        "libx264"
+    } else {
+        requested
+    };
+    let mut candidates = vec![required];
+    for name in ["h264_vaapi", "h264_nvenc", "libx264"] {
+        if name != required && selected.gpu_policy.allows(name) && listed(list, name) {
+            candidates.push(name);
+        }
+    }
+    for name in candidates {
+        let works = try_encoder(selected, name, list, &probe).await;
+        let (level, detail) = match (works, name == required) {
+            (true, _) => (Level::Ok, "encoded one frame"),
+            (false, true) => (
+                Level::Fail,
+                "required encoder unavailable or failed execution",
+            ),
+            (false, false) => (Level::Warn, "alternative unavailable or failed execution"),
+        };
+        r.line(level, name, detail);
+    }
+}
+
+#[cfg(not(feature = "inproc-encoder"))]
+async fn try_encoder<F: std::future::Future<Output = bool>>(
+    selected: &crate::capture::CaptureConfig,
+    name: &str,
+    list: &str,
+    probe: &impl Fn(crate::capture::CaptureConfig) -> F,
+) -> bool {
+    if !selected.gpu_policy.allows(name) || !listed(list, config::ffmpeg_encoder_name(name)) {
+        return false;
+    }
+    let mut trial = selected.clone();
+    trial.encoder = name.into();
+    if name.contains("vaapi") && trial.vaapi_device.is_empty() {
+        crate::capture::select_gpu(&mut trial, "").await;
+        return trial.encoder == name;
+    }
+    probe(trial).await
 }

@@ -292,6 +292,9 @@ COMMANDS
   list-displays   show compositor displays and PipeWire status
   wifi            enable ADB TCP; --off forgets/disconnects the saved address
   doctor          diagnose the setup and print fixes
+                 FFmpeg CLI builds test one frame for the configured encoder
+                 (libx264 for Auto) and listed H.264 alternatives. A passed
+                 frame is startup evidence only, not a throughput guarantee.
   cameras         expose tablet front/rear Linux webcams (foreground command)
   audio           share tablet microphone or speakers (foreground command)
 
