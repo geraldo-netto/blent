@@ -16,8 +16,12 @@ def body(text, signature):
 def verify_source():
     production = ROOT / 'android/app/src/main/java/com/blent/CameraWire.kt'
     benchmark = ROOT / 'scripts/benchmarks/android-allocations/CameraChunkProfileActivity.kt'
-    expected = body(production.read_text(), 'fun packet(').replace('+8192', '+chunk')
-    assert expected == body(benchmark.read_text(), 'fun packet('), 'packet algorithm drift'
+    # T2783: verify both delegated stages as well as their call site.
+    for signature in ('fun packet(', 'fun packetView(', 'fun writePacket('):
+        expected = body(production.read_text(), signature).replace('+8192', '+chunk')
+        if signature == 'fun packet(':
+            expected = expected.replace('offset,size))', 'offset,size),chunk)')
+        assert expected == body(benchmark.read_text(), signature), 'packet algorithm drift'
     return {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest() for p in (production, benchmark)}
 
 

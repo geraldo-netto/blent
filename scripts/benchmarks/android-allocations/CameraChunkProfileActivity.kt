@@ -98,12 +98,21 @@ internal object CameraChunkWorkloads {
 
     // Same bounded packet algorithm as CameraWire.packet, with only the chunk varied.
     // camera-chunks.py checks the source bodies match before running the sweep.
-    internal fun packet(sink: BufferedSink, source: ByteBuffer, offset: Int, size: Int, chunk: Int) {
+    private fun packetView(source: ByteBuffer, offset: Int, size: Int): ByteBuffer {
         require(size in 1..MAX_PACKET) { "Invalid camera packet size" }
         require(offset >= 0 && offset <= source.limit() - size) { "Invalid camera buffer bounds" }
-        val view = source.duplicate().apply { position(offset); limit(offset + size) }
-        sink.writeInt(size)
-        val end = offset + size
+        return source.duplicate().apply { position(offset); limit(offset + size) }
+    }
+
+    internal fun packet(sink: BufferedSink, source: ByteBuffer, offset: Int, size: Int, chunk: Int) {
+        writePacket(sink, packetView(source, offset, size), chunk)
+    }
+
+    private fun writePacket(sink: BufferedSink, view: ByteBuffer, chunk: Int) {
+        sink.writeInt(view.remaining())
+        // Emit one Okio segment at a time. Copying the complete payload into
+        // Buffer before emitting would still allocate up to MAX_PACKET bytes.
+        val end = view.limit()
         while (view.position() < end) {
             view.limit(minOf(end, view.position() + chunk))
             sink.write(view)
