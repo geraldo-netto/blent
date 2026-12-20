@@ -35,6 +35,14 @@ static void connect_loop(void)
     usb.claimed = 1;
 }
 
+static void verify_reply(int n)
+{
+    int actual = -1;
+    int status = libusb_bulk_transfer(usb.handle, usb.input, buffers.receive, PROBE_PAYLOAD, &actual, 1500);
+    accessory_require(!status && actual == n, "echo extent");
+    accessory_require(!memcmp(buffers.send, buffers.receive, n), "echo bytes");
+}
+
 static void exchange(int n)
 {
     int actual = -1;
@@ -43,9 +51,7 @@ static void exchange(int n)
         int status = libusb_bulk_transfer(usb.handle, usb.output, NULL, 0, &actual, 1500);
         accessory_require(!status && !actual, "terminator");
     }
-    int status = libusb_bulk_transfer(usb.handle, usb.input, buffers.receive, PROBE_PAYLOAD, &actual, 1500);
-    accessory_require(!status && actual == n, "echo extent");
-    accessory_require(!memcmp(buffers.send, buffers.receive, n), "echo bytes");
+    verify_reply(n);
 }
 
 enum { samples = 100 };
@@ -124,6 +130,9 @@ static void sample(enum probe_storage mode, int pipes)
                (unsigned long long)duration[i], (long)ticks[i]);
 }
 
+#include "transfers.h"
+#include "terminator.h"
+
 int main(void)
 {
     for (int pipes = 0; pipes <= 1; pipes++) {
@@ -132,5 +141,11 @@ int main(void)
         sample(PROBE_DMA, pipes);
         sample(PROBE_HEAP, pipes);
     }
+    connect_loop();
+    probe_allocate(&buffers, usb.handle, PROBE_HEAP);
+    terminators(0);
+    terminators(1);
+    accessory_require(probe_release(&buffers), "release heap");
+    accessory_close(&usb);
     return 0;
 }

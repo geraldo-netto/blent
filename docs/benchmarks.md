@@ -3378,3 +3378,15 @@ persistent bytes). All bytes echoed in order. Retain ordinary production
 storage. DMA increased tail latency under pressure here. This measures
 emulated USB and a pipe workload with production bulk writes, without Android
 accessory firmware or physical DMA performance claims.
+
+### T2539 · Depth-one terminators, 20 December 2026
+
+The same guest runs two asynchronous heap passes. Each repeats 511, 512,
+513, 16384 and 65024 bytes twenty times. With a 512-byte packet and
+65536-byte gadget read, an aligned request needs a short packet to trigger
+the echo. All 200 replies had the exact expected extent and contents.
+Separate terminators used 160 OUT submissions (41.603 ms total, 0.802 ms
+p95 per chunk). ADD_ZERO_PACKET only on aligned chunks used 100 (34.339 ms,
+0.689 ms). Timing ends at callback before reading each reply. The fixture
+rejects partial completions and unsupported submission without replaying
+bytes. Keep production synchronous pending physical accessory confirmation.
