@@ -139,6 +139,12 @@ automatic hot-add when none are free. Review `initial_device_count` and reboot
 before starting Xorg to make more capacity available. Existing leases/displays
 are preserved.
 
+When a live X server prevents expansion, guarded setup reports the active
+logind session, desktop and session type per seat where available. This
+snapshot is diagnostic. A Wayland session may still have Xwayland, and
+any other seat's X server also prevents growth. Missing seat information
+cannot override the system-wide check. Camera setup is independent.
+
 Boot options apply at the next module load. This guard avoids Blent-triggered
 hot-add under detected Xorg or Xwayland; it cannot prevent an external display server from
 starting concurrently or cure unrelated driver/compositor faults.

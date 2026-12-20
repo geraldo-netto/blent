@@ -17,13 +17,38 @@ evdi_add_capacity() {
         || evdi_setup_deferred "could not add the missing EVDI devices"
 }
 
+# T2750. Diagnostics only. A logind session or desktop name cannot prove
+# hot-add safety, and another seat may have a separate X server.
+evdi_active_session() {
+    evdi_session=$(loginctl show-seat "$1" -p ActiveSession --value 2>/dev/null) || return 1
+    case "$evdi_session" in ''|*[!a-zA-Z0-9]*) return 1 ;; esac
+    evdi_details=$(loginctl show-session "$evdi_session" -p Type -p Desktop -p Active -p Seat 2>/dev/null) || return 1
+    printf 'blent: %s active session %s (diagnostic snapshot)\n%s\n' "$1" "$evdi_session" "$evdi_details" >&2
+}
+
+evdi_seat_report() {
+    evdi_seats=$(loginctl list-seats --no-legend --no-pager 2>/dev/null) || return 1
+    [ -n "$evdi_seats" ] || return 1
+    while read -r seat _; do
+        case "$seat" in seat*[!a-zA-Z0-9_-]*|'') return 1 ;; seat*) ;; *) return 1 ;; esac
+        evdi_active_session "$seat" || return 1
+    done <<SEATS
+$evdi_seats
+SEATS
+}
+
+evdi_blocked_server() {
+    evdi_seat_report || echo 'blent: active seat unavailable' >&2
+    evdi_setup_deferred "Xorg or Xwayland is running; configure initial_device_count=$evdi_requested for the next boot"
+}
+
 evdi_safe_creation() {
     # A system-wide process check also covers setup launched outside the X session.
     # Missing/failed process inventory is not evidence that DRM hot-add is safe.
     pgrep -x 'Xorg|Xorg[.]wrap|X|Xwayland' >/dev/null 2>&1
     case "$?" in
         1) return 0 ;;
-        0) evdi_setup_deferred "Xorg or Xwayland is running; configure initial_device_count=$evdi_requested for the next boot" ;;
+        0) evdi_blocked_server ;;
         *) evdi_setup_deferred "cannot establish whether Xorg or Xwayland is running; check initial_device_count=$evdi_requested" ;;
     esac
 }

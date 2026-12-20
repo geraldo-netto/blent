@@ -25,6 +25,16 @@ elif name == 'lsmod':
 elif name == 'cat' and args == ['/sys/devices/evdi/count']:
     if not count.exists(): sys.exit(1)
     print(count.read_text())
+elif name == 'loginctl':
+    if args[0] == 'list-seats':
+        print('seat0\nseat1')
+    elif args[0] == 'show-seat':
+        if args[1] == 'seat1':
+            print('invalid/session')
+            sys.exit(0)
+        print('2')
+    else:
+        print('Type=wayland\nDesktop=KDE\nActive=yes\nSeat=seat0')
 elif name == 'pgrep':
     if os.environ.get('XWAYLAND_PRESENT'):
         import re
@@ -42,7 +52,7 @@ elif name == 'tee' and args == ['/sys/devices/evdi/add']:
     if os.environ.get('FAIL_ADD'): sys.exit(1)
     if os.environ.get('INVALID_AFTER_ADD'): count.write_text('invalid')
     elif not os.environ.get('IGNORE_ADD'): count.write_text(str(int(count.read_text()) + int(value)))
-elif name not in ['touch', 'udevadm', 'gtk-update-icon-cache', 'pgrep']:
+elif name not in ['touch', 'udevadm', 'gtk-update-icon-cache', 'pgrep', 'loginctl']:
     raise RuntimeError('Unexpected fixture command: ' + repr([name] + args))
 '''
 
@@ -69,7 +79,7 @@ class EvdiSetupTest(unittest.TestCase):
             if count is not None:
                 (root / 'count').write_text(str(count))
             for name in ['sudo', 'lsmod', 'modprobe', 'cat', 'tee', 'touch',
-                         'udevadm', 'gtk-update-icon-cache', 'pgrep']:
+                         'udevadm', 'gtk-update-icon-cache', 'pgrep', 'loginctl']:
                 program = root / 'bin' / name
                 program.write_text(MOCK)
                 program.chmod(0o755)
@@ -108,6 +118,11 @@ bash() {
         self.assertEqual(final, '1')
         self.assertNotIn(['modprobe', 'evdi'], trace)
         self.assertIn('initial_device_count=2', result.stderr + result.stdout)
+        self.assertIn('seat0 active session 2', result.stderr)
+        self.assertIn('Type=wayland', result.stderr)
+        self.assertIn('Desktop=KDE', result.stderr)
+        self.assertIn('active seat unavailable', result.stderr)
+        self.assertNotIn('invalid/session', result.stderr)
         ready, _, final = self.run_setup('two_devices', 2, 'XWAYLAND_PRESENT')
         self.assertEqual((ready.returncode, final), (0, '2'))
 
@@ -142,6 +157,11 @@ flock "$FIXTURE/count" sh -c 'echo $(($(cat "$1") + $2)) > "$1"' sh "$FIXTURE/co
         self.assertIsNone(final)
         self.assertNotIn(['modprobe', 'evdi'], trace)
         self.assertIn('initial_device_count=2', result.stderr + result.stdout)
+        self.assertIn('seat0 active session 2', result.stderr)
+        self.assertIn('Type=wayland', result.stderr)
+        self.assertIn('Desktop=KDE', result.stderr)
+        self.assertIn('active seat unavailable', result.stderr)
+        self.assertNotIn('invalid/session', result.stderr)
         ready, _, final = self.run_setup('two_devices', 2, 'XWAYLAND_PRESENT')
         self.assertEqual((ready.returncode, final), (0, '2'))
 
@@ -223,10 +243,6 @@ flock "$FIXTURE/count" sh -c 'echo $(($(cat "$1") + $2)) > "$1"' sh "$FIXTURE/co
                 self.assertIn('Usage:', result.stderr)
 
 
-if __name__ == '__main__':
-    unittest.main()
-
-
 class SetupDiscovery(unittest.TestCase):
     def test_t2806_setup_cases_are_individually_discovered(self):
         import ast
@@ -235,3 +251,7 @@ class SetupDiscovery(unittest.TestCase):
             names = [entry.name for entry in suite.body
                      if isinstance(entry, ast.FunctionDef) and entry.name.startswith('test_')]
             self.assertEqual(len(names), len(set(names)), suite.name)
+
+
+if __name__ == '__main__':
+    unittest.main()
