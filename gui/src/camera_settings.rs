@@ -14,6 +14,7 @@ mod connection;
 mod context;
 #[cfg(all(test, target_os = "linux"))]
 mod live_tests;
+mod statistics;
 mod tuning;
 
 pub(super) type Panel = Session<Camera>;
@@ -121,6 +122,7 @@ impl Panel {
             self.live_adjustments(ui, options);
             let frame = self.backend.as_ref().and_then(|backend| backend.preview());
             self.image_workspace(ui, options, frame);
+            statistics::show(ui, self.backend.as_deref());
             egui::CollapsingHeader::new("Advanced camera settings")
                 .id_salt("camera-advanced")
                 .show(ui, |ui| {

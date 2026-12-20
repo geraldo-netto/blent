@@ -302,3 +302,17 @@ the limits; a 150 ms setting does not promise 150 ms recovery or camera latency.
 For packet schemas, worker/frame ownership and historical Chrome/USB checks,
 read the [camera technical reference](camera-reference.md). Windows and macOS
 webcam output adapters are not implemented; Windows preview disables Start.
+
+### Camera statistics
+
+Expand **Camera statistics** during a session. The last two seconds of decoded
+frames and successful fresh virtual camera writes are counted independently.
+Allow two seconds for the initial window to fill. Every decoded frame has a new
+ID even for a static scene. The periodic refresh of an old ID counts as a repeat.
+Black safety frames are excluded. Skipped IDs become known on the next successful
+write and may include frames discarded when the pool was full. Counts restart on
+reconnection. Hiding the preview leaves the output measurements running.
+
+Output latency starts when the host publishes a transformed frame. It excludes
+sensor, encoder, transport and decoder delay. A successful write cannot establish
+the rate observed by an application such as Meet.

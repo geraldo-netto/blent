@@ -1,0 +1,76 @@
+use blent_config::camera::{CameraBackend, CameraStatistics};
+use eframe::egui;
+
+pub(super) fn show(ui: &mut egui::Ui, backend: Option<&dyn CameraBackend>) {
+    egui::CollapsingHeader::new("Camera statistics")
+        .id_salt("camera-statistics")
+        .show(ui, |ui| {
+            let Some(stats) = backend.and_then(CameraBackend::statistics) else {
+                ui.label("No connected camera");
+                return;
+            };
+            for line in lines(&stats) {
+                ui.label(line);
+            }
+            ui.ctx()
+                .request_repaint_after(std::time::Duration::from_millis(500));
+        });
+}
+
+fn rate(value: Option<f32>) -> String {
+    value.map_or_else(
+        || "stale or unavailable".into(),
+        |fps| format!("{fps:.1} FPS"),
+    )
+}
+
+fn lines(stats: &CameraStatistics) -> [String; 5] {
+    let age = stats.output_age.map_or_else(
+        || "stale or unavailable".into(),
+        |[p50, p95]| {
+            format!(
+                "{:.1} / {:.1} ms",
+                p50.as_secs_f64() * 1000.,
+                p95.as_secs_f64() * 1000.
+            )
+        },
+    );
+    [
+        format!(
+            "Requested {} FPS · Agreed rate and sensor capture unavailable",
+            stats.requested
+        ),
+        format!(
+            "Last 2 s · Decoded {} · Virtual camera {}",
+            rate(stats.decoded_fps),
+            rate(stats.output_fps)
+        ),
+        format!("Frame publication to successful write · p50 / p95 {age}"),
+        format!(
+            "This connection · Pool drops {} · Skipped IDs {} · Repeat writes {}",
+            stats.pool_drops, stats.skipped, stats.repeats
+        ),
+        "Skipped IDs include earlier pool drops. Meet delivery is unknown.".into(),
+    ]
+}
+
+#[test]
+fn t2762_independent_stream_rates_and_expired_latency() {
+    let mut stats = CameraStatistics {
+        requested: 30,
+        decoded_fps: Some(29.5),
+        output_fps: Some(27.),
+        pool_drops: 1,
+        skipped: 5,
+        repeats: 2,
+        output_age: Some([2, 10].map(std::time::Duration::from_millis)),
+    };
+    let live = lines(&stats);
+    assert!(live[1].contains("29.5 FPS · Virtual camera 27.0 FPS"));
+    assert!(live[2].ends_with("2.0 / 10.0 ms"));
+    assert!(live[3].contains("Skipped IDs 5 · Repeat writes 2"));
+    stats.output_fps = None;
+    stats.output_age = None;
+    assert!(lines(&stats)[1].contains("29.5 FPS · Virtual camera stale"));
+    assert!(lines(&stats)[2].ends_with("stale or unavailable"));
+}
