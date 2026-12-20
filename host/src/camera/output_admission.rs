@@ -167,9 +167,7 @@ fn available(
         anyhow::ensure!(!cancelled(stop, ready), "Camera opening cancelled");
         match outputs::open_device(&path, label) {
             Ok(file) => return Ok(file),
-            Err(error) => {
-                failure = Some(error.context(format!("Open {label} at {}", path.display())))
-            }
+            Err(error) => failure = Some(error),
         }
     }
     Err(failure.context("Empty webcam candidate list")?)

@@ -266,6 +266,7 @@ async fn t933_connection_loss_stops_sessions_without_claiming_producer_retiremen
 #[cfg(feature = "accessory-transport")]
 #[tokio::test]
 async fn t933_usb_selection_reaches_output_ownership_without_adb() {
+    // T2779: discovery must preserve the explicit failing path as the primary diagnostic.
     let root = tempfile::tempdir().unwrap();
     let options = CameraOptions {
         profile: CameraProfile {
