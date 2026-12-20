@@ -3810,9 +3810,9 @@ Run these Linux tests with local sockets, PipeWire tools and the native
 build dependencies available. No connected tablet is required.
 
 ```sh
-cargo test -p blent --features native-audio,accessory-transport --lib t2826
+cargo test -p blent --features accessory-transport --lib t2826
 cargo test -p blent --test adb_mapping_retirement t2826
-cargo test -p blent --features native-audio --test audio_native t2751
+cargo test -p blent-audio --test audio_native t2751
 ```
 
 * The USB broker test resets each of five channels with four resources
@@ -3835,3 +3835,25 @@ cargo test -p blent --features native-audio --test audio_native t2751
 
 These tests cover the lifecycle boundaries separately. T2753 retains
 combined hardware acceptance on an installed seat.
+
+### T2831 · Linux release rebuilds, 20 December 2026
+
+On the same x86-64 machine with Cargo 1.100.1, prime the release artifacts,
+then update only the modification time of each file below in order. Run
+`CARGO_NET_OFFLINE=true CARGO_BUILD_JOBS=3 nice -n 12 python3 packaging/appimage/rust_build.py`
+after each touch. Wall times include Cargo and linking. Each cell represents
+one local run with a warm dependency cache.
+
+| Touched source | Previous two builds | Single release build |
+| --- | ---: | ---: |
+| gui/src/main.rs | 6.08 s | 6.06 s |
+| host/src/lib.rs | 61.15 s | 40.91 s |
+| common/src/lib.rs | 88.10 s | 43.61 s |
+
+The old host and shared-code trials each compiled the host twice. The
+new Cargo artifact stream contained one host library with accessory
+transport and four binaries. Only the audio executable listed PipeWire
+in its ELF dependencies. The source and notice inventories agreed on
+326 dependency entries, with PipeWire attributed to the audio package.
+These trials measure invalidation and rebuild cost. Cold builds and
+changes to the contents of a module may have different costs.

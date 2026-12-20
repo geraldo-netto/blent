@@ -19,13 +19,17 @@ fn prepare(root: &Path, version: &str) -> std::path::PathBuf {
     write(
         &source,
         "Cargo.toml",
-        "[workspace]\nmembers = [\"host\", \"gui\"]\nresolver = \"2\"\n",
+        "[workspace]\nmembers = [\"host\", \"gui\", \"host/audio\"]\nresolver = \"2\"\n",
     );
-    for (folder, name) in [("host", "blent"), ("gui", "blent-gui")] {
+    for (folder, name) in [
+        ("host", "blent"),
+        ("gui", "blent-gui"),
+        ("host/audio", "blent-audio"),
+    ] {
         write(
             &source,
             &format!("{folder}/Cargo.toml"),
-            &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[features]\nnative-audio = []\naccessory-transport = []\n"),
+            &format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[features]\naccessory-transport = []\n"),
         );
         write(
             &source,
@@ -38,11 +42,6 @@ fn prepare(root: &Path, version: &str) -> std::path::PathBuf {
             "#!/bin/sh\necho stale\n",
         );
     }
-    write(
-        &source,
-        "host/src/bin/blent-audio.rs",
-        "fn main() { println!(\"fresh-blent-audio\"); }\n",
-    );
     write(
         &source,
         "host/src/bin/blent-usb-broker.rs",

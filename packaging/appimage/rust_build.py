@@ -1,25 +1,22 @@
-"""Authoritative Cargo invocations for the native Linux release (T1281)."""
+"""One locked Cargo selection for native Linux builds and their notices."""
 from pathlib import Path
 import subprocess
 import sys
 
 TARGET = 'x86_64-unknown-linux-gnu'
-BUILD_UNITS = (('host/Cargo.toml', ('native-audio', 'accessory-transport')),
-               ('gui/Cargo.toml', ()))
+ROOTS = {'blent': 'host/Cargo.toml', 'blent-gui': 'gui/Cargo.toml',
+         'blent-audio': 'host/audio/Cargo.toml'}
+FEATURES = ['--features', 'blent/accessory-transport']
 
 
-def build_options(unit):
-    manifest, features = unit
-    options = ['--manifest-path', manifest]
-    if features:
-        options.extend(['--features', ','.join(features)])
-    return options
+def build_options():
+    packages = [arg for name in ROOTS for arg in ('-p', name)]
+    return [*packages, *FEATURES]
 
 
 def build_release(repo, cargo='cargo'):
-    for unit in BUILD_UNITS:
-        subprocess.run([cargo, 'build', '--release', '--locked', *build_options(unit)],
-                       cwd=repo, check=True, close_fds=False)
+    subprocess.run([cargo, 'build', '--release', '--locked', *build_options()],
+                   cwd=repo, check=True, close_fds=False)
 
 
 if __name__ == '__main__':

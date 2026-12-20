@@ -25,12 +25,17 @@ class RustPlatformTest(unittest.TestCase):
                     for name, source in sources.items() for function in syntax_functions(Path(name), source, 'rust')])
 
     def test_t1463_missing_formatter_counters_fail_linux_gate(self):
+        self.require_counters(Path('adapters/h264-hex/src/lib.rs'))
+
+    def test_t2831_missing_audio_helper_counters_fail_linux_gate(self):
+        self.require_counters(Path('host/audio/src/main.rs'))
+
+    def require_counters(self, path):
         from dataclasses import asdict
         from inventory import syntax_functions
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             manifest = self.fixture(root)
-            path = Path('adapters/h264-hex/src/lib.rs')
             (root/path).parent.mkdir(parents=True)
             source = 'fn render() {}\n'
             (root/path).write_text(source)

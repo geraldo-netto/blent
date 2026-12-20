@@ -599,7 +599,6 @@ dependencies = [
  "libc",
  "linux-raw-sys 0.12.1",
  "memchr",
- "pipewire",
  "rcgen",
  "rustls",
  "serde",
@@ -618,6 +617,18 @@ dependencies = [
  "windows-sys 0.61.2",
  "x11rb",
  "zbus",
+]
+
+[[package]]
+name = "blent-audio"
+version = "1.2.3"
+dependencies = [
+ "anyhow",
+ "blent-config",
+ "libc",
+ "pipewire",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

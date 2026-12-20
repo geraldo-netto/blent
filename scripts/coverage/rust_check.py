@@ -9,7 +9,7 @@ from rust_platform import guarded
 from report import ROOT, collect, coverage_report, publish, validate_snapshot
 from readers import lcov
 
-SCOPES = ['common/src/', 'host/src/', 'gui/src/', 'adapters/h264-hex/src/']
+SCOPES = ['common/src/', 'host/src/', 'host/audio/src/', 'gui/src/', 'adapters/h264-hex/src/']
 
 def platform_inventory(root, manifest, platform="linux"):
     references, functions = {}, set()

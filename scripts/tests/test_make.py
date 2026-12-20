@@ -73,13 +73,12 @@ class MakeTest(unittest.TestCase):
             marker = root / 'release-marker'
             return result, marker.read_text() if marker.exists() else ''
 
-    def test_t2248_make_builds_two_locked_release_manifests(self):
+    def test_t2248_make_builds_all_locked_release_packages_once(self):
         result = self.run_build()
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertEqual(result.stdout.count('T220: cargo executed with usable jobserver'), 2)
-        self.assertIn('host/Cargo.toml', result.stdout)
-        self.assertIn('gui/Cargo.toml', result.stdout)
-        self.assertEqual(result.stdout.count('--locked'), 2)
+        self.assertEqual(result.stdout.count('T220: cargo executed with usable jobserver'), 1)
+        self.assertIn('--locked -p blent -p blent-gui -p blent-audio --features blent/accessory-transport', result.stdout)
+        self.assertEqual(result.stdout.count('--locked'), 1)
 
     def test_t304_dist_uses_the_requested_build_container(self):
         for requested, listed, portable in [

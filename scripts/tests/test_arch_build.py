@@ -57,8 +57,9 @@ class ArchBuildTest(unittest.TestCase):
             usb = next(line for line in commands if 'accessory.c' in line)
             self.assertIn(f'{source}/target/release/blent-usb-io', usb)
             self.assertIn('evdi-2713cd41932f2bd8697953a205862a68a966b5ba/library', commands[0])
-            self.assertTrue(any('--locked --manifest-path host/Cargo.toml' in line for line in commands))
-            self.assertTrue(any('--locked --manifest-path gui/Cargo.toml' in line for line in commands))
+            cargo = [line for line in commands if line.startswith('cargo|') and 'build --release' in line]
+            self.assertEqual(len(cargo), 1)
+            self.assertIn('--locked -p blent -p blent-gui -p blent-audio --features blent/accessory-transport', cargo[0])
             self.assertIn('-L' + str(root/'evdi-2713cd41932f2bd8697953a205862a68a966b5ba/library'), compiler)
             self.assertIn('-std=c11 -O3 -Wall -Wextra -Werror', compiler)
             self.assertIn('-levdi -lpthread -Wl,-rpath,$ORIGIN', compiler)

@@ -25,41 +25,62 @@ def package(name, source='registry'):
 
 class RustGraphTest(unittest.TestCase):
     def setUp(self):
-        self.packages = [package('host', None), package('gui', None),
+        self.packages = [package('blent', None), package('blent-gui', None),
                          package('normal'), package('build-helper'),
-                         package('native-audio'), package('gui-only'),
-                         package('dev-only'), package('dev-feature-leak')]
-        self.metadata = dict(packages=self.packages, workspace_members=['host', 'gui'],
+                         package('pipewire'), package('gui-only'),
+                         package('dev-only'), package('dev-feature-leak'), package('blent-audio', None)]
+        for p in self.packages:
+            if p['name'] in rust_build.ROOTS:
+                p['manifest_path'] = str(REPO / rust_build.ROOTS[p['name']])
+        self.metadata = dict(packages=self.packages, workspace_members=list(rust_build.ROOTS),
                              resolve=dict(nodes=[dict(id=p['id']) for p in self.packages]))
 
     def command(self, args, **kwargs):
         if args[1] == 'metadata':
             return json.dumps(self.metadata)
         if args[1] == 'tree':
-            if 'host/Cargo.toml' in args:
-                return 'host v1.0.0\nnormal v1.0.0\nbuild-helper v1.0.0\nnative-audio v1.0.0\nnormal v1.0.0 (*)\n'
-            return 'gui v1.0.0\nnormal v1.0.0\ngui-only v1.0.0\n'
+            return ('blent v1.0.0\nnormal v1.0.0\nbuild-helper v1.0.0\nnormal v1.0.0 (*)\n\n'
+                    'blent-audio v1.0.0\npipewire v1.0.0\n\n'
+                    'blent-gui v1.0.0\nnormal v1.0.0\ngui-only v1.0.0\n')
         raise AssertionError(args)
+
+    def test_t2831_incomplete_duplicate_and_foreign_build_roots_are_rejected(self):
+        tree = self.command(['cargo', 'tree'])
+        for bad in ['', tree.split('\n\n')[0], tree + '\n' + tree, tree + '\nother v1.0.0']:
+            with patch.object(rust_graph, 'query', return_value=(self.metadata, bad)):
+                with self.assertRaisesRegex(ValueError, 'release root'):
+                    rust_graph.release_packages(REPO, sources.run)
 
     def test_t1281_collects_only_release_closure_with_required_features(self):
         with patch.object(sources, 'run', side_effect=self.command) as run:
             with patch.object(sources, 'copy_crate', side_effect=lambda p, *args: dict(name=p['name'])):
                 result = sources.rust_sources(REPO, Path('/unused'), Path('/unused'))
-        self.assertEqual({r['name'] for r in result}, {'normal', 'build-helper', 'native-audio', 'gui-only'})
+        self.assertEqual({r['name'] for r in result}, {'normal', 'build-helper', 'pipewire', 'gui-only'})
         commands = [call.args[0] for call in run.call_args_list]
-        self.assertEqual(len(commands), 4)
+        self.assertEqual(len(commands), 2)
         for command in commands:
             self.assertIn('--offline', command)
             self.assertIn('--locked', command)
-            if 'host/Cargo.toml' in command:
-                self.assertIn('native-audio,accessory-transport', command)
+            self.assertIn('blent/accessory-transport', command)
         trees = [command for command in commands if command[1] == 'tree']
-        self.assertEqual(len(trees), 2)
+        self.assertEqual(len(trees), 1)
         for command in trees:
             self.assertIn('normal,build', command)
+            self.assertIn('--no-dedupe', command)
+            self.assertEqual(command[-8:], rust_build.build_options())
             self.assertIn('x86_64-unknown-linux-gnu', command)
         normal = next(row for row in result if row['name'] == 'normal')
         self.assertEqual(normal['build_manifests'], ['host/Cargo.toml', 'gui/Cargo.toml'])
+
+    def test_t2831_audio_is_a_separate_release_root(self):
+        rows = rust_graph.release_packages(REPO, sources.run)
+        pipewire, = [r for r in rows if r['package']['name'] == 'pipewire']
+        self.assertEqual(pipewire['build_manifests'], ['host/audio/Cargo.toml'])
+        for name in ['blent', 'blent-gui']:
+            tree = sources.run(['cargo', 'tree', '--offline', '--locked', '-p', name,
+                                '--edges', 'normal,build', '--features', 'blent/accessory-transport'],
+                               cwd=REPO)
+            self.assertNotIn('pipewire v', tree)
 
     def test_t1463_blent_formatter_source_and_license_in_both_release_trees(self):
         selections = rust_graph.release_packages(REPO, sources.run)
@@ -116,9 +137,8 @@ class RustGraphTest(unittest.TestCase):
         with patch.object(rust_build.subprocess, 'run') as command:
             rust_build.build_release(REPO)
         expected = [
-            ['cargo', 'build', '--release', '--locked', '--manifest-path', 'host/Cargo.toml',
-             '--features', 'native-audio,accessory-transport'],
-            ['cargo', 'build', '--release', '--locked', '--manifest-path', 'gui/Cargo.toml']]
+            ['cargo', 'build', '--release', '--locked', '-p', 'blent', '-p', 'blent-gui',
+             '-p', 'blent-audio', '--features', 'blent/accessory-transport']]
         self.assertEqual([call.args[0] for call in command.call_args_list], expected)
         for call in command.call_args_list:
             self.assertEqual(call.kwargs, dict(cwd=REPO, check=True, close_fds=False))
@@ -150,17 +170,17 @@ class RustGraphTest(unittest.TestCase):
         self.metadata['packages'].pop()
         with self.assertRaisesRegex(ValueError, 'unique workspace'):
             rust_graph.root_package(self.metadata, REPO, 'missing/Cargo.toml')
-        self.metadata['workspace_members'].remove('host')
+        self.metadata['workspace_members'].remove('blent')
         with self.assertRaisesRegex(ValueError, 'unique workspace'):
             rust_graph.root_package(self.metadata, REPO, 'host/Cargo.toml')
 
     def test_t1281_empty_wrong_root_and_external_path_graphs_are_rejected(self):
-        for tree in ['', 'normal v1.0.0\n', 'gui v1.0.0\n']:
+        for tree in ['', 'normal v1.0.0\n', 'blent-gui v1.0.0\n']:
             with self.subTest(tree=tree), self.assertRaisesRegex(ValueError, 'release root'):
                 rust_graph.select_tree(self.metadata, tree, self.packages[0])
         self.packages[2]['source'] = None
         with self.assertRaisesRegex(ValueError, 'external path dependency'):
-            rust_graph.select_tree(self.metadata, 'host v1.0.0\nnormal v1.0.0\n', self.packages[0])
+            rust_graph.select_tree(self.metadata, 'blent v1.0.0\nnormal v1.0.0\n', self.packages[0])
 
     def test_t1281_metadata_change_between_builds_is_not_silently_merged(self):
         result = {}
@@ -171,7 +191,7 @@ class RustGraphTest(unittest.TestCase):
 
     def test_t1281_deduplicates_shared_and_repeated_edges_with_bounded_permutations(self):
         for names in itertools.permutations(['normal', 'build-helper', 'gui-only']):
-            tree = 'host v1.0.0 (/path with spaces)\n'
+            tree = 'blent v1.0.0 (/path with spaces)\n'
             tree += ''.join(f'{name} v1.0.0\n{name} v1.0.0 (*)\n' for name in names)
             result = list(rust_graph.select_tree(self.metadata, tree, self.packages[0]))
             self.assertEqual({p['name'] for p in result}, set(names))
@@ -194,13 +214,11 @@ class CargoResolverTest(unittest.TestCase):
         return subprocess.run(args, check=True, capture_output=True, text=True, **kwargs).stdout
 
     def test_t1281_real_cargo_excludes_dev_feature_unification(self):
-        (self.root / 'Cargo.toml').write_text('[workspace]\nresolver="2"\nmembers=["host","common","audio","build-helper","dev-only","optional"]\n')
-        self.crate('host', '''[features]
-native-audio=["dep:audio"]
+        (self.root / 'Cargo.toml').write_text('[workspace]\nresolver="2"\nmembers=["blent","blent-gui","common","blent-audio","build-helper","dev-only","optional"]\n')
+        self.crate('blent', '''[features]
 accessory-transport=[]
 [dependencies]
 common={path="../common"}
-audio={path="../audio",optional=true}
 [build-dependencies]
 build-helper={path="../build-helper"}
 [dev-dependencies]
@@ -212,13 +230,13 @@ extra=["dep:optional"]
 optional={path="../optional",optional=true}
 ''')
         self.crate('dev-only', '[dependencies]\ncommon={path="../common",features=["extra"]}\n')
-        for name in ['audio', 'build-helper', 'optional']:
+        for name in ['blent-gui', 'blent-audio', 'build-helper', 'optional']:
             self.crate(name)
         self.run_cargo(['cargo', 'generate-lockfile', '--offline'], cwd=self.root)
-        metadata, tree = rust_graph.query(self.root, rust_build.BUILD_UNITS[0], self.run_cargo)
+        metadata, tree = rust_graph.query(self.root, self.run_cargo)
         index = rust_graph.package_index(metadata)
-        names = {rust_graph.tree_package(line, index)['name'] for line in tree.splitlines()}
-        self.assertEqual(names, {'host', 'common', 'audio', 'build-helper'})
+        names = {rust_graph.tree_package(line, index)['name'] for line in tree.splitlines() if line}
+        self.assertEqual(names, {'blent', 'blent-gui', 'common', 'blent-audio', 'build-helper'})
         common_id = next(p['id'] for p in metadata['packages'] if p['name'] == 'common')
         common = next(node for node in metadata['resolve']['nodes'] if node['id'] == common_id)
         self.assertIn('extra', common['features'])

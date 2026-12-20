@@ -226,11 +226,11 @@ cache remains unchanged. Unknown/mismatched versions and missing required inputs
 fail; no license text is inferred or downloaded.
 
 The release script and collector share the host/GUI build options in
-`packaging/appimage/rust_build.py`. Source selection queries each build separately
+`packaging/appimage/rust_build.py`. Source selection queries the host, GUI and audio helper together
 for Linux x86-64 using locked, offline Cargo metadata and `cargo tree --edges
-normal,build`. Tree membership selects dependencies; metadata supplies exact
+normal,build`. Each expanded tree selects dependencies. Metadata supplies exact
 package identities and source paths. This excludes dev-only dependencies and
-dev-feature unification while retaining build helpers and enabled native audio.
+dev-feature unification while retaining build helpers and the native audio adapter.
 The union is deduplicated by package ID, and each crate record identifies its
 selecting build manifests. Ambiguous identities, external path dependencies and
 missing roots fail explicitly. Cargo caches must already contain selected inputs.

@@ -78,7 +78,7 @@ jobs:
         run: cargo check --locked -p blent --features accessory-transport --example secure_connection_fixture
 
       - name: Build daemon and GUI
-        run: cargo build --release --features blent/native-audio
+        run: cargo build --release
 
       - name: Build USB helper (T1312)
         run: make build-usb-helper

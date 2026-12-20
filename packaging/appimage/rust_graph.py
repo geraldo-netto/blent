@@ -3,15 +3,17 @@ import json
 from pathlib import Path
 import re
 
-from rust_build import BUILD_UNITS, TARGET, build_options
+from rust_build import FEATURES, ROOTS, TARGET, build_options
 
 
-def query(repo, unit, run):
-    options = ['--offline', '--locked', *build_options(unit)]
+def query(repo, run):
+    options = ['--offline', '--locked']
     metadata = json.loads(run(['cargo', 'metadata', '--format-version=1',
-                              f'--filter-platform={TARGET}', *options], cwd=repo))
+                              f'--filter-platform={TARGET}', *options, *FEATURES], cwd=repo))
+    # Expand shared subtrees in each root to retain exact manifest ownership.
     tree = run(['cargo', 'tree', '--target', TARGET, '--edges', 'normal,build',
-                '--prefix', 'none', '--format', '{p}', '--color', 'never', *options], cwd=repo)
+                '--no-dedupe', '--prefix', 'none', '--format', '{p}', '--color', 'never',
+                *options, *build_options()], cwd=repo)
     return metadata, tree
 
 
@@ -79,9 +81,17 @@ def merge_packages(result, packages, manifest):
 
 
 def release_packages(repo, run):
+    metadata, tree = query(repo, run)
+    sections = {}
+    for block in tree.rstrip('\n').split('\n\n'):
+        name = block.partition(' ')[0]
+        if name not in ROOTS or name in sections:
+            raise ValueError('unknown or duplicate Cargo release root')
+        sections[name] = block
+    if sections.keys() != ROOTS.keys():
+        raise ValueError('missing Cargo release root')
     result = {}
-    for unit in BUILD_UNITS:
-        metadata, tree = query(repo, unit, run)
-        root = root_package(metadata, repo, unit[0])
-        merge_packages(result, select_tree(metadata, tree, root), unit[0])
+    for name, manifest in ROOTS.items():
+        root = root_package(metadata, repo, manifest)
+        merge_packages(result, select_tree(metadata, sections[name], root), manifest)
     return [result[key] for key in sorted(result)]

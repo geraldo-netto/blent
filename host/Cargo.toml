@@ -14,11 +14,6 @@ name = "tunnel_read_fixture"
 required-features = ["accessory-transport"]
 
 [[bin]]
-name = "blent-audio"
-path = "src/bin/audio.rs"
-required-features = ["native-audio"]
-
-[[bin]]
 name = "blent-usb-broker"
 path = "src/bin/usb_broker.rs"
 required-features = ["accessory-transport"]
@@ -26,7 +21,6 @@ required-features = ["accessory-transport"]
 [features]
 # T846 remains experimental until native pairing/media acceptance passes.
 accessory-transport = ["dep:rustls", "dep:tokio-rustls", "dep:rcgen"]
-native-audio = ["dep:pipewire"]
 # Native libavcodec in a private Blent worker; the historical feature name stays.
 # Raw shared slots cross exec without another raw-frame copy. Off by default on purpose: it needs the ffmpeg
 # development headers at build time, which not every distribution installs by
@@ -61,7 +55,6 @@ tempfile = "3"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 linux-raw-sys = { version = "0.12.1", default-features = false, features = ["std", "ioctl"] }
-pipewire = { version = "0.10.1", optional = true }
 ffmpeg-next = { version = "9", optional = true }
 libc = "0.2"
 zbus = { version = "5.16", default-features = false, features = ["async-io"] }

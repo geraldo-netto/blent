@@ -55,7 +55,7 @@ require_metadata_line() {
   sed 's/^[[:space:]]*//;s/[[:space:]]*$//' "$file" | grep -Fx -- "$expected" >/dev/null \
     || { echo "!! $file has no exact '$expected' entry"; exit 1; }
 }
-for f in host/Cargo.toml gui/Cargo.toml common/Cargo.toml; do
+for f in host/Cargo.toml host/audio/Cargo.toml gui/Cargo.toml common/Cargo.toml; do
   require_metadata_line "$f" "version = \"$VERSION\""
 done
 require_metadata_line android/app/build.gradle.kts "versionName = \"$VERSION\""

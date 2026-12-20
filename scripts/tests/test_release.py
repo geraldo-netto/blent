@@ -24,7 +24,7 @@ class ReleaseTest(unittest.TestCase):
                         GH_TOKEN='dummy-release-secret', RELEASE_DATE='2026-09-16',
                         BLENT_TEST_ROOT=str(self.base))
         self.write('Makefile', 'VERSION = 1.2.3\n')
-        for file in ['host/Cargo.toml', 'gui/Cargo.toml', 'common/Cargo.toml']:
+        for file in ['host/Cargo.toml', 'host/audio/Cargo.toml', 'gui/Cargo.toml', 'common/Cargo.toml']:
             self.write(file, 'version = "1.2.3"\n')
         self.write('android/app/build.gradle.kts', 'versionCode = 12\nversionName = "1.2.3"\n')
         self.write('packaging/arch/PKGBUILD', 'pkgver=1.2.3\n')
@@ -106,7 +106,7 @@ class ReleaseTest(unittest.TestCase):
         self.enable_uploads()
         self.write('scripts/build-release.sh', '#!/bin/sh\ntouch "$BLENT_TEST_ROOT/build-called"\nexit 42\n', True)
         cases = [(name, '1.2.3', '1x2x3') for name in
-                 ['host/Cargo.toml', 'gui/Cargo.toml', 'common/Cargo.toml',
+                 ['host/Cargo.toml', 'host/audio/Cargo.toml', 'gui/Cargo.toml', 'common/Cargo.toml',
                   'android/app/build.gradle.kts', 'packaging/arch/PKGBUILD', 'CHANGELOG.md']]
         cases += [('CHANGELOG.md', '2026-09-16', '2026-09-16-stale')]
         for name, before, after in cases:

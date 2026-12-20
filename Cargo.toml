@@ -1,5 +1,5 @@
 [workspace]
-members = ["host", "gui", "common", "adapters/h264-hex"]
+members = ["host", "host/audio", "gui", "common", "adapters/h264-hex"]
 resolver = "2"
 
 [workspace.dependencies]

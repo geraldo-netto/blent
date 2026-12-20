@@ -43,8 +43,8 @@ class CiArtifactsTest(unittest.TestCase):
                 self.verify_build(Path(temporary), command, binaries, stale)
 
     def verify_build(self, root, command, binaries, stale):
-        (root / 'Cargo.toml').write_text('[workspace]\nmembers = ["host", "gui"]\nresolver = "2"\n')
-        for package in ['host', 'gui']:
+        (root / 'Cargo.toml').write_text('[workspace]\nmembers = ["host", "host/audio", "gui"]\nresolver = "2"\n')
+        for package in ['host', 'host/audio', 'gui']:
             package_fixture(root, package)
         output = root / 'target/release'
         output.mkdir(parents=True)

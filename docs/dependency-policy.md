@@ -34,12 +34,14 @@ When adding or upgrading a dependency:
   alone, or performance gains without measurement.
 
 
-For Linux native releases, `make build` builds the host and GUI manifests
-separately using the locked Cargo options in
-`packaging/appimage/rust_build.py`. Notices and source selection use those same
-build units. On 2026-12-12, after adding the GUI journal adapter, Cargo 1.100.1
-reported the same 329 distinct
-normal/build packages on x86-64 Linux for the former workspace build and the
-union of the two manifest builds. The manifest builds used seven additional
-package/feature combinations, including a GUI dependency on the host without
-native audio. The old workspace build unified features across those roots.
+For Linux native releases, `make build` uses one locked Cargo invocation
+for the host, GUI and standalone audio helper. The package and feature
+selection lives in `packaging/appimage/rust_build.py`. The GUI and daemon
+share the host library with accessory transport enabled. Only the
+`host/audio` package depends on PipeWire. Building the GUI or the host by
+itself does not require the PipeWire SDK.
+
+Source and notice selection queries the same roots together. Cargo expands
+the normal and build dependencies of each root, including shared subtrees,
+so the inventory can record every selecting manifest. Keep that provenance
+and the locked release selection in sync when changing workspace members.

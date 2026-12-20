@@ -19,7 +19,7 @@ flowchart LR
   user server, its client library and SPA modules. PulseAudio-only, Windows and
   macOS audio backends are unsupported.
 - Packaged builds include the isolated `blent-audio` helper. Source builds need
-  `--features blent/native-audio`, PipeWire/SPA development headers and libclang
+  `cargo build --locked -p blent-audio`, PipeWire/SPA development headers and libclang
   (`libpipewire-0.3-dev`, `libspa-0.2-dev`, `libclang-dev` on Debian-family systems).
   AppImage uses the host's PipeWire runtime to match its modules.
 - Choose the connection separately for microphone and speakers in the desktop
