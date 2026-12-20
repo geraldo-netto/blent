@@ -3429,3 +3429,30 @@ capture paused at 15:58:39.605 (ack 34) and the next connection at
 Sampling card1 runtime PM every 50 ms showed active throughout with
 runtime_suspended_time unchanged at 267204 ms. Zero observed resumes,
 with no opportunity to measure wake cost from a suspended GPU.
+
+#### T2761 · Preview and Linux export, 20 December 2026
+
+Build `cargo build --release -p blent-config --example camera_preview_trial`.
+Reserve an idle Blent Front endpoint exclusively, including readers. Run
+`python3 scripts/benchmarks/camera_export.py NEW_DIRECTORY /dev/video20`
+with its actual number. This synthetic trial sets format and rate and
+leaves the last rate at 30 on success. Each complete frame goes through
+CameraPreview::from_yuv420 in a separate process, a YU12 write and an
+exact reader byte comparison. The reply acknowledges conversion before
+writing. CPU includes FFmpeg, preview, harness, pipes and hashing over
+120 frames. Delay ends after reader verification. One run per cell.
+
+| FPS | Decoder | CPU ms | Unique FPS | p95 ms |
+| --- | --- | ---: | ---: | ---: |
+| 30 | Software | 1057 | 30.25 | 41.77 |
+| 30 | RX 6600 XT | 1111 | 30.57 | 43.96 |
+| 30 | 610M | 1130 | 30.58 | 44.77 |
+| 60 | Software | 973 | 60.87 | 24.90 |
+| 60 | RX 6600 XT | 988 | 62.20 | 32.50 |
+| 60 | 610M | 967 | 62.05 | 27.90 |
+
+Both missing render node trials exited 234 with zero frames. Fresh
+software replays then delivered all 120 distinct frames. This tests startup
+recovery in the harness. Production remains software only. Every reader
+byte matched and stream hashes matched software per rate. No consistent
+CPU improvement and both GPUs increased p95. Keep software decoding.

@@ -83,12 +83,14 @@ class FrameDigest:
         return (len(self.unique) - 1) * 1e9 / (received[-1] - received[0])
 
 
-def read_frames(process, size, received, rss, digest):
+def read_frames(process, size, received, rss, digest, sink=None):
     if size <= 0:
         raise ValueError('camera frame size must be positive')
     # The reader owns one full frame. Hashing borrows it only through the call.
     frame = memoryview(bytearray(size))
     while read_frame(process.stdout, frame):
+        if sink is not None:
+            sink(frame)
         received.append(time.monotonic_ns())
         digest.update(frame)
         try:
@@ -98,7 +100,7 @@ def read_frames(process, size, received, rss, digest):
             pass
 
 
-def replay(root, packets, width, height, mode, rotation, serial, fps=30):
+def replay(root, packets, width, height, mode, rotation, serial, fps=30, sink=None):
     if fps not in (30, 60):
         raise ValueError('replay rate must be 30 or 60')
     cmd = command(width, height, mode, rotation)
@@ -114,7 +116,7 @@ def replay(root, packets, width, height, mode, rotation, serial, fps=30):
         try:
             writer.start()
             timer.start()
-            read_frames(process, width*height*3//2, received, rss, digest)
+            read_frames(process, width*height*3//2, received, rss, digest, sink)
             timer.cancel()
             timer.join()
             status = owned.wait(process, timeout=2)
