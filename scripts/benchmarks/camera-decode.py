@@ -10,7 +10,7 @@ from pathlib import Path
 from camera_decode import modes_for, replay, source
 
 
-def main():
+def options():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', type=Path)
     parser.add_argument('--frames', type=int, default=60)
@@ -20,6 +20,11 @@ def main():
     args = parser.parse_args()
     if not 4 <= args.frames <= 300 or not 1 <= args.pairs <= 9:
         parser.error('frames 4..300; pairs 1..9')
+    return args
+
+
+def main():
+    args = options()
     args.output.mkdir(parents=True, exist_ok=False)
     rows = []
     for width,height in ([(1280,720)] if args.only_720p else [(1280,720),(1920,1080)]):

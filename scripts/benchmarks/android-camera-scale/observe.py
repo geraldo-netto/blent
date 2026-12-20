@@ -42,14 +42,22 @@ def parse_options():
     parser.add_argument("--delay", type=int, help="Camera render delay in milliseconds (default: 0)")
     parser.add_argument("--seconds", type=int, help="Camera trial duration in seconds (default: 10)")
     args = parser.parse_args()
+    validate_options(parser, args)
+    return args
+
+
+def validate_options(parser, args):
     if args.burst and (args.pattern or args.scaled or args.input != args.output):
         parser.error("--burst requires direct camera input and matching sizes")
+    validate_pattern(parser, args)
+
+
+def validate_pattern(parser, args):
     if args.pattern and (args.delay is not None or args.seconds is not None):
         parser.error("--delay and --seconds are camera timing options. Use them only for camera trials.")
     if args.pattern and not args.scaled:
         # T1951: the generated pattern always renders through CameraScale.
         parser.error("--pattern renders through the scaler. Add --scaled so the result labels that path.")
-    return args
 
 
 def timing_extras(args):
