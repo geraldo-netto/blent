@@ -215,7 +215,33 @@ retire_bundled_evdi() {
     mv -T -- "$BIN_DIR/$payload" "$transaction/retired/$payload"
 }
 
-restore_retired_evdi() {
+managed_audio_helper() {
+    local manifest="$transaction/retired-notices/manifest.json"
+    [[ -f $1 && ! -L $1 && -f $manifest && ! -L $manifest ]] || return 1
+    python3 - "$manifest" "$1" <<'PYTHON'
+import hashlib
+import json
+import sys
+
+with open(sys.argv[1]) as manifest, open(sys.argv[2], 'rb') as binary:
+    expected = json.load(manifest)['files'].get('blent-audio')
+    sys.exit(hashlib.file_digest(binary, 'sha256').hexdigest() != expected)
+PYTHON
+}
+
+retire_audio_helper() {
+    local helper="$BIN_DIR/blent-audio"
+    [[ -f $staged/blent-audio ]] && return 0
+    [[ -e $helper || -L $helper ]] || return 0
+    if ! managed_audio_helper "$helper"; then
+        error "Refusing to remove unmanaged $helper. Move it first or choose another BIN_DIR."
+        return 1
+    fi
+    mkdir -p -- "$transaction/retired" || return
+    mv -T -- "$helper" "$transaction/retired/blent-audio"
+}
+
+restore_retired_binaries() {
     local path failed=0
     for path in "$transaction/retired/"*; do
         [[ -L $path || -f $path ]] || continue
@@ -240,7 +266,7 @@ rollback_install_set() {
         if [[ -e "$staged/$name" || -L "$staged/$name" ]]; then continue; fi
         restore_install_binary "$name" || failed=1
     done
-    restore_retired_evdi || failed=1
+    restore_retired_binaries || failed=1
     restore_notices || failed=1
     return "$failed"
 }
@@ -298,6 +324,7 @@ replace_install_set() {
     backup_install_set || return
     stage_notices || return
     retire_bundled_evdi || return
+    retire_audio_helper || return
     publish_install_set || return
 }
 

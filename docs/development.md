@@ -91,6 +91,9 @@ make setup-system     # modprobe.d / modules-load.d / udev rule (sudo)
 Plain Cargo builds at the workspace root, Make builds, installs and Linux packages
 omit the audio helper. Explicit `--workspace` checks still cover audio. A default
 build ignores any cached audio executable left by an earlier opt-in build.
+A default install removes a previous audio helper only when its checksum matches
+the managed source inventory. For an unmanaged or modified helper, the installer
+stops so you can move it or choose a separate `BIN_DIR`.
 Use `bash scripts/install.sh --with-audio` for source setup with audio dependencies.
 
 These install/setup commands modify the machine. For a configured systemd

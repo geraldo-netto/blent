@@ -146,6 +146,46 @@ class BuildOutputTest(unittest.TestCase):
         inventory = installed.parent / 'share/doc/blent/bundled/manifest.json'
         self.assertIn('blent-gui', json.loads(inventory.read_text())['files'])
 
+    def test_t2835_default_upgrade_retires_only_managed_audio(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            env, _ = fixture(root, 'relative', True)
+            self.run_command(root, env, 'make', 'install-audio')
+            installed = root / 'home/.local/bin'
+            helper = installed / 'blent-audio'
+            manifest = installed.parent / 'share/doc/blent/bundled/manifest.json'
+            original = manifest.read_bytes()
+            self.assertIn('blent-audio', json.loads(original)['files'])
+            source = (root / 'scripts/install.sh').read_text().removesuffix('main "$@"\n')
+            fail = 'mv() { if [[ $* == *"/next/blent-gui "* ]]; then return 7; fi; command mv "$@"; }'
+            write(root, 'scripts/fail.sh', source + fail + '\nmain "$@"\n')
+            failed = subprocess.run(['bash', 'scripts/fail.sh', '--user-install', str(installed)],
+                                    cwd=root, env=env, capture_output=True)
+            self.assertEqual(failed.returncode, 7, failed.stderr)
+            self.assertTrue(helper.is_file())
+            self.assertEqual(manifest.read_bytes(), original)
+            self.run_command(root, env, 'make', 'install')
+            self.assertTrue((root/'target/release/blent-audio').exists())
+            self.verify_installed(root, env, installed)
+            self.assertNotIn('blent-audio', json.loads(manifest.read_text())['files'])
+
+    def test_t2835_default_install_preserves_unmanaged_audio(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            env, _ = fixture(root, 'relative', True)
+            self.run_command(root, env, 'make', 'install-audio')
+            helper = root / 'home/.local/bin/blent-audio'
+            helper.write_text('custom')
+            for symlink in [False, True]:
+                if symlink:
+                    helper.unlink()
+                    helper.symlink_to('absent')
+                result = subprocess.run(['make', 'install'], cwd=root, env=env, capture_output=True)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(b'unmanaged', result.stdout + result.stderr)
+                self.assertEqual(helper.readlink() if symlink else helper.read_text(),
+                                 Path('absent') if symlink else 'custom')
+
     def test_t2802_source_install_preserves_unmanaged_notices_and_binaries(self):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
