@@ -79,8 +79,8 @@ def check(host, env, directory, require_clock=False):
     producer = None
     try:
         sink = wait_sink(env)
-        producer = subprocess.Popen(['pw-cat', '--playback', '--target', '0', '--rate', '48000', '--channels', '2', '--format', 's16', '-'], env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
-        time.sleep(.15); audio_speakers.connect(env, sink)
+        producer = subprocess.Popen(['pw-cat', '--raw', '--playback', '--target', '0', '--rate', '48000', '--channels', '2', '--format', 's16', '-'], env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+        audio_speakers.connect(env, sink, producer)
         feeder = threading.Thread(target=audio_speakers.feed, args=(producer, errors)); feeder.start()
         assert received.wait(3), errors
         feeder.join(timeout=2); assert not feeder.is_alive()

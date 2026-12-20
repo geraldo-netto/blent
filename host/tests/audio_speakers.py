@@ -14,7 +14,16 @@ def nodes(env):
     return json.loads(subprocess.check_output(['pw-dump'], env=env))
 
 
-def connect(env, name):
+def connect(env, name, producer):
+    # T2773. Supply raw PCM and wait for node publication before wiring ports.
+    producer.stdin.write(bytes(1920))
+    producer.stdin.flush()
+    deadline = time.monotonic() + 3
+    while not any(n.get('info', {}).get('props', {}).get('node.name') == 'pw-cat' for n in nodes(env)):
+        assert producer.poll() is None, producer.stderr.read()
+        assert time.monotonic() < deadline, 'private playback node did not appear'
+        time.sleep(.01)
+
     for node in nodes(env):
         current = node.get('info', {}).get('props', {}).get('node.name')
         if current not in (name, 'pw-cat'):
@@ -45,10 +54,9 @@ def check(helper, env, clients, require_clock=False):
     assert sink.stdout.readline() == b'READY\n', 'T719 helper did not publish a speaker sink'
     props = next(n['info']['props'] for n in nodes(env) if n.get('info', {}).get('props', {}).get('node.name') == name)
     assert props['media.class'] == 'Audio/Sink'
-    producer = subprocess.Popen(['pw-cat', '--playback', '--target', '0', '--rate', '48000', '--channels', '2', '--format', 's16', '-'], env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+    producer = subprocess.Popen(['pw-cat', '--raw', '--playback', '--target', '0', '--rate', '48000', '--channels', '2', '--format', 's16', '-'], env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
     clients.append(producer)
-    time.sleep(.15)
-    connect(env, name)
+    connect(env, name, producer)
     errors = []
     worker = threading.Thread(target=feed, args=(producer, errors)); worker.start()
     data = bytearray(); deadline = time.monotonic() + 1.5
