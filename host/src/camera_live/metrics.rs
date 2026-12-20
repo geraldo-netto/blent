@@ -3,6 +3,9 @@ use blent_config::camera::CameraStatistics;
 use std::{collections::VecDeque, sync::Mutex, time::Duration};
 use tokio::time::Instant;
 
+#[path = "metrics/timing.rs"]
+mod timing;
+
 const WINDOW: Duration = Duration::from_secs(2);
 const LIMIT: usize = 256;
 
@@ -11,6 +14,7 @@ pub(crate) struct Metrics(Mutex<Counters>);
 
 #[derive(Debug, Default)]
 struct Counters {
+    timing: timing::Timing,
     capture: Option<(Instant, f32)>,
     decoded: u64,
     exhausted: u64,
@@ -74,8 +78,14 @@ impl blent_config::camera::PreviewTiming for Metrics {
 }
 
 impl Metrics {
-    pub fn capture(&self, starts: u8, now: Instant) {
-        self.0.lock().unwrap().capture = (starts != 0).then_some((now, f32::from(starts) / 2.0));
+    pub fn associate(&self, frame: u64, stamp: [u8; 49]) {
+        self.0.lock().unwrap().timing.associate(frame, stamp);
+    }
+
+    pub fn capture(&self, starts: u8, now: Instant, payload: &[u8]) {
+        let mut counters = self.0.lock().unwrap();
+        counters.timing.packet(payload, now);
+        counters.capture = (starts != 0).then_some((now, f32::from(starts) / 2.0));
     }
 
     pub fn decoded(&self, now: Instant, exhausted: bool) -> u64 {
@@ -94,14 +104,20 @@ impl Metrics {
         }
         c.skipped += id - c.last_written - 1;
         c.last_written = id;
+        let stages = c.timing.written(id, published, now);
         c.write
             .record(now, now.saturating_duration_since(published));
+        drop(c);
+        if let Some(stages) = stages {
+            tracing::debug!(decoded_id = id, ?stages, "camera timing");
+        }
     }
 
     pub fn snapshot(&self, now: Instant, requested: u32) -> CameraStatistics {
         let c = self.0.lock().unwrap();
         CameraStatistics {
             requested,
+            camera_age: c.timing.snapshot(now),
             capture_fps: c
                 .capture
                 .filter(|(at, _)| now.saturating_duration_since(*at) < WINDOW)
@@ -182,7 +198,7 @@ fn t2762_sensor_staleness_hidden_preview_and_fresh_connection() {
     let now = Instant::now();
     let metrics = Metrics::default();
     for starts in 0..=u8::MAX {
-        metrics.capture(starts, now);
+        metrics.capture(starts, now, &[]);
         let sample = metrics.snapshot(now, 60);
         assert_eq!(
             sample.capture_fps,

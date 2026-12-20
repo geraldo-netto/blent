@@ -11,6 +11,13 @@ internal class CameraTransportException(message: String, cause: Throwable? = nul
 internal class CameraLink(private val output: CameraPacketOutput, private val input: BufferedSource,
     private val budgetMs: Int = 150, private val close: () -> Unit = {}) {
     val cadence = CameraCadence()
+    private var previousAck = 0L
+    private var marker = byteArrayOf()
+
+    fun picture(pts: Long) {
+        marker = cadence.marker(pts, android.os.SystemClock.elapsedRealtimeNanos(), previousAck)
+    }
+
     private var sequence = 0L
     private var active = true
     private var command: CameraTuningCommand? = null
@@ -43,11 +50,13 @@ internal class CameraLink(private val output: CameraPacketOutput, private val in
         val deadline = started + TimeUnit.MILLISECONDS.toNanos(budgetMs.toLong()) - queueAgeUs * 1000
         input.timeout().deadlineNanoTime(deadline)
         try {
-            output.send(revision, status, cadence.recent(started), source, offset, size, deadline)
+            output.send(revision, status, cadence.recent(android.os.SystemClock.elapsedRealtimeNanos()), marker, source, offset, size, deadline)
+            marker = byteArrayOf()
             copied()
             if (input.readLong() != sequence + 1) throw IOException("Invalid camera feedback sequence")
             command = CameraTuningCommand.read(input)
             if (System.nanoTime() >= deadline) throw java.net.SocketTimeoutException("Camera feedback exceeded freshness budget")
+            previousAck = android.os.SystemClock.elapsedRealtimeNanos()
             sequence++
             return report(started, queueAgeUs)
         } finally {

@@ -164,13 +164,33 @@ class CameraDeviceCaptureShadow {
 @Config(sdk = [27, 34], shadows = [CameraEncoderShadow::class, CameraManagerCaptureShadow::class, CameraDeviceCaptureShadow::class, CameraSessionCaptureShadow::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class CameraCaptureTest {
+    @Test fun t2757_exactSensorMatchAndClockBasis() {
+        val stamps = CameraCadence()
+        stamps.record(10001, 12000)
+        assertEquals(0, stamps.marker(11, 15000, 13000).size)
+        for (invalid in listOf(Long.MIN_VALUE, -1, 0, 15001, Long.MAX_VALUE)) {
+            assertEquals(0, stamps.marker(10, 15000, invalid).size)
+        }
+        val callback = stamps.marker(10, 15000, 13000)
+        assertEquals(73, callback.size)
+        assertEquals("BlentCameraFrameC00000000000027110000000000000bb800000000000007d0",
+            String(callback, 7, 65, Charsets.US_ASCII))
+        stamps.realtime = true
+        assertTrue(stamps.realtime)
+        val sensor = stamps.marker(10, 15000, 13000)
+        assertEquals("BlentCameraFrameS0000000000002711000000000000138700000000000007d0",
+            String(sensor, 7, 65, Charsets.US_ASCII))
+        stamps.record(10002, 13000)
+        assertEquals(0, stamps.marker(10, 15000, 13000).size)
+    }
+
     @Test fun t2762_captureStartsAreBoundedDistinctAndExpire() {
         val cadence = CameraCadence()
         val session = org.robolectric.shadow.api.Shadow.newInstanceOf(
             Class.forName("android.hardware.camera2.impl.CameraCaptureSessionImpl")) as CameraCaptureSession
         val request = org.robolectric.shadow.api.Shadow.newInstanceOf(CaptureRequest::class.java)
         cadence.onCaptureStarted(session, request, 1, 0)
-        assertEquals(1, cadence.recent(System.nanoTime()))
+        assertEquals(1, cadence.recent(android.os.SystemClock.elapsedRealtimeNanos()))
         val paced = CameraCadence()
         for (i in 0L until 60L) {
             paced.record(i, i * 33_333_333)

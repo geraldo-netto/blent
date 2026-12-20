@@ -82,7 +82,7 @@ impl PacketBuffer {
         live.receipt(u64::from_be_bytes(revision), status)?;
         let payload = self.packet(reader).await?;
         if let Some(metrics) = live.metrics() {
-            metrics.capture(starts, tokio::time::Instant::now());
+            metrics.capture(starts, tokio::time::Instant::now(), payload);
         }
         Ok(payload)
     }

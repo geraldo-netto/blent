@@ -5,6 +5,7 @@ use std::{os::fd::AsFd, path::Path, process::Stdio, time::Duration};
 use tokio::{io::AsyncWriteExt, net::TcpStream, process::Command};
 
 mod pipe;
+mod trace;
 
 #[cfg(test)]
 mod filter_tests;
@@ -27,12 +28,20 @@ fn command(ffmpeg: &Path, options: &CameraProfile) -> Result<Command> {
     let pixels =
         u32::from(capture.width).div_ceil(64) * 64 * u32::from(capture.height).div_ceil(64) * 64;
     let mut command = Command::new(ffmpeg);
+    let mut filter = filters(options);
+    let mut level = "error";
+    if std::env::var_os("BLENT_CAMERA_TRACE").as_deref() == Some(std::ffi::OsStr::new("1")) {
+        command.stderr(Stdio::piped());
+        filter.push_str(",showinfo=checksum=0");
+        level = "info";
+    }
     command
         .args([
             "-nostdin",
             "-hide_banner",
             "-loglevel",
-            "error",
+            level,
+            "-nostats",
             "-max_alloc",
             "67108864",
             "-max_pixels",
@@ -53,7 +62,9 @@ fn command(ffmpeg: &Path, options: &CameraProfile) -> Result<Command> {
             "pipe:0",
             "-an",
             "-vf",
-            &filters(options),
+            &filter,
+            "-fps_mode",
+            "passthrough",
             "-threads",
             "1",
             "-f",
@@ -153,7 +164,17 @@ async fn transfer(
     );
     let metrics = live.metrics().context("missing camera peer")?;
     let decode = decode_frames(&mut pool, &mut output, frames, &metrics);
-    tokio::select! { result = receive => result, result = decode => result }
+    let diagnostics = async {
+        if let Some(stderr) = decoder.stderr.take() {
+            trace::drain(stderr, &metrics).await?;
+        }
+        std::future::pending::<Result<()>>().await
+    };
+    tokio::select! {
+        result = receive => result,
+        result = diagnostics => result,
+        result = decode => result,
+    }
 }
 
 async fn receive_packets(

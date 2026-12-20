@@ -299,3 +299,27 @@ The orientation transform also owns a reusable column-offset table with at most
 validation and reused across frames and planes. Mirror/half-turn paths copy or
 reverse whole rows; quarter turns calculate axis coordinates once per row/column.
 No per-frame allocation or additional published-frame lease is introduced.
+
+### Picture timing (T2757)
+
+When a unique Camera2 timestamp matches the encoded presentation time at
+microsecond precision, a previous reply has arrived and the packet has room,
+Android prefixes the access unit with a 73-byte Annex B unregistered SEI.
+After the four-byte start code, type 6, payload type 5 and size 65 come
+the ASCII UUID `BlentCameraFrame`, S (realtime sensor) or C (callback),
+three 16-digit hex fields and byte 0x80. The fields give the sensor ID in
+nanoseconds, elapsed nanoseconds from the indicated origin to encoder output
+sampling and elapsed nanoseconds since receiving the preceding reply.
+
+With tracing enabled the host matches the exact marker returned by FFmpeg
+showinfo to the corresponding raw output index in passthrough mode. Missing,
+late or unrecognized metadata can leave samples unavailable. Discontinuous
+frame numbering stops correlation. Only fresh successful writes contribute.
+For host receipt interval H and Android time since reply A, the previous
+host receipt precedes Android reply receipt. The unknown forward delay
+therefore lies between zero and H minus A, assuming equal monotonic clock
+rates over this interval. Negative slack or slack over five seconds is
+discarded. Add Android elapsed time and host receipt-to-write time to
+both endpoints and take each percentile separately. No absolute host and
+device timestamps are subtracted. These estimates exclude clock drift,
+suspend and timestamp quantization error.

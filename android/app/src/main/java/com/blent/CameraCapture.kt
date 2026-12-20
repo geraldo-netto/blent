@@ -47,6 +47,8 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
             var started = false
             encoder.own { try { if (started) codec.stop() } finally { codec.release() } }
             val sink = CameraWire.connect(endpoint, lens, rotation, pipeline, tuning.capabilities, geometry, plan.codec, rate.current)
+            sink.cadence.realtime = metadata.get(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE) ==
+                CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME
             val format = CameraCaptureSizes.encoderFormat(endpoint.copy(bitrate = rate.current))
             codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
             val encodedSurface = codec.createInputSurface()
@@ -153,7 +155,10 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
         val age = clock.ageUs(info.presentationTimeUs, now)
         val key = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
         val feedback = when (freshness.choose(age, key, now)) {
-            CameraFreshness.Decision.SEND -> sink.send(buffer, info.offset, info.size, age, copied)
+            CameraFreshness.Decision.SEND -> {
+                sink.picture(info.presentationTimeUs)
+                sink.send(buffer, info.offset, info.size, age, copied)
+            }
             CameraFreshness.Decision.DROP -> 0L
             CameraFreshness.Decision.REQUEST_SYNC -> {
                 android.util.Log.i("BlentCamera", "freshnessGap dropped=${freshness.dropped} queueAgeUs=$age")

@@ -329,6 +329,13 @@ Output latency starts when the host publishes a transformed frame. It excludes
 sensor, encoder, transport and decoder delay. A successful write cannot establish
 the rate observed by an application such as Meet.
 
+Set `BLENT_CAMERA_TRACE=1` on the host camera process before starting it to
+show estimated Android-to-write p50 and p95 ranges. This adds FFmpeg logging
+and parsing work. A wider range indicates greater timing uncertainty.
+**Camera2 callback** omits the time before Android delivered the callback
+when the sensor clock is unknown, as on the tested RugKing. **Sensor** uses
+the realtime capture timestamp. Unmatched frames do not contribute.
+
 Compare **Preview published** with **Texture updates**. A lower texture rate
 with stable low delay indicates skipped thumbnails. Increasing texture age
 indicates the GUI is falling behind. Texture updates measure submission to egui.

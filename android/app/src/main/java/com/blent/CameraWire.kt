@@ -77,11 +77,11 @@ internal object CameraWire {
     }
 
     fun packet(sink: BufferedSink, source: ByteBuffer, offset: Int, size: Int) {
-        writePacket(sink, packetView(source, offset, size))
+        writePacket(sink, packetView(source, offset, size), byteArrayOf())
     }
 
-    fun writePacket(sink: BufferedSink, view: ByteBuffer) {
-        sink.writeInt(view.remaining())
+    fun writePacket(sink: BufferedSink, view: ByteBuffer, prefix: ByteArray) {
+        sink.writeInt(view.remaining() + prefix.size).write(prefix)
         // Emit one Okio segment at a time. Copying the complete payload into
         // Buffer before emitting would still allocate up to MAX_PACKET bytes.
         val end = view.limit()

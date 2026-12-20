@@ -16,6 +16,21 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [27, 34])
 class CameraFeedbackTest {
+    @Test fun t2757_markerKeepsExactPayloadAndOmitsItselfAtThePacketBound() {
+        val marker = timingSei(10000, 12000, 16000, 13000, false)
+        for (size in listOf(4, CameraWire.MAX_PACKET)) {
+            val sink = Buffer()
+            val payload = ByteArray(size) { 7 }
+            CameraPacketOutput(sink).send(0, 0, 60, marker, ByteBuffer.wrap(payload), 0, size,
+                System.nanoTime() + 1_000_000_000L)
+            sink.skip(10)
+            val prefix = if (size == 4) marker else byteArrayOf()
+            assertEquals(size + prefix.size, sink.readInt())
+            assertArrayEquals(prefix, sink.readByteArray(prefix.size.toLong()))
+            assertArrayEquals(payload, sink.readByteArray())
+        }
+    }
+
     @Test fun t2724_rejectedHeapRangeLeavesNextPacketAndBorrowExact() {
         val output = Buffer()
         val target = output.buffer()

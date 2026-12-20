@@ -184,7 +184,7 @@ async fn t2550_scalar_writer_preserves_the_picture_and_delimiter() {
     assert_eq!(pipe.calls, [1, 1]);
 }
 
-async fn encoded_frame(ffmpeg: &Path) -> Vec<u8> {
+pub(super) async fn encoded_frame(ffmpeg: &Path) -> Vec<u8> {
     let encoded = Command::new(ffmpeg)
         .args([
             "-v",

@@ -385,11 +385,21 @@ mod connection_tests;
 #[cfg(all(test, feature = "platform"))]
 mod filter_tests;
 
+/// Independent latency percentile bounds. Unknown sensor clocks start at
+/// Android callback delivery, which excludes prior exposure and scheduling.
+#[derive(Clone, Debug)]
+pub struct CameraAge {
+    pub sensor_clock: bool,
+    pub lower: [std::time::Duration; 2],
+    pub upper: [std::time::Duration; 2],
+}
+
 /// Rates count unique host frame IDs in the preceding two seconds.
 /// Skipped IDs include discarded pool frames once a later write succeeds.
 #[derive(Clone, Debug)]
 pub struct CameraStatistics {
     pub requested: u32,
+    pub camera_age: Option<CameraAge>,
     pub capture_fps: Option<f32>,
     pub decoded_fps: Option<f32>,
     pub output_fps: Option<f32>,

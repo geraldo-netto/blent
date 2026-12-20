@@ -24,7 +24,21 @@ fn rate(value: Option<f32>) -> String {
     )
 }
 
-fn lines(stats: &CameraStatistics) -> [String; 7] {
+fn camera_age(stats: &CameraStatistics) -> String {
+    let Some(age) = &stats.camera_age else {
+        return "Android timing unavailable".into();
+    };
+    let origin = if age.sensor_clock {
+        "Sensor"
+    } else {
+        "Camera2 callback"
+    };
+    let [a, b] = age.lower.map(|t| t.as_secs_f64() * 1000.);
+    let [c, d] = age.upper.map(|t| t.as_secs_f64() * 1000.);
+    format!("{origin} to write · p50 {a:.1}–{c:.1} ms · p95 {b:.1}–{d:.1} ms")
+}
+
+fn lines(stats: &CameraStatistics) -> [String; 8] {
     let age = stats.output_age.map_or_else(
         || "stale or unavailable".into(),
         |[p50, p95]| {
@@ -67,6 +81,7 @@ fn lines(stats: &CameraStatistics) -> [String; 7] {
                 )
             },
         ),
+        camera_age(stats),
         "Skipped IDs include earlier pool drops. Meet delivery is unknown.".into(),
     ]
 }
@@ -75,6 +90,7 @@ fn lines(stats: &CameraStatistics) -> [String; 7] {
 pub(super) fn sample() -> CameraStatistics {
     CameraStatistics {
         requested: 60,
+        camera_age: None,
         capture_fps: Some(29.5),
         decoded_fps: Some(29.5),
         output_fps: Some(27.),
@@ -105,4 +121,19 @@ fn t2762_independent_stream_rates_and_expired_latency() {
     stats.output_age = None;
     assert!(lines(&stats)[1].contains("29.5 FPS · Virtual camera stale"));
     assert!(lines(&stats)[2].ends_with("stale or unavailable"));
+}
+
+#[test]
+fn t2757_clock_uncertainty_and_callback_basis_stay_visible() {
+    let mut stats = sample();
+    for sensor_clock in [false, true] {
+        stats.camera_age = Some(blent_config::camera::CameraAge {
+            sensor_clock,
+            lower: [3, 6].map(std::time::Duration::from_millis),
+            upper: [5, 10].map(std::time::Duration::from_millis),
+        });
+        let text = camera_age(&stats);
+        assert_eq!(text.starts_with("Sensor"), sensor_clock);
+        assert!(text.contains("p50 3.0–5.0 ms · p95 6.0–10.0 ms"));
+    }
 }

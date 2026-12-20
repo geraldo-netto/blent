@@ -91,6 +91,7 @@ impl Controller {
 fn observation(age: u64) -> CameraStatistics {
     CameraStatistics {
         requested: 60,
+        camera_age: None,
         capture_fps: None,
         decoded_fps: None,
         output_fps: None,

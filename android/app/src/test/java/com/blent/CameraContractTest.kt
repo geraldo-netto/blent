@@ -161,7 +161,7 @@ class CameraContractTest {
             val resources = CameraResources()
             try {
                 val link = cameraLink(server.localPort, resources)
-                link.cadence.record(1, System.nanoTime())
+                link.cadence.record(1, android.os.SystemClock.elapsedRealtimeNanos())
                 var calls = 0
                 link.send(source.asReadOnlyBuffer(), 6, bytes.size, 0) {
                     calls++
@@ -194,7 +194,7 @@ class CameraContractTest {
             val resources = CameraResources()
             try {
                 val link = cameraLink(server.localPort, resources)
-                link.cadence.record(1, System.nanoTime())
+                link.cadence.record(1, android.os.SystemClock.elapsedRealtimeNanos())
                 link.send(ByteBuffer.wrap(byteArrayOf(4, 5)), 0, 2, 0)
                 assertNotNull(link.takeCommand())
             } finally { resources.close() }
