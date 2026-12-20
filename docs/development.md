@@ -115,6 +115,10 @@ settings; the isolated CI scripts explicitly manage their own directory.
 Use OpenJDK 21 for Gradle, SDK platform 34 and Build Tools 36.0.0.
 The Gradle daemon uses JDK 21. Android sources still target Java 17.
 The Gradle 9.4.1 wrapper runs Android Gradle Plugin 9.2.1 with built-in Kotlin.
+Gradle skips unchanged Kotlin tasks. Changed tasks recompile all their Kotlin
+sources because incremental compilation left anonymous media delegates calling
+an obsolete interface after a signature change (T2743). This increases rebuild
+time after edits.
 Run `./android/gradlew -p android :app:verifySdkMetadataReader` to check
 platform v4 and system-image v5 schema support. Set `ANDROID_HOME` to the SDK
 root or put `sdk.dir=/absolute/sdk/path` in ignored `android/local.properties`.
