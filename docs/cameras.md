@@ -321,3 +321,9 @@ Compare **Preview published** with **Texture updates**. A lower texture rate
 with stable low delay indicates skipped thumbnails. Increasing texture age
 indicates the GUI is falling behind. Texture updates measure submission to egui.
 Display scanout and compositor presentation are outside this measurement.
+
+On Linux the default paths are preferences. For each lens Blent tries the
+matching **Blent Front** or **Blent Rear** label at the default number first,
+then other matching numbers in ascending order. Nondefault paths are pinned.
+Each opened device must still match its label and grant an exclusive lock.
+If there is no matching output, provision v4l2loopback before starting.

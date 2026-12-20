@@ -3,7 +3,11 @@ use super::{control, outputs, Report};
 use crate::owned_task::Task;
 use anyhow::{Context, Result};
 use blent_config::{camera::CameraOptions, retirement::Admission, retirement_work::Cleanup};
-use std::{fs::File, path::PathBuf, sync::Arc};
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 use tokio::sync::{oneshot, watch};
 
 type Files = [Arc<File>; 2];
@@ -83,11 +87,24 @@ fn open_pair(
     if cancelled(stop, ready) {
         return Ok(None);
     }
-    let front = Arc::new(outputs::open_device(&paths[0], "Blent Front")?);
+    let defaults = CameraOptions::default();
+    let front = Arc::new(available(
+        &paths[0],
+        &defaults.front_device,
+        "Blent Front",
+        stop,
+        ready,
+    )?);
     if cancelled(stop, ready) {
         return Ok(None);
     }
-    let rear = Arc::new(outputs::open_device(&paths[1], "Blent Rear")?);
+    let rear = Arc::new(available(
+        &paths[1],
+        &defaults.rear_device,
+        "Blent Rear",
+        stop,
+        ready,
+    )?);
     if cancelled(stop, ready) {
         return Ok(None);
     }
@@ -98,6 +115,64 @@ fn cancelled(stop: &watch::Receiver<bool>, ready: &Reply) -> bool {
 }
 pub(super) fn stopped(stop: &watch::Receiver<bool>) -> bool {
     *stop.borrow() || stop.has_changed().is_err()
+}
+
+fn candidates(
+    sysfs: &Path,
+    requested: &Path,
+    preferred: &Path,
+    label: &str,
+) -> Result<Vec<PathBuf>> {
+    if requested != preferred {
+        return Ok(vec![requested.to_owned()]);
+    }
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(sysfs).context("Inspect Linux video devices")? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(number) = name
+            .to_str()
+            .and_then(|n| n.strip_prefix("video"))
+            .and_then(|n| n.parse::<u32>().ok())
+        else {
+            continue;
+        };
+        if std::fs::read_to_string(entry.path().join("name")).is_ok_and(|s| s.trim() == label) {
+            found.push((number, Path::new("/dev").join(name)));
+        }
+    }
+    found.sort_by_key(|(index, path)| (path != preferred, *index));
+    anyhow::ensure!(
+        !found.is_empty(),
+        "No {label} device. Set up v4l2loopback as described in docs/cameras.md"
+    );
+    Ok(found.into_iter().map(|(_, path)| path).collect())
+}
+
+fn available(
+    requested: &Path,
+    preferred: &Path,
+    label: &str,
+    stop: &watch::Receiver<bool>,
+    ready: &Reply,
+) -> Result<File> {
+    let paths = candidates(
+        Path::new("/sys/class/video4linux"),
+        requested,
+        preferred,
+        label,
+    )?;
+    let mut failure = None;
+    for path in paths {
+        anyhow::ensure!(!cancelled(stop, ready), "Camera opening cancelled");
+        match outputs::open_device(&path, label) {
+            Ok(file) => return Ok(file),
+            Err(error) => {
+                failure = Some(error.context(format!("Open {label} at {}", path.display())))
+            }
+        }
+    }
+    Err(failure.context("Empty webcam candidate list")?)
 }
 
 #[cfg(test)]

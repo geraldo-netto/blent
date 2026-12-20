@@ -131,3 +131,36 @@ async fn t1147_abandoned_queued_devices_keep_funded_original_file_retirement() {
         );
     }
 }
+
+#[test]
+fn t2748_discovery_avoids_occupied_numbers_and_preserves_explicit_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    let add = |name: &str, label: &str| {
+        let path = dir.path().join(name);
+        std::fs::create_dir(&path).unwrap();
+        std::fs::write(path.join("name"), label).unwrap();
+    };
+    add("video20", "External");
+    add("video31", "Blent Front\n");
+    add("video8", "Blent Front");
+    add("video31oops", "Blent Front");
+    add("video4294967296", "Blent Front");
+    let requested = std::path::Path::new("/dev/video20");
+    let found = candidates(dir.path(), requested, requested, "Blent Front").unwrap();
+    assert_eq!(
+        found,
+        vec![PathBuf::from("/dev/video8"), PathBuf::from("/dev/video31")]
+    );
+    let pinned = std::path::Path::new("/dev/video42");
+    assert_eq!(
+        candidates(dir.path(), pinned, requested, "Blent Front").unwrap(),
+        vec![pinned]
+    );
+    assert!(candidates(dir.path(), requested, requested, "Blent Rear").is_err());
+    add("video21", "Blent Front");
+    let preferred = std::path::Path::new("/dev/video21");
+    assert_eq!(
+        candidates(dir.path(), preferred, preferred, "Blent Front").unwrap()[0],
+        preferred
+    );
+}
