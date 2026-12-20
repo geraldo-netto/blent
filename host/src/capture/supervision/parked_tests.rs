@@ -115,3 +115,21 @@ async fn t1687_parked_stdout_failure_retires_live_original_child() {
     if ownership_tests::isolated("capture::supervision::parked_tests::t1687_parked_stdout_failure_retires_live_original_child") { return; }
     parked_failure("fail-parked-stdout").await;
 }
+
+#[tokio::test]
+async fn t2814_retain_parked_output_during_geometry_renegotiation() {
+    if ownership_tests::isolated("capture::supervision::parked_tests::t2814_retain_parked_output_during_geometry_renegotiation") {
+        return;
+    }
+    let mut f = Parked::new().await;
+    let original = f.manager.helper.child.as_ref().unwrap().completion();
+    f._settings.send_modify(|s| s.geometry_ready = false);
+    let _ = tokio::time::timeout(Duration::from_millis(500), f.step()).await;
+    let retained = f.manager.helper.is_running() && !original.is_complete();
+    f._display.send(false).unwrap();
+    let _ = tokio::time::timeout(Duration::from_secs(2), f.step()).await;
+    let disconnected = !f.manager.helper.is_running() && original.is_complete();
+    f.manager.shutdown().await;
+    assert!(retained, "pending geometry unplugged a requested display");
+    assert!(disconnected, "explicit detach must release the output");
+}

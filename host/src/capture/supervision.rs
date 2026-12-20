@@ -33,12 +33,21 @@ impl CaptureManager {
         quiescent: &mut bool,
     ) -> Result<bool> {
         let notice = sources.changed();
-        if run.inactive() {
+        // A route change clears negotiated geometry before the next report.
+        // Leave the connector parked only while the screen is still requested
+        // and the helper can acknowledge suspension of capture.
+        let pending = !run.settings_rx.borrow().geometry_ready;
+        if run.must_disconnect(pending, self.display_work.is_some()) {
             self.apply_stream_settings(run).await;
             *quiescent = false;
             return self.idle_until_screen_change(run, notice).await;
         }
-        if let Some(authority) = sources.begin(&run.display_rx, &run.shutdown_rx) {
+        let authority = if pending {
+            None
+        } else {
+            sources.begin(&run.display_rx, &run.shutdown_rx)
+        };
+        if let Some(authority) = authority {
             let needs_pause = !*quiescent;
             *quiescent = false;
             return match authority
@@ -156,6 +165,9 @@ impl CaptureManager {
     }
 }
 impl CaptureRun {
+    fn must_disconnect(&self, pending: bool, can_park: bool) -> bool {
+        !*self.display_rx.borrow() || (pending && !can_park)
+    }
     fn inactive(&self) -> bool {
         !*self.display_rx.borrow() || !self.settings_rx.borrow().geometry_ready
     }

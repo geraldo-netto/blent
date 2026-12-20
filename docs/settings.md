@@ -405,3 +405,13 @@ Blent is running, the Linux appearance watcher applies supported desktop changes
 to the open application. If a refresh fails, Blent keeps the last applied
 appearance and shows that live updates are unavailable.
 On Debian/Ubuntu the optional packages are `python3-gi gir1.2-gtk-3.0 fontconfig`.
+
+### Display changes during reconnection
+
+While a screen is still requested, a helper with capture pause support can
+keep the existing output connected while Blent waits for fresh tablet
+geometry. Capture pauses in the meantime. This avoids an unnecessary
+unplug and modeset. Leaving screen mode, losing the screen request or
+stopping Blent still disconnects the output. Changes to the negotiated
+mode or raw transport can require restarting the helper, and a compositor
+can still blink when it reconfigures displays.
