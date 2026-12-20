@@ -101,6 +101,12 @@ The tray controls the running daemon.
 
 ## Input and tablet display
 
+On Linux, the attached tablet’s enabled virtual input devices wait for its own
+active display card. Blent releases held input on remapping and retires the
+devices when the card is withdrawn or the tablet disconnects. Graphics tablet
+mode targets the physical desktop and needs no EVDI card. Blent Pointer
+tracks the pen-derived cursor. Camera and audio sharing have separate lifetimes.
+
 - **Graphics tablet mode** — flip *Graphics tablet* on the tablet: nothing is
   streamed and the pen drives your own screen. Input latency remains. Switch back
   the same way. The connection overlay clears after the authenticated control

@@ -200,6 +200,7 @@ async fn t497_uinput_construction_errors_and_owned_retirement() {
     construction_contract();
     owner_contract().await;
     t2810_follow_session().await;
+    t2752_independent_inputs().await;
     diagnostic_contract();
     for fd in [-1, i32::MIN, i32::MAX] {
         assert!(unsafe { UInputDevice::ioctl_val(fd, UI_SET_EVBIT, 0) }.is_err());
@@ -349,4 +350,111 @@ async fn t2810_follow_session() {
     })
     .await
     .unwrap();
+}
+
+// T2752. Keep the second device active throughout the first tablet's lifecycle.
+// Called only by T497 after verifying the private syscall shim.
+struct InputTrial {
+    backend: Backend,
+    card: watch::Sender<Option<u32>>,
+    tablet: watch::Sender<bool>,
+    _mode: watch::Sender<bool>,
+    task: tokio::task::JoinHandle<()>,
+}
+
+impl InputTrial {
+    fn new(instance: u32, pen_only: bool) -> Self {
+        let (card, cards) = watch::channel(None);
+        let (tablet, tablets) = watch::channel(true);
+        let (mode, modes) = watch::channel(pen_only);
+        let backend = Backend::new(cards).unwrap();
+        let task = tokio::spawn(backend.follow(
+            tablets,
+            modes,
+            InputConfig {
+                instance,
+                devices: blent_config::InputDevices {
+                    touch: true,
+                    pen: true,
+                    pointer: true,
+                },
+                ..Default::default()
+            },
+        ));
+        Self {
+            backend,
+            card,
+            tablet,
+            _mode: mode,
+            task,
+        }
+    }
+
+    async fn expect(&self, count: usize, active: u16) {
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            loop {
+                {
+                    let state = self.backend.devices.lock().unwrap();
+                    if (state.count(), state.active_slots) == (count, active) {
+                        break;
+                    }
+                }
+                tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+
+    async fn press(&self) {
+        self.expect(3, 0).await;
+        self.backend.sink().touch((0.2, 0.5, 0.9), 0, 1);
+        self.expect(3, 2).await;
+    }
+
+    async fn stop(self) {
+        let proof = self.backend.native_completion().unwrap();
+        self.task.abort();
+        assert!(self.task.await.unwrap_err().is_cancelled());
+        let state = self.backend.devices.lock().unwrap();
+        assert_eq!((state.count(), state.active_slots), (0, 0));
+        drop(state);
+        drop(self.backend);
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while !proof.is_complete() {
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .unwrap();
+    }
+}
+
+async fn t2752_independent_inputs() {
+    let before = native_creations();
+    let display = InputTrial::new(1, false);
+    let graphics = InputTrial::new(2, true);
+    graphics.press().await;
+    assert_eq!(
+        native_creations() - before,
+        3,
+        "display input created before card assignment"
+    );
+    display.card.send(Some(9)).unwrap();
+    display.press().await;
+    display.card.send(Some(12)).unwrap();
+    display.press().await;
+    assert_eq!(native_creations() - before, 6, "remap recreated devices");
+    display.card.send(None).unwrap();
+    display.expect(0, 0).await;
+    display.card.send(Some(9)).unwrap();
+    display.press().await;
+    display.tablet.send(false).unwrap();
+    display.expect(0, 0).await;
+    display.tablet.send(true).unwrap();
+    display.press().await;
+    display.stop().await;
+    graphics.expect(3, 2).await;
+    graphics.stop().await;
+    assert_eq!(TOUCH_DEVICES.load(Ordering::SeqCst), 0);
 }

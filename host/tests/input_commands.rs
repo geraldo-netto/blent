@@ -24,7 +24,7 @@ async fn complete(proof: &blent_config::retirement::Completion) {
 
 async fn cancellation() {
     let release = fixture::Release::new();
-    let (_card, card) = watch::channel(None);
+    let (_card, card) = watch::channel(Some(1));
     let (_tablet, tablet) = watch::channel(true);
     let (_mode, mode) = watch::channel(false);
     let backend = LinuxBackend::new(card).unwrap();
@@ -92,7 +92,7 @@ fn t1433_cancelled_osk_retains_input_and_shared_restore_gate() {
 }
 
 async fn abandon_for_exit(started: std::sync::mpsc::Sender<blent_config::retirement::Completion>) {
-    let (_card, card) = watch::channel(None);
+    let (_card, card) = watch::channel(Some(1));
     let (_tablet, tablet) = watch::channel(true);
     let (_mode, mode) = watch::channel(false);
     let backend = LinuxBackend::new(card).unwrap();

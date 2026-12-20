@@ -1060,6 +1060,12 @@ pub(super) fn log_missing_pen(
     }
 }
 
+// Graphics tablet mode targets the physical desktop. A display session
+// must wait for its own helper, even if a single other EVDI card is visible.
+fn input_requested(attached: bool, pen_only: bool, card: Option<u32>, cfg: &InputConfig) -> bool {
+    attached && cfg.devices.any_device() && (pen_only || card.is_some())
+}
+
 async fn follow_input_devices(
     mut tablet_rx: watch::Receiver<bool>,
     mut mode_rx: watch::Receiver<bool>,
@@ -1084,18 +1090,18 @@ async fn follow_input_devices(
     mode_rx.borrow_and_update();
     card_rx.borrow_and_update();
     loop {
-        let attached = *tablet_rx.borrow();
         let pen_only = *mode_rx.borrow();
         let card = *card_rx.borrow();
+        let requested = input_requested(*tablet_rx.borrow(), pen_only, card, &cfg);
         let count;
-        if attached && !present {
+        if requested && !present {
             present = true;
             count = owner.create_devices(&cfg, &ident).await;
-        } else if !attached && present {
+        } else if !requested && present {
             present = false;
             owner.remove_devices().await;
             count = 0;
-        } else if attached {
+        } else if requested {
             count = owner.release_for_remap(pen_only, card);
         } else {
             count = 0;

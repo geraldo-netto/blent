@@ -118,7 +118,7 @@ impl CaptureManager {
         }
         result
     }
-    /// Which EVDI card the helper opened; None until it has.
+    /// Active helper assignment. Withdrawn on retirement, even if the next helper prefers the same card.
     pub fn card_rx(&self) -> watch::Receiver<Option<u32>> {
         self.helper.card_tx.subscribe()
     }

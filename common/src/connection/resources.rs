@@ -245,6 +245,40 @@ mod tests {
     use super::*;
     use crate::connection::pairing::PeerId;
     #[test]
+    fn t2752_display_control_retirement_preserves_admitted_media() {
+        let mut session = Resources::new(Ticket {
+            epoch: 1,
+            peer: PeerId::parse("ab".repeat(32)).unwrap(),
+        })
+        .unwrap();
+        let [display, camera, microphone, speakers] = [
+            Resource::DisplaySession,
+            Resource::Camera,
+            Resource::Microphone,
+            Resource::Speakers,
+        ]
+        .map(|resource| {
+            let lease = session.begin(resource, resource as u64, 0, 10).unwrap();
+            session.prepared(&lease, 1).unwrap();
+            session.start_commit(&lease, 2).unwrap();
+            session.commit(&lease, 3).unwrap();
+            assert!(session.admitted(&lease, 4).unwrap());
+            lease
+        });
+        assert!(session.revoke(&display).unwrap());
+        session.revoke_written(&display).unwrap();
+        session.acknowledge(&display).unwrap();
+        session.channels_retired(&display).unwrap();
+        assert!(session.finish(&display).is_err());
+        session.native_retired(&display).unwrap();
+        session.finish(&display).unwrap();
+        assert!(!session.current(&display));
+        for lease in [camera, microphone, speakers] {
+            assert!(session.current(&lease));
+        }
+    }
+
+    #[test]
     fn t2747_partial_start_and_reconnection_cannot_retire_a_different_owner() {
         let session = |epoch| {
             Resources::new(Ticket {

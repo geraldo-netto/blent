@@ -171,6 +171,9 @@ impl HelperProcess {
         Err(std::io::Error::other(reason))
     }
     pub(super) fn abort_stdout(&mut self) {
+        // Withdraw the active assignment before retirement. self.card is
+        // only a reconnect preference and can be acquired by another tablet.
+        self.card_tx.send_if_modified(|live| live.take().is_some());
         drop(self.stdout_owner.take());
         if let Some(task) = self.stdout_task.take() {
             self.stdout_pending = Some(task.completion());
@@ -314,8 +317,6 @@ impl HelperProcess {
         let mut lines = HelperLines::new(stdout);
         let card = Self::await_helper_card(&mut lines).await?;
         self.abort_stdout();
-        self.card = Some(card);
-        let _ = self.card_tx.send(Some(card));
         // A fresh helper has not negotiated a mode yet.
         let _ = self.mode_tx.send(None);
         let _ = self.fifo_reset_tx.send(None);
@@ -336,6 +337,8 @@ impl HelperProcess {
         self.stdout_failure = None;
         self.child = Some(child);
         self.pending = None;
+        self.card = Some(card);
+        self.card_tx.send_replace(Some(card));
         Ok(())
     }
 

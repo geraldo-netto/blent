@@ -59,7 +59,18 @@ fn manager(root: &Path, instance: u32) -> CaptureManager {
 
 async fn reconnect_prefers_its_previous_card(root: &Path, manager: &mut CaptureManager) {
     let previous = manager.helper.card.unwrap();
+    let live = manager.card_rx();
+    assert_eq!(
+        *live.borrow(),
+        Some(previous),
+        "T2752 late subscriber lost active card"
+    );
     manager.shutdown().await;
+    assert_eq!(
+        *live.borrow(),
+        None,
+        "T2752 stale input assignment after shutdown"
+    );
     card(root, 1, false); // A new, lower-numbered free card must not reshuffle a session.
     manager.start_helper().await.unwrap();
     assert_eq!(
@@ -101,6 +112,7 @@ async fn allocation_lifecycle(root: &Path) {
         card(root, number, busy);
     }
     let mut primary = manager(root, 0);
+    let primary_card = primary.card_rx();
     let mut secondary = manager(root, 1);
     let (first, second) = tokio::join!(primary.start_helper(), secondary.start_helper());
     first.expect("T330 primary pinned to an occupied card despite free capacity");
@@ -116,6 +128,11 @@ async fn allocation_lifecycle(root: &Path) {
         "T330 exhausted pool stole an active card"
     );
     reconnect_prefers_its_previous_card(root, &mut primary).await;
+    assert_eq!(
+        *primary_card.borrow(),
+        primary.helper.card,
+        "T2752 reconnect lost card"
+    );
     let second_card = secondary.helper.card;
     secondary.shutdown().await;
     secondary.start_helper().await.unwrap();

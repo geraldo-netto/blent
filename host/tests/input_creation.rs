@@ -93,7 +93,7 @@ async fn complete(proof: &blent_config::retirement::Completion) {
 }
 async fn cancellation() {
     let release = Release(std::env::var_os("BLENT_T1422_GATE").unwrap().into());
-    let (_card, card) = watch::channel(None);
+    let (_card, card) = watch::channel(Some(1));
     let (_tablet, tablet) = watch::channel(true);
     let (_mode, mode) = watch::channel(false);
     let config = InputConfig {
@@ -162,7 +162,7 @@ fn t1422_cancelled_creation_retains_native_proof_and_identity() {
 }
 
 async fn abandoned(started: std::sync::mpsc::Sender<blent_config::retirement::Completion>) {
-    let (_card, card) = watch::channel(None);
+    let (_card, card) = watch::channel(Some(1));
     let (_tablet, tablet) = watch::channel(true);
     let (_mode, mode) = watch::channel(false);
     let backend = LinuxBackend::new(card).unwrap();
@@ -244,7 +244,7 @@ fn t1422_process_exit_waits_for_cancelled_constructor() {
 async fn failed_creation() {
     let release = Release(std::env::var_os("BLENT_T1422_GATE").unwrap().into());
     drop(release);
-    let (_card, card) = watch::channel(None);
+    let (_card, card) = watch::channel(Some(1));
     let (tablet, attached) = watch::channel(true);
     let (_mode, mode) = watch::channel(false);
     let backend = LinuxBackend::new(card).unwrap();
@@ -327,7 +327,7 @@ fn session_spec() -> blent::session::Spec {
 }
 async fn session_retirement() {
     let release = Release(std::env::var_os("BLENT_T1422_GATE").unwrap().into());
-    let (_card, card) = watch::channel(None);
+    let (_card, card) = watch::channel(Some(1));
     let backend = std::sync::Arc::new(LinuxBackend::new(card).unwrap());
     let native = backend.native_completion().unwrap();
     let prepared = session_spec().prepare(
