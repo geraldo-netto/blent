@@ -55,7 +55,7 @@ still allow explicit selection on the tablet.
 Direct USB uses the brokered accessory channel and a local TCP relay without ADB.
 It remains labelled experimental; selected-device physical evidence is described in
 [integration status](#direct-usb-camera-integration-status). Both carry the same
-authenticated stream. Its `BLCAM008` header
+authenticated stream. Its `BLCAM009` header
 contains the session credential, lens identity, rotation and 20-byte capability
 record (exposure step range, rational step, metering/noise/flicker availability,
 native face-priority availability in bit 0 of byte 19 and native FAST/OFF edge
@@ -73,7 +73,8 @@ On Linux, `journalctl -t blent` includes camera profile writes from the desktop
 and daemon, the admitted session geometry and encoder, and the issued tuning
 revisions and their tablet receipts. Match the process and camera session number
 when tracing a reconnect. The frame-rate and bitrate entries describe targets.
-Each packet begins with a nine-byte control receipt (revision u64, status u8), followed by bounded
+Each packet begins with a ten-byte record (control revision u64, status u8,
+Camera2 starts in the last two seconds u8), followed by bounded
 big-endian length-prefixed H.264 packets. Packets are capped at 2 MiB; connection,
 read/write and encoder-progress deadlines bound stalled sessions. Each new lens
 connection gets a new decoder; no encoded history crosses the switch.

@@ -312,7 +312,12 @@ webcam output adapters are not implemented; Windows preview disables Start.
 
 ### Camera statistics
 
-Expand **Camera statistics** during a session. The last two seconds of decoded
+Expand **Camera statistics** during a session. Camera2 capture counts
+distinct, increasing sensor timestamps from capture-start callbacks received
+in the last two seconds on Android (up to 255 starts). It includes captures
+that never reach the encoder. Callback batching can affect short windows.
+No recent starts or no complete report for two seconds shows as unavailable.
+The last two seconds of decoded
 frames and successful fresh virtual camera writes are counted independently.
 Allow two seconds for the initial window to fill. Every decoded frame has a new
 ID even for a static scene. The periodic refresh of an old ID counts as a repeat.

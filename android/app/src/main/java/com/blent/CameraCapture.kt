@@ -57,9 +57,9 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
             val surface = scaler?.input() ?: encodedSurface
             val camera = withTimeout(5000) { open(id, pipeline) }
             val session = withTimeout(5000) { session(camera, surface, pipeline) }
-            repeat(camera, session, surface, fps, tuning, CameraSensorTuning())
+            repeat(camera, session, surface, fps, tuning, CameraSensorTuning(), sink.cadence)
             val live = CameraLiveTuning(tuning.capabilities,
-                { values -> repeat(camera, session, surface, fps, tuning, values) },
+                { values -> repeat(camera, session, surface, fps, tuning, values, sink.cadence) },
                 { command -> rate.configure(command.bitrate, command.floor, command.adaptive, nowUs()) { target -> updateBitrate(codec, target) }; Unit })
             drain(codec, sink, endpoint.freshnessMs, rate, pipeline, live, scaler)
         }
@@ -95,13 +95,13 @@ internal class CameraCapture(context: Context, private val nowUs: () -> Long = {
         } catch (error: Exception) { startup.abort(error) }
     }
 
-    private fun repeat(camera: CameraDevice, session: CameraCaptureSession, surface: Surface, fps: Range<Int>, tuning: CameraTuning, values: CameraSensorTuning) {
+    private fun repeat(camera: CameraDevice, session: CameraCaptureSession, surface: Surface, fps: Range<Int>, tuning: CameraTuning, values: CameraSensorTuning, cadence: CameraCadence) {
         val request = camera.createCaptureRequest(CameraDevice.TEMPLATE_RECORD).apply {
             addTarget(surface)
             set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, fps)
             tuning.apply(this, values)
         }.build()
-        session.setRepeatingRequest(request, null, handler)
+        session.setRepeatingRequest(request, cadence, handler)
     }
 
     private suspend fun drain(codec: MediaCodec, sink: CameraLink, freshnessMs: Int, rate: CameraRate, resources: CameraResources, live: CameraLiveTuning, scaler: CameraScale?): Nothing {

@@ -11,30 +11,30 @@ import okio.BufferedSink
 internal class CameraPacketOutput(private val sink: BufferedSink, channel: SocketChannel? = null) {
     private val gathered = channel?.let(::GatheredCameraPackets)
 
-    fun send(revision: Long, status: Int, source: ByteBuffer, offset: Int, size: Int, deadline: Long) {
+    fun send(revision: Long, status: Int, starts: Int, source: ByteBuffer, offset: Int, size: Int, deadline: Long) {
         val payload = CameraWire.packetView(source, offset, size)
         val direct = gathered
         if (direct != null && source.isDirect) {
-            direct.send(revision, status, payload, deadline)
+            direct.send(revision, status, starts, payload, deadline)
             return
         }
         val timeout = sink.timeout().deadlineNanoTime(deadline)
         try {
-            sink.writeLong(revision).writeByte(status)
+            sink.writeLong(revision).writeByte(status).writeByte(starts)
             CameraWire.writePacket(sink, payload)
         } finally { timeout.clearDeadline() }
     }
 }
 
 private class GatheredCameraPackets(private val channel: SocketChannel) {
-    private val header = ByteBuffer.allocateDirect(13)
+    private val header = ByteBuffer.allocateDirect(14)
     private val timeout = object : AsyncTimeout() {
         override fun timedOut() { runCatching { channel.close() } }
     }
 
-    fun send(revision: Long, status: Int, payload: ByteBuffer, deadline: Long) {
+    fun send(revision: Long, status: Int, starts: Int, payload: ByteBuffer, deadline: Long) {
         header.clear()
-        header.putLong(revision).put(status.toByte()).putInt(payload.remaining())
+        header.putLong(revision).put(status.toByte()).put(starts.toByte()).putInt(payload.remaining())
         header.flip()
         val spans = arrayOf(header, payload)
         timeout.deadlineNanoTime(deadline)

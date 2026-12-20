@@ -10,6 +10,7 @@ internal class CameraTransportException(message: String, cause: Throwable? = nul
 /** One packet in flight; ACK means host decoder-input acceptance, never presentation. */
 internal class CameraLink(private val output: CameraPacketOutput, private val input: BufferedSource,
     private val budgetMs: Int = 150, private val close: () -> Unit = {}) {
+    val cadence = CameraCadence()
     private var sequence = 0L
     private var active = true
     private var command: CameraTuningCommand? = null
@@ -42,7 +43,7 @@ internal class CameraLink(private val output: CameraPacketOutput, private val in
         val deadline = started + TimeUnit.MILLISECONDS.toNanos(budgetMs.toLong()) - queueAgeUs * 1000
         input.timeout().deadlineNanoTime(deadline)
         try {
-            output.send(revision, status, source, offset, size, deadline)
+            output.send(revision, status, cadence.recent(started), source, offset, size, deadline)
             copied()
             if (input.readLong() != sequence + 1) throw IOException("Invalid camera feedback sequence")
             command = CameraTuningCommand.read(input)

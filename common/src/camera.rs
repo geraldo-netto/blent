@@ -390,6 +390,7 @@ mod filter_tests;
 #[derive(Clone, Debug)]
 pub struct CameraStatistics {
     pub requested: u32,
+    pub capture_fps: Option<f32>,
     pub decoded_fps: Option<f32>,
     pub output_fps: Option<f32>,
     pub pool_drops: u64,

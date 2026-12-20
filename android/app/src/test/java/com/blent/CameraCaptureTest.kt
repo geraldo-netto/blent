@@ -164,6 +164,25 @@ class CameraDeviceCaptureShadow {
 @Config(sdk = [27, 34], shadows = [CameraEncoderShadow::class, CameraManagerCaptureShadow::class, CameraDeviceCaptureShadow::class, CameraSessionCaptureShadow::class])
 @LooperMode(LooperMode.Mode.PAUSED)
 class CameraCaptureTest {
+    @Test fun t2762_captureStartsAreBoundedDistinctAndExpire() {
+        val cadence = CameraCadence()
+        val session = org.robolectric.shadow.api.Shadow.newInstanceOf(
+            Class.forName("android.hardware.camera2.impl.CameraCaptureSessionImpl")) as CameraCaptureSession
+        val request = org.robolectric.shadow.api.Shadow.newInstanceOf(CaptureRequest::class.java)
+        cadence.onCaptureStarted(session, request, 1, 0)
+        assertEquals(1, cadence.recent(System.nanoTime()))
+        val paced = CameraCadence()
+        for (i in 0L until 60L) {
+            paced.record(i, i * 33_333_333)
+            paced.record(i, i * 33_333_333)
+        }
+        assertEquals(60, paced.recent(1_999_999_999))
+        assertEquals(59, paced.recent(2_000_000_000))
+        assertEquals(0, paced.recent(4_000_000_000))
+        for (i in 60L..400L) paced.record(i, 5_000_000_000)
+        assertEquals(255, paced.recent(5_000_000_000))
+        assertEquals(0, CameraCadence().recent(5_000_000_000))
+    }
     private lateinit var manager: CameraManager
     private lateinit var capture: CameraCapture
     private val deviceCloses get() = CameraManagerCaptureShadow.created?.let {
@@ -275,7 +294,7 @@ class CameraCaptureTest {
                 else assertTrue(result.exceptionOrNull().toString(), result.exceptionOrNull() is CameraTransportException)
                 assertEquals("T805 lease released twice", 1, CameraEncoderShadow.releases)
                 assertEquals(0L, output.readLong()); assertEquals(0, output.readByte().toInt())
-                assertEquals(3, output.readInt())
+                assertEquals(0, output.readByte().toInt()); assertEquals(3, output.readInt())
                 assertArrayEquals(byteArrayOf(1, 2, 3), output.readByteArray())
             } finally { codec.release() }
         }
@@ -302,7 +321,7 @@ class CameraCaptureTest {
                     val ended = System.nanoTime()
                     assertEquals(1, CameraEncoderShadow.releases)
                     assertEquals(0L, output.readLong()); assertEquals(0, output.readByte().toInt())
-                assertEquals(3, output.readInt())
+                assertEquals(0, output.readByte().toInt()); assertEquals(3, output.readInt())
                     assertArrayEquals(byteArrayOf(1, 2, 3), output.readByteArray())
                     println("T805 delay_ms=$delay hold_us=${(released - started) / 1000} cycle_us=${(ended - started) / 1000}")
                 } finally { codec.release(); CameraEncoderShadow.afterPacket = {} }

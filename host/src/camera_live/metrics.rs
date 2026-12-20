@@ -11,6 +11,7 @@ pub(crate) struct Metrics(Mutex<Counters>);
 
 #[derive(Debug, Default)]
 struct Counters {
+    capture: Option<(Instant, f32)>,
     decoded: u64,
     exhausted: u64,
     last_written: u64,
@@ -73,6 +74,10 @@ impl blent_config::camera::PreviewTiming for Metrics {
 }
 
 impl Metrics {
+    pub fn capture(&self, starts: u8, now: Instant) {
+        self.0.lock().unwrap().capture = (starts != 0).then_some((now, f32::from(starts) / 2.0));
+    }
+
     pub fn decoded(&self, now: Instant, exhausted: bool) -> u64 {
         let mut c = self.0.lock().unwrap();
         c.decoded += 1;
@@ -97,6 +102,10 @@ impl Metrics {
         let c = self.0.lock().unwrap();
         CameraStatistics {
             requested,
+            capture_fps: c
+                .capture
+                .filter(|(at, _)| now.saturating_duration_since(*at) < WINDOW)
+                .map(|(_, fps)| fps),
             decoded_fps: c.decode.fps(now),
             output_fps: c.write.fps(now),
             pool_drops: c.exhausted,
@@ -166,4 +175,21 @@ fn t2754_hidden_preview_does_not_suspend_output_or_count_unshown_thumbnails() {
         (Some(0.5), Some(0.5))
     );
     assert!(live.upload_age.is_some());
+}
+
+#[test]
+fn t2762_sensor_staleness_hidden_preview_and_fresh_connection() {
+    let now = Instant::now();
+    let metrics = Metrics::default();
+    for starts in 0..=u8::MAX {
+        metrics.capture(starts, now);
+        let sample = metrics.snapshot(now, 60);
+        assert_eq!(
+            sample.capture_fps,
+            (starts != 0).then_some(f32::from(starts) / 2.0)
+        );
+        assert_eq!(sample.uploaded_fps, None);
+        assert_eq!(metrics.snapshot(now + WINDOW, 60).capture_fps, None);
+    }
+    assert_eq!(Metrics::default().snapshot(now, 60).capture_fps, None);
 }

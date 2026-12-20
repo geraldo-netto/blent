@@ -172,7 +172,7 @@ async fn t539_real_h264_upload_decodes_only_to_selected_endpoint() {
         let mut ack = [0; 2];
         client.read_exact(&mut ack).await.unwrap();
         assert_eq!(&ack, b"OK");
-        client.write_all(&[0; 9]).await.unwrap();
+        client.write_all(&[0; 10]).await.unwrap();
         client.write_u32(encoded.stdout.len() as u32).await.unwrap();
         client.write_all(&encoded.stdout).await.unwrap();
         // T614: feedback acknowledges decoder-input acceptance, not presentation.
@@ -357,7 +357,7 @@ async fn t539_rejects_encoded_dimensions_above_negotiated_profile() {
             .await
             .unwrap();
         client.read_exact(&mut [0; 2]).await.unwrap();
-        client.write_all(&[0; 9]).await.unwrap();
+        client.write_all(&[0; 10]).await.unwrap();
         client.write_u32(encoded.stdout.len() as u32).await.unwrap();
         client.write_all(&encoded.stdout).await.unwrap();
         tokio::time::timeout(Duration::from_secs(6), received.changed())
@@ -414,7 +414,7 @@ async fn t539_stalled_decoder_cannot_hold_camera_session_forever() {
             .await
             .unwrap();
         client.read_exact(&mut [0; 2]).await.unwrap();
-        client.write_all(&[0; 9]).await.unwrap();
+        client.write_all(&[0; 10]).await.unwrap();
         client.write_u32(protocol::MAX_PACKET as u32).await.unwrap();
         client
             .write_all(&vec![0; protocol::MAX_PACKET])
@@ -684,7 +684,7 @@ async fn transformed_test_frame(
             .await
             .unwrap();
         client.read_exact(&mut [0; 2]).await.unwrap();
-        client.write_all(&[0; 9]).await.unwrap();
+        client.write_all(&[0; 10]).await.unwrap();
         client.write_u32(encoded.len() as u32).await.unwrap();
         client.write_all(encoded).await.unwrap();
         tokio::time::timeout(

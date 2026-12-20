@@ -21,9 +21,9 @@ SCENARIOS = {
     'pressure': ['delay', '10ms', '3ms', 'rate', '2mbit', 'limit', '64'],
 }
 # Current camera stream contract (T1959, docs/camera-reference.md): bounded
-# BLCAM008 greeting, host "OK", per-packet nine-byte control receipt and
+# BLCAM009 greeting, host "OK", per-packet ten-byte receipt with capture count and
 # length prefix, then 26-byte host feedback before the next packet.
-MAGIC = b'BLCAM008'
+MAGIC = b'BLCAM009'
 CAPABILITIES = bytes(15) + bytes([1, 0, 1, 1, 0])
 DEFAULT_BITRATE = (3000, 1000)
 
@@ -58,7 +58,7 @@ def greeting_geometry(header, token):
 
 
 def packet_record(packet):
-    return struct.pack('!QBI', 0, 0, len(packet)) + packet
+    return struct.pack('!QBBI', 0, 0, 0, len(packet)) + packet
 
 
 def feedback(sequence, ceiling, floor):
@@ -118,8 +118,8 @@ def receive_tcp(receiver, packets, start):
     rows = []
     with receiver.makefile('rb') as stream:
         for sequence, expected in enumerate(packets):
-            revision, status, size = struct.unpack('!QBI', WIRE.exact(stream, 13))
-            assert (revision, status, size) == (0, 0, len(expected))
+            revision, status, starts, size = struct.unpack('!QBBI', WIRE.exact(stream, 14))
+            assert (revision, status, starts, size) == (0, 0, 0, len(expected))
             assert WIRE.exact(stream, size) == expected
             rows.append(dict(sequence=sequence, age_ms=(time.monotonic()-start-sequence/30)*1000))
             receiver.sendall(feedback(sequence + 1, *DEFAULT_BITRATE))

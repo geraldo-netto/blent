@@ -23,7 +23,7 @@ use tokio::{
     sync::oneshot,
 };
 
-// T1474: current BLCAM008 capability and control records, independently encoded.
+// T1474: current BLCAM009 capability and control records, independently encoded.
 const CAPS: [u8; 20] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 1, 0];
 const CONTROL: [u8; 18] = [
     0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0x0b, 0xb8, 0x03, 0xe8, 1,
@@ -91,7 +91,7 @@ impl Peer {
                     &CAPS,
                     &protocol::tests::dimensions(self.profile.width, self.profile.height),
                     protocol::tests::ENCODER,
-                    &[0; 9], // revision zero, no pending live-control receipt
+                    &[0, 0, 0, 0, 0, 0, 0, 0, 0, 60], // no control, 30 Camera2 FPS
                     &4u32.to_be_bytes(),
                     b"unit",
                 ]
@@ -231,6 +231,7 @@ async fn t933_private_tls_camera_registration_preserves_protocol_and_delayed_ret
     );
     assert_eq!(socket.read_u64().await.unwrap(), 0);
     assert_eq!(socket.read_u8().await.unwrap(), 0);
+    assert_eq!(socket.read_u8().await.unwrap(), 60);
     let mut buffer = protocol::PacketBuffer::default();
     assert_eq!(bounded(buffer.packet(&mut socket)).await.unwrap(), b"unit");
     socket.write_all(b"OK").await.unwrap();

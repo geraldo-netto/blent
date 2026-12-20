@@ -218,7 +218,7 @@ async fn single_packet(
     packet: &[u8],
     frame: &mut [u8],
 ) -> bool {
-    client.write_all(&[0; 9]).await.unwrap();
+    client.write_all(&[0; 10]).await.unwrap();
     client.write_u32(packet.len() as u32).await.unwrap();
     client.write_all(packet).await.unwrap();
     tokio::time::timeout(Duration::from_secs(3), output.read_exact(frame))

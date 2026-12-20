@@ -29,7 +29,7 @@ class CameraFeedbackTest {
         assertEquals(0, released)
         link.send(source, 1, 2, 0) { released++ }
 
-        val expected = Buffer().writeLong(0).writeByte(0).writeInt(2).writeByte(27).writeByte(44)
+        val expected = Buffer().writeLong(0).writeByte(0).writeByte(0).writeInt(2).writeByte(27).writeByte(44)
         assertArrayEquals(expected.readByteArray(), output.readByteArray())
         assertEquals(1, released)
         assertEquals(0, retired)
@@ -41,7 +41,7 @@ class CameraFeedbackTest {
         val acks = Buffer().apply { for (i in 1L..31L) { writeLong(i); write(CameraTuningFixture.command) } }.readByteArray()
         val link = CameraLink(CameraPacketOutput(output), Buffer().write(acks))
         repeat(31) { assertTrue(link.send(ByteBuffer.wrap(byteArrayOf(7)), 0, 1, 0) >= 0) }
-        repeat(31) { assertEquals(0L, output.readLong()); assertEquals(0, output.readByte().toInt()); assertEquals(1, output.readInt()); assertEquals(7, output.readByte().toInt()) }
+        repeat(31) { assertEquals(0L, output.readLong()); assertEquals(0, output.readByte().toInt()); assertEquals(0, output.readByte().toInt()); assertEquals(1, output.readInt()); assertEquals(7, output.readByte().toInt()) }
         for (ack in listOf(-1L, 0L, 2L, Long.MAX_VALUE)) {
             val input = Buffer().writeLong(ack).readByteArray()
             val invalid = CameraLink(CameraPacketOutput(Buffer()), Buffer().write(input))
@@ -96,7 +96,7 @@ class CameraFeedbackTest {
                             assertTrue("T805 missing ACK/Stop stuck", System.nanoTime() - started < 2_000_000_000L)
                             val data = java.io.DataInputStream(peer.getInputStream())
                             assertEquals(0L, data.readLong()); assertEquals(0, data.readByte().toInt())
-                            assertEquals(1, data.readInt()); assertEquals(7, data.read())
+                            assertEquals(0, data.readUnsignedByte()); assertEquals(1, data.readInt()); assertEquals(7, data.read())
                             assertThrows(IllegalStateException::class.java) { link.send(ByteBuffer.allocate(1), 0, 1, 0) }
                         } finally { timer.shutdownNow() }
                     }

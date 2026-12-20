@@ -3,7 +3,7 @@ use anyhow::{ensure, Result};
 use bytes::BufMut;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
-pub const MAGIC: &[u8; 8] = b"BLCAM008";
+pub const MAGIC: &[u8; 8] = b"BLCAM009";
 pub const MAX_PACKET: usize = 2 * 1024 * 1024;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -76,11 +76,15 @@ impl PacketBuffer {
         reader: &mut (impl AsyncRead + Unpin),
         live: &crate::camera_live::Session,
     ) -> Result<&[u8]> {
-        let mut receipt = [0; 9];
+        let mut receipt = [0; 10];
         reader.read_exact(&mut receipt).await?;
-        let [revision @ .., status] = receipt;
+        let [revision @ .., status, starts] = receipt;
         live.receipt(u64::from_be_bytes(revision), status)?;
-        self.packet(reader).await
+        let payload = self.packet(reader).await?;
+        if let Some(metrics) = live.metrics() {
+            metrics.capture(starts, tokio::time::Instant::now());
+        }
+        Ok(payload)
     }
 
     pub async fn packet(&mut self, reader: &mut (impl AsyncRead + Unpin)) -> Result<&[u8]> {
@@ -229,7 +233,7 @@ pub(crate) mod tests {
     async fn t1468_receipts_are_bounded_and_checked_before_payload() {
         let live = crate::camera_live::Session::new(Default::default());
         let mut storage = PacketBuffer::default();
-        let bytes = [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 7];
+        let bytes = [0, 0, 0, 0, 0, 0, 0, 1, 0, 60, 0, 0, 0, 1, 7];
         assert_eq!(
             storage
                 .received(&mut bytes.as_slice(), &live)
@@ -277,7 +281,7 @@ pub(crate) mod tests {
     #[tokio::test]
     async fn t2549_complete_and_fragmented_receipts_keep_body_reads_separate() {
         let live = crate::camera_live::Session::new(Default::default());
-        let bytes = [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 3, 0x11, 0xFE, 0x99];
+        let bytes = [0, 0, 0, 0, 0, 0, 0, 1, 0, 60, 0, 0, 0, 3, 0x11, 0xFE, 0x99];
         for maximum in [1, 3, 64] {
             let mut reader = ReceiptReads {
                 remaining: &bytes,
@@ -289,7 +293,7 @@ pub(crate) mod tests {
             assert_eq!(payload, &[0x11, 0xFE, 0x99]);
             assert_eq!(
                 reader.reads,
-                9usize.div_ceil(maximum) + 4usize.div_ceil(maximum) + 3usize.div_ceil(maximum)
+                10usize.div_ceil(maximum) + 4usize.div_ceil(maximum) + 3usize.div_ceil(maximum)
             );
         }
 
@@ -309,7 +313,7 @@ pub(crate) mod tests {
                 .to_string(),
             "Unknown camera control revision"
         );
-        assert_eq!(reader.remaining, &bad[9..]);
+        assert_eq!(reader.remaining, &bad[10..]);
         assert_eq!(reader.reads, 1);
         assert_eq!(storage.bytes.capacity(), 0);
     }

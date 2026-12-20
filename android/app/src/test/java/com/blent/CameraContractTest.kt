@@ -67,7 +67,7 @@ class CameraContractTest {
     @Test fun t539_wireAndBoundedInvalidInputPreserveSourceBuffer() {
         val buffer = Buffer()
         CameraWire.greeting(buffer, endpoint().token, CameraLens.REAR, 3, CameraTuningFixture.capabilities, CameraTuningFixture.geometry, "fixture", 3000, 30)
-        assertEquals("BLCAM008", buffer.readUtf8(8))
+        assertEquals("BLCAM009", buffer.readUtf8(8))
         assertEquals(endpoint().token, buffer.readUtf8(64))
         assertEquals(1, buffer.readByte().toInt())
         assertEquals(3, buffer.readByte().toInt())
@@ -123,7 +123,7 @@ class CameraContractTest {
                     val greeting = ByteArray(113)
                     java.io.DataInputStream(peer.getInputStream()).readFully(greeting)
                     peer.getOutputStream().write("OK".toByteArray())
-                    java.io.DataInputStream(peer.getInputStream()).readFully(ByteArray(9))
+                    java.io.DataInputStream(peer.getInputStream()).readFully(ByteArray(10))
                     java.io.DataInputStream(peer.getInputStream()).readInt().let { length ->
                         ByteArray(length).also { java.io.DataInputStream(peer.getInputStream()).readFully(it); CameraTuningFixture.reply(peer.getOutputStream(), 1) }
                     }
@@ -151,6 +151,7 @@ class CameraContractTest {
                 socket.getOutputStream().write("OK".toByteArray())
                 assertEquals(0L, input.readLong())
                 assertEquals(0, input.readUnsignedByte())
+                assertEquals(1, input.readUnsignedByte())
                 assertEquals(bytes.size, input.readInt())
                 assertArrayEquals(bytes, input.readNBytes(bytes.size))
                 assertTrue(copied.await(500, TimeUnit.MILLISECONDS))
@@ -160,6 +161,7 @@ class CameraContractTest {
             val resources = CameraResources()
             try {
                 val link = cameraLink(server.localPort, resources)
+                link.cadence.record(1, System.nanoTime())
                 var calls = 0
                 link.send(source.asReadOnlyBuffer(), 6, bytes.size, 0) {
                     calls++
@@ -184,7 +186,7 @@ class CameraContractTest {
                 val reply = Buffer().writeUtf8("OK")
                 reply.writeAll(CameraTuningFixture.ack(1))
                 socket.getOutputStream().write(reply.readByteArray())
-                input.readNBytes(9)
+                input.readNBytes(10)
                 assertEquals(2, input.readInt())
                 assertArrayEquals(byteArrayOf(4, 5), input.readNBytes(2))
                 assertEquals(-1, input.read())
@@ -192,6 +194,7 @@ class CameraContractTest {
             val resources = CameraResources()
             try {
                 val link = cameraLink(server.localPort, resources)
+                link.cadence.record(1, System.nanoTime())
                 link.send(ByteBuffer.wrap(byteArrayOf(4, 5)), 0, 2, 0)
                 assertNotNull(link.takeCommand())
             } finally { resources.close() }

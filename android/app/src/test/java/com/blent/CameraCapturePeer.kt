@@ -35,7 +35,7 @@ internal object CameraCapturePeer {
         while (true) {
             // EOF at the next packet boundary is normal after scoped capture closure.
             if (input.read() < 0) return
-            input.readFully(ByteArray(8))
+            input.readFully(ByteArray(9))
             val size = input.readInt()
             require(size in 1..CameraWire.MAX_PACKET)
             packets.add(ByteArray(size).also(input::readFully))

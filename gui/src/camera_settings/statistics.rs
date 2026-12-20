@@ -37,9 +37,10 @@ fn lines(stats: &CameraStatistics) -> [String; 7] {
     );
     [
         format!(
-            "Requested {} FPS · Agreed {} FPS · Sensor capture unavailable",
+            "Requested {} FPS · Agreed {} FPS · Camera2 capture {}",
             stats.requested,
-            blent_config::camera::rates::offer(stats.requested)
+            blent_config::camera::rates::offer(stats.requested),
+            rate(stats.capture_fps)
         ),
         format!(
             "Last 2 s · Decoded {} · Virtual camera {}",
@@ -73,7 +74,8 @@ fn lines(stats: &CameraStatistics) -> [String; 7] {
 #[cfg(test)]
 pub(super) fn sample() -> CameraStatistics {
     CameraStatistics {
-        requested: 30,
+        requested: 60,
+        capture_fps: Some(29.5),
         decoded_fps: Some(29.5),
         output_fps: Some(27.),
         pool_drops: 1,
@@ -90,6 +92,12 @@ pub(super) fn sample() -> CameraStatistics {
 fn t2762_independent_stream_rates_and_expired_latency() {
     let mut stats = sample();
     let live = lines(&stats);
+    assert_eq!(
+        live[0],
+        "Requested 60 FPS · Agreed 30 FPS · Camera2 capture 29.5 FPS"
+    );
+    stats.capture_fps = None;
+    assert!(lines(&stats)[0].ends_with("stale or unavailable"));
     assert!(live[1].contains("29.5 FPS · Virtual camera 27.0 FPS"));
     assert!(live[2].ends_with("2.0 / 10.0 ms"));
     assert!(live[3].contains("Skipped IDs 5 · Repeat writes 2"));
