@@ -3,6 +3,7 @@ from pathlib import Path
 import os
 import re
 import shlex
+import shutil
 import subprocess
 import tempfile
 import tomllib
@@ -36,23 +37,43 @@ class CiArtifactsTest(unittest.TestCase):
     def test_t1360_release_build_produces_every_advertised_rust_binary(self):
         workflow = (ROOT / '.github/workflows/build.yml').read_text()
         command = re.search(r'name: Build daemon and GUI\n\s+run: (.+)', workflow).group(1)
+        self.assertEqual(command, 'make build', 'T2828: use the locked release recipe')
         binaries = set(re.findall(r'target/release/(blent[\w-]*)', workflow)) - {'blent-usb-io'}
         self.assertEqual(binaries, {'blent', 'blent-gui', 'blent-audio', 'blent-usb-broker'})
         for stale in [False, True]:
             with self.subTest(stale=stale), tempfile.TemporaryDirectory() as temporary:
                 self.verify_build(Path(temporary), command, binaries, stale)
 
-    def verify_build(self, root, command, binaries, stale):
+    def workspace(self, root):
         (root / 'Cargo.toml').write_text('[workspace]\nmembers = ["host", "host/audio", "gui"]\nresolver = "2"\n')
         for package in ['host', 'host/audio', 'gui']:
             package_fixture(root, package)
+        for name in ['Makefile', 'packaging/linux-payload.conf', 'packaging/appimage/rust_build.py']:
+            (root/name).parent.mkdir(exist_ok=True, parents=True)
+            shutil.copy(ROOT/name, root/name)
+        for directory in ['evdi', 'accessory']:
+            folder = root/'host'/directory
+            folder.mkdir()
+            (folder/'Makefile').write_text('all:\n\tmkdir -p "$$(dirname "$(OUTPUT)")"\n'
+                                           '\tprintf "#!/bin/sh\\nexit 0\\n" > "$(OUTPUT)"\n'
+                                           '\tchmod +x "$(OUTPUT)"\n')
+
+    def verify_build(self, root, command, binaries, stale):
+        self.workspace(root)
         output = root / 'target/release'
         output.mkdir(parents=True)
         if stale:
             (output / 'blent-usb-broker').write_text('stale broker')
         env = dict(os.environ, CARGO_TARGET_DIR=str(root / 'target'), CARGO_NET_OFFLINE='true')
+        rejected = subprocess.run(shlex.split(command), cwd=root, env=env, text=True, capture_output=True)
+        self.assertNotEqual(rejected.returncode, 0)
+        self.assertIn('--locked', rejected.stderr)
+        self.assertFalse((root/'Cargo.lock').exists())
+        subprocess.run(['cargo', 'generate-lockfile', '--offline'], cwd=root, env=env, check=True)
         built = subprocess.run(shlex.split(command), cwd=root, env=env, text=True, capture_output=True)
         self.assertEqual(built.returncode, 0, built.stderr)
+        for helper in [root/'host/evdi/evdi_helper', output/'blent-usb-io']:
+            self.assertTrue(helper.is_file() and os.access(helper, os.X_OK))
         for binary in sorted(binaries):
             path = output / binary
             self.assertTrue(path.is_file(), f'T1360: CI omitted {binary}')

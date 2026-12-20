@@ -1,6 +1,10 @@
 """Linux CI must deliver its native executables and their coverage evidence."""
 from pathlib import Path
 import re
+import shutil
+import subprocess
+import tempfile
+import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,9 +28,27 @@ class HostArtifactTest(unittest.TestCase):
 
     def test_t1312_usb_helper_build_precedes_upload(self):
         workflow = WORKFLOW.read_text()
-        build = step('Build USB helper (T1312)')
-        self.assertIn('run: make build-usb-helper', build)
+        build = step('Build daemon and GUI')
+        self.assertIn('run: make build\n', build)
+        self.assertIn('build: build-helper build-usb-helper', (ROOT/'Makefile').read_text())
         self.assertLess(workflow.index(build), workflow.index(step('Upload host binaries')))
+
+    def test_t2828_every_uploaded_program_must_be_executable(self):
+        verify = step('Check Linux release executables')
+        command = ['bash', '-e', '-c', textwrap.dedent(verify.split('run: |', 1)[1])]
+        paths = re.findall(r'(?m)^            (\S+)$', step('Upload host binaries'))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'packaging').mkdir()
+            shutil.copy(ROOT/'packaging/linux-payload.conf', root/'packaging')
+            for name in paths:
+                (root/name).parent.mkdir(parents=True, exist_ok=True)
+                (root/name).touch(mode=0o755)
+            subprocess.run(command, cwd=root, check=True)
+            for name in paths:
+                (root/name).chmod(0o644)
+                self.assertNotEqual(subprocess.run(command, cwd=root).returncode, 0, name)
+                (root/name).chmod(0o755)
 
     def test_t1312_install_usb_build_headers(self):
         dependencies = step('Install system dependencies')

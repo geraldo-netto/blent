@@ -78,10 +78,7 @@ jobs:
         run: cargo check --locked -p blent --features accessory-transport --example secure_connection_fixture
 
       - name: Build daemon and GUI
-        run: cargo build --release
-
-      - name: Build USB helper (T1312)
-        run: make build-usb-helper
+        run: make build
 
       - name: Install coverage reporting tools (T497)
         run: |
@@ -110,9 +107,6 @@ jobs:
           rustup target add wasm32-unknown-unknown
           cargo check --locked -p blent-config --no-default-features --target wasm32-unknown-unknown
 
-      - name: Build EVDI helper
-        run: make build-helper
-
       - name: Enforce per-function C capture coverage (T497)
         run: "'${{ runner.temp }}/blent-coverage-venv/bin/python' scripts/coverage/capture_check.py '${{ runner.temp }}/blent-capture-coverage'"
 
@@ -132,6 +126,16 @@ jobs:
             ${{ runner.temp }}/blent-usb-coverage
             ${{ runner.temp }}/blent-rust-coverage
             ${{ runner.temp }}/blent-script-coverage
+
+      - name: Check Linux release executables
+        run: |
+          source packaging/linux-payload.conf
+          IFS=: read -ra programs <<< "$BLENT_PROGRAMS"
+          for name in "${programs[@]}" "$BLENT_USB_HELPER"; do
+            test -f "target/release/$name" && test -x "target/release/$name" || exit 1
+          done
+          test -f "host/evdi/$BLENT_DISPLAY_HELPER"
+          test -x "host/evdi/$BLENT_DISPLAY_HELPER"
 
       - name: Upload host binaries
         uses: actions/upload-artifact@v4
