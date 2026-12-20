@@ -133,7 +133,6 @@ their supporting artifacts there while the corresponding items still require the
 
 | id | status | severity | effort | description |
 | --- | --- | --- | --- | --- |
-| T2801 | open | low | small | T2784 preliminary coverage found scripts/install.sh restore_install_binary at 3/4. Verify rollback removes a newly published binary without a previous version while preserving existing binaries. |
 | T2802 | open | low | small | T2784 preliminary coverage found scripts/install.sh stage_notices at 4/6. Verify refusal to overwrite unmanaged notices during a source install and preservation of the original prefix. |
 | T2784 | open | low | small | The Mint host Python lacks NumPy and Tk. Run codec and visibility tooling with those dependencies and rerun the essential-script coverage gate after T2782 and T2783. T2792 verified Cinnamon T604 with Node.js 22.16.0 staged under /tmp. Include node and cargo-llvm-cov 0.8.7 on PATH. T2798 reran all 127 coverage tests successfully after adding the staged Cargo tool. |
 | T2753 | blocked | medium | medium | Await T2747–T2752 integration. Exercise the GUI and CLI on a fresh Linux installation over ADB and paired direct USB without permanent Blent camera or EVDI allocations. Start each resource with unrelated services stopped, then combine them and interrupt one at a time. Verify independent recovery, permission denial, ownership cleanup and the documented Xorg fallback. Update setup, doctor and removal instructions for existing boot configurations without overwriting user settings. |

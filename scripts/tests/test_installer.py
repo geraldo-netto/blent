@@ -337,6 +337,23 @@ install_debian_deps
 
 
 class InstallerPublicationTest(unittest.TestCase):
+    def test_t2801_rollback_removes_only_newly_published_binary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = InstallerTest()
+            source, installed = fixture.upgrade_fixture(Path(directory))
+            (installed / 'blent').unlink()
+            stub = """
+mv() {
+    if [[ $3 == */next/blent-gui ]]; then return 7; fi
+    command mv "$@"
+}
+"""
+            failed = fixture.install_fixture(source, installed, stub)
+            self.assertNotEqual(failed.returncode, 0)
+            self.assertEqual(set(installed.iterdir()), {installed / n for n in PROGRAMS if n != 'blent'})
+            for name in PROGRAMS[1:]:
+                self.assertEqual((installed / name).read_text(), 'old-' + name)
+
     def test_t1946_late_collision_keeps_complete_previous_binary_set(self):
         self.exercise_publication(collision=True)
 
