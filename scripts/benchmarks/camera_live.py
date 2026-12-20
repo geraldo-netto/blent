@@ -5,6 +5,8 @@ import sys
 import time
 import uuid
 from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from bisect import bisect_left
 
 from camera_decode import command
 from camera_present import Present
@@ -55,13 +57,36 @@ def pipe(case):
         private('rm', path)
 
 
+def relay(data, sink):
+    offsets, times = [0], [0]
+    with sink:
+        while chunk := data.read1(65536):
+            times.append(time.monotonic_ns())
+            offsets.append(offsets[-1]+len(chunk))
+            sink.write(chunk)
+            sink.flush()
+    return offsets, times
+
+
+def gaps(row, trace, reads):
+    offsets, times = trace
+    arrivals = [times[bisect_left(offsets, end)] for end in row['ends']]
+    for name, stamps in [('PTS', [t*1000 for t in row['pts_us']]),
+                         ('codec', row['received_ns']), ('USB', arrivals), ('reader', reads)]:
+        intervals = [(b-a)/1e6 for a, b in zip(stamps, stamps[1:])]
+        print(name, 'largest gap ms / index / max before final',
+              round(max(intervals), 2), intervals.index(max(intervals))+1,
+              round(max(intervals[:-1], default=0), 2))
+
+
 def segment(trial, camera, size='1280x720', seconds=8, rate=30):
     case = str(uuid.uuid4())
     cmd = command(1280, 720, 'software', False)
     cmd[-5:-5] = ['-fps_mode', 'passthrough']
     with pipe(case) as data:
         start(case, camera, size, seconds, rate)
-        with sp.Popen(cmd, stdin=data, stdout=sp.PIPE) as decoder:
+        with ThreadPoolExecutor(1) as pool, sp.Popen(cmd, stdin=sp.PIPE, stdout=sp.PIPE) as decoder:
+            trace = pool.submit(relay, data, decoder.stdin)
             while frame := decoder.stdout.read(SIZE):
                 trial.send(frame)
     row = result(case)
@@ -70,6 +95,7 @@ def segment(trial, camera, size='1280x720', seconds=8, rate=30):
     print(size, 'distinct PTS', row['distinct_pts'], 'decoded', len(trial.reads))
     if decoder.returncode or not row['retired'] or row['distinct_pts'] != len(trial.reads):
         raise ValueError('incomplete live stream')
+    gaps(row, trace.result(), trial.reads)
     trial.finish()
     return row
 

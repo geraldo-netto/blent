@@ -3667,3 +3667,23 @@ All emitted frames survived the fixed reader. The observed interruption
 and T2763 quality loss give no reason to switch geometry automatically.
 Keep bitrate-only adaptation and the normal 30 FPS default. These
 measurements apply to this tablet and do not set other devices' limits.
+
+### T2819 · Locate the long USB trial interval
+
+The live probe now reports cumulative encoded byte offsets, including
+codec configuration. The host timestamps the USB chunk containing the
+end of each frame before forwarding it to FFmpeg. Compare intervals
+within each clock domain. USB observations include pipe buffering.
+
+In two further hidden/visible pairs the largest reader gap was always
+between frames 235 and 236, the final pair. In the last run it was
+227.35/210.26 ms hidden/visible. Excluding that last interval the maxima
+were 39.90/58.53 ms. Maxima across the entire stream were 33.72/33.67 ms
+for PTS, 38.29/57.79 ms for codec output and 39.52/57.16 ms for USB.
+Both runs read all 236 frames. The visible run received 235 distinct
+framebuffer responses, consistent with a latest-frame preview.
+
+The long interval was downstream of USB during end-of-stream draining.
+The probe closes Camera2 before closing the FIFO and the raw AVC parser
+can wait for the next boundary or EOF. These measurements do not show
+recurring 200 ms stalls during continuous delivery.

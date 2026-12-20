@@ -13,6 +13,8 @@ final class TrialEncoder implements AutoCloseable {
     private boolean started;
     Surface surface;
     java.io.OutputStream live;
+    private long offset;
+    private final JSONArray ends = new JSONArray();
 
     TrialEncoder(Size size, JSONObject report, int rate) throws Exception {
         MediaFormat format = MediaFormat.createVideoFormat("video/avc", size.getWidth(), size.getHeight());
@@ -48,7 +50,9 @@ final class TrialEncoder implements AutoCloseable {
     }
 
     private void collect(MediaCodec.BufferInfo info, JSONArray times, JSONArray pts, JSONArray sizes) throws Exception {
+        offset += info.size;
         if (!isFrame(info)) return;
+        if (live != null) ends.put(offset);
         if (times.length() >= 4096) throw new IllegalStateException("Exceeded frame observation capacity");
         times.put(SystemClock.elapsedRealtimeNanos());
         pts.put(info.presentationTimeUs);
@@ -117,6 +121,7 @@ final class TrialEncoder implements AutoCloseable {
             .put("duration_s", seconds).put("capture_results", run.captures.get()).put("received_ns", times)
             .put("pts_us", pts).put("encoded_bytes", sizes);
         report.put("distinct_pts", distinct(pts));
+        if (live != null) report.put("ends", ends);
         if (times.length() == 0) throw new IllegalStateException("No encoded camera frames");
     }
 
