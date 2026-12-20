@@ -92,7 +92,10 @@ async fn cancellation() {
     assert!(rejected, "T1439 reused original input identity");
     assert!(no_late_input, "retired payload remained live in sink");
     assert_eq!(fixture::counts(), (1, 1));
-    assert!(fixture::calls().contains("mode i 1"));
+    assert!(
+        fixture::calls().contains("mode i 1"),
+        "T2822 restore acknowledged keyboard mode"
+    );
 }
 
 #[test]

@@ -161,6 +161,18 @@ static void randr_output(void)
     }
 }
 
+static void read_mode(void)
+{
+    FILE *file = fopen(getenv("BLENT_T2822_MODE"), "r");
+    int mode;
+    if (!file || fscanf(file, "%d", &mode) != 1)
+    {
+        abort();
+    }
+    fclose(file);
+    printf("i %d\n", mode);
+}
+
 int main(int argc, char **argv)
 {
     const char *tool = strrchr(argv[0], '/');
@@ -178,9 +190,9 @@ int main(int argc, char **argv)
     {
         puts("b true");
     }
-    else
+    else if (argc > 1 && strcmp(argv[argc - 1], "mode") == 0)
     {
-        puts("i 1");
+        read_mode();
     }
     return 0;
 }

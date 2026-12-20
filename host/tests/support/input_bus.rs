@@ -21,7 +21,10 @@ struct Keyboard {
 impl Keyboard {
     #[zbus(property, name = "mode")]
     fn mode(&self) -> i32 {
-        1
+        std::fs::read_to_string(self.root.join("mode"))
+            .unwrap()
+            .parse()
+            .unwrap()
     }
 
     #[zbus(property, name = "mode")]
@@ -41,6 +44,9 @@ impl Keyboard {
             .status()
             .map_err(|error| zbus::fdo::Error::IOError(error.to_string()))?;
         if status.success() {
+            // T2822. Read-only probes execute the fixture busctl in a different process.
+            std::fs::write(self.root.join("mode"), value.to_string())
+                .map_err(|error| zbus::fdo::Error::IOError(error.to_string()))?;
             Ok(())
         } else {
             Err(zbus::fdo::Error::Failed(format!(
@@ -81,6 +87,9 @@ pub fn run(root: &Path, mut command: Command) -> Output {
             .build()
             .await
             .unwrap();
+        let mode = root.join("mode");
+        std::fs::write(&mode, "1").unwrap();
+        command.env("BLENT_T2822_MODE", mode);
         command.env("DBUS_SESSION_BUS_ADDRESS", address);
         let result = tokio::process::Command::from(command)
             .output()
