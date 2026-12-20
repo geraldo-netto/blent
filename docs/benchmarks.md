@@ -3390,3 +3390,25 @@ p95 per chunk). ADD_ZERO_PACKET only on aligned chunks used 100 (34.339 ms,
 0.689 ms). Timing ends at callback before reading each reply. The fixture
 rejects partial completions and unsupported submission without replaying
 bytes. Keep production synchronous pending physical accessory confirmation.
+
+### T2511 · Bounded USB pipeline, 20 December 2026
+
+The T2510 guest also compares heap rings with flagged aligned writes on
+one high-speed loopback. Each slot owns both transfers until callbacks.
+At most four are outstanding per direction. The consumer waits 5 ms
+every tenth item before draining in submission order. CSV reports queue,
+depth, sequence, bytes, submission and ordered consumption ns since start.
+Use the 511-byte records as small control messages.
+
+| Depth | MiB/s | p95 submission gap ms | Consumption gaps over 5 ms | p95 control ms |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 17.60 | 5.730 | 10 | 0.623 |
+| 4 | 19.08 | 5.633 | 10 | 6.531 |
+
+All 100 records per pass matched order, size and contents. Each transfer
+has a 1500 ms timeout. Short or failed records abort the benchmark.
+The final outstanding reads were cancelled and drained before close and
+guest driver removal. Keep the supervised synchronous production worker.
+Queueing behind a stalled consumer cost more control latency than the
+throughput increase warrants here. Physical Android performance remains
+unmeasured.

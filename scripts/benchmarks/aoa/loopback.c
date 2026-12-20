@@ -132,6 +132,7 @@ static void sample(enum probe_storage mode, int pipes)
 
 #include "transfers.h"
 #include "terminator.h"
+#include "pipeline.h"
 
 int main(void)
 {
@@ -145,6 +146,8 @@ int main(void)
     probe_allocate(&buffers, usb.handle, PROBE_HEAP);
     terminators(0);
     terminators(1);
+    pipeline(1);
+    pipeline(4);
     accessory_require(probe_release(&buffers), "release heap");
     accessory_close(&usb);
     return 0;
