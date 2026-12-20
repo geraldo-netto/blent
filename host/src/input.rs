@@ -414,6 +414,11 @@ esac
     #[test]
     fn t247_connected_fixture_matches_production_response() {
         let config = super::InputConfig {
+            devices: blent_config::InputDevices {
+                touch: true,
+                pen: true,
+                pointer: true,
+            },
             virtual_width: 2960,
             virtual_height: 1848,
             ..Default::default()
@@ -1553,7 +1558,14 @@ fi
 
     #[test]
     fn t276_scaled_greeting_matches_android_fixture() {
-        let cfg = InputConfig::default();
+        let cfg = InputConfig {
+            devices: blent_config::InputDevices {
+                touch: true,
+                pen: true,
+                pointer: true,
+            },
+            ..Default::default()
+        };
         let mut current = settings("h264_nvenc");
         current.geometry.width = 1280;
         current.geometry.height = 800;

@@ -123,7 +123,14 @@ async fn owner_contract() {
         mapping_identity: None,
     };
     let original = owner.lifetime.completion();
-    let cfg = InputConfig::default();
+    let cfg = InputConfig {
+        devices: blent_config::InputDevices {
+            touch: true,
+            pen: true,
+            pointer: true,
+        },
+        ..Default::default()
+    };
     assert_eq!(
         owner
             .create_devices(&cfg, &DeviceIdentity::for_instance(0).unwrap())

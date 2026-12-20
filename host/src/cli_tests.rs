@@ -287,6 +287,12 @@ async fn t385_mode_persistence_does_not_block_runtime() {
     if isolated_config_test("cli_tests::t385_mode_persistence_does_not_block_runtime") {
         return;
     }
+    blent_config::storage::ConfigStore::default()
+        .update(|cfg| {
+            cfg.input_devices.pen = true;
+            Ok(())
+        })
+        .unwrap();
     let (sender, persistence) = mode_channel(false);
     sender.send(true).unwrap();
     drop(sender);
@@ -556,6 +562,7 @@ async fn t296_mode_changes_before_writer_start_are_persisted() {
     ] {
         blent_config::storage::ConfigStore::default()
             .update(|latest| {
+                latest.input_devices.pen = true;
                 latest.pen_only = saved;
                 Ok(())
             })
@@ -587,6 +594,10 @@ async fn t292_queued_first_settings_update_is_persisted() {
     }
     let saved = config::FileConfig {
         encoder: "libx264".into(),
+        input_devices: blent_config::InputDevices {
+            pen: true,
+            ..Default::default()
+        },
         ..Default::default()
     };
     blent_config::storage::ConfigStore::default()

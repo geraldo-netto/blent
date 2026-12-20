@@ -577,6 +577,7 @@ fn t332_t321_invalid_display_draft_explains_error_before_save() {
 #[test]
 fn t288_pen_mode_dependency_holds_in_both_toggle_orders() {
     let (_settings_directory, mut app) = settings_test_app(Tab::Display);
+    app.draft.edited.input_devices.pen = true;
     let ctx = egui::Context::default();
     let pen = "Pen tablet (stylus, pressure, tilt)";
     let mode = "Graphics tablet instead of a second screen";
@@ -675,6 +676,14 @@ fn t344_pen_toggle_save_reload_and_discard_preserve_pointer() {
     let root = tempfile::tempdir().unwrap();
     let (_settings_directory, mut app) = settings_test_app(Tab::Display);
     app.store = ConfigStore::new(root.path().join("config.toml"));
+    app.draft.edited.input_devices.pen = true;
+    app.draft.edited.input_devices.pointer = true;
+    app.store
+        .update(|cfg| {
+            cfg.input_devices = app.draft.edited.input_devices;
+            Ok(())
+        })
+        .unwrap();
     app.draft.saved = app.draft.edited.clone();
     let ctx = egui::Context::default();
     click_settings_text(
@@ -2180,9 +2189,11 @@ fn t015_unwritable_uinput_is_visible_even_when_evdi_is_ready() {
         uinput_ok: false,
         ..Default::default()
     };
-    assert!(needs_system_setup(&status, &FileConfig::default()));
+    let mut cfg = FileConfig::default();
+    cfg.input_devices.touch = true;
+    assert!(needs_system_setup(&status, &cfg));
     status.uinput_ok = true;
-    assert!(!needs_system_setup(&status, &FileConfig::default()));
+    assert!(!needs_system_setup(&status, &cfg));
     status.uinput_ok = false;
     assert!(!needs_system_setup(
         &status,

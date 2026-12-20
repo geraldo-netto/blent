@@ -151,11 +151,7 @@ impl InputDevices {
 
 impl Default for InputDevices {
     fn default() -> Self {
-        Self {
-            touch: true,
-            pen: true,
-            pointer: true,
-        }
+        Self::NONE
     }
 }
 
@@ -648,6 +644,36 @@ mod tests {
     }
 
     #[test]
+    fn t2768_virtual_input_requires_explicit_choices() {
+        assert_eq!(FileConfig::default().input_devices, InputDevices::NONE);
+        for mask in 0..8 {
+            let selected = InputDevices {
+                touch: mask & 1 != 0,
+                pen: mask & 2 != 0,
+                pointer: mask & 4 != 0,
+            };
+            let mut text = String::new();
+            for (name, enabled) in [
+                ("touch", selected.touch),
+                ("pen", selected.pen),
+                ("pointer", selected.pointer),
+            ] {
+                if enabled {
+                    text.push_str(&format!("input_{name} = true\n"));
+                }
+            }
+            let cfg: FileConfig = toml::from_str(&text).unwrap();
+            assert_eq!(cfg.input_devices, selected);
+            assert_eq!(selected.any_device(), selected.pen || selected.touch);
+            let saved = toml::to_string(&cfg).unwrap();
+            assert_eq!(
+                toml::from_str::<FileConfig>(&saved).unwrap().input_devices,
+                selected
+            );
+        }
+    }
+
+    #[test]
     fn t2196_partial_device_settings_default_and_unknown_or_bad_values_fail() {
         let config: FileConfig = toml::from_str("input_pen = false").unwrap();
         assert_eq!(
@@ -888,7 +914,8 @@ mod tests {
 
     #[test]
     fn t017_merge_preserves_external_changes_and_applies_only_user_edits() {
-        let baseline = FileConfig::default();
+        let mut baseline = FileConfig::default();
+        baseline.input_devices.touch = true;
         let edited = FileConfig {
             fps: 90,
             input_devices: crate::InputDevices {

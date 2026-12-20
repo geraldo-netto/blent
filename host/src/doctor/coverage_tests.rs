@@ -104,7 +104,8 @@ fn t497_module_diagnostics_use_supplied_files_without_loading_drivers() {
     let root = directory.path();
     std::fs::create_dir_all(root.join("sys/devices/evdi")).unwrap();
     std::fs::create_dir_all(root.join("dev")).unwrap();
-    let cfg = FileConfig::default();
+    let mut cfg = FileConfig::default();
+    cfg.input_devices.touch = true;
     let mut report = Report::new();
     check_modules_at(&mut report, &cfg, root);
     assert_eq!(report.failures, 2);

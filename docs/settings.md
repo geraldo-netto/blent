@@ -132,7 +132,7 @@ The tray controls the running daemon.
 The opt-in **Touch/mouse input preview** chooses a host monitor and either touch or
 finger-driven mouse input. Its saved `[direct_input]` table contains `monitor`
 (the selected monitor identity) and `mode` (`touch` or `direct_mouse`). The table
-is absent by default. Root settings `input_touch` and `input_mouse` both default
+is absent by default. Root setting `input_touch` defaults to `false` and `input_mouse` defaults
 to `true`; the selected mode must be enabled. Save and restart display sharing
 to apply changes. This Windows preview still requires physical tablet acceptance;
 stylus input is unavailable. It does not select ADB versus direct USB transport.
@@ -282,8 +282,9 @@ device before any mode switch, reset, or interface claim.
   independent slots and busy-card fallback. Multiple physical tablets have not
   been validated; maintainer testing of that setup is outside the current scope (T382).
 - **Input devices** — `input_touch`, `input_pen`, `input_pointer`: which
-  virtual devices the desktop sees while a tablet is attached. All on by
-  default; turn off what you do not use. On Cinnamon/X11, Blent keeps the
+  virtual devices the desktop sees while a tablet is attached. Each defaults
+  to off. Existing explicit values are preserved. If you relied on omitted keys,
+  enable the devices you want in Settings and restart display sharing. On Cinnamon/X11, Blent keeps the
   mouse visible while its touchscreen exists, including during touch input.
   Other desktops retain their own cursor policy; an unavailable Cinnamon
   policy produces a daemon warning. The virtual pointer requires Pen;

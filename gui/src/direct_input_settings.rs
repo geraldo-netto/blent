@@ -110,7 +110,7 @@ mod tests {
             input_devices: blent_config::InputDevices {
                 pen: false,
                 pointer: false,
-                ..Default::default()
+                touch: true,
             },
             ..Default::default()
         };
@@ -166,7 +166,7 @@ mod tests {
                 input_devices: blent_config::InputDevices {
                     pen: false,
                     pointer: false,
-                    ..Default::default()
+                    touch: true,
                 },
                 ..Default::default()
             };

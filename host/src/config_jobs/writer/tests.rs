@@ -101,6 +101,7 @@ async fn t385_settings_and_mode_transactions_share_one_ordered_worker() {
             Ok(())
         }),
         second.update(|cfg| {
+            cfg.input_devices.pen = true;
             cfg.pen_only = true;
             Ok(())
         }),

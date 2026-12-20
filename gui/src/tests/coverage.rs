@@ -341,6 +341,8 @@ fn t497_setup_and_lifecycle_actions_use_private_stub_commands() {
         return;
     }
     let (_settings_directory, mut app) = settings_test_app(Tab::Settings);
+    app.draft.edited.input_devices.touch = true;
+    app.draft.saved.input_devices.touch = true;
     let ctx = egui::Context::default();
     use blent_config::display_capacity::Observation;
     for evdi in [
