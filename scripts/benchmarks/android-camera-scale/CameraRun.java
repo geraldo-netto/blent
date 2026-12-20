@@ -63,7 +63,7 @@ final class CameraRun implements AutoCloseable {
         };
     }
 
-    void start(CameraCharacteristics caps) throws Exception {
+    void start(CameraCharacteristics caps, int rate) throws Exception {
         CaptureRequest.Builder request = device.createCaptureRequest(CameraDevice.TEMPLATE_RECORD);
         request.addTarget(target);
         CameraCaptureSession.CaptureCallback counter = new CameraCaptureSession.CaptureCallback() {
@@ -79,9 +79,9 @@ final class CameraRun implements AutoCloseable {
         }
         Range<Integer> selected = null;
         for (Range<Integer> range : caps.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES)) {
-            if (range.contains(30) && (selected == null || range.getLower() > selected.getLower())) selected = range;
+            if (range.contains(rate) && (selected == null || range.getLower() > selected.getLower())) selected = range;
         }
-        if (selected == null) throw new IllegalArgumentException("30 fps unavailable");
+        if (selected == null) throw new IllegalArgumentException(rate + " fps unavailable");
         request.set(CaptureRequest.CONTROL_AE_TARGET_FPS_RANGE, selected);
         session.setRepeatingRequest(request.build(), counter, handler);
     }

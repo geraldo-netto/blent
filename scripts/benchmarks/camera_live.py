@@ -21,10 +21,10 @@ def private(*args):
     return shell('run-as', APP, *args)
 
 
-def start(case, camera, size, seconds):
+def start(case, camera, size, seconds, rate):
     shell('am', 'start-foreground-service', '-n', APP+'/.ScaleTrial',
           '--es', 'case', case, '--es', 'camera', camera, '--es', 'input', size,
-          '--es', 'output', size, '--ei', 'seconds', str(seconds), '--ez', 'live', 'true')
+          '--es', 'output', size, '--ei', 'seconds', str(seconds), '--ez', 'live', 'true', '--ei', 'rate', str(rate))
 
 
 def result(case):
@@ -55,12 +55,12 @@ def pipe(case):
         private('rm', path)
 
 
-def segment(trial, camera, size='1280x720', seconds=8):
+def segment(trial, camera, size='1280x720', seconds=8, rate=30):
     case = str(uuid.uuid4())
     cmd = command(1280, 720, 'software', False)
     cmd[-5:-5] = ['-fps_mode', 'passthrough']
     with pipe(case) as data:
-        start(case, camera, size, seconds)
+        start(case, camera, size, seconds, rate)
         with sp.Popen(cmd, stdin=data, stdout=sp.PIPE) as decoder:
             while frame := decoder.stdout.read(SIZE):
                 trial.send(frame)
@@ -71,6 +71,7 @@ def segment(trial, camera, size='1280x720', seconds=8):
     if decoder.returncode or not row['retired'] or row['distinct_pts'] != len(trial.reads):
         raise ValueError('incomplete live stream')
     trial.finish()
+    return row
 
 
 @contextmanager

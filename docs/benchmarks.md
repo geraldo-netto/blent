@@ -3643,3 +3643,27 @@ identify a particular camera frame at scanout. The component trial showed
 occasional export gaps in both conditions and no growing preview queue.
 It does not reproduce the whole Cameras tab or isolate the source of the
 largest gaps.
+
+### T2807 · Live camera transitions with one reader
+
+Use the T2754 consent and USB setup above and run
+`python3 scripts/benchmarks/camera_transitions.py /dev/video20 1`.
+The guest APK checks the requested Camera2 size and AE range and encoder
+size/rate. The host keeps one 1280×720 YU12 writer and one reader open.
+Each five-second case closes its camera and codec before the next request.
+The probe explicitly requests the final high mode after an unsupported
+641×361 size is rejected by the camera size check.
+
+| RugKing request | Distinct PTS / exact reads | PTS FPS | Reader interval p50 / p95 (ms) | Gap since previous read (ms) |
+|---|---:|---:|---:|---:|
+| 720p30, 3 Mbps | 146 / 146 | 29.91 | 33.50 / 38.06 | — |
+| 360p15, 1.5 Mbps | 74 / 74 | 15.00 | 66.67 / 67.97 | 1157 |
+| Manual 720p30 after rejection | 144 / 144 | 29.70 | 33.33 / 37.16 | 1458 |
+
+The encoder timestamp gaps were 1330 and 1588 ms. These are whole
+close/reopen trials including service startup, ADB orchestration, FIFO
+setup and decoder replacement. They do not measure an in-place switch.
+All emitted frames survived the fixed reader. The observed interruption
+and T2763 quality loss give no reason to switch geometry automatically.
+Keep bitrate-only adaptation and the normal 30 FPS default. These
+measurements apply to this tablet and do not set other devices' limits.

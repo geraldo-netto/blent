@@ -17,9 +17,9 @@ final class TrialEncoder implements AutoCloseable {
     TrialEncoder(Size size, JSONObject report, int rate) throws Exception {
         MediaFormat format = MediaFormat.createVideoFormat("video/avc", size.getWidth(), size.getHeight());
         format.setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface);
-        format.setInteger(MediaFormat.KEY_BIT_RATE, 3000000);
+        format.setInteger(MediaFormat.KEY_BIT_RATE, rate == 15 ? 1500000 : 3000000);
         format.setInteger(MediaFormat.KEY_FRAME_RATE, rate);
-        if (rate == 60) format.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, 60f);
+        if (rate != 30) format.setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, (float)rate);
         format.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1);
         format.setInteger(MediaFormat.KEY_PROFILE, MediaCodecInfo.CodecProfileLevel.AVCProfileBaseline);
         codec = MediaCodec.createEncoderByType("video/avc");

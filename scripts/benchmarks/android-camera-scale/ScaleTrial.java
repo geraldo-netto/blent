@@ -83,6 +83,15 @@ public final class ScaleTrial extends Service {
         } finally { Os.close(fd); }
     }
 
+    private static int liveRate(Intent intent, boolean burst, boolean pattern) {
+        if (!intent.hasExtra("rate")) return burst ? 60 : 30;
+        if (burst || pattern || !intent.getBooleanExtra("live", false))
+            throw new IllegalArgumentException("Only regular live sessions accept a rate");
+        int rate = intent.getIntExtra("rate", 0);
+        if (rate != 15 && rate != 30) throw new IllegalArgumentException("Expected 15 or 30 FPS");
+        return rate;
+    }
+
     private void measure(Intent intent, JSONObject report) throws Exception {
         report.put("case", intent.getStringExtra("case"));
         String camera = intent.getStringExtra("camera");
@@ -104,7 +113,9 @@ public final class ScaleTrial extends Service {
         boolean burst = intent.getBooleanExtra("burst", false);
         if (burst) requireBurst(characteristics, input, pattern, scale);
         report.put("burst", burst);
-        try (TrialEncoder encoder = new TrialEncoder(output, report, burst ? 60 : 30)) {
+        int rate = liveRate(intent, burst, pattern);
+        report.put("rate", rate);
+        try (TrialEncoder encoder = new TrialEncoder(output, report, rate)) {
             if (pattern) {
                 writePattern(encoder, input, output, report);
                 return;
@@ -161,7 +172,7 @@ public final class ScaleTrial extends Service {
             try (CameraScale gl = scale ? new CameraScale(encoder.surface, input, output) : null;
                  CameraRun run = new CameraRun(manager, camera, gl == null ? encoder.surface : gl.input(), report.getBoolean("burst"))) {
                 if (gl != null) gl.listen(run.handler);
-                run.start(characteristics);
+                run.start(characteristics, report.getInt("rate"));
                 encoder.observe(run, gl, seconds, delay, report);
             }
     }
