@@ -234,7 +234,7 @@ fn t489_private_signing_and_local_outputs_stay_out_of_git() {
 fn t034_ci_propagates_helper_build_failure_and_ships_helper() {
     let yaml = std::fs::read_to_string(repo().join(".github/workflows/build.yml")).unwrap();
     let step = yaml
-        .split("- name: Build EVDI helper")
+        .split("- name: Build daemon and GUI")
         .nth(1)
         .unwrap()
         .lines()
