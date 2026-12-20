@@ -3719,3 +3719,73 @@ or sustained reduction of the export rate. These trials cannot attribute
 the original report to a specific cause. They exercise a separate USB
 probe and software decoder, so results need not transfer to every tablet,
 transport or compositor.
+
+### T2753 · Installed Linux seat, 20 December 2026
+
+Start with the unpacked T2749 directory, a release build from `make build`
+and a matching v4l2loopback-ctl. This fixture uses the test machine's
+x86-64 Ubuntu-family paths, GNU-prefixed coreutils, compressed modules
+and Xorg/Mesa libraries. Use the same kernel as the running build host.
+The initramfs contains a test-only polkit rule and a console with root
+access. Keep it private and disposable. The default run forwards no USB.
+
+```sh
+set -eo pipefail
+out=$(bash scripts/benchmarks/installed-seat-guest.sh "$T2749_DIRECTORY" "$V4L2LOOPBACK_CTL")
+root=${out#Guest root }
+timeout 80 qemu-system-x86_64 -machine accel=kvm -cpu host -smp 4 -m 4096 \
+  -nodefaults -no-user-config -device virtio-vga -device virtio-keyboard-pci \
+  -device virtio-tablet-pci -device qemu-xhci,id=usb -nographic -serial stdio \
+  -monitor none -net none -no-reboot -kernel "$KERNEL" -initrd "$root.cpio" \
+  -append 'console=ttyS0 quiet rdinit=/init panic=-1' | tee "$root.log"
+grep '^GUEST_READY' "$root.log"
+```
+
+Linux 7.0.0-48 booted Xorg at 1280×800 using llvmpipe. The unprivileged
+user installation launched Blent. Doctor and the display helper reported
+the next-boot Xorg fallback. With no authentication agent, pkexec denied
+webcam provisioning and both kernel modules remained absent
+(`ZERO_CAPACITY`). After guest-only authorization of the webcam helper,
+the user opened and locked both nodes immediately. The module unloaded,
+the input device list stayed unchanged and EVDI remained absent
+(`GUEST_READY`). There was no systemd user manager or interactive agent.
+
+For a supervised run, omit the timeout and pipe, add `blent_console=1`
+to the kernel arguments and use a private QEMU monitor. Forward only
+the consenting tablet after releasing its host connection. Run commands
+as `trial` inside the guest. Start each lens with the display daemon stopped
+and both modules absent. For example, use the following in the guest shell.
+
+```sh
+trial blent cameras --serial "$SERIAL" --lens front --width 640 --height 480 --fps 30 &
+cam=$!
+trial timeout 6 ffmpeg -loglevel error -f v4l2 -i /dev/video0 -frames:v 8 \
+  -vf signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=- -f null -
+kill -INT "$cam"
+wait "$cam"
+trial bash -c 'exec 6<>/dev/video0 7<>/dev/video1 && flock -xn 6 && flock -xn 7'
+```
+
+Use rear and video1 for Rear. For direct USB disable debugging, compare
+both public fingerprints and approve on each side. Replace `--serial "$SERIAL"`
+with `--usb-peer "$PEER"` and select **Start camera** on the tablet for
+each request. Check for an active decoder and changing luma because
+the waiting output can supply black frames. No footage was saved.
+
+* ADB delivered eight frames per lens. An independent reader held the
+  device busy across Front Stop. The physical unplug during Rear retired
+  the decoder and preserved unrelated virtual input. After reconnection,
+  Stop released the writer locks and no reverse mappings remained. An
+  explicit Rear restart delivered another eight frames.
+* The GUI discovered the tablet. QEMU needed USB reattachment during
+  accessory enumeration. A guest control client requested a fresh connection
+  and approved the verified peer once. Direct Front delivered eight frames
+  and released both locks. Direct Rear delivered eight frames while the
+  display helper refused Xorg hot-add and eight more after daemon exit.
+  The shell waited on a background command list during Rear shutdown.
+  The exact CLI signal recipient and lock release were unverified at VM exit.
+
+The virtio Xorg seat lacked the PRIME output needed for an extended desktop.
+Live combined output, interactive denial and full GUI lifecycle acceptance
+remain outstanding. The separate kernel-only trial above covers driver
+coexistence.
