@@ -56,6 +56,63 @@ class ControlBackpressureTest {
         fun recover(): Socket = connect().also { it.open(); it.greet() }
     }
 
+    @Test fun t2846ModeCommandsBelongToTheAuthenticatedOriginalSocket() {
+        val connection = Connection()
+        val control = connection.capture.control
+        val first = connection.connect().also { it.open() }
+        val command = """{"status":"tablet_resolution_request","id":1,"revision":2,"resolution":null}"""
+        try {
+            first.listener.onMessage(first, command)
+            assertNull(control.tabletResolutionLink.value)
+            first.greet()
+            first.listener.onMessage(first, command)
+            val original = checkNotNull(control.tabletResolutionLink.value)
+            assertEquals(TabletResolutionRequest(1, 2, null), original.request)
+            control.disconnect()
+            val replacement = connection.recover()
+            first.listener.onMessage(first, command)
+            control.withTabletResolutionLink(original) { fail("old command applied") }
+            control.sendTabletResolution(original.owner, JSONObject().put("type", "tablet_resolution_state"))
+            assertNull(control.tabletResolutionLink.value?.request)
+            assertFalse("tablet_resolution_state" in replacement.types())
+        } finally { control.disconnect() }
+    }
+
+    @Test fun t2846ForegroundBindingPublishesAndConsumesAuthenticatedWindowRequests() {
+        val window = Robolectric.buildActivity(android.app.Activity::class.java).create()
+        val activity = window.get()
+        val connection = Connection()
+        val socket = connection.recover()
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)
+        val policy = ActivityWindowPolicy(activity, Prefs(activity))
+        val binding = ActivityResolutionBinding(activity.getSystemService(android.hardware.display.DisplayManager::class.java),
+            scope, connection.capture.control, policy)
+        try {
+            binding.start()
+            binding.start()
+            binding.focus(true)
+            val ui = shadowOf(android.os.Looper.getMainLooper())
+            ui.idle()
+            val revision = socket.accepted.last().getLong("revision")
+            socket.listener.onMessage(socket, """{"status":"tablet_resolution_request","id":1,"revision":$revision,"resolution":null}""")
+            ui.idleFor(java.time.Duration.ofSeconds(3))
+            val report = socket.accepted.last()
+            assertEquals("applied", report.getString("result"))
+            assertTrue(report.getBoolean("available"))
+            assertTrue(binding.refreshRates.value.isNotEmpty())
+            binding.onDisplayChanged(-1)
+            binding.onDisplayAdded(policy.display().displayId)
+            binding.onDisplayRemoved(policy.display().displayId)
+            binding.focus(false)
+            assertFalse(socket.accepted.last().getBoolean("available"))
+        } finally {
+            binding.stop()
+            binding.stop()
+            connection.capture.control.disconnect()
+            window.destroy()
+        }
+    }
+
     @Suppress("DEPRECATION")
     @Test fun t1933_configurationChangeRefreshesTheNextHandshake() {
         val activity = Robolectric.buildActivity(MainActivity::class.java).create()

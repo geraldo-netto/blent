@@ -28,36 +28,55 @@ internal class ActivityWindowPolicy(private val activity: Activity, private val 
         requestRefreshRate(prefs.displayRefreshRate)
     }
 
+    @Suppress("DEPRECATION")
+    fun display(): android.view.Display = activity.windowManager.defaultDisplay
+
+    private var selectedResolution: PanelPixels? = null
+    private var refreshOnly = false
+
     fun supportedDisplayModes(): List<android.view.Display.Mode> {
-        // This WindowManager belongs to the activity's display, including before attachment.
-        @Suppress("DEPRECATION")
-        val disp = activity.windowManager.defaultDisplay
-        val current = disp.mode
-        return disp.supportedModes.filter {
-            it.physicalWidth == current.physicalWidth && it.physicalHeight == current.physicalHeight
-        }
+        val display = display()
+        return modesAt(display, display.mode.pixels())
     }
 
-    /** Prefer the requested rate at the current resolution; Android has the final say. */
-    fun requestRefreshRate(refreshRate: Float) {
-        try {
-            val best = if (refreshRate == 0f) null else
-                supportedDisplayModes().minByOrNull { abs(it.refreshRate - refreshRate) }
+    private fun modesAt(display: android.view.Display, pixels: PanelPixels?) =
+        display.supportedModes.filter { pixels != null && it.pixels() == pixels }
 
-            // Reassigning the same LayoutParams instance can be ignored, so
-            // apply the change through an explicit set.
+    fun selectResolution(resolution: PanelPixels?): Boolean {
+        if (resolution == null && selectedResolution != null) {
+            // A mode ID at the former size would pin that resolution after clearing it.
+            refreshOnly = true
+            selectedResolution = null
+        }
+        if (!requestDisplayMode(prefs.displayRefreshRate, resolution)) return false
+        selectedResolution = resolution
+        return true
+    }
+
+    fun requestRefreshRate(refreshRate: Float) {
+        requestDisplayMode(refreshRate, selectedResolution)
+    }
+
+    private fun bestMode(refreshRate: Float, resolution: PanelPixels?): android.view.Display.Mode? {
+        val display = display()
+        if (refreshRate == 0f && resolution == null) return null
+        val rate = if (refreshRate == 0f) display.mode.refreshRate else refreshRate
+        return modesAt(display, resolution ?: display.mode.pixels()).minByOrNull { abs(it.refreshRate - rate) }
+    }
+
+    private fun requestDisplayMode(refreshRate: Float, resolution: PanelPixels?): Boolean = try {
+        val best = bestMode(refreshRate, resolution)
+        if (resolution != null && best == null) false else {
             val lp = activity.window.attributes
-            lp.preferredDisplayModeId = best?.modeId ?: 0
+            lp.preferredDisplayModeId = if (refreshOnly && resolution == null) 0 else best?.modeId ?: 0
             lp.preferredRefreshRate = best?.refreshRate ?: 0f
             activity.window.attributes = lp
-
-            android.util.Log.i(
-                "Blent",
-                "Requested display mode ${lp.preferredDisplayModeId} @ ${lp.preferredRefreshRate}Hz"
-            )
-        } catch (e: Exception) {
-            android.util.Log.w("Blent", "Could not request a refresh rate: ${e.message}")
+            android.util.Log.i("Blent", "Requested display mode ${lp.preferredDisplayModeId} @ ${lp.preferredRefreshRate}Hz")
+            true
         }
+    } catch (e: Exception) {
+        android.util.Log.w("Blent", "Could not request a display mode: ${e.message}")
+        false
     }
 
     /**

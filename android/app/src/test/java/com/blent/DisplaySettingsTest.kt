@@ -67,6 +67,27 @@ class DisplaySettingsTest {
             mode(102, current.physicalWidth * 2, current.physicalHeight * 2, 60f))
     }
 
+    @Test fun t2846ExplicitResolutionUsesTheWindowPreferenceAndDefaultRestoresRefreshPolicy() {
+        installModes()
+        val controller = Robolectric.buildActivity(MainActivity::class.java).create()
+        try {
+            val activity = controller.get()
+            val policy = activity.windowPolicy
+            val inventory = checkNotNull(PanelInventory.read(policy.display()))
+            val larger = inventory.alternatives.single { it != inventory.current }
+            assertTrue(policy.selectResolution(larger))
+            assertEquals(102, activity.window.attributes.preferredDisplayModeId)
+            assertFalse(policy.selectResolution(PanelPixels(1, 1)))
+            activity.onWindowFocusChanged(true)
+            assertEquals(102, activity.window.attributes.preferredDisplayModeId)
+            assertTrue(policy.selectResolution(null))
+            assertEquals(0, activity.window.attributes.preferredDisplayModeId)
+            activity.onWindowFocusChanged(true)
+            assertEquals(0, activity.window.attributes.preferredDisplayModeId)
+            assertEquals(60f, activity.window.attributes.preferredRefreshRate, 0f)
+        } finally { controller.destroy() }
+    }
+
     @Test fun t349_newActivityDefaultsToHalfBrightness() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).create()
         try {

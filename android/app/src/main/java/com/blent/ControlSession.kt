@@ -68,6 +68,24 @@ internal class ControlSession(
     @Volatile private var isConnected = false
     private val authenticatedControl = MutableStateFlow(false)
     val controlConnected = authenticatedControl.asStateFlow()
+    private val resolutionLink = MutableStateFlow<TabletResolutionLink?>(null)
+    val tabletResolutionLink = resolutionLink.asStateFlow()
+
+    fun withTabletResolutionLink(link: TabletResolutionLink?, action: () -> Unit) = synchronized(lock) {
+        if (link === resolutionLink.value) action()
+    }
+
+    fun sendTabletResolution(owner: Any, update: JSONObject) = synchronized(lock) {
+        if (owner === resolutionLink.value?.owner) enqueue(update)
+    }
+
+    private fun receiveTabletResolution(source: WebSocket, message: JSONObject) {
+        val link = resolutionLink.value ?: return
+        if (link.owner !== source) return
+        val request = TabletResolutionRequest.read(message) ?: return
+        if (request.id > (link.request?.id ?: 0L)) resolutionLink.value = link.copy(request = request)
+    }
+
     private val connection = MutableStateFlow(ControlConnection())
     val connectionState = connection.asStateFlow()
     private var reconnectJob: Job? = null
@@ -188,6 +206,10 @@ internal class ControlSession(
 
     // Process one original control message; hints do not grant authentication.
     private fun receiveControl(source: WebSocket, message: JSONObject) {
+        if (message.optString("status") == "tablet_resolution_request") {
+            receiveTabletResolution(source, message)
+            return
+        }
         if (message.optString("status") == "settings_rejected") { settings.reject(message); return }
         greeting.applyInput(message)
         if (source !== webSocket) return
@@ -245,6 +267,7 @@ internal class ControlSession(
         capabilities.reset()
         greeting.resetFormat()
         connection.value = ControlConnection()
+        resolutionLink.value = null
         authenticatedControl.value = false
     }
 
@@ -252,6 +275,7 @@ internal class ControlSession(
         if (source !== webSocket || !isConnected || message.optString("status") != "connected") return
         if (!panel.publishPending()) return
         connection.value = ControlConnection(true, StreamTransport.from(message.optString("transport")))
+        if (resolutionLink.value == null) resolutionLink.value = TabletResolutionLink(source)
         authenticatedControl.value = true
     }
 

@@ -30,6 +30,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var powerBinding: StreamingPowerBinding
     internal lateinit var windowPolicy: ActivityWindowPolicy; private set
     private lateinit var nfc: NfcReadOwner
+    private lateinit var tabletResolution: ActivityResolutionBinding
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -51,9 +52,11 @@ class MainActivity : ComponentActivity() {
         windowPolicy = ActivityWindowPolicy(this, prefs)
         windowPolicy.applyDisplaySettings()
         windowPolicy.applyOrientation()
+        val tablet = TabletControl(capabilities = { width, height, fps -> RemoteMetadata.report(applicationContext, width, height, fps) })
+        tabletResolution = ActivityResolutionBinding(getSystemService(android.hardware.display.DisplayManager::class.java),
+            lifecycleScope, tablet.control, windowPolicy)
         session = SessionCoordinator(prefs, { runOnUiThread(it) },
-            videoReceiver = RemoteDisplay(applicationContext),
-            tablet = TabletControl(capabilities = { width, height, fps -> RemoteMetadata.report(applicationContext, width, height, fps) }))
+            videoReceiver = RemoteDisplay(applicationContext), tablet = tablet)
         reportNativeResolution()
         setContent {
             BlentTheme {
@@ -67,7 +70,7 @@ class MainActivity : ComponentActivity() {
                     settings = session.settings,
                     onSurfaceReady = session::surfaceReady,
                     onSurfaceDestroyed = session::surfaceDestroyed,
-                    displayRefreshRates = windowPolicy.supportedDisplayModes().map { it.refreshRate },
+                    displayRefreshRates = tabletResolution.refreshRates.collectAsState().value,
                     onSettingsEvent = ::settingsEvent,
                     connectionControls = { ConnectionControls(connection, configuredConnection, savedComputers) },
                     cameraControls = { CameraControls(cameras, cameraAccess); AudioControls(microphone, microphoneAccess); AudioControls(speakers, speakerAccess); NfcSettings(nfcOwner, nfcPreferences) },
@@ -130,6 +133,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
+        tabletResolution.focus(hasFocus)
         if (hasFocus) {
             windowPolicy.enableImmersiveMode()
             windowPolicy.applyDisplaySettings()
@@ -141,6 +145,7 @@ class MainActivity : ComponentActivity() {
         cameraPermission.attach()
         microphonePermission.attach()
         windowPolicy.start()
+        tabletResolution.start()
         startWindowWake()
         powerBinding.start(session.powerDemandNow(), session.powerDemandUpdates())
         session.checkUpdate {
@@ -173,14 +178,14 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         displayObservation?.cancel(); displayObservation = null
         reportCleanup(cleanupAll(cameraPermission::detach, microphonePermission::detach,
-            { super.onStop() }, { windowPolicy.stop() }, { powerBinding.stop() }, { session.stop() }))
+            { super.onStop() }, { tabletResolution.stop() }, { windowPolicy.stop() }, { powerBinding.stop() }, { session.stop() }))
     }
 
     override fun onDestroy() {
         displayObservation?.cancel(); displayObservation = null
         reportCleanup(cleanupAll(cameraPermission::retire, microphonePermission::retire,
             { if (::powerBinding.isInitialized) powerBinding.stop() },
-            { super.onDestroy() }, { windowPolicy.stop() }))
+            { tabletResolution.stop() }, { super.onDestroy() }, { windowPolicy.stop() }))
     }
 
     private fun reportCleanup(failures: List<Exception>) {
