@@ -3,6 +3,7 @@ package com.blent
 import android.hardware.display.DisplayManager
 import android.os.Handler
 import android.os.Looper
+import android.view.Display
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -17,6 +18,7 @@ internal class ActivityResolutionBinding(
     private val scope: CoroutineScope,
     private val control: ControlSession,
     private val window: ActivityWindowPolicy,
+    private val reportGeometry: (Display) -> Unit,
 ) : DisplayManager.DisplayListener {
     private val resolution = TabletResolution({ PanelInventory.read(window.display()) },
         window::selectResolution, control::sendTabletResolution)
@@ -52,8 +54,10 @@ internal class ActivityResolutionBinding(
     fun focus(active: Boolean) = resolution.focus(active)
 
     override fun onDisplayChanged(displayId: Int) {
-        if (displayId != window.display().displayId) return
+        val display = window.display()
+        if (displayId != display.displayId) return
         rates.value = currentRates()
+        reportGeometry(display)
         resolution.observe()
     }
 

@@ -7,7 +7,6 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
-import kotlin.math.roundToInt
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -31,6 +30,7 @@ class MainActivity : ComponentActivity() {
     internal lateinit var windowPolicy: ActivityWindowPolicy; private set
     private lateinit var nfc: NfcReadOwner
     private lateinit var tabletResolution: ActivityResolutionBinding
+    private val panelGeometry = PanelGeometry()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -54,7 +54,7 @@ class MainActivity : ComponentActivity() {
         windowPolicy.applyOrientation()
         val tablet = TabletControl(capabilities = { width, height, fps -> RemoteMetadata.report(applicationContext, width, height, fps) })
         tabletResolution = ActivityResolutionBinding(getSystemService(android.hardware.display.DisplayManager::class.java),
-            lifecycleScope, tablet.control, windowPolicy)
+            lifecycleScope, tablet.control, windowPolicy, ::reportNativeResolution)
         session = SessionCoordinator(prefs, { runOnUiThread(it) },
             videoReceiver = RemoteDisplay(applicationContext), tablet = tablet)
         reportNativeResolution()
@@ -94,23 +94,10 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun reportNativeResolution() {
-        @Suppress("DEPRECATION")
-        val metrics = android.util.DisplayMetrics().also {
-            windowManager.defaultDisplay.getRealMetrics(it)
-        }
-        val x = metrics.widthPixels
-        val y = metrics.heightPixels
-        if (x <= 0 || y <= 0) return
-        val xMm = millimetres(x, metrics.xdpi)
-        val yMm = millimetres(y, metrics.ydpi)
-        // Keep the physical dimensions on their corresponding pixel axes.
-        if (x >= y) session.nativeResolution(x, y, xMm, yMm)
-        else session.nativeResolution(y, x, yMm, xMm)
+    private fun reportNativeResolution(display: android.view.Display = windowPolicy.display()) {
+        val geometry = panelGeometry.read(display) ?: return
+        session.nativeResolution(geometry.width, geometry.height, geometry.widthMm, geometry.heightMm)
     }
-
-    private fun millimetres(pixels: Int, dpi: Float): Int =
-        if (dpi.isFinite() && dpi > 1f) (pixels / dpi * 25.4f).roundToInt() else 0
 
     override fun onConfigurationChanged(configuration: android.content.res.Configuration) {
         super.onConfigurationChanged(configuration)

@@ -1311,6 +1311,13 @@ Examples of individual client messages (one JSON object per WebSocket message):
 {"type":"rendered","seq":1234,"decode_us":14200}
 ```
 
+The `resolution` record carries Android's logical display pixels in landscape
+order for Auto resolution. Blent re-observes them on display and configuration
+changes. It retains the first usable physical size estimate for that display
+within the Activity so a pixel mode change does not resize the EDID in
+millimetres. Manual host dimensions continue to select the virtual desktop
+size independently. Android's active physical mode is a separate observation.
+
 Touch uses the top-level `touch` record on every backend. Direct-input `event`
 records carry mouse events only; internal touch commands are not a second wire format.
 

@@ -86,7 +86,7 @@ class ControlBackpressureTest {
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.Main)
         val policy = ActivityWindowPolicy(activity, Prefs(activity))
         val binding = ActivityResolutionBinding(activity.getSystemService(android.hardware.display.DisplayManager::class.java),
-            scope, connection.capture.control, policy)
+            scope, connection.capture.control, policy, {})
         try {
             binding.start()
             binding.start()
@@ -130,6 +130,40 @@ class ControlBackpressureTest {
             screen.onConfigurationChanged(screen.resources.configuration)
             assertEquals(1600 to 900, panelResolution(control))
         } finally { activity.destroy() }
+    }
+
+    @Suppress("DEPRECATION")
+    @Test fun t2849DisplayObservationUpdatesLogicalPixelsOnceAndKeepsPanelSize() {
+        val window = Robolectric.buildActivity(MainActivity::class.java).create()
+        val activity = window.get()
+        val display = activity.windowManager.defaultDisplay
+        val metrics = shadowOf(display)
+        val binding: ActivityResolutionBinding = getField(activity, "tabletResolution")
+        val control: ControlSession = getField(activity.session, "control")
+        val socket = Socket(getField(control, "wsListener"))
+        try {
+            metrics.setXdpi(150f)
+            metrics.setYdpi(150f)
+            metrics.setRealWidth(1280)
+            metrics.setRealHeight(800)
+            activity.onConfigurationChanged(activity.resources.configuration)
+            setField(control, "webSocket", socket)
+            socket.open()
+            socket.greet()
+            val original = socket.resolutions().single()
+            metrics.setRealWidth(960)
+            metrics.setRealHeight(600)
+            binding.onDisplayChanged(display.displayId)
+            binding.onDisplayChanged(display.displayId)
+            val reports = socket.resolutions()
+            assertEquals(listOf(1280, 960), reports.map { it.getInt("width") })
+            assertEquals(600, reports.last().getInt("height"))
+            assertEquals(original.getInt("width_mm"), reports.last().getInt("width_mm"))
+            assertEquals(original.getInt("height_mm"), reports.last().getInt("height_mm"))
+        } finally {
+            control.disconnect()
+            window.destroy()
+        }
     }
 
     private fun panelResolution(session: ControlSession): Pair<Int, Int> {
