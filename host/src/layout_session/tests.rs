@@ -36,6 +36,7 @@ fn entry() -> Assignment {
             generation: 1,
         },
         phase: Phase::Assigned,
+        tablet_resolution: None,
     }
 }
 fn output(key: u32, x: i64) -> Output {

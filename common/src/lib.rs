@@ -39,6 +39,7 @@ pub mod retirement;
 pub mod retirement_limits;
 pub mod retirement_work;
 pub mod scheduling;
+pub mod tablet_resolution;
 pub mod tablets;
 pub mod version;
 pub mod video;

@@ -43,6 +43,8 @@ pub enum InputEvent {
         #[serde(default)]
         height_mm: u32,
     },
+    #[serde(rename = "tablet_resolution_state")]
+    TabletResolutionState(blent_config::tablet_resolution::Report),
     /// Settings pushed from the tablet app's settings UI
     #[serde(rename = "config")]
     Config {

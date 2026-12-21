@@ -225,6 +225,9 @@ impl Native {
         self.abandoned
             .retain(|proof| !self.connections.recover_failed(slots, proof, now));
     }
+    pub(super) fn live_attachment(&self, ticket: DisplayTicket) -> Option<&attachment::Attachment> {
+        self.connections.live_attachment(ticket)
+    }
     pub(super) fn status(&self) -> impl Iterator<Item = TabletSessionView<'_>> {
         self.connections.status()
     }

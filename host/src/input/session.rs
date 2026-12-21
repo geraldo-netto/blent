@@ -109,6 +109,11 @@ async fn serve_controller(
         settings: settings_tx.as_ref().map(watch::Sender::subscribe),
         mode,
         activity: activity::Observer::new(activity),
+        tablet_resolution: attachment.and_then(|route| {
+            route.tablet_resolution_controller(lease.id, || {
+                *controllers.generation.borrow() == lease.id
+            })
+        }),
     };
     let dispatch = ControllerDispatch {
         controllers: &controllers,
@@ -130,6 +135,7 @@ struct ControllerStream {
     settings: Option<watch::Receiver<EncoderSettings>>,
     mode: watch::Receiver<bool>,
     activity: activity::Observer,
+    tablet_resolution: Option<crate::attachment::TabletResolutionController>,
 }
 
 enum ControllerWake {
@@ -138,6 +144,7 @@ enum ControllerWake {
     Activity,
     Refresh,
     SettingsClosed,
+    TabletResolution(blent_config::tablet_resolution::Request),
 }
 
 impl ControllerStream {
@@ -204,11 +211,13 @@ impl ControllerStream {
         }
     }
 
-    // Five biased select arms count as five decisions in the manual complexity review.
     async fn next_wake(&mut self, notice: &mut crate::activity_view::Change) -> ControllerWake {
         tokio::select! {
             biased;
             _ = self.ownership.changed() => ControllerWake::Stop,
+            request = tablet_resolution_change(self.tablet_resolution.as_mut()) => {
+                request.map_or(ControllerWake::Stop, ControllerWake::TabletResolution)
+            },
             incoming = self.inbox.next() => incoming.map_or(ControllerWake::Stop, ControllerWake::Incoming),
             _ = notice => ControllerWake::Activity,
             result = settings_change(self.settings.as_mut()) => if result.is_ok() { ControllerWake::Refresh } else { ControllerWake::SettingsClosed },
@@ -254,6 +263,9 @@ impl ControllerStream {
                 )
             }
             ControllerWake::Stop => Ok(false),
+            ControllerWake::TabletResolution(request) => {
+                self.send_tablet_resolution(request, dispatch).await
+            }
             ControllerWake::Activity => {
                 *notice = self.activity.changed();
                 Ok(true)
@@ -263,6 +275,47 @@ impl ControllerStream {
                 Ok(true)
             }
         }
+    }
+
+    async fn send_tablet_resolution(
+        &mut self,
+        request: blent_config::tablet_resolution::Request,
+        dispatch: &ControllerDispatch<'_>,
+    ) -> Result<bool> {
+        let Some(route) = dispatch.attachment else {
+            return Ok(false);
+        };
+        let wire = serde_json::json!({
+            "status": "tablet_resolution_request",
+            "id": request.id,
+            "revision": request.revision,
+            "resolution": request.resolution,
+        });
+        let send = send_controller_message(
+            &mut self.sender,
+            Message::Text(wire.to_string().into()),
+            &mut self.ownership,
+        );
+        let mut send = std::pin::pin!(send);
+        let outcome = std::future::poll_fn(|cx| {
+            let mut result = std::task::Poll::Ready(Ok(false));
+            route.apply(|| {
+                result = std::future::Future::poll(send.as_mut(), cx);
+            });
+            result
+        });
+        tokio::time::timeout(std::time::Duration::from_secs(2), outcome)
+            .await
+            .unwrap_or(Ok(false))
+    }
+}
+
+async fn tablet_resolution_change(
+    controller: Option<&mut crate::attachment::TabletResolutionController>,
+) -> Option<blent_config::tablet_resolution::Request> {
+    match controller {
+        Some(controller) => controller.next().await,
+        None => std::future::pending().await,
     }
 }
 

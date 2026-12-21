@@ -456,6 +456,12 @@ async fn t908_active_native_status_and_usb_steps_do_not_queue_adb_inventory() {
         serde_json::from_value(snapshot["sessions"].clone()).unwrap();
     assert_eq!(sessions.len(), 1);
     assert_eq!(sessions[0].identity.peer(), Some(&peer(2)));
+    let ticket = fixture.state.slots.ticket(&sessions[0].identity).unwrap();
+    let native = fixture.state.config.usb.as_ref().unwrap();
+    assert!(
+        native.live_attachment(ticket).is_some(),
+        "T2847 active USB ticket lost its tablet controller"
+    );
     crate::monitor::tests::assert_no_snapshot_allocation(&fixture.state, &mut ledger);
     assert_eq!(
         (sessions[0].video_port, sessions[0].input_port),
@@ -463,6 +469,11 @@ async fn t908_active_native_status_and_usb_steps_do_not_queue_adb_inventory() {
     );
     fixture.links(&[]);
     fixture.state.step(Event::UsbTick, &mut ledger).await;
+    let native = fixture.state.config.usb.as_ref().unwrap();
+    assert!(
+        native.live_attachment(ticket).is_none(),
+        "T2847 retired USB ticket could still target the tablet"
+    );
     let snapshot: serde_json::Value =
         serde_json::from_slice(&std::fs::read(fixture.root.path().join("sessions.json")).unwrap())
             .unwrap();

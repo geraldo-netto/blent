@@ -10,6 +10,7 @@ fn snapshot() -> Snapshot {
                 generation: 1,
             },
             phase: Phase::Assigned,
+            tablet_resolution: None,
         }],
     }
 }
@@ -26,6 +27,7 @@ fn t1272_display_contract_round_trips_without_backend_types() {
             generation: 2,
         },
         phase: Phase::Stopping,
+        tablet_resolution: None,
     });
     snapshot.validate().unwrap();
     let bytes = serde_json::to_vec(&snapshot).unwrap();
@@ -135,6 +137,7 @@ fn t2589_snapshot_validation_keeps_the_first_error() {
             target: Identity::Adb(serial.into()),
             lease: Lease { slot, generation },
             phase: Phase::Starting,
+            tablet_resolution: None,
         });
         assert_eq!(candidate.validate().unwrap_err().to_string(), expected);
     }
@@ -181,4 +184,58 @@ fn t2818_layout_request_is_bound_to_the_selected_target() {
         *target = Identity::Adb("other".into());
     }
     assert!(command.validate().is_err());
+}
+
+#[test]
+fn t2847_display_command_binds_tablet_mode_and_inventory() {
+    let scene = snapshot();
+    let entry = &scene.assignments[0];
+    let mut command = Command::TabletResolution {
+        owner: scene.owner,
+        target: entry.target.clone(),
+        expected: entry.lease,
+        controller: 2,
+        revision: 1,
+        resolution: None,
+    };
+    assert!(command.validate().is_ok());
+    let mut missing = serde_json::to_value(&command).unwrap();
+    missing.as_object_mut().unwrap().remove("resolution");
+    assert!(serde_json::from_value::<Command>(missing).is_err());
+    let Command::TabletResolution { controller, .. } = &mut command else {
+        unreachable!()
+    };
+    *controller = 0;
+    assert!(command.validate().is_err());
+}
+
+#[test]
+fn t2847_snapshot_rejects_an_invalid_tablet_mode_inventory() {
+    let mut scene = snapshot();
+    let mode = tablet_resolution::Pixels {
+        width: 1280,
+        height: 800,
+    };
+    scene.assignments[0].tablet_resolution = Some(tablet_resolution::View {
+        controller: 2,
+        report: tablet_resolution::Report {
+            revision: 1,
+            current: mode,
+            choices: vec![mode],
+            available: true,
+            selected: None,
+            id: None,
+            result: None,
+        },
+        pending: None,
+    });
+    assert!(scene.validate().is_ok());
+    scene.assignments[0]
+        .tablet_resolution
+        .as_mut()
+        .unwrap()
+        .report
+        .choices
+        .push(mode);
+    assert!(scene.validate().is_err());
 }

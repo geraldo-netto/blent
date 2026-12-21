@@ -127,6 +127,20 @@ once for each new display attachment. It skips an already matching position.
 If the anchor disappears or becomes ambiguous, review the arrangement in
 Display settings. See [layout behavior and limitations](display-layout.md).
 
+### Tablet resolution preview
+
+Select a connected tablet and open **Display → Tablet resolution** in the
+desktop GUI. Choose a size and select **Apply tablet resolution**. The tablet
+app requests one of the pixel sizes Android exposes while Blent is in the
+foreground. The panel shows the active Android resolution and reports whether
+Android applied the request. Android can leave the mode unchanged. With only
+one available size, the panel shows that size without a picker.
+
+**System default** releases the resolution preference. The choice is scoped to
+the current tablet control session. **Video → Resolution** separately sets
+the host's virtual desktop size. When the host uses **Auto (match the tablet)**,
+a change to Android's logical display size can briefly rebuild the stream.
+
 ### Other display controls
 
 - **Graphics tablet mode** — flip *Graphics tablet* on the tablet: nothing is

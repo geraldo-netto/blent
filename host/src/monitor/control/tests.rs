@@ -476,3 +476,231 @@ async fn t2818_live_layout_request_uses_current_assignment() {
     assert!(reply.layout.is_none());
     assert!(reply.error.unwrap().contains("Monitor layout unavailable"));
 }
+
+struct ResolutionFixture;
+impl blent::input::backend::InputSink for ResolutionFixture {
+    fn release_all(&self) {}
+    fn touch(&self, _: (f64, f64, f64), _: u8, _: u8) {}
+    fn pen(&self, _: blent::input::backend::PenSample, _: bool) {}
+}
+impl blent::input::backend::InputBackend for ResolutionFixture {
+    fn sink(&self) -> Arc<dyn blent::input::backend::InputSink> {
+        Arc::new(Self)
+    }
+
+    fn follow(
+        &self,
+        _: watch::Receiver<bool>,
+        _: watch::Receiver<bool>,
+        _: blent::input::InputConfig,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
+        Box::pin(std::future::pending())
+    }
+}
+
+async fn tablet_resolution_socket(
+    state: &Monitor,
+) -> (
+    tokio::task::JoinHandle<Result<()>>,
+    tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+) {
+    use futures_util::{SinkExt, StreamExt};
+    use tokio_tungstenite::tungstenite::Message;
+    let token = "b".repeat(64);
+    let server = blent::input::InputServer::with_backend(
+        blent::input::InputConfig {
+            port: 0,
+            token: Some(token.clone()),
+            ..Default::default()
+        },
+        None,
+        watch::channel(false).0,
+        Default::default(),
+        Arc::new(tokio::sync::Notify::new()),
+        state.config.tablet.subscribe(),
+        Arc::new(ResolutionFixture),
+    )
+    .with_attachment(state.config.tablet.clone());
+    let listener = server.bind().await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { server.run_with_listener(listener).await });
+    let (mut client, _) = tokio_tungstenite::connect_async(format!("ws://{address}"))
+        .await
+        .unwrap();
+    client
+        .send(Message::Text(
+            serde_json::json!({"type":"auth","token":token})
+                .to_string()
+                .into(),
+        ))
+        .await
+        .unwrap();
+    client.next().await.unwrap().unwrap();
+    client.send(Message::Text(r#"{"type":"tablet_resolution_state","revision":1,"available":true,"current":{"width":1280,"height":800},"choices":[{"width":960,"height":600},{"width":1280,"height":800}],"selected":null}"#.into())).await.unwrap();
+    (task, client)
+}
+
+fn tablet_resolution_daemon_fixture() -> bool {
+    if std::env::var_os("BLENT_T2847_DAEMON_CHILD").is_some() {
+        return true;
+    }
+    let result = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "monitor::control::tests::t2847_monitor_relays_ipc_only_to_the_live_display_ticket",
+        ])
+        .env("BLENT_T2847_DAEMON_CHILD", "1")
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success() && String::from_utf8_lossy(&result.stdout).contains("1 passed"),
+        "{}{}",
+        String::from_utf8_lossy(&result.stdout),
+        String::from_utf8_lossy(&result.stderr)
+    );
+    false
+}
+
+#[tokio::test]
+async fn t2847_monitor_relays_ipc_only_to_the_live_display_ticket() {
+    if !tablet_resolution_daemon_fixture() {
+        return;
+    }
+    use blent_config::tablet_resolution::Pixels;
+    use futures_util::StreamExt;
+    let mut state = crate::monitor::tests::fixture();
+    state.control = Some(Control::bind().unwrap());
+    state.config.tablet = session::Spec {
+        capture: state.config.extra.cap_template.clone(),
+        ports: (0, 0),
+        token: Some("b".repeat(64)),
+        devices: blent_config::InputDevices::NONE,
+    }
+    .prepare(state.config.extra.mode_tx.clone())
+    .unwrap()
+    .tablet;
+    let owner = state.control.as_ref().unwrap().owner.clone();
+    let target = DisplayOwner::Adb("tablet".into());
+    let ticket = state.slots.reserve(target.clone(), 0).unwrap();
+    state.current = Some("tablet".into());
+    state.ready.insert("tablet".into());
+    let (task, mut tablet) =
+        tokio::time::timeout(Duration::from_secs(3), tablet_resolution_socket(&state))
+            .await
+            .unwrap();
+    let (scene, controller) = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            let scene = snapshot(&state, &owner);
+            if let Some(view) = &scene.assignments[0].tablet_resolution {
+                let controller = view.controller;
+                break (scene, controller);
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap();
+    let command = Command::TabletResolution {
+        owner,
+        target,
+        expected: ticket.lease(),
+        controller,
+        revision: 1,
+        resolution: Some(Pixels {
+            width: 960,
+            height: 600,
+        }),
+    };
+    assert!(request_tablet_resolution(
+        &state,
+        &Snapshot {
+            owner: "c".repeat(64),
+            ..scene.clone()
+        },
+        &command
+    )
+    .is_err());
+    let sender = tokio::task::spawn_blocking(move || {
+        blent_config::linux::display_control::Client::new()
+            .unwrap()
+            .request(std::process::id(), &command)
+            .unwrap()
+    });
+    let call = tokio::time::timeout(Duration::from_secs(2), event(&mut state.control))
+        .await
+        .unwrap();
+    handle(&mut state, call);
+    assert!(
+        tokio::time::timeout(Duration::from_millis(100), event(&mut state.control))
+            .await
+            .is_err()
+    );
+    let reply = sender.await.unwrap();
+    assert!(reply.error.is_none());
+    assert!(reply.snapshot.assignments[0]
+        .tablet_resolution
+        .as_ref()
+        .unwrap()
+        .pending
+        .is_some());
+    let message = tokio::time::timeout(Duration::from_secs(2), tablet.next())
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    let request: serde_json::Value = serde_json::from_str(message.to_text().unwrap()).unwrap();
+    assert_eq!(request["resolution"]["width"], 960);
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+    state.stop().await;
+}
+
+#[tokio::test]
+async fn t2847_extra_controller_lookup_excludes_retiring_and_wrong_tickets() {
+    let mut state = crate::monitor::tests::fixture();
+    let peer = blent_config::connection::pairing::PeerId::parse("a".repeat(64)).unwrap();
+    state.slots.select(Some(peer.clone()));
+    let usb = DisplayOwner::UsbPeer(peer);
+    let adb = DisplayOwner::Adb("extra".into());
+    let usb_ticket = state.slots.reserve(usb, 0).unwrap();
+    let adb_ticket = state.slots.reserve(adb.clone(), 1).unwrap();
+    let runtime = session::Spec {
+        capture: capture::CaptureConfig {
+            instance: 1,
+            ..state.config.extra.cap_template.clone()
+        },
+        ports: (0, 0),
+        token: None,
+        devices: blent_config::InputDevices::NONE,
+    }
+    .prepare(state.config.extra.mode_tx.clone())
+    .unwrap()
+    .start(state.config.extra.shutdown_rx.clone())
+    .await
+    .unwrap();
+    state.extras.insert("extra".into(), runtime);
+    let scene = snapshot(&state, &"a".repeat(64));
+    let entry = scene
+        .assignments
+        .iter()
+        .find(|row| row.target == adb)
+        .unwrap();
+    assert!(tablet_attachment(&state, entry).is_some());
+    let mut stale = entry.clone();
+    stale.lease.generation += 1;
+    assert!(tablet_attachment(&state, &stale).is_none());
+    stale.phase = Phase::Stopping;
+    stale.lease = adb_ticket.lease();
+    assert!(tablet_attachment(&state, &stale).is_none());
+    let mut missing_usb = scene
+        .assignments
+        .iter()
+        .find(|row| row.lease == usb_ticket.lease())
+        .unwrap()
+        .clone();
+    missing_usb.phase = Phase::Assigned;
+    assert!(tablet_attachment(&state, &missing_usb).is_none());
+    state.slots.close(usb_ticket).unwrap();
+    state.slots.retired(usb_ticket).unwrap();
+    state.stop().await;
+}

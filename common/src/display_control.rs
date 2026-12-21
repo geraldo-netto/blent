@@ -1,7 +1,7 @@
 //! Per-tablet display intent/status protocol, independent of native slots,
 //! process IDs, IPC mechanisms and UI. Replies acknowledge intent; only absence
 //! of the original lease in the same owner's complete snapshot means retirement.
-use crate::tablets::Identity;
+use crate::{tablet_resolution, tablets::Identity};
 use anyhow::{ensure, Result};
 use serde::{Deserialize, Serialize};
 
@@ -38,6 +38,18 @@ pub struct Assignment {
     pub target: Identity,
     pub lease: Lease,
     pub phase: Phase,
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    pub tablet_resolution: Option<tablet_resolution::View>,
+}
+
+impl Assignment {
+    fn validate(&self) -> Result<()> {
+        self.lease.validate()?;
+        self.target.validate()?;
+        self.tablet_resolution
+            .as_ref()
+            .map_or(Ok(()), tablet_resolution::View::validate)
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -58,8 +70,7 @@ impl Snapshot {
             "display snapshot capacity exceeded"
         );
         for (index, assignment) in self.assignments.iter().enumerate() {
-            assignment.lease.validate()?;
-            assignment.target.validate()?;
+            assignment.validate()?;
             let previous = &self.assignments[..index];
             ensure!(
                 !previous
@@ -88,6 +99,15 @@ pub enum Command {
         expected: Lease,
         request: Option<crate::display_layout::Request>,
     },
+    TabletResolution {
+        owner: String,
+        target: Identity,
+        expected: Lease,
+        controller: u64,
+        revision: u64,
+        #[serde(deserialize_with = "Deserialize::deserialize")]
+        resolution: Option<tablet_resolution::Pixels>,
+    },
     Set {
         owner: String,
         target: Identity,
@@ -98,6 +118,28 @@ pub enum Command {
 
 impl Command {
     pub fn validate(&self) -> Result<()> {
+        if let Self::TabletResolution {
+            owner,
+            target,
+            expected,
+            controller,
+            revision,
+            resolution,
+        } = self
+        {
+            return validate_tablet_resolution(
+                owner,
+                target,
+                *expected,
+                *controller,
+                *revision,
+                *resolution,
+            );
+        }
+        self.validate_display()
+    }
+
+    fn validate_display(&self) -> Result<()> {
         if let Self::Layout {
             owner,
             target,
@@ -142,6 +184,27 @@ impl Command {
         }
         Ok(())
     }
+}
+
+fn validate_tablet_resolution(
+    owner: &str,
+    target: &Identity,
+    expected: Lease,
+    controller: u64,
+    revision: u64,
+    resolution: Option<tablet_resolution::Pixels>,
+) -> Result<()> {
+    ensure!(
+        crate::connection::media::valid_credential(owner),
+        "invalid display owner"
+    );
+    target.validate()?;
+    expected.validate()?;
+    ensure!(
+        controller != 0 && revision != 0,
+        "invalid tablet display revision"
+    );
+    resolution.map_or(Ok(()), tablet_resolution::Pixels::validate)
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

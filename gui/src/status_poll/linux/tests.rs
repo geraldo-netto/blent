@@ -267,6 +267,7 @@ fn exercise_display_actions() {
                     generation: 1,
                 },
                 phase: Phase::Assigned,
+                tablet_resolution: None,
             }],
         })),
         ..Default::default()

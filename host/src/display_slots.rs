@@ -72,6 +72,7 @@ impl Slots {
             .iter()
             .flatten()
             .map(|entry| Assignment {
+                tablet_resolution: None,
                 target: entry.owner.clone(),
                 lease: entry.ticket.lease(),
                 phase: if entry.closing {

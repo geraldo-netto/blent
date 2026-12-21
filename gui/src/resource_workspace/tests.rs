@@ -119,6 +119,7 @@ fn display() -> Snapshot {
                 generation: 1,
             },
             phase: Phase::Assigned,
+            tablet_resolution: None,
         }],
     }
 }

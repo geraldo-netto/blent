@@ -45,6 +45,7 @@ fn measured_window(mode: &str) {
                     generation: 1,
                 },
                 phase: blent_config::display_control::Phase::Assigned,
+                tablet_resolution: None,
             }],
         },
     ));

@@ -50,27 +50,36 @@ pub(super) fn dispatch_controller_text<'a>(
             if *generation != lease {
                 return Dispatch::Immediate(false);
             }
-            if let InputEvent::Resolution {
-                width,
-                height,
-                width_mm,
-                height_mm,
-            } = event
-            {
-                return Dispatch::Resolution {
+            match event {
+                InputEvent::Resolution {
+                    width,
+                    height,
+                    width_mm,
+                    height_mm,
+                } => Dispatch::Resolution {
                     controllers,
                     lease,
                     attachment,
                     settings,
                     pixels: (width, height),
                     millimetres: (width_mm, height_mm),
-                };
+                },
+                InputEvent::TabletResolutionState(report) => {
+                    if let Some(attachment) = attachment {
+                        attachment.tablet_resolution_report(lease, report);
+                    }
+                    Dispatch::Immediate(true)
+                }
+                event => {
+                    dispatch_event(event, &controllers.devices, settings, feedback, pen_enabled)
+                }
             }
-            return dispatch_event(event, &controllers.devices, settings, feedback, pen_enabled);
         }
-        Err(e) => controllers.invalid.report(&e, text),
+        Err(e) => {
+            controllers.invalid.report(&e, text);
+            Dispatch::Immediate(true)
+        }
     }
-    Dispatch::Immediate(true)
 }
 
 pub(super) enum Dispatch<'a> {
@@ -234,7 +243,10 @@ pub(super) fn handle_event(
             settings.configure(bitrate, fps, encoder);
         }
         // Consumed by authentication or the deferred dispatch paths.
-        InputEvent::Auth { .. } | InputEvent::Direct { .. } | InputEvent::Resolution { .. } => {}
+        InputEvent::Auth { .. }
+        | InputEvent::Direct { .. }
+        | InputEvent::Resolution { .. }
+        | InputEvent::TabletResolutionState(_) => {}
         InputEvent::Mode { pen_only } => settings.mode(pen_only),
     }
 }

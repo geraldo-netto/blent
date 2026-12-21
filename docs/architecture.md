@@ -1318,6 +1318,15 @@ within the Activity so a pixel mode change does not resize the EDID in
 millimetres. Manual host dimensions continue to select the virtual desktop
 size independently. Android's active physical mode is a separate observation.
 
+Android publishes `tablet_resolution_state` after the authenticated greeting.
+It includes the active physical pixel size, a bounded list of supported sizes,
+the window's availability and a revision. The desktop targets the original
+tablet display lease, controller and revision. The host allows one pending
+`tablet_resolution_request` at a time on that controller and correlates the
+Android response by request ID. A null requested size releases the window's
+resolution preference. For a requested size, success requires matching active
+mode readback. A replaced controller discards its pending request and inventory.
+
 Touch uses the top-level `touch` record on every backend. Direct-input `event`
 records carry mouse events only; internal touch commands are not a second wire format.
 

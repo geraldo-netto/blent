@@ -68,7 +68,7 @@ impl Request {
         let mut display = current.then(|| {
             Display::new(
                 self.candidate.peer().clone(),
-                bindings.attachment,
+                bindings.attachment.clone(),
                 registration.take().expect("unexposed registration binding"),
                 bindings.entropy,
                 self.retry,
@@ -82,6 +82,7 @@ impl Request {
         });
         let mut session = Session {
             activity,
+            attachment: bindings.attachment,
             request: self,
             display,
             _unregistered: registration,
@@ -114,6 +115,7 @@ pub struct ActivityBinding {
     pub source: Option<tokio::sync::watch::Receiver<blent_config::host_activity::Publication>>,
 }
 pub struct Session {
+    attachment: Attachment,
     activity: Option<Activity>,
     request: Request,
     display: Option<Display>,
@@ -176,6 +178,9 @@ impl Session {
                 .as_ref()
                 .map_or(State::Retiring, Display::state)
         }
+    }
+    pub fn live_attachment(&self, ticket: Ticket) -> Option<&Attachment> {
+        (self.ticket() == ticket && self.state() == State::Active).then_some(&self.attachment)
     }
     pub fn status(&self) -> Option<TabletSessionView<'_>> {
         (self.state() == State::Active).then(|| TabletSessionView {

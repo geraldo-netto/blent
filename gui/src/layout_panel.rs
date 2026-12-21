@@ -95,6 +95,8 @@ impl App {
             ui.label("Waiting for the current operation to finish.");
             return;
         }
+        self.show_tablet_resolution(ui, status, &target);
+        ui.separator();
         ui.add_enabled_ui(enabled, |ui| {
             ui.label(format!("Tablet · {}", target.tablet.label()));
             let refresh = ui.button("Refresh monitors").clicked();
@@ -132,6 +134,8 @@ impl App {
         });
     }
 }
+
+mod resolution;
 
 #[cfg(all(test, target_os = "linux"))]
 mod tests;

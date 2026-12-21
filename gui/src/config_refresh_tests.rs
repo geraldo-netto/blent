@@ -200,6 +200,7 @@ fn t2592_status(target: Option<&str>) -> Status {
                         generation: 1,
                     },
                     phase: Phase::Assigned,
+                    tablet_resolution: None,
                 }],
             })
         }),

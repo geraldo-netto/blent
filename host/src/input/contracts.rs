@@ -568,3 +568,97 @@ async fn t2334_pending_resolution_is_discarded_after_either_owner_changes() {
         assert!(settings.0.lock().unwrap().is_empty());
     }
 }
+
+#[tokio::test]
+async fn t2847_authenticated_controller_round_trips_tablet_display_modes() {
+    use std::time::Duration;
+    use tokio::time::timeout;
+
+    let attachment = crate::attachment::Attachment::with_token(
+        watch::channel(crate::display_test_support::settings()).0,
+        Some("a".repeat(64)),
+    );
+    let server = injected_server(FakeBackend {
+        sink: Arc::new(Recorder::default()),
+        started: Default::default(),
+        stopped: Default::default(),
+        finish: Default::default(),
+    })
+    .with_attachment(attachment.clone());
+    let listener = server.bind().await.unwrap();
+    let addr = listener.local_addr().unwrap();
+    let task = tokio::spawn(async move { server.run_with_listener(listener).await });
+    timeout(Duration::from_secs(3), async {
+        let (mut client, _) = tokio_tungstenite::connect_async(format!("ws://{addr}"))
+            .await
+            .unwrap();
+        client
+            .send(Message::Text(
+                serde_json::json!({"type":"auth", "token":"a".repeat(64)})
+                    .to_string()
+                    .into(),
+            ))
+            .await
+            .unwrap();
+        assert_eq!(
+            tablet_mode_message(client.next().await)["status"],
+            "connected"
+        );
+        let mut state = serde_json::json!({
+            "type":"tablet_resolution_state", "revision":1, "available":true,
+            "current":{"width":1280,"height":800},
+            "choices":[{"width":960,"height":600},{"width":1280,"height":800}], "selected":null
+        });
+        client
+            .send(Message::Text(state.to_string().into()))
+            .await
+            .unwrap();
+        let original = wait_for_mode_view(&attachment, |view| view.report.id.is_none()).await;
+        let pixels = blent_config::tablet_resolution::Pixels {
+            width: 960,
+            height: 600,
+        };
+        let request = attachment
+            .request_tablet_resolution(original.controller, 1, Some(pixels))
+            .unwrap();
+        let wire = tablet_mode_message(client.next().await);
+        assert_eq!(wire["status"], "tablet_resolution_request");
+        assert_eq!(wire["id"], request.id);
+        assert_eq!(wire["resolution"]["width"], 960);
+        state["id"] = request.id.into();
+        state["result"] = "applied".into();
+        state["selected"] = wire["resolution"].clone();
+        state["current"] = wire["resolution"].clone();
+        client
+            .send(Message::Text(state.to_string().into()))
+            .await
+            .unwrap();
+        let resolved =
+            wait_for_mode_view(&attachment, |view| view.report.id == Some(request.id)).await;
+        assert!(resolved.pending.is_none());
+        assert_eq!(resolved.report.current, pixels);
+        client.close(None).await.unwrap();
+    })
+    .await
+    .unwrap();
+    task.abort();
+    assert!(task.await.unwrap_err().is_cancelled());
+}
+
+fn tablet_mode_message(
+    frame: Option<Result<Message, tokio_tungstenite::tungstenite::Error>>,
+) -> serde_json::Value {
+    serde_json::from_str(frame.unwrap().unwrap().to_text().unwrap()).unwrap()
+}
+
+async fn wait_for_mode_view(
+    attachment: &crate::attachment::Attachment,
+    predicate: impl Fn(&blent_config::tablet_resolution::View) -> bool,
+) -> blent_config::tablet_resolution::View {
+    loop {
+        if let Some(view) = attachment.tablet_resolution_view().filter(&predicate) {
+            return view;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(5)).await;
+    }
+}

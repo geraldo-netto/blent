@@ -250,6 +250,11 @@ impl Connections {
             self.starting.remove(&admission.instance());
         }
     }
+    pub fn live_attachment(&self, ticket: Ticket) -> Option<&crate::attachment::Attachment> {
+        self.sessions
+            .iter()
+            .find_map(|session| session.live_attachment(ticket))
+    }
     pub fn status(&self) -> impl Iterator<Item = TabletSessionView<'_>> {
         self.sessions.iter().filter_map(Session::status)
     }

@@ -1,6 +1,7 @@
 //! The monitor retains display intent. Layout jobs drain on control shutdown.
 //! Exact display tickets remain with the existing native retirement workflows.
 use super::*;
+use blent_config::display_control::Assignment;
 use blent_config::{
     display_control::{Command, Phase, Reply, Snapshot},
     linux::display_control::{Call, Server},
@@ -67,12 +68,74 @@ fn snapshot(state: &Monitor, owner: &str) -> Snapshot {
             })
         {
             assignment.phase = Phase::Assigned;
+            assignment.tablet_resolution = tablet_attachment(state, assignment)
+                .and_then(attachment::Attachment::tablet_resolution_view);
         }
     }
     Snapshot {
         owner: owner.to_owned(),
         assignments,
     }
+}
+
+fn tablet_attachment<'a>(
+    state: &'a Monitor,
+    assignment: &Assignment,
+) -> Option<&'a attachment::Attachment> {
+    let ticket = state.slots.ticket(&assignment.target)?;
+    if ticket.lease() != assignment.lease || assignment.phase != Phase::Assigned {
+        return None;
+    }
+    match &assignment.target {
+        DisplayOwner::Adb(serial)
+            if state.current.as_ref() == Some(serial) && state.ready.contains(serial) =>
+        {
+            Some(&state.config.tablet)
+        }
+        DisplayOwner::Adb(serial) => state
+            .extras
+            .get(serial)
+            .filter(|session| session.instance == ticket.instance())
+            .map(|session| &session.tablet_tx),
+        DisplayOwner::UsbPeer(_) => usb_attachment(state, ticket),
+    }
+}
+
+fn usb_attachment(state: &Monitor, _ticket: DisplayTicket) -> Option<&attachment::Attachment> {
+    #[cfg(feature = "accessory-transport")]
+    return state.config.usb.as_ref()?.live_attachment(_ticket);
+    #[cfg(not(feature = "accessory-transport"))]
+    {
+        let _ = state;
+        None
+    }
+}
+
+fn request_tablet_resolution(state: &Monitor, scene: &Snapshot, command: &Command) -> Result<()> {
+    let Command::TabletResolution {
+        owner,
+        target,
+        expected,
+        controller,
+        revision,
+        resolution,
+    } = command
+    else {
+        anyhow::bail!("Expected tablet resolution request");
+    };
+    command.validate()?;
+    anyhow::ensure!(
+        &scene.owner == owner,
+        "Display service changed; refresh tablet state"
+    );
+    let attachment = scene
+        .assignments
+        .iter()
+        .find(|entry| &entry.target == target && &entry.lease == expected)
+        .and_then(|entry| tablet_attachment(state, entry))
+        .context("Tablet display assignment changed")?;
+    attachment.request_tablet_resolution(*controller, *revision, *resolution)?;
+    Ok(())
 }
 
 fn apply(state: &mut Monitor, owner: &str, command: &Command) -> Result<()> {
@@ -155,9 +218,13 @@ pub(super) fn handle(state: &mut Monitor, call: Result<Call>) {
             .respond_after(call, work);
         return;
     }
-    let error = apply(state, &owner, &call.command)
-        .err()
-        .map(|error| format!("{error:#}"));
+    let error = if matches!(call.command, Command::TabletResolution { .. }) {
+        request_tablet_resolution(state, &snapshot(state, &owner), &call.command)
+    } else {
+        apply(state, &owner, &call.command)
+    }
+    .err()
+    .map(|error| format!("{error:#}"));
     let reply = Reply {
         layout: None,
         snapshot: snapshot(state, &owner),

@@ -8,8 +8,10 @@ use tokio::sync::watch;
 mod adb;
 mod auth;
 mod registered;
+mod tablet_resolution;
 use auth::Authentication;
 pub use registered::RegisteredRoute;
+pub(crate) use tablet_resolution::Controller as TabletResolutionController;
 
 struct State {
     authentication: Authentication,
@@ -25,6 +27,7 @@ struct Shared {
     presence: watch::Sender<bool>,
     generation: watch::Sender<u64>,
     settings: watch::Sender<EncoderSettings>,
+    tablet_resolution: Arc<tablet_resolution::Hub>,
 }
 #[derive(Clone)]
 pub struct Attachment(Arc<Shared>);
@@ -43,6 +46,7 @@ impl Attachment {
             presence: watch::channel(false).0,
             generation: watch::channel(0).0,
             settings,
+            tablet_resolution: Arc::default(),
         }))
     }
 
@@ -112,6 +116,7 @@ impl Attachment {
         }
     }
     fn advance_generation(&self, state: &mut State) -> anyhow::Result<()> {
+        self.0.tablet_resolution.clear();
         let next = state.generation.checked_add(1);
         match next {
             Some(next) => state.generation = next,
