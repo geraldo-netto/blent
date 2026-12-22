@@ -175,6 +175,18 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-34 build-tools;36.0.0'
 
+      # T2841: downloaded dependencies and the wrapper distribution only. Build
+      # outputs and Kotlin caches stay uncached, preserving T2743 full recompilation.
+      - name: Restore Gradle dependencies (T2841)
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches/modules-2
+            ~/.gradle/wrapper/dists
+            !~/.gradle/caches/modules-2/*.lock
+            !~/.gradle/caches/modules-2/gc.properties
+          key: ${{ runner.os }}-gradle-deps-jdk21-${{ hashFiles('android/gradle/**/*.properties', 'android/**/*.gradle.kts', 'android/gradle.properties', 'scripts/coverage/android.init.gradle') }}
+
       - name: Install Android coverage reporting tools (T497)
         run: |
           python3 -m venv '${{ runner.temp }}/blent-coverage-venv'
