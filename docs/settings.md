@@ -54,7 +54,10 @@ A remembered tablet can appear while disconnected. A display assignment can
 appear before video delivery is confirmed. The Windows preview uses the
 existing single-window workspace.
 
-Blent displays the measured capture pipe capacity once consecutive status
+In **Display & input**, **Details** shows the saved host limit and thread
+preferences. **Automatic** lets Blent choose worker counts at runtime.
+Compare the requested capture pipe size with its measured capacity in MiB
+or KiB. Blent displays the measured capture pipe capacity once consecutive status
 checks confirm the same display service, tablet and assignment. After a
 reconnection or reassignment, the first check can show a pending measurement.
 

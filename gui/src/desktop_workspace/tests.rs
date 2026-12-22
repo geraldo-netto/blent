@@ -319,6 +319,59 @@ fn tablet_frame(
 }
 
 #[test]
+fn t2907_details_distinguish_saved_preferences_and_measured_capacity() {
+    use blent_config::display_control::{Assignment, Lease, Phase, Snapshot};
+    let (_directory, mut app) = crate::tests::settings_test_app(Tab::Overview);
+    let target = Identity::Adb("first".into());
+    app.draft.saved.conversion_threads = 0;
+    app.draft.saved.encoder_workers = 7;
+    app.draft.saved.pipe_capacity_mib = 2;
+    let mut status = Status {
+        display: Some(Arc::new(Snapshot {
+            owner: "a".repeat(64),
+            assignments: vec![Assignment {
+                target: target.clone(),
+                lease: Lease {
+                    slot: 1,
+                    generation: 3,
+                },
+                phase: Phase::Assigned,
+                tablet_resolution: None,
+            }],
+        })),
+        ..Default::default()
+    };
+    for (bytes, expected) in [
+        (Some(2097152), "2 MiB"),
+        (Some(65536), "64 KiB"),
+        (None, "Awaiting measurement"),
+    ] {
+        status.pipe_capacities = vec![(0, Some(1048576)), (1, bytes)];
+        let output = egui::Context::default().run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| app.display_details(ui, &status, &target));
+        });
+        let mut labels = Vec::new();
+        for shape in output.shapes {
+            crate::test_shapes::collect_text_rects(&shape.shape, &mut labels);
+        }
+        for (label, value) in [
+            ("Saved conversion threads", "Automatic"),
+            ("Saved encoder workers", "7"),
+            ("Requested capture pipe", "2 MiB"),
+            ("Effective capture pipe", expected),
+        ] {
+            let row = position(&labels, label);
+            assert!(
+                labels
+                    .iter()
+                    .any(|(s, rect)| s == value && rect.top() == row.top()),
+                "{label} {labels:?}"
+            );
+        }
+    }
+}
+
+#[test]
 fn t2906_details_fields_remain_visible_after_clicking_the_heading() {
     let (_directory, mut app) = crate::tests::settings_test_app(Tab::Overview);
     let first = device("first");

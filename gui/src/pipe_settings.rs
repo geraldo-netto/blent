@@ -46,6 +46,15 @@ fn show_effective(ui: &mut egui::Ui, status: &Status) {
     ui.label(egui::RichText::new("A smaller effective value means the request is pending or limited by Linux. A full pipe may postpone shrinking.").weak().size(11.0));
 }
 
+pub(super) fn effective_label(status: &Status, slot: u32) -> String {
+    status
+        .pipe_capacities
+        .iter()
+        .find(|(instance, _)| *instance == slot)
+        .and_then(|(_, bytes)| *bytes)
+        .map_or_else(|| "Awaiting measurement".into(), size_label)
+}
+
 fn size_label(bytes: u32) -> String {
     if bytes.is_multiple_of(1048576) {
         format!("{} MiB", bytes / 1048576)

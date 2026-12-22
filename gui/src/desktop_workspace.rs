@@ -441,28 +441,24 @@ impl App {
 
     fn display_details(&self, ui: &mut egui::Ui, status: &Status, identity: &Identity) {
         let config = &self.draft.saved;
-        let effective = status
+        let assignment = status
             .display
             .as_ref()
-            .and_then(|view| resource_workspace::display_assignment(view, identity))
-            .and_then(|row| {
-                status
-                    .pipe_capacities
-                    .iter()
-                    .find(|(slot, _)| *slot == row.lease.slot)
-            })
-            .and_then(|(_, size)| *size)
-            .map_or_else(
-                || "Available while capturing".into(),
-                |bytes| format!("{bytes} bytes"),
-            );
+            .and_then(|view| resource_workspace::display_assignment(view, identity));
+        let effective = assignment.map_or_else(
+            || "Unavailable".into(),
+            |row| crate::pipe_settings::effective_label(status, row.lease.slot),
+        );
         for (label, value) in [
-            ("Concurrent tablet limit", config.max_tablets.to_string()),
+            ("Saved tablet limit", config.max_tablets.to_string()),
             (
-                "Conversion threads",
+                "Saved conversion threads",
                 automatic_count(config.conversion_threads),
             ),
-            ("Encoder workers", automatic_count(config.encoder_workers)),
+            (
+                "Saved encoder workers",
+                automatic_count(config.encoder_workers),
+            ),
             (
                 "Requested capture pipe",
                 format!("{} MiB", config.pipe_capacity_mib),
