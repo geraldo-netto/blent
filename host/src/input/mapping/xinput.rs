@@ -36,6 +36,7 @@ pub(super) async fn map_x11_devices(
     fixed_connectors: Option<&[crate::vdisplay::EvdiConnector]>,
 ) {
     let mut cache = x11_cache::Mappings::default();
+    let mut observed = None;
     for attempt in attempts(40) {
         attempt.wait().await;
         let current = crate::vdisplay::evdi_connectors();
@@ -61,11 +62,101 @@ pub(super) async fn map_x11_devices(
             }
             Err(()) => return,
         };
-        if x11_inputs_settled(commands, xinput, ident, &output, expected, &mut cache).await {
+        let mut inputs = Inputs {
+            cache: &mut cache,
+            observed: &mut observed,
+        };
+        if x11_inputs_settled(commands, xinput, ident, &output, expected, &mut inputs).await {
             return;
         }
     }
-    warn!("X11 target output is active but input mapping is incomplete after 10s; check xinput");
+    warn!("{}", incomplete_mapping_report(observed.as_ref(), ident));
+}
+
+/// T2845: name mapped, unresolved and unrecognised owned devices after the deadline.
+pub(super) fn incomplete_mapping_report(
+    observed: Option<&Observed>,
+    ident: &DeviceIdentity,
+) -> String {
+    const PREFIX: &str = "X11 target output is active but input mapping is incomplete after 10s";
+    let Some(observed) = observed else {
+        return format!("{PREFIX}; no XInput inventory was listed. Check xinput.");
+    };
+    let found: std::collections::BTreeSet<&str> = observed
+        .inventory
+        .lines()
+        .filter_map(|line| x11_list_entry(line, ident).map(|(_, _, kind)| kind))
+        .collect();
+    let mapped: Vec<&str> = if observed.mapping_failed {
+        Vec::new()
+    } else {
+        found.iter().copied().collect()
+    };
+    let missing = [&ident.touch, &ident.pen, &ident.pointer]
+        .into_iter()
+        .filter(|kind| !mapped.contains(&kind.as_str()))
+        .map(String::as_str);
+    let mut report = format!(
+        "{PREFIX}. Mapped: {}. Not mapped: {}.",
+        listed(mapped.iter().copied()),
+        listed(missing)
+    );
+    let unrecognised = unrecognised_owned_names(&observed.inventory, ident);
+    if !unrecognised.is_empty() {
+        let names = unrecognised
+            .iter()
+            .map(|name| format!("{name:?}"))
+            .collect::<Vec<_>>();
+        report.push_str(&format!(
+            " Unrecognised owned XInput devices: {}.",
+            names.join(", ")
+        ));
+    }
+    report.push_str(if observed.mapping_failed {
+        " Mapping stopped because an xinput mapping command failed; check xinput."
+    } else {
+        " Check xinput."
+    });
+    report
+}
+
+fn listed<'a>(names: impl Iterator<Item = &'a str>) -> String {
+    let names: Vec<&str> = names.collect();
+    if names.is_empty() {
+        return "none".into();
+    }
+    names.join(", ")
+}
+
+/// Names extending one of this tablet's device names with a word, such as
+/// libinput's "stylus"/"eraser" pen halves. Another tablet's numeric suffix is not ours.
+fn unrecognised_owned_names<'a>(
+    inventory: &'a str,
+    ident: &DeviceIdentity,
+) -> std::collections::BTreeSet<&'a str> {
+    let kinds = [&ident.touch, &ident.pen, &ident.pointer];
+    inventory
+        .lines()
+        .filter_map(|line| {
+            let start = line.find("Blent ")?;
+            Some(line[start..].split_once("id=")?.0.trim())
+        })
+        .filter(|name| x11_device_kind(name, ident).is_none())
+        .filter(|name| {
+            kinds.iter().any(|kind| {
+                name.strip_prefix(kind.as_str())
+                    .and_then(|suffix| suffix.strip_prefix(' '))
+                    .and_then(|word| word.chars().next())
+                    .is_some_and(char::is_alphabetic)
+            })
+        })
+        .collect()
+}
+
+/// The last XInput inventory seen by discovery and whether its mapping failed.
+pub(super) struct Observed {
+    pub inventory: String,
+    pub mapping_failed: bool,
 }
 
 pub(super) fn report_missing_x11_target(
@@ -83,13 +174,19 @@ pub(super) fn report_missing_x11_target(
     }
 }
 
+/// Discovery state carried between attempts.
+struct Inputs<'a> {
+    cache: &'a mut x11_cache::Mappings,
+    observed: &'a mut Option<Observed>,
+}
+
 async fn x11_inputs_settled(
     commands: &dyn CommandPort,
     xinput: &str,
     ident: &DeviceIdentity,
     output: &Target,
     expected: usize,
-    cache: &mut x11_cache::Mappings,
+    inputs: &mut Inputs<'_>,
 ) -> bool {
     let Some(devices) = x11_query(
         commands,
@@ -103,8 +200,12 @@ async fn x11_inputs_settled(
         return true;
     };
     let inventory = String::from_utf8_lossy(&devices.stdout);
-    let Some(mapped_kinds) = map_x11_list(commands, &inventory, ident, xinput, output, cache).await
-    else {
+    let mapped = map_x11_list(commands, &inventory, ident, xinput, output, inputs.cache).await;
+    *inputs.observed = Some(Observed {
+        inventory: inventory.to_string(),
+        mapping_failed: mapped.is_none(),
+    });
+    let Some(mapped_kinds) = mapped else {
         return false;
     };
     if mapped_kinds >= expected {

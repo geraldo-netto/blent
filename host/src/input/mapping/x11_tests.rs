@@ -1,8 +1,8 @@
 //! T577: Xorg provider names are not DRM connector identities.
 use super::x11::{x11_active_outputs, x11_target_output, Target};
 use super::xinput::{
-    map_x11_devices, map_x11_list, report_missing_x11_target, x11_list_entry,
-    x11_unsupported_inventory,
+    incomplete_mapping_report, map_x11_devices, map_x11_list, report_missing_x11_target,
+    x11_list_entry, x11_unsupported_inventory, Observed,
 };
 use super::*;
 use crate::vdisplay::EvdiConnector;
@@ -756,4 +756,62 @@ fn t2133_connected_target_and_pen_mode_keep_output_diagnostics() {
     let log = crate::test_logging::text();
     assert_eq!(log.matches("waiting for the EVDI connector").count(), 1);
     assert_eq!(log.matches("check xrandr providers").count(), 2);
+}
+
+/// T2845: Cinnamon Xorg inventory observed 2026-12-21, with libinput pen suffixes.
+const T2845_INVENTORY: &str = "\
+⎜   ↳ Blent Touch id=20\t[slave  pointer  (2)]
+⎜   ↳ Blent Pen stylus id=21\t[slave  pointer  (2)]
+⎜   ↳ Blent Pen eraser id=22\t[slave  pointer  (2)]
+⎜   ↳ Blent Pointer id=23\t[slave  pointer  (2)]
+⎜   ↳ Blent Touch 2 id=30\t[slave  pointer  (2)]
+⎜   ↳ Blent Pen 2 stylus id=31\t[slave  pointer  (2)]
+";
+
+#[test]
+fn t2845_incomplete_mapping_names_mapped_unresolved_and_unrecognised_devices() {
+    let ident = DeviceIdentity::for_instance(0).unwrap();
+    let observed = Observed {
+        inventory: T2845_INVENTORY.into(),
+        mapping_failed: false,
+    };
+    let report = incomplete_mapping_report(Some(&observed), &ident);
+    assert!(
+        report.contains("Mapped: Blent Pointer, Blent Touch."),
+        "{report}"
+    );
+    assert!(report.contains("Not mapped: Blent Pen."), "{report}");
+    assert!(
+        report.contains(
+            "Unrecognised owned XInput devices: \"Blent Pen eraser\", \"Blent Pen stylus\"."
+        ),
+        "{report}"
+    );
+    assert!(
+        !report.contains("Touch 2") && !report.contains("Pen 2"),
+        "{report}"
+    );
+    assert!(!report.contains("command failed"), "{report}");
+    let failed = Observed {
+        inventory: T2845_INVENTORY.into(),
+        mapping_failed: true,
+    };
+    let report = incomplete_mapping_report(Some(&failed), &ident);
+    assert!(report.contains("Mapped: none."), "{report}");
+    assert!(
+        report.contains("an xinput mapping command failed"),
+        "{report}"
+    );
+    let report = incomplete_mapping_report(None, &ident);
+    assert!(report.contains("no XInput inventory"), "{report}");
+    let empty = Observed {
+        inventory: "⎜   ↳ Virtual core XTEST pointer id=4\t[slave  pointer  (2)]\n".into(),
+        mapping_failed: false,
+    };
+    let report = incomplete_mapping_report(Some(&empty), &ident);
+    assert!(
+        report.contains("Not mapped: Blent Touch, Blent Pen, Blent Pointer."),
+        "{report}"
+    );
+    assert!(!report.contains("Unrecognised"), "{report}");
 }
