@@ -130,6 +130,7 @@ struct Monitor {
     retiring_slots: HashSet<u32>,
     retiring: JoinSet<RetiredDisplay>,
     slots: Slots,
+    pauses: control::Pauses,
     retiring_routes: HashMap<String, (tokio::task::Id, DisplayTicket)>,
     retirement_failure: Option<blent::session_state::Failure>,
     routes: HashMap<String, RouteOwner>,
@@ -150,6 +151,7 @@ impl Monitor {
         Self {
             control: None,
             slots: Slots::new(config.extra.max_tablets).expect("validated display capacity"),
+            pauses: Default::default(),
             discovery: discovery::Discovery::new(config.package_interval),
             recovery: blent_config::adb_offline::Recovery::new(config.offline_reset_seconds),
             config,

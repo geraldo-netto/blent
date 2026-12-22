@@ -239,3 +239,32 @@ fn t2847_snapshot_rejects_an_invalid_tablet_mode_inventory() {
         .push(mode);
     assert!(scene.validate().is_err());
 }
+
+#[test]
+fn t2890_pause_and_resume_require_valid_exact_lease_fields() {
+    for paused in [true, false] {
+        let scene = snapshot();
+        let assignment = &scene.assignments[0];
+        let value = Command::Pause {
+            owner: scene.owner,
+            target: assignment.target.clone(),
+            expected: assignment.lease,
+            paused,
+        };
+        let json = serde_json::to_value(&value).unwrap();
+        assert!(value.validate().is_ok());
+        assert_eq!(
+            serde_json::from_value::<Command>(json.clone()).unwrap(),
+            value
+        );
+        let mut missing = json.clone();
+        missing.as_object_mut().unwrap().remove("expected");
+        assert!(serde_json::from_value::<Command>(missing).is_err());
+        let mut invalid = json;
+        invalid["expected"]["slot"] = 4.into();
+        assert!(serde_json::from_value::<Command>(invalid)
+            .unwrap()
+            .validate()
+            .is_err());
+    }
+}

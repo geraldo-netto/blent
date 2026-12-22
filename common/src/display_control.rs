@@ -29,7 +29,21 @@ impl Lease {
 pub enum Phase {
     Starting,
     Assigned,
+    PauseReady,
+    Pausing,
+    Paused,
+    PauseFailed,
     Stopping,
+}
+
+impl Phase {
+    pub fn assigned(self) -> bool {
+        !matches!(self, Self::Starting | Self::Stopping)
+    }
+
+    pub fn can_arrange(self) -> bool {
+        self.assigned() && self != Self::PauseFailed
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -114,6 +128,12 @@ pub enum Command {
         enabled: bool,
         expected: Option<Lease>,
     },
+    Pause {
+        owner: String,
+        target: Identity,
+        expected: Lease,
+        paused: bool,
+    },
 }
 
 impl Command {
@@ -135,6 +155,20 @@ impl Command {
                 *revision,
                 *resolution,
             );
+        }
+        if let Self::Pause {
+            owner,
+            target,
+            expected,
+            ..
+        } = self
+        {
+            ensure!(
+                crate::connection::media::valid_credential(owner),
+                "invalid display owner"
+            );
+            target.validate()?;
+            return expected.validate();
         }
         self.validate_display()
     }

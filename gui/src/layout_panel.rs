@@ -1,7 +1,7 @@
 //! The backend owns verification and persistence. Results belong to one selected lease only.
 use super::{App, FeedbackArea, Status};
 use blent_config::{
-    display_control::{Command, Lease, Phase},
+    display_control::{Command, Lease},
     display_layout::{Request, Snapshot},
     tablets::Identity,
 };
@@ -21,7 +21,7 @@ impl Target {
         let mut assigned = view
             .assignments
             .iter()
-            .filter(|a| a.phase == Phase::Assigned && selected.is_none_or(|id| id == &a.target));
+            .filter(|a| a.phase.can_arrange() && selected.is_none_or(|id| id == &a.target));
         let assignment = assigned.next()?;
         if assigned.next().is_some() {
             return None;

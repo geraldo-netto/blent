@@ -1,7 +1,7 @@
 //! T2818. Verify the panel through a private display-control endpoint only.
 use super::*;
 use blent_config::{
-    display_control::{self as control, Reply},
+    display_control::{self as control, Phase, Reply},
     display_layout::{Assignment, Output, Rect},
     input_mapping::Rotation,
     linux::display_control::Server,

@@ -704,3 +704,72 @@ async fn t2847_extra_controller_lookup_excludes_retiring_and_wrong_tickets() {
     state.slots.retired(usb_ticket).unwrap();
     state.stop().await;
 }
+
+#[tokio::test]
+async fn t2890_pause_requires_current_lease_and_reports_original_output_retention() {
+    let mut state = crate::monitor::tests::fixture();
+    let prepared = crate::session::prepare_extra_session(&state.config.extra, 0).unwrap();
+    state.config.tablet = attachment::Attachment::new(prepared.settings);
+    state.change_primary(&Some("paused-tablet".into()));
+    state.ready.insert("paused-tablet".into());
+    let target = DisplayOwner::Adb("paused-tablet".into());
+    let ticket = state.slots.reserve(target.clone(), 0).unwrap();
+    let (control, workers) = blent::display_quiescence::channel(1).unwrap();
+    state.config.tablet.bind_display_work(control);
+    let (card, card_rx) = tokio::sync::watch::channel(Some(7));
+    let (_display, display_rx) = tokio::sync::watch::channel(true);
+    let (_stop, stop_rx) = tokio::sync::watch::channel(false);
+    let _original = crate::layout_session::Session::publish(
+        0,
+        &state.config.tablet,
+        card_rx,
+        &display_rx,
+        &stop_rx,
+    )
+    .unwrap();
+    verify_pause_commands(&mut state, ticket, target, &workers[0], &card);
+}
+
+fn verify_pause_commands(
+    state: &mut Monitor,
+    ticket: DisplayTicket,
+    target: DisplayOwner,
+    participant: &blent::display_quiescence::Participant,
+    card: &tokio::sync::watch::Sender<Option<u32>>,
+) {
+    let owner = "a".repeat(64);
+    let command = |paused| Command::Pause {
+        owner: owner.clone(),
+        target: target.clone(),
+        expected: ticket.lease(),
+        paused,
+    };
+    let phase = |state: &Monitor| snapshot(state, &owner).assignments[0].phase;
+    assert_eq!(phase(state), Phase::PauseReady);
+    assert!(apply(state, &"b".repeat(64), &command(true)).is_err());
+    apply(state, &owner, &command(true)).unwrap();
+    assert_eq!(phase(state), Phase::Pausing);
+    assert!(apply(state, &owner, &command(false)).is_err());
+    assert!(participant.acknowledge(&participant.pending().unwrap()));
+    assert_eq!(phase(state), Phase::Paused);
+    apply(state, &owner, &command(false)).unwrap();
+    assert_eq!(phase(state), Phase::PauseReady);
+    apply(state, &owner, &command(true)).unwrap();
+    assert!(participant.acknowledge(&participant.pending().unwrap()));
+    card.send_replace(None);
+    card.send_replace(Some(7));
+    assert_eq!(phase(state), Phase::PauseFailed);
+    assert_eq!(state.slots.ticket(&target), Some(ticket));
+    apply(
+        state,
+        &owner,
+        &Command::Set {
+            owner: owner.clone(),
+            target,
+            enabled: false,
+            expected: Some(ticket.lease()),
+        },
+    )
+    .unwrap();
+    assert_eq!(phase(state), Phase::Stopping);
+}

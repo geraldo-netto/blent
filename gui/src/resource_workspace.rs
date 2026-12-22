@@ -1,10 +1,13 @@
 //! Stateless frame presentation; owners and native effects stay in their panels.
 use crate::{App, AudioDirection, Status, Tab};
-use blent_config::workspace::{Catalog, Device, Presence};
 use blent_config::{
     connection::media::Transports,
     tablets::Identity,
     workspace::{Activity, Resource, ResourceView},
+};
+use blent_config::{
+    display_control::{Command as DisplayCommand, Phase as DisplayPhase},
+    workspace::{Catalog, Device, Presence},
 };
 use eframe::egui;
 use std::sync::Arc;
@@ -201,6 +204,7 @@ impl App {
         if let Some(action) = action {
             self.resource_action(status, selected, resource, action);
         }
+        self.display_pause(ui, status, selected, resource);
         if resource != Resource::Display && view.can_stop() {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
@@ -305,8 +309,72 @@ impl App {
             move || crate::platform::display_command(pid, &command),
         );
     }
+
+    fn display_pause(
+        &mut self,
+        ui: &mut egui::Ui,
+        status: &Status,
+        selected: &Identity,
+        resource: Resource,
+    ) {
+        if resource != Resource::Display || !status.daemon_running {
+            return;
+        }
+        ui.push_id(identity_key(selected), |ui| {
+            self.display_pause_button(ui, status, selected)
+        });
+    }
+
+    fn display_pause_button(&mut self, ui: &mut egui::Ui, status: &Status, selected: &Identity) {
+        let Some(snapshot) = status.display.as_ref() else {
+            return;
+        };
+        let Some(assignment) = snapshot
+            .assignments
+            .iter()
+            .find(|entry| &entry.target == selected)
+        else {
+            return;
+        };
+        let Some((label, paused)) = pause_action(ui, assignment.phase) else {
+            return;
+        };
+        if ui
+            .add_enabled(!self.busy(), egui::Button::new(label))
+            .clicked()
+        {
+            let command = DisplayCommand::Pause {
+                owner: snapshot.owner.clone(),
+                target: selected.clone(),
+                expected: assignment.lease,
+                paused,
+            };
+            let pid = status.daemon_pid;
+            self.run_action(crate::FeedbackArea::Display, label, move || {
+                crate::platform::display_command(pid, &command)
+            });
+        }
+    }
 }
 
+fn pause_action(ui: &mut egui::Ui, phase: DisplayPhase) -> Option<(&'static str, bool)> {
+    match phase {
+        DisplayPhase::PauseReady => Some(("Pause display", true)),
+        DisplayPhase::Pausing => {
+            ui.small("Pausing display…");
+            None
+        }
+        DisplayPhase::Paused => {
+            ui.small("Tablet output still occupies desktop space and a display slot.");
+            Some(("Resume display", false))
+        }
+        DisplayPhase::PauseFailed => {
+            ui.small("The tablet output disconnected while paused.");
+            Some(("Resume display", false))
+        }
+        _ => None,
+    }
+}
 enum Media<'a> {
     Camera(
         &'a mut crate::camera_settings::Panel,
@@ -413,7 +481,7 @@ fn add_display_devices(
             identity.clone(),
             identity.label(),
             Presence::Unknown,
-            assignment.phase == blent_config::display_control::Phase::Assigned,
+            assignment.phase.assigned(),
         )
         .map_err(|error| error.to_string())?;
         catalog.insert(device).map_err(|error| error.to_string())?;
@@ -447,7 +515,9 @@ fn display_view(status: &Status, selected: &Identity) -> ResourceView {
     };
     ResourceView::Here(match assignment.phase {
         Phase::Starting => Activity::Starting,
-        Phase::Assigned => Activity::InUse,
+        Phase::Assigned | Phase::PauseReady => Activity::InUse,
+        Phase::Pausing | Phase::PauseFailed => Activity::Waiting,
+        Phase::Paused => Activity::Paused,
         Phase::Stopping => Activity::Stopping,
     })
 }

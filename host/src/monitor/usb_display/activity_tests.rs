@@ -190,3 +190,63 @@ async fn t1051_missing_original_native_capability_is_explicitly_unsupported() {
     assert!(activity_binding(&fixture.runtime, None).is_ok());
     fixture.stop().await;
 }
+
+#[tokio::test]
+async fn t2890_manual_usb_pause_survives_automatic_re_registration() {
+    use crate::monitor::control;
+    use blent_config::display_control::{Command, Phase};
+    let (published, source) = watch::channel(Publication::Pending);
+    let mut fixture = Fixture::with_activity(1, Some(source)).await;
+    let count = bind_primary(&mut fixture);
+    let mut feed = Feed::new(
+        1,
+        Capabilities {
+            power: true,
+            lock: true,
+            display: true,
+        },
+        Settings::default(),
+    )
+    .unwrap();
+    published.send_replace(observation(false, 1, &mut feed));
+    active(&mut fixture, Instant::now()).await;
+    let owner = "a".repeat(64);
+    let target = DisplayOwner::UsbPeer(peer(2));
+    let ticket = fixture.state.slots.ticket(&target).unwrap();
+    let (_card, card) = watch::channel(Some(7));
+    let (_display, visible) = watch::channel(true);
+    let (_stop, shutdown) = watch::channel(false);
+    let _output = crate::layout_session::Session::publish(
+        0,
+        &fixture.runtime.tablet_tx,
+        card,
+        &visible,
+        &shutdown,
+    )
+    .unwrap();
+    let request = |paused| Command::Pause {
+        owner: owner.clone(),
+        target: target.clone(),
+        expected: ticket.lease(),
+        paused,
+    };
+    control::apply(&mut fixture.state, &owner, &request(true)).unwrap();
+    published.send_replace(observation(true, 2, &mut feed));
+    fixture.state.usb_progress();
+    assert!(matches!(
+        control::snapshot(&fixture.state, &owner).assignments[0].phase,
+        Phase::Pausing | Phase::Paused
+    ));
+    published.send_replace(observation(false, 3, &mut feed));
+    active(&mut fixture, Instant::now() + Duration::from_secs(2)).await;
+    assert_eq!(count.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        control::snapshot(&fixture.state, &owner).assignments[0].phase,
+        Phase::Paused
+    );
+    control::apply(&mut fixture.state, &owner, &request(false)).unwrap();
+    assert_eq!(fixture.state.slots.ticket(&target), Some(ticket));
+    fixture.links(&[]);
+    fixture.state.usb_progress();
+    fixture.stop().await;
+}

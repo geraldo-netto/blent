@@ -58,18 +58,23 @@ async fn throttle(result: Result<Call>) -> Result<Call> {
     result
 }
 
-fn snapshot(state: &Monitor, owner: &str) -> Snapshot {
+pub(super) fn snapshot(state: &Monitor, owner: &str) -> Snapshot {
     let mut assignments = state.slots.assignments();
     let sessions = state.sessions();
     for assignment in &mut assignments {
-        if assignment.phase == Phase::Starting
-            && sessions.iter().any(|session| {
-                session.instance == assignment.lease.slot && session.identity == assignment.target
-            })
-        {
+        if assignment.phase != Phase::Starting {
+            continue;
+        }
+        if let Some(phase) = state.pauses.project(assignment.lease) {
+            assignment.phase = phase;
+        } else if sessions.iter().any(|session| {
+            session.instance == assignment.lease.slot && session.identity == assignment.target
+        }) {
             assignment.phase = Phase::Assigned;
-            assignment.tablet_resolution = tablet_attachment(state, assignment)
-                .and_then(attachment::Attachment::tablet_resolution_view);
+            if let Some(tablet) = tablet_attachment(state, assignment) {
+                assignment.tablet_resolution = tablet.tablet_resolution_view();
+                assignment.phase = state.pauses.phase(assignment, tablet);
+            }
         }
     }
     Snapshot {
@@ -83,7 +88,7 @@ fn tablet_attachment<'a>(
     assignment: &Assignment,
 ) -> Option<&'a attachment::Attachment> {
     let ticket = state.slots.ticket(&assignment.target)?;
-    if ticket.lease() != assignment.lease || assignment.phase != Phase::Assigned {
+    if ticket.lease() != assignment.lease || !assignment.phase.assigned() {
         return None;
     }
     match &assignment.target {
@@ -138,8 +143,25 @@ fn request_tablet_resolution(state: &Monitor, scene: &Snapshot, command: &Comman
     Ok(())
 }
 
-fn apply(state: &mut Monitor, owner: &str, command: &Command) -> Result<()> {
+pub(super) fn apply(state: &mut Monitor, owner: &str, command: &Command) -> Result<()> {
     command.validate()?;
+    if let Command::Pause {
+        owner: expected_owner,
+        target,
+        expected,
+        paused,
+    } = command
+    {
+        anyhow::ensure!(
+            owner == expected_owner,
+            "display service changed; refresh tablet state"
+        );
+        return pause::apply(state, owner, target, *expected, *paused);
+    }
+    set_display(state, owner, command)
+}
+
+fn set_display(state: &mut Monitor, owner: &str, command: &Command) -> Result<()> {
     let Command::Set {
         owner: expected_owner,
         target,
@@ -234,6 +256,8 @@ pub(super) fn handle(state: &mut Monitor, call: Result<Call>) {
 }
 
 mod layout;
+mod pause;
+pub(super) use pause::Pauses;
 pub(super) fn restore(state: &mut Monitor) {
     if let Some(control) = state.control.as_ref() {
         let scene = snapshot(state, &control.owner);

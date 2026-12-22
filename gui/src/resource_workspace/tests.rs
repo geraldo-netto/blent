@@ -824,3 +824,96 @@ fn t2323_overflow_keeps_the_merged_display_and_stop_target() {
 
 #[cfg(target_os = "linux")]
 mod lifecycle;
+
+#[test]
+fn t2890_pause_and_resume_keep_stop_available_for_the_selected_display() {
+    let (_root, mut app) = settings_test_app(Tab::Overview);
+    let context = egui::Context::default();
+    let mut snapshot = display();
+    app.selected = Some(snapshot.assignments[0].target.clone());
+    for (phase, expected) in [
+        (Phase::Assigned, None),
+        (Phase::PauseReady, Some("Pause display")),
+        (Phase::Pausing, None),
+        (Phase::Paused, Some("Resume display")),
+        (Phase::PauseFailed, Some("Resume display")),
+    ] {
+        snapshot.assignments[0].phase = phase;
+        {
+            let mut status = app.status.lock().unwrap();
+            let current = Arc::make_mut(&mut status);
+            current.daemon_running = true;
+            current.display = Some(Arc::new(snapshot.clone()));
+        }
+        let labels = window_test_frame(&mut app, &context, Vec::new());
+        assert!(labels
+            .iter()
+            .any(|(text, _)| text == "Stop display & input"));
+        assert_eq!(
+            labels
+                .iter()
+                .find(|(text, _)| matches!(text.as_str(), "Pause display" | "Resume display"))
+                .map(|(text, _)| text.as_str()),
+            expected
+        );
+    }
+}
+
+#[test]
+fn t2890_controls_send_pause_and_resume_for_the_same_lease() {
+    use blent_config::linux::display_control::Server;
+    let (_root, mut app) = settings_test_app(Tab::Overview);
+    let context = egui::Context::default();
+    let mut snapshot = display();
+    let target = snapshot.assignments[0].target.clone();
+    let (ready, listening) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn({
+        let snapshot = snapshot.clone();
+        move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.block_on(async {
+                let mut server = Server::bind(8).unwrap();
+                ready.send(()).unwrap();
+                for paused in [true, false] {
+                    let call = tokio::time::timeout(std::time::Duration::from_secs(3), server.next())
+                        .await.unwrap().unwrap();
+                    assert!(matches!(&call.command, DisplayCommand::Pause { owner, target, expected, paused: request }
+                        if owner == &snapshot.owner && target == &snapshot.assignments[0].target
+                            && *expected == snapshot.assignments[0].lease && *request == paused));
+                    server.respond(call, blent_config::display_control::Reply {
+                        layout: None, snapshot: snapshot.clone(), error: None,
+                    });
+                }
+                server.close().await;
+            });
+        }
+    });
+    listening
+        .recv_timeout(std::time::Duration::from_secs(3))
+        .unwrap();
+    app.selected = Some(target);
+    for (phase, button) in [
+        (Phase::PauseReady, "Pause display"),
+        (Phase::Paused, "Resume display"),
+    ] {
+        snapshot.assignments[0].phase = phase;
+        {
+            let mut status = app.status.lock().unwrap();
+            let current = Arc::make_mut(&mut status);
+            current.daemon_running = true;
+            current.daemon_pid = std::process::id();
+            current.display = Some(Arc::new(snapshot.clone()));
+        }
+        crate::tests::click_settings_text(&mut app, &context, button, window_test_frame);
+        crate::tests::wait_for_work(&mut app);
+        assert!(
+            app.message.contains("Display request accepted"),
+            "{}",
+            app.message
+        );
+    }
+    worker.join().unwrap();
+}

@@ -4,7 +4,7 @@ use anyhow::{ensure, Context, Result};
 use blent::capture_contract::{ProfileLease, ProfileSource};
 use blent::output_layout::{self, Owner};
 use blent_config::{
-    display_control::{Assignment, Phase},
+    display_control::Assignment,
     display_layout::{Request, Snapshot},
 };
 use std::sync::{
@@ -55,8 +55,10 @@ impl Session {
         Some(session)
     }
     pub(crate) fn current(&self) -> bool {
-        self.profile.active()
-            && self.card.has_changed().ok() == Some(false)
+        self.profile.active() && self.output_live()
+    }
+    fn output_live(&self) -> bool {
+        self.card.has_changed().ok() == Some(false)
             && self.display.has_changed().ok() == Some(false)
             && *self.display.borrow()
             && self.shutdown.has_changed().ok() == Some(false)
@@ -73,7 +75,7 @@ pub(crate) struct Binding {
 
 impl Binding {
     pub(crate) fn resolve(entry: &Assignment) -> Option<Self> {
-        if entry.phase != Phase::Assigned {
+        if !entry.phase.can_arrange() {
             return None;
         }
         let session = SLOTS
@@ -95,6 +97,11 @@ impl Binding {
     }
     pub(crate) fn generation(&self) -> u64 {
         self.owner.generation
+    }
+    pub(crate) fn retained(&self) -> bool {
+        self.session
+            .upgrade()
+            .is_some_and(|session| session.output_live())
     }
     fn current(&self) -> Option<Owner> {
         self.session

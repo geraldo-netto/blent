@@ -59,6 +59,9 @@ impl Restores {
             return;
         }
         for entry in scene.assignments {
+            if !matches!(entry.phase, Phase::Assigned | Phase::PauseReady) {
+                continue;
+            }
             let Some(session) = Binding::resolve(&entry) else {
                 continue;
             };

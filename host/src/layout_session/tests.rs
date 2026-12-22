@@ -1,7 +1,7 @@
 use super::*;
 use blent::capture_contract::Signal;
 use blent_config::{
-    display_control::Lease,
+    display_control::{Lease, Phase},
     display_layout::{Output, Placement, Rect},
     input_mapping::Rotation,
     tablets::Identity,
