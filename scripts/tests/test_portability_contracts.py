@@ -121,6 +121,13 @@ class PortabilityContractsTest(unittest.TestCase):
         for path in producers:
             self.assertIn("sed -n 's/^VERSION = //p' Makefile)", path.read_text())
 
+    def test_t2883_offline_package_inventory_has_the_locked_graph(self):
+        script = (REPO / 'scripts/ci/build-artifacts.sh').read_text()
+        fetch = script.find('cargo fetch --locked --target x86_64-unknown-linux-gnu')
+        self.assertGreaterEqual(fetch, 0, 'T2883: fetch the locked Linux graph before packaging')
+        self.assertLess(fetch, script.index('bash packaging/build-packages.sh'))
+        self.assertIn("['--offline', '--locked']", (REPO / 'packaging/appimage/rust_graph.py').read_text())
+
     def check_dynamic(self, root):
         needed = '(NEEDED) Shared library: [libevdi.so.1]'
         for dynamic, error in [(needed, 'load replaceable'), ('(RUNPATH) [$ORIGIN]', 'bundled libevdi'),
