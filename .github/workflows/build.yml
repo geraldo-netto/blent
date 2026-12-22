@@ -80,11 +80,21 @@ jobs:
       - name: Build daemon and GUI
         run: make build
 
+      - name: Identify the Rust toolchain for tool reuse (T2840)
+        id: rust-toolchain
+        run: echo "identity=$(rustc -vV | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Restore pinned cargo-llvm-cov (T2840)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/blent-tools/cargo-llvm-cov-0.8.7
+          key: ${{ runner.os }}-cargo-llvm-cov-0.8.7-${{ steps.rust-toolchain.outputs.identity }}
+
       - name: Install coverage reporting tools (T497)
         run: |
           python3 -m venv '${{ runner.temp }}/blent-coverage-venv'
           '${{ runner.temp }}/blent-coverage-venv/bin/python' -m pip install -r scripts/coverage/requirements.txt
-          cargo install cargo-llvm-cov --version 0.8.7 --locked
+          bash scripts/ci/pinned-cargo-tool.sh cargo-llvm-cov 0.8.7 "$HOME/.cache/blent-tools/cargo-llvm-cov-0.8.7" >> "$GITHUB_PATH"
 
       - name: Run both Rust configurations and enforce Linux function coverage (T497)
         run: |
