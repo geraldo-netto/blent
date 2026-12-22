@@ -114,7 +114,11 @@ impl Workspace {
     }
 
     fn click(&mut self, resource: Resource, enabled: bool) {
-        let verb = if enabled { "Start" } else { "Stop" };
+        let verb = match (enabled, resource) {
+            (true, _) => "Start",
+            (false, Resource::Display) => "Disconnect",
+            (false, _) => "Stop",
+        };
         let label = format!("{verb} {}", title(resource).to_lowercase());
         click_settings_text(&mut self.app, &self.context, &label, window_test_frame);
     }

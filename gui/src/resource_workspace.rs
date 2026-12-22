@@ -6,7 +6,7 @@ use blent_config::{
     workspace::{Activity, Resource, ResourceView},
 };
 use blent_config::{
-    display_control::{Command as DisplayCommand, Phase as DisplayPhase},
+    display_control::{Assignment, Command as DisplayCommand, Phase as DisplayPhase, Snapshot},
     workspace::{Catalog, Device, Presence},
 };
 use eframe::egui;
@@ -195,20 +195,27 @@ impl App {
         if resource == Resource::Display && !status.daemon_running {
             ui.small("Display service stopped. Start service in Settings; it discovers all eligible tablets.");
         }
-        let enabled = resource != Resource::Display || (!self.busy() && status.display.is_some());
+        let enabled = self.resource_buttons_enabled(status, resource);
         let action = ui
             .push_id(identity_key(selected), |ui| {
-                card(ui, resource, view, enabled, error.as_deref())
+                let phase = (resource == Resource::Display)
+                    .then(|| display_assignment(status.display.as_deref()?, selected))
+                    .flatten()
+                    .map(|assignment| assignment.phase);
+                card(ui, resource, view, enabled, error.as_deref(), phase)
             })
             .inner;
         if let Some(action) = action {
             self.resource_action(status, selected, resource, action);
         }
-        self.display_pause(ui, status, selected, resource);
         if resource != Resource::Display && view.can_stop() {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
+    }
+
+    fn resource_buttons_enabled(&self, status: &Status, resource: Resource) -> bool {
+        resource != Resource::Display || (!self.busy() && status.display.is_some())
     }
 
     fn resource_view(
@@ -235,6 +242,7 @@ impl App {
             Action::Configure => self.configure_resource(status, selected, resource),
             Action::Start => self.start_resource(status, selected, resource),
             Action::Stop => self.stop_resource(status, selected, resource),
+            Action::Pause(paused) => self.display_pause(status, selected, paused),
         }
     }
 
@@ -287,11 +295,7 @@ impl App {
             return;
         };
         let target = selected.clone();
-        let expected = snapshot
-            .assignments
-            .iter()
-            .find(|assignment| &assignment.target == selected)
-            .map(|assignment| assignment.lease);
+        let expected = display_assignment(snapshot, selected).map(|assignment| assignment.lease);
         let command = blent_config::display_control::Command::Set {
             owner: snapshot.owner.clone(),
             target,
@@ -303,78 +307,43 @@ impl App {
             crate::FeedbackArea::Display,
             &format!(
                 "{} display for {}",
-                if enabled { "Start" } else { "Stop" },
+                if enabled { "Start" } else { "Disconnect" },
                 selected.label()
             ),
             move || crate::platform::display_command(pid, &command),
         );
     }
 
-    fn display_pause(
-        &mut self,
-        ui: &mut egui::Ui,
-        status: &Status,
-        selected: &Identity,
-        resource: Resource,
-    ) {
-        if resource != Resource::Display || !status.daemon_running {
-            return;
-        }
-        ui.push_id(identity_key(selected), |ui| {
-            self.display_pause_button(ui, status, selected)
-        });
-    }
-
-    fn display_pause_button(&mut self, ui: &mut egui::Ui, status: &Status, selected: &Identity) {
+    fn display_pause(&mut self, status: &Status, selected: &Identity, paused: bool) {
         let Some(snapshot) = status.display.as_ref() else {
             return;
         };
-        let Some(assignment) = snapshot
-            .assignments
-            .iter()
-            .find(|entry| &entry.target == selected)
-        else {
+        let Some(assignment) = display_assignment(snapshot, selected) else {
             return;
         };
-        let Some((label, paused)) = pause_action(ui, assignment.phase) else {
-            return;
+        let command = DisplayCommand::Pause {
+            owner: snapshot.owner.clone(),
+            target: selected.clone(),
+            expected: assignment.lease,
+            paused,
         };
-        if ui
-            .add_enabled(!self.busy(), egui::Button::new(label))
-            .clicked()
-        {
-            let command = DisplayCommand::Pause {
-                owner: snapshot.owner.clone(),
-                target: selected.clone(),
-                expected: assignment.lease,
-                paused,
-            };
-            let pid = status.daemon_pid;
-            self.run_action(crate::FeedbackArea::Display, label, move || {
-                crate::platform::display_command(pid, &command)
-            });
-        }
+        let pid = status.daemon_pid;
+        self.run_action(
+            crate::FeedbackArea::Display,
+            pause_label(paused),
+            move || crate::platform::display_command(pid, &command),
+        );
     }
 }
 
-fn pause_action(ui: &mut egui::Ui, phase: DisplayPhase) -> Option<(&'static str, bool)> {
-    match phase {
-        DisplayPhase::PauseReady => Some(("Pause display", true)),
-        DisplayPhase::Pausing => {
-            ui.small("Pausing display…");
-            None
-        }
-        DisplayPhase::Paused => {
-            ui.small("Tablet output still occupies desktop space and a display slot.");
-            Some(("Resume display", false))
-        }
-        DisplayPhase::PauseFailed => {
-            ui.small("The tablet output disconnected while paused.");
-            Some(("Resume display", false))
-        }
-        _ => None,
+fn pause_label(paused: bool) -> &'static str {
+    if paused {
+        "Pause display"
+    } else {
+        "Resume display"
     }
 }
+
 enum Media<'a> {
     Camera(
         &'a mut crate::camera_settings::Panel,
@@ -498,6 +467,13 @@ fn resource_tab(resource: Resource) -> Tab {
     }
 }
 
+fn display_assignment<'a>(snapshot: &'a Snapshot, selected: &Identity) -> Option<&'a Assignment> {
+    snapshot
+        .assignments
+        .iter()
+        .find(|assignment| &assignment.target == selected)
+}
+
 fn display_view(status: &Status, selected: &Identity) -> ResourceView {
     use blent_config::display_control::Phase;
     if !crate::capabilities().display || !status.daemon_running {
@@ -506,11 +482,7 @@ fn display_view(status: &Status, selected: &Identity) -> ResourceView {
     let Some(snapshot) = &status.display else {
         return ResourceView::Here(Activity::Unknown);
     };
-    let Some(assignment) = snapshot
-        .assignments
-        .iter()
-        .find(|assignment| &assignment.target == selected)
-    else {
+    let Some(assignment) = display_assignment(snapshot, selected) else {
         return ResourceView::NotStarted;
     };
     ResourceView::Here(match assignment.phase {
@@ -583,6 +555,7 @@ pub(super) fn label(view: ResourceView) -> String {
 pub(super) enum Action {
     Start,
     Stop,
+    Pause(bool),
     Configure,
 }
 
@@ -592,29 +565,109 @@ pub(super) fn card(
     view: ResourceView,
     enabled: bool,
     error: Option<&str>,
+    phase: Option<DisplayPhase>,
 ) -> Option<Action> {
-    let mut action = None;
-    ui.push_id(title(resource), |ui| {
-        egui::Frame::group(ui.style()).inner_margin(16.0).show(ui, |ui| {
+    let response = ui.push_id(title(resource), |ui| {
+        let frame = egui::Frame::group(ui.style()).inner_margin(16.0);
+        frame.show(ui, |ui| {
             ui.set_min_width((ui.available_width() - 2.0).max(0.0));
             ui.heading(title(resource));
-            ui.label(if resource == Resource::Display && view == ResourceView::Here(Activity::InUse) { "Display assigned · video not verified".into() } else { label(view) });
+            let status =
+                if resource == Resource::Display && view == ResourceView::Here(Activity::InUse) {
+                    "Display assigned · video not verified".into()
+                } else {
+                    label(view)
+                };
+            ui.label(status);
             if let Some(error) = error {
                 resource_error(ui, error);
             }
             ui.add_space(8.0);
-            ui.horizontal_wrapped(|ui| {
-                action = buttons(ui, resource, view, enabled);
-            });
-            if resource != Resource::Display {
-                ui.small("Open Blent on tablet to allow this resource. Pairing grants no media access.");
+            let controls =
+                ui.horizontal_wrapped(|ui| resource_buttons(ui, resource, view, enabled, phase));
+            if resource == Resource::Display {
+                display_pause_detail(ui, phase.filter(|_| view.can_stop()));
+            } else {
+                ui.small(
+                    "Open Blent on tablet to allow this resource. Pairing grants no media access.",
+                );
             }
-        });
+            controls.inner
+        })
     });
+    response.inner.inner
+}
+
+fn resource_buttons(
+    ui: &mut egui::Ui,
+    resource: Resource,
+    view: ResourceView,
+    enabled: bool,
+    phase: Option<DisplayPhase>,
+) -> Option<Action> {
+    let action = if resource == Resource::Display {
+        display_buttons(ui, view, enabled, phase)
+    } else {
+        media_button(ui, resource, view, enabled)
+    };
+    if ui
+        .button(format!("Configure {}", title(resource).to_lowercase()))
+        .clicked()
+    {
+        return Some(Action::Configure);
+    }
     action
 }
 
-fn buttons(
+fn display_buttons(
+    ui: &mut egui::Ui,
+    view: ResourceView,
+    enabled: bool,
+    phase: Option<DisplayPhase>,
+) -> Option<Action> {
+    let assigned = view.can_stop();
+    let available = enabled && (assigned || view.can_start());
+    let action = display_primary(assigned, phase).and_then(|(label, action)| {
+        ui.push_id(label, |ui| {
+            ui.add_enabled(available, egui::Button::new(label).selected(available))
+        })
+        .inner
+        .clicked()
+        .then_some(action)
+    });
+    if assigned
+        && crate::workspace_style::resource_stop(ui, "Disconnect display & input", enabled)
+            .clicked()
+    {
+        return Some(Action::Stop);
+    }
+    action
+}
+
+fn display_primary(assigned: bool, phase: Option<DisplayPhase>) -> Option<(&'static str, Action)> {
+    match (assigned, phase) {
+        (false, _) => Some(("Start display & input", Action::Start)),
+        (true, Some(DisplayPhase::PauseReady)) => Some((pause_label(true), Action::Pause(true))),
+        (true, Some(DisplayPhase::Paused | DisplayPhase::PauseFailed)) => {
+            Some((pause_label(false), Action::Pause(false)))
+        }
+        _ => None,
+    }
+}
+
+fn display_pause_detail(ui: &mut egui::Ui, phase: Option<DisplayPhase>) {
+    let message = match phase {
+        Some(DisplayPhase::Pausing) => "Pausing display…",
+        Some(DisplayPhase::Paused) => {
+            "Tablet output still occupies desktop space and a display slot."
+        }
+        Some(DisplayPhase::PauseFailed) => "The tablet output disconnected while paused.",
+        _ => return,
+    };
+    ui.small(message);
+}
+
+fn media_button(
     ui: &mut egui::Ui,
     resource: Resource,
     view: ResourceView,
@@ -633,17 +686,7 @@ fn buttons(
     } else {
         ui.add_enabled(available, egui::Button::new(label).selected(available))
     };
-    let mut selected = None;
-    if response.clicked() {
-        selected = Some(action);
-    }
-    if ui
-        .button(format!("Configure {}", title(resource).to_lowercase()))
-        .clicked()
-    {
-        selected = Some(Action::Configure);
-    }
-    selected
+    response.clicked().then_some(action)
 }
 
 #[cfg(all(test, target_os = "linux"))]

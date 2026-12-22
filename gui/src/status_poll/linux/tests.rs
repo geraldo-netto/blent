@@ -283,7 +283,7 @@ fn exercise_display_actions() {
             app.message,
             format!(
                 "{} display for first: Display request accepted; waiting for tablet state.",
-                if enabled { "Start" } else { "Stop" }
+                if enabled { "Start" } else { "Disconnect" }
             )
         );
         Arc::make_mut(status.display.as_mut().unwrap())

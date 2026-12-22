@@ -555,7 +555,7 @@ fn t1551_assigned_display_waits_for_status_notification_without_timed_repaint() 
 }
 
 #[test]
-fn t1551_idle_display_keeps_its_stop_button() {
+fn t1551_idle_display_keeps_its_disconnect_button() {
     let (_root, mut app) = settings_test_app(Tab::Overview);
     let context = egui::Context::default();
     let status = Status {
@@ -573,7 +573,7 @@ fn t1551_idle_display_keeps_its_stop_button() {
     });
     assert!(
         text.iter()
-            .any(|(label, _)| label == "Stop display & input"),
+            .any(|(label, _)| label == "Disconnect display & input"),
         "T1551 repaint policy changed the display action: {text:?}"
     );
 }
@@ -679,6 +679,7 @@ fn recovery_frame(
                 ResourceView::Here(Activity::Failed),
                 false,
                 Some("fixture backend diagnostic"),
+                None,
             );
         });
     })
@@ -714,7 +715,7 @@ fn t1925_start_uses_the_active_selection_palette() {
     context.style_mut(|style| style.visuals.selection.bg_fill = accent);
     let output = context.run(Default::default(), |ctx| {
         egui::CentralPanel::default().show(ctx, |ui| {
-            buttons(ui, Resource::Camera, ResourceView::NotStarted, true);
+            media_button(ui, Resource::Camera, ResourceView::NotStarted, true);
         });
     });
     assert!(output
@@ -730,13 +731,10 @@ fn t1952_stoppable_resources_show_red_only_when_the_action_is_enabled() {
         let ctx = egui::Context::default();
         let output = ctx.run(Default::default(), |ctx| {
             egui::CentralPanel::default().show(ctx, |ui| {
-                for resource in [
-                    Resource::Display,
-                    Resource::Camera,
-                    Resource::Microphone,
-                    Resource::Speakers,
-                ] {
-                    buttons(ui, resource, ResourceView::Here(Activity::InUse), enabled);
+                let view = ResourceView::Here(Activity::InUse);
+                display_buttons(ui, view, enabled, Some(DisplayPhase::PauseReady));
+                for resource in [Resource::Camera, Resource::Microphone, Resource::Speakers] {
+                    media_button(ui, resource, view, enabled);
                 }
             });
         });
@@ -826,42 +824,58 @@ fn t2323_overflow_keeps_the_merged_display_and_stop_target() {
 mod lifecycle;
 
 #[test]
-fn t2890_pause_and_resume_keep_stop_available_for_the_selected_display() {
+fn t2892_selected_display_has_one_primary_action_and_explicit_disconnect() {
     let (_root, mut app) = settings_test_app(Tab::Overview);
     let context = egui::Context::default();
-    let mut snapshot = display();
+    let snapshot = display();
     app.selected = Some(snapshot.assignments[0].target.clone());
+    let disconnect = "Disconnect display & input";
     for (phase, expected) in [
-        (Phase::Assigned, None),
-        (Phase::PauseReady, Some("Pause display")),
-        (Phase::Pausing, None),
-        (Phase::Paused, Some("Resume display")),
-        (Phase::PauseFailed, Some("Resume display")),
+        (None, vec!["Start display & input"]),
+        (Some(Phase::Starting), vec![disconnect]),
+        (Some(Phase::Assigned), vec![disconnect]),
+        (Some(Phase::PauseReady), vec!["Pause display", disconnect]),
+        (Some(Phase::Pausing), vec![disconnect]),
+        (Some(Phase::Paused), vec!["Resume display", disconnect]),
+        (Some(Phase::PauseFailed), vec!["Resume display", disconnect]),
+        (Some(Phase::Stopping), vec![disconnect]),
     ] {
-        snapshot.assignments[0].phase = phase;
+        let mut frame_snapshot = snapshot.clone();
+        if let Some(phase) = phase {
+            frame_snapshot.assignments[0].phase = phase;
+        } else {
+            frame_snapshot.assignments.clear();
+        }
         {
             let mut status = app.status.lock().unwrap();
             let current = Arc::make_mut(&mut status);
             current.daemon_running = true;
-            current.display = Some(Arc::new(snapshot.clone()));
+            current.display = Some(Arc::new(frame_snapshot));
         }
         let labels = window_test_frame(&mut app, &context, Vec::new());
-        assert!(labels
+        let actions: Vec<_> = labels
             .iter()
-            .any(|(text, _)| text == "Stop display & input"));
-        assert_eq!(
-            labels
-                .iter()
-                .find(|(text, _)| matches!(text.as_str(), "Pause display" | "Resume display"))
-                .map(|(text, _)| text.as_str()),
-            expected
-        );
+            .map(|(text, _)| text.as_str())
+            .filter(|text| {
+                matches!(
+                    *text,
+                    "Start display & input"
+                        | "Stop display & input"
+                        | "Pause display"
+                        | "Resume display"
+                ) || *text == disconnect
+            })
+            .collect();
+        assert_eq!(actions, expected, "{phase:?}");
     }
 }
 
 #[test]
-fn t2890_controls_send_pause_and_resume_for_the_same_lease() {
+fn t2890_t2892_controls_send_pause_resume_and_disconnect_for_the_same_lease() {
     use blent_config::linux::display_control::Server;
+    if crate::tests::isolated_display_owner() {
+        return;
+    }
     let (_root, mut app) = settings_test_app(Tab::Overview);
     let context = egui::Context::default();
     let mut snapshot = display();
@@ -877,15 +891,41 @@ fn t2890_controls_send_pause_and_resume_for_the_same_lease() {
             runtime.block_on(async {
                 let mut server = Server::bind(8).unwrap();
                 ready.send(()).unwrap();
-                for paused in [true, false] {
-                    let call = tokio::time::timeout(std::time::Duration::from_secs(3), server.next())
-                        .await.unwrap().unwrap();
-                    assert!(matches!(&call.command, DisplayCommand::Pause { owner, target, expected, paused: request }
-                        if owner == &snapshot.owner && target == &snapshot.assignments[0].target
-                            && *expected == snapshot.assignments[0].lease && *request == paused));
-                    server.respond(call, blent_config::display_control::Reply {
-                        layout: None, snapshot: snapshot.clone(), error: None,
-                    });
+                let assignment = &snapshot.assignments[0];
+                for command in [
+                    DisplayCommand::Pause {
+                        owner: snapshot.owner.clone(),
+                        target: assignment.target.clone(),
+                        expected: assignment.lease,
+                        paused: true,
+                    },
+                    DisplayCommand::Pause {
+                        owner: snapshot.owner.clone(),
+                        target: assignment.target.clone(),
+                        expected: assignment.lease,
+                        paused: false,
+                    },
+                    DisplayCommand::Set {
+                        owner: snapshot.owner.clone(),
+                        target: assignment.target.clone(),
+                        enabled: false,
+                        expected: Some(assignment.lease),
+                    },
+                ] {
+                    let call =
+                        tokio::time::timeout(std::time::Duration::from_secs(3), server.next())
+                            .await
+                            .unwrap()
+                            .unwrap();
+                    assert_eq!(call.command, command);
+                    server.respond(
+                        call,
+                        blent_config::display_control::Reply {
+                            layout: None,
+                            snapshot: snapshot.clone(),
+                            error: None,
+                        },
+                    );
                 }
                 server.close().await;
             });
@@ -898,6 +938,7 @@ fn t2890_controls_send_pause_and_resume_for_the_same_lease() {
     for (phase, button) in [
         (Phase::PauseReady, "Pause display"),
         (Phase::Paused, "Resume display"),
+        (Phase::Paused, "Disconnect display & input"),
     ] {
         snapshot.assignments[0].phase = phase;
         {

@@ -107,13 +107,14 @@ devices when the card is withdrawn or the tablet disconnects. Graphics tablet
 mode targets the physical desktop and needs no EVDI card. Blent Pointer
 tracks the pen-derived cursor. Camera and audio sharing have separate lifetimes.
 
-On Linux, **Pause display** stops the selected tablet's display stream and keeps
-its virtual output connected. Its desktop area and display slot stay reserved.
-While paused, Android uses its configured screen timeout. If the tablet sleeps
-or locks, wake and unlock it and bring Blent to the foreground so video can
-return after **Resume display**. **Stop display & input** disconnects the virtual
-output. The desktop may briefly reconfigure its monitors when that output is
-connected or disconnected.
+On the **Tablets** tab, **Start display & input** connects the selected tablet.
+On Linux, once the virtual output is ready to pause, the same control becomes
+**Pause display**. Pausing stops the stream and keeps the tablet's desktop area
+and display slot reserved. The button then becomes **Resume display**. While
+paused, Android uses its configured screen timeout. If the tablet sleeps or
+locks, wake and unlock it and bring Blent to the foreground so video can return.
+Use **Disconnect display & input** to remove the virtual output. The desktop
+may briefly reconfigure its monitors when that output connects or disconnects.
 
 ### Arrange tablet monitors
 

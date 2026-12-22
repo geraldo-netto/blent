@@ -60,7 +60,9 @@ fn t495_preview_hides_linux_setup_and_capacity_controls() {
         "Setup needed",
         "Display service running",
         "Start display & input",
-        "Stop display & input",
+        "Disconnect display & input",
+        "Pause display",
+        "Resume display",
         "Plug in via USB",
         "Set up display and input (asks for password)",
     ] {
