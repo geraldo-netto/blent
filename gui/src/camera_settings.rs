@@ -358,6 +358,7 @@ fn advanced_profile(ui: &mut egui::Ui, options: &mut CameraProfile) {
         &mut options.filter_threads, 1..=4, ("", None))
         .on_hover_text("Default: 2. More threads can process frames faster but use more CPU and memory. Choose 1 to minimize worker resources. Requires Restart camera.");
     ui.end_row();
+    decoder(ui, &mut options.decoder);
     crate::accessibility::integer_field(
         ui,
         "Frame rate",
@@ -409,6 +410,19 @@ fn advanced_profile(ui: &mut egui::Ui, options: &mut CameraProfile) {
         ui.checkbox(&mut options.background, "Continue while hidden or locked");
         ui.label(egui::RichText::new("Start with Blent visible on the tablet. Background sharing keeps its camera service and CPU awake; higher resolution/FPS uses more power.").weak().size(11.0));
     });
+    ui.end_row();
+}
+
+fn decoder(ui: &mut egui::Ui, decoder: &mut blent_config::camera::decoding::DecoderPreference) {
+    use blent_config::camera::decoding::DecoderPreference;
+    ui.label("Video decoding");
+    ui.horizontal(|ui| {
+        for preference in [DecoderPreference::Software, DecoderPreference::Hardware, DecoderPreference::Auto] {
+            ui.selectable_value(decoder, preference, preference.label());
+        }
+    })
+    .response
+    .on_hover_text("Default: Software. Hardware uses a GPU decoder only after its output matches software on a short test stream. Auto measures both at camera start and keeps the faster, lower-latency or lower-CPU one; ties keep Software. A failing GPU decoder falls back to Software. Camera statistics show the result. Requires Restart camera.");
     ui.end_row();
 }
 
@@ -478,6 +492,72 @@ mod tests {
             .iter()
             .any(|(label, _)| label == "Image processing threads"));
         assert_eq!(profile, CameraProfile::default());
+    }
+
+    fn decoder_frame(
+        context: &egui::Context,
+        options: &mut CameraProfile,
+        events: Vec<egui::Event>,
+    ) -> Vec<(String, egui::Rect)> {
+        let output = context.run(
+            egui::RawInput {
+                events,
+                ..Default::default()
+            },
+            |context| {
+                egui::CentralPanel::default().show(context, |ui| {
+                    egui::Grid::new("decoder-test").show(ui, |ui| advanced_profile(ui, options));
+                });
+            },
+        );
+        let mut text = Vec::new();
+        for shape in output.shapes {
+            crate::test_shapes::collect_text_rects(&shape.shape, &mut text);
+        }
+        text
+    }
+
+    #[test]
+    fn t2809_advanced_settings_select_each_decoder_preference() {
+        use blent_config::camera::decoding::DecoderPreference;
+        let context = egui::Context::default();
+        let mut options = CameraProfile::default();
+        let text = decoder_frame(&context, &mut options, Vec::new());
+        assert!(text.iter().any(|(label, _)| label == "Video decoding"));
+        for (label, expected) in [
+            ("Auto", DecoderPreference::Auto),
+            ("Hardware", DecoderPreference::Hardware),
+            ("Software", DecoderPreference::Software),
+        ] {
+            let pos = text
+                .iter()
+                .find(|(text, _)| text == label)
+                .unwrap()
+                .1
+                .center();
+            for pressed in [true, false] {
+                decoder_frame(
+                    &context,
+                    &mut options,
+                    vec![
+                        egui::Event::PointerMoved(pos),
+                        egui::Event::PointerButton {
+                            pos,
+                            button: egui::PointerButton::Primary,
+                            pressed,
+                            modifiers: Default::default(),
+                        },
+                    ],
+                );
+            }
+            assert_eq!(
+                options,
+                CameraProfile {
+                    decoder: expected,
+                    ..Default::default()
+                }
+            );
+        }
     }
 
     #[test]

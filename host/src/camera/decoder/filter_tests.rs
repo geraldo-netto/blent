@@ -5,7 +5,7 @@ fn t1671_decoder_honors_filter_capacity_without_frame_threading() {
     for threads in 1..=4 {
         let profile: CameraProfile =
             serde_json::from_value(serde_json::json!({"filter_threads": threads})).unwrap();
-        let command = command(Path::new("ffmpeg"), &profile).unwrap();
+        let command = command(Path::new("ffmpeg"), &profile, &Decoder::Software).unwrap();
         let args: Vec<_> = command
             .as_std()
             .get_args()
@@ -44,6 +44,6 @@ fn t1671_invalid_filter_capacity_never_builds_a_decoder_command() {
             filter_threads: threads,
             ..Default::default()
         };
-        assert!(command(Path::new("ffmpeg"), &profile).is_err());
+        assert!(command(Path::new("ffmpeg"), &profile, &Decoder::Software).is_err());
     }
 }

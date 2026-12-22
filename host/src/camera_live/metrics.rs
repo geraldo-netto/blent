@@ -131,6 +131,7 @@ impl Metrics {
             uploaded_fps: c.uploaded.fps(now),
             upload_age: c.uploaded.ages(now),
             output_age: c.write.ages(now),
+            decoder: None,
         }
     }
 }

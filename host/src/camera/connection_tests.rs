@@ -30,6 +30,7 @@ async fn t931_camera_session_invites_through_independent_port() {
         token: &token,
         ffmpeg: std::path::Path::new("/unused"),
         options: &profile,
+        decoder: &Default::default(),
     };
     let (stop, mut stopped) = watch::channel(false);
     let (state, observed) = watch::channel(State::Starting);
@@ -120,6 +121,7 @@ async fn t971_stop_cancels_pending_invitation_before_output_retirement() {
         token: &token,
         ffmpeg: std::path::Path::new("/unused"),
         options: &options,
+        decoder: &Default::default(),
     };
     let (stop, mut stopped) = watch::channel(false);
     let report = Report::new(watch::channel(State::Starting).0, watch::channel(None).0);
@@ -160,6 +162,7 @@ async fn t971_producer_failure_interrupts_pending_invitation() {
         token: &"a".repeat(64),
         ffmpeg: std::path::Path::new("/unused"),
         options: &options,
+        decoder: &Default::default(),
     };
     let (_stop, mut stopped) = watch::channel(false);
     let report = Report::new(watch::channel(State::Starting).0, watch::channel(None).0);
@@ -243,6 +246,7 @@ async fn t933_connection_loss_stops_sessions_without_claiming_producer_retiremen
         token: &"a".repeat(64),
         ffmpeg: std::path::Path::new("/unused"),
         options: &options,
+        decoder: &Default::default(),
     };
     let (_stop, mut stopped) = watch::channel(false);
     let report = Report::new(watch::channel(State::Starting).0, watch::channel(None).0);

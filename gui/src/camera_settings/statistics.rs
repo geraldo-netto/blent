@@ -38,7 +38,7 @@ fn camera_age(stats: &CameraStatistics) -> String {
     format!("{origin} to write · p50 {a:.1}–{c:.1} ms · p95 {b:.1}–{d:.1} ms")
 }
 
-fn lines(stats: &CameraStatistics) -> [String; 8] {
+fn lines(stats: &CameraStatistics) -> [String; 9] {
     let age = stats.output_age.map_or_else(
         || "stale or unavailable".into(),
         |[p50, p95]| {
@@ -82,6 +82,10 @@ fn lines(stats: &CameraStatistics) -> [String; 8] {
             },
         ),
         camera_age(stats),
+        stats.decoder.as_ref().map_or_else(
+            || "Decoder · not selected".into(),
+            |selection| format!("Decoder · {}", selection.summary()),
+        ),
         "Skipped IDs include earlier pool drops. Meet delivery is unknown.".into(),
     ]
 }
@@ -101,6 +105,7 @@ pub(super) fn sample() -> CameraStatistics {
         uploaded_fps: None,
         upload_age: None,
         output_age: Some([2, 10].map(std::time::Duration::from_millis)),
+        decoder: None,
     }
 }
 
@@ -136,4 +141,20 @@ fn t2757_clock_uncertainty_and_callback_basis_stay_visible() {
         assert_eq!(text.starts_with("Sensor"), sensor_clock);
         assert!(text.contains("p50 3.0–5.0 ms · p95 6.0–10.0 ms"));
     }
+}
+
+#[test]
+fn t2809_selected_decoder_and_unavailable_hardware_stay_visible() {
+    use blent_config::camera::decoding::{DecoderPreference, Selection};
+    let mut stats = sample();
+    assert_eq!(lines(&stats)[7], "Decoder · not selected");
+    let mut selection = Selection::software(DecoderPreference::Hardware);
+    selection
+        .unavailable
+        .push("no accessible VAAPI render node".into());
+    stats.decoder = Some(selection);
+    assert_eq!(
+        lines(&stats)[7],
+        "Decoder · Hardware · Software · unavailable: no accessible VAAPI render node"
+    );
 }

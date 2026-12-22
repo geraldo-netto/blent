@@ -245,8 +245,10 @@ async fn single_frame_decodes(ffmpeg: &Path, filter_threads: u8) {
         .await
         .unwrap();
     let (mut socket, _) = listener.accept().await.unwrap();
-    let mut child =
-        blent_config::commands::OwnedChild::spawn(&mut command(ffmpeg, &profile).unwrap()).unwrap();
+    let mut child = blent_config::commands::OwnedChild::spawn(
+        &mut command(ffmpeg, &profile, &Decoder::Software).unwrap(),
+    )
+    .unwrap();
     let mut input = child.stdin.take().unwrap();
     let mut output = child.stdout.take().unwrap();
     let live = crate::camera_live::Session::new(profile.clone());

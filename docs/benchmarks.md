@@ -3188,6 +3188,38 @@ are not established. The broader T382 campaign is closed as `wont_fix` for now.
 
 </details>
 
+### T2809 · Webcam decoder trials, 22 December 2026
+
+`cargo build --release -p blent --example camera-decoder-trial`, then run
+`nice -n 10 target/release/examples/camera-decoder-trial [WIDTH HEIGHT FPS]`.
+It calls the production trial: 60 generated frames at the agreed 30 FPS,
+the production FFmpeg command and filters, complete-frame readback and
+software-output comparison, software first. FFmpeg 8.0.1-3ubuntu2, 32 CPUs,
+RX 6600 XT (renderD128) and Radeon 610M (Raphael, renderD129). Other builds
+kept the load average between 60 and 160, so absolute values are noisy.
+CPU is the decoder child total. Every row had 60 distinct frames, no drops
+and output identical to software.
+
+| Size | Run | Decoder | FPS | p95 ms | CPU ms |
+| --- | --- | --- | ---: | ---: | ---: |
+| 720p | 1 | Software | 30.5 | 3.8 | 320 |
+| 720p | 1 | RX 6600 XT | 31.6 | 16.7 | 390 |
+| 720p | 1 | 610M | 31.0 | 6.2 | 380 |
+| 720p | 2 | Software | 30.5 | 3.9 | 330 |
+| 720p | 2 | RX 6600 XT | 31.0 | 6.7 | 390 |
+| 720p | 2 | 610M | 31.2 | 6.2 | 380 |
+| 1080p | 1 | Software | 30.6 | 9.0 | 690 |
+| 1080p | 1 | RX 6600 XT | 31.0 | 12.5 | 690 |
+| 1080p | 1 | 610M | 31.0 | 9.8 | 670 |
+
+Auto selected Software in all three runs: no GPU reduced delay or CPU by more
+than the margins. Hardware selected the 610M in the first 720p run and at
+1080p, and the RX 6600 XT in the second 720p run, where both GPUs were within
+the delay margin. These
+trials exclude Android capture, transport, V4L2 delivery and preview.
+Hardware failure recovery and incorrect-output rejection are covered by
+automated tests with an unavailable render node and synthetic trials.
+
 ### T2761 · 720p AVC decode and readback, 2026-12-20
 
 FFmpeg 8.0.1-3ubuntu2 decoded the same paced testsrc2 AVC stream per rate

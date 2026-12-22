@@ -16,6 +16,7 @@ pub(crate) struct Session {
     pub profile: CameraProfile,
     state: Mutex<State>,
     started: Instant,
+    decoder: Mutex<Option<Arc<blent_config::camera::decoding::Choice>>>,
 }
 /// Holds the active peer slot until frame/transport work has stopped or been dropped.
 pub(crate) struct Peer(Arc<Session>);
@@ -67,12 +68,20 @@ struct State {
     restart: bool,
 }
 impl Session {
+    /// T2809 decoder choice of this start, shared with its connections.
+    pub fn set_decoder(&self, choice: Arc<blent_config::camera::decoding::Choice>) {
+        *self.decoder.lock().unwrap() = Some(choice);
+    }
+    pub fn decoder(&self) -> Option<blent_config::camera::decoding::Selection> {
+        Some(self.decoder.lock().unwrap().as_ref()?.status())
+    }
     pub fn metrics(&self) -> Option<Arc<metrics::Metrics>> {
         self.state.lock().unwrap().metrics.clone()
     }
     pub fn new(profile: CameraProfile) -> Arc<Self> {
         Arc::new(Self {
             started: Instant::now(),
+            decoder: Mutex::new(None),
             state: Mutex::new(State {
                 peer_id: 0,
                 metrics: None,

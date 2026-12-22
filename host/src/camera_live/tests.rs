@@ -504,3 +504,20 @@ fn t2757_reconnecting_discards_retired_worker_measurements() {
     old.written(1, now, now);
     assert_eq!(live.metrics().unwrap().snapshot(now, 30).output_fps, None);
 }
+
+#[test]
+fn t2809_session_reports_its_decoder_choice_and_requires_restart_to_change_it() {
+    use blent_config::camera::decoding::{Choice, DecoderPreference, Selection};
+    let profile = CameraProfile::default();
+    let session = Session::new(profile.clone());
+    assert!(session.decoder().is_none());
+    let mut selection = Selection::software(DecoderPreference::Auto);
+    selection
+        .unavailable
+        .push("no accessible VAAPI render node".into());
+    session.set_decoder(Arc::new(Choice::new(selection.clone())));
+    assert_eq!(session.decoder(), Some(selection));
+    let mut edited = profile;
+    edited.decoder = DecoderPreference::Hardware;
+    assert!(session.update(&edited).unwrap().restart_required);
+}

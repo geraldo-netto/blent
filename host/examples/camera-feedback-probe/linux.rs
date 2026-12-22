@@ -141,6 +141,7 @@ async fn connections(
             profile,
             frames,
             report.clone(),
+            &Default::default(),
         )
         .await;
         eprintln!("camera generation ended: {result:?}");

@@ -26,7 +26,9 @@ mod tests;
 pub(crate) mod usb;
 
 use anyhow::{Context, Result};
-use blent_config::camera::{connection::Connection, CameraOptions, CameraProfile};
+use blent_config::camera::{
+    connection::Connection, decoding::Choice, CameraOptions, CameraProfile,
+};
 use futures_util::{stream::FuturesUnordered, StreamExt};
 use std::{path::PathBuf, sync::Arc};
 type Producers = FuturesUnordered<crate::owned_task::Task>;
@@ -79,6 +81,9 @@ async fn run_attempt(
         return Ok(());
     };
     let ffmpeg = executable("ffmpeg")?;
+    let Some(choice) = decoder_choice(&ffmpeg, &options.profile, &mut stop, &status).await? else {
+        return Ok(());
+    };
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let token = blent_config::credentials::random_token()?;
     if output_admission::stopped(&stop) {
@@ -91,6 +96,7 @@ async fn run_attempt(
         token: &token,
         ffmpeg: &ffmpeg,
         options: &options,
+        decoder: &choice,
     };
     let result = serve(session, &mut stop, &status, devices.files()).await;
     let cleanup = bridge.close().await;
@@ -99,6 +105,25 @@ async fn run_attempt(
     }
     drop(devices);
     result.and(cleanup)
+}
+
+/// T2809: measure Auto/Hardware candidates before the tablet is invited.
+async fn decoder_choice(
+    ffmpeg: &std::path::Path,
+    profile: &CameraProfile,
+    stop: &mut watch::Receiver<bool>,
+    status: &Report,
+) -> Result<Option<Arc<Choice>>> {
+    let selection = tokio::select! {
+        selection = decoder::trial::select(ffmpeg, profile, &decoder::hardware::Vaapi) => selection?,
+        _ = control::cancelled(stop) => return Ok(None),
+    };
+    tracing::info!(decoder = %selection.summary(), "Camera decoder selected");
+    let choice = Arc::new(Choice::new(selection));
+    if let Some(live) = &status.live {
+        live.set_decoder(choice.clone());
+    }
+    Ok(Some(choice))
 }
 
 fn validate_transport(target: Option<Identity>) -> Result<()> {
@@ -223,6 +248,7 @@ struct Session<'a> {
     token: &'a str,
     ffmpeg: &'a std::path::Path,
     options: &'a CameraOptions,
+    decoder: &'a Choice,
 }
 
 impl Session<'_> {
@@ -241,7 +267,7 @@ impl Session<'_> {
         status.update(State::Waiting);
         tracing::info!("Webcams ready; waiting for tablet permission and camera frames.");
         tokio::select! {
-            result = sessions(self.listener, self.token, self.ffmpeg, self.options, frames, status) => result,
+            result = sessions(self.listener, self.token, self.ffmpeg, (self.options, self.decoder), frames, status) => result,
             _ = control::cancelled(stop) => Ok(()),
             _ = frame_status(frames, self.options, status) => Ok(()),
             result = producer_stopped(producers) => result,
@@ -262,7 +288,7 @@ async fn sessions(
     listener: &TcpListener,
     token: &str,
     ffmpeg: &std::path::Path,
-    options: &CameraOptions,
+    (options, choice): (&CameraOptions, &Choice),
     frames: &[outputs::Frames; 2],
     status: &Report,
 ) -> Result<()> {
@@ -276,6 +302,7 @@ async fn sessions(
             &options.profile,
             frames,
             status.clone(),
+            choice,
         )
         .await
         {

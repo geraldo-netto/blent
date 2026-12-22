@@ -98,7 +98,25 @@ accepts **1–4**. More workers can reduce host filtering time but consume addit
 CPU and memory; choose 1 for the lowest worker count. This controls filtering only,
 without enabling frame-threaded decoding. The CLI option is `--filter-threads`.
 
-**Save** persists preferences. Lens, dimensions, FPS, freshness budget, image processing threads, transport and background
+**Video decoding** in Advanced camera settings chooses **Software** (default),
+**Hardware** or **Auto**; the CLI option is `--decoder software|hardware|auto`
+and the saved key is `camera.decoder`. Software never measures or opens a GPU.
+Hardware and Auto run a short paced trial when the camera starts, before the
+tablet is invited: two seconds of a generated stream at the camera size and
+agreed rate through the production decoder, filters and readback, first with
+software and then with each accessible Linux VAAPI render node. A GPU result is
+used only when every frame matches the software output exactly. Auto keeps
+Software unless a GPU drops fewer frames, sustains the rate when software does
+not, has a p95 delay lower by more than 10% (at least 2 ms) or, otherwise, uses
+more than 10% less decoder CPU, including frame transfer and conversion.
+Hardware uses the best matching GPU even when software measured better. Without
+a matching GPU both fall back to Software and Camera statistics name the reason.
+If a GPU decoder fails during a session, the next tablet connection of the same
+start uses Software. Trials are reused until Blent exits for the same camera size,
+rate, image processing threads and GPU list. See
+[the T2809 measurements](benchmarks.md#t2809--webcam-decoder-trials-22-december-2026).
+
+**Save** persists preferences. Lens, dimensions, FPS, freshness budget, image processing threads, video decoding, transport and background
 policy changes display **Restart required** and wait for **Restart camera**.
 When started from **Tablets**, live adjustments and Restart use that camera’s
 admitted tablet, even if the saved target is automatic or you select a different
@@ -335,6 +353,10 @@ and parsing work. A wider range indicates greater timing uncertainty.
 **Camera2 callback** omits the time before Android delivered the callback
 when the sensor clock is unknown, as on the tested RugKing. **Sensor** uses
 the realtime capture timestamp. Unmatched frames do not contribute.
+
+**Decoder** shows the saved preference, the decoder in use and its trial
+measurement, any unavailable or rejected GPU, and a software fallback after a
+GPU failure.
 
 Compare **Preview published** with **Texture updates**. A lower texture rate
 with stable low delay indicates skipped thumbnails. Increasing texture age

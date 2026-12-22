@@ -38,6 +38,7 @@ async fn t1137_virtual_pair_uses_original_outputs_and_retires_before_reuse() {
         token: "unused-no-tablet-invitation",
         ffmpeg: Path::new("/unused-decoder"),
         options: &options,
+        decoder: &Default::default(),
     };
     let observe = async {
         let result = observe_pair(&options, devices.files()).await;

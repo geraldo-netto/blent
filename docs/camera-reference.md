@@ -148,6 +148,27 @@ Lower targets can reduce quality; hardware encoders need not meet them exactly.
 The 150 ms admission budget does not promise a
 150 ms recovery time or camera-to-consumer latency.
 
+## Decoder selection (T2809)
+
+`common/src/camera/decoding.rs` holds the portable preference, trial record,
+comparison and recovery state. A native adapter implements
+`DecoderCapabilities`: it returns hardware candidates or an explicit reason
+hardware decoding is unavailable. The Linux adapter in
+`host/src/camera/decoder/hardware.rs` lists accessible VAAPI render nodes and
+adds `-hwaccel vaapi -hwaccel_device NODE -hwaccel_output_format vaapi` with a
+`hwdownload,format=nv12` prefix before the unchanged software filter chain.
+`host/src/camera/decoder/trial.rs` generates BT.709-signalled H.264 with
+access-unit delimiters, splits it after each following delimiter as the live
+writer does, paces it at the agreed rate and fingerprints each complete frame.
+CPU is the decoder process total read from `/proc` when output ends. Candidates
+run one at a time and each child retires before the next starts. Software is
+the oracle; a GPU with any differing, missing or extra frame is rejected. The
+comparison order is fewer missing distinct frames, then at least 95% of the
+agreed rate, then p95 delay with a 10% (minimum 2 ms) margin, then CPU with a
+10% margin. Ties keep the incumbent. A decoder input, output or start failure
+while a GPU is selected switches the start's later connections to software and
+discards its cached trials; tablet disconnects do not.
+
 ## Backend boundary
 
 `common/src/camera.rs` defines the portable settings, state and `CameraBackend`

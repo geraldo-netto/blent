@@ -56,6 +56,7 @@ async fn cycle<T>(during: impl std::future::Future<Output = T>, fail_camera: boo
         token: "unused-no-tablet",
         ffmpeg: std::path::Path::new("/unused-decoder"),
         options: &options,
+        decoder: &Default::default(),
     };
     let (stop, mut stopped) = watch::channel(false);
     let report = tests::new_report();

@@ -59,6 +59,7 @@ async fn t1137_successful_stop_cannot_hide_original_final_black_write_failure() 
         token: "unused-no-tablet",
         ffmpeg: std::path::Path::new("/unused-decoder"),
         options: &options,
+        decoder: &Default::default(),
     };
     let fail_cleanup = async move {
         let mut frame = vec![0; bytes + 1];

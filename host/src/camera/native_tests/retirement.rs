@@ -81,6 +81,7 @@ async fn producers(root: &std::path::Path, front: PathBuf, rear: PathBuf, exhaus
         token: &token,
         ffmpeg: &executable,
         options: &options,
+        decoder: &Default::default(),
     };
     let (_stop, mut stopped) = watch::channel(false);
     let work = Box::pin(serve_with(

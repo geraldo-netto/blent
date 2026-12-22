@@ -51,6 +51,7 @@ async fn t1126_pending_original_decoder_rejects_native_replacement_before_spawn(
         &new_options().profile,
         &frames,
         report.clone(),
+        &Default::default(),
     )
     .await;
     drop(reserved);
@@ -99,6 +100,7 @@ async fn t1126_live_decoder_is_observed_until_its_cancelled_future_retires() {
         tokio::sync::watch::channel(None).0,
     ];
     let options = new_options();
+    let choice = Default::default();
     let mut work = Box::pin(connection(
         socket,
         &token,
@@ -106,6 +108,7 @@ async fn t1126_live_decoder_is_observed_until_its_cancelled_future_retires() {
         &options.profile,
         &frames,
         report.clone(),
+        &choice,
     ));
     let ready = tokio::select! {
         _ = &mut work => false,
@@ -173,6 +176,7 @@ async fn t1846_closed_session_rejects_late_rear_capabilities_before_decoder_crea
             &profile,
             &frames,
             report,
+            &Default::default(),
         )
         .await
         .unwrap_err()
@@ -217,9 +221,17 @@ async fn t1935_post_greeting_decoder_failure_retires_only_peer_state() {
         tokio::sync::watch::channel(None).0,
     ];
     let missing = tempfile::tempdir().unwrap().path().join("decoder");
-    let error = connection(socket, &token, &missing, &profile, &frames, report)
-        .await
-        .unwrap_err();
+    let error = connection(
+        socket,
+        &token,
+        &missing,
+        &profile,
+        &frames,
+        report,
+        &Default::default(),
+    )
+    .await
+    .unwrap_err();
     assert_eq!(error.to_string(), "start camera decoder");
     let status = live.status();
     assert!(status.capabilities.is_none() && status.geometry.is_none());

@@ -70,6 +70,7 @@ fn observation(age: u64) -> CameraStatistics {
         uploaded_fps: None,
         upload_age: None,
         output_age: Some([10, age].map(std::time::Duration::from_millis)),
+        decoder: None,
     }
 }
 

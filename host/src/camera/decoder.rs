@@ -1,11 +1,16 @@
 use super::{outputs::Frames, protocol};
 use anyhow::{Context, Result};
-use blent_config::camera::CameraProfile;
+use blent_config::camera::{
+    decoding::{Choice, Decoder},
+    CameraProfile,
+};
 use std::{os::fd::AsFd, path::Path, process::Stdio, time::Duration};
 use tokio::{io::AsyncWriteExt, net::TcpStream, process::Command};
 
+pub(super) mod hardware;
 mod pipe;
 mod trace;
+pub(super) mod trial;
 
 #[cfg(test)]
 mod filter_tests;
@@ -21,14 +26,15 @@ pub fn filters(options: &CameraProfile) -> String {
         options.width, options.height, options.width, options.height)
 }
 
-fn command(ffmpeg: &Path, options: &CameraProfile) -> Result<Command> {
+fn command(ffmpeg: &Path, options: &CameraProfile, decoder: &Decoder) -> Result<Command> {
     // FFmpeg also checks aligned decoder buffers against max_pixels. Allow
     // SIMD/macroblock padding while keeping the decode allocation bounded.
     let capture = options.invitation_profile()?;
     let pixels =
         u32::from(capture.width).div_ceil(64) * 64 * u32::from(capture.height).div_ceil(64) * 64;
     let mut command = Command::new(ffmpeg);
-    let mut filter = filters(options);
+    let (input, prefix) = hardware::arguments(decoder);
+    let mut filter = format!("{prefix}{}", filters(options));
     let mut level = "error";
     if std::env::var_os("BLENT_CAMERA_TRACE").as_deref() == Some(std::ffi::OsStr::new("1")) {
         command.stderr(Stdio::piped());
@@ -56,6 +62,9 @@ fn command(ffmpeg: &Path, options: &CameraProfile) -> Result<Command> {
             "32",
             "-analyzeduration",
             "0",
+        ])
+        .args(input)
+        .args([
             "-f",
             "h264",
             "-i",
@@ -107,15 +116,24 @@ pub async fn connection(
     options: &CameraProfile,
     outputs: &[Frames; 2],
     status: crate::camera_control::Report,
+    choice: &Choice,
 ) -> Result<()> {
     let header = tokio::time::timeout(Duration::from_secs(5), protocol::header(&mut socket, token))
         .await??;
     let peer = admit_peer(&header, options, &status)?;
     peer.log_start(&header.encoder, header.initial_kbps);
-    let mut command = command(ffmpeg, options)?;
+    let selected = choice.current();
+    tracing::info!(decoder = selected.label(), "Camera decoder");
+    let mut command = command(ffmpeg, options, &selected)?;
     let original = status.reserve_native(crate::camera_control::NativeResource::Decoder)?;
-    let mut decoder =
-        blent_config::commands::OwnedChild::spawn(&mut command).context("start camera decoder")?;
+    let mut decoder = match blent_config::commands::OwnedChild::spawn(&mut command) {
+        Ok(decoder) => decoder,
+        Err(error) => {
+            let error = decoder_failed(error);
+            recover(choice, &selected, &error);
+            return Err(error.context("start camera decoder"));
+        }
+    };
     original.bind(decoder.completion());
     let result = transfer(
         &mut socket,
@@ -128,12 +146,48 @@ pub async fn connection(
     .await;
     outputs[header.lens].send_replace(None);
     drop(peer);
+    if let Err(error) = &result {
+        recover(choice, &selected, error);
+    }
     let retired = retire(decoder).await;
     anyhow::ensure!(
         retired.completion.is_complete(),
         "Camera decoder retirement incomplete; capacity retained"
     );
     result
+}
+
+/// Transparently marks errors whose origin is the decoder process rather
+/// than the tablet; messages and sources are unchanged.
+#[derive(Debug)]
+struct DecoderFailed(anyhow::Error);
+
+impl std::fmt::Display for DecoderFailed {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        std::fmt::Display::fmt(&self.0, formatter)
+    }
+}
+
+impl std::error::Error for DecoderFailed {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        self.0.source()
+    }
+}
+
+fn decoder_failed(error: impl Into<anyhow::Error>) -> anyhow::Error {
+    anyhow::Error::new(DecoderFailed(error.into()))
+}
+
+/// Later connections of this start use software after a hardware decoder fails.
+fn recover(choice: &Choice, decoder: &Decoder, error: &anyhow::Error) {
+    if !error.chain().any(|cause| cause.is::<DecoderFailed>()) {
+        return;
+    }
+    let reason = format!("{error:#}");
+    if choice.failed(decoder, &reason) {
+        trial::forget(decoder);
+        tracing::warn!(decoder = decoder.label(), %reason, "Hardware camera decoder failed; using software");
+    }
 }
 
 async fn transfer(
@@ -163,7 +217,11 @@ async fn transfer(
         &live,
     );
     let metrics = live.metrics().context("missing camera peer")?;
-    let decode = decode_frames(&mut pool, &mut output, frames, &metrics);
+    let decode = async {
+        decode_frames(&mut pool, &mut output, frames, &metrics)
+            .await
+            .map_err(decoder_failed)
+    };
     let diagnostics = async {
         if let Some(stderr) = decoder.stderr.take() {
             tokio::select! {
@@ -195,7 +253,9 @@ async fn receive_packets(
         let packet = normalizer.normalize(packet)?;
         tokio::time::timeout(budget, write_access_unit(input, packet))
             .await
-            .context("camera decoder input stalled")??;
+            .context("camera decoder input stalled")
+            .map_err(decoder_failed)?
+            .map_err(decoder_failed)?;
         sequence = sequence
             .checked_add(1)
             .context("camera sequence exhausted")?;

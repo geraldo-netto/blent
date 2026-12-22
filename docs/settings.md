@@ -435,6 +435,8 @@ Camera options, camera sensor controls and host activity tables also reject unkn
 keys. Camera options stay directly under `[camera]`; sensor controls belong under
 `[camera.sensor]`. There is no `[camera.options]` configuration wrapper. Current
 known fields and omitted-field defaults retain their existing meaning.
+`camera.decoder` accepts `software` (default), `hardware` or `auto`; see
+[Cameras](cameras.md) for how Hardware and Auto measure decoders.
 
 ### Desktop appearance
 

@@ -12,6 +12,7 @@ pub mod transform;
 pub mod tuning;
 pub use adjustments::ShadowMode;
 pub mod connection;
+pub mod decoding;
 pub mod geometry;
 mod preview;
 pub mod rates;
@@ -74,6 +75,9 @@ pub struct CameraProfile {
     /// Host image-filter workers; changing this requires a camera restart.
     #[cfg_attr(feature = "platform", arg(long, default_value_t = CameraProfile::default().filter_threads, value_parser = clap::value_parser!(u8).range(i64::from(*bounds::FILTER_THREADS.start())..=i64::from(*bounds::FILTER_THREADS.end()))))]
     pub filter_threads: u8,
+    /// Host webcam decoding. Auto and Hardware measure decoders before use.
+    #[cfg_attr(feature = "platform", arg(long, value_enum, default_value_t = CameraProfile::default().decoder))]
+    pub decoder: decoding::DecoderPreference,
     #[cfg_attr(feature = "platform", arg(long, default_value_t = CameraProfile::default().fps))]
     /// Requested maximum FPS (5–60). Live modes are gated by device qualification.
     pub fps: u32,
@@ -151,6 +155,7 @@ impl Default for CameraProfile {
             width: 1280,
             height: 720,
             filter_threads: 2,
+            decoder: decoding::DecoderPreference::Software,
             fps: 30,
             bitrate: 3000,
             freshness_ms: 150,
@@ -304,6 +309,24 @@ mod tests {
     }
 
     #[test]
+    fn t2809_camera_cli_selects_decoder_and_defaults_to_software() {
+        use decoding::DecoderPreference;
+        for (input, decoder) in [
+            ("software", DecoderPreference::Software),
+            ("hardware", DecoderPreference::Hardware),
+            ("auto", DecoderPreference::Auto),
+        ] {
+            let cli = Cli::try_parse_from(["blent", "cameras", "--decoder", input]).unwrap();
+            let Some(Commands::Cameras(options)) = cli.command else {
+                panic!()
+            };
+            assert_eq!(options.decoder, decoder);
+        }
+        assert!(Cli::try_parse_from(["blent", "cameras", "--decoder", "gpu"]).is_err());
+        assert_eq!(options().decoder, DecoderPreference::Software);
+    }
+
+    #[test]
     fn t618_adaptive_rate_bounds_and_fixed_override() {
         for value in [0, 255, 256, 1000, 20000, 20001, u32::MAX] {
             let mut candidate = options();
@@ -411,4 +434,6 @@ pub struct CameraStatistics {
     pub uploaded_fps: Option<f32>,
     pub upload_age: Option<[std::time::Duration; 2]>,
     pub output_age: Option<[std::time::Duration; 2]>,
+    /// Decoder selection for the current camera start, when known.
+    pub decoder: Option<decoding::Selection>,
 }

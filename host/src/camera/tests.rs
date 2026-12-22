@@ -4,6 +4,10 @@ use clap::Parser;
 use std::{os::unix::fs::PermissionsExt, path::Path, time::Duration};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+/// Shared software decoder choice; software failures never change it.
+pub(super) static SOFTWARE: std::sync::LazyLock<Choice> =
+    std::sync::LazyLock::new(Default::default);
+
 pub(super) fn new_report() -> Report {
     Report::new(watch::channel(State::Starting).0, watch::channel(None).0)
 }
@@ -199,7 +203,8 @@ async fn t539_real_h264_upload_decodes_only_to_selected_endpoint() {
             &ffmpeg,
             &profile.profile,
             &outputs,
-            new_report()
+            new_report(),
+            &SOFTWARE
         ),
         upload
     );
@@ -377,7 +382,8 @@ async fn t539_rejects_encoded_dimensions_above_negotiated_profile() {
             &ffmpeg,
             &profile.profile,
             &outputs,
-            new_report()
+            new_report(),
+            &SOFTWARE
         ),
         upload
     );
@@ -430,7 +436,8 @@ async fn t539_stalled_decoder_cannot_hold_camera_session_forever() {
                 &decoder,
                 &profile.profile,
                 &frames,
-                new_report()
+                new_report(),
+                &SOFTWARE
             ),
             upload
         )
@@ -545,6 +552,7 @@ async fn t539_producer_failure_retires_session_and_rejects_foreign_clients() {
                 token: &token,
                 ffmpeg: &ffmpeg,
                 options: &profile,
+                decoder: &Default::default(),
             },
             &mut stopped,
             &status,
@@ -597,6 +605,7 @@ async fn t543_host_reports_frames_and_rejects_unselected_lens() {
         &profile.profile,
         &frames,
         new_report(),
+        &SOFTWARE,
     )
     .await;
     assert!(result.unwrap_err().to_string().contains("selected by host"));
@@ -697,8 +706,9 @@ async fn transformed_test_frame(
         .clone()
         .unwrap()
     };
+    let choice = Default::default();
     tokio::select! {
-        result = decoder::connection(server, &token, &ffmpeg, &profile.profile, &frames, new_report()) => panic!("{result:?}"),
+        result = decoder::connection(server, &token, &ffmpeg, &profile.profile, &frames, new_report(), &choice) => panic!("{result:?}"),
         frame = upload => frame.pixels,
     }
 }
@@ -1003,7 +1013,12 @@ async fn t1919_camera_retries_native_accept_exhaustion_before_a_valid_peer() {
     let status = new_report();
     let options = options();
     let mut session = Box::pin(sessions(
-        &listener, &token, &decoder, &options, &frames, &status,
+        &listener,
+        &token,
+        &decoder,
+        (&options, &SOFTWARE),
+        &frames,
+        &status,
     ));
     assert!(
         crate::listener_retry::fixtures::survives_exhausted_accept(&mut session).await,
@@ -1019,4 +1034,129 @@ async fn t1919_camera_retries_native_accept_exhaustion_before_a_valid_peer() {
     assert_eq!(&acknowledgement, b"OK");
     drop(session);
     status.wait_native().await;
+}
+
+/// One tablet connection carrying `encoded`; returns whether the front lens published.
+async fn t2809_connection(
+    ffmpeg: &Path,
+    encoded: &[u8],
+    outputs: &[outputs::Frames; 2],
+    choice: &Choice,
+) -> (Result<()>, bool) {
+    let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let mut client = tokio::net::TcpStream::connect(listener.local_addr().unwrap())
+        .await
+        .unwrap();
+    let (server, _) = listener.accept().await.unwrap();
+    let token = "a".repeat(64);
+    let mut published = outputs[0].subscribe();
+    let profile = options();
+    let upload = async {
+        client
+            .write_all(
+                &[
+                    protocol::MAGIC.as_slice(),
+                    token.as_bytes(),
+                    &[0, 0],
+                    &protocol::tests::CAPS,
+                    &protocol::tests::SMALL,
+                    protocol::tests::ENCODER,
+                ]
+                .concat(),
+            )
+            .await
+            .unwrap();
+        let mut ack = [0; 2];
+        client.read_exact(&mut ack).await.unwrap();
+        assert_eq!(&ack, b"OK");
+        client.write_all(&[0; 10]).await.unwrap();
+        client.write_u32(encoded.len() as u32).await.unwrap();
+        client.write_all(encoded).await.unwrap();
+        let frame = tokio::time::timeout(Duration::from_secs(3), published.changed()).await;
+        let decoded = frame.is_ok_and(|changed| changed.is_ok()) && published.borrow().is_some();
+        client.shutdown().await.unwrap();
+        decoded
+    };
+    tokio::join!(
+        decoder::connection(
+            server,
+            &token,
+            ffmpeg,
+            &profile.profile,
+            outputs,
+            new_report(),
+            choice
+        ),
+        upload
+    )
+}
+
+#[tokio::test]
+async fn t2809_failed_hardware_decoder_recovers_to_software_on_reconnect() {
+    use blent_config::camera::decoding::{
+        Decoder, DecoderPreference, HardwareApi, HardwareDecoder, Selection,
+    };
+    let ffmpeg = executable("ffmpeg").unwrap();
+    let encoded = tokio::process::Command::new(&ffmpeg)
+        .args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=red:s=160x120:r=30",
+            "-frames:v",
+            "8",
+        ])
+        .args([
+            "-c:v",
+            "libx264",
+            "-threads",
+            "1",
+            "-tune",
+            "zerolatency",
+            "-f",
+            "h264",
+            "pipe:1",
+        ])
+        .output()
+        .await
+        .unwrap();
+    assert!(encoded.status.success());
+    let missing = Decoder::Hardware(HardwareDecoder {
+        api: HardwareApi::Vaapi,
+        device: "/nonexistent/renderD999".into(),
+        label: "missing GPU".into(),
+    });
+    let mut selection = Selection::software(DecoderPreference::Auto);
+    selection.decoder = missing.clone();
+    let choice = Choice::new(selection);
+    let outputs: [outputs::Frames; 2] = [watch::channel(None).0, watch::channel(None).0];
+    let (result, decoded) = t2809_connection(&ffmpeg, &encoded.stdout, &outputs, &choice).await;
+    assert!(result.is_err());
+    assert!(!decoded, "the failed hardware decoder published a frame");
+    assert_eq!(
+        choice.current(),
+        Decoder::Software,
+        "T2809 hardware failure kept hardware"
+    );
+    let status = choice.status();
+    assert!(status
+        .recovered
+        .as_deref()
+        .unwrap()
+        .starts_with("missing GPU: "));
+    assert!(status.summary().contains("hardware failed, using software"));
+    let (_, decoded) = t2809_connection(&ffmpeg, &encoded.stdout, &outputs, &choice).await;
+    assert!(
+        decoded,
+        "T2809 software recovery did not decode the reconnected stream"
+    );
+    // A tablet disconnect with a working decoder never changes the choice.
+    let mut selection = Selection::software(DecoderPreference::Auto);
+    selection.decoder = Decoder::Software;
+    let kept = Choice::new(selection);
+    let (result, decoded) = t2809_connection(&ffmpeg, &encoded.stdout, &outputs, &kept).await;
+    assert!(result.is_err() && decoded);
+    assert!(kept.status().recovered.is_none());
 }
