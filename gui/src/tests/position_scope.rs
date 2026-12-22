@@ -1,6 +1,8 @@
 //! T2118/T2185: the Position selector reports available placement automation.
 use super::*;
 
+const UNAVAILABLE: &str = "Default edge unavailable";
+
 fn rendered(app: &mut App, automatic_placement: bool) -> String {
     let context = egui::Context::default();
     let output = context.run(egui::RawInput::default(), |context| {
@@ -30,12 +32,15 @@ fn t2118_position_selector_names_desktop_scope() {
         automatic.contains("Applied when the display adapter is available"),
         "{automatic}"
     );
+    assert!(!automatic.contains(UNAVAILABLE), "{automatic}");
     let manual = rendered(&mut app, false);
+    // T2854: T2818 directs unavailable placement to the Display layout panel.
+    assert!(manual.contains(UNAVAILABLE), "{manual}");
+    assert!(manual.contains("Use Display layout"), "{manual}");
     assert!(
-        manual.contains("Automatic placement unavailable"),
+        !manual.contains("Applied when the display adapter"),
         "{manual}"
     );
-    assert!(manual.contains("display settings"), "{manual}");
 }
 
 #[cfg(target_os = "linux")]
@@ -87,11 +92,11 @@ mod placement_snapshot {
         let (_test_root, mut app) = settings_test_app(Tab::Display);
         let mut poller = status_poll::StatusPoller::default();
         let before = poller.poll(true);
-        assert_placement(&mut app, &before, "Automatic placement unavailable");
+        assert_placement(&mut app, &before, UNAVAILABLE);
 
         std::fs::write(&tool, "#!/bin/sh\nexit 97\n").unwrap();
         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert_placement(&mut app, &before, "Automatic placement unavailable");
+        assert_placement(&mut app, &before, UNAVAILABLE);
         let installed = poller.poll(true);
         assert_placement(
             &mut app,
@@ -105,10 +110,6 @@ mod placement_snapshot {
             &installed,
             "Applied when the display adapter is available",
         );
-        assert_placement(
-            &mut app,
-            &poller.poll(true),
-            "Automatic placement unavailable",
-        );
+        assert_placement(&mut app, &poller.poll(true), UNAVAILABLE);
     }
 }

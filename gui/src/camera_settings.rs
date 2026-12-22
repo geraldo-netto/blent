@@ -430,7 +430,8 @@ fn advanced_profile(ui: &mut egui::Ui, options: &mut CameraProfile) {
 fn decoder(ui: &mut egui::Ui, decoder: &mut blent_config::camera::decoding::DecoderPreference) {
     use blent_config::camera::decoding::DecoderPreference;
     ui.label("Video decoding");
-    ui.horizontal(|ui| {
+    // T2854: wrap the choices so narrow windows keep the grid column in bounds.
+    ui.horizontal_wrapped(|ui| {
         for preference in [DecoderPreference::Software, DecoderPreference::Hardware, DecoderPreference::Auto] {
             ui.selectable_value(decoder, preference, preference.label());
         }
@@ -536,6 +537,8 @@ mod tests {
         use blent_config::camera::decoding::DecoderPreference;
         let context = egui::Context::default();
         let mut options = CameraProfile::default();
+        // T2854: the wrapped choices settle after egui's first grid frame.
+        decoder_frame(&context, &mut options, Vec::new());
         let text = decoder_frame(&context, &mut options, Vec::new());
         assert!(text.iter().any(|(label, _)| label == "Video decoding"));
         for (label, expected) in [

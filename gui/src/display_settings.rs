@@ -80,7 +80,8 @@ impl App {
             .missing_required_pen(next_pen_only);
         ui.label("Mode");
         ui.vertical(|ui| {
-            ui.set_min_width(250.0);
+            // T2854: a fixed width widens the grid column past narrow windows.
+            ui.set_min_width(ui.available_width().min(250.0));
             ui.add_enabled(
                 mode_available,
                 egui::Checkbox::new(
