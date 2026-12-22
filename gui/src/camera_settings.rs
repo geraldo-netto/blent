@@ -194,11 +194,7 @@ impl Panel {
                 if status.restart_required {
                     ui.label("Restart required for camera session changes");
                 }
-                if status.pending {
-                    ui.label("Applying camera adjustments…");
-                    ui.ctx()
-                        .request_repaint_after(std::time::Duration::from_millis(50));
-                }
+                adjustment_progress(ui, self.native_state().is_active(), status.pending);
                 if let Some(error) = status.error {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
@@ -301,6 +297,19 @@ impl Panel {
         if !self.transports().available() {
             ui.label("Camera backend is not implemented on this operating system.");
         }
+    }
+}
+
+/// T2885: automatic tuning sets `pending` for a round trip. The line keeps its
+/// space while the camera is active, so the preview below it never moves.
+fn adjustment_progress(ui: &mut egui::Ui, active: bool, pending: bool) {
+    if !active {
+        return;
+    }
+    ui.add_visible(pending, egui::Label::new("Applying camera adjustments…"));
+    if pending {
+        ui.ctx()
+            .request_repaint_after(std::time::Duration::from_millis(50));
     }
 }
 

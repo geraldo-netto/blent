@@ -108,6 +108,48 @@ fn t1467_live_render_updates_without_restart_and_surfaces_each_outcome() {
     panel.backend.take();
 }
 
+/// T2885: automatic tuning briefly sets `pending`. Its progress line must not
+/// move the preview and the controls below the status lines.
+#[test]
+fn t2885_adjustment_progress_keeps_the_preview_in_place() {
+    let mode = Rc::new(Cell::new(3));
+    let mut panel = Panel {
+        backend: Some(Box::new(Backend {
+            mode: mode.clone(),
+            updates: Default::default(),
+            last: Default::default(),
+        })),
+        ..Default::default()
+    };
+    let context = egui::Context::default();
+    let profile = CameraProfile::default();
+    let preview_top = |panel: &mut Panel| {
+        let mut top = f32::NAN;
+        let _ = context.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                panel.live_adjustments(ui, &profile);
+                top = ui.label("Preview").rect.top();
+            });
+        });
+        top
+    };
+    let settled = preview_top(&mut panel);
+    mode.set(0);
+    assert_eq!(
+        preview_top(&mut panel),
+        settled,
+        "T2885: pending moved the preview"
+    );
+    mode.set(3);
+    assert_eq!(
+        preview_top(&mut panel),
+        settled,
+        "T2885: settling moved the preview"
+    );
+    // Explicitly release fixture; no resource or native callback was admitted.
+    panel.backend.take();
+}
+
 #[test]
 fn t1964_discard_restores_camera_while_its_tab_is_hidden() {
     for mode in [1, 2] {
