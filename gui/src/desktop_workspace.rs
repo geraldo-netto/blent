@@ -620,10 +620,18 @@ impl App {
 
     fn audio_details(&mut self, ui: &mut egui::Ui, identity: &Identity) {
         ui.columns(2, |cols| {
-            cols[0].strong("Microphone");
-            cols[0].label(resource_workspace::label(self.microphone.view(identity)));
-            cols[1].strong("Speakers");
-            cols[1].label(resource_workspace::label(self.speakers.view(identity)));
+            for (column, panel, name) in [
+                (0, &mut self.microphone, "Microphone"),
+                (1, &mut self.speakers, "Speakers"),
+            ] {
+                cols[column].strong(name);
+                let view = panel.view(identity);
+                if view == ResourceView::Here(blent_config::workspace::Activity::Failed) {
+                    cols[column].label(format!("Failed · See {name} above"));
+                } else {
+                    cols[column].label(resource_workspace::label(view));
+                }
+            }
         });
     }
 }

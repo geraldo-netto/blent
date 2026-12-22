@@ -209,7 +209,7 @@ pub fn project(
                 ResourceView::Elsewhere(owner.activity)
             };
         }
-        if supported {
+        if supported && owner.target == Some(selected) {
             return ResourceView::Here(owner.activity);
         }
     }

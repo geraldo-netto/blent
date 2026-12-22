@@ -40,8 +40,9 @@ pub(super) struct Session<M: Medium> {
     pub(super) pending: Option<M::Options>,
     pub(super) backend: Option<Box<M::Backend>>,
     // Once the backend is consumed, keep only the last terminal UI detail.
-    pub(super) terminal: Option<<M::Backend as Native<M::Options>>::Status>,
+    pub(super) terminal: Option<(Option<Identity>, <M::Backend as Native<M::Options>>::Status)>,
     pub(super) error: Option<String>,
+    pub(super) error_target: Option<Identity>,
     pub(super) create: fn() -> Result<Box<M::Backend>, String>,
     pub(super) medium: M,
 }
@@ -54,6 +55,7 @@ impl<M: Medium> Session<M> {
             backend: None,
             terminal: None,
             error: None,
+            error_target: None,
             create,
             medium,
         }
@@ -118,7 +120,7 @@ impl<M: Medium> Session<M> {
 
     pub(super) fn resume(&mut self) {
         if let Some(options) = self.owner.take_ready(&mut self.pending) {
-            self.error = self.start(options).err();
+            self.request_start(options);
         }
     }
 
@@ -128,8 +130,9 @@ impl<M: Medium> Session<M> {
         if self.owner.admitted() && self.backend.is_some() {
             let (activity, status) = self.observe();
             if !activity.is_active() {
+                let target = self.owner.target().cloned();
                 self.close_backend();
-                self.terminal = Some(status);
+                self.terminal = Some((target, status));
             }
         }
         self.resume();
@@ -143,7 +146,13 @@ impl<M: Medium> Session<M> {
     pub(super) fn start_for(&mut self, selected: &Identity, options: &M::Options) {
         let mut options = options.clone();
         options.set_target(selected);
+        self.request_start(options);
+    }
+
+    pub(super) fn request_start(&mut self, options: M::Options) {
+        let target = options.target().ok().flatten();
         self.error = self.start(options).err();
+        self.error_target = self.error.as_ref().and(target);
     }
 
     pub(super) fn observe(&mut self) -> (Activity, <M::Backend as Native<M::Options>>::Status) {
@@ -151,7 +160,7 @@ impl<M: Medium> Session<M> {
         let activity = self.owner.activity(|| {
             if let Some(backend) = &self.backend {
                 status = backend.native_status();
-            } else if let Some(terminal) = &self.terminal {
+            } else if let Some((_, terminal)) = &self.terminal {
                 status.clone_from(terminal);
             }
             M::Backend::activity(&status)
@@ -164,7 +173,10 @@ impl<M: Medium> Session<M> {
         let owner =
             (self.backend.is_some() || self.terminal.is_some() || activity == Activity::Stopping)
                 .then_some(Observation {
-                    target: self.owner.target(),
+                    target: self
+                        .owner
+                        .target()
+                        .or_else(|| self.terminal.as_ref()?.0.as_ref()),
                     activity,
                 });
         project(
@@ -176,6 +188,11 @@ impl<M: Medium> Session<M> {
 
     pub(super) fn error(&self) -> Option<&str> {
         self.error.as_deref()
+    }
+
+    pub(super) fn error_for(&self, selected: &Identity) -> Option<&str> {
+        self.error()
+            .filter(|_| self.error_target.as_ref() == Some(selected))
     }
 
     pub(super) fn target(&self) -> Option<&Identity> {

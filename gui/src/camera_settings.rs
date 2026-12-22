@@ -185,9 +185,13 @@ impl Panel {
             ui.label("The camera is in use by another tablet.");
             return;
         }
-        let state = self.state();
+        let state = if view == ResourceView::NotStarted {
+            CameraState::Stopped
+        } else {
+            self.state()
+        };
         ui.label(state_label(&state));
-        if let Some(error) = &self.error {
+        if let Some(error) = self.error_for(identity) {
             ui.colored_label(ui.visuals().error_fg_color, error);
         }
         self.configure_target(identity.clone(), identity.label());
@@ -287,7 +291,7 @@ impl Panel {
         let idle = !self.native_state().is_active() && self.transports().available();
         if calibration::show(ui, &profile, idle, &mut self.medium.calibration) {
             profile.calibrate = true;
-            self.error = self.start(profile).err();
+            self.request_start(profile);
         }
     }
 
@@ -429,7 +433,7 @@ impl Panel {
                 } else {
                     self.next_profile(options)
                 };
-                self.error = self.start(profile).err();
+                self.request_start(profile);
                 ui.ctx()
                     .request_repaint_after(std::time::Duration::from_millis(100));
             }

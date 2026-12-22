@@ -48,6 +48,9 @@ can stay open. Each has **Display & input**, **Camera** and **Audio** tabs, and
 scroll down the page to reach Details and the save buttons. Closing a tablet
 window leaves its running resources available when you reopen it. The Devices
 window also opens **Connect a device**, **Host settings** and **About**.
+When a microphone or speaker start fails, the **Audio** tab shows the
+failure on the tablet that requested it. Check the message above that
+direction’s controls before retrying.
 On X11, initial placement waits for the Devices window geometry and leaves
 subsequent positioning to the window manager. Wayland controls positioning.
 A remembered tablet can appear while disconnected. A display assignment can

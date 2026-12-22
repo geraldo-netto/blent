@@ -104,6 +104,23 @@ fn t1272_projection_exhausts_scope_capability_and_owner_states() {
 }
 
 #[test]
+fn t2910_terminal_activity_requires_the_original_tablet() {
+    let first = id("first");
+    let second = id("second");
+    for activity in [Activity::Off, Activity::Failed] {
+        let owner = || {
+            Some(Observation {
+                target: Some(&first),
+                activity,
+            })
+        };
+        assert_eq!(project(&first, true, owner()), ResourceView::Here(activity));
+        assert_eq!(project(&second, true, owner()), ResourceView::NotStarted);
+        assert_eq!(project(&second, false, owner()), ResourceView::Unavailable);
+    }
+}
+
+#[test]
 fn t1272_no_owner_is_not_global_proof_that_a_resource_is_off() {
     assert_eq!(project(&id("one"), true, None), ResourceView::NotStarted);
     assert_eq!(project(&id("one"), false, None), ResourceView::Unavailable);

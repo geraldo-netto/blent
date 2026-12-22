@@ -392,8 +392,14 @@ enum Media<'a> {
 impl Media<'_> {
     fn view(&mut self, selected: &Identity) -> (ResourceView, Option<String>) {
         match self {
-            Self::Camera(panel, _) => (panel.view(selected), panel.error().map(str::to_owned)),
-            Self::Audio(panel, _) => (panel.view(selected), panel.error().map(str::to_owned)),
+            Self::Camera(panel, _) => (
+                panel.view(selected),
+                panel.error_for(selected).map(str::to_owned),
+            ),
+            Self::Audio(panel, _) => (
+                panel.view(selected),
+                panel.error_for(selected).map(str::to_owned),
+            ),
         }
     }
 

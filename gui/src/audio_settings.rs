@@ -144,7 +144,8 @@ impl Panel {
     ) {
         use blent_config::workspace::ResourceView;
         let direction = self.medium.direction;
-        match self.view(identity) {
+        let view = self.view(identity);
+        match view {
             ResourceView::Elsewhere(_) => {
                 ui.label("This audio direction is in use by another tablet.");
             }
@@ -152,10 +153,14 @@ impl Panel {
                 ui.label("Audio is unavailable on this connection.");
             }
             _ => {
-                let status = self.status();
+                let status = if view == ResourceView::NotStarted {
+                    AudioStatus::default()
+                } else {
+                    self.status()
+                };
                 ui.label(status.detail);
                 self.buttons(ui, options, status.state);
-                if let Some(error) = &self.error {
+                if let Some(error) = self.error_for(identity) {
                     ui.colored_label(ui.visuals().error_fg_color, error);
                 }
             }
@@ -203,7 +208,7 @@ impl Panel {
                 )
                 .clicked()
             {
-                self.error = self.start(options.clone()).err();
+                self.request_start(options.clone());
             }
             if crate::workspace_style::resource_stop(ui, format!("Stop {label}"), active).clicked()
             {
@@ -374,6 +379,19 @@ mod tests {
             AudioStatus::default()
         }
     }
+    #[test]
+    fn t2910_rejected_audio_start_reports_only_to_requesting_tablet() {
+        let first = Identity::Adb("first".into());
+        let second = Identity::Adb("second".into());
+        for direction in [Direction::Microphone, Direction::Speakers] {
+            let mut panel = Panel::new(direction);
+            panel.create = || Err("audio unavailable".into());
+            panel.start_for(&first, &AudioOptions::new(direction));
+            assert_eq!(panel.error_for(&first), Some("audio unavailable"));
+            assert_eq!(panel.error_for(&second), None);
+        }
+    }
+
     #[test]
     fn t718_audio_controls_preserve_passive_preferences_and_validate_start() {
         let starts = Rc::new(RefCell::new(Vec::new()));

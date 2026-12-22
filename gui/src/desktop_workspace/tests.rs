@@ -460,6 +460,63 @@ fn t2906_short_window_scroll_reaches_details_and_save_actions() {
 }
 
 #[test]
+fn t2910_audio_failure_is_visible_only_on_its_tablet_after_retirement() {
+    use blent_config::audio::{AudioOptions, AudioState, Direction};
+    use blent_config::workspace::Activity;
+    let (_directory, mut app) = crate::tests::settings_test_app(Tab::Overview);
+    let first = device("first");
+    let second = device("second");
+    let workers = blent::control_workers::WorkerPool::new(2).unwrap();
+    for (panel, direction) in [
+        (&mut app.microphone, Direction::Microphone),
+        (&mut app.speakers, Direction::Speakers),
+    ] {
+        let backend =
+            blent::audio_control::Controller::with_pool(workers.clone(), |_, _, _| async {
+                Err(std::io::Error::other("tablet A audio failure").into())
+            })
+            .unwrap();
+        panel.backend = Some(Box::new(backend));
+        panel.start_for(first.identity(), &AudioOptions::new(direction));
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while panel.observe().1.state != AudioState::Failed {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(panel.view(second.identity()), ResourceView::NotStarted);
+        panel.maintain_start(&egui::Context::default());
+        while panel.view(first.identity()) == ResourceView::Here(Activity::Stopping) {
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(
+            panel.view(first.identity()),
+            ResourceView::Here(Activity::Failed)
+        );
+        assert_eq!(panel.view(second.identity()), ResourceView::NotStarted);
+    }
+    for device in [&second, &first] {
+        app.desktop.manage(device, &app.store, &app.draft.saved);
+        let mut window = app.desktop.tablets.pop().unwrap();
+        window.page = DevicePage::Audio;
+        let labels = tablet_layout(&mut app, &mut window, device, [980.0, 900.0]);
+        let count = labels
+            .iter()
+            .filter(|(s, _)| s.contains("tablet A audio failure"))
+            .count();
+        assert_eq!(
+            count,
+            if device.identity() == first.identity() {
+                2
+            } else {
+                0
+            }
+        );
+        assert!(!labels.iter().any(|(s, _)| s.contains("Configure")));
+    }
+}
+
+#[test]
 fn t2902_manage_reuses_exact_identity_without_retargeting_an_open_window() {
     let (_directory, app) = crate::tests::settings_test_app(Tab::Overview);
     let mut windows = Windows::default();
