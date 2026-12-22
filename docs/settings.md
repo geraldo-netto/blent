@@ -109,9 +109,11 @@ tracks the pen-derived cursor. Camera and audio sharing have separate lifetimes.
 
 On Linux, **Pause display** stops the selected tablet's display stream and keeps
 its virtual output connected. Its desktop area and display slot stay reserved.
-**Resume display** starts work on that assignment again. **Stop display & input**
-disconnects the virtual output. The desktop may briefly reconfigure its
-monitors when that output is connected or disconnected.
+While paused, Android uses its configured screen timeout. If the tablet sleeps
+or locks, wake and unlock it and bring Blent to the foreground so video can
+return after **Resume display**. **Stop display & input** disconnects the virtual
+output. The desktop may briefly reconfigure its monitors when that output is
+connected or disconnected.
 
 ### Arrange tablet monitors
 
