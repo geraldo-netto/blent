@@ -1,4 +1,19 @@
 use super::*;
+
+#[tokio::test]
+async fn t2897_bridge_reports_only_the_original_route_approval() {
+    let rig = authenticated();
+    let bridge = bridge(&rig);
+    assert!(!bridge.permission_required());
+    bridge.invite(&"ab".repeat(32), &profile()).await.unwrap();
+    rig.client().set(Phase::PermissionRequired);
+    bridge.poll().unwrap();
+    assert!(bridge.permission_required());
+    rig.client().set(Phase::Active);
+    bridge.poll().unwrap();
+    assert!(!bridge.permission_required());
+    rig.complete();
+}
 use crate::media_request::test_support::{authenticated, profile, view, Rig};
 use blent_config::camera::{
     connection::{Connection, Invitation},

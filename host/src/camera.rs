@@ -279,8 +279,16 @@ impl Session<'_> {
             _ = frame_status(frames, self.options, status) => Ok(()),
             result = producer_stopped(producers) => result,
             result = self.invitation.monitor() => result,
+            _ = permission_status(self.invitation, status), if self.options.profile.usb_peer.is_some() => Ok(()),
             result = calibrate(&self.options.profile, status, blent_config::camera::calibration::path()), if self.options.calibrate => result,
         }
+    }
+}
+
+async fn permission_status(invitation: &dyn Connection<CameraProfile>, status: &Report) {
+    loop {
+        status.update_permission_required(invitation.permission_required());
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
 }
 

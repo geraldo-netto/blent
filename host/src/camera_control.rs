@@ -166,6 +166,20 @@ impl Report {
             self.state.send_replace(state);
         });
     }
+
+    pub(crate) fn update_permission_required(&self, required: bool) {
+        self.publish(|| {
+            self.state.send_if_modified(|current| {
+                let next = match (&*current, required) {
+                    (State::Waiting, true) => State::PermissionRequired,
+                    (State::PermissionRequired, false) => State::Waiting,
+                    _ => return false,
+                };
+                *current = next;
+                true
+            });
+        });
+    }
 }
 
 pub struct Controller {

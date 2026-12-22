@@ -42,6 +42,10 @@ pub trait Invitation<P>: Send + Sync {
 pub trait Connection<P>: Invitation<P> {
     fn monitor(&self) -> InvitationResult<'_>;
     fn close(&self) -> InvitationResult<'_>;
+    /// True only when the original route explicitly reported a current request.
+    fn permission_required(&self) -> bool {
+        false
+    }
 }
 
 /// Fixed lowercase-hex media credentials, separate from profile/selection data.

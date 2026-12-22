@@ -28,6 +28,29 @@ fn request(resource: Resource) -> Request {
 }
 
 #[test]
+fn t2897_approval_requires_an_observed_permission_state_and_clears_on_admission_or_close() {
+    for finish in [Phase::Active, Phase::Closing] {
+        let rig = authenticated();
+        let mut owner = rig.media(request(Resource::Camera)).unwrap();
+        assert!(!owner.permission_required());
+        owner.poll(rig.now).unwrap();
+        rig.client().set(Phase::Queued);
+        owner.poll(rig.now).unwrap();
+        assert!(!owner.permission_required());
+        rig.client().set(Phase::PermissionRequired);
+        owner.poll(rig.now).unwrap();
+        assert!(owner.permission_required());
+        if finish == Phase::Closing {
+            owner.close();
+        } else {
+            rig.client().set(finish);
+            owner.poll(rig.now).unwrap();
+        }
+        assert!(!owner.permission_required());
+    }
+}
+
+#[test]
 fn t976_all_media_keep_exact_request_and_wait_for_independent_cleanup() {
     for resource in [Resource::Camera, Resource::Microphone, Resource::Speakers] {
         let rig = authenticated();

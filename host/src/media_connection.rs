@@ -113,6 +113,9 @@ impl<P: Clone + PartialEq + Send + Sync> Connection<P> for Bridge<P> {
     fn close(&self) -> InvitationResult<'_> {
         Box::pin(self.revoke())
     }
+    fn permission_required(&self) -> bool {
+        self.with_owner(|owner| owner.permission_required())
+    }
 }
 struct Retained(MediaRegistration);
 impl Observe for Retained {

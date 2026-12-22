@@ -125,6 +125,7 @@ pub enum CameraState {
     /// Manual intent retained while host availability prevents admission.
     Paused,
     Waiting,
+    PermissionRequired,
     Streaming,
     Stopping,
     Failed(String),

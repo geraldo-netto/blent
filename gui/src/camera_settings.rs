@@ -267,6 +267,7 @@ impl Panel {
 
     fn buttons(&mut self, ui: &mut egui::Ui, options: &CameraProfile, state: &CameraState) {
         let active = state.is_active();
+        let awaiting_approval = *state == CameraState::PermissionRequired;
         ui.horizontal_wrapped(|ui| {
             let label = if active {
                 "Restart camera"
@@ -274,7 +275,10 @@ impl Panel {
                 "Start camera"
             };
             if ui
-                .add_enabled(self.transports().available(), egui::Button::new(label))
+                .add_enabled(
+                    !awaiting_approval && self.transports().available(),
+                    egui::Button::new(label),
+                )
                 .clicked()
             {
                 let profile = if active {
@@ -286,7 +290,12 @@ impl Panel {
                 ui.ctx()
                     .request_repaint_after(std::time::Duration::from_millis(100));
             }
-            if crate::workspace_style::resource_stop(ui, "Stop camera", active).clicked() {
+            let stop = if awaiting_approval {
+                "Cancel request"
+            } else {
+                "Stop camera"
+            };
+            if crate::workspace_style::resource_stop(ui, stop, active).clicked() {
                 self.stop();
             }
         });
@@ -319,7 +328,7 @@ fn activity(state: &CameraState) -> blent_config::workspace::Activity {
         CameraState::Stopped => Activity::Off,
         CameraState::Starting => Activity::Starting,
         CameraState::Paused => Activity::Paused,
-        CameraState::Waiting => Activity::Waiting,
+        CameraState::Waiting | CameraState::PermissionRequired => Activity::Waiting,
         CameraState::Streaming => Activity::InUse,
         CameraState::Stopping => Activity::Stopping,
         CameraState::Failed(_) => Activity::Failed,
@@ -336,6 +345,7 @@ fn state_label(state: &CameraState) -> String {
         CameraState::Waiting => {
             "Waiting for video. Open Blent on the tablet and allow camera access.".into()
         }
+        CameraState::PermissionRequired => "Approve camera on tablet".into(),
         CameraState::Streaming => "Camera video is reaching the host".into(),
         CameraState::Stopping => "Stopping camera…".into(),
         CameraState::Failed(error) => format!("Camera unavailable: {error}"),

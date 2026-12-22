@@ -5,7 +5,7 @@ use crate::connection_discovery::{Candidate, Discovery};
 use anyhow::{ensure, Result};
 use blent_config::connection::{
     management::Resource,
-    registration_client::{Client, Factory, Inconsistent, Observation, Request},
+    registration_client::{Client, Factory, Inconsistent, Observation, Phase, Request},
 };
 use std::time::Instant;
 
@@ -25,6 +25,7 @@ pub struct MediaRegistration {
     candidate: Option<Candidate>,
     client: Option<Box<dyn Client>>,
     observation: Observation,
+    permission_required: bool,
     closing: bool,
 }
 
@@ -42,6 +43,7 @@ impl MediaRegistration {
             candidate: None,
             client: None,
             observation: Observation::default(),
+            permission_required: false,
             closing: false,
         })
     }
@@ -90,7 +92,9 @@ impl MediaRegistration {
                 Inconsistent::ChangedRoute => "USB media registration changed route",
                 Inconsistent::WithdrawnAdmission => "USB media admission withdrawn",
             })
-        })
+        })?;
+        self.permission_required = status.phase == Phase::PermissionRequired;
+        Ok(())
     }
 
     pub fn state(&self) -> State {
@@ -107,6 +111,10 @@ impl MediaRegistration {
         } else {
             State::Waiting
         }
+    }
+
+    pub fn permission_required(&self) -> bool {
+        !self.closing && self.permission_required
     }
 
     pub fn close(&mut self) {

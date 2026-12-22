@@ -2,6 +2,20 @@
 use super::*;
 use std::{sync::Arc, time::Duration};
 
+#[test]
+fn t2897_permission_updates_cannot_replace_streaming_or_stopping_state() {
+    let report = Report::new(watch::channel(State::Waiting).0, watch::channel(None).0);
+    report.update_permission_required(true);
+    assert_eq!(report.state(), State::PermissionRequired);
+    report.update_permission_required(false);
+    assert_eq!(report.state(), State::Waiting);
+    for state in [State::Streaming, State::Stopping] {
+        report.update(state.clone());
+        report.update_permission_required(true);
+        assert_eq!(report.state(), state);
+    }
+}
+
 struct Fixture {
     frames: [outputs::Frames; 2],
     report: Report,
