@@ -539,6 +539,12 @@ fn t2808_attached_rate_ceiling_never_requires_a_restart() {
     let mut requested = original;
     requested.rate_ceiling = blent_config::camera::calibration::BASELINE;
     assert!(!session.update(&requested).unwrap().restart_required);
+    // T2857: the desktop request never carries the calibration flag either.
+    let calibrating = Session::new(CameraProfile {
+        calibrate: true,
+        ..session.profile.clone()
+    });
+    assert!(!calibrating.update(&requested).unwrap().restart_required);
     let stats = metrics::Metrics::default().snapshot(tokio::time::Instant::now(), &session.profile);
     assert_eq!((stats.requested, stats.agreed), (60, 60));
     requested.fps = 30;

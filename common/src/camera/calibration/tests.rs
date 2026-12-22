@@ -216,3 +216,43 @@ fn t2808_invalid_or_oversized_evidence_files_are_rejected() {
     assert!(Store::load(&path).is_err());
     assert!(Store::default().save(Path::new("/")).is_err());
 }
+
+#[test]
+fn t2857_calibration_requests_invite_the_requested_rate_and_need_a_tablet() {
+    let mut requested = CameraProfile {
+        calibrate: true,
+        ..profile()
+    };
+    requested.validate().unwrap();
+    let mut failed = evidence(60);
+    failed.failure = Some("capture 30.0 FPS".into());
+    assert_eq!(attach(&mut requested, Ok(store(failed)), NOW), None);
+    assert_eq!(
+        requested.offered_fps(),
+        60,
+        "calibration ignores earlier evidence"
+    );
+    for fps in [5, 30] {
+        let low = CameraProfile {
+            fps,
+            ..requested.clone()
+        };
+        assert!(low.validate().is_err());
+    }
+    for fps in [31, 60] {
+        assert!(CameraProfile {
+            fps,
+            ..requested.clone()
+        }
+        .validate()
+        .is_ok());
+    }
+    let automatic = CameraProfile {
+        calibrate: true,
+        fps: 60,
+        ..Default::default()
+    };
+    assert!(automatic.validate().is_err());
+    assert!(!toml::to_string(&requested).unwrap().contains("calibrate"));
+    assert!(toml::from_str::<CameraProfile>("calibrate = true\n").is_err());
+}

@@ -238,10 +238,24 @@ tablet (ADB serial or USB peer), lens and output size, measured by the same
 Blent version within the last 30 days. Missing, failed, stale or unreadable
 evidence and automatic tablet selection offer at most 30 FPS. Evidence lives
 in `~/.local/share/blent/camera-calibration.toml`; it is attached when the
-camera starts and is never written to the settings file. Blent does not yet
-measure or record this evidence (T2857). The tablet app accepts invited rates
-of 5–60 FPS and refuses a rate the lens AE ranges, stream durations or
-encoder do not advertise. The tested RugKing lenses advertise at most 30 FPS. A 60 FPS request stays saved. Both the CLI session log and
+camera starts and is never written to the settings file. The tablet app
+accepts invited rates of 5–60 FPS and refuses a rate the lens AE ranges,
+stream durations or encoder do not advertise. The tested RugKing lenses
+advertise at most 30 FPS, so their calibration above 30 FPS fails.
+
+To calibrate, select the tablet, lens, resolution and a frame rate above
+30 FPS, then press **Calibrate N FPS** under **FPS calibration** in Advanced
+camera settings while the camera is stopped, or run
+`blent cameras --calibrate --fps 60 --serial TABLET_SERIAL`. Blent invites
+the requested rate, discards three seconds after the first decoded frame,
+then takes twenty half-second samples of the two-second Camera2 capture,
+decoded and virtual-camera output rates. It passes only if every sample of
+every stage reaches 95% of the rate with no skipped frame IDs or pool drops.
+It records the result, passed or failed, and stops; a failure, including no
+stream within 60 seconds, shows **Camera unavailable: FPS calibration
+failed**. An unreadable evidence file is left unchanged and the calibration
+fails. The settings page shows the saved result, whether it is current and
+the resulting ceiling. Starting the camera normally afterwards uses it. A 60 FPS request stays saved. Both the CLI session log and
 connected statistics show the requested and agreed rates. Actual sensor
 cadence may differ. An unsupported offer fails instead of changing the
 reader format midstream.

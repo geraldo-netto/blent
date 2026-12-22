@@ -86,6 +86,11 @@ pub struct CameraProfile {
     #[cfg_attr(feature = "platform", arg(skip = calibration::BASELINE))]
     #[serde(skip, default = "calibration_baseline")]
     pub rate_ceiling: u32,
+    /// Measure the requested rate above 30 FPS for this tablet, lens and size,
+    /// record the result and stop. Never saved.
+    #[cfg_attr(feature = "platform", arg(long))]
+    #[serde(skip)]
+    pub calibrate: bool,
     /// Camera H.264 target bitrate in kbit/s; independent of display bitrate.
     #[cfg_attr(feature = "platform", arg(long, default_value_t = CameraProfile::default().bitrate))]
     pub bitrate: u32,
@@ -163,6 +168,7 @@ impl Default for CameraProfile {
             decoder: decoding::DecoderPreference::Software,
             fps: 30,
             rate_ceiling: calibration::BASELINE,
+            calibrate: false,
             bitrate: 3000,
             freshness_ms: 150,
             adaptive_bitrate: true,
@@ -206,10 +212,7 @@ impl CameraProfile {
             bounds::REQUEST_FPS.contains(&self.fps),
             "camera FPS must be 5–60"
         );
-        ensure!(
-            (calibration::BASELINE..=*bounds::REQUEST_FPS.end()).contains(&self.rate_ceiling),
-            "camera rate ceiling must be 30–60"
-        );
+        calibration::validate(self)?;
         ensure!(
             bounds::BITRATE_KBPS.contains(&self.bitrate),
             "camera bitrate must be 256–20000 kbit/s"
@@ -346,6 +349,31 @@ mod tests {
         }
         assert!(Cli::try_parse_from(["blent", "cameras", "--decoder", "gpu"]).is_err());
         assert_eq!(options().decoder, DecoderPreference::Software);
+    }
+
+    #[test]
+    fn t2857_camera_cli_calibrates_only_on_request() {
+        assert!(!options().calibrate);
+        let cli = Cli::try_parse_from([
+            "blent",
+            "cameras",
+            "--calibrate",
+            "--fps",
+            "60",
+            "--serial",
+            "FIXTURE01",
+        ])
+        .unwrap();
+        let Some(Commands::Cameras(options)) = cli.command else {
+            panic!()
+        };
+        assert!(options.calibrate);
+        options.validate().unwrap();
+        let cli = Cli::try_parse_from(["blent", "cameras", "--calibrate"]).unwrap();
+        let Some(Commands::Cameras(options)) = cli.command else {
+            panic!()
+        };
+        assert!(options.validate().is_err(), "30 FPS needs no calibration");
     }
 
     #[test]

@@ -4,6 +4,7 @@ use crate::media_transport;
 use blent_config::camera::CameraState as State;
 use blent_config::tablets::Identity;
 pub(crate) mod bridge;
+mod calibration;
 mod decoder;
 mod frame_pool;
 #[cfg(test)]
@@ -40,11 +41,13 @@ pub const fn transport_capabilities() -> blent_config::camera::connection::Trans
 }
 
 pub async fn run(options: &CameraOptions, stopped: watch::Receiver<bool>) -> Result<()> {
-    let status = Report::cli();
+    let mut status = Report::cli();
     let mut options = options.clone();
     if let Some(error) = blent_config::camera::calibration::attach_saved(&mut options.profile) {
         tracing::warn!(%error, "Camera calibration unavailable; using 30 FPS at most");
     }
+    // Statistics for calibration and reconnection share one session.
+    status.live = Some(crate::camera_live::Session::new(options.profile.clone()));
     run_native(options, stopped, status).await
 }
 
@@ -276,8 +279,18 @@ impl Session<'_> {
             _ = frame_status(frames, self.options, status) => Ok(()),
             result = producer_stopped(producers) => result,
             result = self.invitation.monitor() => result,
+            result = calibrate(&self.options.profile, status, blent_config::camera::calibration::path()), if self.options.calibrate => result,
         }
     }
+}
+
+/// T2857: an explicit calibration ends the start after recording its evidence.
+async fn calibrate(profile: &CameraProfile, status: &Report, path: Result<PathBuf>) -> Result<()> {
+    let live = status
+        .live
+        .clone()
+        .context("FPS calibration needs a live camera session")?;
+    calibration::run(profile, &live, &path?).await
 }
 
 async fn producer_stopped(producers: &mut Producers) -> Result<()> {

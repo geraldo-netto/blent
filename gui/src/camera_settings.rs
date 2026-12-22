@@ -10,6 +10,7 @@ use blent_config::{
 };
 use eframe::egui;
 use std::sync::Arc;
+mod calibration;
 mod connection;
 mod context;
 #[cfg(all(test, target_os = "linux"))]
@@ -24,6 +25,7 @@ pub(super) struct Camera {
     capabilities: Option<blent_config::camera::tuning::Capabilities>,
     preview: crate::camera_preview::Preview,
     transports: Transports,
+    calibration: calibration::Cache,
 }
 
 impl Default for Panel {
@@ -34,6 +36,7 @@ impl Default for Panel {
                 capabilities: None,
                 preview: Default::default(),
                 transports: media::camera_transports(),
+                calibration: Default::default(),
             },
             media::camera,
         )
@@ -128,10 +131,21 @@ impl Panel {
                 .show(ui, |ui| {
                     super::settings_grid(ui, "camera-advanced-grid", |ui| {
                         advanced_profile(ui, options);
+                        self.calibration_controls(ui, options);
                         self.connection_controls(ui, options);
                     });
                 });
         });
+    }
+
+    /// T2857: an explicit calibration start of the next tablet's profile.
+    fn calibration_controls(&mut self, ui: &mut egui::Ui, options: &CameraProfile) {
+        let mut profile = self.next_profile(options);
+        let idle = !self.native_state().is_active() && self.transports().available();
+        if calibration::show(ui, &profile, idle, &mut self.medium.calibration) {
+            profile.calibrate = true;
+            self.error = self.start(profile).err();
+        }
     }
 
     fn image_workspace(
@@ -818,6 +832,80 @@ mod tests {
             })
             .is_err());
         assert!(panel.backend.is_none());
+    }
+
+    #[test]
+    fn t2857_calibrate_button_starts_an_explicit_calibration_of_the_next_profile() {
+        let profiles = Rc::new(RefCell::new(Vec::new()));
+        let mut panel = Panel {
+            backend: Some(Box::new(Fixture {
+                fence: None,
+                state: Rc::new(RefCell::new(CameraState::Stopped)),
+                profiles: profiles.clone(),
+            })),
+            medium: Camera {
+                transports: blent_config::camera::connection::Transports {
+                    adb: true,
+                    usb: true,
+                },
+                ..Panel::default().medium
+            },
+            ..Default::default()
+        };
+        let options = CameraProfile {
+            serial: Some("FIXTURE01".into()),
+            fps: 60,
+            ..Default::default()
+        };
+        let context = egui::Context::default();
+        let frame = |panel: &mut Panel, events: Vec<egui::Event>| {
+            let output = context.run(
+                egui::RawInput {
+                    events,
+                    ..Default::default()
+                },
+                |context| {
+                    egui::CentralPanel::default().show(context, |ui| {
+                        egui::Grid::new("calibration-panel")
+                            .show(ui, |ui| panel.calibration_controls(ui, &options));
+                    });
+                },
+            );
+            let mut text = Vec::new();
+            for shape in output.shapes {
+                crate::test_shapes::collect_text_rects(&shape.shape, &mut text);
+            }
+            text
+        };
+        let text = frame(&mut panel, Vec::new());
+        let pos = text
+            .iter()
+            .find(|(label, _)| label == "Calibrate 60 FPS")
+            .unwrap()
+            .1
+            .center();
+        for pressed in [true, false] {
+            frame(
+                &mut panel,
+                vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: Default::default(),
+                    },
+                ],
+            );
+        }
+        assert_eq!(
+            *profiles.borrow(),
+            vec![CameraProfile {
+                calibrate: true,
+                ..options.clone()
+            }]
+        );
+        assert!(panel.error.is_none());
     }
 
     #[test]

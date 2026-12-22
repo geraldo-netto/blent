@@ -162,6 +162,21 @@ impl Store {
     }
 }
 
+pub mod evaluate;
+
+/// Runtime fields: the attached ceiling and an explicit calibration request.
+pub(super) fn validate(profile: &CameraProfile) -> Result<()> {
+    ensure!(
+        (BASELINE..=*bounds::REQUEST_FPS.end()).contains(&profile.rate_ceiling),
+        "camera rate ceiling must be 30–60"
+    );
+    ensure!(
+        !profile.calibrate || (profile.fps > BASELINE && Configuration::of(profile).is_some()),
+        "FPS calibration needs a selected tablet and a requested rate above 30 FPS"
+    );
+    Ok(())
+}
+
 pub fn path() -> Result<PathBuf> {
     Ok(crate::paths::data_dir()?.join("camera-calibration.toml"))
 }
@@ -177,6 +192,11 @@ pub fn now_unix() -> u64 {
 pub fn attach(profile: &mut CameraProfile, store: Result<Store>, now_unix: u64) -> Option<String> {
     profile.rate_ceiling = BASELINE;
     let configuration = Configuration::of(profile)?;
+    if profile.calibrate {
+        // Calibration invites the requested rate; Android still refuses what it cannot do.
+        profile.rate_ceiling = profile.fps.clamp(BASELINE, *bounds::REQUEST_FPS.end());
+        return None;
+    }
     match store {
         Ok(store) => {
             profile.rate_ceiling = store.ceiling(&configuration, now_unix, VERSION);
