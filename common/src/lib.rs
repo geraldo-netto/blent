@@ -62,6 +62,8 @@ pub mod paths;
 #[cfg(feature = "storage")]
 pub mod storage;
 #[cfg(feature = "storage")]
+pub mod tablet_media;
+#[cfg(feature = "storage")]
 pub use storage::config_path;
 
 #[cfg(feature = "commands")]
