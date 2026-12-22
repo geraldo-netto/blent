@@ -97,15 +97,45 @@ fn t1467_live_render_updates_without_restart_and_surfaces_each_outcome() {
             egui::CentralPanel::default().show(ctx, |ui| panel.live_adjustments(ui, &profile));
         });
         assert!(!output.shapes.is_empty());
+        assert_renderable_geometry(&context, &output.shapes, value != 3);
         let nodes = output.platform_output.accesskit_update.unwrap().nodes;
         let geometry = nodes
             .iter()
-            .any(|(_, node)| node.value() == Some("Tablet capture 640 × 360 → output 800 × 450"));
+            .any(|(_, node)| node.value() == Some("Tablet capture 640 × 360, output 800 × 450"));
         assert_eq!(geometry, value != 3, "T1830 admitted camera geometry");
     }
     assert_eq!(updates.get(), 3);
     // Explicitly release fixture; no resource or native callback was admitted.
     panel.backend.take();
+}
+
+fn assert_renderable_geometry(
+    context: &egui::Context,
+    shapes: &[egui::epaint::ClippedShape],
+    expected: bool,
+) {
+    let geometry = shapes.iter().find_map(|shape| match &shape.shape {
+        egui::Shape::Text(text) if text.galley.text().starts_with("Tablet capture ") => {
+            Some(&text.galley)
+        }
+        _ => None,
+    });
+    assert_eq!(
+        geometry.is_some(),
+        expected,
+        "T2886 painted camera geometry"
+    );
+    if let Some(galley) = geometry {
+        context.fonts(|fonts| {
+            for section in &galley.job.sections {
+                let text = &galley.text()[section.byte_range.clone()];
+                assert!(
+                    fonts.has_glyphs(&section.format.font_id, text),
+                    "T2886 missing glyph in {text:?}"
+                );
+            }
+        });
+    }
 }
 
 /// T2885: automatic tuning briefly sets `pending`. Its progress line must not

@@ -188,7 +188,7 @@ impl Panel {
                     let (w, h) = geometry.capture;
                     let (out_w, out_h) = geometry.output;
                     ui.label(format!(
-                        "Tablet capture {w} × {h} → output {out_w} × {out_h}"
+                        "Tablet capture {w} × {h}, output {out_w} × {out_h}"
                     ));
                 }
                 if status.restart_required {
