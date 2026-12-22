@@ -47,6 +47,56 @@ fn populate(app: &mut crate::App, context: &egui::Context, frame: Arc<CameraPrev
 }
 
 #[test]
+fn t2909_camera_details_explain_missing_metrics_for_the_selected_tablet() {
+    let first = Identity::Adb("first".into());
+    let second = Identity::Adb("second".into());
+    let state = Rc::new(RefCell::new(CameraState::Starting));
+    let mut panel = Panel {
+        backend: Some(Box::new(Backend {
+            state: state.clone(),
+            visible: Default::default(),
+            frame: Default::default(),
+        })),
+        ..Default::default()
+    };
+    panel
+        .owner
+        .admit(Some(first.clone()), Start::acknowledged());
+    let context = egui::Context::default();
+    for (current, tablet, expected) in [
+        (CameraState::Starting, &first, "Starting camera…"),
+        (
+            CameraState::PermissionRequired,
+            &first,
+            "Approve camera on tablet",
+        ),
+        (CameraState::Waiting, &first, "Waiting for video"),
+        (
+            CameraState::Streaming,
+            &first,
+            "Camera measurements unavailable",
+        ),
+        (
+            CameraState::Streaming,
+            &second,
+            "The camera is in use by another tablet.",
+        ),
+        (CameraState::Stopped, &first, "No connected camera"),
+    ] {
+        *state.borrow_mut() = current;
+        let output = context.run(Default::default(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| panel.device_statistics(ui, tablet));
+        });
+        let mut labels = Vec::new();
+        for shape in output.shapes {
+            crate::test_shapes::collect_text_rects(&shape.shape, &mut labels);
+        }
+        assert_eq!(labels.len(), 1);
+        assert_eq!(labels[0].0, expected);
+    }
+}
+
+#[test]
 fn t1458_hidden_tab_releases_cache_on_backend_terminal_states() {
     for state in [
         CameraState::Stopped,

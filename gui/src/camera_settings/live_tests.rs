@@ -299,6 +299,22 @@ fn t1548_overview_target_survives_live_adjustment_and_camera_tab_restart() {
 }
 
 #[test]
+fn t2909_another_tablets_live_measurements_stay_private() {
+    let mut panel = Panel::default();
+    panel.attach_statistics_fixture(Identity::Adb("first".into()));
+    let second = Identity::Adb("second".into());
+    let output = egui::Context::default().run(Default::default(), |ctx| {
+        egui::CentralPanel::default().show(ctx, |ui| panel.device_statistics(ui, &second));
+    });
+    let mut labels = Vec::new();
+    for shape in output.shapes {
+        crate::test_shapes::collect_text_rects(&shape.shape, &mut labels);
+    }
+    assert_eq!(labels.len(), 1);
+    assert_eq!(labels[0].0, "The camera is in use by another tablet.");
+}
+
+#[test]
 fn t2785_expanded_statistics_render_disconnected_and_active_measurements() {
     let backend = Backend {
         mode: Default::default(),

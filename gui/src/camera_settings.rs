@@ -262,16 +262,26 @@ impl Panel {
         });
     }
 
-    pub(super) fn device_statistics(
-        &self,
-        ui: &mut egui::Ui,
-        identity: &blent_config::tablets::Identity,
-    ) {
-        let backend = self
-            .backend
-            .as_deref()
-            .filter(|_| self.target() == Some(identity));
-        statistics::content(ui, backend);
+    pub(super) fn device_statistics(&mut self, ui: &mut egui::Ui, identity: &Identity) {
+        use blent_config::workspace::ResourceView;
+        let message = match self.view(identity) {
+            ResourceView::Here(Activity::InUse) => {
+                statistics::content(
+                    ui,
+                    self.backend.as_deref(),
+                    "Camera measurements unavailable",
+                );
+                return;
+            }
+            ResourceView::Here(Activity::Waiting) => self.device_wait(identity).into(),
+            ResourceView::NotStarted | ResourceView::Here(Activity::Off) => {
+                "No connected camera".into()
+            }
+            ResourceView::Elsewhere(_) => "The camera is in use by another tablet.".into(),
+            ResourceView::Unavailable => "Camera unavailable on this connection".into(),
+            ResourceView::Here(_) => state_label(&self.state()),
+        };
+        ui.label(message);
     }
 
     pub(super) fn device_wait(

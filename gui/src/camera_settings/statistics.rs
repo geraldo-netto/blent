@@ -4,12 +4,12 @@ use eframe::egui;
 pub(super) fn show(ui: &mut egui::Ui, backend: Option<&dyn CameraBackend>) {
     egui::CollapsingHeader::new("Camera statistics")
         .id_salt("camera-statistics")
-        .show(ui, |ui| content(ui, backend));
+        .show(ui, |ui| content(ui, backend, "No connected camera"));
 }
 
-pub(super) fn content(ui: &mut egui::Ui, backend: Option<&dyn CameraBackend>) {
+pub(super) fn content(ui: &mut egui::Ui, backend: Option<&dyn CameraBackend>, missing: &str) {
     let Some(stats) = backend.and_then(CameraBackend::statistics) else {
-        ui.label("No connected camera");
+        ui.label(missing);
         return;
     };
     for line in lines(&stats) {

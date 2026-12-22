@@ -353,7 +353,10 @@ webcam output adapters are not implemented; Windows preview disables Start.
 ### Camera statistics
 
 During a session, open the tablet’s **Camera** tab and read **Details** at
-the bottom of the window. Camera2 capture counts
+the bottom of the window. **Approve camera on tablet** appears for a confirmed
+permission request. **Waiting for video** means the stream has yet to arrive.
+If video is arriving without a statistics report, Details shows **Camera
+measurements unavailable**. Camera2 capture counts
 distinct, increasing sensor timestamps from capture-start callbacks received
 in the last two seconds on Android (up to 255 starts). It includes captures
 that never reach the encoder. Callback batching can affect short windows.
