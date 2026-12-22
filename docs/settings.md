@@ -41,16 +41,25 @@ updates retain the current appearance and show a notice under General. Restartin
 Blent retries an unavailable native integration. KDE-specific appearance parity
 remains unvalidated.
 
-The desktop workspace adapts between a tablet sidebar and a compact selector.
-On X11, initial window centering waits at most 25 geometry checks for the window
-to become visible, then leaves placement to the desktop. Wayland controls its
-own positioning.
-Connection status stays explicit: a remembered or last-seen tablet is not proof
-of a current connection, and a display assignment is not proof of video delivery.
+On Linux, **Devices** lists tablets and their observed resource activity.
+**Manage** opens or focuses a window for that tablet. Multiple tablet windows
+can stay open. Each has **Display & input**, **Camera** and **Audio** tabs, and
+**Details** holds read-only information below the controls. Closing a tablet
+window leaves its running resources available when you reopen it. The Devices
+window also opens **Connect a device** and **Host settings**.
+On X11, initial placement waits for the Devices window geometry and leaves
+subsequent positioning to the window manager. Wayland controls positioning.
+A remembered tablet can appear while disconnected. A display assignment can
+appear before video delivery is confirmed. The Windows preview uses the
+existing single-window workspace.
 
-**Configure** opens the relevant resource preferences; **Settings → Video**
-keeps encoder, frame rate and resolution visible;
-**Video → Encoding GPU** selects a stable Linux VAAPI adapter or CPU encoders.
+Monitor arrangement and Android resolution requests use the selected tablet's
+display lease. **Apply layout** moves the output immediately. **Apply tablet
+resolution** requests a new Android screen size. The desktop stream can
+reconfigure when it follows the tablet resolution.
+Mode, input-device configuration and desktop video preferences remain shared
+under **Host settings**. **Video → Encoding GPU** selects a stable Linux VAAPI
+adapter or CPU encoders.
 Automatic preserves existing device choices; requested and active devices appear
 separately. **Save & restart all displays** is required. Missing devices and unsupported codecs
 use software fallback; this does not move desktop composition. Discovery checks
@@ -73,9 +82,15 @@ selected camera with the new orientation. Replacement waits for the old worker's
 actual retirement; rapid turns keep only the latest requested orientation.
 Inactive cameras stay off. This also follows display changes during explicitly
 enabled background camera sharing.
-Save/Discard controls appear in preference editors. The existing two-second background poll also observes saved configuration changes, including tablet settings persisted by the daemon. It rebases unsaved local edits onto the latest valid snapshot; Discard uses that new baseline. Missing, malformed, non-regular or over-1-MiB snapshots do not replace the draft. A read started before a completed GUI save cannot overwrite that save. Workspace resource Start uses
-the exact selected tablet without rewriting saved target preferences. Explicit
-Start in a camera/audio editor uses its target fields. Stop preserves the original
+In Linux tablet windows, **Save preferences** saves camera and audio preferences
+for that tablet in `tablet-media.json` beside `config.toml`. A tablet without
+saved media preferences starts from the host defaults. Opening or editing
+another tablet window preserves the existing media owner.
+The host preferences editor also observes saved configuration changes, including
+preferences persisted by the daemon. It rebases unsaved local edits onto the
+latest valid snapshot. Discard uses that new baseline. Invalid snapshots leave
+the draft in place, and a read started before a completed GUI save cannot
+overwrite that save. Start from a tablet window uses its exact identity. Stop preserves the original
 resource owner until native cleanup completes; selection changes cannot retarget
 queued or retiring work. Global display-service controls remain in **Settings**.
 If the new settings file is already visible but syncing its directory fails,

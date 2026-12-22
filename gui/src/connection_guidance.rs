@@ -18,6 +18,7 @@ pub(super) fn routes(
     ui: &mut egui::Ui,
     adb: bool,
     devices: &[blent_config::workspace::Device],
+    list_action: &str,
 ) -> bool {
     ui.heading("Choose a connection route");
     ui.label("Direct USB and USB debugging (ADB) are separate connection modes. Blent does not switch modes here.");
@@ -26,7 +27,7 @@ pub(super) fn routes(
         #[cfg(target_os = "linux")]
         {
             ui.label("For USB, enable USB debugging and authorize this computer on the tablet.");
-            ui.small("To find unassigned ADB tablets, open Tablets and select Refresh tablets.");
+            ui.small("Refresh the device list to find unassigned ADB tablets.");
         }
         #[cfg(not(target_os = "linux"))]
         ui.label("ADB tablets appear automatically in Tablets. For USB, enable USB debugging and authorize this computer on the tablet.");
@@ -35,7 +36,7 @@ pub(super) fn routes(
         ui.label("ADB is unavailable. Install Android Platform Tools to use USB debugging, or use Direct USB below.");
     }
     observed_adb(ui, devices);
-    let open = ui.button("Open Tablets").clicked();
+    let open = ui.button(list_action).clicked();
     ui.separator();
     open
 }

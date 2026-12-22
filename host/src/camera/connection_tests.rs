@@ -220,13 +220,12 @@ async fn t2897_unknown_transport_clears_the_approval_notice() {
         watch::channel(None).0,
     );
     assert!(!invitation.permission_required());
-    assert!(tokio::time::timeout(
-        std::time::Duration::from_millis(100),
-        permission_status(&invitation, &report)
-    )
-    .await
-    .is_err());
-    assert_eq!(report.state(), State::Waiting);
+    tokio::join!(permission_status(&invitation, &report), async {
+        tokio::time::sleep(std::time::Duration::from_millis(210)).await;
+        assert_eq!(report.state(), State::Waiting);
+        report.update(State::Stopping);
+        report.update(State::Stopped);
+    });
 }
 impl Connection<CameraProfile> for PendingInvitation {
     fn monitor(&self) -> InvitationResult<'_> {

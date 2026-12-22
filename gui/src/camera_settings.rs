@@ -138,6 +138,82 @@ impl Panel {
         });
     }
 
+    pub(super) fn show_device(
+        &mut self,
+        ui: &mut egui::Ui,
+        identity: &blent_config::tablets::Identity,
+        options: &mut CameraProfile,
+    ) {
+        use blent_config::workspace::ResourceView;
+        let view = self.view(identity);
+        let own_camera = self.target() == Some(identity);
+        ui.heading("Camera sharing");
+        if matches!(view, ResourceView::Elsewhere(_)) {
+            ui.label("The camera is in use by another tablet.");
+        } else {
+            let state = self.state();
+            ui.label(state_label(&state));
+            if let Some(error) = &self.error {
+                ui.colored_label(ui.visuals().error_fg_color, error);
+            }
+            self.configure_target(identity.clone(), identity.label());
+            ui.add_enabled_ui(view != ResourceView::Unavailable, |ui| {
+                self.buttons(ui, options, &state)
+            });
+        }
+        let frame = if own_camera {
+            self.live_adjustments(ui, options);
+            self.backend.as_ref().and_then(|backend| backend.preview())
+        } else {
+            None
+        };
+        if own_camera || self.target().is_none() {
+            self.image_workspace(ui, options, frame);
+        } else {
+            self.image_controls(ui, options);
+        }
+        self.device_advanced(ui, view, options);
+    }
+
+    fn device_advanced(
+        &mut self,
+        ui: &mut egui::Ui,
+        view: blent_config::workspace::ResourceView,
+        options: &mut CameraProfile,
+    ) {
+        ui.heading("Advanced camera settings");
+        super::settings_grid(ui, "device-camera-advanced", |ui| {
+            advanced_profile(ui, options);
+            if view.can_start() {
+                self.calibration_controls(ui, options);
+            }
+        });
+        ui.small("Image adjustments apply live. Restart camera uses the settings shown here.");
+    }
+
+    pub(super) fn device_statistics(
+        &self,
+        ui: &mut egui::Ui,
+        identity: &blent_config::tablets::Identity,
+    ) {
+        let backend = self
+            .backend
+            .as_deref()
+            .filter(|_| self.target() == Some(identity));
+        statistics::content(ui, backend);
+    }
+
+    pub(super) fn device_wait(
+        &mut self,
+        identity: &blent_config::tablets::Identity,
+    ) -> &'static str {
+        if self.target() == Some(identity) && self.state() == CameraState::PermissionRequired {
+            "Approve camera on tablet"
+        } else {
+            "Waiting for video"
+        }
+    }
+
     /// T2857: an explicit calibration start of the next tablet's profile.
     fn calibration_controls(&mut self, ui: &mut egui::Ui, options: &CameraProfile) {
         let mut profile = self.next_profile(options);
@@ -290,11 +366,7 @@ impl Panel {
                 ui.ctx()
                     .request_repaint_after(std::time::Duration::from_millis(100));
             }
-            let stop = if awaiting_approval {
-                "Cancel request"
-            } else {
-                "Stop camera"
-            };
+            let stop = stop_camera_label(awaiting_approval);
             if crate::workspace_style::resource_stop(ui, stop, active).clicked() {
                 self.stop();
             }
@@ -307,6 +379,21 @@ impl Panel {
             ui.label("Camera backend is not implemented on this operating system.");
         }
     }
+}
+
+fn stop_camera_label(awaiting_approval: bool) -> &'static str {
+    if awaiting_approval {
+        "Cancel request"
+    } else {
+        "Stop camera"
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn t2897_approval_has_an_explicit_cancel_action() {
+    assert_eq!(stop_camera_label(true), "Cancel request");
+    assert_eq!(stop_camera_label(false), "Stop camera");
 }
 
 /// T2885: automatic tuning sets `pending` for a round trip. The line keeps its

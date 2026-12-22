@@ -325,6 +325,7 @@ pub(super) fn settings_test_app(tab: Tab) -> (tempfile::TempDir, App) {
         App {
             placement: Default::default(),
             workspace: None,
+            desktop: Default::default(),
             selected: None,
             scheduling_status: "This process: High priority active".into(),
             camera: camera_settings::Panel::default(),

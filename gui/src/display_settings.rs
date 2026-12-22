@@ -165,6 +165,11 @@ impl App {
 
     pub(super) fn show_display_settings(&mut self, ui: &mut egui::Ui, status: &Status) {
         self.show_monitors(ui, status);
+        self.show_shared_display_settings(ui, status);
+    }
+
+    pub(super) fn show_shared_display_settings(&mut self, ui: &mut egui::Ui, status: &Status) {
+        ui.small("These display preferences apply to all tablets on this host.");
         settings_grid(ui, ("settings", Tab::Display), |ui| {
             self.setting_tablets(ui, status);
             let desktop = blent_config::desktop::Desktop::current();

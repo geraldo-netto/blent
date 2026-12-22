@@ -4,17 +4,19 @@ use eframe::egui;
 pub(super) fn show(ui: &mut egui::Ui, backend: Option<&dyn CameraBackend>) {
     egui::CollapsingHeader::new("Camera statistics")
         .id_salt("camera-statistics")
-        .show(ui, |ui| {
-            let Some(stats) = backend.and_then(CameraBackend::statistics) else {
-                ui.label("No connected camera");
-                return;
-            };
-            for line in lines(&stats) {
-                ui.label(line);
-            }
-            ui.ctx()
-                .request_repaint_after(std::time::Duration::from_millis(500));
-        });
+        .show(ui, |ui| content(ui, backend));
+}
+
+pub(super) fn content(ui: &mut egui::Ui, backend: Option<&dyn CameraBackend>) {
+    let Some(stats) = backend.and_then(CameraBackend::statistics) else {
+        ui.label("No connected camera");
+        return;
+    };
+    for line in lines(&stats) {
+        ui.label(line);
+    }
+    ui.ctx()
+        .request_repaint_after(std::time::Duration::from_millis(500));
 }
 
 fn rate(value: Option<f32>) -> String {

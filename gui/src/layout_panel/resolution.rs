@@ -34,6 +34,7 @@ impl App {
         }
         let enabled =
             !self.busy() && view.pending.is_none() && view.report.result != Some(Outcome::Pending);
+        ui.small("Apply requests this size on Android now. A stream matching the tablet size may reconfigure.");
         if let Some(resolution) = picker(ui, target, view, enabled) {
             let command = command(target, view, resolution);
             let pid = target.pid;

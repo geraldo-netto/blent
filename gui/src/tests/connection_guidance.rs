@@ -137,9 +137,9 @@ fn t1790_connections_distinguishes_adb_from_direct_usb() {
 fn t2435_adb_route_guidance_explains_manual_unassigned_inventory_refresh() {
     let (_root, mut app) = settings_test_app(Tab::Connections);
     let labels = rendered(&mut app, |_, ui| {
-        crate::connection_guidance::routes(ui, true, &[]);
+        crate::connection_guidance::routes(ui, true, &[], "Open Tablets");
     });
-    assert!(labels.contains("Refresh tablets"), "{labels}");
+    assert!(labels.contains("Refresh the device list"), "{labels}");
     assert!(labels.contains("authorize this computer"), "{labels}");
     assert!(!labels.contains("appear automatically"), "{labels}");
 }
@@ -157,7 +157,7 @@ fn t1790_unavailable_adb_and_usb_identity_are_not_reported_as_adb() {
     )
     .unwrap();
     let labels = rendered(&mut app, |_, ui| {
-        crate::connection_guidance::routes(ui, false, std::slice::from_ref(&usb));
+        crate::connection_guidance::routes(ui, false, std::slice::from_ref(&usb), "Open Tablets");
     });
     assert!(labels.contains("ADB is unavailable"));
     assert!(!labels.contains("Observed ADB tablet"));

@@ -46,6 +46,29 @@ fn close_frame(app: &mut App, context: &egui::Context) -> egui::FullOutput {
 }
 
 #[test]
+fn t2897_device_wait_shows_approval_only_for_the_exact_camera_owner() {
+    use blent_config::tablets::Identity;
+    let (_root, mut app) = settings_test_app(Tab::Overview);
+    let first = Identity::Adb("first".into());
+    let second = Identity::Adb("second".into());
+    app.camera.owner.admit(
+        Some(first.clone()),
+        blent_config::media_start::Start::acknowledged(),
+    );
+    app.camera.backend = Some(Box::new(Camera(
+        Rc::new(Cell::new(0)),
+        CameraState::PermissionRequired,
+    )));
+    assert_eq!(app.camera.device_wait(&first), "Approve camera on tablet");
+    assert_eq!(app.camera.device_wait(&second), "Waiting for video");
+    app.camera.backend = Some(Box::new(Camera(
+        Rc::new(Cell::new(0)),
+        CameraState::Waiting,
+    )));
+    assert_eq!(app.camera.device_wait(&first), "Waiting for video");
+}
+
+#[test]
 fn t1669_close_preserves_camera_and_reactivation_restores_original_state() {
     let (_root, mut app) = settings_test_app(Tab::Overview);
     app.draft.edited = app.draft.saved.clone();

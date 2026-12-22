@@ -286,7 +286,7 @@ impl Session<'_> {
 }
 
 async fn permission_status(invitation: &dyn Connection<CameraProfile>, status: &Report) {
-    loop {
+    while status.state().is_active() {
         status.update_permission_required(invitation.permission_required());
         tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }

@@ -5,6 +5,7 @@ fn app(store: ConfigStore) -> App {
     let cfg = store.load();
     App {
         workspace: None,
+        desktop: Default::default(),
         selected: None,
         connection: connection_settings::Panel::default(),
         scheduling_status: "This process: High priority unavailable; using OS settings".into(),

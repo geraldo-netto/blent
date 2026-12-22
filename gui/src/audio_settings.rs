@@ -125,6 +125,39 @@ impl Panel {
             else { "Open Blent on the tablet for speaker controls and background consent. Other apps may pause playback through audio focus." });
     }
 
+    pub(super) fn show_device(
+        &mut self,
+        ui: &mut egui::Ui,
+        identity: &Identity,
+        options: &mut AudioOptions,
+    ) {
+        use blent_config::workspace::ResourceView;
+        let direction = self.medium.direction;
+        ui.heading(label(direction));
+        match self.view(identity) {
+            ResourceView::Elsewhere(_) => {
+                ui.label("This audio direction is in use by another tablet.");
+            }
+            ResourceView::Unavailable => {
+                ui.label("Audio is unavailable on this connection.");
+            }
+            _ => {
+                let status = self.status();
+                ui.label(status.detail);
+                self.buttons(ui, options, status.state);
+                if let Some(error) = &self.error {
+                    ui.colored_label(ui.visuals().error_fg_color, error);
+                }
+            }
+        }
+        super::settings_grid(ui, ("device-audio", direction as usize), |ui| {
+            preferences(ui, options)
+        });
+        ui.small(
+            "Open Blent on this tablet to allow sharing. Preferences apply on the next start.",
+        );
+    }
+
     fn status(&mut self) -> AudioStatus {
         self.resume();
         let (activity, mut status) = self.observe();

@@ -51,6 +51,36 @@ fn t2897_approval_requires_an_observed_permission_state_and_clears_on_admission_
 }
 
 #[test]
+fn t2897_invalid_registration_cannot_leave_permission_visible() {
+    let absent = crate::media_request::test_support::Rig::new(&[]);
+    let mut unconnected = absent.media(request(Resource::Camera)).unwrap();
+    unconnected.poll(absent.now).unwrap();
+    assert!(!unconnected.permission_required());
+    for changed_route in [false, true] {
+        let rig = authenticated();
+        let mut owner = rig.media(request(Resource::Camera)).unwrap();
+        owner.poll(rig.now).unwrap();
+        rig.client().set(Phase::PermissionRequired);
+        owner.poll(rig.now).unwrap();
+        assert!(owner.permission_required());
+        if changed_route {
+            rig.client()
+                .status
+                .lock()
+                .unwrap()
+                .route
+                .as_mut()
+                .unwrap()
+                .revision += 1;
+        } else {
+            rig.client().set(Phase::Failed);
+        }
+        assert!(owner.poll(rig.now).is_err());
+        assert!(!owner.permission_required());
+    }
+}
+
+#[test]
 fn t976_all_media_keep_exact_request_and_wait_for_independent_cleanup() {
     for resource in [Resource::Camera, Resource::Microphone, Resource::Speakers] {
         let rig = authenticated();

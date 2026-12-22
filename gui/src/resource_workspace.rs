@@ -218,7 +218,7 @@ impl App {
         resource != Resource::Display || (!self.busy() && status.display.is_some())
     }
 
-    fn resource_view(
+    pub(super) fn resource_view(
         &mut self,
         status: &Status,
         selected: &Identity,
@@ -229,6 +229,41 @@ impl App {
         } else {
             (display_view(status, selected), status.display_error.clone())
         }
+    }
+
+    pub(super) fn tablet_display_session(
+        &mut self,
+        ui: &mut egui::Ui,
+        status: &Status,
+        selected: &Identity,
+    ) {
+        let view = display_view(status, selected);
+        let phase = status
+            .display
+            .as_deref()
+            .and_then(|snapshot| display_assignment(snapshot, selected))
+            .map(|assignment| assignment.phase);
+        egui::Frame::group(ui.style()).show(ui, |ui| {
+            ui.heading("Display session");
+            let description = if view == ResourceView::Here(Activity::InUse) {
+                "Display assigned · video not verified".into()
+            } else {
+                label(view)
+            };
+            ui.label(description);
+            let controls = ui.horizontal_wrapped(|ui| {
+                display_buttons(
+                    ui,
+                    view,
+                    self.resource_buttons_enabled(status, Resource::Display),
+                    phase,
+                )
+            });
+            if let Some(action) = controls.inner {
+                self.resource_action(status, selected, Resource::Display, action);
+            }
+            display_pause_detail(ui, phase.filter(|_| view.can_stop()));
+        });
     }
 
     fn resource_action(
@@ -385,7 +420,7 @@ fn identity_key(identity: &Identity) -> (&'static str, &str) {
     }
 }
 
-fn presence(presence: Presence) -> &'static str {
+pub(super) fn presence(presence: Presence) -> &'static str {
     match presence {
         Presence::Connected => "Connected",
         Presence::Available => "Available to connect",
@@ -394,7 +429,7 @@ fn presence(presence: Presence) -> &'static str {
     }
 }
 
-fn offline_recovery(device: &Device) -> Option<&'static str> {
+pub(super) fn offline_recovery(device: &Device) -> Option<&'static str> {
     use blent_config::adb::{transport_of, Transport};
     if device.presence() != Presence::Offline {
         return None;

@@ -1,5 +1,6 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod desktop_workspace;
 mod general_settings;
 #[cfg(any(windows, test))]
 mod monitor_inventory;
@@ -8,6 +9,7 @@ mod overview;
 mod project_links;
 mod service_control;
 mod system_setup;
+mod tablet_media_draft;
 use navigation::Tab;
 use project_links::check_for_update;
 use system_setup::display_capacity;
@@ -149,6 +151,7 @@ struct App {
     #[cfg(target_os = "linux")]
     placement: platform::placement::Initial,
     workspace: Option<resource_workspace::Projection>,
+    desktop: desktop_workspace::Windows,
     selected: Option<blent_config::tablets::Identity>,
     scheduling_status: String,
     camera: camera_settings::Panel,
@@ -225,6 +228,7 @@ impl App {
             #[cfg(target_os = "linux")]
             placement: platform::placement::Initial::new(cc),
             workspace: None,
+            desktop: Default::default(),
             selected: None,
             #[cfg(windows)]
             monitors,
@@ -259,6 +263,9 @@ impl App {
         action: impl FnOnce() -> String + Send + 'static,
     ) {
         if !self.busy() {
+            if area == FeedbackArea::Display {
+                self.desktop.display_feedback.clone_from(&self.selected);
+            }
             self.feedback_area = area;
             self.message = format!("{operation}…");
             self.action = Some(action_feedback::Job::new(
@@ -276,7 +283,11 @@ impl App {
 
 impl eframe::App for App {
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
-        self.show_window(ctx);
+        if cfg!(target_os = "linux") && !ctx.embed_viewports() {
+            self.show_desktop(ctx);
+        } else {
+            self.show_window(ctx);
+        }
     }
 }
 
@@ -368,10 +379,20 @@ impl App {
     }
 
     fn show_connections(&mut self, ui: &mut egui::Ui, status: &Status) {
-        if connection_guidance::routes(ui, status.adb_ok, &status.tablets) {
+        if self.show_connection_panel(ui, status, "Open Tablets") {
             self.tab = Tab::Overview;
         }
+    }
+
+    fn show_connection_panel(
+        &mut self,
+        ui: &mut egui::Ui,
+        status: &Status,
+        list_action: &str,
+    ) -> bool {
+        let back = connection_guidance::routes(ui, status.adb_ok, &status.tablets, list_action);
         self.connection.show(ui);
+        back
     }
 
     fn show_audio_settings(&mut self, ui: &mut egui::Ui, direction: AudioDirection) {
@@ -463,8 +484,12 @@ fn native_options() -> eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             // Tall enough for the longest settings tab; anything shorter
             // scrolls rather than hiding rows off the bottom.
-            .with_inner_size([1040.0, 740.0])
-            .with_min_inner_size([380.0, 360.0])
+            .with_inner_size(if cfg!(target_os = "linux") {
+                [420.0, 550.0]
+            } else {
+                [1040.0, 740.0]
+            })
+            .with_min_inner_size([360.0, 330.0])
             .with_app_id("blent")
             // Window icon from the same picture as the launcher and tray, so
             // the task bar shows it even where the theme icon is not installed.
