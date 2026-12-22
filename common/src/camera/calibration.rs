@@ -4,6 +4,7 @@
 use super::{bounds, CameraProfile, Lens};
 use anyhow::{ensure, Context, Result};
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "storage")]
 use std::path::{Path, PathBuf};
 
 /// Without calibration evidence no invitation exceeds this rate.
@@ -12,6 +13,7 @@ pub const BASELINE: u32 = *bounds::FPS.end();
 pub const MAX_AGE_SECS: u64 = 30 * 24 * 60 * 60;
 const CLOCK_SKEW_SECS: u64 = 60;
 const ENTRIES: usize = 64;
+#[cfg(feature = "storage")]
 const FILE_BYTES: u64 = 256 * 1024;
 /// Evidence is valid only for the Blent release that measured it.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -139,6 +141,7 @@ impl Store {
     }
 
     /// A missing file is an empty store; unreadable or invalid files are errors.
+    #[cfg(feature = "storage")]
     pub fn load(path: &Path) -> Result<Self> {
         match crate::file_storage::read_regular_file_no_follow(path, FILE_BYTES) {
             Ok(bytes) => Self::parse(std::str::from_utf8(&bytes)?),
@@ -147,6 +150,7 @@ impl Store {
         }
     }
 
+    #[cfg(feature = "storage")]
     pub fn save(&self, path: &Path) -> Result<()> {
         let parent = path
             .parent()
@@ -177,6 +181,7 @@ pub(super) fn validate(profile: &CameraProfile) -> Result<()> {
     Ok(())
 }
 
+#[cfg(feature = "storage")]
 pub fn path() -> Result<PathBuf> {
     Ok(crate::paths::data_dir()?.join("camera-calibration.toml"))
 }
@@ -207,6 +212,7 @@ pub fn attach(profile: &mut CameraProfile, store: Result<Store>, now_unix: u64) 
 }
 
 /// Attach the saved evidence for this host user.
+#[cfg(feature = "storage")]
 pub fn attach_saved(profile: &mut CameraProfile) -> Option<String> {
     let store = path().and_then(|path| Store::load(&path));
     attach(profile, store, now_unix())

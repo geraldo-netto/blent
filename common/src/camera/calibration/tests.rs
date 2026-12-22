@@ -165,19 +165,31 @@ fn t2808_store_is_bounded_replaced_per_configuration_and_round_trips() {
         saved.find(&failed.configuration).is_none(),
         "oldest dropped"
     );
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("nested/camera-calibration.toml");
-    assert_eq!(Store::load(&path).unwrap(), Store::default());
-    saved.save(&path).unwrap();
-    assert_eq!(Store::load(&path).unwrap(), saved);
     assert!(evidence(60)
         .summary()
         .starts_with("60 FPS passed · capture 59.5"));
     assert!(failed
         .summary()
         .starts_with("60 FPS failed: decoded 40.0 FPS"));
-    assert!(super::path().unwrap().ends_with("camera-calibration.toml"));
     assert!(now_unix() > NOW / 2);
+}
+
+/// File persistence needs the storage feature; the evidence policy stays portable.
+#[cfg(feature = "storage")]
+#[test]
+fn t2808_evidence_files_round_trip_and_reject_unreadable_bytes() {
+    let saved = store(evidence(60));
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().join("nested/camera-calibration.toml");
+    assert_eq!(Store::load(&path).unwrap(), Store::default());
+    saved.save(&path).unwrap();
+    assert_eq!(Store::load(&path).unwrap(), saved);
+    assert!(super::path().unwrap().ends_with("camera-calibration.toml"));
+    std::fs::write(&path, vec![b'#'; 300 * 1024]).unwrap();
+    assert!(Store::load(&path).is_err());
+    std::fs::write(&path, [0xff, 0xfe]).unwrap();
+    assert!(Store::load(&path).is_err());
+    assert!(Store::default().save(std::path::Path::new("/")).is_err());
 }
 
 #[test]
@@ -208,13 +220,6 @@ fn t2808_invalid_or_oversized_evidence_files_are_rejected() {
         many.evidence.push(other);
     }
     assert!(Store::parse(&toml::to_string(&many).unwrap()).is_err());
-    let directory = tempfile::tempdir().unwrap();
-    let path = directory.path().join("camera-calibration.toml");
-    std::fs::write(&path, vec![b'#'; 300 * 1024]).unwrap();
-    assert!(Store::load(&path).is_err());
-    std::fs::write(&path, [0xff, 0xfe]).unwrap();
-    assert!(Store::load(&path).is_err());
-    assert!(Store::default().save(Path::new("/")).is_err());
 }
 
 #[test]
