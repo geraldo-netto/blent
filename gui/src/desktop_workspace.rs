@@ -147,28 +147,36 @@ impl App {
 
     fn show_device_list(&mut self, ctx: &egui::Context, status: &Status, devices: &[Device]) {
         egui::CentralPanel::default().show(ctx, |ui| {
-            ui.horizontal_wrapped(|ui| {
+            ui.horizontal(|ui| {
                 ui.heading("Devices");
-                if ui.button("Host settings").clicked() {
-                    self.desktop.open(Tool::Host);
-                }
-                if ui.button("About").clicked() {
-                    self.desktop.open(Tool::About);
-                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("About").clicked() {
+                        self.desktop.open(Tool::About);
+                    }
+                    if ui.button("Host settings").clicked() {
+                        self.desktop.open(Tool::Host);
+                    }
+                });
             });
             self.show_update_notice(ui);
-            ui.horizontal_wrapped(|ui| {
-                if ui.button("Connect a device").clicked() {
-                    self.desktop.open(Tool::Connections);
-                }
-                if ui.button("Refresh devices").clicked() {
-                    if let Some(worker) = &self._status_worker {
-                        worker.refresh();
-                    }
-                }
-            });
+            self.device_toolbar(ui);
             self.device_rows(ui, status, devices);
         });
+    }
+
+    fn device_toolbar(&mut self, ui: &mut egui::Ui) {
+        ui.horizontal_wrapped(|ui| {
+            let connect = egui::Button::new("Connect a device").selected(true);
+            if ui.add(connect).clicked() {
+                self.desktop.open(Tool::Connections);
+            }
+            if ui.button("Refresh devices").clicked() {
+                if let Some(worker) = &self._status_worker {
+                    worker.refresh();
+                }
+            }
+        });
+        ui.add_space(6.0);
     }
 
     fn device_rows(&mut self, ui: &mut egui::Ui, status: &Status, devices: &[Device]) {
@@ -179,19 +187,42 @@ impl App {
         }
         egui::ScrollArea::vertical().show(ui, |ui| {
             for device in devices {
-                ui.push_id(device.identity(), |ui| {
-                    ui.separator();
-                    ui.horizontal_wrapped(|ui| {
-                        ui.strong(device.name());
-                        if ui.button("Manage").clicked() {
-                            self.desktop.manage(device, &self.store, &self.draft.saved);
-                        }
-                    });
-                    ui.small(resource_workspace::presence(device.presence()));
-                    self.device_activity(ui, status, device.identity());
-                });
+                ui.push_id(device.identity(), |ui| self.device_row(ui, status, device));
             }
         });
+    }
+
+    fn device_row(&mut self, ui: &mut egui::Ui, status: &Status, device: &Device) {
+        ui.separator();
+        let width = ui.available_width();
+        if width >= 200.0 {
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui([width - 100.0, 0.0].into(), |ui| {
+                    self.device_summary(ui, status, device);
+                });
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
+                    self.manage_button(ui, device);
+                });
+            });
+        } else {
+            self.device_summary(ui, status, device);
+            self.manage_button(ui, device);
+        }
+        ui.add_space(5.0);
+    }
+
+    fn device_summary(&mut self, ui: &mut egui::Ui, status: &Status, device: &Device) {
+        ui.vertical(|ui| {
+            ui.strong(device.name());
+            ui.small(device_connection(device));
+            self.device_activity(ui, status, device.identity());
+        });
+    }
+
+    fn manage_button(&mut self, ui: &mut egui::Ui, device: &Device) {
+        if ui.button("Manage").clicked() {
+            self.desktop.manage(device, &self.store, &self.draft.saved);
+        }
     }
 
     fn device_activity(&mut self, ui: &mut egui::Ui, status: &Status, identity: &Identity) {
@@ -211,7 +242,11 @@ impl App {
                     } else {
                         resource_workspace::label(view)
                     };
-                    ui.small(format!("{label} · {state}"));
+                    if state == "Approve camera on tablet" {
+                        ui.strong(state);
+                    } else {
+                        ui.small(format!("{label} · {state}"));
+                    }
                 }
             }
         }
@@ -306,19 +341,23 @@ impl App {
         name: &str,
     ) {
         egui::TopBottomPanel::top("tablet-header").show(ctx, |ui| {
-            ui.heading(name);
-            ui.label(device.map_or("Connection unconfirmed", |d| {
-                resource_workspace::presence(d.presence())
-            }));
+            ui.add_space(6.0);
+            ui.label(egui::RichText::new(name).heading().strong());
+            ui.label(device.map_or("Connection unconfirmed", device_connection));
             if let Some(hint) = device.and_then(resource_workspace::offline_recovery) {
                 ui.small(hint);
             }
             ui.horizontal_wrapped(|ui| {
                 for page in [DevicePage::Display, DevicePage::Camera, DevicePage::Audio] {
-                    let response = ui.selectable_value(&mut window.page, page, page.title());
+                    let selected = window.page == page;
+                    let response = ui.add(egui::Button::new(page.title()).selected(selected));
+                    if response.clicked() {
+                        window.page = page;
+                    }
                     crate::accessibility::selected(response, window.page == page);
                 }
             });
+            ui.add_space(2.0);
         });
     }
 
@@ -335,77 +374,124 @@ impl App {
     }
 
     fn tablet_footer(&mut self, ctx: &egui::Context, status: &Status, window: &mut DeviceWindow) {
-        egui::TopBottomPanel::bottom("tablet-footer").show(ctx, |ui| {
-            if ui.available_width() >= 700.0 {
-                ui.columns(2, |cols| {
-                    self.tablet_details(&mut cols[0], window);
-                    self.tablet_save_actions(&mut cols[1], window);
-                });
-            } else {
-                self.tablet_details(ui, window);
-                self.tablet_save_actions(ui, window);
-            }
-            if window.page == DevicePage::Display && status.display.is_none() {
-                ui.small("Display service status unconfirmed");
-            }
-        });
+        let wide = ctx.available_rect().width() >= 716.0;
+        egui::TopBottomPanel::bottom(egui::Id::new(("tablet-footer", window.page, wide)))
+            .default_height(if wide { 160.0 } else { 216.0 })
+            .show(ctx, |ui| {
+                if wide {
+                    ui.columns(2, |cols| {
+                        self.tablet_details(&mut cols[0], status, window);
+                        self.tablet_save_actions(&mut cols[1], window);
+                    });
+                } else {
+                    self.tablet_details(ui, status, window);
+                    self.tablet_save_actions(ui, window);
+                }
+            });
     }
 
-    fn tablet_details(&mut self, ui: &mut egui::Ui, window: &DeviceWindow) {
+    fn tablet_details(&mut self, ui: &mut egui::Ui, status: &Status, window: &DeviceWindow) {
         egui::CollapsingHeader::new("Details")
             .default_open(true)
             .show(ui, |ui| {
                 egui::ScrollArea::vertical()
                     .id_salt("details")
-                    .max_height(138.0)
+                    .max_height((ui.ctx().screen_rect().height() * 0.16).clamp(44.0, 112.0))
                     .show(ui, |ui| match window.page {
-                        DevicePage::Display => {
-                            ui.label(format!(
-                                "Host capacity · {} tablets",
-                                self.draft.saved.max_tablets
-                            ));
-                            ui.label(format!(
-                                "Requested capture buffer · {} MiB",
-                                self.draft.saved.pipe_capacity_mib
-                            ));
-                        }
+                        DevicePage::Display => self.display_details(ui, status, &window.identity),
                         DevicePage::Camera => self.camera.device_statistics(ui, &window.identity),
                         DevicePage::Audio => self.audio_details(ui, &window.identity),
                     });
             });
     }
 
+    fn display_details(&self, ui: &mut egui::Ui, status: &Status, identity: &Identity) {
+        let config = &self.draft.saved;
+        let effective = status
+            .display
+            .as_ref()
+            .and_then(|view| view.assignments.iter().find(|row| &row.target == identity))
+            .and_then(|row| {
+                status
+                    .pipe_capacities
+                    .iter()
+                    .find(|(slot, _)| *slot == row.lease.slot)
+            })
+            .and_then(|(_, size)| *size)
+            .map_or_else(
+                || "Available while capturing".into(),
+                |bytes| format!("{bytes} bytes"),
+            );
+        crate::settings_grid(ui, "display-details", |ui| {
+            readback(
+                ui,
+                "Concurrent tablet limit",
+                config.max_tablets.to_string(),
+            );
+            readback(
+                ui,
+                "Conversion threads",
+                automatic_count(config.conversion_threads),
+            );
+            readback(
+                ui,
+                "Encoder workers",
+                automatic_count(config.encoder_workers),
+            );
+            readback(
+                ui,
+                "Requested capture pipe",
+                format!("{} MiB", config.pipe_capacity_mib),
+            );
+            readback(ui, "Effective capture pipe", effective);
+        });
+    }
+
     fn tablet_save_actions(&mut self, ui: &mut egui::Ui, window: &mut DeviceWindow) {
         let editable = window.media.dirty() && !window.media.saving();
         let valid = window.media.edited.validate();
+        let can_save = editable && valid.is_ok();
         if let Err(error) = &valid {
             ui.colored_label(ui.visuals().error_fg_color, error.to_string());
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if ui
-                .add_enabled(
-                    editable && valid.is_ok(),
-                    egui::Button::new("Save preferences"),
-                )
-                .clicked()
-            {
-                window
-                    .media
-                    .save(self.store.clone(), window.identity.clone());
-            }
-            if ui
-                .add_enabled(editable, egui::Button::new("Discard changes"))
-                .clicked()
-            {
-                self.discard_tablet_media(window);
-            }
-        });
+        self.tablet_save_buttons(ui, window, can_save, editable);
         if window.media.saving() {
             ui.ctx().request_repaint_after(Duration::from_millis(100));
         }
         if !window.media.message.is_empty() {
             ui.small(&window.media.message);
         }
+        tablet_action_effect(ui, window.page);
+    }
+
+    fn tablet_save_buttons(
+        &mut self,
+        ui: &mut egui::Ui,
+        window: &mut DeviceWindow,
+        can_save: bool,
+        editable: bool,
+    ) {
+        ui.horizontal(|ui| {
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if ui
+                    .add_enabled(
+                        can_save,
+                        egui::Button::new("Save preferences").selected(can_save),
+                    )
+                    .clicked()
+                {
+                    window
+                        .media
+                        .save(self.store.clone(), window.identity.clone());
+                }
+                if ui
+                    .add_enabled(editable, egui::Button::new("Discard changes"))
+                    .clicked()
+                {
+                    self.discard_tablet_media(window);
+                }
+            })
+        });
     }
 
     fn discard_tablet_media(&mut self, window: &mut DeviceWindow) {
@@ -486,6 +572,44 @@ impl App {
             cols[1].strong("Speakers");
             cols[1].label(resource_workspace::label(self.speakers.view(identity)));
         });
+    }
+}
+
+fn tablet_action_effect(ui: &mut egui::Ui, page: DevicePage) {
+    let effect = match page {
+        DevicePage::Display => {
+            "Display arrangement and tablet resolution apply from their own controls."
+        }
+        DevicePage::Camera => {
+            "Image adjustments apply live. Restart camera applies capture changes."
+        }
+        DevicePage::Audio => "Preferences apply the next time each audio direction starts.",
+    };
+    ui.label(egui::RichText::new(effect).small());
+}
+
+fn readback(ui: &mut egui::Ui, label: &str, value: impl Into<egui::WidgetText>) {
+    ui.label(label);
+    ui.label(value);
+    ui.end_row();
+}
+
+fn automatic_count(value: u32) -> String {
+    if value == 0 {
+        "Automatic".into()
+    } else {
+        value.to_string()
+    }
+}
+fn device_connection(device: &Device) -> &'static str {
+    use blent_config::adb::{transport_of, Transport};
+    use blent_config::workspace::Presence;
+    if device.presence() != Presence::Connected {
+        return resource_workspace::presence(device.presence());
+    }
+    match device.identity().adb_serial().map(transport_of) {
+        None | Some(Transport::Usb) => "USB connected",
+        Some(Transport::Network) => "Network connected",
     }
 }
 

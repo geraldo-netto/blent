@@ -202,6 +202,82 @@ fn t2895_t2896_t2898_tablet_panels_expose_scoped_controls_at_compact_and_wide_si
 }
 
 #[test]
+fn t2903_device_connection_distinguishes_network_usb_and_offline() {
+    for (serial, presence, expected) in [
+        ("tablet", Presence::Connected, "USB connected"),
+        ("192.0.2.1:5555", Presence::Connected, "Network connected"),
+        ("tablet", Presence::Offline, "ADB offline"),
+    ] {
+        let device = Device::new(
+            Identity::Adb(serial.into()),
+            "Tablet".into(),
+            presence,
+            false,
+        )
+        .unwrap();
+        assert_eq!(device_connection(&device), expected);
+    }
+}
+
+#[test]
+fn t2903_tablet_footer_keeps_controls_visible_at_desktop_height() {
+    let (_directory, mut app) = crate::tests::settings_test_app(Tab::Overview);
+    let first = device("first");
+    app.desktop.manage(&first, &app.store, &app.draft.saved);
+    let mut window = app.desktop.tablets.pop().unwrap();
+    for (page, heading) in [
+        (DevicePage::Display, "Display session"),
+        (DevicePage::Camera, "Camera sharing"),
+        (DevicePage::Audio, "Microphone"),
+    ] {
+        window.page = page;
+        for width in [460.0, 980.0] {
+            let layout = tablet_layout(&mut app, &mut window, &first, [width, 720.0]);
+            assert!(position(&layout, heading).max.y < position(&layout, "Details").min.y);
+            assert!(position(&layout, "Details").min.y >= 470.0);
+            assert!(position(&layout, "Save preferences").max.y <= 720.0);
+        }
+    }
+}
+
+fn position(labels: &[(String, egui::Rect)], label: &str) -> egui::Rect {
+    labels
+        .iter()
+        .filter(|(text, _)| text == label)
+        .min_by(|(_, a), (_, b)| a.min.y.total_cmp(&b.min.y))
+        .unwrap_or_else(|| panic!("Missing {label}: {labels:?}"))
+        .1
+}
+
+fn tablet_layout(
+    app: &mut App,
+    window: &mut DeviceWindow,
+    device: &Device,
+    size: [f32; 2],
+) -> Vec<(String, egui::Rect)> {
+    let ctx = egui::Context::default();
+    crate::workspace_style::configure(&ctx);
+    let output = ctx.run(
+        egui::RawInput {
+            screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size.into())),
+            ..Default::default()
+        },
+        |ctx| {
+            app.tablet_header(ctx, window, Some(device), device.name());
+            app.tablet_footer(ctx, &Status::default(), window);
+            scroll_page(ctx, window.page, |ui| {
+                app.tablet_page(ui, &Status::default(), window)
+            });
+        },
+    );
+    let mut labels = Vec::new();
+    for shape in output.shapes {
+        crate::test_shapes::collect_text_rects(&shape.shape, &mut labels);
+    }
+    labels
+}
+
+#[test]
 fn t2902_manage_reuses_exact_identity_without_retargeting_an_open_window() {
     let (_directory, app) = crate::tests::settings_test_app(Tab::Overview);
     let mut windows = Windows::default();
