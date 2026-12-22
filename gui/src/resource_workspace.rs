@@ -501,7 +501,10 @@ fn resource_tab(resource: Resource) -> Tab {
     }
 }
 
-fn display_assignment<'a>(snapshot: &'a Snapshot, selected: &Identity) -> Option<&'a Assignment> {
+pub(super) fn display_assignment<'a>(
+    snapshot: &'a Snapshot,
+    selected: &Identity,
+) -> Option<&'a Assignment> {
     snapshot
         .assignments
         .iter()

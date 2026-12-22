@@ -289,17 +289,26 @@ fn tablet_layout(
 ) -> Vec<(String, egui::Rect)> {
     let ctx = egui::Context::default();
     crate::workspace_style::configure(&ctx);
+    tablet_frame(app, window, device, size, &ctx, vec![])
+}
+
+fn tablet_frame(
+    app: &mut App,
+    window: &mut DeviceWindow,
+    device: &Device,
+    size: [f32; 2],
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
     let output = ctx.run(
         egui::RawInput {
+            events,
             screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size.into())),
             ..Default::default()
         },
         |ctx| {
             app.tablet_header(ctx, window, Some(device), device.name());
-            app.tablet_footer(ctx, &Status::default(), window);
-            scroll_page(ctx, window.page, |ui| {
-                app.tablet_page(ui, &Status::default(), window)
-            });
+            app.tablet_content(ctx, &Status::default(), window);
         },
     );
     let mut labels = Vec::new();
@@ -307,6 +316,94 @@ fn tablet_layout(
         crate::test_shapes::collect_text_rects(&shape.shape, &mut labels);
     }
     labels
+}
+
+#[test]
+fn t2906_details_fields_remain_visible_after_clicking_the_heading() {
+    let (_directory, mut app) = crate::tests::settings_test_app(Tab::Overview);
+    let first = device("first");
+    app.desktop.manage(&first, &app.store, &app.draft.saved);
+    let mut window = app.desktop.tablets.pop().unwrap();
+    for (page, last_field) in [
+        (DevicePage::Display, "Effective capture pipe"),
+        (DevicePage::Camera, "No connected camera"),
+        (DevicePage::Audio, "Not started here"),
+    ] {
+        window.page = page;
+        for width in [460.0, 980.0] {
+            let ctx = egui::Context::default();
+            crate::workspace_style::configure(&ctx);
+            ctx.style_mut(|style| style.animation_time = 0.0);
+            let mut draw =
+                |events| tablet_frame(&mut app, &mut window, &first, [width, 720.0], &ctx, events);
+            let pos = position(&draw(vec![]), "Details").center();
+            for pressed in [true, false] {
+                draw(vec![
+                    egui::Event::PointerMoved(pos),
+                    egui::Event::PointerButton {
+                        pos,
+                        button: egui::PointerButton::Primary,
+                        pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    },
+                ]);
+            }
+            let layout = draw(vec![]);
+            let field = position(&layout, last_field);
+            assert!(field.top() > position(&layout, "Details").bottom());
+            assert!(field.right() <= width && field.bottom() <= 720.0);
+        }
+    }
+}
+
+#[test]
+fn t2906_live_camera_details_include_the_last_measurement_and_explanation() {
+    let (_directory, mut app) = crate::tests::settings_test_app(Tab::Overview);
+    let first = device("first");
+    app.desktop.manage(&first, &app.store, &app.draft.saved);
+    let mut window = app.desktop.tablets.pop().unwrap();
+    window.page = DevicePage::Camera;
+    app.camera
+        .attach_statistics_fixture(first.identity().clone());
+    for width in [460.0, 980.0] {
+        let layout = tablet_layout(&mut app, &mut window, &first, [width, 720.0]);
+        let decoder = position(&layout, "Decoder · not selected");
+        let note = position(
+            &layout,
+            "Skipped IDs include earlier pool drops. Meet delivery is unknown.",
+        );
+        assert!(decoder.bottom() <= note.top());
+        assert!(note.right() <= width && note.bottom() <= 720.0);
+    }
+}
+
+#[test]
+fn t2906_short_window_scroll_reaches_details_and_save_actions() {
+    let (_directory, mut app) = crate::tests::settings_test_app(Tab::Overview);
+    let first = device("first");
+    app.desktop.manage(&first, &app.store, &app.draft.saved);
+    let mut window = app.desktop.tablets.pop().unwrap();
+    let ctx = egui::Context::default();
+    crate::workspace_style::configure(&ctx);
+    let mut draw =
+        |events| tablet_frame(&mut app, &mut window, &first, [360.0, 330.0], &ctx, events);
+    let layout = draw(vec![]);
+    assert!(position(&layout, "Mode").bottom() < 330.0);
+    for _ in 0..15 {
+        draw(vec![
+            egui::Event::PointerMoved(egui::pos2(230.0, 205.0)),
+            egui::Event::MouseWheel {
+                unit: egui::MouseWheelUnit::Point,
+                delta: egui::vec2(0.0, -300.0),
+                modifiers: egui::Modifiers::NONE,
+            },
+        ]);
+    }
+    let layout = draw(vec![]);
+    let last = position(&layout, "Effective capture pipe");
+    let save = position(&layout, "Save preferences");
+    assert!(last.top() > position(&layout, "Display & input").bottom());
+    assert!(last.bottom() < save.top() && save.bottom() < 330.0);
 }
 
 #[test]

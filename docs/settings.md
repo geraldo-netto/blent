@@ -44,7 +44,8 @@ remains unvalidated.
 On Linux, **Devices** lists tablets and their observed resource activity.
 **Manage** opens or focuses a window for that tablet. Multiple tablet windows
 can stay open. Each has **Display & input**, **Camera** and **Audio** tabs, and
-**Details** holds read-only information below the controls. Closing a tablet
+**Details** shows read-only fields at the bottom of each tab. In short windows,
+scroll down the page to reach Details and the save buttons. Closing a tablet
 window leaves its running resources available when you reopen it. The Devices
 window also opens **Connect a device**, **Host settings** and **About**.
 On X11, initial placement waits for the Devices window geometry and leaves

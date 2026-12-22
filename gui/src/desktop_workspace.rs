@@ -327,8 +327,7 @@ impl App {
                 return false;
             }
             self.tablet_header(ctx, window, device, &name);
-            self.tablet_footer(ctx, status, window);
-            scroll_page(ctx, window.page, |ui| self.tablet_page(ui, status, window));
+            self.tablet_content(ctx, status, window);
             true
         })
     }
@@ -373,36 +372,71 @@ impl App {
         false
     }
 
-    fn tablet_footer(&mut self, ctx: &egui::Context, status: &Status, window: &mut DeviceWindow) {
-        let wide = ctx.available_rect().width() >= 716.0;
-        egui::TopBottomPanel::bottom(egui::Id::new(("tablet-footer", window.page, wide)))
-            .default_height(if wide { 160.0 } else { 216.0 })
-            .show(ctx, |ui| {
-                if wide {
-                    ui.columns(2, |cols| {
-                        self.tablet_details(&mut cols[0], status, window);
-                        self.tablet_save_actions(&mut cols[1], window);
-                    });
-                } else {
-                    self.tablet_details(ui, status, window);
-                    self.tablet_save_actions(ui, window);
-                }
-            });
+    fn tablet_content(&mut self, ctx: &egui::Context, status: &Status, window: &mut DeviceWindow) {
+        egui::CentralPanel::default().show(ctx, |ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
+            let id = ui.make_persistent_id(("footer-height", window.id(), window.page));
+            let height = ui
+                .data_mut(|data| data.get_temp::<f32>(id))
+                .unwrap_or_default();
+            let available = ui.available_height();
+            let body_height = available - height - ui.spacing().item_spacing.y;
+            // Keep the footer in the page flow when pinning it would crowd out the form.
+            let pinned = body_height >= 160.0;
+            let mut measured = 0.0;
+            egui::ScrollArea::vertical()
+                .id_salt(window.page)
+                .max_height(if pinned { body_height } else { available })
+                .auto_shrink([false; 2])
+                .show(ui, |ui| {
+                    self.tablet_page(ui, status, window);
+                    if !pinned {
+                        measured = self.tablet_footer(ui, status, window);
+                    }
+                });
+            if pinned {
+                measured = self.tablet_footer(ui, status, window);
+            }
+            if (height - measured).abs() > 0.5 {
+                ui.data_mut(|data| data.insert_temp(id, measured));
+                ctx.request_discard("Tablet footer size changed");
+            }
+        });
+    }
+
+    fn tablet_footer(
+        &mut self,
+        ui: &mut egui::Ui,
+        status: &Status,
+        window: &mut DeviceWindow,
+    ) -> f32 {
+        ui.vertical(|ui| {
+            ui.separator();
+            if ui.available_width() >= 700.0 {
+                ui.columns(2, |cols| {
+                    self.tablet_details(&mut cols[0], status, window);
+                    self.tablet_save_actions(&mut cols[1], window);
+                });
+            } else {
+                self.tablet_details(ui, status, window);
+                self.tablet_save_actions(ui, window);
+            }
+        })
+        .response
+        .rect
+        .height()
     }
 
     fn tablet_details(&mut self, ui: &mut egui::Ui, status: &Status, window: &DeviceWindow) {
-        egui::CollapsingHeader::new("Details")
-            .default_open(true)
-            .show(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("details")
-                    .max_height((ui.ctx().screen_rect().height() * 0.16).clamp(44.0, 112.0))
-                    .show(ui, |ui| match window.page {
-                        DevicePage::Display => self.display_details(ui, status, &window.identity),
-                        DevicePage::Camera => self.camera.device_statistics(ui, &window.identity),
-                        DevicePage::Audio => self.audio_details(ui, &window.identity),
-                    });
-            });
+        ui.vertical(|ui| {
+            ui.strong("Details");
+            ui.spacing_mut().item_spacing.y = 3.0;
+            match window.page {
+                DevicePage::Display => self.display_details(ui, status, &window.identity),
+                DevicePage::Camera => self.camera.device_statistics(ui, &window.identity),
+                DevicePage::Audio => self.audio_details(ui, &window.identity),
+            }
+        });
     }
 
     fn display_details(&self, ui: &mut egui::Ui, status: &Status, identity: &Identity) {
@@ -410,7 +444,7 @@ impl App {
         let effective = status
             .display
             .as_ref()
-            .and_then(|view| view.assignments.iter().find(|row| &row.target == identity))
+            .and_then(|view| resource_workspace::display_assignment(view, identity))
             .and_then(|row| {
                 status
                     .pipe_capacities
@@ -422,29 +456,24 @@ impl App {
                 || "Available while capturing".into(),
                 |bytes| format!("{bytes} bytes"),
             );
-        crate::settings_grid(ui, "display-details", |ui| {
-            readback(
-                ui,
-                "Concurrent tablet limit",
-                config.max_tablets.to_string(),
-            );
-            readback(
-                ui,
+        for (label, value) in [
+            ("Concurrent tablet limit", config.max_tablets.to_string()),
+            (
                 "Conversion threads",
                 automatic_count(config.conversion_threads),
-            );
-            readback(
-                ui,
-                "Encoder workers",
-                automatic_count(config.encoder_workers),
-            );
-            readback(
-                ui,
+            ),
+            ("Encoder workers", automatic_count(config.encoder_workers)),
+            (
                 "Requested capture pipe",
                 format!("{} MiB", config.pipe_capacity_mib),
-            );
-            readback(ui, "Effective capture pipe", effective);
-        });
+            ),
+            ("Effective capture pipe", effective),
+        ] {
+            ui.columns(2, |cols| {
+                cols[0].label(label);
+                cols[1].label(value);
+            });
+        }
     }
 
     fn tablet_save_actions(&mut self, ui: &mut egui::Ui, window: &mut DeviceWindow) {

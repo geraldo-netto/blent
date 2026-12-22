@@ -352,7 +352,8 @@ webcam output adapters are not implemented; Windows preview disables Start.
 
 ### Camera statistics
 
-Expand **Camera statistics** during a session. Camera2 capture counts
+During a session, open the tablet’s **Camera** tab and read **Details** at
+the bottom of the window. Camera2 capture counts
 distinct, increasing sensor timestamps from capture-start callbacks received
 in the last two seconds on Android (up to 255 starts). It includes captures
 that never reach the encoder. Callback batching can affect short windows.

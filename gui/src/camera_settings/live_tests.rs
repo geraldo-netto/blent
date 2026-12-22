@@ -37,6 +37,19 @@ struct Backend {
     updates: Rc<Cell<usize>>,
     last: Rc<RefCell<Option<CameraProfile>>>,
 }
+impl Panel {
+    pub(crate) fn attach_statistics_fixture(&mut self, identity: Identity) {
+        self.backend = Some(Box::new(Backend {
+            mode: Rc::new(Cell::new(3)),
+            updates: Default::default(),
+            last: Default::default(),
+        }));
+        self.owner.admit(
+            Some(identity),
+            blent_config::media_start::Start::acknowledged(),
+        );
+    }
+}
 impl CameraBackend for Backend {
     fn close(self: Box<Self>) -> blent_config::retirement::Fence {
         blent_config::retirement::Fence::Complete
