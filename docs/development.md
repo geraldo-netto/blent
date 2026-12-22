@@ -212,7 +212,8 @@ sudo apt-get install -y python3 python3-xlib python3-tk python3-numpy python3-pi
 
 GCC's ASan/UBSan/TSan runtimes must be installed with the compiler. The GUI
 startup test uses an isolated Xvfb session and accessibility bus. T1796 also
-checks Orca’s generated speech with audio output disabled. To run it directly, use
+checks the control name, role and selected value within each Orca announcement.
+To run it directly, use
 `cargo test --locked -p blent-gui --test process_exit t1796_`. Android
 tests use Robolectric API 27 and 34; Gradle downloads their test images.
 

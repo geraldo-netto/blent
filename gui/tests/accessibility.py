@@ -1,6 +1,7 @@
 """T1796: qualify native Orca speech and AT-SPI controls on a private Linux desktop."""
 from contextlib import ExitStack
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -74,9 +75,14 @@ def choices(app):
             if n.get_role() == Atspi.Role.COMBO_BOX}
 
 
-def spoken(log, text):
-    return any("SPEECH OUTPUT:" in line and text in line.partition("SPEECH OUTPUT:")[2]
-               for line in log.read_text().splitlines())
+def spoken_choice(log, name, value):
+    # T2884: Orca can change voices within a single control announcement.
+    output = re.compile(r"^.* - SPEECH OUTPUT: '(.*)'(?: \{| None|$)", re.MULTILINE)
+    for call in log.read_text().split(' - SPEECH: Speak ')[1:]:
+        announcement = ' '.join(output.findall(call))
+        if f'{name} combo box' in announcement and value in announcement:
+            return True
+    return False
 
 
 def check_video(app, connection, log):
@@ -94,8 +100,7 @@ def check_video(app, connection, log):
         if name != 'Encoder':
             key(connection, 'Tab')
         wait_for(lambda: state(node, Atspi.StateType.FOCUSED), f'keyboard focus on {name}')
-        wait_for(lambda: spoken(log, name + ' combo box'), f'Orca name for {name}')
-        wait_for(lambda: spoken(log, current), f'Orca selected value for {name}')
+        wait_for(lambda: spoken_choice(log, name, current), f'Orca name, role and selected value for {name}')
     # Select a different FPS through the real popup. Its spoken value must follow.
     key(connection, 'Return')
     option = wait_for(lambda: control(app, Atspi.Role.PUSH_BUTTON, '30 fps'), '30 fps option')
