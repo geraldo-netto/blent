@@ -11,6 +11,7 @@ use std::time::Duration;
 enum Tool {
     Connections,
     Host,
+    About,
 }
 
 impl Tool {
@@ -18,6 +19,7 @@ impl Tool {
         match self {
             Self::Connections => "Connect a device",
             Self::Host => "Host settings",
+            Self::About => "About Blent",
         }
     }
 
@@ -150,6 +152,9 @@ impl App {
                 if ui.button("Host settings").clicked() {
                     self.desktop.open(Tool::Host);
                 }
+                if ui.button("About").clicked() {
+                    self.desktop.open(Tool::About);
+                }
             });
             self.show_update_notice(ui);
             ui.horizontal_wrapped(|ui| {
@@ -234,6 +239,10 @@ impl App {
             }
             scroll_page(ctx, tool, |ui| match tool {
                 Tool::Connections => !self.show_connection_panel(ui, status, "Open Devices"),
+                Tool::About => {
+                    self.show_about(ui, status);
+                    true
+                }
                 Tool::Host => unreachable!(),
             })
         })

@@ -2,6 +2,7 @@ use super::*;
 use blent_config::workspace::Presence;
 use std::time::Instant;
 
+use std::sync::Arc;
 fn device(name: &str) -> Device {
     Device::new(
         Identity::Adb(name.to_owned()),
@@ -50,13 +51,16 @@ fn t2902_devices_toolbar_opens_connections_and_host_settings() {
     for (label, tool) in [
         ("Connect a device", Tool::Connections),
         ("Host settings", Tool::Host),
+        ("About", Tool::About),
     ] {
         crate::tests::click_settings_text(&mut app, &ctx, label, devices_frame);
         assert!(app.desktop.tools.contains(&tool));
         assert_eq!(app.desktop.focus, Some(tool.id()));
     }
     crate::tests::click_settings_text(&mut app, &ctx, "Refresh devices", devices_frame);
-    assert_eq!(app.desktop.tools.len(), 2);
+    crate::tests::click_settings_text(&mut app, &ctx, "About", devices_frame);
+    assert_eq!(app.desktop.focus, Some(Tool::About.id()));
+    assert_eq!(app.desktop.tools.len(), 3);
 }
 
 #[test]
@@ -249,5 +253,180 @@ fn t2900_media_save_and_discard_keep_original_tablet_scope() {
     assert_eq!(
         blent_config::tablet_media::load(&app.store, second.identity()).unwrap(),
         None
+    );
+}
+
+struct Native {
+    app: App,
+    started: Instant,
+    closing_about: bool,
+    completed: std::rc::Rc<std::cell::Cell<bool>>,
+}
+
+impl eframe::App for Native {
+    fn update(&mut self, context: &egui::Context, _: &mut eframe::Frame) {
+        self.app.show_desktop(context);
+        let titles = desktop_windows();
+        let about = titles
+            .iter()
+            .find(|(_, name)| name == "About Blent")
+            .map(|(id, _)| *id);
+        if self.closing_about {
+            if about.is_none() && !self.app.desktop.tools.contains(&Tool::About) {
+                assert!(
+                    titles.iter().any(|(_, name)| name == "first — Blent"),
+                    "{titles:?}"
+                );
+                assert!(
+                    titles.iter().any(|(_, name)| name == "second — Blent"),
+                    "{titles:?}"
+                );
+                self.completed.set(true);
+                context.send_viewport_cmd(egui::ViewportCommand::Close);
+            }
+        } else if let Some(window) = about {
+            assert!(
+                titles.iter().any(|(_, name)| name == "first — Blent"),
+                "{titles:?}"
+            );
+            assert!(
+                titles.iter().any(|(_, name)| name == "second — Blent"),
+                "{titles:?}"
+            );
+            self.closing_about = true;
+            self.app.desktop.host_page = Some(Tab::Video);
+            request_close(window);
+        }
+        assert!(
+            self.started.elapsed() < Duration::from_secs(8),
+            "Unexpected windows: {titles:?}, closing: {}, still tracked: {}",
+            self.closing_about,
+            self.app.desktop.tools.contains(&Tool::About)
+        );
+        context.request_repaint_after(Duration::from_millis(20));
+    }
+}
+
+fn desktop_windows() -> Vec<(u32, String)> {
+    use x11rb::{
+        connection::Connection,
+        protocol::xproto::{AtomEnum, ConnectionExt},
+    };
+    let (connection, screen) = x11rb::connect(None).unwrap();
+    let atom = connection
+        .intern_atom(false, b"_NET_WM_NAME")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    let root = connection.setup().roots[screen].root;
+    connection
+        .query_tree(root)
+        .unwrap()
+        .reply()
+        .unwrap()
+        .children
+        .into_iter()
+        .filter_map(|window| {
+            connection
+                .get_property(false, window, atom, AtomEnum::ANY, 0, 256)
+                .ok()?
+                .reply()
+                .ok()
+                .and_then(|property| String::from_utf8(property.value).ok())
+                .map(|name| (window, name))
+        })
+        .collect()
+}
+
+fn request_close(window: u32) {
+    use x11rb::{
+        connection::Connection,
+        protocol::xproto::{ClientMessageEvent, ConnectionExt, EventMask},
+    };
+    let (connection, _) = x11rb::connect(None).unwrap();
+    let protocol = connection
+        .intern_atom(false, b"WM_PROTOCOLS")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    let close = connection
+        .intern_atom(false, b"WM_DELETE_WINDOW")
+        .unwrap()
+        .reply()
+        .unwrap()
+        .atom;
+    let event = ClientMessageEvent::new(32, window, protocol, [close, 0, 0, 0, 0]);
+    connection
+        .send_event(false, window, EventMask::NO_EVENT, event)
+        .unwrap()
+        .check()
+        .unwrap();
+    connection.flush().unwrap();
+}
+
+fn run_native() {
+    use winit::platform::x11::EventLoopBuilderExtX11;
+    let (_directory, mut app) = crate::tests::settings_test_app(Tab::Overview);
+    app.draft.edited = app.draft.saved.clone();
+    let devices = [device("first"), device("second")];
+    Arc::make_mut(&mut app.status.lock().unwrap()).tablets = devices.clone().into();
+    for device in &devices {
+        app.desktop.manage(device, &app.store, &app.draft.saved);
+    }
+    app.desktop.open(Tool::About);
+    app.desktop.open(Tool::Host);
+    app.desktop.open(Tool::Connections);
+    app.desktop.host_page = Some(Tab::Display);
+    let completed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let observed = completed.clone();
+    let options = eframe::NativeOptions {
+        event_loop_builder: Some(Box::new(|builder| {
+            builder.with_x11().with_any_thread(true);
+        })),
+        ..crate::native_options()
+    };
+    eframe::run_native(
+        "Blent test",
+        options,
+        Box::new(|_| {
+            Ok(Box::new(Native {
+                app,
+                started: Instant::now(),
+                closing_about: false,
+                completed,
+            }))
+        }),
+    )
+    .unwrap();
+    assert!(observed.get());
+}
+
+#[test]
+fn t2899_t2902_about_and_two_tablets_are_independent_native_windows() {
+    if std::env::var_os("BLENT_T2902_PRIVATE").is_some() {
+        run_native();
+        return;
+    }
+    let root = tempfile::tempdir().unwrap();
+    let output = std::process::Command::new("xvfb-run")
+        .args(["-a", "-s", "-screen 0 1536x864x24 -nolisten tcp"])
+        .arg(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            std::thread::current().name().unwrap(),
+            "--nocapture",
+        ])
+        .env("BLENT_T2902_PRIVATE", "1")
+        .env("XDG_RUNTIME_DIR", root.path())
+        .env_remove("WAYLAND_DISPLAY")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr)
     );
 }

@@ -46,7 +46,7 @@ On Linux, **Devices** lists tablets and their observed resource activity.
 can stay open. Each has **Display & input**, **Camera** and **Audio** tabs, and
 **Details** holds read-only information below the controls. Closing a tablet
 window leaves its running resources available when you reopen it. The Devices
-window also opens **Connect a device** and **Host settings**.
+window also opens **Connect a device**, **Host settings** and **About**.
 On X11, initial placement waits for the Devices window geometry and leaves
 subsequent positioning to the window manager. Wayland controls positioning.
 A remembered tablet can appear while disconnected. A display assignment can
