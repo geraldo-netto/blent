@@ -77,6 +77,23 @@ async fn next_change(socket: &AsyncFd<Socket>) -> Result<()> {
 }
 
 #[cfg(test)]
+impl Layout {
+    pub(super) async fn check_disconnect(&mut self) {
+        let socket = self.0.as_ref().unwrap();
+        assert_eq!(
+            unsafe { libc::shutdown(socket.get_ref().as_raw_fd(), libc::SHUT_RDWR) },
+            0
+        );
+        assert!(
+            tokio::time::timeout(std::time::Duration::from_millis(300), self.changed())
+                .await
+                .is_err()
+        );
+        assert!(self.0.is_none());
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[tokio::test]
@@ -92,22 +109,5 @@ mod tests {
                 .await
                 .is_err()
         );
-    }
-}
-
-#[cfg(test)]
-impl Layout {
-    pub(super) async fn check_disconnect(&mut self) {
-        let socket = self.0.as_ref().unwrap();
-        assert_eq!(
-            unsafe { libc::shutdown(socket.get_ref().as_raw_fd(), libc::SHUT_RDWR) },
-            0
-        );
-        assert!(
-            tokio::time::timeout(std::time::Duration::from_millis(300), self.changed())
-                .await
-                .is_err()
-        );
-        assert!(self.0.is_none());
     }
 }

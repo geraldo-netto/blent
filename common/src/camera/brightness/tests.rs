@@ -407,7 +407,7 @@ fn t2669_reference_axis(length: usize) -> Vec<usize> {
     let spacing = length.div_ceil(128);
     (0..length)
         .filter(|position| {
-            *position >= start && *position < end && (*position - start) % spacing == 0
+            *position >= start && *position < end && (*position - start).is_multiple_of(spacing)
         })
         .collect()
 }

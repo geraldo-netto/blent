@@ -270,8 +270,10 @@ fn t2554_cached_columns_map_active_luma_and_leave_bars_black() {
         .apply(image, Some(&curve), &mut spare, &mut source)
         .unwrap();
     for (row, old) in spare[..160 * 120]
-        .chunks_exact(160)
-        .zip(baseline.chunks_exact(160))
+        .as_chunks::<160>()
+        .0
+        .iter()
+        .zip(baseline.as_chunks::<160>().0)
     {
         assert_eq!(&row[..34], &old[..34]);
         assert!(row[34..124].iter().all(|pixel| *pixel == curve[90]));

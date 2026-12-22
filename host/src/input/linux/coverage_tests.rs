@@ -416,9 +416,10 @@ impl InputTrial {
         let proof = self.backend.native_completion().unwrap();
         self.task.abort();
         assert!(self.task.await.unwrap_err().is_cancelled());
-        let state = self.backend.devices.lock().unwrap();
-        assert_eq!((state.count(), state.active_slots), (0, 0));
-        drop(state);
+        {
+            let state = self.backend.devices.lock().unwrap();
+            assert_eq!((state.count(), state.active_slots), (0, 0));
+        }
         drop(self.backend);
         tokio::time::timeout(std::time::Duration::from_secs(5), async {
             while !proof.is_complete() {

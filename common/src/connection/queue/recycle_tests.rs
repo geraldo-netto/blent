@@ -28,7 +28,7 @@ fn t2632_only_a_fully_written_original_fragment_returns_its_buffer() {
         .unwrap_err();
     assert_eq!(refused.as_ptr(), contested_address);
 
-    for data in expected.chunks_exact(2) {
+    for data in expected.as_chunks::<2>().0 {
         let written = queue.next(&CREDIT).unwrap().unwrap();
         assert_eq!(written.bytes, data);
         owner.with_bytes(|bytes| assert_eq!(bytes.capacity(), 0));
