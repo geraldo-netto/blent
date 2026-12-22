@@ -109,7 +109,6 @@ impl App {
     pub(super) fn show_header(&mut self, ui: &mut egui::Ui) {
         ui.add_space(6.0);
         ui.heading(egui::RichText::new("Blent").size(26.0));
-        ui.label(egui::RichText::new("Your tablet’s display, camera and audio").weak());
         self.show_update_notice(ui);
         ui.add_space(6.0);
     }
