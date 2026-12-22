@@ -433,7 +433,7 @@ print((root/'outputs').read_text())
 }
 
 #[tokio::test]
-async fn t622_stale_topology_refreshes_until_owned_edid_appears() {
+async fn t622_t2887_late_output_uses_only_current_resources() {
     let root = tempfile::tempdir().unwrap();
     let owned = connector(1, "DVI-I-1", 1280);
     std::fs::write(
@@ -450,11 +450,9 @@ async fn t622_stale_topology_refreshes_until_owned_edid_appears() {
         root.path(),
         "xrandr",
         r#"
-with (root/'queries').open('a') as f: f.write(' '.join(sys.argv[1:])+'\n')
-p=root/'refreshes'; n=int(p.read_text()) if p.exists() else 0
-if '--current' not in sys.argv:
- n+=1; p.write_text(str(n))
-print((root/('wanted' if n >= 2 else 'foreign')).read_text())
+p=root/'queries'; previous=p.read_text() if p.exists() else ''
+p.write_text(previous+' '.join(sys.argv[1:])+'\n')
+print((root/('wanted' if len(previous.splitlines()) >= 4 else 'foreign')).read_text())
 "#,
     );
     map_x11_devices(
@@ -469,11 +467,10 @@ print((root/('wanted' if n >= 2 else 'foreign')).read_text())
     )
     .await;
     let queries = std::fs::read_to_string(root.path().join("queries")).unwrap();
-    assert_eq!(queries.lines().filter(|q| *q == "--prop").count(), 2);
     assert_eq!(
-        queries.lines().filter(|q| *q == "--current --prop").count(),
-        5,
-        "T622 retry cached resources between explicit stale-topology refreshes"
+        queries.lines().collect::<Vec<_>>(),
+        vec!["--current --prop"; 5],
+        "T2887 waiting for the owned EDID must not re-probe connectors"
     );
     assert_eq!(
         std::fs::read_to_string(root.path().join("mapped")).unwrap(),

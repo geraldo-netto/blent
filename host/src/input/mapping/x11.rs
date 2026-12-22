@@ -105,40 +105,18 @@ pub(super) struct Target {
     pub topology: String,
 }
 
-/// Cached resources suffice while only input devices are arriving. Missing or
-/// stale EDID ownership triggers an explicit refresh at most once per second.
+/// Read what RandR has published without asking the server to probe connectors.
 pub(super) async fn x11_mapping_output(
     commands: &dyn CommandPort,
     pen_only: bool,
     card: Option<u32>,
     xrandr: &str,
     connectors: &[crate::vdisplay::EvdiConnector],
-    refresh: bool,
 ) -> Result<Option<Target>, ()> {
-    let cached = x11_read_target(commands, pen_only, card, xrandr, connectors, true).await?;
-    if cached.is_some() || !refresh {
-        return Ok(cached);
-    }
-    x11_read_target(commands, pen_only, card, xrandr, connectors, false).await
-}
-
-async fn x11_read_target(
-    commands: &dyn CommandPort,
-    pen_only: bool,
-    card: Option<u32>,
-    xrandr: &str,
-    connectors: &[crate::vdisplay::EvdiConnector],
-    current: bool,
-) -> Result<Option<Target>, ()> {
-    let args: &[&str] = if current {
-        &["--current", "--prop"]
-    } else {
-        &["--prop"]
-    };
     let report = x11_query(
         commands,
         xrandr,
-        args,
+        &["--current", "--prop"],
         "xrandr",
         "xrandr could not query this X11 session",
     )

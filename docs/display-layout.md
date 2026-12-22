@@ -58,7 +58,8 @@ Each newly registered display generation gets one automatic restore attempt.
 The planner resolves the anchor against fresh outputs and skips an identical
 position. An invalid saved placement leaves the current layout in place and
 logs a warning. ADB serials and direct USB peers are distinct identities.
-The X11 input watcher follows RandR changes independently.
+The X11 input watcher follows RandR changes independently. Input mapping
+retries against the current RandR inventory without probing connectors.
 
 Tests cover private GUI and daemon sockets, stale or replaced sessions,
 unavailable desktops, isolated persistence, changed output keys, identical

@@ -41,15 +41,7 @@ pub(super) async fn map_x11_devices(
         attempt.wait().await;
         let current = crate::vdisplay::evdi_connectors();
         let connectors = fixed_connectors.unwrap_or(&current);
-        let output = x11_mapping_output(
-            commands,
-            pen_only,
-            card,
-            xrandr,
-            connectors,
-            attempt.refresh(),
-        )
-        .await;
+        let output = x11_mapping_output(commands, pen_only, card, xrandr, connectors).await;
         let output = match output {
             Ok(Some(output)) => output,
             Ok(None) => {
