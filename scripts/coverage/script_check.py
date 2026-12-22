@@ -85,9 +85,10 @@ def commands(root, runtime=None):
     if runtime is not None:
         yield [sys.executable, str(root/'packaging/appimage/runtime/verify.py'), str(runtime.resolve())]
     yield ['cargo', 'test', '--locked', '-p', 'blent', '--test', 'tooling']
-    for directory in ['scripts/tests', 'scripts/complexity', 'scripts/coverage']:
-        executable = 'python3' if directory == 'scripts/tests' else sys.executable
-        yield [executable, '-m', 'unittest', 'discover', '-s', str(root/directory), '-p', 'test_*.py']
+    # T2842: the tooling suite already runs some scripts/tests modules whole.
+    yield ['python3', str(root/'scripts/coverage/tooling_suites.py'), str(root)]
+    for directory in ['scripts/complexity', 'scripts/coverage']:
+        yield [sys.executable, '-m', 'unittest', 'discover', '-s', str(root/directory), '-p', 'test_*.py']
 
 
 def python_report(directory, root, env):
