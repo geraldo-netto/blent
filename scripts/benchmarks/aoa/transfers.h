@@ -5,7 +5,7 @@ struct pending {
     int live;
 };
 
-static void LIBUSB_CALL retired(struct libusb_transfer *transfer)
+static void retired(struct libusb_transfer *transfer)
 {
     struct pending *slot = transfer->user_data;
     accessory_require(slot->live && slot->transfer == transfer, "unexpected callback");
