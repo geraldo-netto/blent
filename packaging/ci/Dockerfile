@@ -10,6 +10,12 @@ RUN sed -i "s/^Types: deb$/Types: deb deb-src/" /etc/apt/sources.list.d/debian.s
     xvfb xauth x11-utils xinput dbus-x11 at-spi2-core libglib2.0-bin libgl1-mesa-dri
 # Source indexes are required for exact corresponding-source downloads.
 
+# T2882: packaging runs `bash -lc`; /etc/profile resets PATH, so login shells
+# must restore the image's Rust toolchain directory.
+RUN printf '%s\n' 'case ":$PATH:" in *:/usr/local/cargo/bin:*) ;; *) PATH="/usr/local/cargo/bin:$PATH" ;; esac' \
+        > /etc/profile.d/blent-rust.sh \
+    && bash -lc 'command -v cargo'
+
 RUN git clone --depth 1 --branch v1.15.0 https://github.com/DisplayLink/evdi /opt/evdi \
     && make -C /opt/evdi/library \
     && make -C /opt/evdi/library install PREFIX=/usr/local \
