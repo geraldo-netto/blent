@@ -19,6 +19,15 @@ pub(super) struct ControllerDispatch<'a> {
     pub(super) attachment: Option<&'a crate::attachment::Lease>,
 }
 impl<'a> ControllerDispatch<'a> {
+    pub(super) fn release_input(&self) {
+        apply_if_current(self.attachment, || {
+            let generation = self.controllers.generation.borrow();
+            if *generation == self.controller {
+                self.controllers.devices.release_all();
+            }
+        });
+    }
+
     pub(super) fn text(&self, text: &str) -> Dispatch<'a> {
         apply_if_current(self.attachment, || {
             dispatch_controller_text(
@@ -68,6 +77,11 @@ pub(super) fn dispatch_controller_text<'a>(
                     if let Some(attachment) = attachment {
                         attachment.tablet_resolution_report(lease, report);
                     }
+                    Dispatch::Immediate(true)
+                }
+                InputEvent::Touch { .. } | InputEvent::Pen { .. } | InputEvent::Direct { .. }
+                    if attachment.is_some_and(crate::attachment::Lease::manual_paused) =>
+                {
                     Dispatch::Immediate(true)
                 }
                 event => {

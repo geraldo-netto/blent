@@ -2,7 +2,7 @@
 //! presence watch; invalidate metadata synchronously before forwarding/launch.
 use crate::media::EncoderSettings;
 use blent_config::connection::routes::{Identity, Link};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use tokio::sync::watch;
 
 mod adb;
@@ -21,6 +21,7 @@ struct State {
     generation: u64,
     transport: Option<Link>,
     closed: bool,
+    pause_owner: Arc<()>,
 }
 struct Shared {
     state: Mutex<State>,
@@ -28,6 +29,7 @@ struct Shared {
     generation: watch::Sender<u64>,
     settings: watch::Sender<EncoderSettings>,
     tablet_resolution: Arc<tablet_resolution::Hub>,
+    display_work: OnceLock<crate::display_quiescence::Control>,
 }
 #[derive(Clone)]
 pub struct Attachment(Arc<Shared>);
@@ -42,11 +44,13 @@ impl Attachment {
                 generation: 0,
                 transport: None,
                 closed: false,
+                pause_owner: Arc::new(()),
             }),
             presence: watch::channel(false).0,
             generation: watch::channel(0).0,
             settings,
             tablet_resolution: Arc::default(),
+            display_work: OnceLock::new(),
         }))
     }
 
@@ -86,6 +90,7 @@ impl Attachment {
         state.transport = transport.filter(|_| identity.is_some());
         state.identity = identity;
         if !preserve {
+            self.reset_display_pause(&mut state);
             self.reset_metadata();
         }
         self.0.generation.send_replace(state.generation);
@@ -110,6 +115,7 @@ impl Attachment {
         state.authentication = Authentication::Unavailable;
         state.identity = None;
         state.transport = None;
+        self.reset_display_pause(&mut state);
         if self.advance_generation(&mut state).is_ok() {
             self.reset_metadata();
             self.0.presence.send_replace(false);
@@ -122,6 +128,7 @@ impl Attachment {
             Some(next) => state.generation = next,
             None => {
                 state.closed = true;
+                self.reset_display_pause(state);
                 state.authentication = Authentication::Unavailable;
                 self.0.presence.send_replace(false);
                 self.reset_metadata();
@@ -131,6 +138,12 @@ impl Attachment {
         self.0.generation.send_replace(state.generation);
         anyhow::ensure!(next.is_some(), "attachment generation exhausted");
         Ok(())
+    }
+    fn reset_display_pause(&self, state: &mut State) {
+        state.pause_owner = Arc::new(());
+        if let Some(control) = self.0.display_work.get() {
+            control.clear_manual();
+        }
     }
     fn reset_metadata(&self) {
         self.0.settings.send_if_modified(|settings| {
@@ -160,6 +173,18 @@ impl Attachment {
         self.0.presence.subscribe()
     }
 
+    pub fn supports_display_pause(&self) -> bool {
+        self.0.display_work.get().is_some()
+    }
+
+    /// Session composition installs its original work controller before admission.
+    pub fn bind_display_work(&self, control: crate::display_quiescence::Control) {
+        assert!(
+            self.0.display_work.set(control).is_ok(),
+            "display work bound twice"
+        );
+    }
+
     pub(crate) fn generation_updates(&self) -> watch::Receiver<u64> {
         self.0.generation.subscribe()
     }
@@ -178,6 +203,7 @@ impl Attachment {
             generation: state.generation,
             transport: state.transport,
             closed: state.closed,
+            manual: self.0.display_work.get().map(|control| control.source()),
             changed: self.0.generation.subscribe(),
         }
     }
@@ -192,8 +218,29 @@ pub struct Lease {
     transport: Option<Link>,
     changed: watch::Receiver<u64>,
     closed: bool,
+    manual: Option<crate::display_quiescence::Source>,
 }
 impl Lease {
+    pub fn pause_display(&self) -> Option<DisplayPause> {
+        let control = self.attachment.0.display_work.get()?;
+        let state = self.attachment.0.state.lock().unwrap();
+        (!state.closed && state.generation == self.generation).then(|| DisplayPause {
+            attachment: self.attachment.clone(),
+            owner: state.pause_owner.clone(),
+            fence: control.pause_manual(),
+        })
+    }
+
+    pub(crate) fn manual_source(&self) -> Option<crate::display_quiescence::Source> {
+        self.manual.clone()
+    }
+
+    pub(crate) fn manual_paused(&self) -> bool {
+        self.manual
+            .as_ref()
+            .is_some_and(|source| source.manual().paused)
+    }
+
     /// Identity and route are captured atomically with the attachment generation.
     pub fn profile_identity(&self) -> Option<(String, &'static str)> {
         let identity = self.identity.as_ref()?.profile()?;
@@ -210,16 +257,30 @@ impl Lease {
         &self,
         work: impl std::future::Future<Output = anyhow::Result<()>>,
     ) -> anyhow::Result<()> {
+        let source = self.manual_source();
+        let manual = source.as_ref().map(|source| source.manual());
+        if manual.as_ref().is_some_and(|manual| manual.paused) {
+            return Ok(());
+        }
         let mut work = std::pin::pin!(work);
         let checked = std::future::poll_fn(|cx| {
             let mut result = std::task::Poll::Ready(Ok(()));
-            self.apply(|| result = work.as_mut().poll(cx));
+            self.apply(|| {
+                if manual
+                    .as_ref()
+                    .zip(source.as_ref())
+                    .is_none_or(|(original, source)| source.manual().follows(original))
+                {
+                    result = work.as_mut().poll(cx);
+                }
+            });
             result
         });
         let mut retirement = self.retirement();
         tokio::select! {
             biased;
             _ = retirement.retired() => Ok(()),
+            _ = manual_interruption(source.clone(), manual.clone()) => Ok(()),
             result = checked => result,
         }
     }
@@ -245,6 +306,45 @@ impl Lease {
             generation: self.generation,
             closed: self.closed,
         }
+    }
+}
+/// Manual suspension follows the selected display owner across same-tablet
+/// registration renewal. The native output proof is owned separately.
+pub struct DisplayPause {
+    attachment: Attachment,
+    owner: Arc<()>,
+    fence: crate::display_quiescence::Fence,
+}
+
+impl DisplayPause {
+    fn owns(&self, state: &State) -> bool {
+        !state.closed && Arc::ptr_eq(&state.pause_owner, &self.owner)
+    }
+    pub fn current(&self) -> bool {
+        self.owns(&self.attachment.0.state.lock().unwrap())
+    }
+    pub fn complete(&self) -> bool {
+        self.current() && self.fence.complete()
+    }
+    pub fn resume(&self) -> bool {
+        let state = self.attachment.0.state.lock().unwrap();
+        self.owns(&state)
+            && self
+                .attachment
+                .0
+                .display_work
+                .get()
+                .is_some_and(|control| control.resume(&self.fence))
+    }
+}
+async fn manual_interruption(
+    source: Option<crate::display_quiescence::Source>,
+    original: Option<crate::display_quiescence::Manual>,
+) {
+    if let Some((source, original)) = source.zip(original) {
+        source.manual_interrupted(&original).await;
+    } else {
+        std::future::pending().await
     }
 }
 pub struct Retirement {

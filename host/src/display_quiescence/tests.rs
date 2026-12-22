@@ -177,3 +177,19 @@ fn t1050_exhaustive_bounded_command_traces_match_independent_admission_model() {
         }
     }
 }
+
+#[test]
+fn t2889_releasing_automatic_pause_preserves_manual_pause() {
+    let (control, workers) = channel(1).unwrap();
+    let automatic = control.pause();
+    let manual = control.pause_manual();
+    assert!(workers[0].acknowledge(&workers[0].pending().unwrap()));
+    assert!(control.resume(&automatic));
+    assert!(
+        manual.complete(),
+        "T2889 manual hold survived automatic resume"
+    );
+    assert!(workers[0].source().begin().is_none());
+    assert!(control.resume(&manual));
+    assert!(workers[0].source().begin().is_some());
+}

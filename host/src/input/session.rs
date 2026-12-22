@@ -108,7 +108,7 @@ async fn serve_controller(
         ownership,
         settings: settings_tx.as_ref().map(watch::Sender::subscribe),
         mode,
-        activity: activity::Observer::new(activity),
+        activity: activity::Observer::new(activity).with_manual(attachment),
         tablet_resolution: attachment.and_then(|route| {
             route.tablet_resolution_controller(lease.id, || {
                 *controllers.generation.borrow() == lease.id
@@ -160,7 +160,7 @@ impl ControllerStream {
         if !self.greet(config, settings_tx, dispatch).await? {
             return Ok(());
         }
-        while self.publish_activity().await? {
+        while self.publish_activity(dispatch).await? {
             let wake = self.next_wake(&mut notice).await;
             if !self
                 .dispatch_wake(wake, &mut notice, config, settings_tx, dispatch, settings)
@@ -188,7 +188,7 @@ impl ControllerStream {
         response.transport = dispatch
             .attachment
             .and_then(crate::attachment::Lease::transport);
-        response.display_activity = self.activity.update()?;
+        response.display_activity = self.observe_activity(dispatch)?;
         self.send_response(response).await
     }
 
@@ -197,8 +197,19 @@ impl ControllerStream {
         send_controller_message(&mut self.sender, msg, &mut self.ownership).await
     }
 
-    async fn publish_activity(&mut self) -> Result<bool> {
-        match self.activity.update()? {
+    fn observe_activity(
+        &mut self,
+        dispatch: &ControllerDispatch<'_>,
+    ) -> Result<Option<blent_config::display_activity::Signal>> {
+        let signal = self.activity.update()?;
+        if self.activity.take_input_release() {
+            dispatch.release_input();
+        }
+        Ok(signal)
+    }
+
+    async fn publish_activity(&mut self, dispatch: &ControllerDispatch<'_>) -> Result<bool> {
+        match self.observe_activity(dispatch)? {
             Some(signal) => {
                 send_controller_message(
                     &mut self.sender,

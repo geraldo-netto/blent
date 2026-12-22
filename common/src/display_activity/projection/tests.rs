@@ -148,3 +148,25 @@ fn t1055_exhaustive_five_step_projection_traces_match_independent_stop_model() {
         }
     }
 }
+
+#[test]
+fn t2889_manual_pause_composes_with_machine_and_coalesces_stop_fences() {
+    let mut owner = Projection::default();
+    let cases = [
+        (None, false, false, Some((1, 0, true))),
+        (None, true, true, Some((2, 1, false))),
+        (None, true, false, None),
+        (Some(Publication::Pending), false, false, None),
+        (None, false, false, Some((3, 1, true))),
+        (None, false, true, Some((4, 2, true))),
+    ];
+    for (publication, paused, interrupted, expected) in cases {
+        assert_eq!(
+            owner
+                .observe_display(publication, true, paused, interrupted)
+                .unwrap(),
+            expected
+                .map(|(revision, stopped, active)| Signal::new(revision, stopped, active).unwrap())
+        );
+    }
+}

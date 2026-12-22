@@ -115,3 +115,44 @@ fn t1175_poisoned_original_action_can_only_retire_not_revive() {
     assert!(!original.apply(|| panic!("T1175: poisoned owner revived")));
     assert_eq!(*attachment.generation_updates().borrow(), u64::MAX);
 }
+
+#[tokio::test]
+async fn t2889_manual_pause_retires_original_video_and_denies_new_video_until_resume() {
+    let (attachment, _) = seeded(1);
+    let (control, workers) = crate::display_quiescence::channel(1).unwrap();
+    attachment.bind_display_work(control);
+    let lease = attachment.lease();
+    let mut stream = Box::pin(lease.run(std::future::pending()));
+    assert!(futures_util::poll!(&mut stream).is_pending());
+    let fence = lease.pause_display().unwrap();
+    assert!(lease.manual_paused());
+    assert!(!fence.resume());
+    assert!(futures_util::poll!(&mut stream).is_ready());
+    lease
+        .run(async { panic!("T2889 paused video was admitted") })
+        .await
+        .unwrap();
+    assert!(workers[0].acknowledge(&workers[0].pending().unwrap()));
+    assert!(fence.resume());
+    assert!(!lease.manual_paused());
+    let mut stream = Box::pin(lease.run(std::future::pending()));
+    assert!(futures_util::poll!(&mut stream).is_pending());
+}
+
+#[test]
+fn t2889_attachment_replacement_clears_only_the_original_manual_hold() {
+    let (attachment, _) = seeded(1);
+    let (control, workers) = crate::display_quiescence::channel(1).unwrap();
+    attachment.bind_display_work(control.clone());
+    let old = attachment.lease();
+    let manual = old.pause_display().unwrap();
+    let automatic = control.pause();
+    assert!(workers[0].acknowledge(&workers[0].pending().unwrap()));
+    attachment.begin_route(None, None);
+    assert!(!manual.resume());
+    assert!(old.pause_display().is_none());
+    assert!(!attachment.lease().manual_paused());
+    assert!(workers[0].source().begin().is_none());
+    assert!(control.resume(&automatic));
+    assert!(workers[0].source().begin().is_some());
+}

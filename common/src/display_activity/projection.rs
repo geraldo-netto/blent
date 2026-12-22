@@ -18,10 +18,25 @@ impl Projection {
         publication: Option<Publication>,
         source_open: bool,
     ) -> Result<Option<Signal>> {
+        self.observe_display(publication, source_open, false, false)
+    }
+
+    /// Manual display demand is scoped to this controller, independently of
+    /// the machine publication and its stop counter.
+    pub fn observe_display(
+        &mut self,
+        publication: Option<Publication>,
+        source_open: bool,
+        paused: bool,
+        interrupted: bool,
+    ) -> Result<Option<Signal>> {
         ensure!(!self.failed, "display activity projection exhausted");
-        let next = WorkObservation::begin(ActivityTarget::Display, publication, source_open);
+        let next = WorkObservation::begin(ActivityTarget::Display, publication, source_open)
+            .filter(|_| !paused);
         let retired = self.original.is_some_and(|original| {
-            !original.permits(ActivityTarget::Display, publication, source_open)
+            paused
+                || interrupted
+                || !original.permits(ActivityTarget::Display, publication, source_open)
         });
         if self.unchanged(next.is_some(), retired) {
             return Ok(None);

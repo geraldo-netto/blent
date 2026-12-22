@@ -36,6 +36,7 @@ impl Lease {
         state.authentication = Authentication::Unavailable;
         state.identity = None;
         state.transport = None;
+        attachment.reset_display_pause(&mut state);
         attachment.reset_metadata();
         attachment.0.presence.send_replace(false);
         let _ = attachment.advance_generation(&mut state);
@@ -75,6 +76,7 @@ impl Attachment {
         state.identity = Some(identity);
         state.transport = Some(link);
         if !preserve {
+            self.reset_display_pause(&mut state);
             self.reset_metadata();
             self.0.presence.send_replace(false);
         }

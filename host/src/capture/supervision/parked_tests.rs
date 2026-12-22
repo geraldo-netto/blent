@@ -133,3 +133,48 @@ async fn t2814_retain_parked_output_during_geometry_renegotiation() {
     assert!(retained, "pending geometry unplugged a requested display");
     assert!(disconnected, "explicit detach must release the output");
 }
+
+#[tokio::test]
+async fn t2889_manual_pause_quiesces_capture_and_retains_the_original_helper() {
+    if ownership_tests::isolated(
+        "capture::supervision::parked_tests::t2889_manual_pause_quiesces_capture_and_retains_the_original_helper",
+    ) {
+        return;
+    }
+    let mut f = Parked::new().await;
+    f.manager.helper.set_capture_active(true).await.unwrap();
+    let original = f.manager.helper.child.as_ref().unwrap().completion();
+    let (control, mut workers) = blent::display_quiescence::channel(1).unwrap();
+    let worker = workers.pop().unwrap();
+    let work =
+        Arc::new(blent::display_work::View::new(None, None, false).with_gate(worker.source()));
+    f.manager.bind_display_work(work.clone());
+    f.manager.bind_quiescence(worker);
+    f.sources = Sources::new(Some(work), None);
+    let attachment = blent::attachment::Attachment::new(f._settings.clone());
+    attachment.bind_display_work(control);
+    let paused = attachment.lease().pause_display().unwrap();
+    assert!(!paused.complete());
+    pause_capture_without_viewer(&mut f).await;
+    assert!(paused.complete());
+    assert!(f.manager.helper.is_running());
+    assert!(!original.is_complete());
+    assert!(paused.resume());
+    f._display.send(false).unwrap();
+    let _ = tokio::time::timeout(Duration::from_secs(2), f.step()).await;
+    assert!(original.is_complete());
+    f.manager.shutdown().await;
+}
+
+async fn pause_capture_without_viewer(f: &mut Parked) {
+    let (video, _received) = crate::video_queue::channel(8, Default::default(), Default::default());
+    let mut quiescent = false;
+    let result = tokio::time::timeout(
+        Duration::from_millis(200),
+        f.manager
+            .capture_step(&video.into(), &mut f.run, &f.sources, &mut quiescent),
+    )
+    .await;
+    assert!(result.is_err(), "paused capture should wait for demand");
+    assert!(quiescent, "native capture did not acknowledge the pause");
+}

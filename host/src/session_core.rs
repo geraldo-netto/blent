@@ -111,6 +111,7 @@ pub struct Prepared {
 
 impl Prepared {
     pub fn with_quiescence(mut self, control: crate::display_quiescence::Control) -> Self {
+        self.tablet.bind_display_work(control.clone());
         self.quiescence = Some(control);
         self
     }

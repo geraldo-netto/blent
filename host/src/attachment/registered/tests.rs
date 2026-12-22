@@ -327,3 +327,30 @@ fn t920_concurrent_renewal_admits_exactly_one_observed_owner() {
         assert!(!revoked.detach_registered());
     }
 }
+
+#[test]
+fn t2889_manual_pause_survives_same_peer_registration_renewal() {
+    let (attachment, _) = fixture(None);
+    let (control, workers) = crate::display_quiescence::channel(1).unwrap();
+    attachment.bind_display_work(control.clone());
+    let route = attachment
+        .register_route(peer(1), Credential::new([1; 32]), Link::Usb)
+        .unwrap();
+    let manual = route.lease.pause_display().unwrap();
+    let automatic = control.pause();
+    assert!(route.revoke().is_some());
+    let next = attachment
+        .register_route(peer(1), Credential::new([2; 32]), Link::Usb)
+        .unwrap();
+    assert!(workers[0].acknowledge(&workers[0].pending().unwrap()));
+    assert!(control.resume(&automatic));
+    assert!(next.lease.manual_paused());
+    assert!(manual.complete());
+    assert!(manual.resume());
+    assert!(!next.lease.manual_paused());
+    let other = next.lease.pause_display().unwrap();
+    let _next = attachment
+        .register_route(peer(2), Credential::new([3; 32]), Link::Usb)
+        .unwrap();
+    assert!(!other.current());
+}

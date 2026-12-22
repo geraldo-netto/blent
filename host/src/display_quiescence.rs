@@ -7,7 +7,24 @@ use tokio::sync::watch;
 #[derive(Clone)]
 struct Request {
     identity: Arc<()>,
-    open: bool,
+    holds: [Option<Arc<()>>; 2],
+    manual_epoch: Arc<()>,
+}
+#[derive(Clone, Copy)]
+enum Reason {
+    Automatic,
+    Manual,
+}
+impl Request {
+    fn open(&self) -> bool {
+        self.holds.iter().all(Option::is_none)
+    }
+
+    fn matches(&self, fence: &Fence) -> bool {
+        self.holds[fence.reason as usize]
+            .as_ref()
+            .is_some_and(|hold| Arc::ptr_eq(hold, &fence.hold))
+    }
 }
 struct Owner {
     requests: watch::Sender<Request>,
@@ -28,8 +45,21 @@ pub struct Participant {
 }
 pub struct Fence {
     pause: Arc<()>,
+    reason: Reason,
+    hold: Arc<()>,
     source: Source,
     receipts: Vec<watch::Receiver<Option<Arc<()>>>>,
+}
+
+#[derive(Clone)]
+pub(crate) struct Manual {
+    pub(crate) paused: bool,
+    epoch: Arc<()>,
+}
+impl Manual {
+    pub(crate) fn follows(&self, original: &Self) -> bool {
+        Arc::ptr_eq(&self.epoch, &original.epoch)
+    }
 }
 
 /// Fixed participants must be admitted before any native startup is exposed.
@@ -41,7 +71,8 @@ pub fn channel(participants: usize) -> Result<(Control, Vec<Participant>)> {
     );
     let (requests, source) = watch::channel(Request {
         identity: Arc::new(()),
-        open: true,
+        holds: [None, None],
+        manual_epoch: Arc::new(()),
     });
     let mut receipts = Vec::with_capacity(participants);
     let mut producers = Vec::with_capacity(participants);
@@ -60,16 +91,21 @@ pub fn channel(participants: usize) -> Result<(Control, Vec<Participant>)> {
 }
 impl Control {
     pub fn pause(&self) -> Fence {
+        self.hold(Reason::Automatic)
+    }
+    pub(crate) fn pause_manual(&self) -> Fence {
+        self.hold(Reason::Manual)
+    }
+    fn hold(&self, reason: Reason) -> Fence {
         let owner = self.0.lock().unwrap();
-        if owner.requests.borrow().open {
-            owner.requests.send_replace(Request {
-                identity: Arc::new(()),
-                open: false,
-            });
-        }
-        let pause = owner.requests.borrow().identity.clone();
+        owner
+            .requests
+            .send_if_modified(|request| request.insert(reason));
+        let request = owner.requests.borrow();
         Fence {
-            pause,
+            pause: request.identity.clone(),
+            reason,
+            hold: request.holds[reason as usize].as_ref().unwrap().clone(),
             source: Source(owner.requests.subscribe()),
             receipts: owner.receipts.clone(),
         }
@@ -78,21 +114,58 @@ impl Control {
     /// authorize another work generation. A foreign/stale fence never resumes it.
     pub fn resume(&self, fence: &Fence) -> bool {
         let owner = self.0.lock().unwrap();
-        let current = owner.requests.borrow().clone();
-        if current.open || !Arc::ptr_eq(&current.identity, &fence.pause) || !fence.complete() {
+        if !owner.requests.borrow().matches(fence) || !fence.complete() {
             return false;
         }
-        owner.requests.send_replace(Request {
-            identity: Arc::new(()),
-            open: true,
+        owner.requests.send_modify(|current| {
+            current.holds[fence.reason as usize] = None;
         });
+        true
+    }
+    pub(crate) fn clear_manual(&self) {
+        self.0
+            .lock()
+            .unwrap()
+            .requests
+            .send_if_modified(|request| request.holds[Reason::Manual as usize].take().is_some());
+    }
+    pub(crate) fn source(&self) -> Source {
+        Source(self.0.lock().unwrap().requests.subscribe())
+    }
+}
+impl Request {
+    fn insert(&mut self, reason: Reason) -> bool {
+        if self.holds[reason as usize].is_some() {
+            return false;
+        }
+        if self.open() {
+            self.identity = Arc::new(());
+        }
+        let hold = Arc::new(());
+        if matches!(reason, Reason::Manual) {
+            self.manual_epoch = hold.clone();
+        }
+        self.holds[reason as usize] = Some(hold);
         true
     }
 }
 impl Source {
+    pub(crate) async fn manual_interrupted(mut self, original: &Manual) {
+        let _ = self
+            .0
+            .wait_for(|request| !Arc::ptr_eq(&request.manual_epoch, &original.epoch))
+            .await;
+    }
+    pub(crate) fn manual(&self) -> Manual {
+        let request = self.0.borrow();
+        Manual {
+            paused: request.holds[Reason::Manual as usize].is_some(),
+            epoch: request.manual_epoch.clone(),
+        }
+    }
     pub fn begin(&self) -> Option<Permit> {
         let request = self.0.borrow();
-        (request.open && self.0.has_changed().is_ok()).then(|| Permit(request.identity.clone()))
+        (request.open() && self.0.has_changed().is_ok()).then(|| Permit(request.identity.clone()))
     }
     pub fn permits(&self, original: &Permit) -> bool {
         self.begin()
@@ -113,7 +186,7 @@ impl Participant {
             .borrow()
             .as_ref()
             .is_some_and(|seen| Arc::ptr_eq(seen, &request.identity));
-        (!request.open && !acknowledged && self.source.0.has_changed().is_ok())
+        (!request.open() && !acknowledged && self.source.0.has_changed().is_ok())
             .then(|| Pause(request.identity.clone()))
     }
     /// Adapter boundary: call only after exact original creators/native workers
@@ -133,7 +206,7 @@ impl Participant {
 impl Fence {
     pub fn complete(&self) -> bool {
         let request = self.source.0.borrow();
-        if request.open
+        if !request.matches(self)
             || !Arc::ptr_eq(&request.identity, &self.pause)
             || self.source.0.has_changed().is_err()
         {
