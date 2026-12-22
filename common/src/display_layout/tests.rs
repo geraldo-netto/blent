@@ -171,6 +171,7 @@ fn t2816_wire_roundtrip_and_rejection() {
     assert!(s.validate().is_err());
 }
 
+#[cfg(feature = "storage")]
 #[test]
 fn t2818_layout_rebinds_by_stable_anchor_and_exact_tablet() {
     use preferences::*;
@@ -205,6 +206,7 @@ fn t2818_layout_rebinds_by_stable_anchor_and_exact_tablet() {
     assert!(load(&file, &other).unwrap().is_some());
 }
 
+#[cfg(feature = "storage")]
 #[test]
 fn t2818_bounded_layout_records_preserve_invalid_input() {
     let root = tempfile::tempdir().unwrap();
@@ -220,6 +222,11 @@ fn t2818_bounded_layout_records_preserve_invalid_input() {
         assert!(preferences::save(&file, &tablet, None).is_err());
         assert_eq!(std::fs::read(&file).unwrap(), bytes);
     }
+}
+
+/// T2880: the offset bounds are layout logic and stay in the portable build.
+#[test]
+fn t2818_layout_offsets_outside_the_desktop_are_rejected() {
     for offset in [i64::MIN, -801, -800, 2160, 2161, i64::MAX] {
         let scene = scene();
         let placement = Placement {

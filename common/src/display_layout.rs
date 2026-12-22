@@ -1,5 +1,7 @@
 //! T2816. Desktop coordinates are logical units after rotation and scaling.
 //! This module has no permission to change a display.
+// T2880: durable layout records need file storage; the layout model stays portable.
+#[cfg(feature = "storage")]
 pub mod preferences;
 use crate::{
     connection::control::names::valid_identity, input_mapping::Rotation, tablets::Identity,
