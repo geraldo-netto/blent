@@ -31,23 +31,16 @@ val benchmarkSources = listOf(
     accessoryContractSources,
 )
 
-// Stable across launches; source or build-input changes invalidate cached profiles.
-val sourceDigest = MessageDigest.getInstance("SHA-256")
-val identityInputs = fileTree("src/main").files + fileTree("src/profile").files +
-    benchmarkSources.flatMap { fileTree(it).files } + listOf(
-    file("build.gradle.kts"), file("proguard-rules.pro"), rootProject.file("build.gradle.kts"),
-    rootProject.file("gradle.properties"),
-    rootProject.file("settings.gradle.kts"), rootProject.file("gradle/wrapper/gradle-wrapper.properties")
+// T2839: stable across launches; each variant's identity covers only its own
+// sources plus the shared build inputs, so benchmark edits leave debug/release intact.
+val buildIdentityInputs = listOf(
+    "build.gradle.kts", "proguard-rules.pro", "../build.gradle.kts", "../gradle.properties",
+    "../settings.gradle.kts", "../gradle/wrapper/gradle-wrapper.properties",
 )
-identityInputs.sortedBy { it.path }.forEach { input ->
-    val data = input.readBytes()
-    sourceDigest.update(input.relativeTo(rootProject.projectDir).path.toByteArray())
-    sourceDigest.update(0.toByte())
-    sourceDigest.update(data.size.toString().toByteArray())
-    sourceDigest.update(0.toByte())
-    sourceDigest.update(data)
-}
-val sourceId = sourceDigest.digest().joinToString("") { "%02x".format(it) }
+val profileVariantInputs = listOf("src/profile") + benchmarkSources
+fun identityInputs(buildType: String?): List<Any> =
+    listOf("src/main") + buildIdentityInputs +
+        if (buildType == "profile" || buildType == "optimized") profileVariantInputs else emptyList()
 
 
 android {
@@ -172,20 +165,35 @@ afterEvaluate {
 
 // Each variant consumes the generated Kotlin from its original producer task.
 abstract class ProfileIdentityTask : DefaultTask() {
-    @get:Input abstract val identity: Property<String>
+    @get:Input abstract val variantName: Property<String>
+    @get:InputFiles @get:PathSensitive(PathSensitivity.RELATIVE) abstract val identitySources: ConfigurableFileCollection
+    @get:Internal abstract val root: DirectoryProperty
     @get:OutputDirectory abstract val sources: DirectoryProperty
 
     @TaskAction fun generate() {
+        val digest = MessageDigest.getInstance("SHA-256")
+        val base = root.get().asFile
+        identitySources.asFileTree.files.sortedBy { it.relativeTo(base).path }.forEach { input ->
+            val data = input.readBytes()
+            digest.update(input.relativeTo(base).path.toByteArray())
+            digest.update(0.toByte())
+            digest.update(data.size.toString().toByteArray())
+            digest.update(0.toByte())
+            digest.update(data)
+        }
+        val id = digest.digest().joinToString("") { "%02x".format(it) }
         val output = sources.file("com/blent/ProfileBuild.kt").get().asFile
         output.parentFile.mkdirs()
-        output.writeText("package com.blent\ninternal object ProfileBuild { const val SOURCE_ID = \"${identity.get()}\" }\n")
+        output.writeText("package com.blent\ninternal object ProfileBuild { const val SOURCE_ID = \"$id:${variantName.get()}\" }\n")
     }
 }
 
 androidComponents.onVariants { variant ->
     val title = variant.name.replaceFirstChar { it.uppercaseChar() }
     val generate = tasks.register<ProfileIdentityTask>("generate${title}ProfileIdentity") {
-        identity.set("$sourceId:${variant.name}")
+        variantName.set(variant.name)
+        identitySources.from(identityInputs(variant.buildType))
+        root.set(rootProject.layout.projectDirectory)
     }
     variant.sources.kotlin?.addGeneratedSourceDirectory(generate, ProfileIdentityTask::sources)
 }
