@@ -34,7 +34,7 @@ class OrientationTest {
             policy.start()
             assertNull("T2427 unavailable tilt listener prevented retry", tiltListener(policy))
             assertEquals(originalRegistrations, sensors.listeners.toSet())
-            sensors.addSensor(org.robolectric.shadows.ShadowSensor.newInstance(Sensor.TYPE_ACCELEROMETER))
+            sensors.addSensor(org.robolectric.shadows.SensorBuilder.newBuilder().setType(Sensor.TYPE_ACCELEROMETER).build())
             policy.applyOrientation()
             val first = checkNotNull(tiltListener(policy))
             assertEquals(1, (sensors.listeners.toSet() - originalRegistrations).size)
