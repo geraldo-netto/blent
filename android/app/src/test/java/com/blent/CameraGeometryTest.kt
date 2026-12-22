@@ -14,7 +14,7 @@ class CameraGeometryTest {
 
     @Test fun t1854QualifiedPairsNeedBothNativeCapabilities() {
         for (size in listOf(CameraSize(320, 180), output, CameraSize(960, 540))) {
-            for (fps in 5..30) {
+            for (fps in 5..60) {
                 assertEquals(CameraGeometry(native, size),
                     CameraGeometry.select(size, fps, emptySet(), setOf(native), true, true))
             }
@@ -28,7 +28,7 @@ class CameraGeometryTest {
         val hd = CameraSize(1280, 720)
         val fullHd = CameraSize(1920, 1080)
         for ((source, target) in listOf(hd to fullHd, fullHd to hd)) {
-            for (fps in 5..30) {
+            for (fps in 5..60) {
                 assertEquals(CameraGeometry(target, target),
                     CameraGeometry.select(target, fps, setOf(target), setOf(source), true, true))
                 assertEquals(CameraGeometry(source, target),
@@ -41,7 +41,7 @@ class CameraGeometryTest {
     }
 
     @Test fun t1854RejectsOutOfBoundsAndUnmeasuredPairs() {
-        for (fps in listOf(Int.MIN_VALUE, 0, 4, 31, Int.MAX_VALUE)) {
+        for (fps in listOf(Int.MIN_VALUE, 0, 4, 61, Int.MAX_VALUE)) {
             assertNull(CameraGeometry.select(native, fps, setOf(native), setOf(native), true, true))
         }
         for (width in listOf(-2, 0, 158, 159, 161, 1921, 1922, Int.MAX_VALUE)) {

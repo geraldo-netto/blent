@@ -115,7 +115,7 @@ class CameraCaptureOwnershipTest {
     @Test fun t943BoundedInvalidProfilesRejectBeforeAuthorityOrNativeOpening() {
         val authority = Authority()
         val invalid = listOf(endpoint.copy(token = ""), endpoint.copy(port = 0), endpoint.copy(port = 65536),
-            endpoint.copy(width = 159), endpoint.copy(height = 1081), endpoint.copy(fps = 31),
+            endpoint.copy(width = 159), endpoint.copy(height = 1081), endpoint.copy(fps = 61),
             endpoint.copy(bitrate = 255), endpoint.copy(freshnessMs = 2001), endpoint.copy(minBitrate = 20001))
         for (value in invalid) assertThrows(IllegalArgumentException::class.java) { CameraCaptureTarget(value, authority) }
         val random = java.util.Random(943)

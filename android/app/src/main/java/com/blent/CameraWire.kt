@@ -61,7 +61,7 @@ internal object CameraWire {
         require(geometry.capture.width * geometry.output.height == geometry.capture.height * geometry.output.width)
         require(encoder.length in 1..128 && encoder.all { it.code in 33..126 })
         require(initialKbps in 256..20000)
-        require(fps in 5..30)
+        require(fps in CameraRates.INVITED)
         sink.writeUtf8("BLCAM009").writeUtf8(token).writeByte(lens.wire).writeByte(rotation)
         capabilities.write(sink)
         sink.writeShort(geometry.capture.width).writeShort(geometry.capture.height)

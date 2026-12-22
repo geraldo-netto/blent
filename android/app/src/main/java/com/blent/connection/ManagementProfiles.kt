@@ -68,7 +68,7 @@ internal object ManagementProfiles {
     private fun validateCamera(value: Camera) {
         require(value.width in 160..1920 && value.width % 2 == 0)
         require(value.height in 120..1080 && value.height % 2 == 0)
-        require(value.fps in 5..30 && value.lens in 0..1)
+        require(value.fps in com.blent.CameraRates.INVITED && value.lens in 0..1)
         require(value.bitrate in 256..20000 && value.minBitrate in 256..20000)
         require(value.freshnessMs in 50..2000)
     }

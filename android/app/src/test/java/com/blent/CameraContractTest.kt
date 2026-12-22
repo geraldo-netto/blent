@@ -50,7 +50,7 @@ class CameraContractTest {
         for (value in listOf(-1, 0, 119, 120, 121, 1080, 1081, Int.MAX_VALUE)) {
             assertEquals(value in 120..1080 && value % 2 == 0, endpoint().copy(height = value).valid())
         }
-        for (value in -1..40) assertEquals(value in 5..30, endpoint().copy(fps = value).valid())
+        for (value in -1..70) assertEquals(value in 5..60, endpoint().copy(fps = value).valid())
         for (value in listOf(0, 255, 256, 20000, 20001)) assertEquals(value in 256..20000, endpoint().copy(bitrate = value).valid())
         for (value in listOf(-1, 0, 1, 65535, 65536)) assertEquals(value in 1..65535, endpoint(value).valid())
         assertFalse(endpoint().copy(token = "g".repeat(64)).valid())
@@ -105,11 +105,11 @@ class CameraContractTest {
     }
 
     @Test fun t2760_unqualifiedRateCannotBeAcknowledged() {
-        for (fps in listOf(Int.MIN_VALUE, 0, 4, 5, 24, 30, 31, 60, Int.MAX_VALUE)) {
+        for (fps in listOf(Int.MIN_VALUE, 0, 4, 5, 24, 30, 31, 60, 61, Int.MAX_VALUE)) {
             val sink = okio.Buffer()
             val result = runCatching { CameraWire.greeting(sink, endpoint().token, CameraLens.FRONT, 0,
                 CameraTuningFixture.capabilities, CameraTuningFixture.geometry, "fixture", 3000, fps) }
-            assertEquals(fps in 5..30, result.isSuccess)
+            assertEquals(fps in 5..60, result.isSuccess)
             if (result.isSuccess) assertEquals(fps, sink[sink.size - 1].toInt())
             else assertEquals(0L, sink.size)
         }

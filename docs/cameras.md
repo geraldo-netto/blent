@@ -239,9 +239,9 @@ Blent version within the last 30 days. Missing, failed, stale or unreadable
 evidence and automatic tablet selection offer at most 30 FPS. Evidence lives
 in `~/.local/share/blent/camera-calibration.toml`; it is attached when the
 camera starts and is never written to the settings file. Blent does not yet
-measure or record this evidence (T2857), and the tablet app does not yet
-accept invitations above 30 FPS (T2856). The tested RugKing lenses advertise
-at most 30 FPS. A 60 FPS request stays saved. Both the CLI session log and
+measure or record this evidence (T2857). The tablet app accepts invited rates
+of 5–60 FPS and refuses a rate the lens AE ranges, stream durations or
+encoder do not advertise. The tested RugKing lenses advertise at most 30 FPS. A 60 FPS request stays saved. Both the CLI session log and
 connected statistics show the requested and agreed rates. Actual sensor
 cadence may differ. An unsupported offer fails instead of changing the
 reader format midstream.

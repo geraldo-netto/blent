@@ -19,7 +19,7 @@ internal object CameraCaptureSizes {
     private const val MIME = "video/avc"
 
     fun select(metadata: CameraCharacteristics, endpoint: CameraEndpoint): CameraCapturePlan {
-        require(endpoint.fps in 5..30)
+        require(endpoint.fps in CameraRates.INVITED)
         val output = CameraSize(endpoint.width, endpoint.height)
         val map = requireNotNull(metadata.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP))
         val direct = sizes(map, MediaCodec::class.java, endpoint.fps)

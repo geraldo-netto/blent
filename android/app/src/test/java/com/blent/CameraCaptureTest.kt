@@ -240,7 +240,7 @@ class CameraCaptureTest {
     }
 
     private fun exercise(lens: CameraLens = CameraLens.REAR, cancelAt: String? = null, failFeedback: Boolean = false,
-        size: Size = Size(1280, 720), beforeCapture: () -> Unit = {}): Pair<Throwable?, List<ByteArray>> {
+        size: Size = Size(1280, 720), fps: Int = 30, beforeCapture: () -> Unit = {}): Pair<Throwable?, List<ByteArray>> {
         val executor = Executors.newFixedThreadPool(2)
         try {
             return ServerSocket(0).use { server ->
@@ -251,7 +251,7 @@ class CameraCaptureTest {
                 }
                 listening.await()
                 beforeCapture()
-                val endpoint = CameraEndpoint("a".repeat(64), server.localPort, size.width, size.height, 30, 3000)
+                val endpoint = CameraEndpoint("a".repeat(64), server.localPort, size.width, size.height, fps, 3000)
                 val future = executor.submit<Throwable?> { runCapture(endpoint, lens, cancelAt) }
                 idleUntil(future)
                 val failure = try { future.get(5, TimeUnit.SECONDS) } finally { server.close() }
@@ -486,6 +486,12 @@ class CameraCaptureTest {
     @Test fun t539_unsupportedFrameRateRetiresOpenedResources() {
         addCamera("rear", CameraCharacteristics.LENS_FACING_BACK, fps = 15)
         assertEquals("Camera does not advertise 30 FPS", exercise().first?.message)
+    }
+
+    @Test fun t2856_invitedRateAboveTheLensRangesIsRefused() {
+        addCamera("rear", CameraCharacteristics.LENS_FACING_BACK, fps = 30)
+        assertEquals("Camera does not advertise 60 FPS", exercise(fps = 60).first?.message)
+        assertEquals("Camera does not advertise 45 FPS", exercise(fps = 45).first?.message)
     }
 
     @Test fun t539_cameraOpenAndSessionFailuresStopCapture() {

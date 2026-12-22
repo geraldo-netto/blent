@@ -21,7 +21,7 @@ internal data class CameraGeometry(val capture: CameraSize, val output: CameraSi
 
         fun select(output: CameraSize, fps: Int, direct: Set<CameraSize>, textures: Set<CameraSize>,
                    encoderAccepts: Boolean, hardwareEncoder: Boolean): CameraGeometry? {
-            if (!output.valid() || fps !in 5..30 || !encoderAccepts) return null
+            if (!output.valid() || fps !in CameraRates.INVITED || !encoderAccepts) return null
             if (output in direct) return CameraGeometry(output, output)
             val source = sourceForOutput[output] ?: return null
             if (!hardwareEncoder || source !in textures) return null

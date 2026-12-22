@@ -44,6 +44,16 @@ class CameraStreamTimingTest {
         assertEquals(CameraGeometry(CameraSize(1920, 1080), CameraSize(1920, 1080)), plan(30))
     }
 
+    @Test fun t2856_rateAboveThirtyNeedsAdvertisedStreamDurations() {
+        CameraTimingShadow.durations = mapOf(full to 33_333_334L, hd to 33_333_334L)
+        assertThrows(IllegalArgumentException::class.java) { plan(60) }
+        CameraTimingShadow.durations = mapOf(full to 33_333_334L, hd to 16_666_667L)
+        assertEquals(CameraGeometry(CameraSize(1280, 720), CameraSize(1920, 1080)), plan(60))
+        CameraTimingShadow.durations = mapOf(full to 16_666_667L, hd to 16_666_667L)
+        assertEquals(CameraGeometry(CameraSize(1920, 1080), CameraSize(1920, 1080)), plan(60))
+        assertThrows(IllegalArgumentException::class.java) { plan(61) }
+    }
+
     private fun plan(fps: Int): CameraGeometry {
         val metadata = ShadowCameraCharacteristics.newCameraCharacteristics()
         val streams = StreamConfigurationMapBuilder.newBuilder()

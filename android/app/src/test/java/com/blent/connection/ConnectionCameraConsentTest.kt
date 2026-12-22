@@ -143,7 +143,7 @@ class ConnectionCameraConsentTest {
     @Test fun t934EveryCameraParameterRejectsInvalidAndOutOfBoundValues() {
         val rig = CameraConsentRig(); val profile = rig.offer.profile as ConnectionManagement.Camera
         for (value in listOf(Int.MIN_VALUE, -1, 0, 119, 121, 1081, Int.MAX_VALUE)) rejectedProfile(rig, profile.copy(height = value))
-        for (value in listOf(Int.MIN_VALUE, -1, 0, 4, 31, Int.MAX_VALUE)) rejectedProfile(rig, profile.copy(fps = value))
+        for (value in listOf(Int.MIN_VALUE, -1, 0, 4, 61, Int.MAX_VALUE)) rejectedProfile(rig, profile.copy(fps = value))
         for (value in listOf(Int.MIN_VALUE, -1, 0, 255, 20001, Int.MAX_VALUE)) {
             rejectedProfile(rig, profile.copy(bitrate = value)); rejectedProfile(rig, profile.copy(minBitrate = value))
         }
