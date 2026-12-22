@@ -41,7 +41,11 @@ pub const fn transport_capabilities() -> blent_config::camera::connection::Trans
 
 pub async fn run(options: &CameraOptions, stopped: watch::Receiver<bool>) -> Result<()> {
     let status = Report::cli();
-    run_native(options.clone(), stopped, status).await
+    let mut options = options.clone();
+    if let Some(error) = blent_config::camera::calibration::attach_saved(&mut options.profile) {
+        tracing::warn!(%error, "Camera calibration unavailable; using 30 FPS at most");
+    }
+    run_native(options, stopped, status).await
 }
 
 pub async fn run_controlled(

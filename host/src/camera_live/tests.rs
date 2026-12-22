@@ -502,7 +502,13 @@ fn t2757_reconnecting_discards_retired_worker_measurements() {
     let now = tokio::time::Instant::now();
     old.decoded(now, false);
     old.written(1, now, now);
-    assert_eq!(live.metrics().unwrap().snapshot(now, 30).output_fps, None);
+    assert_eq!(
+        live.metrics()
+            .unwrap()
+            .snapshot(now, &CameraProfile::default())
+            .output_fps,
+        None
+    );
 }
 
 #[test]
@@ -520,4 +526,21 @@ fn t2809_session_reports_its_decoder_choice_and_requires_restart_to_change_it() 
     let mut edited = profile;
     edited.decoder = DecoderPreference::Hardware;
     assert!(session.update(&edited).unwrap().restart_required);
+}
+
+#[test]
+fn t2808_attached_rate_ceiling_never_requires_a_restart() {
+    let mut original = CameraProfile {
+        fps: 60,
+        ..Default::default()
+    };
+    original.rate_ceiling = 60;
+    let session = Session::new(original.clone());
+    let mut requested = original;
+    requested.rate_ceiling = blent_config::camera::calibration::BASELINE;
+    assert!(!session.update(&requested).unwrap().restart_required);
+    let stats = metrics::Metrics::default().snapshot(tokio::time::Instant::now(), &session.profile);
+    assert_eq!((stats.requested, stats.agreed), (60, 60));
+    requested.fps = 30;
+    assert!(session.update(&requested).unwrap().restart_required);
 }

@@ -77,7 +77,7 @@ pub(super) async fn advise(live: &crate::camera_live::Session, metrics: &Metrics
     loop {
         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
         let limits = live.advice_limits();
-        let stats = metrics.snapshot(tokio::time::Instant::now(), limits.fps);
+        let stats = metrics.snapshot(tokio::time::Instant::now(), &limits);
         if let Some((mode, kbps)) = policy.proposal(&limits, &stats) {
             tracing::debug!(?mode, kbps, "experimental camera proposal only");
         }
@@ -127,14 +127,14 @@ mod tests {
             metrics.written(id, at, end);
             metrics.written(id, at, end);
         }
-        let snapshot = metrics.snapshot(start + Duration::from_millis(1200), 30);
+        let snapshot = metrics.snapshot(start + Duration::from_millis(1200), &Default::default());
         assert_eq!(snapshot.repeats, 30);
         let age = snapshot.camera_age.unwrap();
         assert!(age.sensor_clock);
         assert_eq!(age.lower, [10, 104].map(Duration::from_millis));
         assert_eq!(age.upper, [13, 107].map(Duration::from_millis));
         assert!(metrics
-            .snapshot(start + Duration::from_secs(5), 30)
+            .snapshot(start + Duration::from_secs(5), &Default::default())
             .camera_age
             .is_none());
     }
@@ -154,7 +154,7 @@ mod tests {
             m.written(id, start, start + Duration::from_millis(40));
         }
         assert!(m
-            .snapshot(start + Duration::from_secs(1), 30)
+            .snapshot(start + Duration::from_secs(1), &Default::default())
             .camera_age
             .is_none());
         for malformed in ["ff", &"xx".repeat(49), &"é".repeat(49)] {
@@ -197,7 +197,13 @@ mod tests {
         metrics.capture(60, at, &packet);
         drain(result.stderr.as_slice(), &metrics).await.unwrap();
         metrics.written(1, at, at);
-        assert!(!metrics.snapshot(at, 30).camera_age.unwrap().sensor_clock);
+        assert!(
+            !metrics
+                .snapshot(at, &Default::default())
+                .camera_age
+                .unwrap()
+                .sensor_clock
+        );
     }
 
     #[tokio::test(start_paused = true)]

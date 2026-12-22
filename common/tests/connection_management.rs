@@ -169,8 +169,9 @@ fn t850_invalid_models_reject_before_modifying_output() {
             ..camera()
         },
         Camera { fps: 4, ..camera() },
+        // T2855: calibrated invitations may reach 60 FPS; 61 is out of range.
         Camera {
-            fps: 31,
+            fps: 61,
             ..camera()
         },
         Camera {

@@ -106,7 +106,7 @@ impl Camera {
             "invalid camera height"
         );
         ensure!(
-            bounds::FPS.contains(&u32::from(self.fps)),
+            bounds::REQUEST_FPS.contains(&u32::from(self.fps)),
             "invalid camera fps"
         );
         Ok(())

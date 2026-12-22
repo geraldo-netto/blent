@@ -1,5 +1,6 @@
 //! Selection for one invitation. Rebuild from fresh endpoint capabilities on
-//! each connection. Live invitations remain capped until both probes qualify.
+//! each connection. The ceiling comes from this configuration's calibration
+//! evidence (T2808); without it invitations stay at 30 FPS or less.
 use super::{bounds, Lens};
 use anyhow::{ensure, Context, Result};
 
@@ -28,22 +29,6 @@ impl Mode {
     }
 }
 
-#[derive(Clone, Copy)]
-pub struct Evidence {
-    pub lens_qualified: bool,
-    pub encoder_qualified: bool,
-}
-
-// T2758 rejected both tested lenses. T2759 tested generated encoder input only.
-const LIVE: Evidence = Evidence {
-    lens_qualified: false,
-    encoder_qualified: false,
-};
-
-pub fn offer(requested: u32) -> u32 {
-    requested.min(LIVE.ceiling())
-}
-
 impl super::CameraProfile {
     /// Android confirms a single mode after both lens and codec admission.
     /// The output workers have one fixed rate for the entire invitation.
@@ -54,31 +39,25 @@ impl super::CameraProfile {
             fps: self.fps,
         };
         let output = Mode {
-            fps: offer(self.fps),
+            fps: self.offered_fps(),
             ..request
         };
         let accepted = Mode {
             fps: reported.into(),
             ..request
         };
-        agree(request, [&[accepted], &[accepted], &[output]], LIVE)?;
+        agree(
+            request,
+            [&[accepted], &[accepted], &[output]],
+            self.rate_ceiling,
+        )?;
         Ok(())
-    }
-}
-
-impl Evidence {
-    fn ceiling(self) -> u32 {
-        if self.lens_qualified && self.encoder_qualified {
-            60
-        } else {
-            *bounds::FPS.end()
-        }
     }
 }
 
 /// Each end advertises modes for this invitation. A missing offer is rejected.
 /// An encoder refusal requires a fresh selection with the failed mode removed.
-pub fn agree(request: Mode, offers: [&[Mode]; 3], evidence: Evidence) -> Result<Mode> {
+pub fn agree(request: Mode, offers: [&[Mode]; 3], ceiling: u32) -> Result<Mode> {
     request.validate()?;
     for offer in offers {
         ensure!(
@@ -89,7 +68,8 @@ pub fn agree(request: Mode, offers: [&[Mode]; 3], evidence: Evidence) -> Result<
             mode.validate()?;
         }
     }
-    (5..=request.fps.min(evidence.ceiling()))
+    let ceiling = ceiling.clamp(super::calibration::BASELINE, *bounds::REQUEST_FPS.end());
+    (5..=request.fps.min(ceiling))
         .rev()
         .map(|fps| Mode { fps, ..request })
         .find(|mode| offers.iter().all(|offer| offer.contains(mode)))
@@ -106,10 +86,7 @@ mod tests {
     };
     const NORMAL: Mode = Mode { fps: 30, ..FAST };
     const BOTH: &[Mode] = &[FAST, NORMAL];
-    const PROVEN: Evidence = Evidence {
-        lens_qualified: true,
-        encoder_qualified: true,
-    };
+    const PROVEN: u32 = 60;
 
     #[test]
     fn t2760_fresh_intersection_on_reconnect_and_encoder_refusal() {
@@ -155,12 +132,20 @@ mod tests {
             assert!(agree(Mode { size, ..FAST }, [BOTH; 3], PROVEN).is_err());
         }
         assert!(agree(FAST, [&[FAST; 257]; 3], PROVEN).is_err());
-        for lens in [true, false] {
-            let gated = Evidence {
-                lens_qualified: lens,
-                encoder_qualified: !lens,
-            };
-            assert_eq!(agree(FAST, [BOTH; 3], gated).unwrap(), NORMAL);
+        // T2808: missing evidence and out-of-range ceilings keep 30 FPS or 60 at most.
+        for (ceiling, agreed) in [
+            (0, NORMAL),
+            (30, NORMAL),
+            (45, NORMAL),
+            (61, FAST),
+            (u32::MAX, FAST),
+        ] {
+            assert_eq!(agree(FAST, [BOTH; 3], ceiling).unwrap(), agreed);
         }
+        let between = Mode { fps: 45, ..FAST };
+        assert_eq!(
+            agree(FAST, [&[FAST, between, NORMAL]; 3], 45).unwrap(),
+            between
+        );
     }
 }

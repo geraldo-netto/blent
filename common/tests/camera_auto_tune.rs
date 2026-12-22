@@ -1,6 +1,6 @@
 //! T2763 deterministic prototype. No runtime renegotiation of reader formats.
 use blent_config::camera::{
-    rates::{agree, Evidence, Mode},
+    rates::{agree, Mode},
     CameraStatistics, Lens,
 };
 
@@ -44,11 +44,8 @@ impl Controller {
         } else {
             HIGH
         };
-        let evidence = Evidence {
-            lens_qualified: true,
-            encoder_qualified: true,
-        };
-        let mode = agree(request, [&OFFERS; 3], evidence).unwrap();
+        // T2808: a calibrated 60 FPS ceiling for this configuration.
+        let mode = agree(request, [&OFFERS; 3], 60).unwrap();
         Profile {
             mode,
             kbps: [6000, 3000, 1500][self.policy.level()],
@@ -59,6 +56,7 @@ impl Controller {
 fn observation(age: u64) -> CameraStatistics {
     CameraStatistics {
         requested: 60,
+        agreed: 30,
         camera_age: None,
         capture_fps: None,
         decoded_fps: None,

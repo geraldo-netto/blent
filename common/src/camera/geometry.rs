@@ -25,7 +25,7 @@ impl Geometry {
     }
 }
 
-pub(super) fn validate_dimensions(width: u32, height: u32) -> Result<()> {
+pub(crate) fn validate_dimensions(width: u32, height: u32) -> Result<()> {
     ensure!(
         bounds::WIDTH.contains(&width),
         "camera width must be 160–1920"

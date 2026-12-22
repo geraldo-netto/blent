@@ -21,7 +21,7 @@ async fn main() -> anyhow::Result<()> {
     let hardware = probe::Vaapi.hardware().unwrap_or_default();
     let ffmpeg = std::path::Path::new("ffmpeg");
     let trials = probe::decoder_trials(ffmpeg, &profile, &hardware).await?;
-    let fps = blent_config::camera::rates::offer(profile.fps);
+    let fps = profile.offered_fps();
     let software = trials[0]
         .result
         .as_ref()

@@ -8,6 +8,7 @@ pub mod adjustments;
 pub mod advice;
 pub(crate) mod bounds;
 pub mod brightness;
+pub mod calibration;
 pub mod transform;
 pub mod tuning;
 pub use adjustments::ShadowMode;
@@ -79,8 +80,12 @@ pub struct CameraProfile {
     #[cfg_attr(feature = "platform", arg(long, value_enum, default_value_t = CameraProfile::default().decoder))]
     pub decoder: decoding::DecoderPreference,
     #[cfg_attr(feature = "platform", arg(long, default_value_t = CameraProfile::default().fps))]
-    /// Requested maximum FPS (5–60). Live modes are gated by device qualification.
+    /// Requested maximum FPS (5–60). Above 30 needs calibration for this tablet, lens and size.
     pub fps: u32,
+    /// Runtime ceiling from calibration evidence; never saved or set by flags.
+    #[cfg_attr(feature = "platform", arg(skip = calibration::BASELINE))]
+    #[serde(skip, default = "calibration_baseline")]
+    pub rate_ceiling: u32,
     /// Camera H.264 target bitrate in kbit/s; independent of display bitrate.
     #[cfg_attr(feature = "platform", arg(long, default_value_t = CameraProfile::default().bitrate))]
     pub bitrate: u32,
@@ -157,6 +162,7 @@ impl Default for CameraProfile {
             filter_threads: 2,
             decoder: decoding::DecoderPreference::Software,
             fps: 30,
+            rate_ceiling: calibration::BASELINE,
             bitrate: 3000,
             freshness_ms: 150,
             adaptive_bitrate: true,
@@ -169,7 +175,19 @@ impl Default for CameraProfile {
     }
 }
 
+fn calibration_baseline() -> u32 {
+    calibration::BASELINE
+}
+
 impl CameraProfile {
+    /// The invited rate: the request capped by this start's evidence ceiling.
+    pub fn offered_fps(&self) -> u32 {
+        self.fps.min(
+            self.rate_ceiling
+                .clamp(calibration::BASELINE, *bounds::REQUEST_FPS.end()),
+        )
+    }
+
     pub fn validate(&self) -> Result<()> {
         ensure!(self.shadow_strength <= 100, "shadow strength must be 0–100");
         ensure!(
@@ -187,6 +205,10 @@ impl CameraProfile {
         ensure!(
             bounds::REQUEST_FPS.contains(&self.fps),
             "camera FPS must be 5–60"
+        );
+        ensure!(
+            (calibration::BASELINE..=*bounds::REQUEST_FPS.end()).contains(&self.rate_ceiling),
+            "camera rate ceiling must be 30–60"
         );
         ensure!(
             bounds::BITRATE_KBPS.contains(&self.bitrate),
@@ -423,6 +445,8 @@ pub struct CameraAge {
 #[derive(Clone, Debug)]
 pub struct CameraStatistics {
     pub requested: u32,
+    /// Rate invited for this start after calibration evidence.
+    pub agreed: u32,
     pub camera_age: Option<CameraAge>,
     pub capture_fps: Option<f32>,
     pub decoded_fps: Option<f32>,

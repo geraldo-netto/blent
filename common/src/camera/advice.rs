@@ -1,9 +1,5 @@
 //! T2763 one observation per second. Proposals require fresh endpoint admission.
-use super::{
-    geometry,
-    rates::{offer, Mode},
-    CameraProfile, CameraStatistics, ImageMode,
-};
+use super::{geometry, rates::Mode, CameraProfile, CameraStatistics, ImageMode};
 
 #[derive(Default)]
 pub struct Controller {
@@ -83,7 +79,7 @@ impl Controller {
             return None;
         }
         // Continuous delivery at the original rate is observable in shadow mode.
-        let fps = offer(limits.fps);
+        let fps = limits.offered_fps();
         let headroom = stats
             .output_fps
             .is_some_and(|rate| rate >= fps as f32 * 0.95);

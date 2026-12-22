@@ -210,8 +210,11 @@ impl CameraBackend for Controller {
     fn close(self: Box<Self>) -> blent_config::retirement::Fence {
         blent_config::retirement::Fence::Pending((*self).shutdown())
     }
-    fn start(&self, options: CameraProfile) -> Result<blent_config::media_start::Start> {
+    fn start(&self, mut options: CameraProfile) -> Result<blent_config::media_start::Start> {
         options.validate()?;
+        if let Some(error) = blent_config::camera::calibration::attach_saved(&mut options) {
+            tracing::warn!(%error, "Camera calibration unavailable; using 30 FPS at most");
+        }
         let session = Session::new(options);
         let (request, start) = Request::new(session.clone());
         let mut active = self.active.lock().unwrap();
@@ -246,7 +249,7 @@ impl CameraBackend for Controller {
         let session = self.active.lock().unwrap().clone()?;
         let mut statistics = session
             .metrics()?
-            .snapshot(tokio::time::Instant::now(), session.profile.fps);
+            .snapshot(tokio::time::Instant::now(), &session.profile);
         statistics.decoder = session.decoder();
         Some(statistics)
     }

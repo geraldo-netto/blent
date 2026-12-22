@@ -232,11 +232,19 @@ awaits the original pipeline cleanup. A Ctrl-C registration error also requests
 stop and awaits cleanup before returning its diagnostic. Do not run
 it alongside GUI camera sharing: both enforce exclusive output ownership.
 
-The rate is a maximum. Live invitations currently offer at most 30 FPS
-because neither RugKing lens qualified for faster delivery. A 60 FPS
-request stays saved. Both the CLI session log and connected statistics
-show the requested and agreed rates. Actual sensor cadence may differ.
-An unsupported offer fails instead of changing the reader format midstream.
+The rate is a maximum. 30 FPS is the default request. An invitation above
+30 FPS needs passing calibration evidence for the same explicitly selected
+tablet (ADB serial or USB peer), lens and output size, measured by the same
+Blent version within the last 30 days. Missing, failed, stale or unreadable
+evidence and automatic tablet selection offer at most 30 FPS. Evidence lives
+in `~/.local/share/blent/camera-calibration.toml`; it is attached when the
+camera starts and is never written to the settings file. Blent does not yet
+measure or record this evidence (T2857), and the tablet app does not yet
+accept invitations above 30 FPS (T2856). The tested RugKing lenses advertise
+at most 30 FPS. A 60 FPS request stays saved. Both the CLI session log and
+connected statistics show the requested and agreed rates. Actual sensor
+cadence may differ. An unsupported offer fails instead of changing the
+reader format midstream.
 
 Default capture is 1280x720, 30 FPS and a 3000 kbit/s H.264 target. Optional
 `--mirror` mirrors exported video. Width accepts even values 160–1920; height

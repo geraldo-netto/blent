@@ -113,10 +113,15 @@ impl Metrics {
         }
     }
 
-    pub fn snapshot(&self, now: Instant, requested: u32) -> CameraStatistics {
+    pub fn snapshot(
+        &self,
+        now: Instant,
+        profile: &blent_config::camera::CameraProfile,
+    ) -> CameraStatistics {
         let c = self.0.lock().unwrap();
         CameraStatistics {
-            requested,
+            requested: profile.fps,
+            agreed: profile.offered_fps(),
             camera_age: c.timing.snapshot(now),
             capture_fps: c
                 .capture
@@ -156,16 +161,16 @@ fn t2757_paced_writes_duplicate_pool_loss_stall_and_reconnect() {
         }
     }
     let now = start + Duration::from_millis(1999);
-    let s = m.snapshot(now, 25);
+    let s = m.snapshot(now, &rate(25));
     assert_eq!((s.decoded_fps, s.output_fps), (Some(25.), Some(24.5)));
     assert_eq!((s.pool_drops, s.skipped, s.repeats), (1, 1, 1));
     assert_eq!(
         s.output_age,
         Some([Duration::from_millis(5), Duration::from_millis(30)])
     );
-    let stale = m.snapshot(now + WINDOW, 25);
+    let stale = m.snapshot(now + WINDOW, &rate(25));
     assert_eq!((stale.output_fps, stale.output_age), (None, None));
-    assert_eq!(Metrics::default().snapshot(now, 25).repeats, 0);
+    assert_eq!(Metrics::default().snapshot(now, &rate(25)).repeats, 0);
     for _ in 0..500 {
         m.decoded(now, false);
     }
@@ -178,15 +183,18 @@ fn t2754_hidden_preview_does_not_suspend_output_or_count_unshown_thumbnails() {
     let metrics = std::sync::Arc::new(Metrics::default());
     let now = Instant::now();
     metrics.written(metrics.decoded(now, false), now, now);
-    let hidden = metrics.snapshot(now, 30);
+    let hidden = metrics.snapshot(now, &rate(30));
     assert_eq!((hidden.output_fps, hidden.published_fps), (Some(0.5), None));
     let frame = CameraPreview::new(Lens::Rear, [1, 1], vec![0; 4])
         .unwrap()
         .with_timing(metrics.clone());
     frame.published();
-    assert!(metrics.snapshot(Instant::now(), 30).upload_age.is_none());
+    assert!(metrics
+        .snapshot(Instant::now(), &rate(30))
+        .upload_age
+        .is_none());
     frame.uploaded();
-    let live = metrics.snapshot(Instant::now(), 30);
+    let live = metrics.snapshot(Instant::now(), &rate(30));
     assert_eq!(
         (live.published_fps, live.uploaded_fps),
         (Some(0.5), Some(0.5))
@@ -200,13 +208,24 @@ fn t2762_sensor_staleness_hidden_preview_and_fresh_connection() {
     let metrics = Metrics::default();
     for starts in 0..=u8::MAX {
         metrics.capture(starts, now, &[]);
-        let sample = metrics.snapshot(now, 60);
+        let sample = metrics.snapshot(now, &rate(60));
         assert_eq!(
             sample.capture_fps,
             (starts != 0).then_some(f32::from(starts) / 2.0)
         );
         assert_eq!(sample.uploaded_fps, None);
-        assert_eq!(metrics.snapshot(now + WINDOW, 60).capture_fps, None);
+        assert_eq!(metrics.snapshot(now + WINDOW, &rate(60)).capture_fps, None);
     }
-    assert_eq!(Metrics::default().snapshot(now, 60).capture_fps, None);
+    assert_eq!(
+        Metrics::default().snapshot(now, &rate(60)).capture_fps,
+        None
+    );
+}
+
+#[cfg(test)]
+fn rate(fps: u32) -> blent_config::camera::CameraProfile {
+    blent_config::camera::CameraProfile {
+        fps,
+        ..Default::default()
+    }
 }

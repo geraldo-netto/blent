@@ -53,7 +53,7 @@ fn lines(stats: &CameraStatistics) -> [String; 9] {
         format!(
             "Requested {} FPS · Agreed {} FPS · Camera2 capture {}",
             stats.requested,
-            blent_config::camera::rates::offer(stats.requested),
+            stats.agreed,
             rate(stats.capture_fps)
         ),
         format!(
@@ -94,6 +94,7 @@ fn lines(stats: &CameraStatistics) -> [String; 9] {
 pub(super) fn sample() -> CameraStatistics {
     CameraStatistics {
         requested: 60,
+        agreed: 30,
         camera_age: None,
         capture_fps: Some(29.5),
         decoded_fps: Some(29.5),

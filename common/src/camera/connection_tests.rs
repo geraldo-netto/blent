@@ -220,3 +220,37 @@ fn t2760_each_reconnect_requires_the_offered_rate() {
         }
     }
 }
+
+#[test]
+fn t2808_calibrated_ceiling_raises_only_this_starts_invitation() {
+    for ceiling in [30, 45, 60] {
+        for fps in [5, 30, 31, 45, 60] {
+            let profile = CameraProfile {
+                fps,
+                rate_ceiling: ceiling,
+                ..Default::default()
+            };
+            let offered = fps.min(ceiling);
+            assert_eq!(
+                u32::from(profile.invitation_profile().unwrap().fps),
+                offered
+            );
+            for reported in [5, 30, 31, 45, 60, 61] {
+                assert_eq!(
+                    profile.confirm_fps(reported).is_ok(),
+                    u32::from(reported) == offered,
+                    "{ceiling} {fps} {reported}"
+                );
+            }
+        }
+    }
+    let saved: CameraProfile = toml::from_str("fps = 60\n").unwrap();
+    assert_eq!((saved.rate_ceiling, saved.offered_fps()), (30, 30));
+    assert!(!toml::to_string(&CameraProfile {
+        rate_ceiling: 60,
+        ..Default::default()
+    })
+    .unwrap()
+    .contains("rate_ceiling"));
+    assert!(toml::from_str::<CameraProfile>("rate_ceiling = 60\n").is_err());
+}

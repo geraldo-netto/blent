@@ -31,7 +31,7 @@ impl Peer {
         let profile = &self.0.profile;
         let encoding = &state.encoding;
         tracing::info!("Camera session {session} lens={:?} capture={width}x{height} output={out_width}x{out_height} requested_fps={} agreed_fps={} encoder={encoder} initial_kbps={initial_kbps} ceiling_kbps={} floor_kbps={} adaptive={} tuning={:?}",
-            profile.lens, profile.fps, blent_config::camera::rates::offer(profile.fps), encoding.ceiling, encoding.floor, encoding.adaptive, state.mode);
+            profile.lens, profile.fps, profile.offered_fps(), encoding.ceiling, encoding.floor, encoding.adaptive, state.mode);
     }
     pub fn session(&self) -> Arc<Session> {
         self.0.clone()
@@ -254,6 +254,8 @@ fn preset(
 
 fn restart_required(original: &CameraProfile, requested: &CameraProfile) -> bool {
     let mut baseline = original.clone();
+    // The host attaches the calibration ceiling; the desktop request never carries it.
+    baseline.rate_ceiling = requested.rate_ceiling;
     Image::from_profile(requested).write_profile(&mut baseline);
     baseline.sensor = requested.sensor;
     baseline.image_mode = requested.image_mode;

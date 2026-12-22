@@ -22,7 +22,7 @@ impl Spec {
         Ok(Self {
             width: profile.width,
             height: profile.height,
-            fps: blent_config::camera::rates::offer(profile.fps),
+            fps: profile.offered_fps(),
             bytes: u32::try_from(profile.frame_bytes()?)?,
         })
     }

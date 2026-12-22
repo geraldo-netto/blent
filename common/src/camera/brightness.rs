@@ -41,7 +41,7 @@ impl AutoBrightness {
             strength: profile.shadow_strength,
             cached: None,
             // Approximately 0.3 seconds to settle 63% of an exposure change.
-            blend: 1.0 - (-1.0 / (super::rates::offer(profile.fps) as f32 * 0.3)).exp(),
+            blend: 1.0 - (-1.0 / (profile.offered_fps() as f32 * 0.3)).exp(),
         })
     }
 

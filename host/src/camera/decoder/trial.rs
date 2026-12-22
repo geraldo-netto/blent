@@ -237,7 +237,7 @@ pub async fn measure(
     profile: &CameraProfile,
     hardware: &[decoding::HardwareDecoder],
 ) -> Result<Vec<Trial>> {
-    let fps = blent_config::camera::rates::offer(profile.fps);
+    let fps = profile.offered_fps();
     let stream = source(ffmpeg, profile.width, profile.height, fps).await;
     let candidates =
         std::iter::once(Decoder::Software).chain(hardware.iter().cloned().map(Decoder::Hardware));
@@ -300,7 +300,7 @@ pub(crate) async fn select(
         ffmpeg: ffmpeg.to_owned(),
         width: profile.width,
         height: profile.height,
-        fps: blent_config::camera::rates::offer(profile.fps),
+        fps: profile.offered_fps(),
         filter_threads: profile.filter_threads,
         hardware,
     };
