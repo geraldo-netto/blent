@@ -66,6 +66,14 @@ unavailable desktops, isolated persistence, changed output keys, identical
 positions and a simulated reconnect. Live monitor and touch acceptance
 remain under T2823. Windows placement is unavailable.
 
+On Dec 22, 2026, a physical Cinnamon X11 test of **Pause display** and
+**Resume display** kept the same EVDI helper and display lease. The DRM
+and RandR trace showed no output or geometry changes during the short
+pause and resume, and tablet render acknowledgements resumed. Before
+the change, a full **Stop display & input** detached EVDI and the desktop
+temporarily disabled the physical HDMI scanout while resizing. That was
+the source of the reported blank during Stop.
+
 ## Starting point before T2816
 
 - Display settings (`gui/src/display_settings.rs`) offers the four
