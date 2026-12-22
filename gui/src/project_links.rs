@@ -40,6 +40,46 @@ pub(super) fn compatibility_url(
     format!("https://github.com/geraldo-netto/blent/issues/new?{query}")
 }
 
+/// The setup details a compatibility report carries in its GitHub form link.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct CompatibilityReport {
+    distro: String,
+    encoder: String,
+    tablets: String,
+    version: &'static str,
+}
+
+impl CompatibilityReport {
+    fn collect(saved_encoder: &str, status: &Status) -> Self {
+        let tablets = status.tablets.iter().map(|device| device.name());
+        Self {
+            distro: os_release_name(),
+            encoder: encoder_evidence(saved_encoder, status),
+            tablets: tablets.collect::<Vec<_>>().join(", "),
+            version: env!("CARGO_PKG_VERSION"),
+        }
+    }
+
+    fn url(&self) -> String {
+        compatibility_url(&self.distro, &self.encoder, &self.tablets, self.version)
+    }
+
+    fn disclosure(&self) -> String {
+        let tablets = if self.tablets.is_empty() {
+            "none connected"
+        } else {
+            &self.tablets
+        };
+        format!(
+            "Opening the GitHub form puts these details in its web address. \
+             GitHub receives these details as soon as the form opens.\n\
+             Distribution: {}\nEncoder: {}\nTablets: {tablets}\nBlent version: {}\n\
+             The issue is published only if you submit it on GitHub.",
+            self.distro, self.encoder, self.version
+        )
+    }
+}
+
 fn encoder_evidence(saved: &str, status: &Status) -> String {
     let names: std::collections::BTreeSet<_> = status
         .active_encoders
@@ -85,24 +125,41 @@ pub(super) fn check_for_update() -> Option<String> {
 }
 
 impl App {
-    pub(super) fn show_about(&self, ui: &mut egui::Ui, status: &Status) {
+    pub(super) fn show_about(&mut self, ui: &mut egui::Ui, status: &Status) {
         about::identity(ui);
         self.show_project_links(ui, status);
         about::notices(ui);
     }
 
-    pub(super) fn show_project_links(&self, ui: &mut egui::Ui, status: &Status) {
+    pub(super) fn show_project_links(&mut self, ui: &mut egui::Ui, status: &Status) {
         ui.horizontal_wrapped(|ui| {
             if ui.button("Report compatibility").on_hover_text(
-                "Opens a GitHub issue pre-filled with your setup. Nothing is sent until you submit it.").clicked()
+                "Shows the setup details that opening the GitHub form sends, before anything is opened.").clicked()
             {
-                let url = compatibility_url(&os_release_name(), &encoder_evidence(&self.draft.saved.encoder, status),
-                    &status.tablets.iter().map(|device| device.name()).collect::<Vec<_>>().join(", "), env!("CARGO_PKG_VERSION"));
-                ui.ctx().open_url(egui::OpenUrl::new_tab(url));
+                self.compatibility = Some(CompatibilityReport::collect(&self.draft.saved.encoder, status));
             }
             if ui.button("Star on GitHub").clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab("https://github.com/geraldo-netto/blent"));
             }
+        });
+        self.show_compatibility_disclosure(ui);
+    }
+
+    /// T2383: the form link carries the details, so disclose them before opening it.
+    fn show_compatibility_disclosure(&mut self, ui: &mut egui::Ui) {
+        let Some(report) = self.compatibility.clone() else {
+            return;
+        };
+        ui.group(|ui| {
+            ui.label(report.disclosure());
+            ui.horizontal(|ui| {
+                if ui.button("Open GitHub form").clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(report.url()));
+                    self.compatibility = None;
+                } else if ui.button("Cancel").clicked() {
+                    self.compatibility = None;
+                }
+            });
         });
     }
 

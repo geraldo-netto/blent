@@ -22,6 +22,7 @@ fn app(store: ConfigStore) -> App {
         status: Arc::new(Mutex::new(Arc::new(Status::default()))),
         message: String::new(),
         feedback_area: FeedbackArea::default(),
+        compatibility: None,
         update: Arc::new(Mutex::new(None)),
         tab: Tab::Video,
         action: None,

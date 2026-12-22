@@ -168,6 +168,8 @@ struct App {
     status: Arc<Mutex<Arc<Status>>>,
     message: String,
     feedback_area: FeedbackArea,
+    /// T2383: compatibility details shown before the GitHub form is opened.
+    compatibility: Option<project_links::CompatibilityReport>,
     /// Newer release, if the check made when the window opened found one.
     update: Arc<Mutex<Option<String>>>,
     tab: Tab,
@@ -243,6 +245,7 @@ impl App {
             status,
             message: String::new(),
             feedback_area: FeedbackArea::default(),
+            compatibility: None,
             update,
             tab: Tab::default(),
             action: None,

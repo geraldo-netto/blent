@@ -133,6 +133,10 @@ fn t497_header_links_only_request_the_expected_fork_pages() {
         ("open release page", RELEASES_PAGE),
     ] {
         click_settings_text(&mut app, &ctx, label, links_frame);
+        if label == "Report compatibility" {
+            // T2383: the form opens only after its disclosure is confirmed.
+            click_settings_text(&mut app, &ctx, "Open GitHub form", links_frame);
+        }
         let url = ctx
             .data(|data| data.get_temp::<String>(egui::Id::new("T497 url")))
             .unwrap();
@@ -177,6 +181,7 @@ fn t2384_compatibility_form_uses_observed_or_saved_encoder_evidence() {
             })
             .collect();
         click_settings_text(&mut app, &ctx, "Report compatibility", links_frame);
+        click_settings_text(&mut app, &ctx, "Open GitHub form", links_frame);
         let url = ctx
             .data(|data| data.get_temp::<String>(egui::Id::new("T497 url")))
             .unwrap();
@@ -184,6 +189,54 @@ fn t2384_compatibility_form_uses_observed_or_saved_encoder_evidence() {
         assert_eq!(fields.split('&').next().unwrap(), expected);
         assert!(!url.contains("hevc_nvenc"));
     }
+}
+
+fn opened_url(ctx: &egui::Context) -> Option<String> {
+    ctx.data_mut(|data| data.remove_temp::<String>(egui::Id::new("T497 url")))
+}
+
+#[test]
+fn t2383_compatibility_report_discloses_sent_details_before_opening() {
+    let (_settings_directory, mut app) = settings_test_app(Tab::About);
+    let ctx = egui::Context::default();
+    app.draft.saved.encoder = "libx264".into();
+    click_settings_text(&mut app, &ctx, "Report compatibility", links_frame);
+    assert_eq!(
+        opened_url(&ctx),
+        None,
+        "T2383 form opened before disclosure"
+    );
+    let labels = links_frame(&mut app, &ctx, Vec::new());
+    let text = labels
+        .iter()
+        .map(|(text, _)| text.as_str())
+        .collect::<Vec<_>>()
+        .join("\n");
+    for expected in [
+        "GitHub receives these details as soon as the form opens",
+        "The issue is published only if you submit it on GitHub",
+        "Configured encoder: libx264 (active encoder unknown)",
+        env!("CARGO_PKG_VERSION"),
+    ] {
+        assert!(
+            text.contains(expected),
+            "T2383 missing {expected:?} in {text}"
+        );
+    }
+    assert!(
+        !text.contains("Nothing is sent"),
+        "T2383 false privacy claim"
+    );
+    click_settings_text(&mut app, &ctx, "Cancel", links_frame);
+    assert_eq!(opened_url(&ctx), None, "T2383 cancel opened the form");
+    let labels = links_frame(&mut app, &ctx, Vec::new());
+    assert!(!labels.iter().any(|(text, _)| text == "Open GitHub form"));
+    click_settings_text(&mut app, &ctx, "Report compatibility", links_frame);
+    click_settings_text(&mut app, &ctx, "Open GitHub form", links_frame);
+    let url = opened_url(&ctx).expect("T2383 confirmed form did not open");
+    assert!(url.contains("Configured%20encoder%3A%20libx264"));
+    let labels = links_frame(&mut app, &ctx, Vec::new());
+    assert!(!labels.iter().any(|(text, _)| text == "Open GitHub form"));
 }
 
 #[test]

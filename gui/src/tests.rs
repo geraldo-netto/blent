@@ -345,6 +345,7 @@ pub(super) fn settings_test_app(tab: Tab) -> (tempfile::TempDir, App) {
             tab,
             message: String::new(),
             feedback_area: FeedbackArea::default(),
+            compatibility: None,
             action: None,
             status: Arc::new(Mutex::new(Arc::new(Status {
                 daemon_running: true,
