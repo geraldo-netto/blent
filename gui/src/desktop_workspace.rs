@@ -702,6 +702,22 @@ fn readback(ui: &mut egui::Ui, label: &str, value: impl Into<egui::WidgetText>) 
     ui.end_row();
 }
 
+pub(super) fn media_connection(ui: &mut egui::Ui, identity: &Identity) {
+    crate::settings_grid(ui, ("tablet-connection", identity), |ui| match identity {
+        Identity::Adb(serial) => {
+            readback(
+                ui,
+                "Transport",
+                blent_config::adb::transport_of(serial).label(),
+            );
+            readback(ui, "ADB serial", serial);
+        }
+        Identity::UsbPeer(peer) => {
+            readback(ui, "Transport", "Direct USB");
+            readback(ui, "Tablet fingerprint", peer.as_str());
+        }
+    });
+}
 fn enabled(value: bool) -> &'static str {
     if value {
         "On"

@@ -131,9 +131,19 @@ impl Panel {
         identity: &Identity,
         options: &mut AudioOptions,
     ) {
+        crate::workspace_style::group(ui, label(self.medium.direction), |ui| {
+            self.device_audio_content(ui, identity, options);
+        });
+    }
+
+    fn device_audio_content(
+        &mut self,
+        ui: &mut egui::Ui,
+        identity: &Identity,
+        options: &mut AudioOptions,
+    ) {
         use blent_config::workspace::ResourceView;
         let direction = self.medium.direction;
-        ui.heading(label(direction));
         match self.view(identity) {
             ResourceView::Elsewhere(_) => {
                 ui.label("This audio direction is in use by another tablet.");
@@ -152,6 +162,9 @@ impl Panel {
         }
         super::settings_grid(ui, ("device-audio", direction as usize), |ui| {
             preferences(ui, options)
+        });
+        ui.push_id(label(direction), |ui| {
+            crate::desktop_workspace::media_connection(ui, identity);
         });
         ui.small(
             "Open Blent on this tablet to allow sharing. Preferences apply on the next start.",

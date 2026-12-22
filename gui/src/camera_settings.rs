@@ -144,35 +144,102 @@ impl Panel {
         identity: &blent_config::tablets::Identity,
         options: &mut CameraProfile,
     ) {
-        use blent_config::workspace::ResourceView;
         let view = self.view(identity);
-        let own_camera = self.target() == Some(identity);
-        ui.heading("Camera sharing");
+        crate::workspace_style::group(ui, "Camera sharing", |ui| {
+            self.device_session(ui, identity, view, options);
+        });
+        ui.add_space(6.0);
+        let frame = self.device_preview(ui, identity, options);
+        crate::workspace_style::two_columns(ui, |ui, column| {
+            if column == 0 {
+                crate::workspace_style::group(ui, "Preview", |ui| {
+                    if self.target().is_none_or(|owner| owner == identity) {
+                        self.medium.preview.show_image(ui, frame.clone());
+                    } else {
+                        crate::camera_preview::Preview::placeholder(ui);
+                    }
+                });
+                ui.add_space(6.0);
+                self.device_image(ui, identity, options);
+            } else {
+                self.device_capture(ui, options);
+                ui.add_space(6.0);
+                self.device_advanced(ui, view, options);
+            }
+        });
+        ui.add_space(6.0);
+        crate::workspace_style::group(ui, "Connection", |ui| {
+            crate::desktop_workspace::media_connection(ui, identity);
+        });
+    }
+
+    fn device_session(
+        &mut self,
+        ui: &mut egui::Ui,
+        identity: &blent_config::tablets::Identity,
+        view: blent_config::workspace::ResourceView,
+        options: &CameraProfile,
+    ) {
+        use blent_config::workspace::ResourceView;
         if matches!(view, ResourceView::Elsewhere(_)) {
             ui.label("The camera is in use by another tablet.");
-        } else {
-            let state = self.state();
-            ui.label(state_label(&state));
-            if let Some(error) = &self.error {
-                ui.colored_label(ui.visuals().error_fg_color, error);
-            }
-            self.configure_target(identity.clone(), identity.label());
-            ui.add_enabled_ui(view != ResourceView::Unavailable, |ui| {
-                self.buttons(ui, options, &state)
+            return;
+        }
+        let state = self.state();
+        ui.label(state_label(&state));
+        if let Some(error) = &self.error {
+            ui.colored_label(ui.visuals().error_fg_color, error);
+        }
+        self.configure_target(identity.clone(), identity.label());
+        ui.add_enabled_ui(view != ResourceView::Unavailable, |ui| {
+            self.buttons(ui, options, &state);
+        });
+    }
+
+    fn device_preview(
+        &mut self,
+        ui: &mut egui::Ui,
+        identity: &blent_config::tablets::Identity,
+        options: &CameraProfile,
+    ) -> Option<Arc<blent_config::camera::CameraPreview>> {
+        if self.target() != Some(identity) {
+            return None;
+        }
+        self.live_adjustments(ui, options);
+        self.backend.as_ref().and_then(|backend| backend.preview())
+    }
+
+    fn device_capture(&mut self, ui: &mut egui::Ui, options: &mut CameraProfile) {
+        crate::workspace_style::group(ui, "Capture", |ui| {
+            super::settings_grid(ui, "tablet-camera-capture", |ui| {
+                lens(ui, options);
+                resolution(ui, options);
+                frame_rate(ui, options);
+                rotation(ui, &mut options.rotation);
+                mirror(ui, options);
             });
-        }
-        let frame = if own_camera {
-            self.live_adjustments(ui, options);
-            self.backend.as_ref().and_then(|backend| backend.preview())
-        } else {
-            None
-        };
-        if own_camera || self.target().is_none() {
-            self.image_workspace(ui, options, frame);
-        } else {
-            self.image_controls(ui, options);
-        }
-        self.device_advanced(ui, view, options);
+        });
+    }
+
+    fn device_image(
+        &mut self,
+        ui: &mut egui::Ui,
+        identity: &blent_config::tablets::Identity,
+        options: &mut CameraProfile,
+    ) {
+        crate::workspace_style::group(ui, "Image adjustments", |ui| {
+            super::settings_grid(ui, "tablet-camera-image", |ui| {
+                tuning::mode(ui, &mut options.image_mode);
+                let capabilities = self
+                    .medium
+                    .capabilities
+                    .filter(|_| self.target() == Some(identity));
+                if options.image_mode == blent_config::camera::ImageMode::Manual {
+                    tuning::show(ui, &mut options.sensor, capabilities);
+                }
+                shadow_settings(ui, options);
+            });
+        });
     }
 
     fn device_advanced(
@@ -181,14 +248,14 @@ impl Panel {
         view: blent_config::workspace::ResourceView,
         options: &mut CameraProfile,
     ) {
-        ui.heading("Advanced camera settings");
-        super::settings_grid(ui, "device-camera-advanced", |ui| {
-            advanced_profile(ui, options);
-            if view.can_start() {
-                self.calibration_controls(ui, options);
-            }
+        crate::workspace_style::group(ui, "Advanced camera settings", |ui| {
+            super::settings_grid(ui, "device-camera-advanced", |ui| {
+                stream_fields(ui, options);
+                if view.can_start() {
+                    self.calibration_controls(ui, options);
+                }
+            });
         });
-        ui.small("Image adjustments apply live. Restart camera uses the settings shown here.");
     }
 
     pub(super) fn device_statistics(
@@ -440,15 +507,19 @@ fn state_label(state: &CameraState) -> String {
 }
 
 fn profile(ui: &mut egui::Ui, options: &mut CameraProfile) {
+    lens(ui, options);
+    resolution(ui, options);
+    tuning::mode(ui, &mut options.image_mode);
+    shadow_settings(ui, options);
+}
+
+fn lens(ui: &mut egui::Ui, options: &mut CameraProfile) {
     ui.label("Lens");
     ui.horizontal(|ui| {
         ui.selectable_value(&mut options.lens, Lens::Front, "Front");
         ui.selectable_value(&mut options.lens, Lens::Rear, "Rear");
     });
     ui.end_row();
-    resolution(ui, options);
-    tuning::mode(ui, &mut options.image_mode);
-    shadow_settings(ui, options);
 }
 
 fn shadow_settings(ui: &mut egui::Ui, options: &mut CameraProfile) {
@@ -474,11 +545,12 @@ fn shadow_settings(ui: &mut egui::Ui, options: &mut CameraProfile) {
 
 fn advanced_profile(ui: &mut egui::Ui, options: &mut CameraProfile) {
     rotation(ui, &mut options.rotation);
-    crate::accessibility::integer_field(ui, "Image processing threads", "Requires Restart camera.", true,
-        &mut options.filter_threads, 1..=4, ("", None))
-        .on_hover_text("Default: 2. More threads can process frames faster but use more CPU and memory. Choose 1 to minimize worker resources. Requires Restart camera.");
-    ui.end_row();
-    decoder(ui, &mut options.decoder);
+    frame_rate(ui, options);
+    mirror(ui, options);
+    stream_fields(ui, options);
+}
+
+fn frame_rate(ui: &mut egui::Ui, options: &mut CameraProfile) {
     crate::accessibility::integer_field(
         ui,
         "Frame rate",
@@ -489,6 +561,20 @@ fn advanced_profile(ui: &mut egui::Ui, options: &mut CameraProfile) {
         (" FPS", None),
     );
     ui.end_row();
+}
+
+fn mirror(ui: &mut egui::Ui, options: &mut CameraProfile) {
+    ui.label("Mirror");
+    ui.checkbox(&mut options.mirror, "Flip video horizontally");
+    ui.end_row();
+}
+
+fn stream_fields(ui: &mut egui::Ui, options: &mut CameraProfile) {
+    crate::accessibility::integer_field(ui, "Image processing threads", "Requires Restart camera.", true,
+        &mut options.filter_threads, 1..=4, ("", None))
+        .on_hover_text("Default: 2. More threads can process frames faster but use more CPU and memory. Choose 1 to minimize worker resources. Requires Restart camera.");
+    ui.end_row();
+    decoder(ui, &mut options.decoder);
     crate::accessibility::integer_field(
         ui,
         "Camera bitrate ceiling",
@@ -521,9 +607,6 @@ fn advanced_profile(ui: &mut egui::Ui, options: &mut CameraProfile) {
     .on_hover_text(
         "Lower budgets discard backlog sooner, but may freeze more often on a slow route.",
     );
-    ui.end_row();
-    ui.label("Mirror");
-    ui.checkbox(&mut options.mirror, "Flip video horizontally");
     ui.end_row();
     ui.label("Tablet background");
     ui.vertical(|ui| {

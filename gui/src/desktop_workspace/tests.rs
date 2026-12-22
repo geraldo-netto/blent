@@ -198,12 +198,16 @@ fn t2904_mode_tags_extended_display_and_links_to_shared_settings() {
 }
 
 #[test]
-fn t2904_display_groups_stack_at_compact_width_and_align_at_wide_width() {
+fn t2904_t2905_tablet_groups_stack_at_compact_width_and_align_at_wide_width() {
     let (_directory, mut app) = crate::tests::settings_test_app(Tab::Overview);
     let first = device("first");
     app.desktop.manage(&first, &app.store, &app.draft.saved);
     let mut window = app.desktop.tablets.pop().unwrap();
-    for (page, left, right) in [(DevicePage::Display, "Display arrangement", "Input")] {
+    for (page, left, right) in [
+        (DevicePage::Display, "Display arrangement", "Input"),
+        (DevicePage::Camera, "Preview", "Capture"),
+        (DevicePage::Audio, "Microphone", "Speakers"),
+    ] {
         window.page = page;
         let compact = tablet_layout(&mut app, &mut window, &first, [460.0, 1400.0]);
         let wide = tablet_layout(&mut app, &mut window, &first, [980.0, 1200.0]);
@@ -214,6 +218,13 @@ fn t2904_display_groups_stack_at_compact_width_and_align_at_wide_width() {
         assert!(position(&wide, left).max.x < position(&wide, right).min.x);
         assert!((position(&wide, left).min.y - position(&wide, right).min.y).abs() < 12.0);
     }
+    window.page = DevicePage::Camera;
+    let wide = tablet_layout(&mut app, &mut window, &first, [980.0, 1200.0]);
+    assert!(position(&wide, "Image adjustments").min.y > position(&wide, "Preview").min.y);
+    assert!(position(&wide, "Advanced camera settings").min.y > position(&wide, "Capture").min.y);
+    assert!(
+        position(&wide, "Connection").min.y > position(&wide, "Advanced camera settings").min.y
+    );
 }
 
 #[test]

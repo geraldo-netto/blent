@@ -24,8 +24,12 @@ impl Preview {
     }
 
     pub(super) fn show(&mut self, ui: &mut egui::Ui, frame: Option<Arc<CameraPreview>>) {
-        self.update(ui.ctx(), frame);
         ui.label("Preview");
+        self.show_image(ui, frame);
+    }
+
+    pub(super) fn show_image(&mut self, ui: &mut egui::Ui, frame: Option<Arc<CameraPreview>>) {
+        self.update(ui.ctx(), frame);
         ui.vertical(|ui| {
             if let (Some(texture), Some(frame)) = (&self.texture, &self.frame) {
                 ui.image((
@@ -37,12 +41,14 @@ impl Preview {
                     Lens::Rear => "Rear webcam output",
                 });
             } else {
-                ui.allocate_ui(egui::vec2(ui.available_width().min(640.0), 48.0), |ui| {
-                    ui.centered_and_justified(|ui| {
-                        ui.label("No live video · Start camera to preview")
-                    });
-                });
+                Self::placeholder(ui);
             }
+        });
+    }
+
+    pub(super) fn placeholder(ui: &mut egui::Ui) {
+        ui.allocate_ui(egui::vec2(ui.available_width().min(640.0), 48.0), |ui| {
+            ui.centered_and_justified(|ui| ui.label("No live video · Start camera to preview"));
         });
     }
 
