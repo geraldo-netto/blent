@@ -1,6 +1,7 @@
 package com.blent.connection
 
 /** SHA-256 of exact certificate DER, computed by the stock TLS boundary. */
+@ConsistentCopyVisibility
 internal data class ConnectionPeer private constructor(val fingerprint: String) {
     init { require(fingerprint.length == 64 && fingerprint.all { it in '0'..'9' || it in 'a'..'f' }) }
     companion object { fun parse(value: String): ConnectionPeer = ConnectionPeer(value) }

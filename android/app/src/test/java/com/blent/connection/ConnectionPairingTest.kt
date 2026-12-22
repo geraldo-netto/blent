@@ -47,6 +47,17 @@ class ConnectionPairingTest {
             val valid = value.toChar() in '0'..'9' || value.toChar() in 'a'..'f'
             assertEquals(valid, runCatching { ConnectionPeer.parse(input) }.isSuccess)
         }
-        rejected { peer('a').copy(fingerprint = "invalid") }
+        assertEquals(peer('a'), ConnectionPeer.parse("a".repeat(64)))
+    }
+    @Test fun t2310ParseIsTheOnlyAccessiblePeerConstruction() {
+        val type = ConnectionPeer::class.java
+        assertTrue("T2310 copy() bypasses parse", type.methods.none { it.name.startsWith("copy") })
+        assertTrue("T2310 public constructor bypasses parse", type.constructors.all { it.isSynthetic })
+        // The synthetic companion accessor delegates to the private constructor and its check.
+        for (accessor in type.declaredConstructors.filter { it.isSynthetic }) {
+            accessor.isAccessible = true
+            val failure = runCatching { accessor.newInstance("invalid", null) }.exceptionOrNull()
+            assertTrue("T2310 accessor skipped validation", failure?.cause is IllegalArgumentException)
+        }
     }
 }
