@@ -426,7 +426,7 @@ void evdi_unregister_buffer(evdi_handle handle, int id)
     }
 }
 
-/* TODO T012: odd source dimensions must be cropped to the packed NV12 size.
+/* Regression T012: odd source dimensions must be cropped to the packed NV12 size.
  * Guard bytes detect writes past the allocation; plane contents detect a
  * wrong destination stride, even when the write stays inside the buffer. */
 static void test_conversion(int width, int height, int scale) {
@@ -776,7 +776,7 @@ static void test_t012(void) {
 }
 
 static void test_t013(void) {
-    /* TODO T013: announce the packed size on initial and changed modes,
+    /* Regression T013: announce the packed size on initial and changed modes,
      * without emitting a false change for repeated compositor events. */
     frame_exchange_init(&g_frames);
     g_capture.scale = 2;
