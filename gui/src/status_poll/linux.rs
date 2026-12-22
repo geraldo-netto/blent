@@ -2,7 +2,8 @@
 use super::{Capabilities, Source};
 use crate::{autostart_enabled, command_exists, Status};
 use blent_config::{
-    commands::SyncCommandExt, linux::daemon, runtime, tablets::MAX_SESSIONS, workspace::Presence,
+    commands::SyncCommandExt, display_control::Snapshot, linux::daemon, runtime,
+    tablets::MAX_SESSIONS, workspace::Presence,
 };
 use std::{
     path::{Path, PathBuf},
@@ -18,6 +19,7 @@ pub(super) struct Platform {
     inventory_error: Option<String>,
     refresh_inventory: bool,
     display: Option<blent_config::linux::display_control::Client>,
+    previous_display: Option<Arc<Snapshot>>,
 }
 
 impl Source for Platform {
@@ -69,13 +71,15 @@ impl Source for Platform {
             |instance| runtime::fifo_path_for(instance).ok(),
             blent_config::linux::pipe::effective_bytes,
         );
-        status.pipe_capacities = pipes.capacities;
         status.active_encoders =
             blent_config::linux::gpu::active(status.daemon_pid, &pipes.paths, &self.gpus);
-        self.query_tablets(&mut status, sessions, capabilities.adb, adb_devices);
         if status.daemon_running {
-            self.query_display(&mut status);
+            status.pipe_capacities = pipes.capacities;
+            self.query_display(&mut status, &sessions);
+        } else {
+            self.previous_display = None;
         }
+        self.query_tablets(&mut status, sessions, capabilities.adb, adb_devices);
         status
     }
 }
@@ -104,7 +108,7 @@ fn session_pipes(
 }
 
 impl Platform {
-    fn query_display(&mut self, status: &mut Status) {
+    fn query_display(&mut self, status: &mut Status, sessions: &[runtime::TabletSession]) {
         let result = self.display_query(status.daemon_pid);
         match result {
             Ok(reply) => {
@@ -116,6 +120,23 @@ impl Platform {
                 status.display_error = Some(error);
             }
         }
+        // The last successful poll precedes this FIFO read. The new snapshot must
+        // confirm the same owner, tablet and lease before we publish the sample.
+        let current = status
+            .display
+            .as_ref()
+            .filter(|_| status.display_error.is_none());
+        let snapshots = self
+            .previous_display
+            .as_deref()
+            .zip(current.map(Arc::as_ref));
+        for (slot, bytes) in &mut status.pipe_capacities {
+            if !snapshots.is_some_and(|(before, after)| stable_slot(before, after, sessions, *slot))
+            {
+                *bytes = None;
+            }
+        }
+        self.previous_display = current.cloned();
     }
     fn display_query(&mut self, pid: u32) -> Result<blent_config::display_control::Reply, String> {
         if self.display.is_none() {
@@ -130,6 +151,24 @@ impl Platform {
             .request(pid, &blent_config::display_control::Command::Inspect {})
             .map_err(|error| format!("Display controls unavailable. In Settings, restart the display service after updating Blent. Details: {error:#}"))
     }
+}
+
+fn stable_slot(
+    before: &Snapshot,
+    after: &Snapshot,
+    sessions: &[runtime::TabletSession],
+    slot: u32,
+) -> bool {
+    let Some(session) = sessions.iter().find(|session| session.instance == slot) else {
+        return false;
+    };
+    let lease = |snapshot: &Snapshot| {
+        crate::resource_workspace::display_assignment(snapshot, &session.identity)
+            .filter(|row| row.phase.assigned() && row.lease.slot == slot)
+            .map(|row| row.lease)
+    };
+    before.owner == after.owner
+        && lease(before).is_some_and(|original| Some(original) == lease(after))
 }
 
 struct ListedTablet<'a> {

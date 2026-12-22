@@ -54,6 +54,10 @@ A remembered tablet can appear while disconnected. A display assignment can
 appear before video delivery is confirmed. The Windows preview uses the
 existing single-window workspace.
 
+Blent displays the measured capture pipe capacity once consecutive status
+checks confirm the same display service, tablet and assignment. After a
+reconnection or reassignment, the first check can show a pending measurement.
+
 Monitor arrangement and Android resolution requests use the selected tablet's
 display lease. **Apply layout** moves the output immediately. **Apply tablet
 resolution** requests a new Android screen size. The desktop stream can

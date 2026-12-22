@@ -201,6 +201,77 @@ fn t1273_inventory_keeps_exact_identity_and_rejects_invalid_or_exhausted_inputs(
 }
 
 #[test]
+fn t2908_only_publish_pipe_samples_bracketed_by_the_same_assignment() {
+    use blent_config::display_control::{Assignment, Lease, Phase};
+    let (ready, received) = std::sync::mpsc::channel();
+    let worker = std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let mut server = Server::bind(8).unwrap();
+            ready.send(()).unwrap();
+            for (owner, target, generation) in [
+                ("a", "first", 1),
+                ("a", "first", 1),
+                ("a", "second", 2),
+                ("a", "second", 3),
+                ("b", "second", 3),
+                ("b", "", 0),
+            ] {
+                let call = server.next().await.unwrap();
+                let assignments = (!target.is_empty())
+                    .then(|| Assignment {
+                        target: Identity::Adb(target.into()),
+                        lease: Lease {
+                            slot: 0,
+                            generation,
+                        },
+                        phase: Phase::Assigned,
+                        tablet_resolution: None,
+                    })
+                    .into_iter()
+                    .collect();
+                server.respond(
+                    call,
+                    Reply {
+                        layout: None,
+                        snapshot: Snapshot {
+                            owner: owner.repeat(64),
+                            assignments,
+                        },
+                        error: None,
+                    },
+                );
+            }
+            server.close().await;
+        });
+    });
+    received.recv().unwrap();
+    let mut source = Platform::default();
+    let mut samples = Vec::new();
+    for name in ["first", "first", "first", "second", "second", "second"] {
+        let session = runtime::TabletSession {
+            identity: Identity::Adb(name.into()),
+            instance: 0,
+            video_port: 19000,
+            input_port: 20000,
+        };
+        let mut status = Status {
+            daemon_pid: std::process::id(),
+            pipe_capacities: vec![(0, Some(65536))],
+            ..Default::default()
+        };
+        source.query_display(&mut status, &[session]);
+        assert!(status.display_error.is_none());
+        samples.push(status.pipe_capacities[0].1);
+    }
+    worker.join().unwrap();
+    assert_eq!(samples, [None, Some(65536), None, None, None, None]);
+}
+
+#[test]
 fn t1273_display_adapter_and_actions_use_exact_live_owner_and_target() {
     let (ready, received) = std::sync::mpsc::channel();
     let worker = std::thread::spawn(move || {
@@ -227,7 +298,7 @@ fn t1273_display_adapter_and_actions_use_exact_live_owner_and_target() {
         daemon_pid: std::process::id(),
         ..Default::default()
     };
-    source.query_display(&mut status);
+    source.query_display(&mut status, &[]);
     assert!(status.display.is_some());
     assert!(status.display_error.is_none());
     let command = DisplayCommand::Set {
@@ -245,7 +316,7 @@ fn t1273_display_adapter_and_actions_use_exact_live_owner_and_target() {
         "fixture admission rejected"
     );
     status.daemon_pid = u32::MAX;
-    source.query_display(&mut status);
+    source.query_display(&mut status, &[]);
     assert!(status.display.is_none());
     assert!(status.display_error.is_some());
     assert!(crate::platform::display_command(u32::MAX, &command).contains("unconfirmed"));
