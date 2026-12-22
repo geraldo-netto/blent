@@ -155,53 +155,6 @@ fn t2902_manage_button_opens_the_named_device() {
 }
 
 #[test]
-fn t2895_t2896_t2898_tablet_panels_expose_scoped_controls_at_compact_and_wide_sizes() {
-    let (_directory, mut app) = crate::tests::settings_test_app(Tab::Overview);
-    let first = device("first");
-    app.desktop.manage(&first, &app.store, &app.draft.saved);
-    let mut window = app.desktop.tablets.pop().unwrap();
-    for (page, labels) in [
-        (
-            DevicePage::Display,
-            ["Display session", "Host display settings"],
-        ),
-        (DevicePage::Camera, ["Preview", "Advanced camera settings"]),
-        (DevicePage::Audio, ["Microphone", "Speakers"]),
-    ] {
-        window.page = page;
-        for width in [460.0, 980.0] {
-            let ctx = egui::Context::default();
-            let output = ctx.run(
-                egui::RawInput {
-                    screen_rect: Some(egui::Rect::from_min_size(
-                        egui::Pos2::ZERO,
-                        egui::vec2(width, 720.0),
-                    )),
-                    ..Default::default()
-                },
-                |ctx| {
-                    app.tablet_header(ctx, &mut window, Some(&first), "first");
-                    app.tablet_footer(ctx, &Status::default(), &mut window);
-                    scroll_page(ctx, page, |ui| {
-                        app.tablet_page(ui, &Status::default(), &mut window)
-                    });
-                },
-            );
-            let mut text = Vec::new();
-            for shape in output.shapes {
-                crate::test_shapes::collect_text_rects(&shape.shape, &mut text);
-            }
-            for label in labels {
-                assert!(
-                    text.iter().any(|(actual, _)| actual == label),
-                    "Missing {label} at {width}: {text:?}"
-                );
-            }
-        }
-    }
-}
-
-#[test]
 fn t2903_device_connection_distinguishes_network_usb_and_offline() {
     for (serial, presence, expected) in [
         ("tablet", Presence::Connected, "USB connected"),
@@ -219,6 +172,74 @@ fn t2903_device_connection_distinguishes_network_usb_and_offline() {
     }
 }
 
+fn mode_frame(
+    app: &mut App,
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+) -> Vec<(String, egui::Rect)> {
+    crate::tests::settings_test_frame(app, ctx, events, |app, ui| {
+        ui.vertical(|ui| app.tablet_mode(ui));
+    })
+}
+
+#[test]
+fn t2904_mode_tags_extended_display_and_links_to_shared_settings() {
+    let (_directory, mut app) = crate::tests::settings_test_app(Tab::Overview);
+    let ctx = egui::Context::default();
+    position(
+        &mode_frame(&mut app, &ctx, vec![]),
+        "Extended display · Default",
+    );
+    app.draft.saved.pen_only = true;
+    position(&mode_frame(&mut app, &ctx, vec![]), "Graphics tablet");
+    crate::tests::click_settings_text(&mut app, &ctx, "Host display settings", mode_frame);
+    assert!(matches!(app.desktop.host_page, Some(Tab::Display)));
+    assert_eq!(app.desktop.focus, Some(Tool::Host.id()));
+}
+
+#[test]
+fn t2904_display_groups_stack_at_compact_width_and_align_at_wide_width() {
+    let (_directory, mut app) = crate::tests::settings_test_app(Tab::Overview);
+    let first = device("first");
+    app.desktop.manage(&first, &app.store, &app.draft.saved);
+    let mut window = app.desktop.tablets.pop().unwrap();
+    for (page, left, right) in [(DevicePage::Display, "Display arrangement", "Input")] {
+        window.page = page;
+        let compact = tablet_layout(&mut app, &mut window, &first, [460.0, 1400.0]);
+        let wide = tablet_layout(&mut app, &mut window, &first, [980.0, 1200.0]);
+        assert!(
+            position(&compact, left).min.y < position(&compact, right).min.y,
+            "Compact {left}/{right}: {compact:?}"
+        );
+        assert!(position(&wide, left).max.x < position(&wide, right).min.x);
+        assert!((position(&wide, left).min.y - position(&wide, right).min.y).abs() < 12.0);
+    }
+}
+
+#[test]
+fn t2895_t2896_t2898_tablet_panels_expose_scoped_controls_at_compact_and_wide_sizes() {
+    let (_directory, mut app) = crate::tests::settings_test_app(Tab::Overview);
+    let first = device("first");
+    app.desktop.manage(&first, &app.store, &app.draft.saved);
+    let mut window = app.desktop.tablets.pop().unwrap();
+    for (page, labels) in [
+        (
+            DevicePage::Display,
+            ["Display session", "Host display settings"],
+        ),
+        (DevicePage::Camera, ["Preview", "Advanced camera settings"]),
+        (DevicePage::Audio, ["Microphone", "Speakers"]),
+    ] {
+        window.page = page;
+        for width in [460.0, 980.0] {
+            let layout = tablet_layout(&mut app, &mut window, &first, [width, 1600.0]);
+            for label in labels {
+                position(&layout, label);
+            }
+        }
+    }
+}
+
 #[test]
 fn t2903_tablet_footer_keeps_controls_visible_at_desktop_height() {
     let (_directory, mut app) = crate::tests::settings_test_app(Tab::Overview);
@@ -226,7 +247,7 @@ fn t2903_tablet_footer_keeps_controls_visible_at_desktop_height() {
     app.desktop.manage(&first, &app.store, &app.draft.saved);
     let mut window = app.desktop.tablets.pop().unwrap();
     for (page, heading) in [
-        (DevicePage::Display, "Display session"),
+        (DevicePage::Display, "Mode"),
         (DevicePage::Camera, "Camera sharing"),
         (DevicePage::Audio, "Microphone"),
     ] {

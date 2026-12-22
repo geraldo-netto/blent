@@ -243,8 +243,7 @@ impl App {
             .as_deref()
             .and_then(|snapshot| display_assignment(snapshot, selected))
             .map(|assignment| assignment.phase);
-        egui::Frame::group(ui.style()).show(ui, |ui| {
-            ui.heading("Display session");
+        crate::workspace_style::group(ui, "Display session", |ui| {
             let description = if view == ResourceView::Here(Activity::InUse) {
                 "Display assigned · video not verified".into()
             } else {

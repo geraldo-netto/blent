@@ -4,6 +4,36 @@ use eframe::egui::{self, Color32, FontId, TextStyle};
 
 pub(super) const FORM_WIDTH: f32 = 960.0;
 
+pub(super) fn group<R>(ui: &mut egui::Ui, title: &str, draw: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let width = ui.available_width();
+    egui::Frame::group(ui.style())
+        .inner_margin(12.0)
+        .show(ui, |ui| {
+            ui.set_min_width((width - 26.0).max(0.0));
+            ui.vertical(|ui| {
+                ui.strong(title);
+                draw(ui)
+            })
+            .inner
+        })
+        .inner
+}
+
+pub(super) fn two_columns(ui: &mut egui::Ui, mut draw: impl FnMut(&mut egui::Ui, usize)) {
+    if ui.ctx().screen_rect().width() >= 740.0 && ui.available_width() >= 680.0 {
+        ui.columns(2, |cols| {
+            for (index, column) in cols.iter_mut().enumerate() {
+                draw(column, index);
+            }
+        });
+    } else {
+        ui.vertical(|ui| {
+            draw(ui, 0);
+            draw(ui, 1);
+        });
+    }
+}
+
 pub(super) fn configure(context: &egui::Context) {
     context.set_theme(egui::Theme::Light);
     context.set_zoom_factor(1.0);

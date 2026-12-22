@@ -229,6 +229,30 @@ fn tablet_resolution_frame(
     })
 }
 
+#[test]
+fn t2904_device_display_keeps_arrangement_and_resolution_in_separate_groups() {
+    let (_directory, mut app) = crate::tests::settings_test_app(crate::Tab::Display);
+    let status = tablet_resolution_status();
+    app.selected = Some(assignment(1).target);
+    app.layout_panel
+        .select(Target::select(&status, app.selected.as_ref()));
+    let ctx = egui::Context::default();
+    let labels = crate::tests::settings_test_frame(&mut app, &ctx, vec![], |app, ui| {
+        ui.vertical(|ui| app.device_monitors(ui, &status));
+    });
+    for label in [
+        "Display arrangement",
+        "Refresh monitors",
+        "Tablet screen",
+        "1280 × 800",
+    ] {
+        assert!(
+            labels.iter().any(|(text, _)| text.contains(label)),
+            "{labels:?}"
+        );
+    }
+}
+
 fn tablet_resolution_key(key: egui::Key) -> Vec<egui::Event> {
     [true, false]
         .into_iter()

@@ -83,20 +83,49 @@ impl Panel {
 }
 impl App {
     pub(super) fn show_monitors(&mut self, ui: &mut egui::Ui, status: &Status) {
-        let selected = Target::select(status, self.selected.as_ref());
-        let Some(target) = selected else {
-            self.layout_panel.select(None);
-            ui.label("Select a tablet with an active extended display to arrange monitors.");
+        let Some(target) = self.layout_target(ui, status) else {
             return;
         };
-        let enabled = !self.busy();
-        if !enabled && self.layout_panel.target.as_ref() != Some(&target) {
-            self.layout_panel.select(None);
-            ui.label("Waiting for the current operation to finish.");
-            return;
-        }
         self.show_tablet_resolution(ui, status, &target);
         ui.separator();
+        self.arrangement_controls(ui, target);
+        ui.separator();
+    }
+
+    pub(super) fn device_monitors(&mut self, ui: &mut egui::Ui, status: &Status) {
+        let target = crate::workspace_style::group(ui, "Display arrangement", |ui| {
+            let target = self.layout_target(ui, status)?;
+            self.arrangement_controls(ui, target.clone());
+            ui.small("Apply layout moves this tablet’s output immediately.");
+            Some(target)
+        });
+        ui.add_space(6.0);
+        crate::workspace_style::group(ui, "Tablet screen", |ui| {
+            if let Some(target) = target {
+                self.show_tablet_resolution(ui, status, &target);
+            } else {
+                ui.label("Display assignment required to read tablet screen modes.");
+            }
+        });
+        ui.add_space(6.0);
+    }
+
+    fn layout_target(&mut self, ui: &mut egui::Ui, status: &Status) -> Option<Target> {
+        let Some(target) = Target::select(status, self.selected.as_ref()) else {
+            self.layout_panel.select(None);
+            ui.label("Select a tablet with an active extended display to arrange monitors.");
+            return None;
+        };
+        if self.busy() && self.layout_panel.target.as_ref() != Some(&target) {
+            self.layout_panel.select(None);
+            ui.label("Waiting for the current operation to finish.");
+            return None;
+        }
+        Some(target)
+    }
+
+    fn arrangement_controls(&mut self, ui: &mut egui::Ui, target: Target) {
+        let enabled = !self.busy();
         ui.add_enabled_ui(enabled, |ui| {
             ui.label(format!("Tablet · {}", target.tablet.label()));
             let refresh = ui.button("Refresh monitors").clicked();
@@ -106,8 +135,8 @@ impl App {
                 self.query_layout(target, Some(request));
             }
         });
-        ui.separator();
     }
+
     fn query_layout(&mut self, target: Target, request: Option<Request>) {
         let pid = target.pid;
         let applying = request.is_some();

@@ -512,27 +512,55 @@ impl App {
 
     fn tablet_display(&mut self, ui: &mut egui::Ui, status: &Status, window: &mut DeviceWindow) {
         let previous = self.selected.replace(window.identity.clone());
-        self.tablet_display_session(ui, status, &window.identity);
+        crate::workspace_style::two_columns(ui, |ui, column| {
+            if column == 0 {
+                self.tablet_mode(ui);
+            } else {
+                self.tablet_display_session(ui, status, &window.identity);
+            }
+        });
         if self.desktop.display_feedback.as_ref() == Some(&window.identity) {
             self.show_feedback(ui, crate::FeedbackArea::Display);
         }
-        std::mem::swap(&mut self.layout_panel, &mut window.layout);
-        ui.heading("Display arrangement");
-        ui.small("Apply layout moves this tablet’s output immediately.");
-        self.show_monitors(ui, status);
-        std::mem::swap(&mut self.layout_panel, &mut window.layout);
-        self.selected = previous;
-        ui.label(if self.draft.saved.pen_only {
-            "Host mode · Graphics tablet"
-        } else {
-            "Host mode · Extended display (default)"
-        });
-        ui.small("Display mode, input and video settings apply to all displays on this host.");
-        if ui.button("Host display settings").clicked() {
-            self.desktop.host_page = Some(Tab::Display);
-            self.desktop.open(Tool::Host);
+        if status.display.is_none() {
+            ui.small("Display service status unconfirmed");
         }
-        self.nfc.card(ui, &window.identity);
+        ui.add_space(6.0);
+        crate::workspace_style::two_columns(ui, |ui, column| {
+            if column == 0 {
+                std::mem::swap(&mut self.layout_panel, &mut window.layout);
+                self.device_monitors(ui, status);
+                std::mem::swap(&mut self.layout_panel, &mut window.layout);
+                self.nfc.card(ui, &window.identity);
+            } else {
+                self.tablet_host_fields(ui);
+            }
+        });
+        self.selected = previous;
+    }
+
+    fn tablet_mode(&mut self, ui: &mut egui::Ui) {
+        crate::workspace_style::group(ui, "Mode", |ui| {
+            ui.strong(if self.draft.saved.pen_only {
+                "Graphics tablet"
+            } else {
+                "Extended display · Default"
+            });
+            ui.small("Mode, input and video are shared host settings.");
+            if ui.button("Host display settings").clicked() {
+                self.desktop.host_page = Some(Tab::Display);
+                self.desktop.open(Tool::Host);
+            }
+        });
+    }
+
+    fn tablet_host_fields(&self, ui: &mut egui::Ui) {
+        let config = &self.draft.saved;
+        show_input_readback(ui, config);
+        ui.add_space(6.0);
+        show_video_readback(ui, config);
+        ui.add_space(6.0);
+        show_advanced_readback(ui, config);
     }
 
     fn tablet_camera(&mut self, ui: &mut egui::Ui, window: &mut DeviceWindow) {
@@ -588,10 +616,98 @@ fn tablet_action_effect(ui: &mut egui::Ui, page: DevicePage) {
     ui.label(egui::RichText::new(effect).small());
 }
 
+fn show_input_readback(ui: &mut egui::Ui, config: &blent_config::model::FileConfig) {
+    crate::workspace_style::group(ui, "Input", |ui| {
+        crate::settings_grid(ui, "tablet-input-readback", |ui| {
+            readback(
+                ui,
+                "Touch target",
+                if config.pen_only {
+                    "Host display"
+                } else {
+                    "Tablet display"
+                },
+            );
+            readback(ui, "Touchscreen", enabled(config.input_devices.touch));
+            readback(ui, "Pen tablet", enabled(config.input_devices.pen));
+            readback(
+                ui,
+                "Pointer at pen lift",
+                enabled(config.input_devices.pointer),
+            );
+            readback(
+                ui,
+                "Cursor rendering",
+                crate::cursor_settings::label(config.cursor_scope),
+            );
+        });
+    });
+}
+
+fn show_video_readback(ui: &mut egui::Ui, config: &blent_config::model::FileConfig) {
+    crate::workspace_style::group(ui, "Video", |ui| {
+        crate::settings_grid(ui, "tablet-video-readback", |ui| {
+            readback(
+                ui,
+                "Encoder",
+                if config.encoder == "auto" {
+                    "Automatic"
+                } else {
+                    &config.encoder
+                },
+            );
+            readback(
+                ui,
+                "Encoding GPU",
+                if config.encoding_gpu.is_empty() {
+                    "Automatic"
+                } else {
+                    &config.encoding_gpu
+                },
+            );
+            readback(ui, "Stream frame rate", format!("{} fps", config.fps));
+            let resolution = if config.auto_resolution {
+                "Match the tablet".into()
+            } else {
+                format!("{} × {}", config.width, config.height)
+            };
+            readback(ui, "Virtual desktop resolution", resolution);
+        });
+    });
+}
+
+fn show_advanced_readback(ui: &mut egui::Ui, config: &blent_config::model::FileConfig) {
+    crate::workspace_style::group(ui, "Advanced video", |ui| {
+        crate::settings_grid(ui, "tablet-advanced-video-readback", |ui| {
+            readback(ui, "Quality", config.quality.to_string());
+            readback(ui, "Bitrate", format!("{} kbit/s", config.bitrate));
+            readback(
+                ui,
+                "Colour depth",
+                if config.ten_bit { "10-bit" } else { "8-bit" },
+            );
+            readback(
+                ui,
+                "Stream detail",
+                format!("{}× downscale", config.stream_scale),
+            );
+            readback(ui, "Adaptive idle capture", enabled(config.adaptive_idle));
+        });
+    });
+}
+
 fn readback(ui: &mut egui::Ui, label: &str, value: impl Into<egui::WidgetText>) {
     ui.label(label);
     ui.label(value);
     ui.end_row();
+}
+
+fn enabled(value: bool) -> &'static str {
+    if value {
+        "On"
+    } else {
+        "Off"
+    }
 }
 
 fn automatic_count(value: u32) -> String {
