@@ -273,8 +273,11 @@ python3.12 sources/blent-runtime-build/runtime_build.py \
   --sources sources --workspace /tmp/blent-runtime-reproduction --jobs 2
 ```
 
-Use a fresh workspace. Install Python 3.12 or newer **inside** the Debian 12
-packaging container. The packaging entry point defaults to `python3.12`.
+Use a fresh workspace. Debian 12 ships Python 3.11, which lacks
+`tarfile.data_filter`. The packaging image (`packaging/ci/Dockerfile`) therefore
+builds a checksum-pinned CPython 3.12.16 from python.org as
+`/usr/local/bin/python3.12`, and the image build fails if the filter is missing
+(T2738). The packaging entry point defaults to `python3.12`.
 Set `BLENT_PACKAGE_PYTHON` in the container to select another executable with
 `tarfile.data_filter`. Run `python3.12 -c "from tarfile import data_filter"`
 to check the default interpreter. The build verifies the filter before staging

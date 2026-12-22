@@ -16,6 +16,22 @@ RUN printf '%s\n' 'case ":$PATH:" in *:/usr/local/cargo/bin:*) ;; *) PATH="/usr/
         > /etc/profile.d/blent-rust.sh \
     && bash -lc 'command -v cargo'
 
+# T2738: Debian 12 ships Python 3.11, which lacks tarfile.data_filter. The
+# packaging entry point runs python3.12 in this Debian 12 ABI environment.
+ARG BLENT_PACKAGE_PYTHON_VERSION=3.12.16
+ARG BLENT_PACKAGE_PYTHON_SHA256=b5796915dc45ff745cfb4e990a7e7c93d6f546328a102ce31448d69ebc37575c
+RUN apt-get install -y --no-install-recommends curl xz-utils libffi-dev libbz2-dev liblzma-dev \
+        libsqlite3-dev libreadline-dev libncurses-dev uuid-dev \
+    && curl -fsSLo /tmp/python.tar.xz \
+        "https://www.python.org/ftp/python/${BLENT_PACKAGE_PYTHON_VERSION}/Python-${BLENT_PACKAGE_PYTHON_VERSION}.tar.xz" \
+    && echo "${BLENT_PACKAGE_PYTHON_SHA256}  /tmp/python.tar.xz" | sha256sum -c - \
+    && mkdir /tmp/python && tar -xJf /tmp/python.tar.xz -C /tmp/python --strip-components=1 \
+    && cd /tmp/python && ./configure --prefix=/opt/python3.12 --without-ensurepip \
+    && make -j"$(nproc)" && make altinstall \
+    && ln -s /opt/python3.12/bin/python3.12 /usr/local/bin/python3.12 \
+    && cd / && rm -rf /tmp/python /tmp/python.tar.xz \
+    && python3.12 -c "from tarfile import data_filter"
+
 RUN git clone --depth 1 --branch v1.15.0 https://github.com/DisplayLink/evdi /opt/evdi \
     && make -C /opt/evdi/library \
     && make -C /opt/evdi/library install PREFIX=/usr/local \
