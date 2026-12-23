@@ -12,7 +12,7 @@
 
 void frame_exchange_init(frame_exchange_t *frames)
 {
-    frames->demand_fd = -1;
+    frames->demand_fd = frames->wake_fd = -1;
     frames->reader_connected = frames->refresh_needed = 0;
     pthread_condattr_t attributes;
     if (pthread_condattr_init(&attributes) != 0)
@@ -30,6 +30,19 @@ int frame_exchange_enable_demand(frame_exchange_t *frames) {
     return frames->demand_fd >= 0;
 }
 
+int frame_exchange_writer_wake_fd(frame_exchange_t *frames) {
+    if (frames->wake_fd < 0) frames->wake_fd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    return frames->wake_fd;
+}
+
+/* EAGAIN means an unread token already exists. The mutex protects state; an
+ * eventfd is only a wakeup, never the authority on demand or generation. */
+static void signal_eventfd(int fd) {
+    if (fd < 0) return;
+    uint64_t token = 1;
+    while (write(fd, &token, sizeof(token)) < 0 && errno == EINTR) {}
+}
+
 void frame_exchange_reader(frame_exchange_t *frames, int connected) {
     if (frames->demand_fd < 0) return;
     pthread_mutex_lock(&frames->mutex);
@@ -38,10 +51,7 @@ void frame_exchange_reader(frame_exchange_t *frames, int connected) {
         frames->refresh_needed = connected;
         frames->latest_valid = 0;
         frames->generation++;
-        uint64_t hint = 1;
-        /* EAGAIN means an unread hint already exists. The mutex protects state;
-         * the eventfd is only a wakeup, never the authority on reader demand. */
-        while (write(frames->demand_fd, &hint, sizeof(hint)) < 0 && errno == EINTR) {}
+        signal_eventfd(frames->demand_fd);
     }
     pthread_mutex_unlock(&frames->mutex);
 }
@@ -151,6 +161,23 @@ int frame_exchange_quiescent(frame_exchange_t *frames)
     return quiescent;
 }
 
+/* Mutex held. The generation changes before the token is written, so a writer
+ * that drains the token always observes the invalidation (T2923). */
+static void invalidate_generation(frame_exchange_t *frames)
+{
+    frames->latest_valid = 0;
+    frames->buffers_ready = 0;
+    frames->generation++;
+    signal_eventfd(frames->wake_fd);
+}
+
+void frame_exchange_suspend(frame_exchange_t *frames)
+{
+    pthread_mutex_lock(&frames->mutex);
+    invalidate_generation(frames);
+    pthread_mutex_unlock(&frames->mutex);
+}
+
 int frame_exchange_retire(frame_exchange_t *frames)
 {
     struct timespec deadline;
@@ -158,9 +185,7 @@ int frame_exchange_retire(frame_exchange_t *frames)
         _Exit(EXIT_FAILURE);
     deadline.tv_sec++;
     pthread_mutex_lock(&frames->mutex);
-    frames->latest_valid = 0;
-    frames->buffers_ready = 0;
-    frames->generation++;
+    invalidate_generation(frames);
     while (frames->writer_busy)
     {
         int result = pthread_cond_timedwait(&frames->ready, &frames->mutex, &deadline);
@@ -283,13 +308,17 @@ void frame_exchange_release(frame_exchange_t *frames) {
     /* A writer can also be waiting on this condition during retirement. Wake
        every predicate owner so publication/shutdown cannot consume a release. */
     pthread_cond_broadcast(&frames->ready);
+    /* A suspended capture owner does not wait on the condition: wake its event
+       loop so the withheld pause acknowledgement follows this release (T2923). */
+    if (!frames->buffers_ready) signal_eventfd(frames->demand_fd);
     pthread_mutex_unlock(&frames->mutex);
 }
 
 void frame_exchange_free(frame_exchange_t *frames)
 {
     if (frames->demand_fd >= 0) close(frames->demand_fd);
-    frames->demand_fd = -1;
+    if (frames->wake_fd >= 0) close(frames->wake_fd);
+    frames->demand_fd = frames->wake_fd = -1;
     free_slot(&frames->fill);
     free_slot(&frames->latest);
     free_slot(&frames->write);
@@ -314,6 +343,7 @@ void frame_exchange_set_ready(frame_exchange_t *frames, int ready) {
 void frame_exchange_wake(frame_exchange_t *frames) {
     pthread_mutex_lock(&frames->mutex);
     pthread_cond_broadcast(&frames->ready);
+    signal_eventfd(frames->wake_fd);
     pthread_mutex_unlock(&frames->mutex);
 }
 void frame_exchange_update(frame_exchange_t *frames, frame_damage_update_t update, void *context) {

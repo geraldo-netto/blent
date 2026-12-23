@@ -53,6 +53,17 @@ fn t1713_fresh_frames_skip_advice_but_idle_keeps_exact_deadlines() {
 }
 
 #[test]
+fn t2923_stalled_fifo_reader_cannot_hold_pause_mode_change_or_shutdown() {
+    eprint!(
+        "{}",
+        run_capture_fixture(
+            "fifo_writer_wake_test.c",
+            &["-Wl,--wrap=pthread_cond_timedwait", "-Wl,--wrap=eventfd"]
+        )
+    );
+}
+
+#[test]
 fn t1709_cadence_policy_needs_no_native_adapter() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let directory = tempfile::tempdir().unwrap();

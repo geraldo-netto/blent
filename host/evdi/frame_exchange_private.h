@@ -21,12 +21,14 @@ struct frame_exchange {
     int width, height, size, chroma_rows, dirty_bytes;
     int buffers_ready, latest_valid;
     int demand_fd, reader_connected, refresh_needed;
+    int wake_fd; /* Writer wake; readable after an invalidation or exchange wake. */
     atomic_int writer_busy;
     atomic_uint generation;
     long long latency[LAT_SAMPLES];
     size_t latency_count, latency_omitted;
 };
-#define FRAME_EXCHANGE_INITIALIZER { .mutex = PTHREAD_MUTEX_INITIALIZER, .demand_fd = -1 }
+#define FRAME_EXCHANGE_INITIALIZER \
+    { .mutex = PTHREAD_MUTEX_INITIALIZER, .demand_fd = -1, .wake_fd = -1 }
 
 struct frame_damage { frame_exchange_t *frames; };
 

@@ -609,9 +609,10 @@ static void apply_capture_activity(capture_context_t *capture)
     {
         capture->cadence.last_fallback_grab_ms = monotonic_ms();
         capture->display_progress_trace.reported = 0;
-        /* Invalidate exactly once. A timeout preserves all original buffers;
-         * later iterations observe completion without manufacturing a lease. */
-        frame_exchange_retire(capture->frames);
+        /* Invalidate exactly once and wake the writer, without waiting for it
+         * (T2923). Its lease and all original buffers stay owned; later
+         * iterations observe completion without manufacturing a lease. */
+        frame_exchange_suspend(capture->frames);
         capture->publication.pending = 0;
     }
 }

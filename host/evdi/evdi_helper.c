@@ -123,6 +123,12 @@ static int start_capture_writer(const char *fifo_path, int conversion_threads, p
     {
         if (!frame_exchange_enable_demand(&g_frames))
             fprintf(stderr, "[evdi-helper] FIFO demand wakeup unavailable; retaining continuous conversion\n");
+        g_fifo.wake_fd = frame_exchange_writer_wake_fd(&g_frames);
+        if (g_fifo.wake_fd < 0)
+        {
+            fprintf(stderr, "[evdi-helper] Writer wake descriptor unavailable; FIFO writer not started\n");
+            return 0;
+        }
         g_fifo.path = fifo_path;
         g_writer.fps = g_capture.fps;
         conv_pool_init(conversion_threads);   /* spawn NV12 conversion workers before first grab */
@@ -140,8 +146,8 @@ static int start_capture_writer(const char *fifo_path, int conversion_threads, p
 static void shutdown_capture(evdi_handle handle, pthread_t writer)
 {
     g_running = 0;
-    /* Wake the writer out of its condition wait so shutdown is immediate
-       rather than up to one frame period late. */
+    /* Wake the writer out of its condition or FIFO wait so shutdown is
+       immediate rather than up to one frame period or poll recheck late. */
     frame_exchange_wake(&g_frames);
     /* A failed join leaves writer borrows unresolved. Skip cleanup and exit
      * handlers, leaving the host to observe actual process retirement. */

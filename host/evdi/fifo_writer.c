@@ -113,15 +113,28 @@ int fifo_writer_open(fifo_writer_t *fifo) {
    automatically when the encoder restarts. */
 enum fifo_wait_result { FIFO_STOP, FIFO_RETRY, FIFO_READY };
 
+/* The capture owner signalled an invalidation or shutdown. Drain the token:
+   the caller rechecks generation and running, so a stale one costs one retry. */
+static enum fifo_wait_result fifo_wait_outcome(const struct pollfd *fds) {
+    if ((fds[0].revents | fds[1].revents) & (POLLERR | POLLHUP | POLLNVAL)) return FIFO_STOP;
+    if (!(fds[1].revents & POLLIN)) return FIFO_READY;
+    uint64_t token;
+    while (read(fds[1].fd, &token, sizeof(token)) < 0 && errno == EINTR) {}
+    return FIFO_RETRY;
+}
+
+/* The wake descriptor ends this wait as soon as the generation is retired or
+   the helper shuts down (T2923); the 250 ms recheck is only a backstop. */
 static enum fifo_wait_result wait_fifo_writable(fifo_writer_t *fifo, long long deadline) {
     long long wait_ms = deadline - monotonic_ms();
     if (wait_ms <= 0) return FIFO_STOP;
-    struct pollfd wfd = { .fd = fifo->fd, .events = POLLOUT };
-    int pr = poll(&wfd, 1, wait_ms < 250 ? (int)wait_ms : 250);
+    struct pollfd fds[2] = {{ .fd = fifo->fd, .events = POLLOUT },
+                            { .fd = fifo->wake_fd, .events = POLLIN }};
+    int pr = poll(fds, fifo->wake_fd < 0 ? 1 : 2, wait_ms < 250 ? (int)wait_ms : 250);
     if (pr < 0 && errno == EINTR) return FIFO_RETRY;
     if (pr == 0 && monotonic_ms() < deadline) return FIFO_RETRY;
-    if (pr <= 0 || (wfd.revents & (POLLERR | POLLHUP | POLLNVAL))) return FIFO_STOP;
-    return FIFO_READY;
+    if (pr <= 0) return FIFO_STOP;
+    return fifo_wait_outcome(fds);
 }
 
 static enum fifo_wait_result retry_fifo_write(fifo_writer_t *fifo, ssize_t written, long long deadline) {
@@ -187,7 +200,7 @@ size_t fifo_writer_write(fifo_writer_t *fifo, const unsigned char *ptr, size_t r
 
 void fifo_writer_close(fifo_writer_t *fifo) {
     if (fifo->fd >= 0) close(fifo->fd);
-    fifo->fd = -1;
+    fifo->fd = fifo->wake_fd = -1;
     release_retired_fifo(fifo);
     report_capacity(fifo, -1, 0, 0, 0);
 }

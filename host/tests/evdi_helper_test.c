@@ -150,8 +150,10 @@ static int mock_pthread_cond_destroy(pthread_cond_t *condition)
     return pthread_cond_destroy(condition);
 }
 
+/* Fails that many creations. The FIFO startup creates the demand hint first,
+ * then the writer wake, which the writer cannot start without (T2923). */
 static int mock_eventfd(unsigned int initial, int flags) {
-    if (t580_eventfd_failure) { errno = EMFILE; return -1; }
+    if (t580_eventfd_failure) { t580_eventfd_failure--; errno = EMFILE; return -1; }
     return eventfd(initial, flags);
 }
 

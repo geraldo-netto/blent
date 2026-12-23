@@ -586,7 +586,12 @@ pointer, size, generation and capture timestamp. The writer selects the latest f
 The lease spans every partial write. Mode retirement invalidates the generation and waits for
 the lease to end before reallocating; a stalled writer keeps the old allocations
 alive until shutdown joins it. The kernel buffer is unregistered before mode
-replacement frees it.
+replacement frees it. A media pause invalidates the same way but does not wait
+(T2923): the event loop keeps running, the lease and buffers stay with the
+writer, and the pause acknowledgement is withheld until the exchange is
+quiescent. While the exchange is not ready, the writer's release also writes
+the FIFO demand hint that the event loop polls, so that acknowledgement does
+not wait for a poll timeout when the hint descriptor is available.
 
 FIFO capture converts and publishes each damaged grab at once. A dispatch of
 cursor callbacks records its damage immediately and leaves one conversion
@@ -622,7 +627,14 @@ A writer with a cached frame waits
 until the 200 ms keepalive deadline, while one without a cached frame waits for
 publication or shutdown. Native FIFO writes try nonblocking output first and
 wait on `POLLOUT` only after `EAGAIN`; the one-second continuous-stall limit and
-partial-frame quarantine remain. Startup without a reader still retries every
+partial-frame quarantine remain. That wait also lists an `eventfd` owned by the
+frame exchange (T2923). The capture owner signals it after every generation
+invalidation (pause, mode retirement) and at shutdown; the writer drains it and
+rechecks generation and shutdown, so a full pipe no longer delays those
+transitions until the 250 ms recheck, which remains only as a backstop. A token
+that invalidated nothing costs one retry of the same frame. Signal handlers
+still only store the shutdown flag. The helper does not start a FIFO writer
+when this descriptor cannot be created. Startup without a reader still retries every
 50 ms, and capture without a mode still uses its 100 ms fallback.
 
 The optional Rust encoder polls data readiness with a latched `eventfd` stop
