@@ -36,31 +36,31 @@ uint64_t accessory_clock(void) {
     accessory_require(clock_gettime(CLOCK_MONOTONIC, &time)==0, "monotonic clock");
     return (uint64_t)time.tv_sec*1000000000 + (uint64_t)time.tv_nsec;
 }
-static int invalid_leading_zero(const char *text, accessory_decimal_rule rule)
+static int digit(char value)
 {
-    return rule.leading_zero_error && text[0] == '0' && (rule.minimum || text[1]);
+    return value >= '0' && value <= '9';
 }
 
 unsigned accessory_decimal(const char *text, char **end, accessory_decimal_rule rule)
 {
-    accessory_require(text && *text >= '0' && *text <= '9', rule.syntax_error);
-    if (invalid_leading_zero(text, rule))
-        accessory_require(0, rule.leading_zero_error);
+    accessory_require(text && digit(text[0]), rule.syntax_error);
+    accessory_require(text[0] != '0' || !digit(text[1]), rule.leading_zero_error);
     char *suffix;
     errno = 0;
     unsigned long value = strtoul(text, &suffix, 10);
-    accessory_require(!errno && value >= rule.minimum && value <= rule.maximum, rule.range_error);
+    /* A caller that takes the suffix checks its own separators. */
     if (end)
         *end = suffix;
     else
-        accessory_require(!*suffix, rule.range_error);
+        accessory_require(!*suffix, rule.syntax_error);
+    accessory_require(!errno && value >= rule.minimum && value <= rule.maximum, rule.range_error);
     return (unsigned)value;
 }
 
 static uint8_t number(const char *text, char **end)
 {
-    const accessory_decimal_rule rule = {1, 255, "numeric bus/port required", NULL,
-                                         "bus/port outside 1..255"};
+    const accessory_decimal_rule rule = {1, 255, "numeric bus/port required",
+                                         "noncanonical bus/port number", "bus/port outside 1..255"};
     return (uint8_t)accessory_decimal(text, end, rule);
 }
 

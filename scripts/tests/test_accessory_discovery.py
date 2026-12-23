@@ -95,6 +95,15 @@ class AccessoryDiscoveryTest(unittest.TestCase):
             self.assertIn(b'freed=0 exited=0', result.stderr)
             self.assertEqual(result.stdout, b'')
 
+    def test_t2972_capacity_suffix_names_syntax_and_bounds_name_range(self):
+        cases = [(value, b'invalid discovery capacity') for value in ['12x', '1 ', '512\n', '01']]
+        cases += [(value, b'discovery capacity outside 1..512') for value in ['0', '513', '9' * 512]]
+        for capacity, message in cases:
+            result = self.run_inventory(0, capacity)
+            self.assertEqual(result.returncode, 2, (capacity, result.stderr))
+            self.assertEqual(result.stderr.splitlines(),
+                             [b'USB probe failed: ' + message, b'freed=0 exited=0'], capacity)
+
     def test_t876_output_failure_does_not_report_success(self):
         with open('/dev/full', 'wb') as full:
             result = subprocess.run([self.binary, '0', '64'], stdout=full,
