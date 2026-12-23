@@ -202,6 +202,20 @@ size_t fifo_writer_write(fifo_writer_t *fifo, const unsigned char *ptr, size_t r
     return remaining;
 }
 
+/* A pipe's write end reports POLLERR once no reader has it open. */
+int fifo_writer_reader_gone(const fifo_writer_t *fifo) {
+    struct pollfd probe = { .fd = fifo->fd };
+    return fifo->fd >= 0 && poll(&probe, 1, 0) > 0 && (probe.revents & POLLERR) != 0;
+}
+
+void fifo_writer_release(fifo_writer_t *fifo) {
+    if (fifo->fd < 0) return;
+    close(fifo->fd);
+    fifo->fd = -1;
+    report_capacity(fifo, -1, 0, 0, 0);
+    fprintf(stderr, "[evdi-helper] Capture FIFO released\n");
+}
+
 void fifo_writer_close(fifo_writer_t *fifo) {
     if (fifo->fd >= 0) close(fifo->fd);
     fifo->fd = fifo->wake_fd = -1;

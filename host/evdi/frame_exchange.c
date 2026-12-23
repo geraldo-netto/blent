@@ -171,11 +171,39 @@ static void invalidate_generation(frame_exchange_t *frames)
     signal_eventfd(frames->wake_fd);
 }
 
+/* The host retires the reader and replaces the FIFO on every pause. Wake a
+ * writer waiting for a frame so it gives up that reader now (T2975). */
 void frame_exchange_suspend(frame_exchange_t *frames)
 {
     pthread_mutex_lock(&frames->mutex);
     invalidate_generation(frames);
+    frames->suspended = frames->reader_release = 1;
+    pthread_cond_broadcast(&frames->ready);
     pthread_mutex_unlock(&frames->mutex);
+}
+
+int frame_exchange_take_release(frame_exchange_t *frames)
+{
+    pthread_mutex_lock(&frames->mutex);
+    int due = frames->reader_release;
+    frames->reader_release = 0;
+    pthread_mutex_unlock(&frames->mutex);
+    return due;
+}
+
+int frame_exchange_await_resume(frame_exchange_t *frames, const atomic_int *running)
+{
+    pthread_mutex_lock(&frames->mutex);
+    while (atomic_load(running) && frames->suspended)
+    {
+        if (pthread_cond_wait(&frames->ready, &frames->mutex) != 0)
+            _Exit(EXIT_FAILURE);
+    }
+    /* The caller holds no reader, so an earlier suspension is settled. */
+    frames->reader_release = 0;
+    int resumed = atomic_load(running) != 0;
+    pthread_mutex_unlock(&frames->mutex);
+    return resumed;
 }
 
 int frame_exchange_retire(frame_exchange_t *frames)
@@ -223,10 +251,17 @@ void frame_exchange_publish(frame_exchange_t *frames, long long grabbed_us, unsi
     pthread_mutex_unlock(&frames->mutex);
 }
 
+/* Mutex held. A suspension the writer has not served ends every wait: its
+ * reader is retired, so no frame may be leased for it (T2975). */
+static int frame_awaited(const frame_exchange_t *frames)
+{
+    return !frames->reader_release && (!frames->buffers_ready || !frames->latest_valid);
+}
+
 static void wait_for_frame(frame_exchange_t *frames, const atomic_int *running,
                            const struct timespec *deadline)
 {
-    while (atomic_load(running) && (!frames->buffers_ready || !frames->latest_valid))
+    while (atomic_load(running) && frame_awaited(frames))
     {
         /* Spurious wakes keep the same absolute deadline. With no cached frame
            only publication or shutdown can make progress: wait on the event. */
@@ -249,10 +284,15 @@ static int before_send_time(struct timespec deadline)
 
 /* The latest slot stays replaceable. Publication wakes us to recheck stop,
  * mode and time without advancing the absolute schedule. */
+static int pacing_awaited(const frame_exchange_t *frames, const struct timespec *deadline)
+{
+    return frames->buffers_ready && !frames->reader_release && before_send_time(*deadline);
+}
+
 static void wait_for_pacing(frame_exchange_t *frames, const atomic_int *running,
                             const struct timespec *deadline)
 {
-    while (atomic_load(running) && frames->buffers_ready && before_send_time(*deadline))
+    while (atomic_load(running) && pacing_awaited(frames, deadline))
     {
         int result = pthread_cond_timedwait(&frames->ready, &frames->mutex, deadline);
         if (result == ETIMEDOUT)
@@ -279,7 +319,7 @@ int frame_exchange_claim(frame_exchange_t *frames, frame_cursor_t *cursor,
         cursor->generation = frames->generation;
         cursor->have_frame = 0;
     }
-    if (!frames->buffers_ready)
+    if (!frames->buffers_ready || frames->reader_release)
     {
         pthread_mutex_unlock(&frames->mutex);
         return 0;
@@ -337,6 +377,7 @@ int frame_exchange_wakeup_fd(const frame_exchange_t *frames) { return frames->de
 void frame_exchange_set_ready(frame_exchange_t *frames, int ready) {
     pthread_mutex_lock(&frames->mutex);
     frames->buffers_ready = !!ready;
+    if (ready) frames->suspended = 0;
     pthread_cond_signal(&frames->ready);
     pthread_mutex_unlock(&frames->mutex);
 }

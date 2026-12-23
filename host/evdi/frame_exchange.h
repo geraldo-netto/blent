@@ -71,10 +71,20 @@ void frame_exchange_reader(frame_exchange_t *frames, int connected);
 int frame_exchange_take_request(frame_exchange_t *frames);
 /* Capture owner: snapshot demand/generation before converting; zero skips work. */
 int frame_exchange_begin(frame_exchange_t *frames, unsigned *generation);
-/* Capture owner: invalidate generation, readiness and the cached frame and
- * wake the writer, without waiting. The writer's lease and every allocation
- * stay owned until frame_exchange_quiescent() observes its release. */
+/* Capture owner, on pause: invalidate generation, readiness and the cached
+ * frame and wake the writer, without waiting. The writer's lease and every
+ * allocation stay owned until frame_exchange_quiescent() observes its release.
+ * The paused reader is retired by the host: until the writer takes the release
+ * below, claim() returns 0 instead of waiting or leasing a frame (T2975). The
+ * suspension itself ends at the next frame_exchange_set_ready(frames, 1). */
 void frame_exchange_suspend(frame_exchange_t *frames);
+/* Writer only, without an active lease. Nonzero once per suspension: the
+ * writer must close its reader and report frame_exchange_reader(frames, 0). */
+int frame_exchange_take_release(frame_exchange_t *frames);
+/* Writer only, holding no reader: wait while capture is suspended, so a FIFO
+ * that the host is about to replace is not reopened. Zero means shutdown;
+ * frame_exchange_wake() ends the wait. */
+int frame_exchange_await_resume(frame_exchange_t *frames, const atomic_int *running);
 /* Invalidate as suspend() does, then wait boundedly for the writer's last lease.
  * On failure every old allocation must survive until the writer is joined. */
 int frame_exchange_retire(frame_exchange_t *frames);
@@ -88,7 +98,8 @@ int frame_exchange_allocated(const frame_exchange_t *frames);
 /* Publish only if the conversion still belongs to this reader/mode generation. */
 void frame_exchange_publish(frame_exchange_t *frames, long long grabbed_us, unsigned generation);
 /* Absolute CLOCK_MONOTONIC keepalive deadline, or NULL to wait for an event.
- * -1 stopped, 0 no frame, 1 immutable lease, always followed by release(). */
+ * -1 stopped, 0 no frame, 1 immutable lease, always followed by release().
+ * 0 also reports a suspension whose release the writer has not taken yet. */
 int frame_exchange_claim(frame_exchange_t *frames, frame_cursor_t *cursor,
                          const atomic_int *running, const struct timespec *deadline, frame_lease_t *lease);
 /* Owns locking; call without holding mutex. Notifies retirement waiters and,

@@ -31,6 +31,13 @@ int fifo_writer_open(fifo_writer_t *fifo);
 /* Returns bytes left. A partial frame quarantines its inode until replaced. */
 size_t fifo_writer_write(fifo_writer_t *fifo, const unsigned char *data,
                          size_t size, unsigned generation);
+/* Writer only, between frames. Nonzero when the open pipe has lost its last
+ * reader; a zero-timeout probe that never blocks (T2975). */
+int fifo_writer_reader_gone(const fifo_writer_t *fifo);
+/* Writer only, between frames: close a pipe whose reader is retired. No frame
+ * was cut short, so the inode is not quarantined and an existing quarantine
+ * stays in place. The caller reports the lost reader to the frame exchange. */
+void fifo_writer_release(fifo_writer_t *fifo);
 /* After writer join; closes both active and quarantined descriptors and
  * drops the borrowed wake descriptor. */
 void fifo_writer_close(fifo_writer_t *fifo);

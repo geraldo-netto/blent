@@ -207,7 +207,9 @@ static void wake_pause(void)
 }
 
 /* A lease claimed before the pause, whose frame is discarded without I/O,
- * keeps the FIFO open: only the release itself can wake the paused loop. */
+ * never reaches the FIFO: only the release itself can wake the paused loop.
+ * Nothing was cut short, so the pipe is not quarantined; the pause then
+ * releases it because the host retires its reader (T2975). */
 static void wake_release(void)
 {
     wake_fixture_t fixture;
@@ -222,7 +224,9 @@ static void wake_release(void)
     pause_writer = 0;
     assert((wake_poll(WAKE_WAIT_MS) & POLLIN) && "T2923: release must wake the paused event loop");
     t1021_ack(fixture.peer, 2, 0);
-    assert(!g_fifo.retired && g_fifo.fd >= 0 && atomic_load(&probe.entries) == 0);
+    assert(!g_fifo.retired && atomic_load(&probe.entries) == 0);
+    t580_wait_reader(0);
+    assert(!g_fifo.retired && g_fifo.fd == -1 && atomic_load(&probe.entries) == 0);
     wake_end(&fixture);
 }
 

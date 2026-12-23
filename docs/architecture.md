@@ -653,6 +653,23 @@ attach it. Measured evidence: a scratch probe on Linux 7.0.0-48-generic on
 from a nonblocking reader, and a successful nonblocking writer open against the
 blocked reader. The retry therefore attaches such a reader at its next attempt.
 
+An idle writer gives up a retired reader (T2975). The host retires the reader
+and replaces the FIFO inode on every pause and on every encoder replacement
+that keeps the helper. A pause wakes the writer, which closes its descriptor,
+reports the lost reader to the frame exchange and does not reopen the path
+until capture resumes. Resume therefore converts nothing while no reader is
+attached and converts once when the replacement reader is. A resume that
+overtakes the writer cannot lease a frame for the retired reader: the exchange
+withholds every frame until the writer has taken the release. Without a pause,
+each idle decision of a writer that holds a cached frame, at most 200 ms apart,
+first probes the write end with a zero-timeout `poll`; a pipe without a reader
+reports `POLLERR`, and the writer releases it instead of writing a keepalive
+into it. This is a bounded recheck and not an event, because the writer waits
+on a condition variable and cannot wait on the descriptor at the same time.
+Tradeoff: one extra `poll` per idle decision. A release reports
+`PIPE_CAPACITY 0 0 0 0 0` like any other close, never quarantines the inode
+and keeps an existing quarantine in place.
+
 The optional Rust encoder polls data readiness with a latched `eventfd` stop
 signal. A writerless FIFO can report persistent `POLLHUP`, so that state waits
 for inode/open notifications instead of polling the FIFO repeatedly. The watch

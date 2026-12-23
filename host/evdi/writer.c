@@ -50,10 +50,30 @@ static void add_period(struct timespec *time, long period_ns)
     }
 }
 
+/* T2975: the host retires the reader and replaces the FIFO inode on every
+ * pause and on every encoder replacement that keeps this helper. Give up a
+ * retired pipe while idle, so the next frame is converted once, for the new
+ * reader, and the old pipe and its queued bytes are freed. */
+static void drop_reader(writer_context_t *writer)
+{
+    fifo_writer_release(writer->fifo);
+    frame_exchange_reader(writer->frames, 0);
+}
+
+static void release_suspended_reader(writer_context_t *writer)
+{
+    if (frame_exchange_take_release(writer->frames))
+        drop_reader(writer);
+}
+
 static int ensure_writer_fifo(writer_context_t *writer)
 {
     if (writer->fifo->fd < 0)
     {
+        /* The path still names the retired FIFO until the host replaces it:
+           reopen only once capture has resumed. */
+        if (!frame_exchange_await_resume(writer->frames, writer->running))
+            return 0;
         writer->fifo->fd = fifo_writer_open(writer->fifo);
         if (writer->fifo->fd < 0)
         {
@@ -105,6 +125,15 @@ static int writer_frame_due(writer_context_t *writer, writer_state_t *state, int
     long long now_ms_write = monotonic_ms();
     if (!fresh)
     {
+        /* Every idle decision first checks that the reader is still there;
+           without a pause this is the only notice of a replaced encoder
+           before the next keepalive write, up to a second away (T2975). */
+        if (fifo_writer_reader_gone(writer->fifo))
+        {
+            frame_exchange_release(writer->frames);
+            drop_reader(writer);
+            return 0;
+        }
         state->idle_due_ms = state->last_write_ms + writer_idle_ms(writer, &state->idle);
         if (now_ms_write < state->idle_due_ms)
         {
@@ -171,7 +200,10 @@ void *writer_run(void *arg)
         if (claimed < 0)
             break;
         if (claimed == 0)
+        {
+            release_suspended_reader(writer);
             continue;
+        }
         if (!writer_frame_due(writer, &state, fresh))
             continue;
         pace_writer(&state);

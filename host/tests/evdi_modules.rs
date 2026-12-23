@@ -80,6 +80,11 @@ fn t2920_unidentifiable_damaged_fifo_fails_the_helper_exit_status() {
 }
 
 #[test]
+fn t2975_idle_writer_releases_a_retired_fifo_before_resume() {
+    eprint!("{}", run_capture_fixture("fifo_pause_release_test.c", &[]));
+}
+
+#[test]
 fn t2914_writer_catch_up_is_limited_to_one_frame_period() {
     eprint!("{}", run_capture_fixture("writer_pacing_test.c", &[]));
 }

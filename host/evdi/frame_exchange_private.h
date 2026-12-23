@@ -22,6 +22,9 @@ struct frame_exchange {
     int buffers_ready, latest_valid;
     int demand_fd, reader_connected, refresh_needed;
     int wake_fd; /* Writer wake; readable after an invalidation or exchange wake. */
+    /* Pause state (T2975). suspended lasts until capture is ready again;
+     * reader_release lasts until the writer has given up its reader. */
+    int suspended, reader_release;
     atomic_int writer_busy;
     atomic_uint generation;
     long long latency[LAT_SAMPLES];
