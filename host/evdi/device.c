@@ -183,9 +183,12 @@ static bool process_blocks_add(const char *root, const char *pid)
     if (length < 0 || (size_t)length >= sizeof(path)) return true;
     FILE *file = fopen(path, "re");
     if (!file) return errno != ENOENT;
+    errno = 0;
     bool read_name = fgets(name, sizeof(name), file) != NULL;
+    int failure = errno;
     fclose(file);
-    if (!read_name) return true;
+    /* ESRCH: the process exited after the open, so it cannot block. */
+    if (!read_name) return failure != ESRCH;
     name[strcspn(name, "\n")] = 0;
     return !strcmp(name, "Xwayland") || !strcmp(name, "Xorg") ||
            !strcmp(name, "X") || !strcmp(name, "Xorg.wrap");

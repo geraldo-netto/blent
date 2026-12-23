@@ -858,3 +858,8 @@ fn t2518_automatic_workers_follow_mode_geometry() {
 fn t2749_refuse_hot_add_when_xwayland_is_live_or_inventory_unavailable() {
     Harness::build("T2749").run("T2749");
 }
+
+#[test]
+fn t2941_process_exit_during_inventory_does_not_block_hot_add() {
+    Harness::build("T2941").run("T2941");
+}

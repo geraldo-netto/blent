@@ -92,7 +92,16 @@ static size_t test_fifo_write(fifo_writer_t *fifo, const unsigned char *data,
 #define fifo_writer_write test_fifo_write
 #include "../evdi/writer.c"
 #undef fifo_writer_write
+/* T2941: act between the open and the read of a process name. */
+static void (*before_comm_read)(void);
+static char *mock_fgets(char *text, int size, FILE *file)
+{
+    if (before_comm_read) before_comm_read();
+    return fgets(text, size, file);
+}
+#define fgets mock_fgets
 #include "../evdi/device.c"
+#undef fgets
 #include "../evdi/edid.c"
 #include "../evdi/options.c"
 #include "../evdi/evdi_helper.c"
@@ -1767,6 +1776,7 @@ static void test_t415_rounding(void) {
 #include "shutdown_registration.c"
 #include "failed_mode.c"
 #include "helper_arguments.c"
+#include "hot_add_exit.c"
 #include "helper_numeric_options.c"
 #include "capture_pause.c"
 #include "display_progress.c"
@@ -1925,6 +1935,7 @@ int main(int argc, char **argv)
         {"T050", test_t050},
         {"T051", test_t051},
         {"T2749", test_t2749},
+        {"T2941", test_t2941},
         {"T052", test_t052},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
