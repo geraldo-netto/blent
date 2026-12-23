@@ -120,6 +120,9 @@ static void publish_frame(capture_context_t *capture)
     frame_target_t target = frame_exchange_target(capture->frames);
     if (!capture_to_nv12(capture, capture->framebuffer, target.data, target.dirty, target.spans)) return;
     frame_exchange_publish(capture->frames, capture->grab_us, generation);
+    /* This frame carries any deferred cursor damage and paces the next one. */
+    capture->publication.pending = 0;
+    capture->publication.sent_ns = monotonic_ns();
 }
 
 static void reject_mode(capture_context_t *capture) {
@@ -625,7 +628,11 @@ static void finish_fifo_events(capture_context_t *capture, const struct pollfd *
     capture->cursor_batch = CURSOR_DIRECT;
     int refresh = capture_wakeup_fd(capture) >= 0 && (fds[1].revents & POLLIN) &&
                   frame_exchange_take_request(capture->frames);
-    if (cursor || refresh)
+    /* Cursor damage is already recorded. Its conversion waits for the
+     * publication deadline, so a burst of batches converts once (T2913). */
+    if (cursor)
+        capture->publication.pending = 1;
+    if (refresh)
         publish_frame(capture);
 }
 
@@ -727,11 +734,30 @@ static int service_shared_capture(capture_context_t *capture, short readiness)
     return publish_shared_capture(capture);
 }
 
-static long long shared_wait_ns(capture_context_t *capture, long long now_ns, long long wait_ns)
+/* The FIFO path converts a deferred cursor frame once its deadline arrives:
+ * immediately after an idle period, otherwise at most one read period after
+ * the cursor moved. One attempt retires the request; without a reader or a
+ * ready exchange the recorded damage waits for the next published frame. */
+static void publish_fifo_cursor(capture_context_t *capture)
 {
-    if (!capture_active(capture))
+    capture_publication_t *publication = &capture->publication;
+    if (capture->raw_ring || !publication->pending)
+        return;
+    long long deadline =
+        capture_publication_deadline_ns(publication, &capture->cadence, capture_period_ns(capture->fps));
+    if (monotonic_ns() < deadline)
+        return;
+    publication->pending = 0;
+    publish_frame(capture);
+}
+
+/* Shared capture always has a publication deadline; FIFO capture only while
+ * a cursor frame is deferred. */
+static long long publication_wait_ns(capture_context_t *capture, long long now_ns, long long wait_ns)
+{
+    if (!capture_active(capture) || !capture->have_mode)
         return wait_ns;
-    if (!capture->raw_ring || !capture->have_mode)
+    if (!capture->raw_ring && !capture->publication.pending)
         return wait_ns;
     long long due = capture_publication_wait_ns(&capture->publication, &capture->cadence,
                                                 capture_period_ns(capture->fps), now_ns);
@@ -747,6 +773,7 @@ static int capture_tick(capture_context_t *capture, long long request_period_ns,
         capture_stats_report(&capture->stats, capture->frames, now, capture->have_mode, capture->dpms_on);
     }
     /* Publish once, after any simultaneous fresh grab. */
+    publish_fifo_cursor(capture);
     return service_shared_capture(capture, readiness);
 }
 
@@ -823,7 +850,7 @@ int capture_run(capture_context_t *capture, evdi_handle handle)
     {
         /* One clock observation serves the read and publication deadlines. */
         long long now_ns = monotonic_ns();
-        long long wait_ns = shared_wait_ns(capture, now_ns, capture_wait_ns(capture, now_ns));
+        long long wait_ns = publication_wait_ns(capture, now_ns, capture_wait_ns(capture, now_ns));
 
         int ret = poll_capture_events(handle, &evtctx, fds, wait_ns);
         if (ret < 0)

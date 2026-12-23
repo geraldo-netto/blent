@@ -20,6 +20,8 @@ static void t2945_finish(void)
     g_capture.capture_failed = 0;
     g_capture.buffer_registered = 0;
     g_capture.scale = 1;
+    /* A FIFO frame records its send time; the next scenario starts unpaced. */
+    g_capture.publication = (capture_publication_t){0};
     frame_exchange_free(&g_frames);
 }
 

@@ -863,6 +863,11 @@ fn t2520_pacing_selects_the_latest_publication_without_holding_a_lease() {
 }
 
 #[test]
+fn t2913_fifo_cursor_bursts_convert_once_per_frame_period() {
+    Harness::build("T783").run("T2913");
+}
+
+#[test]
 fn t2519_fifo_converts_final_cursor_position_once_per_event_dispatch() {
     Harness::build("T783").run("T2519");
 }

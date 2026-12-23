@@ -153,7 +153,7 @@ static void t2314_blocked_publication(void)
     assert(publish_shared_capture(&g_capture) && g_capture.publication.pending);
     while (mock_monotonic_ms < end)
     {
-        long long delay = shared_wait_ns(&g_capture, monotonic_ns(), 1000000000);
+        long long delay = publication_wait_ns(&g_capture, monotonic_ns(), 1000000000);
         assert(delay > 0 && delay <= 100000000 && delay % 1000000 == 0);
         mock_monotonic_ms += delay / 1000000;
         wakes++;
@@ -187,13 +187,13 @@ static void test_t418_capture(void)
     t418_control(&hello, pair[1], 4);
     assert(service_shared_capture(&g_capture, POLLIN));
     assert(!g_capture.publication.pending && ring.sequence == 1);
-    assert(shared_wait_ns(&g_capture, monotonic_ns(), 250000000) == 200000000);
+    assert(publication_wait_ns(&g_capture, monotonic_ns(), 250000000) == 200000000);
     assert(publish_shared_capture(&g_capture) && ring.sequence == 1);
     memset(g_capture.framebuffer, 0xff, g_capture.fb_size);
     mark_all_dirty(&g_capture);
     g_capture.publication.pending = 1;
     /* T2911: three quarters of a period after a frame published off the read phase. */
-    assert(shared_wait_ns(&g_capture, monotonic_ns(), 250000000) == 12500001);
+    assert(publication_wait_ns(&g_capture, monotonic_ns(), 250000000) == 12500001);
     mock_monotonic_ms += 17;
     assert(publish_shared_capture(&g_capture));
     assert(ring.sequence == 2);

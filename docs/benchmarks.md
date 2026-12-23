@@ -1941,6 +1941,18 @@ mock clock tick, without waiting for another display event. Mode publication
 and direct callback handling remain immediate. Shared capture already
 aggregates changes before publishing.
 
+T2913 moves that one conversion from the end of each dispatch to the
+publication deadline that shared capture uses (T2911): at once when a read
+period has passed since the previous FIFO frame, otherwise at the next read
+deadline. In an injected-clock run of the production dispatch and capture
+tick at 60 FPS, 16 single-move batches spread over 7.5 ms after a published
+frame produced no conversion until the deadline and then one, showing the
+last position with that batch's timestamp; the previous code converted 16
+times. One batch per millisecond for a simulated second produced 60
+conversions instead of one per batch. A move after an idle period was
+converted by its own iteration. Capture-thread CPU with a real 1000 Hz
+pointer was not measured.
+
 ### Scale-three box conversion (T2517)
 
 On Dec 17, seven alternating portable/automatic pairs per workload used

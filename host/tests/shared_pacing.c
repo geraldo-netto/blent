@@ -84,7 +84,7 @@ static int t2911_wake(t2911_fixture *f, long long now_ns)
 
 static long long t2911_wait_ns(void)
 {
-    return shared_wait_ns(&g_capture, monotonic_ns(), 1000000000);
+    return publication_wait_ns(&g_capture, monotonic_ns(), 1000000000);
 }
 
 /* Sub-millisecond lateness, alternately earlier and later than the previous

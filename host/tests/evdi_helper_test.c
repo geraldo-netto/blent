@@ -1799,6 +1799,7 @@ static void test_t415_rounding(void) {
 #include "frame_format.c"
 #include "normalization_work.c"
 #include "native_format.c"
+#include "cursor_pacing.c"
 #include "async_pacing.c"
 #include "snapshot_order.c"
 #include "helper_simd.c"
@@ -1943,6 +1944,7 @@ int main(int argc, char **argv)
         {"T2945", test_t2945_rejected_conversion},
         {"T783", test_t783_native_mode},
         {"T2519", test_t2519_cursor_batch},
+        {"T2913", test_t2913_cursor_pacing},
         {"T783-cursor", test_t783_native_cursor},
         {"T783-shared", test_t752_shared},
         {"T783-options", test_t783_format_options},

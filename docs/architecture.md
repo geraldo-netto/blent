@@ -588,6 +588,16 @@ the lease to end before reallocating; a stalled writer keeps the old allocations
 alive until shutdown joins it. The kernel buffer is unregistered before mode
 replacement frees it.
 
+FIFO capture converts and publishes each damaged grab at once. A dispatch of
+cursor callbacks records its damage immediately and leaves one conversion
+request for the capture loop (T2913). The loop serves it at the shared
+publication deadline: in the same iteration when a read period has passed
+since the previous FIFO frame, otherwise at the next read deadline, so the
+frame shows the latest cursor position at most one read period after it
+moved. A grab, mode or reader-refresh frame published meanwhile carries the
+cursor and retires the request; without a reader the request is dropped and
+the recorded damage waits for the next frame.
+
 `writer.c` owns FIFO pacing and idle keepalives. `fifo_writer.c` owns the active
 descriptor and quarantined inode/descriptor, retaining the same `FIFO_RESET`
 contract with the Rust supervisor. Shutdown joins the writer and conversion

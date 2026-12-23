@@ -100,6 +100,8 @@ static void test_t2519_cursor_batch(void)
 {
     frame_exchange_init(&g_frames);
     g_running = 1;
+    /* T2913: the mode and cursor-image frames precede the batch by a period. */
+    mock_monotonic_ms = 900;
     on_mode_changed((struct evdi_mode){8, 8, 60, 32, 0x34325258}, &g_capture);
     assert(g_frames.latest_valid);
     memset(g_capture.framebuffer, 0, (size_t)g_capture.fb_size);
@@ -115,6 +117,9 @@ static void test_t2519_cursor_batch(void)
     dispatch_fixture = t2519_moves;
     t2519_conversions = 0;
     dispatch_capture_events(g_capture.handle, &events, fds, 1);
+    /* T2913: the batch records one request; its deadline has already passed. */
+    assert(t2519_conversions == 0 && g_capture.publication.pending);
+    publish_fifo_cursor(&g_capture);
     assert(t2519_conversions == 1);
     assert(g_frames.latest_valid && g_frames.latest.grabbed_us == 1006000);
     assert(g_frames.latest.data[0] == 16 && g_frames.latest.data[4 * 8 + 6] == 235);

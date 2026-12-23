@@ -185,7 +185,7 @@ static void ring_release(int hint)
     }
     if (hint)
         t418_control(&probe.ring, probe.ring_peer, 3);
-    assert(shared_wait_ns(&g_capture, monotonic_ns(), 100000000) == (hint ? 100000000 : 1000000));
+    assert(publication_wait_ns(&g_capture, monotonic_ns(), 100000000) == (hint ? 100000000 : 1000000));
     probe_tick(&probe, 0);
     assert(probe.ring.sequence == RAW_SLOTS + 1);
     assert(atomic_load_explicit((_Atomic uint32_t *)probe.ring.memory, memory_order_acquire) == RAW_READY);

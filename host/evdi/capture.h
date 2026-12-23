@@ -23,7 +23,8 @@ typedef struct
  * publishing, and mode retirement waits for the writer before reallocating. */
 typedef struct {
     cursor_overlay_t cursor;
-    /* Only the synchronous FIFO event dispatch defers cursor publication. */
+    /* The synchronous FIFO event dispatch coalesces its cursor callbacks into
+     * one request, converted at the publication deadline (T2913). */
     enum { CURSOR_DIRECT, CURSOR_BATCH, CURSOR_DIRTY } cursor_batch;
     frame_exchange_t *frames;
     conv_pool_t *conversion;
@@ -51,7 +52,7 @@ typedef struct {
     capture_progress_trace_t display_progress_trace;
     int buffer_registered;
     raw_ring_t *raw_ring;
-    capture_publication_t publication;
+    capture_publication_t publication; /* shared-ring frames and deferred FIFO cursor frames */
 } capture_context_t;
 #define CAPTURE_INITIALIZER(exchange, pool, stop) { .frames = (exchange), \
     .conversion = (pool), .running = (stop), .handle = EVDI_INVALID_HANDLE, \

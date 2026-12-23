@@ -103,7 +103,7 @@ static void t1021_idle(void)
     capture_stats_begin(&g_capture.stats, 0);
     assert(capture_tick(&g_capture, 17000000, 0));
     assert(capture_wait_ns(&g_capture, monotonic_ns()) == 100000000);
-    assert(shared_wait_ns(&g_capture, monotonic_ns(), 100000000) == 100000000);
+    assert(publication_wait_ns(&g_capture, monotonic_ns(), 100000000) == 100000000);
     assert(mock_grab_calls == grabs && t623_request_calls == requests);
     assert(g_conversion.last_jobs == jobs);
 }
