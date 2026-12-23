@@ -258,6 +258,11 @@ fn t1121_native_idle_record_rejects_hidden_bytes_and_truncation() {
 }
 
 #[test]
+fn t2921_idle_record_requires_single_spaces_and_one_final_newline() {
+    Harness::build("T492").run("T2921");
+}
+
+#[test]
 fn t1120_original_writer_rejects_preexisting_advice_and_accepts_new_publication() {
     let harness = Harness::build("T492");
     for case in [

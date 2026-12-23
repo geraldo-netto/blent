@@ -9,9 +9,11 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
-/* Five unsigned fields; return borrowed end cursor for exact-length validation. */
+/* Five unsigned fields, each ended by exactly its own separator; return the
+ * borrowed end cursor for exact-length validation. */
 static const char *idle_fields(const char *text, uintmax_t fields[5])
 {
+    static const char separators[] = "    \n";
     for (int index = 0; index < 5; index++)
     {
         if (!isdigit((unsigned char)*text))
@@ -19,7 +21,7 @@ static const char *idle_fields(const char *text, uintmax_t fields[5])
         char *end;
         errno = 0;
         fields[index] = strtoumax(text, &end, 10);
-        if (errno == ERANGE || (*end != ' ' && *end != '\n'))
+        if (errno == ERANGE || *end != separators[index])
             return NULL;
         text = end + 1;
     }

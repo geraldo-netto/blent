@@ -1748,6 +1748,7 @@ static void test_t415_rounding(void) {
 #include "idle_capture.c"
 #include "idle_recheck.c"
 #include "idle_record.c"
+#include "idle_record_separators.c"
 #include "idle_admission.c"
 #include "shared_capture.c"
 #include "cursor_overlay.c"
@@ -1828,6 +1829,7 @@ int main(int argc, char **argv)
         {"T1119-wait", test_t1119_recheck},
         {"T1119-second", test_t1119_one_second_recheck},
         {"T1121", test_t1121_exact_record},
+        {"T2921", test_t2921_separator_layouts},
         {"T1120-stale", test_t1120_stale_advice},
         {"T1120-current", test_t1120_current_advice},
         {"T1120-lifetime", test_t1120_reader_lifetime},

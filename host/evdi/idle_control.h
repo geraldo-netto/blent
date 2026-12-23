@@ -3,9 +3,10 @@
 
 /* Linux advisory lease, read afresh from a bounded (160-byte) private regular
  * file. Five unsigned decimal fields: source device, inode, owner cookie,
- * CLOCK_MONOTONIC expiry in ms, cadence in ms. Only 500/1000 ms and expiry
- * strictly after now, at most 2000 ms ahead, are accepted. Zero means no advice;
- * each adapter supplies its normal idle interval.
+ * CLOCK_MONOTONIC expiry in ms, cadence in ms. One space separates the fields
+ * and one newline ends the record; any other layout is no advice. Only
+ * 500/1000 ms and expiry strictly after now, at most 2000 ms ahead, are
+ * accepted. Zero means no advice; each adapter supplies its normal interval.
  *
  * Caller owns and pins the ORIGINAL source descriptor through the read and all
  * uses of the result; a pathname or reused descriptor is not source authority.
