@@ -822,7 +822,6 @@ static void service_display_progress(capture_context_t *capture, evdi_handle han
 
 int capture_run(capture_context_t *capture, evdi_handle handle)
 {
-    evdi_enable_cursor_events(handle, true);
     struct evdi_event_context evtctx = {
         .dpms_handler = on_dpms,
         .mode_changed_handler = on_mode_changed,

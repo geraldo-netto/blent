@@ -700,6 +700,11 @@ fn t2912_capture_loop_waits_for_nanosecond_deadlines() {
 }
 
 #[test]
+fn t2918_cursor_events_are_enabled_once_before_connect() {
+    Harness::build("T497").run("T2918");
+}
+
+#[test]
 fn t418_shared_capture_ownership_pacing_and_control_fuzz() {
     let harness = Harness::build("T418");
     for case in ["T418-ring", "T418-capture", "T418-startup"] {

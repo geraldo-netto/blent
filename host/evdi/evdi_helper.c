@@ -295,6 +295,8 @@ int main(int argc, char *argv[])
     g_capture.handle = handle;
 
     fprintf(stderr, "[evdi-helper] Connecting with EDID (%ld bytes)...\n", edid_size);
+    /* Once, before the connect, so no cursor update after it finds events
+     * disabled. The EVDI module keeps the setting until the disconnect. */
     evdi_enable_cursor_events(handle, true);
     long long connecting = monotonic_us();
     evdi_connect(handle, edid, (unsigned int)edid_size, 0);

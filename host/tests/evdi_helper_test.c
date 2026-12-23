@@ -359,12 +359,20 @@ static int mock_disconnect_calls;
 static int t497_capture_events, t497_event_count, t497_rectangles;
 static void t497_dispatch(struct evdi_event_context *context);
 void evdi_disconnect(evdi_handle handle) { (void)handle; mock_disconnect_calls++; }
+/* T2918: count cursor-event enables and those issued before the connect. */
+static int mock_cursor_enables, mock_connect_enables = -1;
 void evdi_connect(evdi_handle handle, const unsigned char *edid, unsigned int length, uint32_t limit) {
     (void)handle;
+    mock_connect_enables = mock_cursor_enables;
     if (t497_capture_events) { assert(edid && length == 128 && limit == 0); return; }
     assert(0 && "startup validation must not connect a display");
 }
-void evdi_enable_cursor_events(evdi_handle handle, bool enable) { (void)handle; assert(enable); }
+void evdi_enable_cursor_events(evdi_handle handle, bool enable)
+{
+    (void)handle;
+    assert(enable);
+    mock_cursor_enables++;
+}
 evdi_selectable evdi_get_event_ready(evdi_handle handle) { return handle->fd; }
 
 static void (*dispatch_fixture)(struct evdi_event_context *);
@@ -1808,6 +1816,7 @@ static void test_t415_rounding(void) {
 #include "shared_damage.c"
 #include "shared_pacing.c"
 #include "capture_wait.c"
+#include "cursor_events.c"
 #include "fifo_demand.c"
 
 #include "c_boundary_fuzz.c"
@@ -1879,6 +1888,7 @@ int main(int argc, char **argv)
         {"T2911-rate", test_t2911_rate},
         {"T2911-deadlines", test_t2911_deadlines},
         {"T2912", test_t2912_nanosecond_wait},
+        {"T2918", test_t2918_cursor_events_once},
         {"T492", test_t492_idle},
         {"T1119-value", test_t1119_interval},
         {"T2520", test_t2520_deadline},

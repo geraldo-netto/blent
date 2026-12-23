@@ -1523,7 +1523,9 @@ height, so its caller remains responsible for providing that many source rows.
 The helper defaults to `BLENT_CAPTURE_FORMAT=native`: conversion reads the
 registered BGRA/RGBA framebuffer directly, using an independent pixel-order
 contract. Cursor images stay premultiplied BGRA; the overlay blends into the
-surface's channel order and restores its original bytes. RGBA capture avoids
+surface's channel order and restores its original bytes. The helper enables
+EVDI cursor events once, before it connects the display; the capture loop
+does not repeat the request (T2918). RGBA capture avoids
 one framebuffer allocation and its normalization pass. `canonical` retains
 the separate RGBA-to-BGRA copy for comparisons and troubleshooting, at the cost
 of extra memory and copying; BGRA capture uses one source buffer in either mode.
