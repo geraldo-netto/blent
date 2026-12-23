@@ -57,7 +57,11 @@ static int ensure_writer_fifo(writer_context_t *writer)
         writer->fifo->fd = fifo_writer_open(writer->fifo);
         if (writer->fifo->fd < 0)
         {
-            /* No reader yet: poll slowly instead of spinning. */
+            /* No reader yet: poll slowly instead of spinning. The bounded retry
+               stays (T2916): a reader blocked in a blocking open of the FIFO,
+               as the stock FFmpeg CLI is, raises no inotify IN_OPEN event
+               until a writer opens it, so an event wait would never attach it
+               (measured on Linux 7.0.0-48-generic, 2026-12-23). */
             struct timespec idle = {.tv_sec = 0, .tv_nsec = 50000000L};
             nanosleep(&idle, NULL);
             return 0;

@@ -64,6 +64,14 @@ fn t2923_stalled_fifo_reader_cannot_hold_pause_mode_change_or_shutdown() {
 }
 
 #[test]
+fn t2916_open_retry_attaches_a_reader_blocked_in_open() {
+    eprint!(
+        "{}",
+        run_capture_fixture("fifo_blocking_reader_test.c", &["-Wl,--wrap=nanosleep"])
+    );
+}
+
+#[test]
 fn t1709_cadence_policy_needs_no_native_adapter() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let directory = tempfile::tempdir().unwrap();

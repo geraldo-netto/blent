@@ -635,7 +635,14 @@ transitions until the 250 ms recheck, which remains only as a backstop. A token
 that invalidated nothing costs one retry of the same frame. Signal handlers
 still only store the shutdown flag. The helper does not start a FIFO writer
 when this descriptor cannot be created. Startup without a reader still retries every
-50 ms, and capture without a mode still uses its 100 ms fallback.
+50 ms, and capture without a mode still uses its 100 ms fallback. The open retry
+is retained deliberately (T2916): a reader blocked in a blocking `open` of the
+FIFO, which is how the stock FFmpeg CLI opens its input, raises no inotify
+`IN_OPEN` event until a writer opens the FIFO, so an event wait would never
+attach it. Measured evidence: a scratch probe on Linux 7.0.0-48-generic on
+2026-12-23 saw no event from a blocked reader within 500 ms, one immediately
+from a nonblocking reader, and a successful nonblocking writer open against the
+blocked reader. The retry therefore attaches such a reader at its next attempt.
 
 The optional Rust encoder polls data readiness with a latched `eventfd` stop
 signal. A writerless FIFO can report persistent `POLLHUP`, so that state waits
