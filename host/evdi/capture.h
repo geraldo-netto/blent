@@ -40,7 +40,6 @@ typedef struct {
     int fb_size;
     int mode_w;
     int mode_h;
-    int mode_bpp;
     int mode_stride;
     int have_mode;
     int dpms_on;
@@ -56,7 +55,7 @@ typedef struct {
 } capture_context_t;
 #define CAPTURE_INITIALIZER(exchange, pool, stop) { .frames = (exchange), \
     .conversion = (pool), .running = (stop), .handle = EVDI_INVALID_HANDLE, \
-    .device_index = -1, .mode_bpp = 4, .scale = 1, .fps = 60 }
+    .device_index = -1, .scale = 1, .fps = 60 }
 
 int capture_run(capture_context_t *capture, evdi_handle handle);
 #endif

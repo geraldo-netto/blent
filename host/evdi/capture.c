@@ -15,6 +15,10 @@
  * num_rects parameter is output-only. A saturated report invalidates all pixels. */
 enum { EVDI_DAMAGE_CAPACITY = 16 };
 
+/* Every admitted framebuffer format packs four bytes per pixel. Validation,
+ * geometry and normalization share this one size. */
+enum { CAPTURE_PIXEL_BYTES = 4 };
+
 static void on_dpms(int dpms_mode, void *user_data) {
     capture_context_t *capture = user_data;
     capture_cadence_wake(&capture->cadence);
@@ -160,7 +164,7 @@ static const drm_pixel_format_t *describe_drm_format(uint32_t fourcc)
 static const drm_pixel_format_t *validate_frame_format(capture_context_t *capture, struct evdi_mode mode)
 {
     const drm_pixel_format_t *format = describe_drm_format(mode.pixel_format);
-    if (mode.bits_per_pixel != 32 || !format)
+    if (mode.bits_per_pixel != CAPTURE_PIXEL_BYTES * 8 || !format)
     {
         fprintf(stderr, "[evdi-helper] Unsupported framebuffer format; need XRGB/ARGB/XBGR/ABGR8888\n");
         reject_mode(capture);
@@ -173,8 +177,8 @@ static int validate_mode_dimensions(capture_context_t *capture, struct evdi_mode
     /* Each output chroma sample reads a complete 2*scale source block.
        Enlarging a tiny output to 2x2 would read outside the source image. */
     if (capture->scale < 1 || capture->scale > 4 || mode.width < 2 * capture->scale || mode.height < 2 * capture->scale ||
-            mode.width > (INT_MAX - 63) / 4 ||
-            (((long long)mode.width * 4 + 63) & ~63LL) * mode.height > INT_MAX) {
+            mode.width > (INT_MAX - 63) / CAPTURE_PIXEL_BYTES ||
+            (((long long)mode.width * CAPTURE_PIXEL_BYTES + 63) & ~63LL) * mode.height > INT_MAX) {
         fprintf(stderr, "[evdi-helper] Mode dimensions cannot be safely converted at scale %d\n", capture->scale);
         reject_mode(capture);
         return 0;
@@ -209,13 +213,11 @@ static int configure_mode_geometry(capture_context_t *capture, struct evdi_mode 
     int new_swap_rb = order == PIXEL_RGBA;
     int new_w = mode.width;
     int new_h = mode.height;
-    int new_bpp = mode.bits_per_pixel / 8;
-    if (new_bpp < 1) new_bpp = 4;
 
     /* Same geometry (KWin re-applying the mode)? Keep everything as-is.
        Re-registering on every event is what crashed libevdi before. */
     if (capture->buffer_registered && new_w == capture->mode_w && new_h == capture->mode_h
-            && new_bpp == capture->mode_bpp && new_swap_rb == capture->swap_rb) {
+            && new_swap_rb == capture->swap_rb) {
         fprintf(stderr, "[evdi-helper] Mode unchanged, keeping buffer\n");
         capture_cadence_wake(&capture->cadence);
         return 0;
@@ -227,9 +229,8 @@ static int configure_mode_geometry(capture_context_t *capture, struct evdi_mode 
     capture->cursor.order = capture_pixel_order(capture);
     capture->mode_w = new_w;
     capture->mode_h = new_h;
-    capture->mode_bpp = new_bpp;
 
-    int row_bytes = capture->mode_w * capture->mode_bpp;
+    int row_bytes = capture->mode_w * CAPTURE_PIXEL_BYTES;
     int aligned_stride = (row_bytes + 63) & ~63;  /* DRM buffers are 64-byte aligned */
     capture->mode_stride = aligned_stride;
     capture->fb_size = capture->mode_stride * capture->mode_h;
@@ -343,7 +344,7 @@ static void on_mode_changed(struct evdi_mode mode, void *user_data)
     capture->have_mode = 1;
     capture_cadence_wake(&capture->cadence);
     fprintf(stderr, "[evdi-helper] Buffer 0 registered: %dx%d stride=%d (row_bytes=%d)\n",
-            capture->mode_w, capture->mode_h, buf.stride, capture->mode_w * capture->mode_bpp);
+            capture->mode_w, capture->mode_h, buf.stride, capture->mode_w * CAPTURE_PIXEL_BYTES);
 }
 
 static void normalize_framebuffer_rect(capture_context_t *capture, struct evdi_rect rect) {
@@ -351,7 +352,7 @@ static void normalize_framebuffer_rect(capture_context_t *capture, struct evdi_r
     pixel_span_t y = pixel_span_clipped(rect.y1, rect.y2, capture->mode_h);
     if (x.begin == x.end) return;
     for (int row = y.begin; row < y.end; row++) {
-        size_t offset = (size_t)row * capture->mode_stride + (size_t)x.begin * 4;
+        size_t offset = (size_t)row * capture->mode_stride + (size_t)x.begin * CAPTURE_PIXEL_BYTES;
         conv_copy_rgba_to_bgra(capture->framebuffer + offset,
             capture->native_framebuffer + offset, (size_t)(x.end - x.begin));
     }
