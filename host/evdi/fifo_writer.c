@@ -100,14 +100,17 @@ int fifo_writer_open(fifo_writer_t *fifo) {
 }
 
 /* Writer thread: sends the most recent frame, woken by the grabber rather than
-   by a timer, and rate-limited so it never exceeds the target fps.
+   by a timer, and paced against an absolute schedule at the target fps. A
+   writer up to one frame period late keeps its slot, so one frame may follow
+   its predecessor by less than a period. Any three consecutive frames span
+   at least one period, and a longer delay restarts the schedule (T2914).
 
    The previous version free-ran on clock_nanosleep, entirely independent of
    when a frame was actually grabbed. A frame published just after a tick had to
    wait a whole period before being sent — half a frame of pure added latency on
    average, for nothing. Waiting on the condition variable removes that: the
-   frame goes out as soon as it exists, and the minimum-interval check below
-   still caps the rate.
+   frame goes out as soon as it exists, and the schedule in writer.c still
+   bounds the rate as stated above.
 
    FIFO backpressure never stalls capture, and the FIFO is reopened
    automatically when the encoder restarts. */

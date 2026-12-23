@@ -606,7 +606,13 @@ moved. A grab, mode or reader-refresh frame published meanwhile carries the
 cursor and retires the request; without a reader the request is dropped and
 the recorded damage waits for the next frame.
 
-`writer.c` owns FIFO pacing and idle keepalives. `fifo_writer.c` owns the active
+`writer.c` owns FIFO pacing and idle keepalives. Pacing follows an absolute
+schedule at the target FPS, so write and wait time do not slow the stream. A
+write up to one frame period late keeps its slot, which lets the next frame
+follow it by less than a period; a write more than one period late restarts
+the schedule from the current time (T2914). Any three consecutive frames
+therefore span at least one period: the stream can carry one catch-up frame
+after a delay, never a burst. `fifo_writer.c` owns the active
 descriptor and quarantined inode/descriptor, retaining the same `FIFO_RESET`
 contract with the Rust supervisor. Shutdown joins the writer and conversion
 workers before freeing their buffers. These ownership interfaces retain mutexes,

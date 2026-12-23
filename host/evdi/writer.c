@@ -123,11 +123,15 @@ static void pace_writer(writer_state_t *state)
     /* Rate limit against an absolute schedule, never against "now".
        Rebasing on now would add the wait and write time to every period,
        so the stream drifts slower than the target — measured as 58fps
-       against a 60fps target, with ffmpeg reporting speed=0.97x. */
+       against a 60fps target, with ffmpeg reporting speed=0.97x.
+       Catch-up is limited to one period (T2914). A write up to one period
+       late keeps its slot, so only the next frame may follow it early. A
+       later write restarts the schedule from now. Any three consecutive
+       frames therefore span at least one period. */
     struct timespec now = monotonic_now();
     struct timespec *next = &state->frame.not_before;
     long long late_ns = (now.tv_sec - next->tv_sec) * 1000000000LL + now.tv_nsec - next->tv_nsec;
-    if (late_ns > 4 * (long long)state->period_ns)
+    if (late_ns > (long long)state->period_ns)
         *next = now;
     add_period(next, state->period_ns);
 }
