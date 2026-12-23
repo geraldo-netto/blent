@@ -15,6 +15,7 @@ typedef struct {
     int conversion_threads; /* zero uses the affinity budget */
     int scale;
     int fps;
+    int idle_read_max_ms;
     int normalize_rgba;
     conv_simd_t simd;
     int invalid;

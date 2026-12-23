@@ -898,3 +898,26 @@ fn t2926_startup_reports_a_different_libevdi_once_and_continues() {
         assert_eq!(warnings, expected, "T2926 {case}: {log}");
     }
 }
+
+#[test]
+fn t2917_idle_read_interval_is_bounded_and_reaches_the_cadence() {
+    let harness = Harness::build("T2917");
+    for case in ["T2917-option", "T2917-applied"] {
+        harness.run(case);
+    }
+}
+
+#[test]
+fn t2917_helper_usage_matches_the_shared_idle_read_limits() {
+    let output = Harness::build("T1610").output("T1610-usage");
+    assert!(output.status.success());
+    let text = String::from_utf8(output.stderr).unwrap();
+    assert!(
+        text.contains(&format!(
+            "[--idle-read-max-ms <{}-{}>]",
+            blent_config::model::IDLE_READ_MAX_MS.start(),
+            blent_config::model::IDLE_READ_MAX_MS.end()
+        )),
+        "T2917: {text}"
+    );
+}

@@ -51,6 +51,8 @@ void capture_cadence_empty(capture_cadence_t *cadence, long long now_ns)
         delay = 500;
     else
         delay = 1000;
+    if (cadence->idle_max_ms > 0 && delay > cadence->idle_max_ms)
+        delay = cadence->idle_max_ms;
     cadence->idle_delay_ms = delay;
     cadence->idle_until_ns = now_ns + (long long)delay * 1000000;
 }

@@ -1799,6 +1799,7 @@ static void test_t415_rounding(void) {
 #include "device_wait_deadline.c"
 #include "library_version.c"
 #include "helper_numeric_options.c"
+#include "helper_idle_read.c"
 #include "capture_pause.c"
 #include "display_progress.c"
 #include "capture_diagnostics.c"
@@ -1906,6 +1907,8 @@ int main(int argc, char **argv)
         {"T1610-numeric", test_t1610_numeric_options},
         {"T1610-descriptors", test_t1610_descriptor_options},
         {"T1610-usage", test_t1610_usage},
+        {"T2917-option", test_t2917_option},
+        {"T2917-applied", test_t2917_applied},
         {"T2925-grammar", test_t2925_numeric_grammar},
         {"T2925-repeated", test_t2925_repeated_options},
         {"T751", test_t751},

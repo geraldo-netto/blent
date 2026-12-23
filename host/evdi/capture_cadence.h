@@ -13,6 +13,7 @@ typedef struct
     long long idle_until_ns;
     long long next_request_ns;
     int idle_delay_ms;
+    int idle_max_ms; /* zero uses the 1000 ms default */
     long long last_fallback_grab_ms;
 } capture_cadence_t;
 
@@ -27,7 +28,7 @@ long long capture_period_ns(int fps);
 void capture_cadence_schedule(capture_cadence_t *cadence, long long now_ns, long long period_ns);
 int capture_request_wait_ms(const capture_cadence_t *cadence, long long now_ns);
 /* Active dirty reads run at the configured FPS. After 250 ms without damage,
- * idle reads back off to one per second. Activity restores the frame clock. */
+ * idle reads back off to one per idle_max_ms. Activity restores the frame clock. */
 void capture_cadence_wake(capture_cadence_t *cadence);
 void capture_cadence_empty(capture_cadence_t *cadence, long long now_ns);
 long long capture_publication_interval_us(const capture_publication_t *publication, int fps);

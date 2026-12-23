@@ -77,6 +77,30 @@ fn t474_helper_command_forwards_conversion_capacity() {
         assert_eq!(args[position + 1], count.to_string());
     }
 }
+
+#[test]
+fn t2917_helper_command_forwards_the_idle_read_interval() {
+    let dir = tempfile::tempdir().unwrap();
+    for (settings, expected) in [("", "1000"), ("idle_read_max_ms = 100", "100")] {
+        let settings: blent_config::FileConfig = toml::from_str(settings).unwrap();
+        let config = CaptureConfig::for_daemon(
+            &settings,
+            "/never/execute/helper".into(),
+            Some(dir.path().join("edid")),
+        );
+        let command = test_manager()
+            .helper
+            .command(&config, &dir.path().join("fifo"))
+            .unwrap();
+        let args: Vec<_> = command.as_std().get_args().collect();
+        let position = args
+            .iter()
+            .position(|arg| *arg == "--idle-read-max-ms")
+            .unwrap();
+        assert_eq!(args[position + 1], expected);
+    }
+}
+
 #[tokio::test]
 async fn t347_helper_receives_the_original_edid_filename() {
     use std::os::unix::{ffi::OsStringExt, fs::PermissionsExt};

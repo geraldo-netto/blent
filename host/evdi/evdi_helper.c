@@ -244,6 +244,7 @@ static void apply_helper_options(const helper_options_t *options)
 {
     g_capture.fps = options->fps;
     g_capture.scale = options->scale;
+    g_capture.cadence.idle_max_ms = options->idle_read_max_ms;
     g_capture.normalize_rgba = options->normalize_rgba;
     g_conversion.simd = options->simd;
     g_fifo.capacity_path = options->pipe_size_path;

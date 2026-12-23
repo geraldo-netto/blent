@@ -601,9 +601,12 @@ files separately, while the existing injected-syscall harness retains the full
 helper regressions, including sanitizer checks and FIFO recovery integration.
 
 T405 replaces avoidable periodic checks with event or deadline waits. Capture reads dirty rectangles from registered buffer 0 at the configured FPS.
-After 250 ms of empty reads, idle checks back off through 250, 500 and 1000 ms.
+After 250 ms of empty reads, idle checks back off through 250, 500 and 1000 ms,
+each capped at the configured `idle_read_max_ms` (100–1000, default 1000).
 A changed frame or a cursor, mode, power or resume event restores the active cadence.
 A change without such an event can take up to one idle interval to be sampled.
+A lower maximum shortens that first-update delay after a static screen and
+causes more idle wakeups: up to ten reads per second at 100 ms against one at 1000 ms.
 A writer with a cached frame waits
 until the 200 ms keepalive deadline, while one without a cached frame waits for
 publication or shutdown. Native FIFO writes try nonblocking output first and

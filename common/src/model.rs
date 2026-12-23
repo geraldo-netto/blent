@@ -6,6 +6,8 @@ mod cache_tests;
 #[cfg(test)]
 mod diagnostic_tests;
 #[cfg(test)]
+mod idle_read_tests;
+#[cfg(test)]
 mod media_tests;
 mod merge;
 #[cfg(test)]
@@ -78,6 +80,9 @@ pub fn ffmpeg_encoder_name(name: &str) -> &str {
 pub fn supported_encoder(name: &str) -> bool {
     name == "auto" || crate::encoding::find(name).is_some()
 }
+
+/// Longest wait in milliseconds between dirty reads of an unchanged screen.
+pub const IDLE_READ_MAX_MS: std::ops::RangeInclusive<u32> = 100..=1000;
 
 pub const PIPE_CAPACITIES_MIB: [u32; 4] = [1, 2, 4, 8];
 pub const MAX_CONVERSION_THREADS: u32 = 128;
@@ -173,6 +178,9 @@ pub struct FileConfig {
     pub tuning_cache_entries: u32,
     /// Opt-in measured sparse cadence for the current encoder/decoder session.
     pub adaptive_idle: bool,
+    /// Longest Linux idle dirty-read interval. Lower values sample the first
+    /// change after a static screen sooner, at the cost of more idle wakeups.
+    pub idle_read_max_ms: u32,
     /// Portable preferences; native host observation integration is separate.
     pub host_activity: crate::host_activity::Settings,
     /// Raw capture transport. Shared memory requires a validated native adapter.
@@ -265,6 +273,7 @@ impl Default for FileConfig {
             calibration_generation: 0,
             tuning_cache_entries: DEFAULT_TUNING_CACHE_ENTRIES,
             adaptive_idle: false,
+            idle_read_max_ms: *IDLE_READ_MAX_MS.end(),
             host_activity: Default::default(),
             raw_transport: Default::default(),
             raw_slots: 4,
@@ -352,6 +361,13 @@ impl FileConfig {
             "Tuning cache entries must be between {} and {}",
             TUNING_CACHE_ENTRIES.start(),
             TUNING_CACHE_ENTRIES.end()
+        );
+        anyhow::ensure!(
+            IDLE_READ_MAX_MS.contains(&self.idle_read_max_ms),
+            "idle_read_max_ms must be between {} and {}, not {}",
+            IDLE_READ_MAX_MS.start(),
+            IDLE_READ_MAX_MS.end(),
+            self.idle_read_max_ms
         );
         self.validate_input_mode()?;
         anyhow::ensure!(

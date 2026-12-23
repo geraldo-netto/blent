@@ -425,6 +425,11 @@ Stopping cancels retry admission; it does not discard unsettled native ownership
 
 ### Other controls
 
+- **Idle screen reads** — `idle_read_max_ms` in `config.toml` limits how long
+  Linux capture waits between screen reads while nothing changes: 100–1000 ms,
+  default 1000. A lower value can show the first change after a static screen sooner; it also wakes the
+  capture helper more often. There is no desktop control. A value outside the
+  range stops startup with an explanation. Restart Blent after changing it.
 - **Battery saver** — an opt-in Android setting that preserves brightness,
   refresh rate and stream settings. It releases unnecessary CPU/Wi-Fi locks on
   USB or while waiting, while retaining the network lock for active network

@@ -21,7 +21,8 @@ static int numeric_argument(const char *text, int negative, int *value)
 
 /* Native CLI boundary for the shared product FPS contract. The permanent
  * T1610 cross-language test checks these against blent_config's public limits. */
-enum { HELPER_MIN_FPS = 10, HELPER_MAX_FPS = 90, HELPER_MAX_SCALE = 4 };
+enum { HELPER_MIN_FPS = 10, HELPER_MAX_FPS = 90, HELPER_MAX_SCALE = 4,
+       HELPER_MIN_IDLE_READ_MS = 100, HELPER_MAX_IDLE_READ_MS = 1000 };
 
 static int set_bounded_option(int *target, const char *value, int low, int high)
 {
@@ -42,6 +43,9 @@ static int set_numeric_option(helper_options_t *options, const char *name, const
         return set_bounded_option(&options->scale, value, 1, HELPER_MAX_SCALE);
     if (!strcmp(name, "--fps"))
         return set_bounded_option(&options->fps, value, HELPER_MIN_FPS, HELPER_MAX_FPS);
+    if (!strcmp(name, "--idle-read-max-ms"))
+        return set_bounded_option(&options->idle_read_max_ms, value,
+                                  HELPER_MIN_IDLE_READ_MS, HELPER_MAX_IDLE_READ_MS);
     return 0;
 }
 
@@ -83,6 +87,7 @@ helper_options_t parse_helper_options(int argc, char *argv[])
         .preferred_card = -1,
         .fps = 60,
         .scale = 1,
+        .idle_read_max_ms = HELPER_MAX_IDLE_READ_MS,
     };
     for (int i = 1; i < argc; i++)
     {
@@ -151,7 +156,9 @@ void print_helper_usage(const char *program)
             "[--capture-socket-fd <3..%d>] [--capture-activity-fd <3..%d>] "
             "[--fps <%d-%d>] [--scale <1-%d>] [--card <-1..%d>] "
             "[--preferred-card <-1..%d>] [--pipe-size-file <path>] "
-            "[--idle-control-file <path>] [--conversion-threads <0-%d>]\n",
+            "[--idle-control-file <path>] [--conversion-threads <0-%d>] "
+            "[--idle-read-max-ms <%d-%d>]\n",
             program, INT_MAX, INT_MAX, HELPER_MIN_FPS, HELPER_MAX_FPS,
-            HELPER_MAX_SCALE, INT_MAX, INT_MAX, MAX_CONV_THREADS);
+            HELPER_MAX_SCALE, INT_MAX, INT_MAX, MAX_CONV_THREADS,
+            HELPER_MIN_IDLE_READ_MS, HELPER_MAX_IDLE_READ_MS);
 }

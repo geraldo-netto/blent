@@ -123,7 +123,7 @@ destination atomically. Use `make clean` after replacing tools hidden behind
 a compiler wrapper or changing the compiler's internal tools in place.
 
 Direct helper invocation uses FPS 10–90, scale 1–4, conversion workers 0–128
-(0 selects automatic capacity), and card indices -1 through INT_MAX (-1 selects
+(0 selects automatic capacity), maximum idle read interval 100–1000 ms, and card indices -1 through INT_MAX (-1 selects
 automatic acquisition). Inherited capture/control descriptors must be at least 3.
 Numbers are plain decimal digits, with one minus sign only for the card indices;
 each option may be given once.
@@ -392,6 +392,7 @@ them. See the [settings guide](settings.md) for paths and user controls.
 | `encoder_workers` | 0 (Auto) | Software H.264 workers: Auto compares 1/2/4 with the CLI Auto encoder; manual 1–128. One worker remains fallback; explicit restart required |
 | `conversion_threads` | 0 (Auto) | Linux conversion capacity per helper: 1–128 participants including the caller; explicit restart required |
 | `adaptive_idle` | false | Experimental Linux CLI capture: measure the current automatic encoder/named decoder before trying 2 idle updates/s; fall back to 5 on missing or worse evidence. Motion retains `fps`; explicit restart required. |
+| `idle_read_max_ms` | 1000 | Linux, configuration file only: longest wait in milliseconds between screen reads while nothing changes, 100–1000. Lower values can show the first change after a static screen sooner but wake the capture helper more often. Values outside the range are refused at startup; explicit restart required |
 | `position` / `pen_only` | `right` / false | Placement / graphics-tablet mode |
 | `cursor_scope` | `continuous` | Pointer drawing on composited X11: `continuous` (Blent, every screen), `surface` (Blent, tablet output only) or `native` (display server); other values are rejected; explicit restart required |
 | `ten_bit` | false | HEVC FFmpeg path only; not HDR |

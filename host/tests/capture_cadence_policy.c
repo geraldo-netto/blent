@@ -80,6 +80,36 @@ static void idle_bounds(void)
     }
 }
 
+/* T2917: every backoff step is capped at the configured maximum. */
+static void idle_maximum(void)
+{
+    static const struct { int maximum; int waits[5]; } cases[] = {
+        {100, {100, 100, 100, 100, 100}}, {250, {250, 250, 250, 250, 250}},
+        {300, {250, 300, 300, 300, 300}}, {500, {250, 500, 500, 500, 500}},
+        {1000, {250, 500, 1000, 1000, 1000}},
+    };
+    for (unsigned i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)
+    {
+        capture_cadence_t cadence = {.idle_max_ms = cases[i].maximum};
+        for (int phase = 0; phase < 2; phase++)
+        {
+            long long now = 1000000000;
+            capture_cadence_empty(&cadence, now);
+            assert(cadence.idle_until_ns == 0);
+            now += 250000000;
+            for (unsigned step = 0; step < 5; step++)
+            {
+                capture_cadence_empty(&cadence, now);
+                assert(capture_request_wait_ms(&cadence, now) == cases[i].waits[step] &&
+                       "T2917: idle backoff ignored the configured maximum");
+                now += cases[i].waits[step] * 1000000LL;
+            }
+            capture_cadence_wake(&cadence);
+            assert(cadence.idle_max_ms == cases[i].maximum);
+        }
+    }
+}
+
 static void publication(void)
 {
     capture_publication_t publication = {.sent_us = 1000000};
@@ -104,6 +134,7 @@ int main(void)
     t1689_poll_rounding();
     idle_deadlines();
     idle_bounds();
+    idle_maximum();
     publication();
     return 0;
 }

@@ -376,6 +376,7 @@ impl HelperProcess {
         if config.geometry.stream_scale > 1 {
             cmd.args(["--scale", &config.geometry.stream_scale.to_string()]);
         }
+        cmd.args(["--idle-read-max-ms", &config.idle_read_max_ms.to_string()]);
 
         cmd.arg("--capture-fifo").arg(fifo);
         if config.adaptive_idle && !cfg!(feature = "inproc-encoder") {

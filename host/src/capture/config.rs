@@ -24,6 +24,8 @@ pub struct CaptureConfig {
     pub quality: u32,
     /// Maximum Linux conversion participants including the caller; 0 = Auto.
     pub conversion_threads: u32,
+    /// Longest helper wait between dirty reads of an unchanged screen.
+    pub idle_read_max_ms: u32,
     pub encoder_workers: u32,
     pub selected_workers: u32,
     /// Which edge of the existing desktop the virtual screen sits against.
@@ -70,6 +72,7 @@ impl CaptureConfig {
                 stream_scale: effective.stream_scale,
             },
             conversion_threads: effective.conversion_threads,
+            idle_read_max_ms: effective.idle_read_max_ms,
             encoder_workers: effective.encoder_workers,
             selected_workers: 0,
             position: blent_config::Position::parse_or_default(&effective.position),
@@ -158,6 +161,7 @@ impl Default for CaptureConfig {
             bitrate: 20000,
             quality: crate::config::DEFAULT_QUALITY,
             conversion_threads: 0,
+            idle_read_max_ms: *blent_config::model::IDLE_READ_MAX_MS.end(),
             encoder_workers: 0,
             selected_workers: 0,
             position: crate::config::Position::Right,
