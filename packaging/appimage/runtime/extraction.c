@@ -10,6 +10,7 @@
 #include <string.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 /* Current Blent bundles admit at most 63 nested directories. The pinned musl
@@ -17,6 +18,28 @@
  * mistaken for a successful release. The root pin is one additional descriptor. */
 #define BLENT_CLEANUP_DESCRIPTORS 64
 #define BLENT_EXEC_ERROR 127
+
+/* extract_appimage has no owner parameter, and the blocked signals are process
+ * state: the one admitted owner is reachable here from begin until release. */
+static struct blent_extraction *extraction_admitted;
+
+/* T2973: a stop the caller ignores is not a stop for the runtime either. It
+ * stays pending and is forwarded to the child, which inherits that choice. An
+ * unreadable action counts as a stop. */
+static void extraction_stops(struct blent_extraction *owner)
+{
+    static const int stops[] = {SIGTERM, SIGINT, SIGHUP};
+    sigemptyset(&owner->stops);
+    owner->stop = 0;
+    for (size_t i = 0; i < sizeof(stops) / sizeof(stops[0]); ++i)
+    {
+        struct sigaction current;
+        if (sigaction(stops[i], NULL, &current) < 0 || current.sa_handler != SIG_IGN)
+        {
+            sigaddset(&owner->stops, stops[i]);
+        }
+    }
+}
 
 static int extraction_signals(struct blent_extraction *owner)
 {
@@ -36,6 +59,7 @@ static int extraction_signals(struct blent_extraction *owner)
         sigprocmask(SIG_SETMASK, &owner->previous_mask, NULL);
         return -1;
     }
+    extraction_stops(owner);
     return 0;
 }
 
@@ -86,6 +110,10 @@ static int extraction_release(struct blent_extraction *owner)
     free(owner->path);
     owner->path = NULL;
     owner->phase = BLENT_EXTRACTION_CLOSED;
+    if (extraction_admitted == owner)
+    {
+        extraction_admitted = NULL;
+    }
     int restored = extraction_restore(owner);
     return result < 0 || restored < 0 ? -1 : 0;
 }
@@ -123,7 +151,33 @@ int blent_extraction_begin(struct blent_extraction *owner, const char *temporary
         return -1;
     }
     owner->phase = BLENT_EXTRACTION_READY;
+    extraction_admitted = owner;
     return 0;
+}
+
+/* T2973: before the spawn no child exists to receive a forwarded stop, so the
+ * owner consumes it here and never starts one. The poll does not wait. Any
+ * failure, including EAGAIN, consumes nothing: a signal that is still pending
+ * is forwarded by blent_extraction_wait as before. */
+static bool extraction_stop(struct blent_extraction *owner)
+{
+    if (owner->stop == 0)
+    {
+        const struct timespec immediately = {0, 0};
+        int event = sigtimedwait(&owner->stops, NULL, &immediately);
+        if (event > 0)
+        {
+            owner->stop = event;
+            fprintf(stderr, "Stopped by signal %d during extraction; AppRun is not started\n", event);
+        }
+    }
+    return owner->stop != 0;
+}
+
+bool blent_extraction_stopped(void)
+{
+    struct blent_extraction *owner = extraction_admitted;
+    return owner != NULL && owner->phase == BLENT_EXTRACTION_READY && extraction_stop(owner);
 }
 
 pid_t blent_extraction_spawn(struct blent_extraction *owner)
@@ -131,6 +185,11 @@ pid_t blent_extraction_spawn(struct blent_extraction *owner)
     if (owner->phase != BLENT_EXTRACTION_READY)
     {
         errno = EINVAL;
+        return -1;
+    }
+    if (extraction_stop(owner))
+    {
+        errno = ECANCELED;
         return -1;
     }
     pid_t child = fork();

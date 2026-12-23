@@ -14,7 +14,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
-enum fault { NONE, MASK, ACTION, ALLOCATE, CREATE, OPEN, CLOSE, FORK, WAIT, SIGNAL, KILL, STAT, LSTAT, WALK, REMOVE };
+enum fault { NONE, MASK, ACTION, QUERY, ALLOCATE, CREATE, OPEN, CLOSE, FORK, WAIT, SIGNAL, POLL, KILL, STAT, LSTAT, WALK, REMOVE };
 static enum fault injected;
 static bool fault(enum fault point)
 {
@@ -34,7 +34,7 @@ static int test_mask(int how, const sigset_t *set, sigset_t *old)
 
 static int test_action(int sig, const struct sigaction *action, struct sigaction *old)
 {
-    return fault(ACTION) ? -1 : sigaction(sig, action, old);
+    return fault(action == NULL ? QUERY : ACTION) ? -1 : sigaction(sig, action, old);
 }
 
 static int test_close(int fd)
@@ -73,6 +73,11 @@ static int test_signal(const sigset_t *set, siginfo_t *info)
     return fault(SIGNAL) ? -1 : sigwaitinfo(set, info);
 }
 
+static int test_poll(const sigset_t *set, siginfo_t *info, const struct timespec *timeout)
+{
+    return fault(POLL) ? -1 : sigtimedwait(set, info, timeout);
+}
+
 static int test_kill(pid_t pid, int sig)
 {
     return fault(KILL) ? -1 : kill(pid, sig);
@@ -107,6 +112,7 @@ static int test_remove(const char *path)
 #define fork test_fork
 #define waitpid test_wait
 #define sigwaitinfo test_signal
+#define sigtimedwait test_poll
 #define kill test_kill
 #define fstat test_stat
 #define lstat test_lstat
@@ -121,12 +127,12 @@ static int test_remove(const char *path)
 
 static const char *temporary;
 
-static struct blent_extraction begin(void)
+/* T2973: admission registers the owner's address, so it is admitted in place. */
+static void begin(struct blent_extraction *owner)
 {
-    struct blent_extraction owner = {0};
-    assert(blent_extraction_begin(&owner, temporary) == 0);
-    assert(owner.phase == BLENT_EXTRACTION_READY);
-    return owner; /* Test-only transfer before any borrow or fork. */
+    *owner = (struct blent_extraction){0};
+    assert(blent_extraction_begin(owner, temporary) == 0);
+    assert(owner->phase == BLENT_EXTRACTION_READY);
 }
 
 static void invalid_states(void)
@@ -158,7 +164,8 @@ static void begin_faults(void)
 
 static void cleanup_entries(void)
 {
-    struct blent_extraction owner = begin();
+    struct blent_extraction owner;
+    begin(&owner);
     char child[4096];
     snprintf(child, sizeof(child), "%s/file", owner.path);
     FILE *file = fopen(child, "w");
@@ -182,7 +189,8 @@ static void cleanup_faults(void)
     const enum fault points[] = {STAT, LSTAT, WALK, REMOVE, CLOSE, ACTION, MASK};
     for (size_t i = 0; i < sizeof(points) / sizeof(points[0]); ++i)
     {
-        struct blent_extraction owner = begin();
+        struct blent_extraction owner;
+        begin(&owner);
         char *path = strdup(owner.path);
         injected = points[i];
         assert(blent_extraction_finish(&owner, 0) == 127);
@@ -198,7 +206,8 @@ static void cleanup_faults(void)
 
 static void replaced_identity(void)
 {
-    struct blent_extraction owner = begin();
+    struct blent_extraction owner;
+    begin(&owner);
     char *old = strdup(owner.path);
     char moved[4096];
     snprintf(moved, sizeof(moved), "%s-moved", old);
@@ -212,7 +221,8 @@ static void replaced_identity(void)
 
 static void retained_choice(void)
 {
-    struct blent_extraction owner = begin();
+    struct blent_extraction owner;
+    begin(&owner);
     char *path = strdup(owner.path);
     assert(setenv("NO_CLEANUP", "1", 1) == 0);
     assert(blent_extraction_finish(&owner, 0) == 0);
@@ -223,7 +233,8 @@ static void retained_choice(void)
 
 static void child_case(enum fault point, bool signalled)
 {
-    struct blent_extraction owner = begin();
+    struct blent_extraction owner;
+    begin(&owner);
     pid_t child = blent_extraction_spawn(&owner);
     assert(child >= 0);
     if (child == 0)
@@ -246,7 +257,8 @@ static void child_case(enum fault point, bool signalled)
 
 static void fork_failure(void)
 {
-    struct blent_extraction owner = begin();
+    struct blent_extraction owner;
+    begin(&owner);
     injected = FORK;
     assert(blent_extraction_spawn(&owner) == -1);
     assert(blent_extraction_finish(&owner, 0) == 0);
@@ -254,7 +266,8 @@ static void fork_failure(void)
 
 static void child_release_failure(void)
 {
-    struct blent_extraction owner = begin();
+    struct blent_extraction owner;
+    begin(&owner);
     pid_t child = blent_extraction_spawn(&owner);
     assert(child >= 0);
     if (child == 0)
@@ -264,6 +277,151 @@ static void child_release_failure(void)
     }
     assert(blent_extraction_wait(&owner) == 0);
     assert(blent_extraction_finish(&owner, 0) == 0);
+}
+
+/* T2973: a stop that arrived during extraction must not start AppRun. */
+static void stop_before_spawn(int stop)
+{
+    struct blent_extraction owner;
+    begin(&owner);
+    char *path = strdup(owner.path);
+    assert(kill(getpid(), stop) == 0);
+    errno = 0;
+    pid_t child = blent_extraction_spawn(&owner);
+    int failure = errno;
+    if (child == 0)
+    {
+        _exit(0); /* Only the unfixed runtime reaches this child. */
+    }
+    assert(child == -1 && failure == ECANCELED);
+    assert(owner.phase == BLENT_EXTRACTION_READY);
+    assert(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
+    assert(blent_extraction_finish(&owner, 127) == 127);
+    struct stat metadata;
+    assert(lstat(path, &metadata) == -1 && errno == ENOENT);
+    free(path);
+    /* The stop was consumed, and the caller's mask and SIGCHLD action are back. */
+    sigset_t state;
+    assert(sigpending(&state) == 0 && !sigismember(&state, stop));
+    assert(sigprocmask(SIG_SETMASK, NULL, &state) == 0);
+    assert(!sigismember(&state, stop) && !sigismember(&state, SIGCHLD));
+    struct sigaction action;
+    assert(sigaction(SIGCHLD, NULL, &action) == 0 && action.sa_handler == SIG_DFL);
+}
+
+static bool pending(int stop)
+{
+    sigset_t state;
+    assert(sigpending(&state) == 0);
+    return sigismember(&state, stop) == 1;
+}
+
+/* T2973: the runtime asks before every extracted entry; the answer is sticky. */
+static void stop_between_entries(void)
+{
+    struct blent_extraction owner;
+    begin(&owner);
+    assert(!blent_extraction_stopped() && owner.stop == 0);
+    assert(kill(getpid(), SIGINT) == 0);
+    injected = POLL; /* A failed poll consumes nothing and reports no stop. */
+    assert(!blent_extraction_stopped() && injected == NONE && pending(SIGINT));
+    assert(blent_extraction_stopped() && owner.stop == SIGINT && !pending(SIGINT));
+    assert(blent_extraction_stopped());
+    errno = 0;
+    assert(blent_extraction_spawn(&owner) == -1 && errno == ECANCELED);
+    assert(waitpid(-1, NULL, WNOHANG) == -1 && errno == ECHILD);
+    assert(blent_extraction_finish(&owner, 127) == 127);
+    assert(!blent_extraction_stopped());
+}
+
+/* T2973: only an admitted owner that has not spawned consumes a stop. */
+static void stop_outside_extraction(void)
+{
+    sigset_t stop;
+    sigset_t previous;
+    sigemptyset(&stop);
+    sigaddset(&stop, SIGTERM);
+    assert(sigprocmask(SIG_BLOCK, &stop, &previous) == 0);
+    assert(kill(getpid(), SIGTERM) == 0);
+    assert(!blent_extraction_stopped() && pending(SIGTERM));
+    int consumed = 0;
+    assert(sigwait(&stop, &consumed) == 0 && consumed == SIGTERM);
+    assert(sigprocmask(SIG_SETMASK, &previous, NULL) == 0);
+
+    struct blent_extraction owner;
+    begin(&owner);
+    pid_t child = blent_extraction_spawn(&owner);
+    assert(child >= 0);
+    if (child == 0)
+    {
+        assert(blent_extraction_child(&owner) == 0);
+        sleep(5);
+        _exit(11);
+    }
+    assert(kill(getpid(), SIGTERM) == 0);
+    assert(!blent_extraction_stopped() && pending(SIGTERM));
+    /* The existing wait forwards it: the default action ends the child. */
+    assert(blent_extraction_wait(&owner) == 127);
+    assert(blent_extraction_finish(&owner, 127) == 127);
+}
+
+static void ignore(int stop, struct sigaction *previous)
+{
+    struct sigaction action = {.sa_handler = SIG_IGN};
+    sigemptyset(&action.sa_mask);
+    assert(sigaction(stop, &action, previous) == 0);
+}
+
+static void hangup(int stop)
+{
+    (void)stop;
+    _exit(23);
+}
+
+/* T2973: a stop the caller ignores stays pending and still reaches the child. */
+static void ignored_stop_reaches_child(void)
+{
+    struct sigaction previous;
+    ignore(SIGHUP, &previous);
+    struct blent_extraction owner;
+    begin(&owner);
+    assert(!sigismember(&owner.stops, SIGHUP));
+    assert(sigismember(&owner.stops, SIGTERM) && sigismember(&owner.stops, SIGINT));
+    assert(kill(getpid(), SIGHUP) == 0);
+    assert(!blent_extraction_stopped() && pending(SIGHUP));
+    pid_t child = blent_extraction_spawn(&owner);
+    assert(child >= 0);
+    if (child == 0)
+    {
+        /* Still blocked here: the handler exists before the mask is restored. */
+        struct sigaction action = {.sa_handler = hangup};
+        sigemptyset(&action.sa_mask);
+        if (sigaction(SIGHUP, &action, NULL) < 0 || blent_extraction_child(&owner) < 0)
+        {
+            _exit(1);
+        }
+        sleep(5);
+        _exit(1);
+    }
+    assert(blent_extraction_wait(&owner) == 23);
+    assert(blent_extraction_finish(&owner, 23) == 23);
+    assert(sigaction(SIGHUP, &previous, NULL) == 0);
+}
+
+/* T2973: an action that cannot be read counts as a stop, even when ignored. */
+static void unreadable_action_stops(void)
+{
+    struct sigaction previous;
+    ignore(SIGTERM, &previous);
+    struct blent_extraction owner = {0};
+    injected = QUERY;
+    assert(blent_extraction_begin(&owner, temporary) == 0 && injected == NONE);
+    assert(sigismember(&owner.stops, SIGTERM));
+    assert(kill(getpid(), SIGTERM) == 0);
+    errno = 0;
+    assert(blent_extraction_spawn(&owner) == -1 && errno == ECANCELED);
+    assert(blent_extraction_finish(&owner, 127) == 127);
+    assert(sigaction(SIGTERM, &previous, NULL) == 0);
 }
 
 int main(int argc, char **argv)
@@ -284,5 +442,12 @@ int main(int argc, char **argv)
     child_case(WAIT, false);
     child_case(SIGNAL, false);
     child_case(KILL, true);
+    stop_before_spawn(SIGTERM);
+    stop_before_spawn(SIGINT);
+    stop_before_spawn(SIGHUP);
+    stop_between_entries();
+    stop_outside_extraction();
+    ignored_stop_reaches_child();
+    unreadable_action_stops();
     return 0;
 }

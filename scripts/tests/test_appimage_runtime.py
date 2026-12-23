@@ -51,6 +51,54 @@ class RuntimeTest(unittest.TestCase):
         subprocess.run([str(binary), str(self.root)], check=True)
         self.assertEqual(list(self.root.iterdir()), [binary])
 
+    # T2973: a shell model of the runtime's stop contract. ShdPnd and SigIgn are
+    # this process's own masks: HUP 0x1, INT 0x2 and TERM 0x4000. The trap
+    # consumes the stop: dash unblocks every signal after waiting for a command.
+    MODEL = '''#!/bin/sh
+while read -r name value; do
+    case $name in ShdPnd:) pending=$value;; SigIgn:) ignored=$value;; esac
+done < /proc/self/status
+trap '' TERM INT HUP
+if [ $((0x$pending & ~0x$ignored & 0x4003)) -ne 0 ]; then
+    STOPPED
+fi
+echo started > "$BLENT_APPDIR_RECORD"
+'''
+    STOPPED = '[ -z "$NO_CLEANUP" ] || mkdir "$TMPDIR/blent-appimage-kept"; exit 127'
+
+    def early_stop(self, name, stopped):
+        root = self.root / name
+        temporary = root / 'tmp'
+        temporary.mkdir(parents=True)
+        image = root / 'model.AppImage'
+        image.write_text(self.MODEL.replace('STOPPED', stopped))
+        image.chmod(0o700)
+        env = dict(os.environ, TMPDIR=str(temporary), BLENT_PROBE_ROOT=str(root))
+        env.pop('NO_CLEANUP', None)
+        verify.check_early_stop(image, env, temporary)
+
+    def test_t2973_early_stop_fixture_enters_pending_and_keeps_the_callers_mask(self):
+        before = verify.signal.pthread_sigmask(verify.signal.SIG_BLOCK, set())
+        self.early_stop('model', self.STOPPED)
+        self.assertEqual(verify.signal.pthread_sigmask(verify.signal.SIG_BLOCK, set()), before)
+
+    def test_t2973_early_stop_fixture_rejects_each_broken_runtime(self):
+        cases = {
+            'AppRun started after an early SIGTERM': ':',
+            'early SIGTERM status 0': 'exit 0',
+            'early SIGTERM retained its extraction': 'mkdir "$TMPDIR/blent-appimage-kept"; exit 127',
+            'extraction continued after an early stop':
+                '[ -z "$NO_CLEANUP" ] || mkdir -p "$TMPDIR/blent-appimage-kept/entry"; exit 127',
+        }
+        for number, (message, stopped) in enumerate(cases.items()):
+            with self.subTest(message=message), self.assertRaisesRegex(AssertionError, message):
+                self.early_stop(str(number), stopped)
+        # A runtime that consumes an ignored stop never reaches AppRun.
+        ignoring = self.MODEL.replace('& ~0x$ignored ', '')
+        with patch.object(RuntimeTest, 'MODEL', ignoring), \
+                self.assertRaisesRegex(AssertionError, 'ignored SIGHUP stopped the runtime'):
+            self.early_stop('ignored', self.STOPPED)
+
     def test_t1639_native_path_boundaries(self):
         binary = self.root / 'test'
         subprocess.run(['cc', '-std=c11', '-Wall', '-Wextra', '-Werror',

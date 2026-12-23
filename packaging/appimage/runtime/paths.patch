@@ -14,11 +14,11 @@
 +        char suffix[32];
 +        blent_path_required(suffix, sizeof(suffix), ".", name);
 +        blent_path_required(portable_dir, sizeof(portable_dir), fullpath, suffix);
-@@ -1400,2 +1404 @@
+@@ -1402,2 +1406 @@
 -    strcpy(portable_home_dir, basepath);
 -    strcat(portable_home_dir, ".home");
 +    blent_path_required(portable_home_dir, sizeof(portable_home_dir), basepath, ".home");
-@@ -1408,2 +1411 @@
+@@ -1410,2 +1413 @@
 -    strcpy(portable_config_dir, basepath);
 -    strcat(portable_config_dir, ".config");
 +    blent_path_required(portable_config_dir, sizeof(portable_config_dir), basepath, ".config");

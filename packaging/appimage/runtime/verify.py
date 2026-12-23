@@ -82,6 +82,38 @@ def retire(child, root):
                 break
 
 
+def enter_pending(image, env, stop, prelude=''):
+    """T2973: enter the runtime with one stop already blocked and pending, as it
+    is when the signal arrives while the image is still being extracted."""
+    script = f'{prelude}kill -{stop.name[3:]} $$; exec "$@"'
+    previous = signal.pthread_sigmask(signal.SIG_BLOCK, {stop})
+    try:
+        return subprocess.run(['/bin/sh', '-c', script, 'sh', *invocation(image, env, 'probe')],
+                              env=env, start_new_session=True, capture_output=True, timeout=30)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, previous)
+
+
+def check_early_stop(image, env, temporary):
+    record = Path(env['BLENT_PROBE_ROOT']) / 'early'
+    env = dict(env, BLENT_APPDIR_RECORD=str(record))
+    for stop in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        result = enter_pending(image, env, stop)
+        assert not record.exists(), f'T2973 AppRun started after an early {stop.name}'
+        assert result.returncode == 127, f'T2973 early {stop.name} status {result.returncode}'
+        assert not list(temporary.iterdir()), f'T2973 early {stop.name} retained its extraction'
+    result = enter_pending(image, dict(env, NO_CLEANUP='1'), signal.SIGTERM)
+    assert result.returncode == 127 and not record.exists(), 'T2973 retained early stop started AppRun'
+    retained, = temporary.iterdir()
+    # Nothing is written after the stop: the poll precedes every extracted entry.
+    assert not list(retained.iterdir()), 'T2973 extraction continued after an early stop'
+    retained.rmdir()
+    # A stop the caller ignores is not consumed: the child inherits that choice.
+    result = enter_pending(image, env, signal.SIGHUP, prelude="trap '' HUP; ")
+    assert result.returncode == 0 and record.is_file(), 'T2973 ignored SIGHUP stopped the runtime'
+    assert not list(temporary.iterdir()), 'T2973 ignored SIGHUP retained its extraction'
+
+
 def verify(runtime, environment=False):
     resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     assert ctypes.CDLL(None, use_errno=True).prctl(36, 1, 0, 0, 0) == 0
@@ -107,6 +139,7 @@ def verify(runtime, environment=False):
         assert child.returncode == 0, 'original AppRun status was lost'
         assert not original.exists(), 'T1622 settled original retained its extraction'
         assert not list(temporary.iterdir()), 'T1622 runtime left extraction resources'
+        check_early_stop(image, env, temporary)
 
 
 def verify_paths(runtime):

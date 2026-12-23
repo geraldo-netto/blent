@@ -257,14 +257,27 @@ or fork has no child borrow and can clean up immediately. Cleanup checks the
 pinned root identity and never follows symlinks. Packaging admits at most 63 nested
 directory levels, funding musl's 64-descriptor traversal plus the root pin.
 
+Before the spawn no child exists to receive a forwarded stop (T2973). The runtime
+polls the blocked TERM/INT/HUP without waiting before every extracted entry and
+once more immediately before the fork. The first stop found is consumed: no
+further entry is written, AppRun is not started, the partial tree is removed like
+a failed extraction and the runtime exits 127, the status a forwarded stop that
+ends the child already produces. A stop whose inherited action is ignore, as
+under `nohup`, is not consumed; it stays pending and is forwarded to the child
+after the spawn. The poll runs between entries, not inside one, so a stop waits
+for the entry being written. A stop arriving after the last poll is forwarded
+to the new child. `--appimage-extract` has no owner and is not polled.
+
 Successful cleanup assumes the filesystem permits removal and the original child
 eventually retires. Cleanup errors return failure and name the retained directory
 for manual removal; `NO_CLEANUP` explicitly requests retention. SIGKILL, a host
 crash or a child that never retires can leave an extraction behind. No deadline
 makes live files safe to remove. The actual-runtime fixture checks concurrent
-invocations, signal forwarding, retention before retirement and removal afterward;
-it runs before every AppImage assembly. Native fault tests run in the normal
-Python tooling suite. These checks do not exercise a physical FUSE mount.
+invocations, signal forwarding, retention before retirement and removal afterward,
+and that a stop pending on entry writes no entry, starts no AppRun and exits 127
+while an ignored one still runs AppRun; it runs before every AppImage assembly.
+Native fault tests run in the normal Python tooling suite. These checks do not
+exercise a physical FUSE mount.
 
 To reproduce only the runtime from an unpacked corresponding-source asset:
 

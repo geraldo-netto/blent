@@ -1,6 +1,12 @@
 --- a/src/runtime/runtime.c
 +++ b/src/runtime/runtime.c
-@@ -928,50 +927,0 @@
+@@ -743,0 +744,2 @@
++#include "extraction.h"
++
+@@ -787 +789 @@
+-    while (sqfs_traverse_next(&trv, &err)) {
++    while (!blent_extraction_stopped() && sqfs_traverse_next(&trv, &err)) {
+@@ -928,50 +929,0 @@
 -int rm_recursive_callback(const char* path, const struct stat* stat, const int type, struct FTW* ftw) {
 -    (void) stat;
 -    (void) ftw;
@@ -51,9 +57,6 @@
 -    return rv == 0;
 -}
 -
-@@ -1465,0 +1416,2 @@
-+#include "extraction.h"
-+
 @@ -1581,31 +1533,6 @@
 -        char* hexlified_digest = NULL;
 -
@@ -98,8 +101,10 @@
 @@ -1619 +1546 @@
 -        if ((pid = fork()) == -1) {
 +        if ((pid = blent_extraction_spawn(&extraction)) == -1) {
-@@ -1622 +1549 @@
+@@ -1621,2 +1548,2 @@
+-            fprintf(stderr, "fork() failed: %s\n", strerror(error));
 -            exit(EXIT_EXECERROR);
++            fprintf(stderr, "AppRun not started: %s\n", strerror(error));
 +            exit(blent_extraction_finish(&extraction, EXIT_EXECERROR));
 @@ -1623,0 +1551,3 @@
 +            if (blent_extraction_child(&extraction) < 0) {
