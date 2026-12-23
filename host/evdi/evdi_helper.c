@@ -28,10 +28,12 @@
 static frame_exchange_t g_frames = FRAME_EXCHANGE_INITIALIZER;
 
 /* Lock-free atomics are safe in the signal handler and publish shutdown to
-   both threads. volatile alone supplies neither ordering nor race safety. */
+   every thread. volatile alone supplies neither ordering nor race safety. */
 _Static_assert(ATOMIC_INT_LOCK_FREE == 2, "signal shutdown requires lock-free int atomics");
+/* Cleared by the signal handler, by the event-loop thread on a fatal capture
+   error and at shutdown, and by the writer thread when it cannot identify a
+   damaged FIFO. */
 static atomic_int g_running = 1;
-/* Written only by the event-loop thread; signals request a clean shutdown. */
 
 static conv_pool_t g_conversion = CONV_POOL_INITIALIZER;
 static capture_context_t g_capture = CAPTURE_INITIALIZER(&g_frames, &g_conversion, &g_running);

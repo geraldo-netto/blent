@@ -189,9 +189,11 @@ static int validate_mode_dimensions(capture_context_t *capture, struct evdi_mode
 static int retire_mode_buffers(capture_context_t *capture) {
     if (!frame_exchange_retire(capture->frames)) {
         fprintf(stderr, "[evdi-helper] Writer stuck during mode change — stopping capture\n");
-        /* The writer may still hold the old size across its pacing sleep.
-           Keep every buffer in place until shutdown joins it; replacing
-           the exchange write buffer here would pair that old size with a new allocation. */
+        /* The writer still holds its lease: it claims a frame only after its
+           pacing wait, so the one-second retirement can expire only inside a
+           FIFO write to a reader that has stopped draining. Keep every buffer
+           in place until shutdown joins it; replacing the exchange write
+           buffer here would pair that old size with a new allocation. */
         capture->have_mode = 0;
         capture->capture_failed = 1;
         (*capture->running) = 0;

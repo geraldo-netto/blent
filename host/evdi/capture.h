@@ -37,7 +37,7 @@ typedef struct {
     const sigset_t *wait_mask;
     evdi_handle handle;
     int device_index;
-    int capture_failed;
+    int capture_failed; /* Written and read only by the event-loop thread. */
     capture_control_t *control; /* optional, borrowed for the whole capture loop */
     unsigned char * framebuffer; /* native pixels, or canonical BGRA fallback, with local cursor */
     unsigned char *native_framebuffer; /* owned only for canonical RGBA fallback */
