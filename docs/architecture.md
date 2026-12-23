@@ -601,6 +601,7 @@ files separately, while the existing injected-syscall harness retains the full
 helper regressions, including sanitizer checks and FIFO recovery integration.
 
 T405 replaces avoidable periodic checks with event or deadline waits. Capture reads dirty rectangles from registered buffer 0 at the configured FPS.
+Each loop iteration observes the clock once and waits in `ppoll(2)` for the unrounded nanosecond remainder of the nearer read or shared-ring publication deadline (T2912).
 After 250 ms of empty reads, idle checks back off through 250, 500 and 1000 ms,
 each capped at the configured `idle_read_max_ms` (100–1000, default 1000).
 A changed frame or a cursor, mode, power or resume event restores the active cadence.

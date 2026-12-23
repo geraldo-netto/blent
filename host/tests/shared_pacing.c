@@ -84,7 +84,7 @@ static int t2911_wake(t2911_fixture *f, long long now_ns)
 
 static long long t2911_wait_ns(void)
 {
-    return shared_poll_timeout(&g_capture, 1000) * 1000000LL;
+    return shared_wait_ns(&g_capture, monotonic_ns(), 1000000000);
 }
 
 /* Sub-millisecond lateness, alternately earlier and later than the previous
@@ -225,7 +225,7 @@ static void t2911_keepalive(void)
     t2911_fixture f;
     t2911_begin(&f, 60);
     t752_count = 0;
-    assert(shared_poll_timeout(&g_capture, 1000) == 200);
+    assert(t2911_wait_ns() == 200000000);
     for (int elapsed = 1; elapsed <= 1000; elapsed++)
     {
         int count = t2911_wake(&f, t2911_start_ns + elapsed * 1000000LL);
@@ -246,7 +246,7 @@ static void t2911_retry(void)
     t2911_slots(&f, RAW_READING);
     publish_frame(&g_capture);
     assert(publish_shared_capture(&g_capture) && g_capture.publication.pending && f.ring.sequence == 1);
-    assert(shared_poll_timeout(&g_capture, 1000) == 100);
+    assert(t2911_wait_ns() == 100000000);
     /* A lost release hint costs the whole retry interval. */
     t2911_slots(&f, RAW_FREE);
     mock_monotonic_ns = now + 99999999;

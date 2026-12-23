@@ -71,7 +71,7 @@ static void t580_poll_capture(void) {
     struct evdi_event_context context = {.user_data = &g_capture};
     struct pollfd fds[2] = {{.fd = -1}, {.fd = capture_wakeup_fd(&g_capture), .events = POLLIN}};
     long long start = now_ms();
-    assert(poll_capture_events(EVDI_INVALID_HANDLE, &context, fds, 2000) == 1);
+    assert(poll_capture_events(EVDI_INVALID_HANDLE, &context, fds, 2000000000) == 1);
     assert(now_ms() - start < 1000 && "T580: reconnect wakes capture without EVDI damage");
 }
 

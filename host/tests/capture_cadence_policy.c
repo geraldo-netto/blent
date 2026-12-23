@@ -19,18 +19,47 @@ static void t1689_late_phase(int fps)
     }
 }
 
-static void t1689_poll_rounding(void)
+/* T1689/T2912: the wait is the unrounded remainder of the absolute deadline. */
+static void t2912_request_wait(void)
 {
     const long long now_ns = 1000000000;
     capture_cadence_t cadence = {0};
     const long long offsets[] = {
-        -1, 0, 1, 999999, 1000000, 1000001, (long long)INT_MAX * 1000000, ((long long)INT_MAX + 1) * 1000000};
-    const int expected[] = {0, 0, 1, 1, 1, 2, INT_MAX, INT_MAX};
+        LLONG_MIN + now_ns, -1, 0, 1, 999999, 1000000, 1000001, (long long)INT_MAX * 1000000,
+        ((long long)INT_MAX + 1) * 1000000, LLONG_MAX - now_ns};
     for (unsigned i = 0; i < sizeof(offsets) / sizeof(offsets[0]); i++)
     {
+        long long expected = offsets[i] > 0 ? offsets[i] : 0;
         cadence.next_request_ns = now_ns + offsets[i];
-        assert(capture_request_wait_ms(&cadence, now_ns) == expected[i]);
+        assert(capture_request_wait_ns(&cadence, now_ns) == expected && "T2912: read wait was rounded");
+        /* A later idle deadline replaces an overdue read deadline exactly. */
+        cadence.next_request_ns = 0;
+        cadence.idle_until_ns = now_ns + offsets[i];
+        assert(capture_request_wait_ns(&cadence, now_ns) == expected);
+        cadence.idle_until_ns = 0;
     }
+}
+
+/* T2912: remainders outside the clock contract saturate instead of wrapping. */
+static void t2912_saturation(void)
+{
+    capture_cadence_t cadence = {.next_request_ns = LLONG_MAX};
+    assert(capture_request_wait_ns(&cadence, 0) == LLONG_MAX);
+    assert(capture_request_wait_ns(&cadence, -1) == LLONG_MAX);
+    assert(capture_request_wait_ns(&cadence, LLONG_MIN) == LLONG_MAX);
+    assert(capture_request_wait_ns(&cadence, LLONG_MAX) == 0);
+    cadence.next_request_ns = 0;
+    assert(capture_request_wait_ns(&cadence, LLONG_MIN) == LLONG_MAX);
+    assert(capture_request_wait_ns(&cadence, -LLONG_MAX) == LLONG_MAX);
+    assert(capture_request_wait_ns(&cadence, -5) == 5);
+    cadence.next_request_ns = cadence.idle_until_ns = LLONG_MIN;
+    assert(capture_request_wait_ns(&cadence, LLONG_MIN) == 0);
+    assert(capture_request_wait_ns(&cadence, LLONG_MAX) == 0);
+    cadence.idle_until_ns = 0;
+    capture_publication_t publication = {.retry_ns = LLONG_MAX};
+    assert(capture_publication_wait_ns(&publication, &cadence, 16666667, 0) == LLONG_MAX);
+    assert(capture_publication_wait_ns(&publication, &cadence, 16666667, -1) == LLONG_MAX);
+    assert(capture_publication_wait_ns(&publication, &cadence, 16666667, LLONG_MAX) == 1000000);
 }
 
 static void periods(void)
@@ -55,16 +84,16 @@ static void idle_deadlines(void)
     capture_cadence_empty(&cadence, 1249999999);
     assert(cadence.idle_until_ns == 0);
     capture_cadence_empty(&cadence, 1250000000);
-    assert(capture_request_wait_ms(&cadence, 1250000000) == 250);
+    assert(capture_request_wait_ns(&cadence, 1250000000) == 250000000);
     capture_cadence_empty(&cadence, 1500000000);
-    assert(capture_request_wait_ms(&cadence, 1500000000) == 500);
+    assert(capture_request_wait_ns(&cadence, 1500000000) == 500000000);
     capture_cadence_empty(&cadence, 2000000000);
-    assert(capture_request_wait_ms(&cadence, 2000000000) == 1000);
+    assert(capture_request_wait_ns(&cadence, 2000000000) == 1000000000);
     capture_cadence_empty(&cadence, 3000000000);
-    assert(capture_request_wait_ms(&cadence, 3000000000) == 1000);
+    assert(capture_request_wait_ns(&cadence, 3000000000) == 1000000000);
     cadence.next_request_ns = 4010000000;
     capture_cadence_wake(&cadence);
-    assert(capture_request_wait_ms(&cadence, 4000000000) == 10);
+    assert(capture_request_wait_ns(&cadence, 4000000000) == 10000000);
 }
 
 static void idle_bounds(void)
@@ -76,7 +105,7 @@ static void idle_bounds(void)
         capture_cadence_t cadence = {.idle_delay_ms = values[i]};
         capture_cadence_empty(&cadence, 0);
         capture_cadence_empty(&cadence, 250000000);
-        assert(capture_request_wait_ms(&cadence, 250000000) == expected[i]);
+        assert(capture_request_wait_ns(&cadence, 250000000) == expected[i] * 1000000LL);
     }
 }
 
@@ -100,7 +129,7 @@ static void idle_maximum(void)
             for (unsigned step = 0; step < 5; step++)
             {
                 capture_cadence_empty(&cadence, now);
-                assert(capture_request_wait_ms(&cadence, now) == cases[i].waits[step] &&
+                assert(capture_request_wait_ns(&cadence, now) == cases[i].waits[step] * 1000000LL &&
                        "T2917: idle backoff ignored the configured maximum");
                 now += cases[i].waits[step] * 1000000LL;
             }
@@ -117,9 +146,11 @@ static void publication(void)
     capture_cadence_t cadence = {0};
     long long period = capture_period_ns(60);
     assert(capture_publication_deadline_ns(&publication, &cadence, period) == sent + 200000000);
-    assert(capture_publication_wait_ms(&publication, &cadence, period, sent) == 200);
-    assert(capture_publication_wait_ms(&publication, &cadence, period, sent + 199999999) == 1);
-    assert(capture_publication_wait_ms(&publication, &cadence, period, sent + 200000000) == 1);
+    assert(capture_publication_wait_ns(&publication, &cadence, period, sent) == 200000000);
+    assert(capture_publication_wait_ns(&publication, &cadence, period, sent + 199999999) == 1);
+    /* T2912: only an overdue deadline keeps the 1 ms recheck. */
+    assert(capture_publication_wait_ns(&publication, &cadence, period, sent + 200000000) == 1000000);
+    assert(capture_publication_wait_ns(&publication, &cadence, period, sent + 200000001) == 1000000);
     publication.pending = 1;
     for (int fps = 1; fps <= 240; fps++)
     {
@@ -127,9 +158,10 @@ static void publication(void)
         period = capture_period_ns(fps);
         cadence.next_request_ns = sent + period;
         assert(capture_publication_deadline_ns(&publication, &cadence, period) == sent + period);
-        assert(capture_publication_wait_ms(&publication, &cadence, period, sent) == (period + 999999) / 1000000);
-        assert(capture_publication_wait_ms(&publication, &cadence, period, sent + period) == 1);
-        assert(capture_publication_wait_ms(&publication, &cadence, period, 2 * sent) == 1);
+        assert(capture_publication_wait_ns(&publication, &cadence, period, sent) == period);
+        assert(capture_publication_wait_ns(&publication, &cadence, period, sent + 1) == period - 1);
+        assert(capture_publication_wait_ns(&publication, &cadence, period, sent + period) == 1000000);
+        assert(capture_publication_wait_ns(&publication, &cadence, period, 2 * sent) == 1000000);
     }
 }
 
@@ -191,7 +223,7 @@ static void t2911_unstarted(void)
         capture_cadence_t cadence = {.next_request_ns = 9000000007};
         long long deadline = capture_publication_deadline_ns(&publication, &cadence, period);
         assert(deadline > 0 && deadline <= period);
-        assert(capture_publication_wait_ms(&publication, &cadence, period, period) == 1);
+        assert(capture_publication_wait_ns(&publication, &cadence, period, period) == 1000000);
     }
 }
 
@@ -206,7 +238,8 @@ static void t2911_policy(void)
 int main(void)
 {
     periods();
-    t1689_poll_rounding();
+    t2912_request_wait();
+    t2912_saturation();
     idle_deadlines();
     idle_bounds();
     idle_maximum();

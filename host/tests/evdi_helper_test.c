@@ -23,6 +23,7 @@ static int mock_pthread_cond_destroy(pthread_cond_t *);
 static long mock_sysconf(int);
 static int mock_sched_getaffinity(pid_t, size_t, cpu_set_t *);
 static int mock_poll(struct pollfd *, nfds_t, int);
+static int mock_ppoll(struct pollfd *, nfds_t, const struct timespec *, const sigset_t *);
 static void *mock_malloc(size_t);
 static int mock_posix_memalign(void **, size_t, size_t);
 static int mock_clock_gettime(clockid_t, struct timespec *);
@@ -33,6 +34,7 @@ static int mock_pthread_cond_timedwait(pthread_cond_t *, pthread_mutex_t *, cons
 #define sysconf mock_sysconf
 #define sched_getaffinity mock_sched_getaffinity
 #define poll mock_poll
+#define ppoll mock_ppoll
 #define malloc mock_malloc
 #define posix_memalign mock_posix_memalign
 #define clock_gettime mock_clock_gettime
@@ -115,6 +117,7 @@ static int mock_usleep(useconds_t);
 #undef sysconf
 #undef sched_getaffinity
 #undef poll
+#undef ppoll
 #undef malloc
 #undef posix_memalign
 #undef clock_gettime
@@ -287,6 +290,18 @@ static int mock_poll(struct pollfd *fds, nfds_t n, int timeout)
 static struct evdi_lib_version mock_library = {LIBEVDI_VERSION_MAJOR, LIBEVDI_VERSION_MINOR, LIBEVDI_VERSION_PATCH};
 static int mock_library_calls;
 void evdi_get_lib_version(struct evdi_lib_version *version) { mock_library_calls++; *version = mock_library; }
+/* T2912: the capture loop waits with a nanosecond timeout. Record it, then
+ * share the injected poll outcomes and observers, which see whole milliseconds. */
+static int mock_ppoll_calls;
+static long long mock_ppoll_ns = -1;
+static int mock_ppoll(struct pollfd *fds, nfds_t n, const struct timespec *timeout, const sigset_t *mask)
+{
+    assert(timeout && !mask && timeout->tv_sec >= 0 && timeout->tv_nsec >= 0 && timeout->tv_nsec < 1000000000);
+    mock_ppoll_calls++;
+    mock_ppoll_ns = (long long)timeout->tv_sec * 1000000000 + timeout->tv_nsec;
+    long long rounded = (mock_ppoll_ns + 999999) / 1000000;
+    return mock_poll(fds, n, rounded > INT_MAX ? INT_MAX : (int)rounded);
+}
 int evdi_add_device(void) { mock_add_calls++; return add_result; }
 
 static char mock_card_root[4096];
@@ -1280,12 +1295,12 @@ static void test_t294(void)
         mock_monotonic_ms = 1000 + elapsed;
         mock_grab_calls = 0;
         int expired = elapsed >= 250;
-        assert(capture_poll_timeout(&g_capture) == (expired ? 0 : 1));
+        assert(capture_wait_ns(&g_capture, monotonic_ns()) == (expired ? 0 : 1000000));
         long long now = mock_monotonic_ms * 1000000;
         capture_if_due(&g_capture, now, 16000000);
         capture_if_due(&g_capture, now, 16000000);
         assert(mock_grab_calls == expired);
-        assert(capture_poll_timeout(&g_capture) > 0);
+        assert(capture_wait_ns(&g_capture, monotonic_ns()) > 0);
     }
 }
 
@@ -1309,7 +1324,7 @@ static void test_t405_capture_deadline(void)
     mock_monotonic_ms = 1000;
     g_capture.have_mode = 1;
     g_capture.cadence.next_request_ns = 1016000000;
-    assert(capture_poll_timeout(&g_capture) == 16 &&
+    assert(capture_wait_ns(&g_capture, monotonic_ns()) == 16000000 &&
            "T405: capture must wait for its deadline; events wake poll immediately");
     mock_monotonic_ms = -1;
 }
@@ -1351,21 +1366,22 @@ static void test_t290(void)
         mock_monotonic_ms = uptimes[i];
         g_capture.have_mode = 1;
         g_capture.cadence.next_request_ns = 0; /* first request, or an overdue request after a long wait */
-        assert(capture_poll_timeout(&g_capture) == 0 && "T290: overdue pipeline capture gained a poll delay");
+        assert(capture_wait_ns(&g_capture, monotonic_ns()) == 0 &&
+               "T290: overdue pipeline capture gained a poll delay");
         g_capture.cadence.next_request_ns = mock_monotonic_ms * 1000000 + 16000000;
-        assert(capture_poll_timeout(&g_capture) ==
-               16); /* T405: exact deadline, still wide before clamping. */
+        assert(capture_wait_ns(&g_capture, monotonic_ns()) ==
+               16000000); /* T405: exact deadline, still wide before clamping. */
         g_capture.cadence.next_request_ns = mock_monotonic_ms * 1000000 + 1000000;
-        assert(capture_poll_timeout(&g_capture) == 1);
+        assert(capture_wait_ns(&g_capture, monotonic_ns()) == 1000000);
         g_capture.cadence.next_request_ns = mock_monotonic_ms * 1000000;
-        assert(capture_poll_timeout(&g_capture) == 0);
+        assert(capture_wait_ns(&g_capture, monotonic_ns()) == 0);
         g_capture.cadence.idle_until_ns = (mock_monotonic_ms + 150) * 1000000;
-        assert(capture_poll_timeout(&g_capture) == 150);
+        assert(capture_wait_ns(&g_capture, monotonic_ns()) == 150000000);
         g_capture.cadence.idle_until_ns = (mock_monotonic_ms - 1) * 1000000;
-        assert(capture_poll_timeout(&g_capture) == 0);
+        assert(capture_wait_ns(&g_capture, monotonic_ns()) == 0);
         g_capture.cadence.idle_until_ns = 0;
         g_capture.have_mode = 0;
-        assert(capture_poll_timeout(&g_capture) == 100);
+        assert(capture_wait_ns(&g_capture, monotonic_ns()) == 100000000);
     }
     mock_monotonic_ms = -1;
 }
@@ -1790,6 +1806,7 @@ static void test_t415_rounding(void) {
 #include "conversion_rejection.c"
 #include "shared_damage.c"
 #include "shared_pacing.c"
+#include "capture_wait.c"
 #include "fifo_demand.c"
 
 #include "c_boundary_fuzz.c"
@@ -1860,6 +1877,7 @@ int main(int argc, char **argv)
         {"T2911-late", test_t2911_late},
         {"T2911-rate", test_t2911_rate},
         {"T2911-deadlines", test_t2911_deadlines},
+        {"T2912", test_t2912_nanosecond_wait},
         {"T492", test_t492_idle},
         {"T1119-value", test_t1119_interval},
         {"T2520", test_t2520_deadline},

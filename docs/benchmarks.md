@@ -2988,8 +2988,9 @@ allocation on each completed eligible observation. An independent
 regression checks all 245 window sizes from 12 to 256 samples,
 including ties, zero and the maximum 32-bit latency.
 
-Active EVDI dirty reads follow an absolute nanosecond schedule. The native poll
-wait rounds up to milliseconds without changing that schedule; late wakeups
+Active EVDI dirty reads follow an absolute nanosecond schedule. The capture
+loop waits in `ppoll(2)` for the unrounded remainder of the nearer read or
+shared-ring publication deadline (T2912); late wakeups
 skip missed reads. Static content backs off to one read per second. Read cadence is distinct
 from changed frames, published frames and delivered display FPS.
 
@@ -3004,6 +3005,22 @@ first tick that ran earlier than its predecessor. After one read delayed by
 deadline and the rest in their tick. Updates pending every 250 µs for two
 seconds published 20, 100, 120 and 180 frames. Published frames, second wakes
 and grab-to-publish latency on a native EVDI display remain unmeasured.
+
+T2912 replaced a `poll(2)` timeout rounded up to whole milliseconds. A
+timer-only probe, without EVDI, grabs or a retained source, waited on the same
+absolute schedule with each call for five seconds per run, three alternating
+runs per rate, on Linux 7.0.0 with 32 CPUs and a load average near 10.
+Wake lateness against the deadline, as the range of the three runs:
+
+| wait | 60 FPS p50 | 60 FPS p95 | 90 FPS p50 | 90 FPS p95 |
+| --- | --- | --- | --- | --- |
+| `poll`, milliseconds rounded up | 560–566 µs | 1011–1032 µs | 564–622 µs | 1008–1043 µs |
+| `ppoll`, nanosecond remainder | 63–67 µs | 72–81 µs | 60–71 µs | 71–93 µs |
+
+Maxima were dominated by scheduling: 1052–1070 µs and 89–347 µs at 60 FPS,
+1063–3226 µs and 79–2961 µs at 90 FPS. The remaining lateness is consistent with the default
+50 µs timer slack; its cause was not isolated. Read lateness and grab-to-publish latency
+in the helper on a native EVDI display were not measured before or after.
 
 ## Results
 

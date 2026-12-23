@@ -12,11 +12,11 @@ static void t750_async_case(int fps, int delay)
     long long now = mock_monotonic_ms * 1000000;
     capture_cadence_wake(&g_capture.cadence);
     long long left = period - (long long)delay * 1000000;
-    int wait = left > 0 ? (int)((left + 999999) / 1000000) : 0;
-    assert(capture_poll_timeout(&g_capture) == wait);
+    long long wait = left > 0 ? left : 0;
+    assert(capture_wait_ns(&g_capture, monotonic_ns()) == wait);
     capture_if_due(&g_capture, now, period);
     assert(mock_grab_calls == (wait ? 1 : 2));
-    capture_if_due(&g_capture, now + wait * 1000000LL, period);
+    capture_if_due(&g_capture, now + wait, period);
     assert(mock_grab_calls == 2);
 }
 

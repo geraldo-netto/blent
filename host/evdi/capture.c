@@ -522,12 +522,12 @@ static void on_cursor_move(struct evdi_cursor_move event, void *user_data) {
     publish_cursor(capture);
 }
 
-static int capture_poll_timeout(capture_context_t *capture)
+static long long capture_wait_ns(capture_context_t *capture, long long now_ns)
 {
     /* Quiescent or modeless capture waits only for native notifications. */
     if (!capture_active(capture) || !capture->have_mode)
-        return 100;
-    return capture_request_wait_ms(&capture->cadence, monotonic_ns());
+        return 100000000;
+    return capture_request_wait_ns(&capture->cadence, now_ns);
 }
 
 /* The helper registers only buffer 0. Read its accumulated dirty rectangles
@@ -536,7 +536,7 @@ static int capture_poll_timeout(capture_context_t *capture)
  * query or cancel operation. Mixing it with timed reads violates its contract. */
 static void capture_if_due(capture_context_t *capture, long long now_ns, long long period_ns)
 {
-    if (capture_request_wait_ms(&capture->cadence, now_ns) > 0)
+    if (capture_request_wait_ns(&capture->cadence, now_ns) > 0)
         return;
     capture_cadence_schedule(&capture->cadence, now_ns, period_ns);
     long long previous = capture->stats.grab_count;
@@ -646,7 +646,7 @@ static void dispatch_capture_events(evdi_handle handle, struct evdi_event_contex
 }
 
 static int poll_capture_events(evdi_handle handle, struct evdi_event_context *evtctx, struct pollfd *fd,
-                               int timeout_ms)
+                               long long wait_ns)
 {
     capture_context_t *capture = evtctx->user_data;
     /* Retry only an already admitted transition before waiting. New requests
@@ -654,12 +654,14 @@ static int poll_capture_events(evdi_handle handle, struct evdi_event_context *ev
     if (!acknowledge_capture_activity(capture))
         return -1;
     int count = capture_event_count(capture, fd);
-    int ret = poll(fd, count, timeout_ms);
+    /* The kernel receives the nanosecond remainder, not whole milliseconds. */
+    struct timespec timeout = {.tv_sec = wait_ns / 1000000000, .tv_nsec = wait_ns % 1000000000};
+    int ret = ppoll(fd, count, &timeout, NULL);
     if (ret < 0)
     {
         if (errno == EINTR)
             return 0;
-        fprintf(stderr, "[evdi-helper] poll() error: %s\n", strerror(errno));
+        fprintf(stderr, "[evdi-helper] ppoll() error: %s\n", strerror(errno));
         return -1;
     }
     if (fd->revents & (POLLHUP | POLLERR | POLLNVAL))
@@ -725,15 +727,15 @@ static int service_shared_capture(capture_context_t *capture, short readiness)
     return publish_shared_capture(capture);
 }
 
-static int shared_poll_timeout(capture_context_t *capture, int timeout_ms)
+static long long shared_wait_ns(capture_context_t *capture, long long now_ns, long long wait_ns)
 {
     if (!capture_active(capture))
-        return timeout_ms;
+        return wait_ns;
     if (!capture->raw_ring || !capture->have_mode)
-        return timeout_ms;
-    int due = capture_publication_wait_ms(&capture->publication, &capture->cadence,
-                                          capture_period_ns(capture->fps), monotonic_ns());
-    return due < timeout_ms ? due : timeout_ms;
+        return wait_ns;
+    long long due = capture_publication_wait_ns(&capture->publication, &capture->cadence,
+                                                capture_period_ns(capture->fps), now_ns);
+    return due < wait_ns ? due : wait_ns;
 }
 
 static int capture_tick(capture_context_t *capture, long long request_period_ns, short readiness)
@@ -819,10 +821,11 @@ int capture_run(capture_context_t *capture, evdi_handle handle)
 
     while ((*capture->running))
     {
-        int timeout_ms = capture_poll_timeout(capture);
-        timeout_ms = shared_poll_timeout(capture, timeout_ms);
+        /* One clock observation serves the read and publication deadlines. */
+        long long now_ns = monotonic_ns();
+        long long wait_ns = shared_wait_ns(capture, now_ns, capture_wait_ns(capture, now_ns));
 
-        int ret = poll_capture_events(handle, &evtctx, fds, timeout_ms);
+        int ret = poll_capture_events(handle, &evtctx, fds, wait_ns);
         if (ret < 0)
             return 1;
         if (ret == 0)

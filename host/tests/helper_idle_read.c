@@ -44,9 +44,9 @@ static void test_t2917_applied(void)
         capture_cadence_wake(&g_capture.cadence);
         capture_cadence_empty(&g_capture.cadence, 1000000000);
         capture_cadence_empty(&g_capture.cadence, 1250000000);
-        assert(capture_request_wait_ms(&g_capture.cadence, 1250000000) == 250);
+        assert(capture_request_wait_ns(&g_capture.cadence, 1250000000) == 250000000LL);
         capture_cadence_empty(&g_capture.cadence, 1500000000);
-        assert(capture_request_wait_ms(&g_capture.cadence, 1500000000) == 300 &&
+        assert(capture_request_wait_ns(&g_capture.cadence, 1500000000) == 300000000LL &&
                "T2917: idle reads exceeded the configured interval");
     }
 }

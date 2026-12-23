@@ -16,18 +16,22 @@ void capture_cadence_schedule(capture_cadence_t *cadence, long long now_ns, long
     cadence->next_request_ns = now_ns + remaining;
 }
 
-int capture_request_wait_ms(const capture_cadence_t *cadence, long long now_ns)
+/* Time left until an absolute deadline: zero once reached, saturating. */
+static long long remaining_ns(long long deadline_ns, long long now_ns)
+{
+    if (deadline_ns <= now_ns)
+        return 0;
+    if (now_ns < 0 && deadline_ns > LLONG_MAX + now_ns)
+        return LLONG_MAX;
+    return deadline_ns - now_ns;
+}
+
+long long capture_request_wait_ns(const capture_cadence_t *cadence, long long now_ns)
 {
     long long deadline = cadence->next_request_ns;
     if (cadence->idle_until_ns > deadline)
         deadline = cadence->idle_until_ns;
-    long long remaining = deadline - now_ns;
-    if (remaining <= 0)
-        return 0;
-    if (remaining >= (long long)INT_MAX * 1000000)
-        return INT_MAX;
-    /* Only the OS wait rounds up; the absolute request phase never drifts. */
-    return (int)((remaining + 999999) / 1000000);
+    return remaining_ns(deadline, now_ns);
 }
 
 void capture_cadence_wake(capture_cadence_t *cadence)
@@ -82,9 +86,10 @@ long long capture_publication_deadline_ns(const capture_publication_t *publicati
     return publication->retry_ns > deadline ? publication->retry_ns : deadline;
 }
 
-int capture_publication_wait_ms(const capture_publication_t *publication, const capture_cadence_t *cadence,
-                                long long period_ns, long long now_ns)
+long long capture_publication_wait_ns(const capture_publication_t *publication,
+                                      const capture_cadence_t *cadence, long long period_ns, long long now_ns)
 {
-    long long remaining = capture_publication_deadline_ns(publication, cadence, period_ns) - now_ns;
-    return remaining <= 0 ? 1 : (int)((remaining + 999999) / 1000000);
+    long long remaining = remaining_ns(capture_publication_deadline_ns(publication, cadence, period_ns), now_ns);
+    /* A frame that is due but could not be published is rechecked after 1 ms. */
+    return remaining ? remaining : 1000000;
 }

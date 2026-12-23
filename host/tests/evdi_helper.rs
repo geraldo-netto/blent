@@ -695,6 +695,11 @@ fn t2911_shared_publication_follows_the_read_phase_under_jitter() {
 }
 
 #[test]
+fn t2912_capture_loop_waits_for_nanosecond_deadlines() {
+    Harness::build("T570").run("T2912");
+}
+
+#[test]
 fn t418_shared_capture_ownership_pacing_and_control_fuzz() {
     let harness = Harness::build("T418");
     for case in ["T418-ring", "T418-capture", "T418-startup"] {
