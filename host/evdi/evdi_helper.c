@@ -177,7 +177,7 @@ static void shutdown_capture(evdi_handle handle, pthread_t writer)
 {
     g_running = 0;
     /* Wake the writer out of its condition or FIFO wait so shutdown is
-       immediate rather than up to one frame period or poll recheck late. */
+       immediate rather than up to one frame period or stall deadline late. */
     frame_exchange_wake(&g_frames);
     /* A failed join leaves writer borrows unresolved. Skip cleanup and exit
      * handlers, leaving the host to observe actual process retirement. */

@@ -639,10 +639,14 @@ wait on `POLLOUT` only after `EAGAIN`; the one-second continuous-stall limit and
 partial-frame quarantine remain. That wait also lists an `eventfd` owned by the
 frame exchange (T2923). The capture owner signals it after every generation
 invalidation (pause, mode retirement) and at shutdown; the writer drains it and
-rechecks generation and shutdown, so a full pipe no longer delays those
-transitions until the 250 ms recheck, which remains only as a backstop. A token
+rechecks generation and shutdown, so a full pipe does not delay those
+transitions. The wait is entered once and lasts until the stall limit; it has
+no shorter periodic recheck (T2939), so only pipe space or that descriptor ends
+it earlier. A token
 that invalidated nothing costs one retry of the same frame. The handler for
-SIGINT and SIGTERM only stores the shutdown flag. The helper blocks both signals
+SIGINT and SIGTERM only stores the shutdown flag: a writer blocked on a full
+pipe acts on it when shutdown signals the descriptor, after the event loop has
+left. The helper blocks both signals
 after it connects the display and before it starts the writer and the conversion
 workers, which inherit the mask. The capture loop passes `ppoll(2)` a mask that
 unblocks them atomically for the wait, so a stop signal that arrives between the

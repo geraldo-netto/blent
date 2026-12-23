@@ -10,7 +10,9 @@
  * wake_fd is borrowed from the frame exchange, which signals it whenever
  * generation or running may have changed and closes it after the writer join.
  * The helper refuses to start a writer without one; -1 only suits callers
- * that never change either value during a write. */
+ * that never change either value during a write, because a write blocked on a
+ * full pipe observes a change only through this descriptor, a signal or its
+ * one-second stall deadline (T2939). */
 typedef struct {
     const char *path;
     const char *capacity_path;

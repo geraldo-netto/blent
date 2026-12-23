@@ -126,14 +126,17 @@ static enum fifo_wait_result fifo_wait_outcome(const struct pollfd *fds) {
     return FIFO_RETRY;
 }
 
-/* The wake descriptor ends this wait as soon as the generation is retired or
-   the helper shuts down (T2923); the 250 ms recheck is only a backstop. */
+/* One wait lasts until the stall deadline (T2939). FIFO space, a signal or the
+   wake descriptor ends it sooner: the capture owner signals that descriptor
+   when it retires the generation and when the helper shuts down (T2923), so
+   nothing here rechecks generation or running on a timer. The deadline, not
+   the timeout, decides a stall: an earlier timeout keeps the frame (T049). */
 static enum fifo_wait_result wait_fifo_writable(fifo_writer_t *fifo, long long deadline) {
     long long wait_ms = deadline - monotonic_ms();
     if (wait_ms <= 0) return FIFO_STOP;
     struct pollfd fds[2] = {{ .fd = fifo->fd, .events = POLLOUT },
                             { .fd = fifo->wake_fd, .events = POLLIN }};
-    int pr = poll(fds, fifo->wake_fd < 0 ? 1 : 2, wait_ms < 250 ? (int)wait_ms : 250);
+    int pr = poll(fds, fifo->wake_fd < 0 ? 1 : 2, (int)wait_ms);
     if (pr < 0 && errno == EINTR) return FIFO_RETRY;
     if (pr == 0 && monotonic_ms() < deadline) return FIFO_RETRY;
     if (pr <= 0) return FIFO_STOP;
@@ -147,8 +150,9 @@ static enum fifo_wait_result retry_fifo_write(fifo_writer_t *fifo, ssize_t writt
     return FIFO_STOP;
 }
 
-/* A live reader may stall briefly under load. Keep the same frame across
-   poll timeouts, but bound a continuous stall and notice mode changes. */
+/* A live reader may stall briefly under load. Keep the same frame until it
+   drains, but bound a continuous stall at one second without progress and
+   give the frame up when its generation is retired or the helper stops. */
 static size_t write_fifo_bytes(fifo_writer_t *fifo, const unsigned char *ptr, size_t remaining, unsigned generation) {
     long long deadline = monotonic_ms() + 1000;
     while (remaining > 0 && (*fifo->running) && generation == (*fifo->generation)) {

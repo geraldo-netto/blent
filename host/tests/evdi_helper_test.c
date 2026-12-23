@@ -561,15 +561,36 @@ static void stop_test_writer(pthread_t writer, int pipefd[2]) {
     pthread_cond_destroy(&g_frames.ready);
 }
 
+/* T113/T2939: every production invalidation reaches a stalled write through
+ * the exchange's wake descriptor: mode retirement, pause, and shutdown, whose
+ * stop flag is followed by the exchange wake (shutdown_capture). */
+enum { T113_DEADLINE, T113_RETIRE, T113_SUSPEND, T113_SHUTDOWN };
+static atomic_int t113_waits, t113_woken;
+
+/* Count the POLLOUT waits and those that the wake descriptor ended. */
+static int t113_poll(struct pollfd *fds, nfds_t count, int timeout) {
+    assert((fds[0].events & POLLOUT) && count == 2 && fds[1].events == POLLIN);
+    atomic_fetch_add(&t113_waits, 1);
+    int ready = poll(fds, count, timeout);
+    if (ready > 0 && (fds[1].revents & POLLIN)) atomic_fetch_add(&t113_woken, 1);
+    return ready;
+}
+
 static void *cancel_fifo_write(void *arg) {
+    while (!atomic_load(&t113_waits)) usleep(1000);
     usleep(50000);
-    if ((intptr_t)arg == 1) g_frames.generation++;
-    else handle_signal(SIGTERM);
+    if ((intptr_t)arg == T113_RETIRE) assert(frame_exchange_retire(&g_frames));
+    else if ((intptr_t)arg == T113_SUSPEND) frame_exchange_suspend(&g_frames);
+    else {
+        handle_signal(SIGTERM);
+        frame_exchange_wake(&g_frames);
+    }
     return NULL;
 }
 
 static void assert_stalled_write_exits(int reader, int cancel) {
     close(reader);
+    t1185_poll_observer = t113_poll;
     pthread_t cancellation;
     if (cancel) assert(pthread_create(&cancellation, NULL, cancel_fifo_write, (void *)(intptr_t)cancel) == 0);
     size_t size = 2u << 20;
@@ -577,8 +598,13 @@ static void assert_stalled_write_exits(int reader, int cancel) {
     assert(frame);
     long long start = now_ms();
     size_t remaining = fifo_writer_write(&g_fifo, frame, size, g_frames.generation);
+    long long elapsed = now_ms() - start;
     assert(remaining > 0 && g_fifo.fd == -1);
-    assert(now_ms() - start < (cancel ? 600 : 1400));
+    assert(elapsed < (cancel ? 600 : 1400));
+    /* T2939: the wait is entered once. Only the wake descriptor ends it before
+       the one-second stall deadline; no shorter timeout rechecks the state. */
+    assert(atomic_load(&t113_waits) == 1 && atomic_load(&t113_woken) == !!cancel);
+    assert(cancel || elapsed >= 1000);
     if (cancel) pthread_join(cancellation, NULL);
     free(frame);
 }
@@ -594,6 +620,9 @@ static void test_stalled_fifo(int cancel) {
     g_fifo.path = path;
     g_fifo.fd = fifo_writer_open(&g_fifo);
     assert(g_fifo.fd >= 0);
+    frame_exchange_init(&g_frames);
+    g_fifo.wake_fd = frame_exchange_writer_wake_fd(&g_frames);
+    assert(g_fifo.wake_fd >= 0);
     pid_t child = fork();
     assert(child >= 0);
     if (child == 0) {
@@ -610,7 +639,9 @@ static void test_stalled_fifo(int cancel) {
     if (!finished) { kill(child, SIGKILL); waitpid(child, &status, 0); }
     close(reader);
     close(g_fifo.fd);
-    g_fifo.fd = -1;
+    g_fifo.fd = g_fifo.wake_fd = -1;
+    frame_exchange_free(&g_frames);
+    pthread_cond_destroy(&g_frames.ready);
     unlink(path);
     rmdir(root);
     assert(finished && WIFEXITED(status) && WEXITSTATUS(status) == 0 && "T113: stalled FIFO ignores deadline/cancellation");
@@ -799,9 +830,10 @@ static void test_t082(void) {
 }
 
 static void test_t113(void) {
-    test_stalled_fifo(0);
-    test_stalled_fifo(1);
-    test_stalled_fifo(2);
+    test_stalled_fifo(T113_DEADLINE);
+    test_stalled_fifo(T113_RETIRE);
+    test_stalled_fifo(T113_SUSPEND);
+    test_stalled_fifo(T113_SHUTDOWN);
 }
 
 static void test_t083(void) {

@@ -1,7 +1,8 @@
 /* T2923: a FIFO reader that is open but not draining must not hold the capture
  * owner behind the writer's POLLOUT wait. The fixture replaces that wait's
- * 250 ms recheck by a long one, so only the wake descriptor (or FIFO readiness)
- * can end it: the assertions prove the wake path instead of a wall-clock bound.
+ * timeout, the rest of the one-second stall limit (T2939), by a longer one, so
+ * only the wake descriptor (or FIFO readiness) can end it: the assertions prove
+ * the wake path instead of a wall-clock bound.
  * Mocked EVDI only; the FIFO lives in a private temporary directory. */
 #define _GNU_SOURCE
 #define BLENT_C_FUZZ_DRIVER
@@ -68,7 +69,7 @@ static int wake_probe_poll(struct pollfd *fds, nfds_t count, int timeout)
 {
     if (!(fds[0].events & POLLOUT))
         return poll(fds, count, timeout);
-    assert(timeout > 0 && timeout <= 250);
+    assert(timeout > 0 && timeout <= 1000);
     int listed = count == 2 && fds[1].fd >= 0 && fds[1].events == POLLIN;
     atomic_store(&probe.listed, listed);
     atomic_fetch_add(&probe.entries, 1);
