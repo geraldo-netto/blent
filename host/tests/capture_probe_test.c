@@ -58,7 +58,7 @@ static void probe_mode(probe_t *probe)
     t1021_ack(probe->control_peer, 1, 1);
     for (unsigned i = 0; i < RAW_SLOTS; i++)
     {
-        g_capture.publication.sent_us = 0;
+        g_capture.publication.sent_ns = 0;
         assert(publish_shared_capture(&g_capture));
         t418_drain(probe->ring_peer);
     }
@@ -173,7 +173,7 @@ static void ring_release(int hint)
 {
     probe_t probe = {0};
     probe_begin(&probe, 2);
-    g_capture.publication.sent_us = 0;
+    g_capture.publication.sent_ns = 0;
     probe_tick(&probe, 0);
     atomic_store_explicit((_Atomic uint32_t *)probe.ring.memory, RAW_FREE, memory_order_release);
     if (!hint)

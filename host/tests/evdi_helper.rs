@@ -682,6 +682,19 @@ fn t1947_reads_complete_extended_edid_before_rejecting_oversized_input() {
 }
 
 #[test]
+fn t2911_shared_publication_follows_the_read_phase_under_jitter() {
+    let harness = Harness::build("T570");
+    for case in [
+        "T2911-jitter",
+        "T2911-late",
+        "T2911-rate",
+        "T2911-deadlines",
+    ] {
+        harness.run(case);
+    }
+}
+
+#[test]
 fn t418_shared_capture_ownership_pacing_and_control_fuzz() {
     let harness = Harness::build("T418");
     for case in ["T418-ring", "T418-capture", "T418-startup"] {

@@ -1789,6 +1789,7 @@ static void test_t415_rounding(void) {
 #include "simd_dispatch.c"
 #include "conversion_rejection.c"
 #include "shared_damage.c"
+#include "shared_pacing.c"
 #include "fifo_demand.c"
 
 #include "c_boundary_fuzz.c"
@@ -1855,6 +1856,10 @@ int main(int argc, char **argv)
         {"T570-history", test_t570_histories},
         {"T418-capture", test_t418_capture},
         {"T418-startup", test_t418_startup},
+        {"T2911-jitter", test_t2911_jitter},
+        {"T2911-late", test_t2911_late},
+        {"T2911-rate", test_t2911_rate},
+        {"T2911-deadlines", test_t2911_deadlines},
         {"T492", test_t492_idle},
         {"T1119-value", test_t1119_interval},
         {"T2520", test_t2520_deadline},

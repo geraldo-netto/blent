@@ -49,7 +49,7 @@ static void t2945_shared_rejection(void)
     hello.nonce = 29;
     t418_control(&hello, pair[1], 4);
     assert(raw_ring_service(&ring) && ring.memory);
-    g_capture.publication.retry_us = 0;
+    g_capture.publication.retry_ns = 0;
     g_capture.scale = 0;
     assert(!publish_shared_capture(&g_capture) && "T2945: rejected shared conversion must stop capture");
     assert(ring.sequence == 0 && ring.dirty[0][0] == 0xFF);

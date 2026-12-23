@@ -2993,6 +2993,18 @@ wait rounds up to milliseconds without changing that schedule; late wakeups
 skip missed reads. Static content backs off to one read per second. Read cadence is distinct
 from changed frames, published frames and delivered display FPS.
 
+T2911 moves shared-ring publication from "one interval after the previous
+publication" to the read schedule's own slots. The evidence is an
+injected-clock run of the production capture tick, not an EVDI measurement:
+with damage on every read and sub-millisecond lateness that fell in 301 to 306
+of 600 consecutive ticks, 600 of 600 frames were published by the tick that
+grabbed them at 10, 50, 60 and 90 FPS, where the previous policy deferred the
+first tick that ran earlier than its predecessor. After one read delayed by
+60% of a period, the two following frames were published on the spacing
+deadline and the rest in their tick. Updates pending every 250 µs for two
+seconds published 20, 100, 120 and 180 frames. Published frames, second wakes
+and grab-to-publish latency on a native EVDI display remain unmeasured.
+
 ## Results
 
 ### Encoded packet to acknowledgement, USB

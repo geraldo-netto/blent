@@ -57,16 +57,34 @@ void capture_cadence_empty(capture_cadence_t *cadence, long long now_ns)
     cadence->idle_until_ns = now_ns + (long long)delay * 1000000;
 }
 
-long long capture_publication_interval_us(const capture_publication_t *publication, int fps)
+/* First dirty-read deadline strictly after an instant, on the cadence phase. */
+static long long next_read_slot_ns(const capture_cadence_t *cadence, long long instant_ns, long long period_ns)
 {
-    return publication->pending ? 1000000 / fps : 200000;
+    long long offset = (instant_ns - cadence->next_request_ns) % period_ns;
+    if (offset < 0)
+        offset += period_ns;
+    return instant_ns + period_ns - offset;
 }
 
-int capture_publication_wait_ms(const capture_publication_t *publication, int fps, long long now_us)
+long long capture_publication_deadline_ns(const capture_publication_t *publication,
+                                          const capture_cadence_t *cadence, long long period_ns)
 {
-    long long interval = capture_publication_interval_us(publication, fps);
-    long long remaining = publication->sent_us + interval - now_us;
-    if (publication->retry_us - now_us > remaining)
-        remaining = publication->retry_us - now_us;
-    return remaining <= 0 ? 1 : (int)((remaining + 999) / 1000);
+    long long deadline = publication->sent_ns + 200000000;
+    if (publication->pending)
+    {
+        /* The read phase is absolute, so a jittered tick stays eligible in its
+           own slot and no idle or late period banks a second publication. */
+        deadline = next_read_slot_ns(cadence, publication->sent_ns, period_ns);
+        long long spaced = publication->sent_ns + period_ns - period_ns / 4;
+        if (spaced > deadline)
+            deadline = spaced;
+    }
+    return publication->retry_ns > deadline ? publication->retry_ns : deadline;
+}
+
+int capture_publication_wait_ms(const capture_publication_t *publication, const capture_cadence_t *cadence,
+                                long long period_ns, long long now_ns)
+{
+    long long remaining = capture_publication_deadline_ns(publication, cadence, period_ns) - now_ns;
+    return remaining <= 0 ? 1 : (int)((remaining + 999999) / 1000000);
 }

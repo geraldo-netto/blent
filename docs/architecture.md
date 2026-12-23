@@ -694,6 +694,18 @@ sequence, generation and seals are checked before admitting pixels.
 Shared capture runs in the capture loop without the FIFO writer or pixel
 exchange allocations. A full ring retains a pending fresh update and coalesces
 intermediate captures. The loop attempts publication once after the latest grab.
+A pending frame is admitted once per dirty-read slot of the absolute read
+schedule and no sooner than three quarters of a read period after the previous
+publication (T2911). A read tick therefore publishes the frame it grabbed
+whether it ran earlier or later against its deadline than the previous tick,
+a pointer-rate stream of cursor updates publishes once per read period, and
+an idle or late period does not allow a second frame in the same slot. After
+a tick that runs more than a quarter period late, at most three following
+frames are published on the spacing deadline instead of in their tick. A
+publication that ends after the following read deadline uses that deadline's
+slot, so the overdue read's frame is carried by the next slot's publication. Without
+a pending frame the last one is republished every 200 ms; resume publishes its
+full frame at once.
 Setup and release notifications wake it immediately. Missing hints and full
 sockets retry after 100 ms. Each shared slot retains
 its own dirty-row and bounded-span history (T570/T768). Conversion updates only

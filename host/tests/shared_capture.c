@@ -192,7 +192,8 @@ static void test_t418_capture(void)
     memset(g_capture.framebuffer, 0xff, g_capture.fb_size);
     mark_all_dirty(&g_capture);
     g_capture.publication.pending = 1;
-    assert(shared_poll_timeout(&g_capture, 250) == 17);
+    /* T2911: three quarters of a period after a frame published off the read phase. */
+    assert(shared_poll_timeout(&g_capture, 250) == 13);
     mock_monotonic_ms += 17;
     assert(publish_shared_capture(&g_capture));
     assert(ring.sequence == 2);
