@@ -26,7 +26,9 @@ typedef struct {
  * PORTABLE retains compiler-vectorized baseline code; AVX2 requires CPU/OS
  * support and forces its unscaled kernel even for short spans. SSSE3 requires
  * CPU support and uses portable code for every scale except 2.
- * Unsupported/invalid requests leave state intact. */
+ * Unsupported/invalid requests leave state intact.
+ * T2940: the unscaled and portable kernels depend on compiler vectorization. The
+ * Makefile appends the flags for it to this object after any caller CFLAGS. */
 typedef enum { CONV_SIMD_AUTO, CONV_SIMD_PORTABLE, CONV_SIMD_AVX2, CONV_SIMD_SSSE3 } conv_simd_t;
 
 #define MAX_CONV_THREADS 128

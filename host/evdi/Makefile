@@ -13,3 +13,6 @@ INCLUDES = -I.
 library_path = $(if $(value EVDI_LIBRARY_DIR),-L$(call quote,$(value EVDI_LIBRARY_DIR)))
 LIBRARIES = $(library_path) -levdi -lpthread -Wl,-rpath,'$$ORIGIN'
 include ../native.mk
+# T2940: the NV12 kernels rely on compiler vectorization. Exported distribution
+# flags such as -O2 replace the CFLAGS default, so require it after them here.
+.native/conversion.o: private object_flags = -O3 -ftree-vectorize -ftree-slp-vectorize

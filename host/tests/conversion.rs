@@ -78,6 +78,20 @@ fn t383_release_scalar_and_auto_vectorized_kernels_match_the_oracle() {
     );
 }
 
+/// T2940: the kernels stay exact at a distribution's -O2, and with the flags
+/// that host/evdi/Makefile appends to it for the conversion object.
+#[test]
+fn t2940_distribution_optimization_levels_match_the_oracle() {
+    for flags in [
+        &["-O2"][..],
+        &["-O2", "-O3", "-ftree-vectorize", "-ftree-slp-vectorize"],
+    ] {
+        for case in ["equivalence", "simd", "scaled-simd"] {
+            run_with_flags(case, flags);
+        }
+    }
+}
+
 #[test]
 fn t554_regions_clip_fuzzed_bounds_preserve_pixels_and_follow_buffer_leases() {
     run("regions");

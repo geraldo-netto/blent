@@ -3,6 +3,9 @@
 quote = '$(subst ','"'"',$(1))'
 flags = -std=c11 $(CFLAGS) -Wall -Wextra -Werror $(THREAD_FLAGS)
 preprocess = $(flags) $(CPPFLAGS) $(INCLUDES)
+# Code generation one object requires after every caller flag. Each value is a
+# private target-specific setting of the including Makefile.
+object_flags =
 objects = $(SOURCES:%.c=.native/%.o)
 
 .PHONY: all publish clean FORCE
@@ -27,7 +30,7 @@ all:
 		sha256sum .native/context "$@.i" "$@" > "$@.sha.new"; \
 		if cmp -s "$@.sha.new" "$@.sha"; then exit 0; fi; \
 	fi; \
-	$(CC) $(flags) -c "$@.i" -o "$@.new"; \
+	$(CC) $(flags) $(object_flags) -c "$@.i" -o "$@.new"; \
 	mv -fT "$@.new" "$@"; \
 	sha256sum .native/context "$@.i" "$@" > "$@.sha.new"; \
 	mv -fT "$@.sha.new" "$@.sha"

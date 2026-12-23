@@ -106,6 +106,10 @@ HOME defaults for unset, empty or relative values.
 Local, portable-release and Arch helper builds share `host/evdi/Makefile` for
 the source list, C11 mode and `-Wall -Wextra -Werror`. Its default optimization
 is generic `-O3`; the recipe accepts `CC`, `CFLAGS`, `CPPFLAGS` and `LDFLAGS`.
+An exported `CFLAGS`, such as the `-O2` set used by distribution package builds,
+replaces that default. The NV12 conversion object keeps all of those flags and
+then adds `-O3 -ftree-vectorize -ftree-slp-vectorize`, because its kernels rely
+on compiler vectorization; no other object overrides the caller's level.
 `OUTPUT` selects the helper path and `EVDI_LIBRARY_DIR` selects an optional
 linker-library directory, both relative to `host/evdi` unless absolute.
 
