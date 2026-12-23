@@ -17,7 +17,7 @@ static void t778_wide(conv_pool_t *pool, int edge) {
     memset(actual, 0xA5, sizeof(actual)); memset(expected, 0xA5, sizeof(expected));
     pixel_row_t rows[H / 2];
     for (int cy = 0; cy < H / 2; cy++) rows[cy] = (pixel_row_t){.begin=0, .end=W, .gap={edge,W-edge}};
-    conv_job_t job = {source, actual, actual + W * H, W, H, STRIDE, W, H, 1, 0, H/2, NULL, edge ? rows : NULL, PIXEL_BGRA};
+    conv_job_t job = {source, actual, actual + W * H, STRIDE, W, H, 1, 0, H/2, NULL, edge ? rows : NULL, PIXEL_BGRA};
     conv_pool_convert(pool, &job);
     t778_oracle(job, expected, edge);
     assert(!memcmp(actual, expected, sizeof(actual)) && "T778: runtime SIMD changes pixels or writes outside spans");

@@ -31,12 +31,12 @@ static uint64_t now_ns(clockid_t clock) {
 static void convert(struct replay *r) {
     frame_exchange_t *f = &r->frames;
     conv_job_t job = {.src = r->source, .ydst = f->fill.data, .uvdst = f->fill.data + f->width * f->height,
-        .w = WIDTH, .h = HEIGHT, .stride = WIDTH * 4, .ow = f->width, .oh = f->height,
+        .stride = WIDTH * 4, .ow = f->width, .oh = f->height,
         .scale = r->scale, .cy0 = 0, .cy1 = f->chroma_rows, .dirty = f->fill.dirty};
 #ifndef BLENT_REPLAY_ROWS
     job.spans = f->fill.spans;
 #endif
-    conv_pool_convert(&r->pool, &job);
+    assert(conv_pool_convert(&r->pool, &job));
 }
 
 static void rotate(struct replay *r) {

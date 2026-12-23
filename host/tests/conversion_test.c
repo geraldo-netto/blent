@@ -1,4 +1,5 @@
 /* T383: independent scalar oracle, dirty histories and dispatch contracts. */
+#define _GNU_SOURCE
 #include "conversion_private.h"
 #include "frame_exchange_private.h"
 #include <assert.h>
@@ -51,7 +52,7 @@ static void reference(const conv_job_t *j) {
  * Expected bytes are computed before changing input order by the scalar oracle. */
 static void t783_rgba_equivalent(conv_pool_t *pool, conv_job_t job, unsigned char *source,
         unsigned char *actual, const unsigned char *expected, size_t size) {
-    for (int y = 0; y < job.h; y++) for (int x = 0; x < job.w; x++) {
+    for (int y = 0; y < job.oh * job.scale; y++) for (int x = 0; x < job.ow * job.scale; x++) {
         unsigned char *p = source + (size_t)y * job.stride + x * 4;
         unsigned char b = p[0]; p[0] = p[2]; p[2] = b;
     }
@@ -79,7 +80,7 @@ static void check_conversion(conv_pool_t *pool, int scale, int pattern) {
     memset(actual, 0xA5, size + GUARD); memset(expected, 0xA5, size + GUARD);
     unsigned char mask[64];
     dirty_mask(mask, oh / 2, pattern);
-    conv_job_t frame = {source, actual, actual + ow * oh, W, H, STRIDE, ow, oh, scale, 0, oh / 2,
+    conv_job_t frame = {source, actual, actual + ow * oh, STRIDE, ow, oh, scale, 0, oh / 2,
         pattern == 4 ? NULL : mask, NULL, PIXEL_BGRA};
     conv_pool_convert(pool, &frame);
     frame.ydst = expected; frame.uvdst = expected + ow * oh;
@@ -181,7 +182,7 @@ static void t2679_auto_dispatch(void)
     for (int i = 0; i < W * H * 4; ++i) source[i] = (unsigned char)(i * 13);
     unsigned char dirty[H / 16];
     memset(dirty, 255, sizeof(dirty));
-    conv_job_t job = {source, actual, actual + W * H, W, H, W * 4, W, H, 1, 0, H / 2, dirty, NULL, PIXEL_BGRA};
+    conv_job_t job = {source, actual, actual + W * H, W * 4, W, H, 1, 0, H / 2, dirty, NULL, PIXEL_BGRA};
     conv_pool_convert(&pool, &job);
     assert(pool.last_jobs == 4);
     job.ydst = expected;
@@ -211,7 +212,7 @@ static void sparse_dispatch(void)
     unsigned char *source = calloc(512 * 256, 4), *output = malloc(512 * 256 * 3 / 2);
     assert(source && output);
     unsigned char dirty[16] = {0};
-    conv_job_t job = {source, output, output + 512 * 256, 512, 256, 512 * 4,
+    conv_job_t job = {source, output, output + 512 * 256, 512 * 4,
         512, 256, 1, 0, 128, dirty, NULL, PIXEL_BGRA};
     unsigned initial = atomic_load(&worker_signals);
     conv_pool_convert(&pool, &job);
@@ -243,7 +244,7 @@ static void density_dispatch(void) {
     memset(source, 173, W * H * 4);
     unsigned char dirty[H / 16];
     memset(dirty, 0xFF, sizeof(dirty));
-    conv_job_t job = {source, actual, actual + W * H, W, H, W * 4, W, H, 1, 0, H / 2, dirty, NULL, PIXEL_BGRA};
+    conv_job_t job = {source, actual, actual + W * H, W * 4, W, H, 1, 0, H / 2, dirty, NULL, PIXEL_BGRA};
     conv_job_t oracle = job;
     oracle.ydst = expected; oracle.uvdst = expected + W * H;
     conv_pool_convert(&pool, &job);
@@ -267,6 +268,7 @@ static void density_dispatch(void) {
 #include "adaptive_damage.c"
 #include "simd_conversion.c"
 #include "scaled_simd.c"
+#include "conversion_contract.c"
 
 static void equivalence_suite(void) { conversion_matrix(); damage_matrix(); }
 
@@ -280,6 +282,7 @@ int main(int argc, char **argv) {
         {"adaptive", t768_suite},
         {"simd", t778_suite},
         {"scaled-simd", t782_suite},
+        {"contract", t2945_suite},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++) {
         if (strcmp(argv[1], cases[i].name) == 0) { cases[i].run(); return 0; }

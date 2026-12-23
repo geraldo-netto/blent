@@ -1,4 +1,5 @@
 #include "conversion_private.h"
+#include <limits.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -147,8 +148,7 @@ static inline __attribute__((always_inline)) void convert_ordered_job(const conv
         case 1: convert_strip(job, adaptive, swap_rb); break;
         case 2: convert_strip_scaled(job, 2, adaptive, swap_rb); break;
         case 3: convert_strip_scaled(job, 3, adaptive, swap_rb); break;
-        case 4: convert_strip_scaled(job, 4, adaptive, swap_rb); break;
-        default: convert_strip_scaled(job, job->scale, adaptive, swap_rb); break;
+        default: convert_strip_scaled(job, 4, adaptive, swap_rb); break;
     }
 }
 
@@ -389,22 +389,36 @@ static void start_workers(conv_pool_t *pool, int count) {
     pthread_mutex_unlock(&pool->mutex);
 }
 
-void conv_pool_convert(conv_pool_t *pool, const conv_job_t *frame)
+static int job_geometry_valid(const conv_job_t *job)
 {
-    if (!pixel_order_valid(frame->order))
+    if (job->scale < 1 || job->scale > 4) return 0;
+    if (job->ow < 2 || job->oh < 2 || ((job->ow | job->oh) & 1)) return 0;
+    if (job->stride < (long long)job->ow * job->scale * 4) return 0;
+    return job->oh <= INT_MAX / job->scale / job->stride;
+}
+
+static int job_valid(const conv_job_t *job)
+{
+    if (!pixel_order_valid(job->order) || !job_geometry_valid(job)) return 0;
+    return job->cy0 >= 0 && job->cy0 <= job->cy1 && job->cy1 <= job->oh / 2;
+}
+
+int conv_pool_convert(conv_pool_t *pool, const conv_job_t *frame)
+{
+    if (!job_valid(frame))
     {
         pool->last_jobs = 0;
-        return;
+        return 0;
     }
     conv_work_t work = (frame->dirty || frame->spans) ? measure_work(frame, pool) : (conv_work_t){0};
     pool->kernel = select_kernel(frame, work, pool->simd);
     int count = job_count(pool, frame, work);
     pool->last_jobs = count;
-    if (count == 0) return;
+    if (count == 0) return 1;
     if (count == 1)
     {
         pool->kernel(frame);
-        return;
+        return 1;
     }
     prepare_jobs(pool, frame, count, work);
     start_workers(pool, count);
@@ -413,6 +427,7 @@ void conv_pool_convert(conv_pool_t *pool, const conv_job_t *frame)
     while (pool->active > 0)
         pthread_cond_wait(&pool->done, &pool->mutex);
     pthread_mutex_unlock(&pool->mutex);
+    return 1;
 }
 
 void conv_pool_stop(conv_pool_t *pool)

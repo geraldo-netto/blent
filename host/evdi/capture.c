@@ -26,14 +26,20 @@ static pixel_order_t capture_pixel_order(const capture_context_t *capture) {
     return capture->swap_rb && !capture->normalize_rgba ? PIXEL_RGBA : PIXEL_BGRA;
 }
 
-static void capture_to_nv12(capture_context_t *capture, const unsigned char *src, unsigned char *dst,
+static void reject_mode(capture_context_t *capture);
+
+/* Returns 0 after stopping capture; the caller must not publish dst. */
+static int capture_to_nv12(capture_context_t *capture, const unsigned char *src, unsigned char *dst,
                          const unsigned char *dirty, const pixel_row_t *spans) {
     frame_target_t target = frame_exchange_target(capture->frames);
     conv_job_t frame = {src, dst, dst + (size_t)target.width * target.height,
-        capture->mode_w, capture->mode_h, capture->mode_stride, target.width, target.height,
+        capture->mode_stride, target.width, target.height,
         capture->scale, 0, target.height / 2, dirty,
         spans, capture_pixel_order(capture)};
-    conv_pool_convert(capture->conversion, &frame);
+    if (conv_pool_convert(capture->conversion, &frame)) return 1;
+    fprintf(stderr, "[evdi-helper] Conversion job rejected; stopping capture\n");
+    reject_mode(capture);
+    return 0;
 }
 
 static void mark_all_dirty(capture_context_t *capture) {
@@ -112,7 +118,7 @@ static void publish_frame(capture_context_t *capture)
     /* Reconnecting FIFO readers need a full refresh, otherwise convert only
      * the chroma-aligned regions this particular buffer is missing. */
     frame_target_t target = frame_exchange_target(capture->frames);
-    capture_to_nv12(capture, capture->framebuffer, target.data, target.dirty, target.spans);
+    if (!capture_to_nv12(capture, capture->framebuffer, target.data, target.dirty, target.spans)) return;
     frame_exchange_publish(capture->frames, capture->grab_us, generation);
 }
 
@@ -691,7 +697,8 @@ static int publish_shared_capture(capture_context_t *capture)
     if (!pixels)
         return 1; /* Keep latest unencoded update pending while all slots are leased. */
     raw_ring_t *ring = capture->raw_ring;
-    capture_to_nv12(capture, capture->framebuffer, pixels, ring->dirty[slot], ring->spans[slot]);
+    if (!capture_to_nv12(capture, capture->framebuffer, pixels, ring->dirty[slot], ring->spans[slot]))
+        return 0;
     raw_ring_converted(ring, slot);
     int result = raw_ring_publish(capture->raw_ring, slot, capture->grab_us);
     if (result < 0)

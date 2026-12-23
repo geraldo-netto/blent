@@ -78,7 +78,7 @@ static void t769_case(conv_pool_t *pool, int scale, int pattern)
     for (size_t n = 0; n < (size_t)STRIDE * H; n++) source[n] = (unsigned char)(n * 37 + n / 997);
     memset(actual, 0xA5, size + GUARD); memset(expected, 0xA5, size + GUARD);
     unsigned char dirty[(H / 2 + 7) / 8]; pixel_row_t spans[H / 2];
-    conv_job_t job = {source, actual, actual + ow * oh, W, H, STRIDE, ow, oh,
+    conv_job_t job = {source, actual, actual + ow * oh, STRIDE, ow, oh,
         scale, 0, oh / 2, dirty, spans, PIXEL_BGRA};
     t769_pattern(&job, dirty, spans, pattern);
     conv_pool_convert(pool, &job);
@@ -118,7 +118,7 @@ static void t2652_boundary(void)
     conv_pool_start(&pool, 4);
     for (int rows = ROWS - 2; rows <= ROWS; rows++)
     {
-        conv_job_t job = {src, dst, dst + W * H, W, H, W * 4, W, H,
+        conv_job_t job = {src, dst, dst + W * H, W * 4, W, H,
                           1, 4, rows, mask, spans, PIXEL_BGRA};
         conv_pool_convert(&pool, &job);
         assert(pool.last_jobs == 3);

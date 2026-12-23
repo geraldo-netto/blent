@@ -63,10 +63,10 @@ static void *t2315_count_fill(void *destination, int value, size_t count)
 }
 #define memset t2315_count_fill
 static unsigned t2519_conversions;
-static void t2519_convert(conv_pool_t *pool, const conv_job_t *job)
+static int t2519_convert(conv_pool_t *pool, const conv_job_t *job)
 {
     t2519_conversions++;
-    conv_pool_convert(pool, job);
+    return conv_pool_convert(pool, job);
 }
 #define conv_pool_convert t2519_convert
 #include "../evdi/capture.c"
@@ -1757,6 +1757,7 @@ static void test_t415_rounding(void) {
 #include "async_pacing.c"
 #include "snapshot_order.c"
 #include "helper_simd.c"
+#include "conversion_rejection.c"
 #include "shared_damage.c"
 #include "fifo_demand.c"
 
@@ -1876,6 +1877,7 @@ int main(int argc, char **argv)
         {"T780", test_t780_full_rect_capacity},
         {"T779", test_t779_normalization_work},
         {"T778", test_t778_simd_options},
+        {"T2945", test_t2945_rejected_conversion},
         {"T783", test_t783_native_mode},
         {"T2519", test_t2519_cursor_batch},
         {"T783-cursor", test_t783_native_cursor},

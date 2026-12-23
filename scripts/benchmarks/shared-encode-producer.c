@@ -125,9 +125,9 @@ int main(int argc, char **argv) {
         uint64_t captured = now_ns();
         uint32_t slot = 0;
         unsigned char *pixels = shared ? reserve(&ring, &slot) : packed;
-        conv_job_t job = {bgra, pixels, pixels + width * height, width, height, width * 4,
+        conv_job_t job = {bgra, pixels, pixels + width * height, width * 4,
             width, height, 1, 0, height / 2, NULL, NULL};
-        conv_pool_convert(&pool, &job);
+        assert(conv_pool_convert(&pool, &job));
         printf("%d %llu %llu\n", sequence, (unsigned long long)captured, (unsigned long long)now_ns());
         fflush(stdout);
         if (shared) assert(raw_ring_publish(&ring, slot, captured / 1000) == 1);

@@ -4,14 +4,17 @@
 #include "pixel_span.h"
 #include "pixel_format.h"
 
+/* The caller provides oh * scale source rows of stride bytes, and output planes
+ * for ow x oh NV12. conv_pool_convert() rejects geometry outside these bounds. */
 typedef struct {
     const unsigned char *src;   /* packed pixels in order, stride-padded */
-    unsigned char *ydst;        /* Y plane, w bytes/row */
-    unsigned char *uvdst;       /* interleaved CbCr, w bytes per chroma row */
-    int w, h, stride;           /* source dimensions */
-    int ow, oh;                 /* destination dimensions (w/scale, h/scale) */
-    int scale;                  /* 1 = no downscale */
-    int cy0, cy1;               /* chroma-row range [cy0, cy1) this job owns */
+    unsigned char *ydst;        /* Y plane, ow bytes/row */
+    unsigned char *uvdst;       /* interleaved CbCr, ow bytes per chroma row */
+    int stride;                 /* source bytes/row, at least ow * scale * 4 */
+    int ow, oh;                 /* even destination dimensions, at least 2;
+                                 * oh * scale * stride must fit in an int */
+    int scale;                  /* 1 to 4; 1 = no downscale */
+    int cy0, cy1;               /* chroma-row range [cy0, cy1) within oh / 2 */
     const unsigned char *dirty; /* NULL = all rows; otherwise one bit/chroma row */
     const pixel_row_t *spans;  /* Optional bounded three-span row history; NULL = full width.
                                 * Borrowed, aligned and clipped by frame owner. */
@@ -41,7 +44,9 @@ void conv_pool_start(conv_pool_t *pool, int count);
 /* Owner only, between synchronous submissions. Takes validated, even NV12
  * output dimensions and source reduction factor. Manual pools stay fixed. */
 void conv_pool_mode(conv_pool_t *pool, int width, int height, int scale);
-void conv_pool_convert(conv_pool_t *pool, const conv_job_t *frame);
+/* Returns 1 after joining every job, including when no row is dirty. Returns 0
+ * without accessing any borrowed buffer when the job violates its contract. */
+int conv_pool_convert(conv_pool_t *pool, const conv_job_t *frame);
 /* Stop and destroy return only after joining all started workers. A join
  * error terminates the helper before releasing any still-borrowed storage. */
 void conv_pool_stop(conv_pool_t *pool);

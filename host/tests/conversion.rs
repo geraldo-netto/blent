@@ -110,3 +110,9 @@ fn t782_scaled_simd_preserves_rounding_spans_tails_and_guards() {
         &["-DBLENT_NO_AVX2", "-fsanitize=address,undefined"],
     );
 }
+
+#[test]
+fn t2945_invalid_jobs_are_rejected_without_touching_pixels() {
+    run("contract");
+    run_with_flags("contract", &[]);
+}

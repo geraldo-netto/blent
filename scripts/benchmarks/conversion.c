@@ -60,10 +60,10 @@ static void mark_work(struct lane *lane) {
 static void convert(struct lane *lane) {
     frame_exchange_t *f = &lane->frames;
     conv_job_t frame = {.src=lane->source, .ydst=f->fill.data, .uvdst=f->fill.data + f->width * f->height,
-        .w=lane->width, .h=lane->height, .stride=lane->stride,
+        .stride=lane->stride,
         .ow=f->width, .oh=f->height, .scale=lane->scale,
         .cy0=0, .cy1=f->chroma_rows, .dirty=f->fill.dirty};
-    conv_pool_convert(&lane->pool, &frame);
+    assert(conv_pool_convert(&lane->pool, &frame));
 }
 
 static void rotate(struct lane *lane) {

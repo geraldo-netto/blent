@@ -101,7 +101,7 @@ static void initialize(struct replay *r,int scale,int kind) {
     r->source=calloc((W*4+64)*H,1); r->output=malloc(ow*oh*3/2); r->expected=malloc(ow*oh*3/2);
     assert(r->source && r->output && r->expected);
     r->job=(conv_job_t){.src=r->source,.ydst=r->output,.uvdst=r->output+ow*oh,
-        .w=W,.h=H,.stride=W*4+64,.ow=ow,.oh=oh,.scale=scale,.cy1=oh/2,.dirty=r->dirty,.spans=r->spans};
+        .stride=W*4+64,.ow=ow,.oh=oh,.scale=scale,.cy1=oh/2,.dirty=r->dirty,.spans=r->spans};
     workload(r,kind); paint(r); mark_spans(r); mark_tiles(r);
     for(int cy=0;cy<oh/2;cy++) for(int x=0;x<ow;x+=2) oracle_block(r,x,cy);
 }
@@ -145,7 +145,7 @@ static void execute(struct replay *r, conv_pool_t *pool, int variant)
     if (variant == 1)
         convert_tiles(r);
     else
-        conv_pool_convert(pool, &r->job);
+        assert(conv_pool_convert(pool, &r->job));
 }
 
 static void distribution(conv_pool_t *pool,const conv_job_t *j)

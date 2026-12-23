@@ -1485,6 +1485,12 @@ contract owns policy and arithmetic; the Linux helper adapter maps the environme
 to that policy. Kernel selection is published with each job batch and cannot
 change while workers hold borrowed frame buffers.
 
+Each conversion job is checked before any buffer is accessed: pixel order, scale
+1 to 4, even output dimensions of at least 2, a stride covering the scaled output
+row, a source extent that fits in an int, and the chroma-row range. A rejected job
+stops capture without publishing its frame. The job does not carry the source
+height, so its caller remains responsible for providing that many source rows.
+
 The helper defaults to `BLENT_CAPTURE_FORMAT=native`: conversion reads the
 registered BGRA/RGBA framebuffer directly, using an independent pixel-order
 contract. Cursor images stay premultiplied BGRA; the overlay blends into the

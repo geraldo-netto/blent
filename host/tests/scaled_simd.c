@@ -13,7 +13,7 @@ static void t782_case(conv_pool_t *pool, int scale, int width, int edge) {
     memset(actual, 0xA5, size + GUARD); memset(expected, 0xA5, size + GUARD);
     pixel_row_t rows[H / 2];
     for (int cy = 0; cy < H / 2; cy++) rows[cy] = (pixel_row_t){.begin=0, .end=width, .gap={edge,width-edge}};
-    conv_job_t job = {source, actual, actual + width * H, sw, sh, stride, width, H, scale, 0, H/2, NULL, edge ? rows : NULL, PIXEL_BGRA};
+    conv_job_t job = {source, actual, actual + width * H, stride, width, H, scale, 0, H/2, NULL, edge ? rows : NULL, PIXEL_BGRA};
     conv_pool_convert(pool, &job);
     t778_oracle(job, expected, edge);
     assert(!memcmp(actual, expected, size + GUARD) && "T782: box reduction changes rounding, gap pixels or guards");
@@ -35,7 +35,7 @@ static void t782_policy(conv_pool_t *pool, conv_simd_t policy) {
 static void t2517_sums(conv_pool_t *pool)
 {
     unsigned char src[6 * 6 * 4], out[6], expected[6];
-    conv_job_t job = {src, out, out + 4, 6, 6, 24, 2, 2, 3, 0, 1, NULL, NULL, PIXEL_BGRA};
+    conv_job_t job = {src, out, out + 4, 24, 2, 2, 3, 0, 1, NULL, NULL, PIXEL_BGRA};
     memset(src, 0, sizeof(src));
     assert(conv_pool_set_simd(pool, CONV_SIMD_PORTABLE));
     conv_pool_convert(pool, &job);
