@@ -86,6 +86,7 @@ did not install or reload the host module.
 
 Portable tarballs/native packages place libevdi v1.15.0 beside the helper and use
 an `$ORIGIN` library lookup. Source installations may use the system library;
+if its version is not 1.15.0, the helper logs both versions at startup and continues;
 switching from a tarball to a system-linked source build retires the bundled library and its link. A failed install restores both. See [development](development.md). AppImage bundles its own userspace dependencies.
 
 On Debian-family systems, the installer checks for `libevdi.so.1` in a bundle or

@@ -97,6 +97,21 @@ static void initialize_helper_runtime(void)
 
 }
 
+/* T2926: source builds link whichever libevdi the system provides. Report a
+ * library other than the vendored header's version; never refuse to start. */
+static void report_library_version(void)
+{
+    struct evdi_lib_version loaded = {0};
+    evdi_get_lib_version(&loaded);
+    if (loaded.version_major == LIBEVDI_VERSION_MAJOR && loaded.version_minor == LIBEVDI_VERSION_MINOR &&
+        loaded.version_patchlevel == LIBEVDI_VERSION_PATCH)
+        return;
+    fprintf(stderr, "[evdi-helper] Loaded libevdi %d.%d.%d differs from the %d.%d.%d this helper was built for; "
+                    "continuing\n",
+            loaded.version_major, loaded.version_minor, loaded.version_patchlevel,
+            LIBEVDI_VERSION_MAJOR, LIBEVDI_VERSION_MINOR, LIBEVDI_VERSION_PATCH);
+}
+
 static int start_capture_writer(const char *fifo_path, int conversion_threads, pthread_t *writer)
 {
     if (g_capture.raw_ring)
@@ -257,6 +272,7 @@ int main(int argc, char *argv[])
 
     apply_helper_options(&options);
     initialize_helper_runtime();
+    report_library_version();
     if (!configure_capture_channels(&options))
         return 1;
 

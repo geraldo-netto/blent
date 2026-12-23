@@ -868,3 +868,33 @@ fn t2941_process_exit_during_inventory_does_not_block_hot_add() {
 fn t2942_device_wait_ends_at_its_elapsed_time_deadline() {
     Harness::build("T2942").run("T2942");
 }
+
+#[test]
+fn t2926_startup_reports_a_different_libevdi_once_and_continues() {
+    let harness = Harness::build("T2926");
+    for (case, version) in [
+        ("equal", None),
+        ("older-minor", Some("1.14.15")),
+        ("older-major", Some("0.15.0")),
+        ("newer-patch", Some("1.15.1")),
+        ("newer-minor", Some("1.16.0")),
+        ("newer-major", Some("2147483647.0.0")),
+    ] {
+        let output = harness.output(&format!("T2926-{case}"));
+        let log = String::from_utf8(output.stderr).unwrap();
+        assert!(output.status.success(), "T2926 {case}: {log}");
+        let connected = String::from_utf8(output.stdout).unwrap();
+        assert!(connected.contains("EVDI_CONNECTED card17"), "{case}: {log}");
+        let warnings: Vec<_> = log
+            .lines()
+            .filter(|line| line.contains("libevdi"))
+            .collect();
+        let expected: Vec<_> = version
+            .map(|version| {
+                format!("[evdi-helper] Loaded libevdi {version} differs from the 1.15.0 this helper was built for; continuing")
+            })
+            .into_iter()
+            .collect();
+        assert_eq!(warnings, expected, "T2926 {case}: {log}");
+    }
+}

@@ -284,6 +284,9 @@ static int mock_poll(struct pollfd *fds, nfds_t n, int timeout)
     }
     return poll(fds, n, timeout);
 }
+static struct evdi_lib_version mock_library = {LIBEVDI_VERSION_MAJOR, LIBEVDI_VERSION_MINOR, LIBEVDI_VERSION_PATCH};
+static int mock_library_calls;
+void evdi_get_lib_version(struct evdi_lib_version *version) { mock_library_calls++; *version = mock_library; }
 int evdi_add_device(void) { mock_add_calls++; return add_result; }
 
 static char mock_card_root[4096];
@@ -1794,6 +1797,7 @@ static void test_t415_rounding(void) {
 #include "helper_arguments.c"
 #include "hot_add_exit.c"
 #include "device_wait_deadline.c"
+#include "library_version.c"
 #include "helper_numeric_options.c"
 #include "capture_pause.c"
 #include "display_progress.c"
@@ -1954,6 +1958,12 @@ int main(int argc, char **argv)
         {"T2749", test_t2749},
         {"T2941", test_t2941},
         {"T2942", test_t2942},
+        {"T2926-equal", test_t2926_equal},
+        {"T2926-older-minor", test_t2926_older_minor},
+        {"T2926-older-major", test_t2926_older_major},
+        {"T2926-newer-patch", test_t2926_newer_patch},
+        {"T2926-newer-minor", test_t2926_newer_minor},
+        {"T2926-newer-major", test_t2926_newer_major},
         {"T052", test_t052},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)

@@ -33,6 +33,11 @@ When adding or upgrading a dependency:
   by the rebuilt bundle. Do not claim fewer runtime libraries from lockfile counts
   alone, or performance gains without measurement.
 
+Packaged Linux builds bundle the pinned libevdi, whose version matches the
+vendored `host/evdi/evdi_lib.h`. A source build links the libevdi installed on
+the system, which can differ. The display helper compares the loaded library with
+the header once at startup; a difference is reported in one log line that names
+both versions, and is not rejected (owner decision 2026-12-23, T2926).
 
 For Linux native releases, `make build` uses one locked Cargo invocation
 for the host and GUI. `make build-audio` adds the standalone audio helper
