@@ -100,7 +100,10 @@ static char *mock_fgets(char *text, int size, FILE *file)
     return fgets(text, size, file);
 }
 #define fgets mock_fgets
+static int mock_usleep(useconds_t);
+#define usleep mock_usleep
 #include "../evdi/device.c"
+#undef usleep
 #undef fgets
 #include "../evdi/edid.c"
 #include "../evdi/options.c"
@@ -204,6 +207,13 @@ static int mock_clock_gettime(clockid_t clock, struct timespec *value)
     }
     return clock_gettime(clock, value);
 }
+/* T2942: a simulated clock must also pass the time that device.c sleeps. */
+static int mock_usleep(useconds_t period)
+{
+    if (mock_monotonic_ms < 0) return usleep(period);
+    mock_monotonic_ms += period / 1000;
+    return 0;
+}
 static int t405_idle_wait_seen;
 static int t405_check_idle_wait;
 static int (*t1120_wait_observer)(const struct timespec *deadline);
@@ -300,15 +310,21 @@ static DIR *mock_opendir(const char *path) {
     return opendir(path);
 }
 struct evdi_device_context { int fd; };
-static int mock_open_calls;
+static int mock_open_calls, mock_open_ms;
+static void (*before_open_failure)(void);
 static int t1284_tracking;
 static struct evdi_buffer *t1284_registration;
 evdi_handle evdi_open(int card) {
     mock_open_calls++;
+    if (mock_open_ms) mock_monotonic_ms += mock_open_ms;
     char path[4096];
     snprintf(path, sizeof(path), "%s/card%d", mock_card_root, card);
     int fd = open(path, O_RDWR);
-    if (fd < 0) return EVDI_INVALID_HANDLE;
+    if (fd < 0)
+    {
+        if (before_open_failure) before_open_failure();
+        return EVDI_INVALID_HANDLE;
+    }
     evdi_handle handle = malloc(sizeof(*handle));
     assert(handle);
     handle->fd = fd;
@@ -1777,6 +1793,7 @@ static void test_t415_rounding(void) {
 #include "failed_mode.c"
 #include "helper_arguments.c"
 #include "hot_add_exit.c"
+#include "device_wait_deadline.c"
 #include "helper_numeric_options.c"
 #include "capture_pause.c"
 #include "display_progress.c"
@@ -1936,6 +1953,7 @@ int main(int argc, char **argv)
         {"T051", test_t051},
         {"T2749", test_t2749},
         {"T2941", test_t2941},
+        {"T2942", test_t2942},
         {"T052", test_t052},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(cases[0]); i++)

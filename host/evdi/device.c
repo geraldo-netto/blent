@@ -231,14 +231,18 @@ static int request_evdi_device(const char *processes)
     return 1;
 }
 
+/* The deadline bounds elapsed time. An attempt that began before it can still
+ * overrun by its own duration: evdi_open cannot be interrupted. */
 static evdi_handle wait_for_available_device(const char *root, int timeout_ms,
                                              const atomic_int *running, int *index)
 {
-    for (int waited = 0; waited < timeout_ms && *running; waited += 100)
+    const long long deadline = monotonic_ms() + timeout_ms;
+    while (*running && monotonic_ms() < deadline)
     {
         evdi_handle handle = open_available_device_in(root, -1, index);
         if (handle != EVDI_INVALID_HANDLE) return handle;
-        usleep(100000);
+        long long remaining = deadline - monotonic_ms();
+        if (remaining > 0) usleep((useconds_t)(remaining < 100 ? remaining : 100) * 1000);
     }
     return EVDI_INVALID_HANDLE;
 }

@@ -863,3 +863,8 @@ fn t2749_refuse_hot_add_when_xwayland_is_live_or_inventory_unavailable() {
 fn t2941_process_exit_during_inventory_does_not_block_hot_add() {
     Harness::build("T2941").run("T2941");
 }
+
+#[test]
+fn t2942_device_wait_ends_at_its_elapsed_time_deadline() {
+    Harness::build("T2942").run("T2942");
+}
