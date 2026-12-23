@@ -1977,6 +1977,25 @@ as the native automatic default and preserve manual choices. These trials
 isolate the encoded stream through Android rendering. Desktop capture,
 full selector negotiation and optical display latency remain outside this test.
 
+### SSSE3 scale-two box conversion (T2944)
+
+Measured 23 December 2026 on an AMD Ryzen 9 7945HX with GCC 15.2.0,
+`-O3 -std=c11`, one conversion thread pinned to one CPU, performance governor.
+Other builds were running (load average about 8 of 32 threads). Cells are the
+median of seven trials, each the p50 of 64 frames, with the trial range in
+brackets. The harness is `scripts/benchmarks/conversion.c`; its last argument
+selects the SIMD policy. Output checksums matched for all policies.
+
+| Source, scale 2 | Damage | Portable | SSSE3 | AVX2 |
+|---|---|---:|---:|---:|
+| 1920×1080 | Full | 1242.8 µs [1220.3–1268.6] | 310.9 µs [307.2–312.0] | 259.6 µs [256.2–262.1] |
+| 1920×1080 | One chroma row in 64 | 23.1 µs [22.7–23.5] | 5.8 µs [5.7–6.0] | 5.0 µs [4.9–5.1] |
+| 3840×2160 | Full | 5339.5 µs [5249.4–5397.5] | 2189.7 µs [2147.4–3215.4] | 2101.8 µs [1816.4–2820.8] |
+| 3840×2160 | One chroma row in 64 | 82.8 µs [81.7–86.6] | 21.1 µs [20.5–21.3] | 17.6 µs [17.1–17.9] |
+
+This CPU supports AVX2, so these rows compare code paths. They do not establish
+the gain on a CPU without AVX2.
+
 ### Automatic conversion capacity (T2518)
 
 Dec 17 Linux, ten interleaved runs per policy with a 30-participant ceiling.

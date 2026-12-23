@@ -19,6 +19,7 @@ from native_benchmark import (STRICT_C_FLAGS, alternating_order, build_c, compil
 ROOT = Path(__file__).resolve().parents[2]
 DAMAGE = ['empty', 'sparse', 'overlap', 'full']
 HARNESS = Path(__file__).with_suffix('.c')
+SIMD = ['auto', 'portable', 'avx2', 'ssse3']  # conv_simd_t order
 
 
 def build(folder, *, scalar=False, dimensions=None):
@@ -37,9 +38,9 @@ def build(folder, *, scalar=False, dimensions=None):
     return binary, sources
 
 
-def measure(binary, cpus, sessions, workers, scale, damage, multiplier, samples):
+def measure(binary, cpus, sessions, workers, scale, damage, multiplier, samples, simd='auto'):
     command = ['taskset', '-c', ','.join(map(str, cpus)), str(binary), str(sessions), str(workers),
-               str(scale), str(damage), str(samples), str(multiplier)]
+               str(scale), str(damage), str(samples), str(multiplier), str(SIMD.index(simd))]
     with tempfile.TemporaryDirectory(prefix='blent-conversion-') as directory:
         root = Path(directory)
         with (root / 'result').open('w+b') as output:
@@ -55,7 +56,7 @@ def measure(binary, cpus, sessions, workers, scale, damage, multiplier, samples)
                 raise ValueError('conversion result exceeds its four-lane format')
             result = json.loads(raw)
     result['completed_samples'] = completed
-    result.update(cpus=cpus, sessions=sessions, workers=workers, scale=scale, damage=DAMAGE[damage], samples=samples, multiplier=multiplier)
+    result.update(cpus=cpus, sessions=sessions, workers=workers, scale=scale, damage=DAMAGE[damage], samples=samples, multiplier=multiplier, simd=simd)
     return result
 
 

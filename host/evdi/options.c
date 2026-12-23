@@ -124,6 +124,8 @@ static int parse_helper_simd(const char *value, conv_simd_t *simd)
         *simd = CONV_SIMD_PORTABLE;
     else if (strcmp(value, "avx2") == 0 && conv_simd_available(CONV_SIMD_AVX2))
         *simd = CONV_SIMD_AVX2;
+    else if (strcmp(value, "ssse3") == 0 && conv_simd_available(CONV_SIMD_SSSE3))
+        *simd = CONV_SIMD_SSSE3;
     else
         return 0;
     return 1;
@@ -139,7 +141,7 @@ int parse_helper_environment(helper_options_t *options, const char *format, cons
     if (!parse_helper_simd(simd, &options->simd))
     {
         fprintf(stderr, "[evdi-helper] Invalid or unsupported BLENT_CONVERSION_SIMD; use auto, "
-                        "portable or avx2\n");
+                        "portable, ssse3 or avx2\n");
         return 0;
     }
     return 1;

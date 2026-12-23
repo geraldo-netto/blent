@@ -308,6 +308,7 @@ impl Harness {
                 | "T779"
                 | "T778"
                 | "T783"
+                | "T2944"
                 | "T2945"
                 | "T750-async"
                 | "T750-snapshot"
@@ -729,6 +730,11 @@ fn t779_overlapping_normalization_has_bounded_work_and_exact_pixels() {
 #[test]
 fn t778_invalid_simd_environment_is_rejected_before_capture_resources() {
     Harness::build("T778").run("T778");
+}
+
+#[test]
+fn t2944_dispatch_uses_ssse3_only_for_supported_scale_two() {
+    Harness::build("T2944").run("T2944");
 }
 
 #[test]

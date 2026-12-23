@@ -35,7 +35,7 @@ static void t778_policy(conv_pool_t *pool, conv_simd_t policy) {
 static void t778_suite(void) {
     conv_pool_t pool = CONV_POOL_INITIALIZER;
     conv_pool_start(&pool, 4);
-    const int invalid[] = {INT_MIN, -1, 3, 127, INT_MAX};
+    const int invalid[] = {INT_MIN, -1, 4, 127, INT_MAX};
     for (unsigned i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
         assert(!conv_pool_set_simd(&pool, (conv_simd_t)invalid[i]));
         assert(pool.simd == CONV_SIMD_AUTO);
@@ -48,6 +48,9 @@ static void t778_suite(void) {
         assert(pool.kernel != portable && "T778: forcing AVX2 must select the accelerated kernel");
     }
     else assert(!conv_pool_set_simd(&pool, CONV_SIMD_AVX2));
+    /* T2944: a forced SSSE3 tier is exact at every scale, on this CPU or its absence. */
+    if (conv_simd_available(CONV_SIMD_SSSE3)) t778_policy(&pool, CONV_SIMD_SSSE3);
+    else assert(!conv_pool_set_simd(&pool, CONV_SIMD_SSSE3));
     assert(!conv_simd_available((conv_simd_t)INT_MAX));
     for (unsigned i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
         conv_job_t invalid_job = {.order=(pixel_order_t)invalid[i]};

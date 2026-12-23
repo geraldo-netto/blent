@@ -5,7 +5,8 @@ static void test_t778_simd_options(void) {
     assert(parse_helper_simd("portable", &simd) && simd == CONV_SIMD_PORTABLE);
     assert(parse_helper_simd("auto", &simd) && simd == CONV_SIMD_AUTO);
     assert(parse_helper_simd("avx2", &simd) == !!conv_simd_available(CONV_SIMD_AVX2));
-    const char *invalid[] = {"", "junk", "AVX2", "avx2tail", "-1", "3", " portable"};
+    assert(parse_helper_simd("ssse3", &simd) == !!conv_simd_available(CONV_SIMD_SSSE3)); /* T2944 */
+    const char *invalid[] = {"", "junk", "AVX2", "avx2tail", "SSSE3", "sse3", "ssse3 ", "-1", "3", " portable"};
     for (unsigned i = 0; i < sizeof(invalid) / sizeof(invalid[0]); i++) {
         assert(!parse_helper_simd(invalid[i], &simd));
         assert(!setenv("BLENT_CONVERSION_SIMD", invalid[i], 1));

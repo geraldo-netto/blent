@@ -64,6 +64,7 @@ static void t782_suite(void)
     conv_pool_t pool = CONV_POOL_INITIALIZER; conv_pool_start(&pool, 4);
     t2517_sums(&pool);
     t782_policy(&pool, CONV_SIMD_PORTABLE); t782_policy(&pool, CONV_SIMD_AUTO);
+    if (conv_simd_available(CONV_SIMD_SSSE3)) t782_policy(&pool, CONV_SIMD_SSSE3); /* T2944 */
     if (conv_simd_available(CONV_SIMD_AVX2)) t782_policy(&pool, CONV_SIMD_AVX2);
     conv_pool_destroy(&pool);
 }

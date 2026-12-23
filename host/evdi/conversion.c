@@ -4,8 +4,8 @@
 #include <stdio.h>
 #include <string.h>
 
-#if (defined(__x86_64__) || defined(__i386__)) && !defined(BLENT_NO_AVX2)
-#define BLENT_AVX2 1
+#if (defined(__x86_64__) || defined(__i386__)) && !defined(BLENT_NO_X86_SIMD)
+#define BLENT_X86_SIMD 1
 #endif
 
 void conv_copy_rgba_to_bgra(unsigned char *destination, const unsigned char *source, size_t pixels) {
@@ -157,30 +157,54 @@ static void convert_adaptive_job(const conv_job_t *job) { convert_ordered_job(jo
 static void convert_rgba_job(const conv_job_t *job) { convert_ordered_job(job, 0, 1); }
 static void convert_rgba_adaptive_job(const conv_job_t *job) { convert_ordered_job(job, 1, 1); }
 
-#ifdef BLENT_AVX2
+#ifdef BLENT_X86_SIMD
 #include "conversion_box.h"
 __attribute__((target("avx2"), always_inline)) static inline void convert_avx2_ordered(
         const conv_job_t *job, int adaptive, int swap_rb)
 {
     if (job->scale == 1) convert_strip(job, adaptive, swap_rb);
-    else if (job->scale == 2) convert_box_strip(job, 2, adaptive, swap_rb);
-    else if (job->scale == 3) convert_box_strip(job, 3, adaptive, swap_rb);
-    else convert_box_strip(job, 4, adaptive, swap_rb);
+    else if (job->scale == 2) convert_box_strip(job, 2, adaptive, swap_rb, box_row_avx2_two);
+    else if (job->scale == 3) convert_box_strip(job, 3, adaptive, swap_rb, box_row_avx2_three);
+    else convert_box_strip(job, 4, adaptive, swap_rb, box_row_avx2_four);
 }
 __attribute__((target("avx2"))) static void convert_avx2_job(const conv_job_t *job) { convert_avx2_ordered(job, 0, 0); }
 __attribute__((target("avx2"))) static void convert_avx2_adaptive_job(const conv_job_t *job) { convert_avx2_ordered(job, 1, 0); }
 __attribute__((target("avx2"))) static void convert_avx2_rgba_job(const conv_job_t *job) { convert_avx2_ordered(job, 0, 1); }
 __attribute__((target("avx2"))) static void convert_avx2_rgba_adaptive_job(const conv_job_t *job) { convert_avx2_ordered(job, 1, 1); }
+__attribute__((target("ssse3"))) static void convert_ssse3_job(const conv_job_t *job) { convert_box_strip(job, 2, 0, 0, box_row_ssse3); }
+__attribute__((target("ssse3"))) static void convert_ssse3_adaptive_job(const conv_job_t *job) { convert_box_strip(job, 2, 1, 0, box_row_ssse3); }
+__attribute__((target("ssse3"))) static void convert_ssse3_rgba_job(const conv_job_t *job) { convert_box_strip(job, 2, 0, 1, box_row_ssse3); }
+__attribute__((target("ssse3"))) static void convert_ssse3_rgba_adaptive_job(const conv_job_t *job) { convert_box_strip(job, 2, 1, 1, box_row_ssse3); }
 #endif
 
-int conv_simd_available(conv_simd_t policy) {
-    if (policy == CONV_SIMD_AUTO || policy == CONV_SIMD_PORTABLE) return 1;
-#ifdef BLENT_AVX2
-    return policy == CONV_SIMD_AVX2 && __builtin_cpu_supports("avx2");
+/* Runtime CPU/OS features usable by the kernels in this build. */
+enum { SIMD_SSSE3 = 1, SIMD_AVX2 = 2 };
+
+static unsigned simd_capabilities(void)
+{
+#ifdef BLENT_X86_SIMD
+    return (__builtin_cpu_supports("ssse3") ? SIMD_SSSE3 : 0) | (__builtin_cpu_supports("avx2") ? SIMD_AVX2 : 0);
 #else
     return 0;
 #endif
 }
+
+static int simd_supported(conv_simd_t policy, unsigned capabilities)
+{
+    if (policy == CONV_SIMD_AUTO || policy == CONV_SIMD_PORTABLE) return 1;
+    if (policy == CONV_SIMD_AVX2) return (capabilities & SIMD_AVX2) != 0;
+    return policy == CONV_SIMD_SSSE3 && (capabilities & SIMD_SSSE3);
+}
+
+/* Widest tier a policy may use; individual jobs can still select portable code. */
+static const char *simd_tier(conv_simd_t policy, unsigned capabilities)
+{
+    if (policy == CONV_SIMD_PORTABLE) return "portable";
+    if (policy != CONV_SIMD_SSSE3 && (capabilities & SIMD_AVX2)) return "avx2";
+    return capabilities & SIMD_SSSE3 ? "ssse3" : "portable";
+}
+
+int conv_simd_available(conv_simd_t policy) { return simd_supported(policy, simd_capabilities()); }
 
 int conv_pool_set_simd(conv_pool_t *pool, conv_simd_t policy) {
     if (!conv_simd_available(policy)) return 0;
@@ -196,32 +220,51 @@ typedef struct
     const size_t *cumulative;
 } conv_work_t;
 
-#ifdef BLENT_AVX2
-static int avx2_scale(int scale)
-{
-    return scale >= 1 && scale <= 4;
-}
-
+#ifdef BLENT_X86_SIMD
 static int use_avx2(const conv_job_t *frame, conv_work_t work, conv_simd_t policy) {
-    if (!avx2_scale(frame->scale) || policy == CONV_SIMD_PORTABLE) return 0;
-    if (!conv_simd_available(CONV_SIMD_AVX2)) return 0;
     if (policy == CONV_SIMD_AVX2 || frame->scale != 1) return 1;
     if (frame->dirty || frame->spans) return work.rows > 0 && work.width >= (size_t)work.rows * 256;
     return frame->ow >= 256;
 }
+
+static conv_kernel_t avx2_kernel(pixel_order_t order, int split)
+{
+    if (order == PIXEL_RGBA) return split ? convert_avx2_rgba_adaptive_job : convert_avx2_rgba_job;
+    return split ? convert_avx2_adaptive_job : convert_avx2_job;
+}
+
+static conv_kernel_t ssse3_kernel(pixel_order_t order, int split)
+{
+    if (order == PIXEL_RGBA) return split ? convert_ssse3_rgba_adaptive_job : convert_ssse3_rgba_job;
+    return split ? convert_ssse3_adaptive_job : convert_ssse3_job;
+}
+
+/* NULL selects the portable kernel. The policy was admitted by simd_supported(). */
+static conv_kernel_t x86_kernel(const conv_job_t *frame, conv_work_t work, conv_simd_t policy, unsigned capabilities)
+{
+    if (policy == CONV_SIMD_PORTABLE) return NULL;
+    if (policy != CONV_SIMD_SSSE3 && (capabilities & SIMD_AVX2))
+        return use_avx2(frame, work, policy) ? avx2_kernel(frame->order, work.split) : NULL;
+    if (frame->scale == 2 && (capabilities & SIMD_SSSE3)) return ssse3_kernel(frame->order, work.split);
+    return NULL;
+}
 #endif
 
-static conv_kernel_t select_kernel(const conv_job_t *frame, conv_work_t work, conv_simd_t policy) {
-#ifdef BLENT_AVX2
-    if (use_avx2(frame, work, policy)) {
-        if (frame->order == PIXEL_RGBA) return work.split ? convert_avx2_rgba_adaptive_job : convert_avx2_rgba_job;
-        return work.split ? convert_avx2_adaptive_job : convert_avx2_job;
-    }
+static conv_kernel_t choose_kernel(const conv_job_t *frame, conv_work_t work, conv_simd_t policy, unsigned capabilities)
+{
+#ifdef BLENT_X86_SIMD
+    conv_kernel_t accelerated = x86_kernel(frame, work, policy, capabilities);
+    if (accelerated) return accelerated;
 #else
-    (void)frame; (void)policy;
+    (void)policy; (void)capabilities;
 #endif
     if (frame->order == PIXEL_RGBA) return work.split ? convert_rgba_adaptive_job : convert_rgba_job;
     return work.split ? convert_adaptive_job : convert_job;
+}
+
+static conv_kernel_t select_kernel(const conv_job_t *frame, conv_work_t work, conv_simd_t policy)
+{
+    return choose_kernel(frame, work, policy, simd_capabilities());
 }
 
 static size_t row_work(const conv_job_t *frame, int cy)
@@ -330,7 +373,8 @@ void conv_pool_start(conv_pool_t *pool, int count) {
             break;
         }
     }
-    fprintf(stderr, "[evdi-helper] NV12 conversion using %d thread(s)\n", pool->count);
+    fprintf(stderr, "[evdi-helper] NV12 conversion using %d thread(s), simd=%s\n", pool->count,
+            simd_tier(pool->simd, simd_capabilities()));
 }
 
 /* First inclusive prefix reaching target. A plateau belongs to the next job.

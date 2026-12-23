@@ -183,9 +183,10 @@ static int arguments(int argc, char **argv, int *sessions, int *workers,
 }
 
 int main(int argc, char **argv) {
-    assert(argc == 6 || argc == 7);
-    int multiplier = argc == 7 ? benchmark_number(argv[6], INT_MIN, INT_MAX) : 1;
+    assert(argc >= 6 && argc <= 8);
+    int multiplier = argc >= 7 ? benchmark_number(argv[6], INT_MIN, INT_MAX) : 1;
     assert(multiplier >= 1 && multiplier <= 4);
+    conv_simd_t simd = argc == 8 ? (conv_simd_t)benchmark_number(argv[7], CONV_SIMD_AUTO, CONV_SIMD_SSSE3) : CONV_SIMD_AUTO;
     int sessions, workers, scale, damage, samples;
     assert(arguments(argc, argv, &sessions, &workers, &scale, &damage, &samples));
     assert(samples >= 1 && samples <= MAX_SAMPLES);
@@ -198,6 +199,7 @@ int main(int argc, char **argv) {
     for (int i = 0; i < sessions; i++) {
         lanes[i] = (struct lane){.completed = &completed, .pool = CONV_POOL_INITIALIZER, .frames = FRAME_EXCHANGE_INITIALIZER,
             .scale = scale, .damage = damage, .samples = samples, .width = WIDTH * multiplier, .height = HEIGHT * multiplier, .start = &start, .end = &end};
+        assert(conv_pool_set_simd(&lanes[i].pool, simd));
         initialize(&lanes[i], i, workers);
         assert(pthread_create(&threads[i], NULL, run_lane, &lanes[i]) == 0);
     }

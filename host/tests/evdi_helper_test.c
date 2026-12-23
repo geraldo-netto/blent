@@ -1757,6 +1757,7 @@ static void test_t415_rounding(void) {
 #include "async_pacing.c"
 #include "snapshot_order.c"
 #include "helper_simd.c"
+#include "simd_dispatch.c"
 #include "conversion_rejection.c"
 #include "shared_damage.c"
 #include "fifo_demand.c"
@@ -1877,6 +1878,7 @@ int main(int argc, char **argv)
         {"T780", test_t780_full_rect_capacity},
         {"T779", test_t779_normalization_work},
         {"T778", test_t778_simd_options},
+        {"T2944", test_t2944_simd_dispatch},
         {"T2945", test_t2945_rejected_conversion},
         {"T783", test_t783_native_mode},
         {"T2519", test_t2519_cursor_batch},

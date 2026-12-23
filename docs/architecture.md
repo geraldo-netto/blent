@@ -1472,9 +1472,12 @@ The Linux EVDI helper inherits `BLENT_CONVERSION_SIMD` from the host process.
 Default `auto` selects runtime-checked AVX2 for unscaled conversion when average
 work per dirty chroma row is at least 256 pixels. Scales 2 through 4 use AVX2 box
 reduction, including short spans. CPU and OS
-AVX2 support are both required.
+AVX2 support are both required. Without AVX2, `auto` uses the SSSE3 box reducer
+for scale 2 when the CPU supports it, and portable code for every other scale.
 `portable` disables the wider dispatch while retaining ordinary compiler SIMD.
-`avx2` also forces the AVX2 unscaled kernel for narrow spans. Box reduction uses
+`avx2` also forces the AVX2 unscaled kernel for narrow spans. `ssse3` selects the SSSE3 tier even
+when AVX2 is available. The helper log names the widest tier its policy can use.
+Box reduction uses
 a fixed 1 KB scratch tile per worker and preserves integer rounding before chroma
 averaging. Unsupported or unknown values fail helper
 startup before opening capture resources. Values are case-sensitive.
