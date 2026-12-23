@@ -184,7 +184,8 @@ static int run_capture(evdi_handle handle, pthread_t writer)
 {
     int status = capture_run(&g_capture, handle);
     shutdown_capture(handle, writer);
-    return status;
+    /* Joined above: a writer that stopped capture fails the exit status (T2920). */
+    return status || g_fifo.failed;
 }
 
 static int configure_raw_socket(int fd)

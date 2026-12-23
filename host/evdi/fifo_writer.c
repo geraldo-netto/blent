@@ -167,6 +167,7 @@ static void retire_partial_fifo(fifo_writer_t *fifo) {
     struct stat info;
     if (fstat(fifo->fd, &info) != 0) {
         fprintf(stderr, "[evdi-helper] Cannot identify damaged FIFO; stopping capture\n");
+        fifo->failed = 1;
         (*fifo->running) = 0;
         return;
     }

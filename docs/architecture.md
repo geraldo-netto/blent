@@ -89,7 +89,10 @@ the relevant topic when implementing or diagnosing that part.
    idle writer descriptor prevents EOF from racing ahead of the reset report;
    it closes when the helper opens the replacement FIFO or shuts down. The helper
    and virtual display stay attached; delayed reports for old inodes are
-   ignored. Encoder-only restarts also reap the previous reader and rotate the
+   ignored. If the helper cannot identify the damaged FIFO (`fstat` fails), it
+   cannot name an inode to quarantine: the writer stops capture and the helper
+   exits with a failure status instead of reporting a clean shutdown (T2920).
+   Encoder-only restarts also reap the previous reader and rotate the
    FIFO, so the next encoder cannot consume an old frame suffix. The target FPS is not a guarantee of capture throughput.
 3. **Encode.** The default FFmpeg child uses NVENC, VAAPI, software libx264, libvpx VP9 or libaom AV1.
    Automatic selection probes compatible CLI profiles off the capture path.

@@ -17,6 +17,7 @@ typedef struct {
     long long capacity_checked_ms;
     int capacity_requested, capacity_effective, capacity_error;
     int fd, retired_fd, retired, wake_fd;
+    int failed; /* The writer stopped capture; the owner reads it after the join. */
     dev_t retired_device;
     ino_t retired_inode;
     atomic_int *running;

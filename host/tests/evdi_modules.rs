@@ -72,6 +72,14 @@ fn t2916_open_retry_attaches_a_reader_blocked_in_open() {
 }
 
 #[test]
+fn t2920_unidentifiable_damaged_fifo_fails_the_helper_exit_status() {
+    eprint!(
+        "{}",
+        run_capture_fixture("fifo_identity_failure_test.c", &["-Wl,--wrap=fstat"])
+    );
+}
+
+#[test]
 fn t1709_cadence_policy_needs_no_native_adapter() {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let directory = tempfile::tempdir().unwrap();
