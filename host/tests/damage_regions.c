@@ -108,10 +108,13 @@ static void t2725_verify(const t2725_history *history, const struct evdi_rect *r
 static void t2725_exercise(struct evdi_rect rect, int scale)
 {
     t2725_history histories[5] = {0};
-    frame_exchange_t fifo = {.width = T2725_W, .height = T2725_H, .chroma_rows = T2725_ROWS,
-                             .fill = {.dirty = histories[0].dirty, .spans = histories[0].spans},
-                             .latest = {.dirty = histories[1].dirty, .spans = histories[1].spans},
-                             .write = {.dirty = histories[2].dirty, .spans = histories[2].spans}};
+    frame_exchange_t fifo = FRAME_EXCHANGE_INITIALIZER;
+    fifo.width = T2725_W;
+    fifo.height = T2725_H;
+    fifo.chroma_rows = T2725_ROWS;
+    fifo.fill = (frame_slot_t){.dirty = histories[0].dirty, .spans = histories[0].spans};
+    fifo.latest = (frame_slot_t){.dirty = histories[1].dirty, .spans = histories[1].spans};
+    fifo.write = (frame_slot_t){.dirty = histories[2].dirty, .spans = histories[2].spans};
     raw_ring_t shared = {.width = T2725_W, .height = T2725_H, .slots = 2,
                          .dirty = {histories[3].dirty, histories[4].dirty},
                          .spans = {histories[3].spans, histories[4].spans}};

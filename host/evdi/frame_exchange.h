@@ -55,7 +55,11 @@ size_t frame_exchange_latency_take(frame_exchange_t *frames, long long *samples,
 
 /* The helper requires a monotonic condition before startup. Failed setup or
  * an unexpected wait error terminates the process without releasing borrowed
- * storage. Only an actual timed wait can report an ordinary timeout. */
+ * storage. Only an actual timed wait can report an ordinary timeout.
+ * Initialize an exchange once (T2947). It must have been built with
+ * FRAME_EXCHANGE_INITIALIZER and own no descriptor; initializing it again is
+ * valid only after frame_exchange_free(). A violation is a failed setup: the
+ * process terminates instead of leaking the demand and wake descriptors. */
 void frame_exchange_init(frame_exchange_t *frames);
 /* FIFO only, before writer startup. Failure leaves legacy conversion enabled. */
 int frame_exchange_enable_demand(frame_exchange_t *frames);
@@ -105,6 +109,7 @@ int frame_exchange_claim(frame_exchange_t *frames, frame_cursor_t *cursor,
 /* Owns locking; call without holding mutex. Notifies retirement waiters and,
  * while the exchange is not ready, the capture event loop's wakeup hint. */
 void frame_exchange_release(frame_exchange_t *frames);
-/* Only after writer join and conversion completion. */
+/* Only after writer join and conversion completion. Closes the demand and
+ * wake descriptors, after which the exchange may be initialized again. */
 void frame_exchange_free(frame_exchange_t *frames);
 #endif

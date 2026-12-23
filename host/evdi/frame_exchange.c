@@ -10,17 +10,26 @@
 #include <unistd.h>
 #include <sys/eventfd.h>
 
-void frame_exchange_init(frame_exchange_t *frames)
+/* Timed waits use absolute CLOCK_MONOTONIC deadlines. */
+static int init_monotonic_condition(pthread_cond_t *condition)
 {
-    frames->demand_fd = frames->wake_fd = -1;
-    frames->reader_connected = frames->refresh_needed = 0;
     pthread_condattr_t attributes;
     if (pthread_condattr_init(&attributes) != 0)
-        _Exit(EXIT_FAILURE);
+        return 0;
     int status = pthread_condattr_setclock(&attributes, CLOCK_MONOTONIC);
     if (status == 0)
-        status = pthread_cond_init(&frames->ready, &attributes);
-    if (pthread_condattr_destroy(&attributes) != 0 || status != 0)
+        status = pthread_cond_init(condition, &attributes);
+    return pthread_condattr_destroy(&attributes) == 0 && status == 0;
+}
+
+void frame_exchange_init(frame_exchange_t *frames)
+{
+    /* Single initialization (T2947). A descriptor other than -1 is owned by an
+       initialization that was never freed, or the exchange was not built with
+       FRAME_EXCHANGE_INITIALIZER; neither may be overwritten. */
+    int owned = frames->demand_fd != -1 || frames->wake_fd != -1;
+    frames->reader_connected = frames->refresh_needed = 0;
+    if (owned || !init_monotonic_condition(&frames->ready))
         _Exit(EXIT_FAILURE);
 }
 

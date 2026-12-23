@@ -13,6 +13,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <limits.h>
+#include <sys/wait.h>
 
 static void conversion_case(conv_pool_t *pool, int scale) {
     unsigned char source[40 * 8], actual[96], reference[96];
@@ -208,8 +209,60 @@ static void t823_exchange_contract(void) {
     destroy_exchange(&frames);
 }
 
+/* T2947: an exchange is initialized once. frame_exchange_free returns both
+ * descriptors and permits one more initialization. Initializing an exchange
+ * that still owns a descriptor, or one built without
+ * FRAME_EXCHANGE_INITIALIZER, ends the process instead of leaking them. */
+static int t2947_open_descriptors(void) {
+    int count = 0;
+    for (int fd = 0; fd < 1024; fd++) count += fcntl(fd, F_GETFD) != -1;
+    return count;
+}
+
+static int t2947_initialization_status(frame_exchange_t *frames) {
+    pid_t child = fork();
+    assert(child >= 0);
+    if (child == 0) {
+        frame_exchange_init(frames);
+        _exit(0);
+    }
+    int status = 0;
+    assert(waitpid(child, &status, 0) == child && WIFEXITED(status));
+    return WEXITSTATUS(status);
+}
+
+static void t2947_single_initialization(void) {
+    frame_exchange_t frames = FRAME_EXCHANGE_INITIALIZER;
+    int before = t2947_open_descriptors();
+    for (int cycle = 0; cycle < 4; cycle++) {
+        frame_exchange_init(&frames);
+        assert(frame_exchange_enable_demand(&frames) && frame_exchange_writer_wake_fd(&frames) >= 0);
+        assert(t2947_open_descriptors() == before + 2);
+        frame_exchange_free(&frames);
+        assert(pthread_cond_destroy(&frames.ready) == 0);
+        assert(t2947_open_descriptors() == before && "T2947: free must return both descriptors");
+    }
+    assert(t2947_initialization_status(&frames) == 0 && "T2947: a freed exchange may be initialized again");
+    frame_exchange_init(&frames);
+    assert(frame_exchange_enable_demand(&frames));
+    assert(t2947_initialization_status(&frames) == EXIT_FAILURE &&
+           "T2947: a second initialization must not drop a live demand descriptor");
+    frame_exchange_free(&frames);
+    assert(pthread_cond_destroy(&frames.ready) == 0);
+    frame_exchange_init(&frames);
+    assert(frame_exchange_writer_wake_fd(&frames) >= 0);
+    assert(t2947_initialization_status(&frames) == EXIT_FAILURE &&
+           "T2947: a second initialization must not drop a live wake descriptor");
+    destroy_exchange(&frames);
+    frame_exchange_t zeroed;
+    memset(&zeroed, 0, sizeof(zeroed));
+    assert(t2947_initialization_status(&zeroed) == EXIT_FAILURE &&
+           "T2947: an exchange must be built with FRAME_EXCHANGE_INITIALIZER");
+}
+
 int main(void) {
     alarm(15);
+    t2947_single_initialization();
     t823_exchange_contract();
     independent_pools();
     leased_frame_history();
