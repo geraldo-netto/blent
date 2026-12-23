@@ -159,7 +159,9 @@ static void t753_event_lifecycle(void) {
     assert(*(uint32_t*)g_capture.framebuffer==0x18181818);
     struct evdi_cursor_set invalid={.enabled=1,.pixel_format=UINT_MAX,.buffer=malloc(4)};
     on_cursor_set(invalid,&g_capture);
-    assert(!g_running && g_capture.capture_failed);
+    /* T2927: the transferred image is released and the overlay stays hidden; capture continues. */
+    assert(g_running && !g_capture.capture_failed && !g_capture.cursor.storage);
+    assert(*(uint32_t*)g_capture.framebuffer==0x18181818);
     cursor_overlay_destroy(&g_capture.cursor);
     free(g_capture.framebuffer);g_capture.framebuffer=NULL;
     frame_exchange_free(&g_frames);conv_pool_destroy(&g_conversion);pthread_cond_destroy(&g_frames.ready);

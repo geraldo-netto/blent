@@ -494,6 +494,40 @@ static void publish_cursor(capture_context_t *capture)
         publish_frame(capture);
 }
 
+/* Store an enabled event's image. Returns NULL, or why it cannot be drawn.
+ * libevdi transfers the allocated image; it is consumed on every path. */
+static const char *take_cursor_image(capture_context_t *capture, struct evdi_cursor_set event)
+{
+    cursor_image_t image = {0};
+    const char *reason = NULL;
+    if (!event.buffer || !event.width || !event.height)
+        reason = "empty image";
+    else if (!cursor_event_image(event, &image))
+        reason = "format";
+    if (reason)
+    {
+        free(event.buffer);
+        return reason;
+    }
+    return cursor_overlay_take(&capture->cursor, &image) ? NULL : "storage";
+}
+
+/* An unusable image hides the overlay and capture continues (T2927). Cursor
+ * events arrive at pointer rate, so only the first failure of an episode and
+ * the valid image that ends it are reported. */
+static void settle_cursor_image(capture_context_t *capture, const char *reason)
+{
+    int unavailable = reason != NULL;
+    if (unavailable)
+        cursor_overlay_set(&capture->cursor, NULL);
+    if (unavailable && !capture->cursor_unavailable)
+        fprintf(stderr, "[evdi-helper] Cursor image unusable (%s); capture continues without a drawn cursor\n",
+                reason);
+    if (!unavailable && capture->cursor_unavailable)
+        fprintf(stderr, "[evdi-helper] Cursor image usable again; drawing the cursor\n");
+    capture->cursor_unavailable = unavailable;
+}
+
 static void on_cursor_set(struct evdi_cursor_set event, void *user_data) {
     capture_context_t *capture = user_data;
     if (capture->capture_failed) {
@@ -501,18 +535,11 @@ static void on_cursor_set(struct evdi_cursor_set event, void *user_data) {
         return;
     }
     restore_cursor(capture);
-    cursor_image_t image = {0};
-    int valid = !event.enabled || cursor_event_image(event, &image);
-    if (valid && event.enabled) {
-        valid = cursor_overlay_take(&capture->cursor, &image);
-        event.buffer = NULL;
-    } else if (valid) valid = cursor_overlay_set(&capture->cursor, NULL);
-    /* libevdi transfers its allocated cursor image to this callback. */
-    free(event.buffer);
-    if (!valid) {
-        fprintf(stderr, "[evdi-helper] Invalid or unavailable cursor image; stopping capture\n");
-        reject_mode(capture);
-        return;
+    if (event.enabled)
+        settle_cursor_image(capture, take_cursor_image(capture, event));
+    else {
+        free(event.buffer);
+        cursor_overlay_set(&capture->cursor, NULL);
     }
     publish_cursor(capture);
 }

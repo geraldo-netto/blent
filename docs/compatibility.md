@@ -103,8 +103,10 @@ mapping or physical-tablet certification.
 - **Cursor:** the EVDI helper composes stock cursor events locally and restores
   the previous background on move/hide, including updates with no desktop damage
   (T753). FIFO and shared-buffer paths retain cursor damage across frame leases.
-  AR24/XR24/AB24/XB24 images are supported up to 1,048,576 (1024²) pixels. Malformed or
-  unallocatable images stop capture explicitly. A source build containing T753 is
+  AR24/XR24/AB24/XB24 images are supported up to 1,048,576 (1024²) pixels. An image
+  with another format, no pixels, malformed geometry or no available storage
+  hides the drawn cursor and capture continues (T2927); the helper log names the
+  reason once and reports the next usable image. A source build containing T753 is
   required; stock kernel1.14.15/1.15.1 automatic composition still has the upstream
   cursor-removal defect.
 - **Kernel:** a compatible EVDI module is needed for an extended output.

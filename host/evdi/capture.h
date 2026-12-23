@@ -23,6 +23,7 @@ typedef struct
  * publishing, and mode retirement waits for the writer before reallocating. */
 typedef struct {
     cursor_overlay_t cursor;
+    int cursor_unavailable; /* an unusable image hid the overlay; reported once per episode */
     /* The synchronous FIFO event dispatch coalesces its cursor callbacks into
      * one request, converted at the publication deadline (T2913). */
     enum { CURSOR_DIRECT, CURSOR_BATCH, CURSOR_DIRTY } cursor_batch;

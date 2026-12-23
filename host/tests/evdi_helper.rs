@@ -868,6 +868,31 @@ fn t2520_pacing_selects_the_latest_publication_without_holding_a_lease() {
 }
 
 #[test]
+fn t2927_unusable_cursor_images_hide_the_overlay_and_keep_capturing() {
+    let harness = Harness::build("T753");
+    let output = harness.output("T2927");
+    let log = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{log}");
+    // One line when an episode begins, naming its first reason, and one when
+    // a valid image ends it: the pre-mode failure, six kinds and one repeat.
+    for (line, count) in [
+        ("Cursor image unusable (", 8),
+        ("Cursor image unusable (empty image)", 3),
+        ("Cursor image unusable (format)", 3),
+        ("Cursor image unusable (storage)", 2),
+        ("Cursor image usable again", 8),
+    ] {
+        assert_eq!(log.matches(line).count(), count, "T2927: {line}\n{log}");
+    }
+    let repeated = log.split("T2927 repeated").nth(1).unwrap();
+    assert_eq!(
+        repeated.matches("Cursor image unusable (").count(),
+        1,
+        "{log}"
+    );
+}
+
+#[test]
 fn t2913_fifo_cursor_bursts_convert_once_per_frame_period() {
     Harness::build("T783").run("T2913");
 }

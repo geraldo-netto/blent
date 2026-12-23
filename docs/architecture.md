@@ -1525,7 +1525,14 @@ registered BGRA/RGBA framebuffer directly, using an independent pixel-order
 contract. Cursor images stay premultiplied BGRA; the overlay blends into the
 surface's channel order and restores its original bytes. The helper enables
 EVDI cursor events once, before it connects the display; the capture loop
-does not repeat the request (T2918). RGBA capture avoids
+does not repeat the request (T2918). An enabled cursor event whose image has
+an unsupported format, a null buffer, a zero dimension or geometry or storage
+the overlay rejects is not fatal (T2927): the helper restores and damages the
+pixels under the drawn cursor, discards the previous image, releases the
+transferred buffer and keeps capturing without a drawn cursor. It writes one
+stderr line naming the first reason (`format`, `empty image` or `storage`) and
+one when a later valid image is drawn; repeated failures in between are
+silent. Mode, framebuffer allocation and writer failures still stop capture. RGBA capture avoids
 one framebuffer allocation and its normalization pass. `canonical` retains
 the separate RGBA-to-BGRA copy for comparisons and troubleshooting, at the cost
 of extra memory and copying; BGRA capture uses one source buffer in either mode.
