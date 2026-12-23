@@ -112,7 +112,10 @@ fn t768_adaptive_spans_skip_large_gaps_and_bound_fragmentation() {
 fn t778_runtime_simd_matches_oracle_and_rejects_unsupported_policies() {
     run("simd");
     run_with_flags("simd", &[]);
-    run_with_flags("simd", &["-DBLENT_NO_X86_SIMD", "-fsanitize=address,undefined"]);
+    run_with_flags(
+        "simd",
+        &["-DBLENT_NO_X86_SIMD", "-fsanitize=address,undefined"],
+    );
 }
 
 #[test]
