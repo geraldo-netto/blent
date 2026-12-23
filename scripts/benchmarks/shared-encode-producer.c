@@ -125,8 +125,10 @@ int main(int argc, char **argv) {
         uint64_t captured = now_ns();
         uint32_t slot = 0;
         unsigned char *pixels = shared ? reserve(&ring, &slot) : packed;
-        conv_job_t job = {bgra, pixels, pixels + width * height, width * 4,
-            width, height, 1, 0, height / 2, NULL, NULL};
+        conv_job_t job = {.src = bgra, .ydst = pixels, .uvdst = pixels + width * height,
+            .stride = width * 4, .ow = width, .oh = height, .scale = 1,
+            .cy0 = 0, .cy1 = height / 2, .dirty = NULL, .spans = NULL,
+            .order = PIXEL_BGRA};
         assert(conv_pool_convert(&pool, &job));
         printf("%d %llu %llu\n", sequence, (unsigned long long)captured, (unsigned long long)now_ns());
         fflush(stdout);
