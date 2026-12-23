@@ -641,8 +641,15 @@ frame exchange (T2923). The capture owner signals it after every generation
 invalidation (pause, mode retirement) and at shutdown; the writer drains it and
 rechecks generation and shutdown, so a full pipe no longer delays those
 transitions until the 250 ms recheck, which remains only as a backstop. A token
-that invalidated nothing costs one retry of the same frame. Signal handlers
-still only store the shutdown flag. The helper does not start a FIFO writer
+that invalidated nothing costs one retry of the same frame. The handler for
+SIGINT and SIGTERM only stores the shutdown flag. The helper blocks both signals
+after it connects the display and before it starts the writer and the conversion
+workers, which inherit the mask. The capture loop passes `ppoll(2)` a mask that
+unblocks them atomically for the wait, so a stop signal that arrives between the
+loop's flag check and the wait ends that wait at once (T2976). `ppoll` leaves a
+signal pending while a descriptor is ready, so the loop also opens the mask once
+after each ready return. The original mask is restored after shutdown.
+The helper does not start a FIFO writer
 when this descriptor cannot be created. Startup without a reader still retries every
 50 ms, and capture without a mode still uses its 100 ms fallback. The open retry
 is retained deliberately (T2916): a reader blocked in a blocking `open` of the

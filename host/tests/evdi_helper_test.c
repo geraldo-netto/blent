@@ -197,8 +197,20 @@ static long long mock_monotonic_ms = -1;
 static long long mock_monotonic_ns = -1;
 static int mock_grab_calls = -1;
 static int t623_request_calls = -1;
+/* T2976: act once on this thread, after skipping the given number of clock reads. */
+static __thread void (*t2976_clock_hook)(void);
+static __thread int t2976_clock_skip;
+static void t2976_observe_clock(void)
+{
+    if (!t2976_clock_hook || t2976_clock_skip-- > 0)
+        return;
+    void (*hook)(void) = t2976_clock_hook;
+    t2976_clock_hook = NULL;
+    hook();
+}
 static int mock_clock_gettime(clockid_t clock, struct timespec *value)
 {
+    t2976_observe_clock();
     if (clock == CLOCK_MONOTONIC && mock_monotonic_ns >= 0)
     {
         value->tv_sec = mock_monotonic_ns / 1000000000;
@@ -298,9 +310,11 @@ static int mock_ppoll_calls;
 static long long mock_ppoll_ns = -1;
 static int mock_ppoll(struct pollfd *fds, nfds_t n, const struct timespec *timeout, const sigset_t *mask)
 {
-    assert(timeout && !mask && timeout->tv_sec >= 0 && timeout->tv_nsec >= 0 && timeout->tv_nsec < 1000000000);
+    assert(timeout && timeout->tv_sec >= 0 && timeout->tv_nsec >= 0 && timeout->tv_nsec < 1000000000);
     mock_ppoll_calls++;
     mock_ppoll_ns = (long long)timeout->tv_sec * 1000000000 + timeout->tv_nsec;
+    if (mask)
+        return ppoll(fds, n, timeout, mask); /* only the kernel swaps the mask atomically */
     long long rounded = (mock_ppoll_ns + 999999) / 1000000;
     return mock_poll(fds, n, rounded > INT_MAX ? INT_MAX : (int)rounded);
 }

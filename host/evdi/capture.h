@@ -1,5 +1,6 @@
 #ifndef BLENT_CAPTURE_H
 #define BLENT_CAPTURE_H
+#include <signal.h>
 #include "evdi_lib.h"
 #include "frame_exchange.h"
 #include "conversion.h"
@@ -30,6 +31,10 @@ typedef struct {
     frame_exchange_t *frames;
     conv_pool_t *conversion;
     atomic_int *running;
+    /* Borrowed signal mask, installed only while the loop waits. NULL leaves
+     * the thread's mask alone. The caller blocks the stop signals in every
+     * thread, so one can neither precede the wait unseen nor run elsewhere. */
+    const sigset_t *wait_mask;
     evdi_handle handle;
     int device_index;
     int capture_failed;

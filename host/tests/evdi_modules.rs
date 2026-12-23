@@ -85,6 +85,11 @@ fn t2975_idle_writer_releases_a_retired_fifo_before_resume() {
 }
 
 #[test]
+fn t2976_stop_signal_before_the_wait_ends_capture_at_once() {
+    eprint!("{}", run_capture_fixture("stop_signal_test.c", &[]));
+}
+
+#[test]
 fn t2914_writer_catch_up_is_limited_to_one_frame_period() {
     eprint!("{}", run_capture_fixture("writer_pacing_test.c", &[]));
 }

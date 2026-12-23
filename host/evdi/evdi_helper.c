@@ -48,6 +48,34 @@ static void handle_signal(int sig)
     g_running = 0;
 }
 
+static sigset_t g_original_mask;
+static sigset_t g_wait_mask;
+
+/* T2976: a stop signal handled between the capture loop's flag check and its
+ * wait would interrupt nothing. Keep both signals blocked except inside that
+ * wait. Call this before any thread starts: threads inherit the mask, and one
+ * that left a signal open would take it from the waiting loop. */
+static void block_stop_signals(void)
+{
+    sigset_t stop;
+    sigemptyset(&stop);
+    sigaddset(&stop, SIGINT);
+    sigaddset(&stop, SIGTERM);
+    pthread_sigmask(SIG_BLOCK, &stop, &g_original_mask);
+    g_wait_mask = g_original_mask;
+    sigdelset(&g_wait_mask, SIGINT);
+    sigdelset(&g_wait_mask, SIGTERM);
+    g_capture.wait_mask = &g_wait_mask;
+}
+
+static void restore_stop_signals(void)
+{
+    if (!g_capture.wait_mask)
+        return;
+    g_capture.wait_mask = NULL;
+    pthread_sigmask(SIG_SETMASK, &g_original_mask, NULL);
+}
+
 /* Large CPU IDs require a dynamically sized mask even when only one CPU is
  * allowed. A fixed cpu_set_t can fail with EINVAL on large kernel masks. */
 static long available_cpus(void)
@@ -184,6 +212,7 @@ static int run_capture(evdi_handle handle, pthread_t writer)
 {
     int status = capture_run(&g_capture, handle);
     shutdown_capture(handle, writer);
+    restore_stop_signals();
     /* Joined above: a writer that stopped capture fails the exit status (T2920). */
     return status || g_fifo.failed;
 }
@@ -310,10 +339,13 @@ int main(int argc, char *argv[])
     fprintf(stderr, "[evdi-helper] startup card%d connect_us=%lld\n", dev_idx, monotonic_us() - connecting);
     free(edid);
 
+    /* Device acquisition above relies on the handler running during its waits. */
+    block_stop_signals();
     pthread_t writer = 0;
     if (!start_capture_writer(fifo_path, options.conversion_threads, &writer))
     {
         shutdown_capture(handle, 0);
+        restore_stop_signals();
         return 1;
     }
 

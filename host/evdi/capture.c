@@ -681,6 +681,18 @@ static void dispatch_capture_events(evdi_handle handle, struct evdi_event_contex
     finish_fifo_events(capture, fds);
 }
 
+/* ppoll delivers a blocked signal only when it finds no ready descriptor, so
+ * back-to-back events could hold a stop signal pending indefinitely. Open the
+ * mask once after a ready return: a pending signal runs its handler here. */
+static void deliver_pending_signals(const sigset_t *wait_mask, int ready)
+{
+    if (ready <= 0 || !wait_mask)
+        return;
+    sigset_t blocked;
+    pthread_sigmask(SIG_SETMASK, wait_mask, &blocked);
+    pthread_sigmask(SIG_SETMASK, &blocked, NULL);
+}
+
 static int poll_capture_events(evdi_handle handle, struct evdi_event_context *evtctx, struct pollfd *fd,
                                long long wait_ns)
 {
@@ -692,7 +704,9 @@ static int poll_capture_events(evdi_handle handle, struct evdi_event_context *ev
     int count = capture_event_count(capture, fd);
     /* The kernel receives the nanosecond remainder, not whole milliseconds. */
     struct timespec timeout = {.tv_sec = wait_ns / 1000000000, .tv_nsec = wait_ns % 1000000000};
-    int ret = ppoll(fd, count, &timeout, NULL);
+    const sigset_t *wait_mask = capture ? capture->wait_mask : NULL;
+    int ret = ppoll(fd, count, &timeout, wait_mask);
+    deliver_pending_signals(wait_mask, ret);
     if (ret < 0)
     {
         if (errno == EINTR)
