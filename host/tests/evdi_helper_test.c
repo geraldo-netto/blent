@@ -1873,6 +1873,8 @@ int main(int argc, char **argv)
         {"T1610-numeric", test_t1610_numeric_options},
         {"T1610-descriptors", test_t1610_descriptor_options},
         {"T1610-usage", test_t1610_usage},
+        {"T2925-grammar", test_t2925_numeric_grammar},
+        {"T2925-repeated", test_t2925_repeated_options},
         {"T751", test_t751},
         {"T752", test_t752},
         {"T780", test_t780_full_rect_capacity},

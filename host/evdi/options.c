@@ -6,29 +6,27 @@
 
 #include "options.h"
 
-static int numeric_argument(const char *text, int *value)
+/* Decimal digits, preceded by one minus sign only where the range admits it. */
+static int numeric_argument(const char *text, int negative, int *value)
 {
-    char *end;
+    const char *digits = text + (negative && *text == '-');
+    if (!*digits || digits[strspn(digits, "0123456789")])
+        return 0;
     errno = 0;
-    long number = strtol(text, &end, 10);
-    if (errno || end == text || *end || number < INT_MIN || number > INT_MAX) return 0;
+    long number = strtol(text, NULL, 10);
+    if (errno || number < INT_MIN || number > INT_MAX) return 0;
     *value = (int)number;
     return 1;
-}
-
-static int numeric_option_known(const char *name)
-{
-    return !strcmp(name, "--scale") || !strcmp(name, "--card") ||
-        !strcmp(name, "--preferred-card") || !strcmp(name, "--fps");
 }
 
 /* Native CLI boundary for the shared product FPS contract. The permanent
  * T1610 cross-language test checks these against blent_config's public limits. */
 enum { HELPER_MIN_FPS = 10, HELPER_MAX_FPS = 90, HELPER_MAX_SCALE = 4 };
 
-static int set_number_in_range(int *target, int number, int low, int high)
+static int set_bounded_option(int *target, const char *value, int low, int high)
 {
-    if (number < low || number > high)
+    int number;
+    if (!numeric_argument(value, low < 0, &number) || number < low || number > high)
         return -1;
     *target = number;
     return 1;
@@ -36,26 +34,15 @@ static int set_number_in_range(int *target, int number, int low, int high)
 
 static int set_numeric_option(helper_options_t *options, const char *name, const char *value)
 {
-    if (!numeric_option_known(name))
-        return 0;
-    int number;
-    if (!numeric_argument(value, &number))
-        return -1;
     if (!strcmp(name, "--card"))
-        return set_number_in_range(&options->pinned_card, number, -1, INT_MAX);
+        return set_bounded_option(&options->pinned_card, value, -1, INT_MAX);
     if (!strcmp(name, "--preferred-card"))
-        return set_number_in_range(&options->preferred_card, number, -1, INT_MAX);
+        return set_bounded_option(&options->preferred_card, value, -1, INT_MAX);
     if (!strcmp(name, "--scale"))
-        return set_number_in_range(&options->scale, number, 1, HELPER_MAX_SCALE);
-    return set_number_in_range(&options->fps, number, HELPER_MIN_FPS, HELPER_MAX_FPS);
-}
-
-static int set_bounded_option(int *target, const char *value, int low, int high)
-{
-    int number;
-    if (!numeric_argument(value, &number))
-        return -1;
-    return set_number_in_range(target, number, low, high);
+        return set_bounded_option(&options->scale, value, 1, HELPER_MAX_SCALE);
+    if (!strcmp(name, "--fps"))
+        return set_bounded_option(&options->fps, value, HELPER_MIN_FPS, HELPER_MAX_FPS);
+    return 0;
 }
 
 static int set_helper_option(helper_options_t *options, const char *name, const char *value)
@@ -79,6 +66,16 @@ static int set_helper_option(helper_options_t *options, const char *name, const 
     return 1;
 }
 
+/* Every option before position is followed by its value. */
+static int option_repeated(char *argv[], int position)
+{
+    for (int i = 1; i < position; i += 2)
+    {
+        if (!strcmp(argv[i], argv[position])) return 1;
+    }
+    return 0;
+}
+
 helper_options_t parse_helper_options(int argc, char *argv[])
 {
     helper_options_t options = {
@@ -94,7 +91,7 @@ helper_options_t parse_helper_options(int argc, char *argv[])
             options.invalid = 1;
             break;
         }
-        int result = set_helper_option(&options, argv[i], argv[i + 1]);
+        int result = option_repeated(argv, i) ? -1 : set_helper_option(&options, argv[i], argv[i + 1]);
         if (result <= 0) options.invalid = 1;
         if (result) i++;
     }

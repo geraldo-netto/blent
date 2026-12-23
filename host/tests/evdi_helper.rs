@@ -159,6 +159,16 @@ fn t1610_helper_descriptor_options_reserve_standard_streams() {
 }
 
 #[test]
+fn t2925_helper_numbers_are_plain_decimal_digits() {
+    Harness::build("T2925").run("T2925-grammar");
+}
+
+#[test]
+fn t2925_helper_rejects_repeated_options() {
+    Harness::build("T2925").run("T2925-repeated");
+}
+
+#[test]
 fn t1610_helper_usage_matches_shared_product_limits() {
     let harness = Harness::build("T1610");
     let output = harness.output("T1610-usage");

@@ -121,7 +121,9 @@ a compiler wrapper or changing the compiler's internal tools in place.
 Direct helper invocation uses FPS 10–90, scale 1–4, conversion workers 0–128
 (0 selects automatic capacity), and card indices -1 through INT_MAX (-1 selects
 automatic acquisition). Inherited capture/control descriptors must be at least 3.
-Malformed or out-of-range options exit with status 2 before native admission;
+Numbers are plain decimal digits, with one minus sign only for the card indices;
+each option may be given once.
+Malformed, repeated or out-of-range options exit with status 2 before native admission;
 valid numeric descriptors still require a suitable live socket. Values are never
 silently clamped. Running without an EDID argument prints the complete usage.
 The source helper normally finds the system libevdi installed above; bundling
